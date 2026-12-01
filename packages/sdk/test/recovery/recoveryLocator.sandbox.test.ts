@@ -1,0 +1,111 @@
+/**
+ * The recovery locator on a real node: one `announce_entries` call writes up to four entries, a
+ * longer write takes a second call, and each reader finds its entries by their siloed tags.
+ *
+ * Run:
+ *   pnpm test:sandbox test/recovery/recoveryLocator.sandbox.test.ts
+ */
+import { beforeAll, describe, expect, it } from "vitest"
+import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { SponsoredFeePaymentMethod } from "@aztec-labs/aztec.js/fee"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { bytesToHex, getAddress, type Hex } from "viem"
+import type { ContractService } from "../../src/index.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import {
+  type AccountRecord,
+  accountRecordEntries,
+  backupPointerEntry,
+  credentialListEntries,
+  type RecoveryEntry,
+} from "../../src/services/recovery/recoveryEntries.js"
+import {
+  readAccountRecord,
+  readBackupPointer,
+  readCredentialList,
+  recoveryAnnounceInteractions,
+} from "../../src/services/recovery/recoveryLocator.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupTest } from "../utils/helper.js"
+
+const random = (length: number) => crypto.getRandomValues(new Uint8Array(length))
+const randomHex = (length: number): Hex => bytesToHex(random(length))
+
+const record = (sequence: bigint): AccountRecord => ({
+  sequence,
+  rollupVersion: 1n,
+  factory: getAddress(randomHex(20)),
+  tag: "recovery",
+  fee: 5_000_000n,
+  keys: [
+    { key: { qx: randomHex(32), qy: randomHex(32) }, metadata: randomHex(128) },
+    { key: { qx: randomHex(32), qy: randomHex(32) }, metadata: randomHex(33 + 62 + 128) },
+  ],
+})
+
+let wallet: ObsidionWalletTest
+let contractService: ContractService
+let sponsored: SponsoredFeePaymentMethod
+let node: AztecNode
+let from: AztecAddress
+
+beforeAll(async () => {
+  const setup = await setupTest()
+  wallet = setup.wallet
+  contractService = setup.contractService
+  sponsored = setup.sponsoredFeePaymentMethod
+  node = setup.node
+  from = setup.accounts[0]!.getAddress()
+}, TIMEOUT)
+
+async function announce(entries: RecoveryEntry[]) {
+  const calls = await recoveryAnnounceInteractions(wallet, contractService, entries)
+  for (const call of calls) await call.send({ from, fee: { paymentMethod: sponsored } })
+  return calls.length
+}
+
+describe("recovery locator (sandbox)", () => {
+  it(
+    "writes a sign-up's record, pointer and credential list in one call",
+    async () => {
+      const masterSecret = random(32)
+      const prf = random(32)
+      const nameHash = randomHex(32)
+      const written = record(1n)
+      const pointer = { account: getAddress(randomHex(20)), envelope: randomHex(62) }
+      const ledger = randomHex(64)
+      const entries = [
+        ...(await accountRecordEntries(masterSecret, written)),
+        await backupPointerEntry(prf, pointer),
+        ...(await credentialListEntries(nameHash, [ledger])),
+      ]
+      expect(entries).toHaveLength(4)
+      expect(await announce(entries)).toBe(1)
+
+      expect(await readAccountRecord(node, contractService, masterSecret)).toEqual(written)
+      expect(await readBackupPointer(node, contractService, prf)).toEqual(pointer)
+      expect(await readCredentialList(node, contractService, nameHash)).toEqual([ledger])
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "takes a second call past four entries, and a later snapshot replaces the record",
+    async () => {
+      const masterSecret = random(32)
+      const later = record(2n)
+      const entries = [
+        ...(await accountRecordEntries(masterSecret, record(1n))),
+        ...(await accountRecordEntries(masterSecret, later)),
+        await backupPointerEntry(random(32), {
+          account: getAddress(randomHex(20)),
+          envelope: randomHex(62),
+        }),
+      ]
+      expect(entries).toHaveLength(5)
+      expect(await announce(entries)).toBe(2)
+      expect(await readAccountRecord(node, contractService, masterSecret)).toEqual(later)
+    },
+    TIMEOUT,
+  )
+})

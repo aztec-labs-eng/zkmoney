@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
+import type { LogResult, PrivateLogsQuery } from "@aztec-labs/stdlib/logs"
+import { bytesToHex, getAddress, type Hex } from "viem"
+import {
+  type AccountRecord,
+  accountRecordEntries,
+  backupPointerEntry,
+  credentialListEntries,
+  type RecoveryEntry,
+} from "../../../src/services/recovery/recoveryEntries.js"
+import {
+  bundledRecoveryLocator,
+  MAX_LISTED_CREDENTIAL_IDS,
+  readAccountRecord,
+  readBackupPointer,
+  readCredentialList,
+  recoveryLocatorAddresses,
+} from "../../../src/services/recovery/recoveryLocator.js"
+
+const bytes = (length: number, seed: number) =>
+  Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 256)
+const hex = (length: number, seed: number): Hex => bytesToHex(bytes(length, seed))
+const masterSecret = bytes(32, 1)
+
+const record = (sequence: bigint, keyCount: number): AccountRecord => ({
+  sequence,
+  rollupVersion: 1n,
+  factory: getAddress("0x00000000000000000000000000000000000000aa"),
+  tag: "alice",
+  fee: 5n,
+  keys: Array.from({ length: keyCount }, (_, i) => ({
+    key: { qx: hex(32, i), qy: hex(32, i + 1) },
+    metadata: hex(200, i + 2),
+  })),
+})
+
+/** The node's log index for the locator's bundled address, paged as the node pages it. */
+async function nodeWith(entries: RecoveryEntry[]) {
+  const [address] = await recoveryLocatorAddresses(bundledRecoveryLocator)
+  const byTag = new Map<string, LogResult[]>()
+  for (const [i, entry] of entries.entries()) {
+    const siloed = (await computeSiloedPrivateLogFirstField(address!, entry.tag)).toString()
+    const logs = byTag.get(siloed) ?? []
+    logs.push({
+      logData: [new Fr(0n), ...entry.payload],
+      blockNumber: i + 1,
+      txIndexWithinBlock: 0,
+      logIndexWithinTx: 0,
+    } as unknown as LogResult)
+    byTag.set(siloed, logs)
+  }
+  let pages = 0
+  return {
+    pages: () => pages,
+    getPrivateLogsByTags: async (query: PrivateLogsQuery) => {
+      pages++
+      const limit = query.limitPerTag ?? 20
+      return query.tags.map((tagQuery) => {
+        const { tag, afterLog } =
+          "tag" in tagQuery ? tagQuery : { tag: tagQuery, afterLog: undefined }
+        const logs = byTag.get(tag.value.toString()) ?? []
+        const from = afterLog ? logs.findIndex((log) => log.blockNumber > afterLog.blockNumber) : 0
+        return from < 0 ? [] : logs.slice(from, from + limit)
+      })
+    },
+  }
+}
+
+describe("recovery reads", () => {
+  it("reads the newest whole record, past a page of older snapshots", async () => {
+    const entries: RecoveryEntry[] = []
+    for (let sequence = 1n; sequence <= 12n; sequence++) {
+      entries.push(...(await accountRecordEntries(masterSecret, record(sequence, 2))))
+    }
+    const torn = await accountRecordEntries(masterSecret, record(99n, 2))
+    entries.push(torn[0]!)
+    entries.push(...(await accountRecordEntries(bytes(32, 2), record(100n, 1))))
+    const node = await nodeWith(entries)
+    expect(await readAccountRecord(node, bundledRecoveryLocator, masterSecret)).toEqual(
+      record(12n, 2),
+    )
+    expect(node.pages()).toBeGreaterThan(1)
+  })
+
+  it("reads nothing where no record was written", async () => {
+    const node = await nodeWith([])
+    expect(await readAccountRecord(node, bundledRecoveryLocator, masterSecret)).toBeUndefined()
+  })
+
+  it("reads the newest pointer the backup's PRF output opens", async () => {
+    const prf = bytes(32, 9)
+    const account = getAddress("0x00000000000000000000000000000000000000bb")
+    const older = await backupPointerEntry(prf, { account, envelope: hex(62, 1) })
+    const newer = await backupPointerEntry(prf, { account, envelope: hex(62, 2) })
+    const node = await nodeWith([older, newer])
+    expect(await readBackupPointer(node, bundledRecoveryLocator, prf)).toEqual({
+      account,
+      envelope: hex(62, 2),
+    })
+    expect(await readBackupPointer(node, bundledRecoveryLocator, bytes(32, 3))).toBeUndefined()
+  })
+
+  it("lists the oldest credential ids first, deduplicated and capped", async () => {
+    const nameHash = hex(32, 4)
+    const real = hex(64, 1)
+    const junk = Array.from({ length: MAX_LISTED_CREDENTIAL_IDS }, (_, i) => hex(16, i + 10))
+    const entries = [
+      ...(await credentialListEntries(nameHash, [real])),
+      ...(await credentialListEntries(nameHash, [real, ...junk])),
+      ...(await credentialListEntries(hex(32, 5), [hex(16, 99)])),
+    ]
+    const listed = await readCredentialList(
+      await nodeWith(entries),
+      bundledRecoveryLocator,
+      nameHash,
+    )
+    expect(listed).toHaveLength(MAX_LISTED_CREDENTIAL_IDS)
+    expect(listed[0]).toBe(real)
+    expect(listed).toEqual([real, ...junk].slice(0, MAX_LISTED_CREDENTIAL_IDS))
+  })
+})

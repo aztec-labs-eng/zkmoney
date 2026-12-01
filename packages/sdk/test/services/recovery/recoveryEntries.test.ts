@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
+import { type Hex, bytesToHex, getAddress } from "viem"
+import {
+  type AccountRecord,
+  accountRecordEntries,
+  assembleAccountRecords,
+  backupPointerEntry,
+  credentialListEntries,
+  decodeBackupPointer,
+  decodeCredentialList,
+  decodeRecordChunk,
+  MAX_RECORD_CHUNKS,
+  openRecoveryPayload,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "../../../src/services/recovery/recoveryEntries.js"
+
+const bytes = (length: number, seed: number) =>
+  Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 256)
+const hex = (length: number, seed: number): Hex => bytesToHex(bytes(length, seed))
+const masterSecret = bytes(32, 1)
+
+// Each kind's tag under `masterSecret`, recorded when the separators were frozen.
+const PINNED_TAGS = [
+  "0x01de5c98caabebfb8f7a93eb2b196d7458d1aef0cae05fe0ac6f58c95a004574",
+  "0x246a5a949da41d64032ac65752eb4da83df8749a9f3a9cb38c3f191bbddb5ebc",
+  "0x1b7e7b0911af6c4ae93dc9407fbb0f5a0075e7ec73b302129cd49decaa19445e",
+]
+
+const authKey = (seed: number, metadataBytes: number): AuthKeyEntry => ({
+  key: { qx: hex(32, seed), qy: hex(32, seed + 1) },
+  metadata: hex(metadataBytes, seed + 2),
+})
+
+const record = (keys: AuthKeyEntry[], salt?: Hex): AccountRecord => ({
+  sequence: 1_764_590_000_000n,
+  rollupVersion: 2_934_017_423n,
+  factory: getAddress("0x00000000000000000000000000000000000000aa"),
+  tag: "alice",
+  fee: 5_000_000n,
+  ...(salt ? { salt } : {}),
+  keys,
+})
+
+async function chunksOf(entries: { payload: Fr[] }[], secret = masterSecret) {
+  const key = await recoveryKey(RecoveryEntryKind.AccountRecord, secret)
+  return entries.map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+}
+
+describe("recovery keys", () => {
+  it("pins each kind's tag, so a separator change fails here before it strands an entry", async () => {
+    const tags = await Promise.all(
+      [
+        RecoveryEntryKind.AccountRecord,
+        RecoveryEntryKind.BackupPointer,
+        RecoveryEntryKind.CredentialList,
+      ].map(async (kind) => (await recoveryKey(kind, masterSecret)).tag.toString()),
+    )
+    expect(tags).toEqual(PINNED_TAGS)
+  })
+
+  it("separates the kinds under one secret", async () => {
+    const record = await recoveryKey(RecoveryEntryKind.AccountRecord, masterSecret)
+    const pointer = await recoveryKey(RecoveryEntryKind.BackupPointer, masterSecret)
+    expect(record.tag.equals(pointer.tag)).toBe(false)
+    expect(bytesToHex(record.cipherKey)).not.toEqual(bytesToHex(pointer.cipherKey))
+  })
+})
+
+describe("account record", () => {
+  it("round-trips a sign-up and a backup passkey across its chunks", async () => {
+    const written = record([authKey(1, 128), authKey(9, 33 + 62 + 128)], hex(32, 4))
+    const entries = await accountRecordEntries(masterSecret, written)
+    expect(entries.length).toBe(2)
+    expect(entries.every((entry) => entry.payload.length === 15)).toBe(true)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+  })
+
+  it("fits a sign-up passkey alone in one log", async () => {
+    const written = record([authKey(1, 64)])
+    const entries = await accountRecordEntries(masterSecret, written)
+    expect(entries.length).toBe(1)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+  })
+
+  it("carries a full passkey set and refuses a record past its chunks", async () => {
+    const full = record(Array.from({ length: 8 }, (_, i) => authKey(i * 3, 33 + 62 + 128)))
+    const entries = await accountRecordEntries(masterSecret, full)
+    expect(entries.length).toBeLessThanOrEqual(MAX_RECORD_CHUNKS)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([full])
+
+    const tooLong = record(Array.from({ length: 16 }, (_, i) => authKey(i, 1000)))
+    await expect(accountRecordEntries(masterSecret, tooLong)).rejects.toThrow(/at most/)
+  })
+
+  it("assembles only whole snapshots, keeping the first copy of a repeated chunk", async () => {
+    const first = record([authKey(1, 128), authKey(9, 223)])
+    const second = { ...first, sequence: first.sequence + 1n }
+    const [a0, a1] = await chunksOf(await accountRecordEntries(masterSecret, first))
+    const [b0, b1] = await chunksOf(await accountRecordEntries(masterSecret, second))
+    expect(assembleAccountRecords([a0!, b1!])).toEqual([])
+    expect(assembleAccountRecords([a0!, b1!, a0!, b0!, a1!])).toEqual([second, first])
+    const forged = { ...a1!, count: 3 }
+    expect(assembleAccountRecords([a0!, forged])).toEqual([])
+  })
+
+  it("opens nothing under another secret, and nothing changed after sealing", async () => {
+    const [entry] = await accountRecordEntries(masterSecret, record([authKey(1, 32)]))
+    const other = await recoveryKey(RecoveryEntryKind.AccountRecord, bytes(32, 2))
+    expect(openRecoveryPayload(other, entry!.payload)).toBeUndefined()
+    const own = await recoveryKey(RecoveryEntryKind.AccountRecord, masterSecret)
+    for (const i of [0, 7, 14]) {
+      const tampered = [...entry!.payload]
+      tampered[i] = tampered[i]!.add(new Fr(1))
+      expect(openRecoveryPayload(own, tampered)).toBeUndefined()
+    }
+  })
+})
+
+describe("backup pointer", () => {
+  it("round-trips the account and envelope under the backup's PRF output", async () => {
+    const prf = bytes(32, 5)
+    const pointer = {
+      account: getAddress("0x00000000000000000000000000000000000000bb"),
+      envelope: hex(62, 3),
+    }
+    const entry = await backupPointerEntry(prf, pointer)
+    const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prf)
+    expect(decodeBackupPointer(openRecoveryPayload(key, entry.payload)!)).toEqual(pointer)
+  })
+
+  it("refuses an envelope of another length", async () => {
+    await expect(
+      backupPointerEntry(bytes(32, 5), {
+        account: "0x00000000000000000000000000000000000000bb",
+        envelope: hex(61, 3),
+      }),
+    ).rejects.toThrow()
+  })
+})
+
+describe("credential list", () => {
+  it("packs ids into as few logs as hold them, in order", async () => {
+    const nameHash = hex(32, 8)
+    const ids = [hex(200, 1), hex(128, 2), hex(200, 3), hex(16, 4)]
+    const entries = await credentialListEntries(nameHash, ids)
+    expect(entries.length).toBe(2)
+    const key = await recoveryKey(RecoveryEntryKind.CredentialList, bytes(32, 8))
+    expect(
+      entries.flatMap((entry) => decodeCredentialList(openRecoveryPayload(key, entry.payload)!)!),
+    ).toEqual(ids)
+  })
+})
