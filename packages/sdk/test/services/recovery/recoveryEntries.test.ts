@@ -14,6 +14,8 @@ import {
   MAX_RECORD_CHUNKS,
   openRecoveryPayload,
   RecoveryEntryKind,
+  recoveryEntryFromHex,
+  recoveryEntryToHex,
   recoveryKey,
 } from "../../../src/services/recovery/recoveryEntries.js"
 
@@ -129,6 +131,20 @@ describe("backup pointer", () => {
     const entry = await backupPointerEntry(prf, pointer)
     const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prf)
     expect(decodeBackupPointer(openRecoveryPayload(key, entry.payload)!)).toEqual(pointer)
+  })
+
+  it("opens after a round trip through its stored hex", async () => {
+    const prf = bytes(32, 5)
+    const pointer = {
+      account: getAddress("0x00000000000000000000000000000000000000bb"),
+      envelope: hex(62, 3),
+    }
+    const stored = recoveryEntryToHex(await backupPointerEntry(prf, pointer))
+    const entry = recoveryEntryFromHex(stored)
+    const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prf)
+    expect(entry.tag.equals(key.tag)).toBe(true)
+    expect(decodeBackupPointer(openRecoveryPayload(key, entry.payload)!)).toEqual(pointer)
+    expect(() => recoveryEntryFromHex(stored.slice(0, -2) as Hex)).toThrow()
   })
 
   it("refuses an envelope of another length", async () => {

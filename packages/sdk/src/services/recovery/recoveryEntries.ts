@@ -59,6 +59,20 @@ const ENVELOPE_BYTES = 62
 /** One entry, posted as one log. */
 export type RecoveryEntry = NoticeboardPost
 
+/** An entry's tag, then each payload field, as 32-byte words: how it is kept until a transaction writes it. */
+export function recoveryEntryToHex(entry: RecoveryEntry): Hex {
+  return bytesToHex(Buffer.concat([entry.tag, ...entry.payload].map((field) => field.toBuffer())))
+}
+
+/** The entry {@link recoveryEntryToHex} wrote. */
+export function recoveryEntryFromHex(hex: Hex): RecoveryEntry {
+  const bytes = exact(hex, 32 * (1 + RECOVERY_LOG_FIELDS))
+  const [tag, ...payload] = Array.from({ length: 1 + RECOVERY_LOG_FIELDS }, (_, i) =>
+    Fr.fromBuffer(Buffer.from(bytes.subarray(i * 32, (i + 1) * 32))),
+  )
+  return { tag: tag!, payload }
+}
+
 /** The tag an entry kind is filed under for one secret, and the key its logs are sealed with. */
 export interface RecoveryKey {
   kind: RecoveryEntryKind
@@ -80,7 +94,7 @@ export interface AccountRecord {
   tag: string
   /** The registration fee the pending deposit address commits to, base units. */
   fee: bigint
-  /** The salt a replayed deposit address was derived under; absent for the wallet's own salt. */
+  /** The shared secret salt the pending deposit address was derived under. */
   salt?: Hex
   /** Every passkey as L1 will hold it: its key and its metadata. */
   keys: AuthKeyEntry[]
