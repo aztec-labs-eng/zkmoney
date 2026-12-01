@@ -24,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { deploy, getL1PrivateKey, waitForL1 } from './test_utils/l1/l1.js';
 import { RelayerHarness, relayerDeploymentAt } from './test_utils/relayer_harness.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 const L1_OPERATIONS_POLL_INTERVAL_MS = 5_000;
@@ -36,7 +36,7 @@ const CATCHING_OPERATION_WORK_ROUNDS = 32_000n;
 const SDN_LISTED_ADDRESS: Address = '0x098B716B8Aaf21512996dC57EB0615e2383E2f96';
 
 describe('e2e_l1_operation_relayer_submission', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let broadcaster: BroadcasterContract;
   let token: Address;
   let portal: Address;
@@ -49,7 +49,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({ mode: 'pipelined' });
+    rollupSetup = await LightRollupSetup.start();
     const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
     const { l1Client, rollupVersion } = deployL1ContractsValues;
 
@@ -131,7 +131,7 @@ describe('e2e_l1_operation_relayer_submission', () => {
   }
 
   it(
-    'discovers a broadcast L1 operation from the pending chain and executes it through the OperationExecutor',
+    'discovers a broadcast L1 operation and executes it through the OperationExecutor',
     async () => {
       const { l1Client } = rollupSetup.context.deployL1ContractsValues;
       const operation = await deployOperation();
@@ -141,7 +141,6 @@ describe('e2e_l1_operation_relayer_submission', () => {
       );
       const operationId = await broadcast(operation, runCalldata);
 
-      // No prover node runs in this setup, so the relayer discovers the broadcast from the pending chain.
       const discovered = await relayer.waitForOperation(operationId);
       expect(discovered.target.equals(EthAddress.fromString(operation))).toBe(true);
       expect(discovered.payoutToken.equals(EthAddress.fromString(token))).toBe(true);

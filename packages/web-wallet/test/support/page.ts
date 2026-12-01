@@ -290,7 +290,6 @@ export function testPage(
       },
       pageAuth,
       config,
-      { sessionChanged: () => page.platform.errors.sessionChanged() },
       { isRejection: isWalletRejection },
     ),
     claims: createClaims(),
@@ -299,7 +298,7 @@ export function testPage(
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
-    sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>

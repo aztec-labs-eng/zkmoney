@@ -58,5 +58,4 @@ module "observer" {
   image                     = var.l1_observer == null ? null : "${aws_ecr_repository.l1_observer.repository_url}@${var.l1_observer.image_digest}"
   handles                   = local.l1_observer_handles
   otel_metrics_endpoint_url = module.otel_collector.metrics_endpoint_url
-  schedule_enabled          = var.l1_observer_schedule_enabled
 }
