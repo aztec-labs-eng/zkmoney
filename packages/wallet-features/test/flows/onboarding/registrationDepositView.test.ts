@@ -108,7 +108,6 @@ describe("the deposit detail", () => {
         addressOffered: false,
       })
     }
-    expect(selectRegistrationAddressWithheld(sent, undefined)).toBe(true)
   })
 
   it("a withheld address offers neither the pay block nor a copy, even for a short deposit", () => {
@@ -133,6 +132,20 @@ describe("the deposit detail", () => {
 
   it("an address whose passkeys any authenticator returns is offered before its broadcast", () => {
     expect(selectRegistrationAddressWithheld(record, undefined)).toBe(false)
+  })
+
+  it("an address an older build published, with no broadcast job, is offered", () => {
+    for (const over of [BACKUP, NON_DISCOVERABLE]) {
+      const published = pendingRecord({ broadcast: true, ...over })
+      expect(selectRegistrationAddressWithheld(published, undefined)).toBe(false)
+      expect(selectRegistrationAddressWithheld(published, {})).toBe(false)
+      expect(selectRegistrationDeposit(published, null, "reserved", nothing)).toMatchObject({
+        fundingOpen: true,
+        publishing: false,
+      })
+      const unsent = pendingRecord({ broadcast: false, ...over })
+      expect(selectRegistrationAddressWithheld(unsent, undefined)).toBe(true)
+    }
   })
 
   it("an address whose predecessor spent the rail is never broadcast, so it waits on nothing", () => {
