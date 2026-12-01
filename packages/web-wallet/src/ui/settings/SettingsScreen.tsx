@@ -32,7 +32,10 @@ import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
 import { BUG_REPORTS_PATH } from "./settingsPaths"
 import { fmt } from "@obsidion/wallet-features/fmt"
-import { fixedBugReports } from "@obsidion/wallet-features/settings/bugReports"
+import {
+  bugReportsListed,
+  fixedBugReportCount,
+} from "@obsidion/wallet-features/settings/bugReports"
 import {
   ConfigProfileModal,
   FeaturesModal,
@@ -92,8 +95,9 @@ export function SettingsScreen() {
   const consent = useStore(device, (s) => s.analyticsConsent)
   const setConsent = (granted: boolean) => void saveSetting(database, "analyticsConsent", granted)
   const theme = useStore(page.theme.current)
+  const reportsListed = useStore(bugReports.list, bugReportsListed)
   const sentReports = useStore(bugReports.list, (set) => set.records.length)
-  const fixedReports = useStore(bugReports.list, fixedBugReports)
+  const fixedReports = useStore(bugReports.list, fixedBugReportCount)
   const [modal, setModal] = useState<
     | "feedback"
     | "bug"
@@ -149,7 +153,7 @@ export function SettingsScreen() {
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
 
-          {sentReports > 0 && (
+          {reportsListed && (
             <button
               type="button"
               className="zkm-btn-reset ww-settings__banner"
@@ -158,7 +162,7 @@ export function SettingsScreen() {
               <IconCircle name="history-clock" glyphSize={24} />
               <span className="ww-settings__banner-text">
                 <span>{copy.bugReports}</span>
-                <span>{fmt(copy.bugReportsSent, { count: sentReports })}</span>
+                {sentReports > 0 && <span>{fmt(copy.bugReportsSent, { count: sentReports })}</span>}
               </span>
               {fixedReports > 0 && (
                 <StatusBadge

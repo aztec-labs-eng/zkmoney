@@ -11,7 +11,7 @@ import styles from "./BugReportsScreen.module.css"
 export function BugReportsScreen() {
   const { bugReports, page } = useSession()
   const back = useBack("/settings")
-  const reports = useStore(bugReports.list).records
+  const { records: reports, failed } = useStore(bugReports.list)
   const now = useStore(page.wallClock)
 
   return (
@@ -31,6 +31,7 @@ export function BugReportsScreen() {
       </div>
       <div className="ww-panel__scroll">
         <p className={styles.intro}>{copy.intro}</p>
+        {failed && <p className={styles.intro}>{copy.unread}</p>}
         <div className={styles.list}>
           {reports.map((report) => (
             <BugReportRow

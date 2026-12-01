@@ -406,6 +406,8 @@ export type ErrorCode =
   | "move.signerUnreachable"
   /** The node disagrees with L1 on `data.field`; `data.expected` is L1's, `data.got` the node's. */
   | "node.identityMismatch"
+  /** The published list of fixed bug reports could not be read, or did not parse. */
+  | "bugReport.fixesUnread"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
   | "timeout"

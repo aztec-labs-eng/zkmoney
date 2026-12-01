@@ -50,8 +50,13 @@ describe("sendBugReport", () => {
 })
 
 describe("fixedBugReports", () => {
-  it("reads the list CI publishes for its network", async () => {
-    const published = { "bug-staging-0123456789abcdef01234567": "2026-11-20T10:00:00.000Z" }
+  it("reads the list CI publishes for its network, and keeps only the fixes whose time parses", async () => {
+    const id = "bug-staging-0123456789abcdef01234567"
+    const published = {
+      [id]: "2026-11-20T10:00:00.000Z",
+      "bug-staging-unparsed": "soon",
+      "bug-staging-untimed": null,
+    }
     const urls: string[] = []
     vi.stubGlobal(
       "fetch",
@@ -60,7 +65,9 @@ describe("fixedBugReports", () => {
         return Response.json(published)
       }),
     )
-    expect(await fixedBugReports(demo, Network.TESTNET)(signal)).toEqual(published)
+    expect(await fixedBugReports(demo, Network.TESTNET)(signal)).toEqual({
+      [id]: Date.parse("2026-11-20T10:00:00.000Z"),
+    })
     await fixedBugReports(demo, Network.MAINNET)(signal)
     // The branch and files the workflow writes (.github/scripts/publish-fixed-bug-reports.mjs).
     expect(urls).toEqual([
@@ -78,7 +85,32 @@ describe("fixedBugReports", () => {
     expect(await fixedBugReports(demo, Network.TESTNET)(signal)).toEqual({})
     status = 503
     await expect(fixedBugReports(demo, Network.TESTNET)(signal)).rejects.toMatchObject({
-      code: "unknown",
+      code: "bugReport.fixesUnread",
+    })
+  })
+
+  it.each<[string, () => Promise<Response>]>([
+    ["the request fails", async () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the body is not JSON", async () => new Response("<html>")],
+    ["the body is not an object of fixes", async () => Response.json(["bug-staging-a"])],
+  ])("fails as unread when %s", async (_, answer) => {
+    vi.stubGlobal("fetch", vi.fn(answer))
+    await expect(fixedBugReports(demo, Network.TESTNET)(signal)).rejects.toMatchObject({
+      code: "bugReport.fixesUnread",
+    })
+  })
+
+  it("fails as aborted once its read is aborted", async () => {
+    const aborting = new AbortController()
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        aborting.abort()
+        throw new DOMException("The operation was aborted.", "AbortError")
+      }),
+    )
+    await expect(fixedBugReports(demo, Network.TESTNET)(aborting.signal)).rejects.toMatchObject({
+      code: "aborted",
     })
   })
 })

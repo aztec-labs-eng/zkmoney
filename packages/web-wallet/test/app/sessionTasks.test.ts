@@ -163,8 +163,11 @@ describe("an account session's tasks", () => {
     expect(new Set(asked)).toEqual(new Set([MANIFEST_URL]))
   })
 
-  it("need the catch-up and wallet-opened ports only while the groups that read them run", () => {
-    const { catchUp, markWalletOpened, ...phone } = webPorts(testDemo(), Network.TESTNET)
+  it("need the catch-up, wallet-opened and fixed-report ports only while the groups that read them run", () => {
+    const { catchUp, markWalletOpened, fixedBugReports, ...phone } = webPorts(
+      testDemo(),
+      Network.TESTNET,
+    )
     const front = (ports: FrontPorts) => ({
       front: (page: SessionDeps["page"]) => webFront(page, ports),
     })
@@ -195,6 +198,12 @@ describe("an account session's tasks", () => {
       expect.objectContaining({
         code: "config.invalid",
         detail: expect.stringContaining("catchUp port"),
+      }),
+    )
+    expect(() => open([], {}, {}, front({ ...phone, catchUp, markWalletOpened }))).toThrow(
+      expect.objectContaining({
+        code: "config.invalid",
+        detail: expect.stringContaining("fixedBugReports port"),
       }),
     )
   })

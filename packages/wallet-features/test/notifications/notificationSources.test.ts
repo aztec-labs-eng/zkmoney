@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
   memoryStore,
+  type BugReport,
   type FeedBase,
   type Milestones,
   type Operations,
   type PreviousMove,
+  type RecordSet,
 } from "@obsidion/front-core/headless"
 import { notificationSources, type BellRows } from "../../src/notifications/notifications"
 
@@ -19,6 +21,7 @@ async function sourcesOf(
   rotations: FeedBase["rotations"],
   previousMove: PreviousMove | "unread",
   rotationsFailed = false,
+  bugReports: RecordSet<BugReport> = read([]),
 ) {
   const feed = {
     oldVersionWithdrawals: [],
@@ -46,7 +49,7 @@ async function sourcesOf(
     operations,
     memoryStore<string | undefined>(undefined).readonly,
     memoryStore<PreviousMove | undefined | "unread">(previousMove).readonly,
-    memoryStore(read([])).readonly,
+    memoryStore(bugReports).readonly,
   )
   sources.subscribe(() => {})
   await Promise.resolve()
@@ -70,6 +73,13 @@ describe("the bell's sources", () => {
     expect(sources.loaded).toBe(false)
     expect(sources.rotations).toEqual(rotations)
     expect(sources.previousMove).toEqual(move === "unread" ? undefined : move)
+  })
+
+  it.each<[string, RecordSet<BugReport>]>([
+    ["unread", { records: [], loaded: false, failed: false }],
+    ["failed", { records: [], loaded: false, failed: true }],
+  ])("are not loaded while the bug reports are %s", async (_, bugReports) => {
+    expect((await sourcesOf([], MOVING, false, bugReports)).loaded).toBe(false)
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {

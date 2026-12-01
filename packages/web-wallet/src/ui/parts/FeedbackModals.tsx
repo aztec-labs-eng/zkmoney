@@ -188,7 +188,7 @@ export function BugReportModal({
     const report = await sendBugReport(text, analytics, demo, network)
     if (report === undefined) return false
     // The email is out: a failed save must neither hold the sheet nor send the report again.
-    await bestEffort("unknown", onSent(report.id, report.text))
+    await bestEffort("storage.unavailable", onSent(report.id, report.text))
     setSent(report.text)
     return true
   })

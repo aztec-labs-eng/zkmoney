@@ -1,6 +1,6 @@
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import type { FixedBugReports } from "@obsidion/front-core"
+import type { FixedBugReports } from "@obsidion/wallet-features/flows/settings/bugReportChecks"
 import type { DemoMode } from "../dev/demoFlag"
 import { analyticsUrl, appVersion, type Analytics } from "./analytics"
 
@@ -82,15 +82,35 @@ export async function sendBugReport(
   return sent ? report : undefined
 }
 
-/** `network`'s published list of fixed reports; empty on a demo page and before CI first publishes. */
+/**
+ * `network`'s published list of fixed reports, with each fix's time in ms; empty on a demo page and
+ * before CI first publishes. An entry whose time does not parse is left out, so no fix is saved
+ * without its time.
+ */
 export const fixedBugReports =
   (demo: Pick<DemoMode, "active">, network: Network): FixedBugReports =>
   async (signal) => {
     if (demo.active()) return {}
+    const unread = (e: unknown) =>
+      new WalletError(signal.aborted ? "aborted" : "bugReport.fixesUnread", "fixed bug reports", {
+        cause: e,
+      })
     const res = await fetch(`${FIXED_BUG_REPORTS_URL}/${bugReportNetwork(network)}.json`, {
       signal,
+    }).catch((e: unknown) => {
+      throw unread(e)
     })
     if (res.status === 404) return {}
-    if (!res.ok) throw new WalletError("unknown", `fixed bug reports: ${res.status}`)
-    return (await res.json()) as Readonly<Record<string, string>>
+    if (!res.ok) throw new WalletError("bugReport.fixesUnread", `fixed bug reports: ${res.status}`)
+    const body: unknown = await res.json().catch((e: unknown) => {
+      throw unread(e)
+    })
+    if (typeof body !== "object" || body === null || Array.isArray(body))
+      throw new WalletError("bugReport.fixesUnread", "fixed bug reports: not an object")
+    return Object.fromEntries(
+      Object.entries(body).flatMap(([id, at]) => {
+        const ms = typeof at === "string" ? Date.parse(at) : Number.NaN
+        return Number.isFinite(ms) ? [[id, ms] as const] : []
+      }),
+    )
   }

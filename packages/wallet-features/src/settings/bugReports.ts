@@ -2,8 +2,15 @@ import type { BugReport, RecordSet } from "@obsidion/front-core/headless"
 import { fmt } from "../fmt"
 import copy from "./BugReportsScreen/BugReportsScreen.copy"
 
+/**
+ * Whether Settings lists the bug reports: once one is sent, and while the list can't be read, so a
+ * failed read never reads as none sent.
+ */
+export const bugReportsListed = ({ records, failed }: RecordSet<BugReport>): boolean =>
+  failed || records.length > 0
+
 /** How many of the reports this device sent the team fixed. */
-export const fixedBugReports = ({ records }: RecordSet<BugReport>): number =>
+export const fixedBugReportCount = ({ records }: RecordSet<BugReport>): number =>
   records.filter((report) => report.fixedAt !== undefined).length
 
 /** "today", or the month and day `ms` fell on. */

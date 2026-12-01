@@ -262,6 +262,7 @@ export const errorCatalog = {
   "move.overspent": { words: copy["move.overspent"] },
   "move.signerUnreachable": { words: copy["move.signerUnreachable"] },
   "node.identityMismatch": {},
+  "bugReport.fixesUnread": {},
   "storage.unavailable": {},
   "timeout": {},
   "aborted": {},

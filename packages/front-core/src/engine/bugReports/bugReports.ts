@@ -3,11 +3,9 @@
  * the team; a published list of fixed ids says when the team fixed it, and the words never leave the
  * device again.
  */
-import { bestEffort } from "../errors"
 import type { Database } from "../store/database"
 import { persistentStore, type RecordSet } from "../store/persistentStore"
 import { derived, type ReadonlyStore } from "../store/store"
-import { task, type Task } from "../runtime/runtime"
 import { bugReportTransition, type BugReportEvent } from "./bugReportTransition"
 
 export interface BugReport {
@@ -43,44 +41,4 @@ export function createBugReports({ db, now }: { db: Database; now: () => number 
     sent: (id, text) => apply(id, { type: "sent", id, text, at: now() }),
     fixed: (id, at) => apply(id, { type: "fixed", at }),
   }
-}
-
-/**
- * Reads the list CI publishes of the fixed reports on this wallet's network: each id, with when it
- * was published (ISO 8601). Empty before CI first publishes.
- */
-export type FixedBugReports = (signal: AbortSignal) => Promise<Readonly<Record<string, string>>>
-
-export const BUG_REPORT_CHECK_MS = 10 * 60_000
-
-/**
- * Reads the published list while the page shows and some report is still open, and saves the fix of
- * each open report it holds.
- */
-export function bugReportChecks({
-  reports,
-  check,
-}: {
-  reports: Pick<BugReports, "list" | "fixed">
-  check: FixedBugReports
-}): Task {
-  const open = derived([reports.list], ({ records }) =>
-    records.filter((r) => r.fixedAt === undefined).map((r) => r.id),
-  )
-  return task("bugReportChecks", {
-    needs: {},
-    when: derived([open], (ids) => ids.length > 0),
-    every: BUG_REPORT_CHECK_MS,
-    run: async ({ signal }) => {
-      const published = await bestEffort("unknown", check(signal))
-      const fixes = open.get().flatMap((id) => {
-        const at = published?.[id]
-        return at === undefined ? [] : [{ id, at: Date.parse(at) }]
-      })
-      for (const { id, at } of fixes) {
-        if (signal.aborted) return
-        await reports.fixed(id, at)
-      }
-    },
-  })
 }
