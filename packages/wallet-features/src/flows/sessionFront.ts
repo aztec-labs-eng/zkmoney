@@ -129,6 +129,7 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
+import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
@@ -321,14 +322,7 @@ const broadcastGate = (
     return result
   },
   busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
+  describe: broadcastOperation,
 })
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */

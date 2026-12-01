@@ -33,7 +33,9 @@ import {
   createRegistrationBroadcaster,
   currentRegistration,
   deriveAllowanceState,
+  dropBroadcast,
   goldenTicketCoverage,
+  landBroadcast,
   latestChainSeconds,
   linkIdFor,
   linkIdOf,
@@ -152,6 +154,7 @@ import {
   type RegistrationBroadcastStores,
   type RegistrationRebuildFront,
 } from "../broadcasts/registrationExecutor"
+import { oweSentBroadcast } from "../broadcasts/oweSentBroadcast"
 
 /** How long a fresh link stays claimable when the creator picks no expiry. */
 export const DEFAULT_CLAIM_WINDOW_DAYS = 30
@@ -1255,6 +1258,8 @@ async function registrationPublish(
   const { sipaDeposits: store, holdBroadcast, registrationPayloads } = deps.session
   await store.ready
   const job = () => broadcastJob(store.view.get().records, address)
+  const { db, operations, page } = deps.session
+  const writes = { db, store, operations, now: page.now }
   try {
     await within(broadcastAttemptEnded(store.view, address), "registration publish", {
       ms: PUBLISH_SETTLE_MS,
@@ -1269,7 +1274,8 @@ async function registrationPublish(
   const landed = async (): Promise<void> => {
     registrationPayloads.delete(address)
     await deps.session.registrations.broadcastSent(address)
-    if (job()) await store.apply(address, { type: "broadcastLanded" })
+    const held = job()
+    if (held) await landBroadcast(writes, held)
   }
   if (job()?.state === "landed") {
     await landed()
@@ -1301,13 +1307,14 @@ async function registrationPublish(
   }
   await cacheFreshClaim(sender, built.payload)
   const calls = batched ? await registrationBroadcastCalls(sender, built.payload) : undefined
-  if (job()) await store.apply(address, { type: "broadcastAbandoned" })
+  if (job()) await dropBroadcast(writes, address)
   const owed = (txHash: string) =>
-    store.oweBroadcast(address, {
-      kind: "registration",
-      source: { type: "registration", account: record.account },
+    oweSentBroadcast(
+      deps.session,
+      address,
+      { kind: "registration", source: { type: "registration", account: record.account } },
       txHash,
-    })
+    )
   return {
     calls,
     /**
