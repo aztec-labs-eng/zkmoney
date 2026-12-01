@@ -468,8 +468,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       throw e
     }
     if (!ours()) return true
-    // The tag the account record names was this key's registration: once the ledger holds no claim
-    // for the key, that tag is claimed again.
+    // The tag the account record names was this key's registration: once account-service's claim
+    // records hold nothing for the key, that tag is claimed again.
     const { recordTag } = result
     if (nameHashes.length === 0 && !recordTag) return false
     // The attempt's own tag, the tag this browser remembers, then the name the passkey carries: each

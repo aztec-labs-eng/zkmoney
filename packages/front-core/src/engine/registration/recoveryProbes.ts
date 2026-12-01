@@ -32,7 +32,7 @@ export type RecordRead = (msk: Fr) => Promise<AccountRecord | undefined>
 
 /**
  * The account record a registration or rotation broadcast sealed under the master key: only the
- * key's holder can have written it, and it outlives the claim ledger's retention.
+ * key's holder can have written it, and it outlives account-service's claim records.
  */
 export function recordCandidateProbe(read: RecordRead): CandidateProbe {
   return async (msk) => ((await read(msk)) ? "anchored" : "absent")
@@ -40,11 +40,11 @@ export function recordCandidateProbe(read: RecordRead): CandidateProbe {
 
 /**
  * A sign-in's anchors, in trust order: the Registry, then the account record, then
- * account-service's claim ledger. A passkey that signed up and never paid has no Registry record;
+ * account-service's claim records. A passkey that signed up and never paid has no Registry record;
  * its registration broadcast sealed an account record under its master key, and its tag was
- * reserved through account-service under the same bootstrap key, so the ledger names it too. The
- * Registry decides first, so an anchor that cannot answer only ever reaches the keys it has never
- * seen registered.
+ * reserved through account-service under the same bootstrap key, so the claim records name it too.
+ * The Registry decides first, so an anchor that cannot answer only ever reaches the keys it has
+ * never seen registered.
  */
 export function anchorTiers(
   config: ProbeConfig,
@@ -111,7 +111,7 @@ export function boundGrantCandidateProbe(
     (await lookup(nameHash, token, deriveBootstrapKey(msk), config)) ? "anchored" : "absent"
 }
 
-/** A sign-in's outside anchors, with a presented bound grant just before the claim ledger. */
+/** A sign-in's outside anchors, with a presented bound grant before the claim ledger. */
 export function enterTiers(
   config: ProbeConfig,
   generations: OxideIdentityDeps,

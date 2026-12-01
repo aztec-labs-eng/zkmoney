@@ -1782,10 +1782,10 @@ describe("lookupPasskeyByTag", () => {
   })
 
   it("a tag no account holds yet carries the ids its credential list names; an account's tag reads no list", async () => {
-    const listed = vi.fn(async (tag: string) => (tag === "ledger" ? [id(7)] : []))
+    const listed = vi.fn(async (tag: string) => (tag === "dana" ? [id(7)] : []))
     const withList = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage, listed })
     h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
-    expect(await withList("ledger")).toEqual({ kind: "notFound", listed: [id(7)] })
+    expect(await withList("dana")).toEqual({ kind: "notFound", listed: [id(7)] })
     expect(await withList("nobody")).toEqual({ kind: "notFound" })
     listed.mockClear()
     resolved()

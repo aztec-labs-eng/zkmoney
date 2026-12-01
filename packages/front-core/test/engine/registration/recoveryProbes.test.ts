@@ -44,7 +44,7 @@ describe("enterTiers", () => {
     ).toEqual(["registry", "name-grant", "reservation"])
   })
 
-  it("asks the account record after the Registry and before the grant and the claim ledger", async () => {
+  it("asks the account record after the Registry, before the grant and account-service's claim records", async () => {
     const records = async () => undefined
     const grant = { nameHash: `0x${"ab".repeat(32)}` as Hex, token: "grant-token" }
     const config = { accountServiceTestMode: false } as never

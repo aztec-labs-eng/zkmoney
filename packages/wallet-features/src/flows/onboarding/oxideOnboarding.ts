@@ -725,7 +725,8 @@ async function enterOnce(
       backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
-    // A backup the sweep has yet to install, which a Ledger also reaches with no user handle.
+    // A backup the sweep has yet to install, which a non-discoverable passkey also reaches with no
+    // user handle.
     if (installed === "none" && !installedKey && !backupKey) {
       backupKey = await recoveryWithinBudget(
         () => backupFromPointer(begun, reads),
