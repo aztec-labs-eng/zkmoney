@@ -112,7 +112,7 @@ export function assertFaucetAccess(
   }
 }
 
-/** Must match an authorized redirect URI on the Google OAuth client; /auth/google/callback is rewritten to the api function in vercel.json. */
+/** Must match an authorized redirect URI on the Google OAuth client; both HTTP shims route /auth/google/callback to the callback handler. */
 export function oauthCallbackUrl(req: { headers: IncomingHttpHeaders }): string {
   return `${requestBaseUrl(req)}/auth/google/callback`
 }

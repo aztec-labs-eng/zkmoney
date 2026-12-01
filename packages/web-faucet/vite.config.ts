@@ -4,16 +4,13 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import react from "@vitejs/plugin-react-swc"
 import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from "vite"
+import type { FaucetRequest, FaucetResponse } from "./api/_lib/http.js"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth } from "./api/_lib/basicAuth.js"
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url))
 const ROUTE = /^[a-z0-9/_-]+$/
 
-type DevResponse = ServerResponse & {
-  status(code: number): DevResponse
-  json(body: unknown): DevResponse
-  redirect(status: number, location: string): DevResponse
-}
+type DevResponse = ServerResponse & FaucetResponse
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
@@ -40,9 +37,9 @@ async function invoke(
     const prior = query[key]
     query[key] = prior === undefined ? value : [...(Array.isArray(prior) ? prior : [prior]), value]
   }
-  // The dev server is plain http; on Vercel the platform sets this header.
+  // The dev server is plain HTTP; the AWS adapter pins HTTPS.
   req.headers["x-forwarded-proto"] ??= "http"
-  const vreq = Object.assign(req, { query, body: await readBody(req) })
+  const vreq: FaucetRequest = Object.assign(req, { query, body: await readBody(req) })
   const vres = Object.assign(res, {
     status(code: number) {
       res.statusCode = code
@@ -64,9 +61,8 @@ async function invoke(
   await mod.default(vreq, vres)
 }
 
-// Serves the api/ Vercel functions from the Vite dev server itself, so `pnpm dev`
-// is the only process local dev needs. Mirrors the /auth/google/callback rewrite
-// from vercel.json and loads .env.local into process.env like Vercel does.
+// Serve the API handlers and Google callback alias in the local Vite process,
+// loading local environment files into process.env.
 function devApi(): Plugin {
   return {
     name: "dev-api",
@@ -80,7 +76,7 @@ function devApi(): Plugin {
       server.middlewares.use(async (req, res, next) => {
         let url: URL
         try {
-          // Same site-wide basic-auth gate the Vercel edge middleware applies.
+          // Use the same site-wide basic-auth gate as the AWS adapter.
           const { verdict, setCookie } = await gateBasicAuth(req.headers)
           if (verdict === "challenge") {
             res.statusCode = 401

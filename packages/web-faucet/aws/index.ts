@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadSecretsIntoEnv } from "@obsidion/service-runtime/secrets"
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest } from "../api/_lib/http.js"
 import config from "../api/config.js"
 import resolve from "../api/resolve.js"
 import drip from "../api/drip.js"
@@ -48,8 +48,8 @@ const mime: Record<string, string> = {
 }
 let ready: Promise<void> | undefined
 
-function readQuery(raw: string): VercelRequest["query"] {
-  const query: VercelRequest["query"] = Object.create(null)
+function readQuery(raw: string): FaucetRequest["query"] {
+  const query: FaucetRequest["query"] = Object.create(null)
   for (const [key, value] of new URLSearchParams(raw)) {
     const prior = query[key]
     if (Array.isArray(prior)) prior.push(value)
@@ -120,7 +120,7 @@ export async function handler(event: Event) {
       throw new Error("Invalid origin")
     }
     operation = "handle_request"
-    const headers: VercelRequest["headers"] = {
+    const headers: FaucetRequest["headers"] = {
       "authorization": event.headers.authorization,
       "content-type": event.headers["content-type"],
       "cookie": event.cookies?.join("; ") ?? event.headers.cookie,
@@ -146,7 +146,7 @@ export async function handler(event: Event) {
     const route = routes[rawPath]
     if (route) {
       const req = { method, headers, query: readQuery(event.rawQueryString), body: readJson(event) }
-      return route(req as VercelRequest, res as unknown as VercelResponse)
+      return route(req, res)
     }
     if (rawPath.startsWith("/api/")) return res.status(404, "Not found")
     if (method !== "GET" && method !== "HEAD") return res.status(405)

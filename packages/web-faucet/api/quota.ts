@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest, FaucetResponse } from "./_lib/http.js"
 // Explicit .js extensions: the deployed function runs as native Node ESM.
 import { clientIp, cooldownKeys } from "./_lib/actor.js"
 import { AuthError, assertFaucetAccess, parseAllowedDomains, readSession } from "./_lib/auth.js"
@@ -10,7 +10,7 @@ import { classifyRecipient, RecipientError } from "./_lib/recipient.js"
 // Test endpoint: consumes exactly the cooldown a real drip would, without
 // touching a chain. Always requires an authenticated, whitelisted session,
 // whatever the target network's own gate is.
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: FaucetRequest, res: FaucetResponse) {
   res.setHeader("Cache-Control", "no-store")
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" })

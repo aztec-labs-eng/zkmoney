@@ -150,13 +150,6 @@ output "web_faucet" {
   } : null
 }
 
-# Adopts the hand-made record. Delete the import once the importing apply has landed.
-import {
-  for_each = local.production ? toset([local.faucet_host]) : toset([])
-  to       = aws_route53_record.web_faucet[0]
-  id       = "${data.aws_route53_zone.apex.zone_id}_${each.key}_CNAME"
-}
-
 resource "aws_route53_record" "web_faucet" {
   count   = local.faucet
   zone_id = data.aws_route53_zone.apex.zone_id

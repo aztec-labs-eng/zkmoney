@@ -68,9 +68,9 @@ describe("oauthCallbackUrl", () => {
   it("derives the base from forwarded headers when PUBLIC_BASE_URL is unset", () => {
     expect(
       oauthCallbackUrl({
-        headers: { "x-forwarded-proto": "https", "x-forwarded-host": "obsidion-faucet.vercel.app" },
+        headers: { "x-forwarded-proto": "https", "x-forwarded-host": "faucet.example" },
       }),
-    ).toBe("https://obsidion-faucet.vercel.app/auth/google/callback")
+    ).toBe("https://faucet.example/auth/google/callback")
   })
 })
 

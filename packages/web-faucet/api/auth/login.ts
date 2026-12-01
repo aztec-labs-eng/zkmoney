@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto"
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest, FaucetResponse } from "../_lib/http.js"
 // Explicit .js extensions: the deployed function runs as native Node ESM.
 import {
   GOOGLE_AUTH_URL,
@@ -10,7 +10,7 @@ import {
 } from "../_lib/auth.js"
 import { serializeCookie } from "../_lib/cookies.js"
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: FaucetRequest, res: FaucetResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" })
   }
@@ -21,8 +21,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.redirect(302, "/?auth_error=not_configured")
   }
 
-  // Google only accepts registered redirect URIs and Vercel deployment/branch
-  // hostnames are unbounded, so bounce sign-in to the canonical host first;
+  // Google only accepts registered redirect URIs, so bounce sign-in from an
+  // alternate hostname to the canonical host first;
   // the state cookie and callback then live there too.
   const canonical = process.env.PUBLIC_BASE_URL?.replace(/\/+$/, "")
   const origin = requestOrigin(req)

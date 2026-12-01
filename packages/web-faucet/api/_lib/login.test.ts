@@ -47,7 +47,7 @@ describe("GET /api/auth/login", () => {
 
   it("bounces sign-in from a non-canonical host to the canonical one", async () => {
     process.env.PUBLIC_BASE_URL = "https://faucet.zk.money"
-    const res = await run({ host: "obsidion-faucet-abc123-team.vercel.app" })
+    const res = await run({ host: "alternate.example" })
     expect(res.statusCode).toBe(302)
     expect(res.redirectedTo).toBe("https://faucet.zk.money/api/auth/login")
   })

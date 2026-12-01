@@ -1,5 +1,4 @@
-// Cooldown store. With Upstash Redis configured (env vars auto-injected by the
-// Vercel marketplace integration) the limit is atomic and shared across all
+// Cooldown store. With Upstash Redis configured, the limit is atomic and shared across all
 // serverless instances; without it, falls back to per-instance memory (local
 // dev). An attempt consumes the window at check time, so concurrent duplicates
 // collapse to one drip and a failed send still burns the window. Store outages

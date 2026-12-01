@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest, FaucetResponse } from "./_lib/http.js"
 import {
   BaseError,
   createPublicClient,
@@ -104,7 +104,7 @@ async function send(network: NetworkConfig, to: `0x${string}`): Promise<`0x${str
   return txHash
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: FaucetRequest, res: FaucetResponse) {
   res.setHeader("Cache-Control", "no-store")
   if (req.method !== "POST") {
     return res.status(405).json({ error: "Method not allowed" })

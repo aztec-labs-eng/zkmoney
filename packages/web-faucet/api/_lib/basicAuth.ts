@@ -1,5 +1,5 @@
 // Optional site-wide HTTP basic auth, on when BASIC_AUTH_USER is set (empty
-// counts as unset). Shared by the Vercel edge middleware and the dev server,
+// counts as unset). Shared by the AWS adapter and the dev server,
 // so no Node APIs here.
 import { parseCookies, serializeCookie } from "./cookies.js"
 

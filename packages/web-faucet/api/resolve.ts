@@ -1,9 +1,9 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest, FaucetResponse } from "./_lib/http.js"
 // Explicit .js extensions: the deployed function runs as native Node ESM.
 import { lookupEnsAddress } from "./_lib/ens.js"
 import { classifyRecipient, RecipientError } from "./_lib/recipient.js"
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: FaucetRequest, res: FaucetResponse) {
   // Never cache: stealth-address names must resolve fresh every time.
   res.setHeader("Cache-Control", "no-store")
   if (req.method !== "GET") {

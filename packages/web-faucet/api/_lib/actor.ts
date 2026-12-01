@@ -1,8 +1,8 @@
 // Shared by the drip and quota endpoints so both consume identical keys.
 
-import type { IncomingMessage } from "node:http"
+import type { FaucetRequest } from "./http.js"
 
-export function clientIp(req: Pick<IncomingMessage, "headers" | "socket">): string {
+export function clientIp(req: Pick<FaucetRequest, "headers" | "socket">): string {
   const forwarded = req.headers["x-forwarded-for"]
   const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(",")[0]?.trim()
   return first || req.socket?.remoteAddress || "unknown"

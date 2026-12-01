@@ -2,7 +2,7 @@
 //   config.json — public per-network values (chain, token, amount, mode)
 //   .env        — secrets and endpoints (private keys, <ID>_RPC_URL, ENS_RPC_URL)
 // Retired knobs (<ID>_TOKEN_ADDRESS env, config rpcUrl) fail loudly if set.
-// config.json is loaded via createRequire so Vercel's file tracing bundles it.
+// config.json is loaded relative to this module and included in the AWS ZIP.
 
 import { createRequire } from "node:module"
 import { mainnet, sepolia } from "viem/chains"

@@ -1,4 +1,4 @@
-import type { VercelRequest, VercelResponse } from "@vercel/node"
+import type { FaucetRequest, FaucetResponse } from "../_lib/http.js"
 // Explicit .js extensions: the deployed function runs as native Node ESM.
 import {
   GOOGLE_TOKEN_URL,
@@ -14,7 +14,7 @@ function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: FaucetRequest, res: FaucetResponse) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method not allowed" })
   }
