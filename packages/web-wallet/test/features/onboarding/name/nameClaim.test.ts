@@ -179,7 +179,7 @@ describe("requireNameClaim refusal handling", () => {
     const onNotice = vi.fn()
 
     const pending = requireNameClaim(claimant(), RECORD, KEYS, { onNotice })
-    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.advanceTimersByTimeAsync(2_000)
 
     expect((await pending).signature).toBe("0xbeef")
     expect(mocks.signDomain).toHaveBeenCalledTimes(2)

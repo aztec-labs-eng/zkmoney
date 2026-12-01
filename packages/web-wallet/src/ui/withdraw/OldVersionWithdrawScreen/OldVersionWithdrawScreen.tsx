@@ -12,12 +12,11 @@ import {
   WALLET_TOKEN_SYMBOL,
   WITHDRAW_RELAYER_TIP,
 } from "@obsidion/core/constants"
-import { savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
+import { bestEffort, savingsValue, refundedMoves, type L1ExitStage } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { estimateFrozenSelfRefundCost, planFrozenSelfRefunds } from "@obsidion/sdk"
 import { l1PublicClient } from "../../../config/oxideTuple"
 import type { PageFacts } from "@obsidion/wallet-features/flows/pageChain"
-import { showReportableError } from "../../../errors/errorModal"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { tokenAtomicFloor, usdAtomicFloor, usdBalance } from "../../parts/format"
 import { useScreenedAddress } from "../../parts/screening"
@@ -175,18 +174,18 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
           .catch((e) => {
             if (!live) return
             setFeeFailed(true)
-            showReportableError(e, "withdraw:zk-money-fee")
+            session.page.platform.errors.report(e, "withdraw:zk-money-fee")
           })
         // The estimate is optional: without it the screens name the gas without a figure.
-        refundGasUsd(session.page, reads)
-          .then((usd) => live && setGasUsd(usd))
-          .catch((e) => console.warn("withdraw: gas estimate failed", e))
+        void bestEffort("withdraw.gasUnestimated", refundGasUsd(session.page, reads)).then(
+          (usd) => live && setGasUsd(usd),
+        )
       })
       .catch((e) => {
         if (!live) return
         setFailed(true)
         setFeeFailed(true)
-        showReportableError(e, "withdraw:old-version-scan")
+        session.page.platform.errors.report(e, "withdraw:old-version-scan")
       })
     return () => {
       live = false
@@ -255,7 +254,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     } catch (e) {
       noteOldVersionWithdrawn()
       if (!flowCancelled(session.page.platform)(e))
-        showReportableError(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
+        session.page.platform.errors.report(e, "withdraw:zk-money", { title: "Withdrawal stopped" })
       setScan((n) => n + 1)
     } finally {
       setZkStage(undefined)
@@ -325,7 +324,9 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
     } catch (e) {
       if (moved) noteOldVersionWithdrawn()
       if (!flowCancelled(session.page.platform)(e) && !isWalletRejection(e))
-        showReportableError(e, "withdraw:old-version", { title: "Withdrawal stopped" })
+        session.page.platform.errors.report(e, "withdraw:old-version", {
+          title: "Withdrawal stopped",
+        })
       setScan((n) => n + 1)
     } finally {
       setStage(undefined)

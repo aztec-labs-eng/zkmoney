@@ -77,6 +77,7 @@ export function harness(opts: {
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
   const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
+    now: () => Date.now(),
     source,
     db: transfers.db,
     transactionStore: transfers,

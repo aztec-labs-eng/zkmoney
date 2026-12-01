@@ -28,6 +28,8 @@ export interface SipaClaimsNode {
 }
 
 export interface SipaClaimDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   store: Pick<SipaDeposits, "byRecipient" | "applyAll">
   node: SipaClaimsNode
   /** The recipient whose sweeps this run claims. */
@@ -122,7 +124,7 @@ export async function claimSipaDeposits(deps: SipaClaimDeps): Promise<SipaClaimR
       deps.store.applyAll([
         [
           item.record.sipaAddress,
-          { type: "claimLanded", inboxIndex: item.sweep.inboxIndex, at: Date.now() },
+          { type: "claimLanded", inboxIndex: item.sweep.inboxIndex, at: deps.now() },
         ],
       ]),
     )

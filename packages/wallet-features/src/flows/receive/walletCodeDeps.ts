@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   derived,
   isUnfundedSipaDeposit,
@@ -56,11 +57,11 @@ export function walletCodeDeps(
     codes: receiveCodes,
     id: receiveCodeId(networkId, tag),
     requester,
-    readyAddress: () =>
-      sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS).catch((err) => {
-        console.warn("[receive] no ready address:", err)
-        return null
-      }),
+    readyAddress: async () =>
+      (await bestEffort(
+        "receive.addressUnread",
+        sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS),
+      )) ?? null,
     mint: async (args) => {
       const info = await (await token.ready()).fetchTokenInformation()
       return createAndStoreRequestLink(

@@ -185,6 +185,7 @@ export function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     registrations: store.registrations,
     turn: createTurn(),
+    now: () => Date.now(),
     ...over,
   }
   return { deps: deps as never, ...store, signDomain, l1 }
@@ -215,6 +216,7 @@ export function resumeDeps(
       void (await store.registrations.apply(r.sipaAddress, event)),
     turn: createTurn(),
     pace: createPace(),
+    now: () => Date.now(),
     ...over,
   }
   return { deps: deps as never, ...store, record: full, deposits, l1 }

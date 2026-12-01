@@ -21,6 +21,8 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
+import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"
@@ -130,6 +132,16 @@ function Activity({ pages }: { pages: TransferPages }) {
           ))}
         </div>
         {!savings && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+        {!savings && hydrated && feed.oldVersionWithdrawalsUnread && (
+          <OldVersionWithdrawalsNotice
+            retry={() =>
+              void bestEffort(
+                "storage.unavailable",
+                getOldVersionWithdrawalStore(sessionPage.platform.storage.account).load(),
+              )
+            }
+          />
+        )}
         {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
         {!savings && filter === "Pending" && (
           <NonContactRequestsEntry className={styles.activityRequestsEntry} />
@@ -174,7 +186,10 @@ function Activity({ pages }: { pages: TransferPages }) {
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
-              const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
+              const name = activityCsvFileName(
+                new Date(sessionPage.now()),
+                savings ? "savings" : "main",
+              )
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
               // Every row, read once for the file, and every transfer this device made.
               const csv = transfers.all().then((rows) =>

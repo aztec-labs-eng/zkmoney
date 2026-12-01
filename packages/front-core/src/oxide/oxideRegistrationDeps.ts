@@ -407,35 +407,32 @@ export function createRegistrationDepositReader(deps: {
   const scheduleHolder = deps.registrationController ?? deps.registry
   let immutables: Promise<RegistrationSchedule | undefined> | undefined
   const registrationImmutables = () =>
-    (immutables ??= Promise.all([
-      deps.publicClient.readContract({
-        address: scheduleHolder,
-        abi: REGISTRATION_IMMUTABLES_ABI,
-        functionName: "REGISTRATION_MIN",
-      }),
-      deps.publicClient.readContract({
-        address: scheduleHolder,
-        abi: REGISTRATION_IMMUTABLES_ABI,
-        functionName: "REGISTRATION_FEE",
-      }),
-    ]).then(
-      ([min, fee]) => ({ min, fee }),
-      (err) => {
-        immutables = undefined
-        logger.warn("registration immutables read failed; the schedule stays unknown", {
-          error: String(err),
-        })
-        return undefined
-      },
-    ))
+    (immutables ??= bestEffort(
+      "registration.feeUnread",
+      Promise.all([
+        deps.publicClient.readContract({
+          address: scheduleHolder,
+          abi: REGISTRATION_IMMUTABLES_ABI,
+          functionName: "REGISTRATION_MIN",
+        }),
+        deps.publicClient.readContract({
+          address: scheduleHolder,
+          abi: REGISTRATION_IMMUTABLES_ABI,
+          functionName: "REGISTRATION_FEE",
+        }),
+      ]).then(([min, fee]) => ({ min, fee })),
+    ).then((schedule) => {
+      if (!schedule) immutables = undefined
+      return schedule
+    }))
   let sweepFee: Promise<bigint | undefined> | undefined
   const implementationSweepFee = () =>
-    (sweepFee ??= readDepositFee(deps.publicClient, deps.registrationRoute).catch((err) => {
-      sweepFee = undefined
-      logger.warn("registration sweep fee read failed; the floor stays unknown", {
-        error: String(err),
-      })
-      return undefined
+    (sweepFee ??= bestEffort(
+      "registration.feeUnread",
+      readDepositFee(deps.publicClient, deps.registrationRoute),
+    ).then((fee) => {
+      if (fee === undefined) sweepFee = undefined
+      return fee
     }))
   return {
     readFunding: async (sipa) => {

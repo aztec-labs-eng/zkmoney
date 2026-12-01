@@ -1,4 +1,4 @@
-import type { PriceOracle, TokenPriceSource } from './price_oracle.js';
+import type { PriceOracle, TokenPriceSource } from '@obsidion/app-client/price_oracle/price_oracle.js';
 
 const ONE_USD = 10n ** 18n;
 

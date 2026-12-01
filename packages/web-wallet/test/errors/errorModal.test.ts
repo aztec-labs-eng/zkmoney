@@ -1,131 +1,92 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
+import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { LIMITS_DOCS_URL } from "../../src/lib/links"
-import {
-  type ErrorModalPayload,
-  outOfMemoryCopy,
-  reportEnv,
-  showErrorModal,
-  showReportableError,
-  subscribeErrorModal,
-} from "../../src/errors/errorModal"
-import { WalletError } from "@obsidion/core/errors"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { createErrorModal, errorPayload } from "../../src/errors/errorModal"
 import { testAnalytics } from "../support/analytics"
 
 const oom = () => Object.assign(new Error("Out of memory"), { name: "RangeError" })
+const step = { label: "Try the step", run: () => {} }
+const stepTitle = "Step stopped"
 
-function shown(error: unknown): ErrorModalPayload {
-  const seen: ErrorModalPayload[] = []
-  const unsub = subscribeErrorModal((p) => seen.push(p))
-  showReportableError(error, "paylink:create")
-  unsub()
-  expect(seen).toHaveLength(1)
-  return seen[0]!
-}
+describe("errorPayload over the catalog", () => {
+  const codes = Object.keys(errorCatalog) as ErrorCode[]
 
-describe("showReportableError", () => {
+  it.each(codes)("offers %s's report, button and link as its entry says", (code) => {
+    const entry: ErrorEntry = errorCatalog[code]
+    const payload = errorPayload(new WalletError(code), "test:step", { retry: step })
+    expect(!!payload.showReport).toBe(entry.severity === "failure")
+    if (entry.retry === "step") expect(payload.retry).toBe(step)
+    if (entry.retry === "reload") expect(payload.retry?.label).toBe(reload)
+    if (entry.retry === "none") expect(payload.retry).toBeUndefined()
+    expect(payload.link?.href).toBe(entry.link && LIMITS_DOCS_URL)
+  })
+
+  it.each(codes.filter((code) => (errorCatalog[code] as ErrorEntry).title))(
+    "shows %s under its own title over the call site's",
+    (code) => {
+      const payload = errorPayload(new WalletError(code), "test:step", { title: stepTitle })
+      expect(payload.title).toBe((errorCatalog[code] as ErrorEntry).title)
+    },
+  )
+
+  it("takes the call site's title for a code without one", () => {
+    const payload = errorPayload(new WalletError("tx.failed"), "test:step", { title: stepTitle })
+    expect(payload.title).toBe(stepTitle)
+  })
+})
+
+describe("errorPayload", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("shows a catalogued error's words alone, keeping its stack for the report", () => {
-    const retired = new WalletError("registration.addressRetired")
-    const payload = shown(retired)
-    expect(payload.message).toBe(errorCopy(retired))
-    expect(payload.detail).toBeUndefined()
-    expect(payload).toMatchObject({ error: retired, showReport: true })
-    const uncatalogued = new Error("rpc down")
-    expect(shown(uncatalogued).detail).toContain(uncatalogued.message)
-  })
-
-  it("keeps the detail of an unknown error, whose generic words say nothing", () => {
-    const unknown = new WalletError("unknown", "registration schedule unreadable")
-    expect(shown(unknown).detail).toContain(unknown.message)
-  })
-
-  it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
-    const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")
-    expect(shown(overCap).link?.href).toBe(LIMITS_DOCS_URL)
+  it("keeps the frames of each cause a failure wraps in its detail", () => {
+    const closed = new Error("socket closed")
+    const down = new Error("network down", { cause: closed })
+    const failed = new WalletError("identity.logoutFailed", undefined, { cause: down })
+    expect(errorPayload(failed, "identity:logout").detail).toBe(
+      [failed.stack, `Caused by: ${down.stack}`, `Caused by: ${closed.stack}`].join("\n"),
+    )
   })
 
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
-    const reload = vi.fn()
-    vi.stubGlobal("location", { reload })
+    const reloadPage = vi.fn()
+    vi.stubGlobal("location", { reload: reloadPage })
     const wedged = new WalletError("passkey.tabWedged")
-    const payload = shown(wedged)
+    const payload = errorPayload(wedged, "paylink:create")
 
     expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
     expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
-    expect(payload.retry?.label).toBe("Reload page")
+    expect(payload.retry?.label).toBe(reload)
     payload.retry!.run()
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
   })
 
-  it.each([
-    [
-      "parallel tasks that all ran out of memory",
-      new AggregateError([
-        new AggregateError([oom(), oom(), oom()]),
-        new AggregateError([oom(), oom(), oom(), oom()]),
-      ]),
-    ],
-  ])("tells the person to wait and reload for %s, and keeps the report", async (_, error) => {
-    const reload = vi.fn()
-    vi.stubGlobal("location", { reload })
-    const seen: ErrorModalPayload[] = []
-    const unsub = subscribeErrorModal((p) => seen.push(p))
-    showReportableError(error, "request-link:create", {
-      message: "The request link wasn't created — try again.",
-    })
-    unsub()
+  it("reads parallel tasks that all ran out of memory as out of memory, and keeps the report", async () => {
+    const reloadPage = vi.fn()
+    vi.stubGlobal("location", { reload: reloadPage })
+    const error = new AggregateError([
+      new AggregateError([oom(), oom(), oom()]),
+      new AggregateError([oom(), oom(), oom(), oom()]),
+    ])
+    const payload = errorPayload(error, "request-link:create", { message: "The step's own words" })
+    const entry = errorCatalog["browser.outOfMemory"]
 
-    expect(seen).toHaveLength(1)
-    expect(seen[0]).toMatchObject({
-      title: "Not enough memory",
-      message:
-        "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
+    expect(payload).toMatchObject({
+      title: entry.title,
+      message: entry.words,
       detail: error.stack,
       showReport: true,
       context: "request-link:create",
     })
-    expect(seen[0]!.retry?.label).toBe("Reload page")
-    seen[0]!.retry!.run()
-    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce())
+    payload.retry!.run()
+    await vi.waitFor(() => expect(reloadPage).toHaveBeenCalledOnce())
   })
 })
 
-describe("outOfMemoryCopy", () => {
-  it.each([
-    ["an aggregate with another failure", new AggregateError([oom(), new Error("boot failed")])],
-    ["an empty aggregate", new AggregateError([], "Out of memory")],
-  ])("does not match %s", (_, error) => {
-    expect(outOfMemoryCopy(error)).toBeUndefined()
-  })
-})
-
-describe("errorModal emitter", () => {
-  it("buffers pre-mount errors (capped at 3) and flushes on subscribe", () => {
-    for (let i = 0; i < 5; i++) showErrorModal({ title: `t${i}`, message: "m" })
-    const seen: string[] = []
-    const unsub = subscribeErrorModal((p) => seen.push(p.title))
-    expect(seen).toEqual(["t0", "t1", "t2"])
-
-    showErrorModal({ title: "live", message: "m" })
-    expect(seen).toEqual(["t0", "t1", "t2", "live"])
-
-    unsub()
-    showErrorModal({ title: "after", message: "m" })
-    expect(seen).toHaveLength(4)
-  })
-})
-
-describe("showReportableError with a value that is not an Error", () => {
-  function reported(raw: unknown): ErrorModalPayload {
-    let payload: ErrorModalPayload | undefined
-    const unsub = subscribeErrorModal((p) => (payload = p))
-    showReportableError(raw, "unhandled")
-    unsub()
-    return payload!
-  }
+describe("errorPayload with a value that is not an Error", () => {
+  const reported = (raw: unknown) => errorPayload(raw, "unhandled")
 
   it.each([
     [{ message: " ", shortMessage: "Request timed out" }, "Request timed out"],
@@ -160,19 +121,25 @@ describe("showReportableError with a value that is not an Error", () => {
   })
 })
 
-describe("showErrorModal", () => {
+describe("createErrorModal", () => {
   afterEach(() => vi.restoreAllMocks())
+
+  it("keeps a failure raised before any host shows it, with the device it was raised on", () => {
+    const { tracker } = testAnalytics().passkeys
+    const errors = createErrorModal(tracker)
+    errors.report(new WalletError("tx.failed"), "test:step")
+    expect(errors.shown.get()).toEqual([
+      expect.objectContaining({ context: "test:step", env: expect.anything() }),
+    ])
+  })
 
   it("shows the error without a device description when the device cannot be described", () => {
     const { tracker } = testAnalytics().passkeys
     vi.spyOn(tracker, "snapshot").mockImplementation(() => {
       throw new Error("no device")
     })
-    const seen: ErrorModalPayload[] = []
-    const unsub = subscribeErrorModal((p) => seen.push(p))
-    showErrorModal({ title: "t", message: "m" })
-    unsub()
-    expect(seen).toEqual([expect.objectContaining({ title: "t" })])
-    expect(reportEnv(tracker)).toBeUndefined()
+    const errors = createErrorModal(tracker)
+    errors.report(new WalletError("tx.failed"), "test:step")
+    expect(errors.shown.get()).toEqual([expect.objectContaining({ env: undefined })])
   })
 })

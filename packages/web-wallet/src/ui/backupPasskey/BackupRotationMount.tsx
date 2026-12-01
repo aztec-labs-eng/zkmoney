@@ -32,6 +32,7 @@ export function BackupRotationMount(): null {
       owns: (record) => ownsRotation(record, identity.get().value?.address),
       report: warnFailure,
       pace: session.page.pace,
+      now: session.page.now,
     })
     return () => driver.stop()
   }, [booted, ready, walletBuilt, identity, backupRotations, session])

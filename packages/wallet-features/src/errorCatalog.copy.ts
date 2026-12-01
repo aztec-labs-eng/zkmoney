@@ -17,6 +17,8 @@ export default {
   "account.passkeyLocked": "Unlock the installed account passkey to sign",
   "account.assertionUnverified": "The passkey's assertion did not verify",
   "account.firstPasskeyRequired": "Use your first passkey to approve this change",
+  "passkey.signerKeyMismatch":
+    "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
@@ -59,6 +61,8 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
+  "registration.walletDisconnected":
+    "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
@@ -68,7 +72,11 @@ export default {
   "contact.unverified": "Couldn't verify this contact. Try adding it again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
+  "connect.unreadable": "Couldn't read this code",
   "request.undelivered": "Request delivery failed: {reason}",
+  "request.undeclined": "We couldn't decline this request, so it's still open.",
+  "request.unread": "We couldn't open this request, so no funds were sent.",
+  "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
@@ -97,10 +105,23 @@ export default {
   "deposit.switchNetwork": "Switch to the registration network first.",
   "deposit.feeChanged": "The fee changed. Check the new amounts before sending.",
   "deposit.capacityChanged": "Network capacity changed. Review your deposit.",
+  "desktop.updateRequired": "Update zk.money Desktop to send this from your browser wallet.",
+  "desktop.sendOpen":
+    "zk.money Desktop is still waiting on an earlier transaction from your browser wallet. Finish or cancel it there. If your wallet no longer shows it, restart zk.money Desktop.",
+  "desktop.requestExpired": "This transaction expired. Try again.",
+  "desktop.requestStopped": "This transaction was stopped. Try again.",
+  "desktop.helperStopped": "{reason}",
+  "desktop.requestReplaced": "This transaction request was replaced by a newer one",
+  "desktop.helperFailed": "The browser page reported an error",
+  "desktop.requestTimedOut":
+    "Timed out waiting for the transaction from your browser. If you have already approved it, the deposit will still be detected automatically and will appear in your wallet.",
+  "desktop.recheckTimeout": "Checking this transaction took too long.",
+  "desktop.sendUnresolved":
+    "Your browser wallet may still send this transaction. If it does, zk.money detects it.",
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
-    "This deposit has already been swept. It will appear in your balance shortly.",
+    "This deposit has already been added. It will appear in your balance shortly.",
   "deposit.untrackedEmpty":
     "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
   "account.unlockWithPasskey": "Unlock your wallet with your passkey and try again.",
@@ -124,6 +145,8 @@ export default {
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
+  "recovery.tokenUnread":
+    "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
@@ -131,6 +154,8 @@ export default {
   "recovery.deployUnknown":
     "This deposit's address has not been deployed yet, and its deployment details could not " +
     "be reconstructed. The funds are safe at the deposit address.",
+  "recovery.depositEmpty": "This deposit address holds none of that token.",
+  "recovery.signedOut": "Sign in to look up this deposit.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
   "sweep.addressMismatch":
@@ -194,12 +219,25 @@ export default {
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
   "registration.earnedSameAddress":
     "The earned quote did not produce a new address for this wallet.",
+  "registration.fundingUncovered": "This payment cannot cover the account deposit.",
+  "registration.fundingExpired":
+    "The reservation needs a fresh quote. Refresh it on the registration page first.",
+  "registration.fundingBlocked": "This payment cannot fund the registration at its current price.",
+  "registration.fundingUnpublished":
+    "The registration's address is still being set up. Try again in a moment.",
+  "registration.fundingRefused": "This payment cannot fund the registration right now.",
   "onboarding.alreadyClaimed": "this passkey already claimed {name} — use Enter instead",
   "onboarding.alreadyClaimedOther":
     "this passkey already claimed another tag — use Enter to recover it",
   "onboarding.tagMismatch": "@{handle} is not the tag this passkey claimed",
+  "name.registered":
+    "@{handle} already belongs to an account. Pick a different tag, or sign in with the passkey that holds it.",
+  "name.reserved":
+    "@{handle} is held by another account's signup. Check the spelling, or pick a different tag.",
+  "name.blocked": "@{handle} can't be used. Pick a different tag.",
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
+  "pastUser.nameTaken": "That tag was just taken. Choose another.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",
@@ -211,9 +249,26 @@ export default {
   "refund.incomplete":
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
+  "refund.nothingLeft": "This deposit has nothing left to refund. It may already be refunded.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimTimedOut":
+    "The claim took too long to prepare. Nothing was sent, so you can try again.",
+  "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
+  "paylink.windowClosed":
+    "The window for this action has closed. Refresh the link to see what it offers now.",
+  "paylink.alreadySpent": "This paylink has already been claimed or refunded.",
+  "paylink.balanceChanged": "The link balance changed; reopen the withdrawal",
+  "paylink.deploymentUnavailable": "This link's token deployment is unavailable",
+  "paylink.notCreator": "Only the account that made this link can take it back",
+  "paylink.emailUnsupported": "Email-locked payment links aren't supported in this wallet.",
+  "paylink.limitUnvalued":
+    "This link's token cannot be checked against the {limit} withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+  "paylink.overPublicLimit":
+    "This link holds more than the {limit} withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+  "paylink.overNetworkMax":
+    "This link holds more than the network allows in one withdrawal, so it cannot be claimed to an Ethereum wallet.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",
@@ -269,6 +324,11 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.recordsUnread":
+    "Couldn't load your withdrawals from the old version, so nothing was sent. Try again.",
+  "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
+  "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
+  "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",
   "escrow.recoveryAccountMismatch":
     "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.
@@ -292,5 +352,41 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  "backupPasskey.balanceMoving":
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits":
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+  "backupPasskey.linkWaits":
+    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
+  "identity.logoutFailed": "Couldn't sign out. Try again.",
+  "browser.outOfMemory":
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   "unknown": "Something went wrong. Try again.",
 } as const
+
+/** The modal's title for a code that has its own. */
+export const titles = {
+  "sponsorship.paused": "Sponsored transactions paused",
+  "sponsorship.feesTooHigh": "Network fees are too high",
+  "sponsorship.allowanceExhausted": "No sponsored transactions left",
+  "registration.walletDisconnected": "Wallet disconnected",
+  "deposit.alreadySwept": "Deposit already added",
+  "paylink.windowNotOpen": "Not claimable yet",
+  "paylink.windowClosed": "Window closed",
+  "paylink.alreadySpent": "Already claimed",
+  "backupPasskey.balanceMoving": "Moving your balance",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits": "Finish adding your backup passkey",
+  "backupPasskey.linkWaits": "Finish adding your backup passkey",
+  "browser.outOfMemory": "Not enough memory",
+  "passkey.tabWedged": "Passkey request still open",
+} as const
+
+/** A docs link's label, for a code whose docs page explains it. */
+export const links = {
+  "sponsorship.feesTooHigh": "How sponsored fees work",
+} as const
+
+/** The button a code whose `retry` is `reload` offers. */
+export const reload = "Reload page"

@@ -21,7 +21,6 @@ import {
   resolveLocalTag,
   resumeOxideRegistration,
   scheduleSource,
-  warnNameClaimCacheFailure,
   type NameClaimCache,
   type OxideResume,
   type OxideResumeDeps,
@@ -168,8 +167,9 @@ function applyConfirmedSideEffects(deps: DetectionDeps, record: PendingRegistrat
   // Deposit → confirmed comes from the durable record, so it survives the reload that a per-tab
   // analytics session does not. `fundedAt` is the closest custody marker in the deposit model.
   if (record.fundedAt !== undefined) deps.front.tagClaimed(deps.now() - record.fundedAt)
-  void cacheNameClaimFromLog(deps.nameClaims, deps.publicClient, deps.env.registry, record).catch(
-    warnNameClaimCacheFailure,
+  void bestEffort(
+    "registration.nameClaimUncached",
+    cacheNameClaimFromLog(deps.nameClaims, deps.publicClient, deps.env.registry, record),
   )
 }
 

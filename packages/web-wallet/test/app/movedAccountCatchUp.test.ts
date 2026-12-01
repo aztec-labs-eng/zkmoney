@@ -32,7 +32,6 @@ import {
   markNewAccountHere,
   retiredSourceSettled,
 } from "@obsidion/wallet-features/flows/migration/upgradeLock"
-import { SessionChangedError } from "../../src/platform/auth/sessionErrors"
 import { signInDeps } from "../../src/app/signInDeps"
 import { signedInAccount } from "../../src/session/session"
 import { saveIdentity } from "../../src/session/account"
@@ -567,7 +566,7 @@ describe("catchUpMovedAccount", () => {
   it("another account committed during the identity read gets no identity from the finish", async () => {
     switchedToNew()
     h.onRecordRead = anotherAccountCommitted
-    await expect(run()).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(run()).rejects.toMatchObject({ code: "account.sessionChanged" })
     expect(h.saveIdentity).not.toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
   })
