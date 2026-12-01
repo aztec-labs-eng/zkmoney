@@ -887,10 +887,17 @@ export class ObsidionWallet extends BaseWallet {
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
     return this.prover.turn(async (progress) => {
-      const minAnchorBlock = await this.lastSendIncluded(progress)
+      const minAnchorBlock = Math.max(await this.lastSendIncluded(progress), this.anchorFloor)
       return this.sendPinned(executionPayload, opts, progress, minAnchorBlock)
     })
   }
+
+  /**
+   * The oldest anchor a send may keep: the block that included this wallet's last send, whose
+   * spent notes read as unspent at any earlier anchor. Until a send of this wallet syncs, a send
+   * from before it opened may sit in any later block, so it starts at `Infinity`.
+   */
+  private anchorFloor = Infinity
 
   /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
   private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
@@ -967,7 +974,10 @@ export class ObsidionWallet extends BaseWallet {
         .getSyncedBlockHeader()
         .then((anchor) => anchorReusable(anchor, minAnchorBlock, Date.now()))
         .catch(() => false)
-      if (!reusedAnchor) await this.pxe.sync()
+      if (!reusedAnchor) {
+        await this.pxe.sync()
+        this.anchorFloor = 0
+      }
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
       this.log.info(`sendTx entry anchor: ${reusedAnchor ? "kept" : "synced"}`, { minAnchorBlock })
     } catch (err) {
@@ -1328,6 +1338,10 @@ export class ObsidionWallet extends BaseWallet {
         this.pace,
       )
       this.submitted = undefined
+      this.anchorFloor = Math.max(
+        this.anchorFloor,
+        receipt.blockNumber === undefined ? Infinity : Number(receipt.blockNumber),
+      )
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
