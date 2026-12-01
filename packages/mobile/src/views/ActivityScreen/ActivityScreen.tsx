@@ -6,6 +6,7 @@ import {
   Chip,
   ChipRow,
   GroupLabel,
+  ScreenHeader,
   size,
   space,
   Text,
@@ -19,16 +20,21 @@ import { copy } from "./ActivityScreen.copy"
 /** The rows the page shows at first, and adds each time it nears its end. */
 export const ROWS_PER_PAGE = 50
 
-/** The Activity page: the account's whole feed, filtered by the chips and grouped by day. */
+/**
+ * The Activity page, which opens over Wallet: the account's whole feed, filtered by the chips and
+ * grouped by day.
+ */
 export function ActivityScreen({
   activity,
   limit,
   onOpen,
+  onBack,
 }: {
   activity?: EngineActivity
   /** How many rows to show, newest first. */
   limit: number
   onOpen(item: ActivityItem): void
+  onBack(): void
 }) {
   const [filter, setFilter] = useState<ActivityFilter>("All")
   const items = activity?.items ?? []
@@ -36,9 +42,7 @@ export function ActivityScreen({
   const groups = groupByDay(items.filter((item) => matches(item, filter)).slice(0, limit), now)
   return (
     <>
-      <Text variant="page" accessibilityRole="header">
-        {copy.title}
-      </Text>
+      <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <ChipRow>
         {FILTERS.map((key) => (
           <Chip

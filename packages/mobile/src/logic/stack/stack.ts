@@ -10,8 +10,11 @@ export type Tab =
   | "settings"
   | "notifications"
 
-/** The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. */
-export type BarTab = "wallet" | "activity"
+/**
+ * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Wallet is the only one
+ * for now, so every other page, Activity included, opens over it.
+ */
+export type BarTab = "wallet"
 
 /** A page that Contacts opens over. */
 export type Opener = Exclude<Tab, "contacts">
@@ -51,7 +54,7 @@ export function stackOf({ tab, contactsFrom, person }: Where): [BarTab, ...Page[
 }
 
 function pagesOf(tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
-  if (tab === "wallet" || tab === "activity") return [tab]
+  if (tab === "wallet") return [tab]
   if (tab === "contacts") return [...pagesOf(contactsFrom, contactsFrom), "contacts"]
   return ["wallet", tab]
 }
