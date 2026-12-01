@@ -179,11 +179,31 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 
      GitHub offers a workflow this way only from `main`.
 
-2. The run builds the wallet page from the commit. It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
+2. The run builds the wallet page from the commit, and stops there unless each endpoint the page calls answers the app ([Check a page before a release](#check-a-page-before-a-release)). It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
 
 3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers can install it once App Store Connect has processed it, and the Android build to the Play internal testing track. Anything further, such as external testers, production or App Review, stays a step by hand.
 
 `eas build --profile staging` from a checkout makes the same build from that checkout's page and prover. Use the workflow for every build a tester gets: only its builds come from a known commit.
+
+### Check a page before a release
+
+The page calls its L1 RPC, the Aztec node, the config profile, the Oxide manifest, the account service and the usage proxy from the app's own origins: `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android. An endpoint that allows only the web wallet's origin refuses the app, and the app says it can't reach the network, as both release builds did on 2026-11-30. So the release workflow runs `scripts/check-endpoints.mts` on the page it built, and the EAS build starts only when no check fails. From each of the two origins, the check sends each endpoint a request the page sends it:
+
+- **L1 RPC:** a CORS preflight, an `eth_chainId` that must name the profile's L1, a batched request, since viem batches the page's, and an `eth_getLogs` over 10,000 blocks, the narrowest range the page's log scans fall back to when an RPC refuses a wider one. It starts where those scans start, at the first block of the earliest deployment the Oxide manifest lists on the profile's rollup, which is never later than the block the deposit replay starts at. Each must come back as a result the page can read, not a refused origin, a plan's range limit or a refusal to read old blocks.
+- **Aztec node:** a preflight that must allow `x-api-key`, and `node_getNodeInfo` with the page's key.
+- **Config profile and Oxide manifest:** the page's own GETs.
+- **Account service:** the preflight before each of the sign-up's POSTs, which must allow the signature header the gated ones carry.
+- **Usage proxy:** an event with no name, which the API refuses with a 400 and doesn't store, but whose answer must name the origin. A problem here only warns for now: a refused event loses usage data and error reports, but the app still works. Production's usage proxy doesn't name the app's origins until [#4641](https://github.com/aztec-labs-eng/zkmoney/pull/4641) is deployed there, and this check becomes a failure once it is.
+
+Each problem names the endpoint's host and the origin. The check prints no URL or key, even one an endpoint's error message repeats, and on a runner it masks both before its first request. It retries an endpoint once after a 5xx, a 429 or a JSON-RPC rate limit. zk.money's edge refuses a few regions outright, New York among them, whatever the origin. From there the check warns that it couldn't check that endpoint, and doesn't fail. GitHub's runners ran from Virginia, Chicago and Iowa in the 2026-12-01 probes.
+
+To check a page built by hand, such as a staging page built on a Mac, run this from `packages/mobile`. It needs Node 24 and nothing installed, and exits with 1 when a check fails:
+
+```sh
+node scripts/check-endpoints.mts --page ../mobile-engine/dist
+```
+
+Without `--page`, it reads the shell's `VITE_*` variables, as the page's build does.
 
 ### Set up EAS once
 
