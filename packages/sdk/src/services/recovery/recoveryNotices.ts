@@ -5,7 +5,8 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { LogCursor, type LogResult } from "@aztec-labs/stdlib/logs"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { type Hex, hexToBytes } from "viem"
-import { classSiloedTags, type ContractClasses } from "../noticeboard/classSiloedTags.js"
+import type { ContractClasses } from "../helpers/contractClasses.js"
+import { classSiloedTags } from "../noticeboard/classSiloedTags.js"
 import {
   type AccountRecord,
   assembleAccountRecords,
