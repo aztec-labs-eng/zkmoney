@@ -339,6 +339,23 @@ describe("openMessaging", () => {
     expect(client.timeline.includes("sendSyncArchive")).toBe(publishes)
   })
 
+  it("syncs device history only once a fresh installation's import has landed and the driver is built", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: true })
+    let land = () => {}
+    client.processSyncArchive = () => new Promise<void>((resolve) => (land = resolve))
+    messagingFor([async () => client], { deviceSync: true })
+    const syncs = () =>
+      client.timeline.filter((entry) => entry === "syncAllDeviceSyncGroups").length
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(syncs()).toBe(1)
+
+    land()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(syncs()).toBe(2)
+  })
+
   it("a history import that lands inside its bound has the inbox read each conversation from its start once", async () => {
     vi.useFakeTimers()
     const client = fakeClient({ isFirstInstallation: true, messages: [aliceRequest] })

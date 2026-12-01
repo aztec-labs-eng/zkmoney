@@ -12,7 +12,7 @@ export const INBOX_PROBE_MS = 5_000
 export const INBOX_SWEEP_MS = 2 * 60_000
 
 /** A message stream that closes opens again after this. */
-export const INBOX_REOPEN_MS = 5_000
+const INBOX_REOPEN_MS = 5_000
 
 /** A driver that fails to build, or a stream that fails to open, tries again after this, doubling. */
 export const INBOX_BACKOFF: Backoff = { baseMs: 5_000, maxMs: 300_000 }

@@ -6,13 +6,7 @@
 import { afterEach, expect, it, vi } from "vitest"
 import { startRuntime } from "../../src/engine/runtime/runtime"
 import type { XmtpInboxReceiverDriver } from "../../src/xmtp/inboxDriver"
-import {
-  INBOX_BACKOFF,
-  INBOX_PROBE_MS,
-  INBOX_REOPEN_MS,
-  INBOX_SWEEP_MS,
-  inboxTasks,
-} from "../../src/xmtp/inboxTasks"
+import { INBOX_PROBE_MS, INBOX_SWEEP_MS, inboxTasks } from "../../src/xmtp/inboxTasks"
 import { fakeClock, flush, later, periodicSteps, sessions, table } from "../engine/taskTable"
 
 fakeClock()
@@ -64,7 +58,16 @@ it("sweeps every 2 min while shown, and pauses while hidden", async () => {
   await table(periodicSteps(h, ready, INBOX_SWEEP_MS), () => runs.sweep)
 })
 
-it("opens a stream 5 s after one closes, and backs off from 5 s while one fails to open", async () => {
+/** Checks that the next stream opens exactly `ms` from now, and not a millisecond before. */
+async function opensAfter(runs: { stream: number }, ms: number) {
+  const before = runs.stream
+  await vi.advanceTimersByTimeAsync(ms - 1)
+  expect(runs.stream).toBe(before)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(runs.stream).toBe(before + 1)
+}
+
+it("opens a stream 5 s after one closes, and backs off from 5 s up to 5 min while one fails to open", async () => {
   const { h, runs, ready, close, opening } = harness()
   h.start()
   ready()
@@ -72,27 +75,22 @@ it("opens a stream 5 s after one closes, and backs off from 5 s while one fails 
   expect(runs.stream).toBe(1)
 
   close()
-  await vi.advanceTimersByTimeAsync(INBOX_REOPEN_MS - 1)
-  expect(runs.stream).toBe(1)
-  await vi.advanceTimersByTimeAsync(1)
-  expect(runs.stream).toBe(2)
+  await opensAfter(runs, 5_000)
 
   opening(false)
   close()
-  await vi.advanceTimersByTimeAsync(INBOX_REOPEN_MS)
-  expect(runs.stream).toBe(3)
-  await vi.advanceTimersByTimeAsync(INBOX_BACKOFF.baseMs - 1)
-  expect(runs.stream).toBe(3)
-  await vi.advanceTimersByTimeAsync(1)
-  expect(runs.stream).toBe(4)
-  await vi.advanceTimersByTimeAsync(2 * INBOX_BACKOFF.baseMs)
-  expect(runs.stream).toBe(5)
+  await opensAfter(runs, 5_000)
+  for (const ms of [5_000, 10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000])
+    await opensAfter(runs, ms)
 
   opening(true)
-  await vi.advanceTimersByTimeAsync(4 * INBOX_BACKOFF.baseMs)
-  expect(runs.stream).toBe(6)
+  await opensAfter(runs, 300_000)
+  const held = runs.stream
   await vi.advanceTimersByTimeAsync(10 * 60_000)
-  expect(runs.stream).toBe(6)
+  expect(runs.stream).toBe(held)
+
+  close()
+  await opensAfter(runs, 5_000)
 })
 
 it("hiding the page ends the stream, and showing it opens one at once", async () => {
