@@ -1,4 +1,4 @@
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import {
   accountRecordState,
   collectOnboardingKeys,
@@ -26,7 +26,6 @@ import {
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { FrozenDepositDescriptor, OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { historicTokenContext, type TeeSigners } from "./historicTokenContext"
