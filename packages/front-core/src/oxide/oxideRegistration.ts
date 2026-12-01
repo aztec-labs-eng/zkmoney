@@ -436,6 +436,8 @@ export interface OxideSignDeps {
   passkey?: AccountPasskey
   /** The passkey credential id (base64url) — the install's `addAuthKey` metadata. */
   credentialId: string
+  /** Whether the device's record of the passkey holding `key` says its authenticator stores nothing. */
+  nonDiscoverable(key: R1PublicKeyArg): boolean
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
@@ -1122,9 +1124,16 @@ async function rebuildBody(
   // The scalar re-derives from the master secret.
   if (signDeps.persistStealthScalar)
     await bestEffort("unknown", signDeps.persistStealthScalar(derivation.stealthScalar))
+  // A record an older build saved carries no flag; the device's records of its passkeys do.
+  const listed = (key: R1PublicKeyArg | undefined) => !!key && signDeps.nonDiscoverable(key)
   const recovery = await registrationRecoveryEntries({
     masterSecret: signDeps.masterSecret,
-    record,
+    record: {
+      ...record,
+      ...(listed(record.r1Key) && { nonDiscoverable: true }),
+      ...(record.backup &&
+        listed(record.backup.pubkey) && { backup: { ...record.backup, nonDiscoverable: true } }),
+    },
     env,
     keys: r1Install.keys,
     salt: derivation.sharedSecretSalt,

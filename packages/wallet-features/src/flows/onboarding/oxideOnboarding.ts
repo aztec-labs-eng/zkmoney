@@ -9,7 +9,7 @@
  * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee.md).
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Address, Hex } from "viem"
+import { bytesToHex, type Address, type Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
   answeringKey,
@@ -27,6 +27,8 @@ import {
   isUnsettled,
   type MismatchVerdict,
   type Observation,
+  envelopeSlot,
+  installedCredentials,
   installedPasskeyOf,
   credentialIdToMetadata,
   type InstalledPasskey,
@@ -65,6 +67,7 @@ import {
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   backupKeyEntry,
+  predictAccountAddressLocally,
   type AccountRecord,
   type ContractService,
   type ObsidionWallet,
@@ -85,6 +88,7 @@ import {
   settleRecovery,
   type CeremonyRequest,
   type InstalledKey,
+  type RecoveryRecord,
   type SignInDeps,
   type SignInScope,
 } from "../identity/passkeyAccount"
@@ -380,9 +384,12 @@ async function backupFromPointer(
   return undefined
 }
 
-/** `read` within the recovery budget; undefined, with the reason logged, when it does not answer. */
+/**
+ * `read` within the recovery budget, given the signal that budget and `cancels` end; undefined,
+ * with the reason logged, when it does not answer.
+ */
 async function recoveryWithinBudget<T>(
-  read: () => Promise<T | undefined>,
+  read: (stop: AbortSignal) => Promise<T | undefined>,
   source: string,
   cancels: readonly AbortSignal[],
 ): Promise<T | undefined> {
@@ -392,6 +399,61 @@ async function recoveryWithinBudget<T>(
     console.warn(`[oxideOnboarding] ${source}: ${outcome.kind}; asking the passkey again`)
   }
   return undefined
+}
+
+/**
+ * The account record sealed under `msk`, read within the recovery budget and ended by any of
+ * `cancels`. A read that does not answer rejects, so an anchor that cannot answer never reads as
+ * absent.
+ */
+async function recordWithinBudget(
+  logs: RecoveryLogs,
+  msk: Fr,
+  cancels: readonly AbortSignal[],
+): Promise<AccountRecord | undefined> {
+  const outcome = await withinBudget(
+    (stop) => recordUnder(logs, msk, stop),
+    RECOVERY_READ_BUDGET_MS,
+    cancels,
+  )
+  if (outcome.kind === "value") return outcome.value
+  if (outcome.kind === "read-failed") throw outcome.error
+  if (outcome.kind === "cancelled") throw gateCancelled()
+  throw new WalletError("timeout", `account record timed out after ${RECOVERY_READ_BUDGET_MS}ms`)
+}
+
+/**
+ * This browser's records of the backups `record` installs in the account's `set`, as the browser
+ * that made them keeps them: a registration resumed from here installs each beside the root, as the
+ * address `set` derives was. The answering credential keeps the record its sign-in writes.
+ */
+function recordedBackups(
+  record: AccountRecord,
+  set: readonly string[],
+  answering: string,
+  owner: Address,
+  l2Address: string,
+): RecoveryRecord[] {
+  const keys = new Set(set.map(normalKey))
+  return installedCredentials(installedKeys(record)).flatMap(({ credentialId, backup, key }) =>
+    backup &&
+    credentialId !== answering &&
+    keys.has(key.pubkeyHex) &&
+    key.parsed.kind === "envelope-prefixed"
+      ? [
+          {
+            credentialId,
+            l2Address,
+            pubkey: key.pubkeyHex,
+            prfSlot: envelopeSlot(key.parsed.envelope),
+            isMskRoot: false,
+            backup: { account: owner, envelope: bytesToHex(key.parsed.envelope) },
+            passkeySet: set,
+            authenticatorType: "platform" as const,
+          },
+        ]
+      : [],
+  )
 }
 
 /**
@@ -706,9 +768,9 @@ async function enterOnce(
   const logs = page.recoveryLogs
   let installedKey: InstalledKey | undefined
   let backupKey: RecoverResult | undefined
+  const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
   if (isUnsettled(begun)) {
     throwIfEnded()
-    const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
     const installed = await installedKeyFor(
       platform.passkey,
       begun,
@@ -723,7 +785,7 @@ async function enterOnce(
     // names its key and the whole set.
     if (installed === "none") {
       installedKey = await recoveryWithinBudget(
-        () => recordedKeyFor(begun, logs, options.signal),
+        (stop) => recordedKeyFor(begun, logs, stop),
         "recorded key",
         cancels,
       )
@@ -741,7 +803,7 @@ async function enterOnce(
     // user handle.
     if (installed === "none" && !installedKey && !backupKey) {
       backupKey = await recoveryWithinBudget(
-        () => backupFromPointer(begun, logs, options.signal),
+        (stop) => backupFromPointer(begun, logs, stop),
         "recovery pointer",
         cancels,
       )
@@ -781,7 +843,7 @@ async function enterOnce(
     tiers:
       options.tiers ??
       enterTiers(config, page.now, generations, grant, addressesFor, (msk) =>
-        recordUnder(logs, msk),
+        recordWithinBudget(logs, msk, cancels),
       ),
     identity: generations,
     retiredAddress: addressesFor,
@@ -879,7 +941,7 @@ async function enterOnce(
         }),
       }
     : recovered
-  const adopt = async () => {
+  const adopt = async (beforeCommit?: () => Promise<void>) => {
     const adopted = await adoptRecoveredAccount(
       wallet,
       options.signIn,
@@ -888,7 +950,7 @@ async function enterOnce(
       slot,
       derived,
       cancel,
-      undefined,
+      beforeCommit,
       active,
     )
     if (moved) markMovedAccount(options.signIn.session.page.platform.storage, derived)
@@ -901,12 +963,24 @@ async function enterOnce(
     // The tag the account record names, when the registration it was written for never landed.
     const recorded = await bestEffort(
       "recovery.recordUnread",
-      recordUnder(logs, msk, options.signal),
+      recordWithinBudget(logs, msk, cancels),
     )
+    // The backups it installs, which a registration resumed from this browser installs again.
+    const backups = recorded
+      ? recordedBackups(
+          recorded,
+          keySetOf(entry),
+          entry.credentialId,
+          predictAccountAddressLocally(recorded.factory, deriveBootstrapKey(msk).address),
+          derived,
+        )
+      : []
     return {
       entered: false,
       reason: "unclaimed",
-      ...(await adopt()),
+      ...(await adopt(async () => {
+        for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
+      })),
       ...(recorded ? { recordTag: recorded.tag } : {}),
       bootstrap: deriveBootstrapKey(msk),
       ensDomain,

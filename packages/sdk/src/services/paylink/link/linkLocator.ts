@@ -12,8 +12,6 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
-import { SiloedTag } from "@aztec-labs/stdlib/logs"
 import {
   type ContractService,
   DEFAULT_CONTRACTS,
@@ -21,7 +19,8 @@ import {
   registerContractInPXE,
 } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
-import { classOnlyAddresses, classOnlyInstance } from "../../helpers/contractClasses.js"
+import { classOnlyInstance } from "../../helpers/contractClasses.js"
+import { classSiloedTags } from "../../noticeboard/classSiloedTags.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -229,11 +228,7 @@ export async function findLinkPayloads(
   seed: Uint8Array,
 ): Promise<LocatedLink[]> {
   const tag = await linkTag(await linkSecret(kind, seed))
-  const tags = await Promise.all(
-    (
-      await classOnlyAddresses(contractService, DEFAULT_CONTRACTS.linkLocator)
-    ).map(async (address) => new SiloedTag(await computeSiloedPrivateLogFirstField(address, tag))),
-  )
+  const tags = await classSiloedTags(contractService, DEFAULT_CONTRACTS.linkLocator, tag)
   const results = await node.getPrivateLogsByTags({ tags, includeEffects: true })
   const found: LocatedLink[] = []
   for (const log of results.flat()) {

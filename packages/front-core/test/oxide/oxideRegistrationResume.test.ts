@@ -18,6 +18,7 @@ import {
   NO_NAME,
   OTHER_SIPA,
   OWNER,
+  R1KEY,
   RECORD,
   REGISTRY,
   SIPA,
@@ -258,6 +259,28 @@ describe("rebuildRegistrationBroadcast", () => {
       expect((await at(SIPA))?.retries).toBe(1)
     },
   )
+
+  it("lists the passkeys of a record an older build saved without the flag, as the device flags them", async () => {
+    const session = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { nonDiscoverable: _flag, backup, ...older } = (await session.at(SIPA))!
+    const { deps, record } = resumeDeps({
+      ...older,
+      backup: { ...BACKUP, ...backup, nonDiscoverable: undefined },
+    })
+    const unflagged = await rebuildRegistrationBroadcast(deps, record, signDeps())
+    expect(unflagged).not.toEqual({ kind: "payload", payload: out.payload })
+    const flagged = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [R1KEY, BACKUP.pubkey]),
+    )
+    expect(flagged).toEqual({ kind: "payload", payload: out.payload })
+  })
 
   it.each([
     [

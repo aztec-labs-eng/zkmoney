@@ -25,7 +25,11 @@ import { fakeReads } from "../../support/fakeReads"
 import { openTestSession, type SessionValues } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
-import { recoveryLogsHolding, unreadRecoveryLogs } from "../../support/recoveryLogs"
+import {
+  recoveryLogsHolding,
+  stalledRecoveryLogs,
+  unreadRecoveryLogs,
+} from "../../support/recoveryLogs"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
@@ -607,6 +611,51 @@ describe("a passkey L1 does not hold yet settles from the account record its bro
     expect(result).not.toHaveProperty("recordTag")
     expect(gate).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(warn.mock.calls)).not.toContain("10.0.0.1")
+  })
+
+  /** Runs the fake clock a second at a time until `entering` settles; false if a minute passes first. */
+  async function settlesWithinAMinute(entering: Promise<unknown>) {
+    let settled = false
+    void entering.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    for (let second = 0; second < 60 && !settled; second++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    return settled
+  }
+
+  it("a record read that never answers: asked again, and the recorded tag is given up within the budget", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enter(gate)
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    const result = await entering
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("the record anchor's read that never answers ends the sign-in within the budget, never as absent", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enterWithPasskey(
+      wallet,
+      { ...pageFields, config: { rpId: "localhost", accountServiceTestMode: true } } as never,
+      undefined,
+      { signIn: signInDeps, contractService: {} as never, gate, chooser: true },
+    )
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    await expect(entering).rejects.toMatchObject({ code: "timeout" })
+    expect(gate).toHaveBeenCalledTimes(2)
+    expectNothingAdopted()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

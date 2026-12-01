@@ -199,10 +199,11 @@ export async function registrationSessionDeps(
 export async function buildRetrySignDeps(
   grantToken: string | undefined,
   keys: OnboardingKeys,
-  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now">,
+  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now" | "platform">,
   networkId: string,
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
+  device: ReadonlyStore<{ passkeyMap: string | null }>,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
@@ -211,6 +212,11 @@ export async function buildRetrySignDeps(
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(account),
+    nonDiscoverable: ({ qx, qy }) =>
+      page.platform.identityMap.authenticatorFor(
+        device.get().passkeyMap,
+        `${qx.slice(2)}${qy.slice(2)}`,
+      )?.nonDiscoverable === true,
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,
