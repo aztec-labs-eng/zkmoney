@@ -1,4 +1,5 @@
-import { Platform, Pressable, Text, View } from "react-native"
+import { Pressable, Text, View } from "react-native"
+import { liquidGlass } from "./glass"
 import { pressable } from "./pressable"
 import { font, radius, size } from "./tokens"
 import { themedStyles } from "./theme"
@@ -45,9 +46,6 @@ export function Avatar({
     </Pressable>
   )
 }
-
-/** iOS draws Liquid Glass from iOS 26. */
-const liquidGlass = Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26
 
 const useStyles = themedStyles(({ color }) => ({
   disc: {

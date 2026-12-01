@@ -272,6 +272,7 @@ export function Shell({
           iconSize={size.menuIcon}
           label={copy.scan}
           disabled={!account}
+          glass
           onPress={() => {
             Keyboard.dismiss()
             onScan()
@@ -292,6 +293,7 @@ export function Shell({
           }
           disabled={!account}
           dot={unread > 0}
+          glass
           onPress={() => {
             Keyboard.dismiss()
             onNotifications()
