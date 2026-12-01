@@ -325,10 +325,11 @@ const installedKeys = (record: AccountRecord): InstalledPasskey[] =>
 async function recordedKeyFor(
   recovered: UnsettledRecovery,
   logs: RecoveryLogs,
+  signal?: AbortSignal,
 ): Promise<InstalledKey | undefined> {
   const wanted = new Set(recovered.pubkeyCandidates.map(normalKey))
   for (const msk of candidateKeys(recovered)) {
-    const record = await recordUnder(logs, msk)
+    const record = await recordUnder(logs, msk, signal)
     if (!record) continue
     const passkeys = [...new Set(installedKeys(record).map((key) => key.pubkeyHex))]
     const matched = passkeys.filter((hex) => wanted.has(hex))
@@ -347,10 +348,11 @@ async function recordedKeyFor(
 async function backupFromPointer(
   recovered: UnsettledRecovery,
   logs: RecoveryLogs,
+  signal?: AbortSignal,
 ): Promise<RecoverResult | undefined> {
   const wanted = new Set(recovered.pubkeyCandidates.map(normalKey))
   for (const candidate of candidateKeys(recovered)) {
-    const pointer = await pointerUnder(logs, candidate)
+    const pointer = await pointerUnder(logs, candidate, signal)
     if (!pointer) continue
     const backup = installedPasskeyOf(
       backupKeyEntry({
@@ -367,7 +369,7 @@ async function backupFromPointer(
       source,
     )
     const msk = opened && candidateKeys(opened)[0]
-    const record = msk && (await recordUnder(logs, msk))
+    const record = msk && (await recordUnder(logs, msk, signal))
     if (!record) return undefined
     return adoptedUnlessRefused(
       recovered,
@@ -714,7 +716,7 @@ async function enterOnce(
     // names its key and the whole set.
     if (installed === "none") {
       installedKey = await recoveryWithinBudget(
-        () => recordedKeyFor(begun, logs),
+        () => recordedKeyFor(begun, logs, options.signal),
         "recorded key",
         cancels,
       )
@@ -732,7 +734,7 @@ async function enterOnce(
     // user handle.
     if (installed === "none" && !installedKey && !backupKey) {
       backupKey = await recoveryWithinBudget(
-        () => backupFromPointer(begun, logs),
+        () => backupFromPointer(begun, logs, options.signal),
         "recovery pointer",
         cancels,
       )
@@ -890,7 +892,10 @@ async function enterOnce(
   }
   if (!identity) {
     // The tag the account record names, when the registration it was written for never landed.
-    const recorded = await bestEffort("recovery.recordUnread", recordUnder(logs, msk))
+    const recorded = await bestEffort(
+      "recovery.recordUnread",
+      recordUnder(logs, msk, options.signal),
+    )
     return {
       entered: false,
       reason: "unclaimed",
