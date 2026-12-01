@@ -121,6 +121,14 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
   return SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined
 }
 
+/**
+ * Whether a new passkey's authenticator keeps nothing a browser can find without its credential id:
+ * it did not report storing the passkey (`credProps.rk`), or it is a Ledger, which never does.
+ */
+export function storesNothing(created: { discoverable?: boolean; aaguid?: string }): boolean {
+  return created.discoverable !== true || providerSlugFor(created.aaguid) === "ledger"
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 /**

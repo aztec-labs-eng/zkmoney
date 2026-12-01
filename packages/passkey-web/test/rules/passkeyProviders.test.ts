@@ -27,6 +27,7 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
+  storesNothing,
 } from "../../src/rules/passkeyProviders.js"
 import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
@@ -357,6 +358,17 @@ describe("providerNameFor", () => {
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
     expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
+  })
+})
+
+describe("storesNothing", () => {
+  it("lists a passkey whose authenticator did not report storing it, and every Ledger", () => {
+    expect(storesNothing({ discoverable: true, aaguid: APPLE_ICLOUD_AAGUID })).toBe(false)
+    expect(storesNothing({ discoverable: false, aaguid: APPLE_ICLOUD_AAGUID })).toBe(true)
+    expect(storesNothing({ aaguid: GPM_AAGUID })).toBe(true)
+    for (const id of LEDGER_AAGUIDS) {
+      expect(storesNothing({ discoverable: true, aaguid: id.toUpperCase() })).toBe(true)
+    }
   })
 })
 

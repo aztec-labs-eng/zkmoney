@@ -389,6 +389,8 @@ export type BackupKeyCreation = {
   slot: PrfSlot
   prfOutput: Uint8Array
   securityKey: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /**

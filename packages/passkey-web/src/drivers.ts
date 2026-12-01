@@ -44,6 +44,7 @@ import {
   providerAllowed,
   providerNameFor,
   providerSlugFor,
+  storesNothing,
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
@@ -144,6 +145,8 @@ export type PasskeyCreation = {
   securityKey: boolean
   /** The flag the backup gate passed; false means no other device can ever read the passkey. */
   backupEligible: boolean
+  /** The authenticator keeps nothing a browser finds without the credential id. */
+  nonDiscoverable?: true
 }
 
 /**
@@ -387,6 +390,7 @@ export async function runPasskeyCreation(
       }),
       // Read after the gate above, so false is a device-bound passkey the gate exempted.
       backupEligible: evidence.backupEligible === true,
+      ...(storesNothing(created) && { nonDiscoverable: true as const }),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -599,6 +603,7 @@ export async function runBackupPasskeyCreation(
       prfOutput: read.prfOutput,
       securityKey,
       facts: backupCreationFacts(created),
+      ...(storesNothing(created) && { nonDiscoverable: true as const }),
     }
   } catch (err) {
     forgetCredential(rpId, created.credentialId)
