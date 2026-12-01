@@ -89,7 +89,6 @@ import {
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
-  PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
@@ -2041,12 +2040,11 @@ export async function viewLink(
       }
     })().catch((e: unknown) => {
       // A note other than the one the link was made for is refused outright.
-      if (!(e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)) throw e
+      if (!(e instanceof WalletError && e.code === "paylink.termsMismatch")) throw e
       return { refused: e }
     }),
   )
-  if (read && "refused" in read)
-    throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: read.refused })
+  if (read && "refused" in read) throw read.refused
   // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
   return read?.link ?? { ...link, status: "unclaimed" }
 }
