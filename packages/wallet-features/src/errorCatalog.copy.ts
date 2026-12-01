@@ -271,6 +271,8 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.recordsUnread":
+    "Couldn't load your withdrawals from the old version, so nothing was sent. Try again.",
   "escrow.recoveryAccountMismatch":
     "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.

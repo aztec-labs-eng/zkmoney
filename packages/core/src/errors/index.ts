@@ -251,6 +251,8 @@ export type ErrorCode =
   | "withdraw.oldVersionPending"
   /** Every refund of an old-version withdrawal is on its way or below its tip. */
   | "withdraw.nothingToSend"
+  /** This browser's old-version withdrawals didn't read, so a run can't tell which refunds are on their way. */
+  | "withdraw.recordsUnread"
   /** The chain reads that time proofs failed, so speed estimates use the fallback latencies. */
   | "withdraw.calibrationUnread"
   /** An old version's refund gas could not be estimated, so the screens show no figure. */

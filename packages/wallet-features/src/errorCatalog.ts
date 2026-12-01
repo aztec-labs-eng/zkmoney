@@ -151,6 +151,7 @@ export const errorCatalog = {
   "withdraw.oldVersionFailed": { words: copy["withdraw.oldVersionFailed"] },
   "withdraw.oldVersionPending": { words: copy["withdraw.oldVersionPending"] },
   "withdraw.nothingToSend": { words: copy["withdraw.nothingToSend"] },
+  "withdraw.recordsUnread": { words: copy["withdraw.recordsUnread"] },
   "withdraw.calibrationUnread": {},
   "withdraw.gasUnestimated": {},
   "escrow.recoveryAccountMismatch": { words: copy["escrow.recoveryAccountMismatch"] },
