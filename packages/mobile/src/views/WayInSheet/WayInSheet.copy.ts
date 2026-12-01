@@ -25,12 +25,21 @@ export const copy = {
   } satisfies Record<UnlockMethod["kind"], string>,
   /** Any passkey of the domain, on this phone or another device. */
   anotherPasskey: "Use another passkey",
-  /** The remembered account isn't this person's: create one, or forget it. */
-  notYou: {
-    label: "Not @{tag}?",
-    title: "Not @{tag}?",
-    body: "Create an account, or forget @{tag} on this phone.",
-    forget: "Forget @{tag}",
+  /** The accounts the phone remembers, the last used first. */
+  accounts: {
+    title: "Choose an account",
+    line: "Accounts used on this phone",
+    /**
+     * Under the list, any passkey of the domain, as Use another passkey. On a one-account Welcome
+     * back, the first run's Log in and Create an account in its place.
+     */
+    another: "Use another account",
+  },
+  /** Asked once, after a swipe showed Remove. */
+  remove: {
+    title: "Remove @{tag} from this phone?",
+    body: "Your money stays in @{tag}'s account. To add it back, log in with its passkey.",
+    confirm: "Remove",
     cancel: "Cancel",
   },
   closed: "You closed the passkey prompt.",
