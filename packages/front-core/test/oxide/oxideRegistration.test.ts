@@ -23,7 +23,7 @@ import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
-import { recoverySecret } from "../../src/oxide/accountRecovery"
+import { recoverySecret } from "../../src/engine/recovery/accountRecovery"
 import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
 import {
   assembleAccountRecords,

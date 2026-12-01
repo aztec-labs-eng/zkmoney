@@ -103,7 +103,7 @@ const bridgeQuotes = () => {
             minPayout: 0n,
             gasUsed: 0n,
             maxFeePerGas: 0n,
-            usdPerEth: 0n,
+            tokenWeiPerEth: 0n,
             baseFee: 0n,
             priorityFee: 0n,
           },

@@ -157,7 +157,8 @@ async function operate<T>(
   txHashOf?: (result: T) => string | undefined,
   opts?: RunOptions,
 ): Promise<T> {
-  const apply = (event: OperationEvent) => operations.apply(operationId, event).catch(console.warn)
+  const apply = (event: OperationEvent) =>
+    bestEffort("storage.unavailable", operations.apply(operationId, event))
   /** The event, strictly: an operation that did not save it must not let the tx go out. */
   const strict = async (event: OperationEvent) => {
     if (!(await operations.apply(operationId, event)))
@@ -201,7 +202,7 @@ async function operate<T>(
       const passing =
         !record.kind || (!!opts?.dropRetryable && retryableFailure(failed.failure.code))
       if (cancelled(err) || (!lost && passing)) {
-        await operations.remove(operationId).catch(console.warn)
+        await bestEffort("storage.unavailable", operations.remove(operationId))
       } else {
         await apply({ ...failed, quiet: !lost })
       }

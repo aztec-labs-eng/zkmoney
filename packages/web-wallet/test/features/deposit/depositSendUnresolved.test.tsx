@@ -206,16 +206,17 @@ describe("DepositScreen after an unresolved desktop send", () => {
     act(async () =>
       addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
     )
+  /**
+   * Fakes the timers before the screen renders: its capacity starts the Page clock, which then keeps the timer it
+   * started with. Time still passes as it does for real, so every other wait goes on.
+   */
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true })
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
-    try {
-      await act(async () => byTestId("deposit-copy")!.click())
-      // The copied note ends on the first Page clock second past its two.
-      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
-    } finally {
-      vi.useRealTimers()
-    }
+    await act(async () => byTestId("deposit-copy")!.click())
+    // The copied note ends on the first Page clock second past its two.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     expect(addressSheet()!.textContent).toContain("Waiting for your TEST")
   }
   /** Presses one of the funding sheet's buttons by its exact label. */
@@ -281,6 +282,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
     container.remove()
+    vi.useRealTimers()
   })
 
   it("waits on the old address with funding paused, and keeps waiting after a reload", async () => {
@@ -303,6 +305,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("holds from the waiting sheet, and a new deposit's sheet opens ready", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()
@@ -321,6 +324,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("opens the next sheet ready once a send made while waiting is reported", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()

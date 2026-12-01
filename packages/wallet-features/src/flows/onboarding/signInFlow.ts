@@ -457,7 +457,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     const ours = () => !entry.op.signal.aborted && result.held()
     let nameHashes: Awaited<ReturnType<typeof reservedNameHashes>>
     try {
-      nameHashes = await io.reservedNameHashes(result.bootstrap, config)
+      nameHashes = await io.reservedNameHashes(result.bootstrap, config, session.page.now)
     } catch (e) {
       if (!ours()) return true
       // The lookup is the way in, so its failure is the committed error with a retry.

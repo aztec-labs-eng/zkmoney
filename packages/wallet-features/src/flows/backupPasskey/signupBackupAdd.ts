@@ -7,7 +7,12 @@ import {
   type OnboardingKeys,
   type Session,
 } from "@obsidion/front-core/headless"
-import { backupKeyPayload, predictAccountAddressLocally, type ObsidionAccount } from "@obsidion/sdk"
+import {
+  backupKeyPayload,
+  backupPointerEntry,
+  predictAccountAddressLocally,
+  type ObsidionAccount,
+} from "@obsidion/sdk"
 import { bytesToHex, type Address } from "viem"
 import { rerootDeps, type RerootSession } from "./backupFlowDeps"
 import { sealBackup } from "./backupPasskeyAdd"
@@ -47,6 +52,7 @@ export async function makeSignupBackup<C extends BackupKeyCreation>(input: {
       owner,
       masterKey: () => new Uint8Array(secretKey.toBuffer()),
       passkey: page.platform.passkey,
+      sealPointer: backupPointerEntry,
     })
     // The key the registration installs for the backup: an id it can't carry refuses here.
     backupKeyPayload({

@@ -1,7 +1,6 @@
 export * from "./accountServiceClient"
 export * from "./deploymentScanRange"
 export * from "./oxideAccountKeys"
-export * from "./accountRecovery"
 export * from "./oxideRegistrationData"
 export * from "./oxideRegistration"
 export * from "./oxideRegistrationDeps"

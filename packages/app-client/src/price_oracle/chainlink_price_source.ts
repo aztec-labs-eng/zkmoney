@@ -6,8 +6,8 @@ import {
   ETH_USD_MAX_PRICE_AGE_SECONDS,
   priceFeedForChainId,
   readUsdFeedAnswer,
-} from '@obsidion/app-client/eth_usd_price_feed.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+} from '../eth_usd_price_feed.js';
+import { addressKey } from './address_key.js';
 
 import { type TokenPrice, type TokenPriceSource, USD_DECIMALS } from './price_oracle.js';
 

@@ -20,13 +20,12 @@ import {
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
-import { composeWireNameHash } from "../core/services/wireDomain"
-import type { BackupRotationRecord } from "../engine/backup/backupRotations"
-import type { PendingRegistrationRecord } from "../engine/registration/registrationRecord"
-import type { RecordRead } from "../engine/registration/recoveryProbes"
-import type { FieldLike } from "./oxideAccountKeys"
-import type { OxideRegistrationEnv } from "./oxideRegistration"
-import { credentialIdToMetadata, metadataToCredentialId } from "./oxideWebAuthn"
+import { composeWireNameHash } from "../../core/services/wireDomain"
+import type { FieldLike } from "../../oxide/oxideAccountKeys"
+import { credentialIdToMetadata, metadataToCredentialId } from "../../oxide/oxideWebAuthn"
+import type { BackupRotationRecord } from "../backup/backupRotations"
+import type { PendingRegistrationRecord } from "../registration/registrationRecord"
+import type { RecordRead } from "../registration/recoveryProbes"
 
 /** The master secret's bytes, which the account record's tag and key derive from. */
 export const recoverySecret = (masterSecret: FieldLike): Uint8Array =>
@@ -92,7 +91,7 @@ export function registrationRecoveryEntries(input: {
     PendingRegistrationRecord,
     "tag" | "nameHash" | "fee" | "credentialId" | "nonDiscoverable" | "backup" | "startTime"
   >
-  env: Pick<OxideRegistrationEnv, "factory" | "rollupVersion">
+  env: Pick<AccountRecord, "factory" | "rollupVersion">
   keys: Readonly<AccountRecord["keys"]>
   /** The shared secret salt the record's deposit address was derived under. */
   salt: Hex

@@ -6,6 +6,7 @@ import {
   type BackupAddChoice,
   type BackupPasskeyCreation,
 } from "@obsidion/passkey-web"
+import { backupPointerEntry } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -97,6 +98,7 @@ export async function buildBackupAddDeps(input: {
     }),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
+    sealPointer: backupPointerEntry,
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state

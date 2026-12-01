@@ -2,6 +2,7 @@
  * The device keys commit through the page's database, one fact per write and nothing on failure, and
  * the page's device store follows each commit from its writes.
  */
+import { LEDGER_NANO_X_AAGUID, YUBIKEY_5_USB_C_AAGUID } from "@obsidion/core/constants"
 import { memoryBackend, openDatabase, type DatabaseBackend } from "@obsidion/front-core"
 import { describe, expect, it } from "vitest"
 import { NO_SESSION, tupleOf, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
@@ -84,6 +85,31 @@ describe("the device store", () => {
     await device.load()
 
     expect(device.get()).toMatchObject({ passkeyMap: "{}", lastCreateRequest: "{}" })
+  })
+
+  it("flags once, and keeps flagged, a passkey an older build saved from an authenticator that never stores one", async () => {
+    const backend = memoryBackend()
+    const map = (entries: Record<string, object>) => JSON.stringify({ version: 1, entries })
+    await backend.apply([
+      [
+        DEVICE_KEYS.passkeyMap,
+        map({
+          older: { prfAaguid: LEDGER_NANO_X_AAGUID.toUpperCase() },
+          stored: { prfAaguid: YUBIKEY_5_USB_C_AAGUID },
+        }),
+      ],
+    ])
+    await deviceState(openDatabase(backend)).load()
+    const reloaded = deviceState(openDatabase(backend))
+    await reloaded.load()
+
+    expect(JSON.parse(reloaded.get().passkeyMap!)).toEqual({
+      version: 1,
+      entries: {
+        older: { prfAaguid: LEDGER_NANO_X_AAGUID.toUpperCase(), nonDiscoverable: true },
+        stored: { prfAaguid: YUBIKEY_5_USB_C_AAGUID },
+      },
+    })
   })
 })
 

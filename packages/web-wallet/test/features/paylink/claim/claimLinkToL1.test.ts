@@ -17,6 +17,7 @@ import {
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
 import { operationRecord, testOperations } from "../../../support/operations"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
   pendingRecord,
   seedRegistration,
@@ -146,6 +147,7 @@ const { activeNamespace, switchSession } = await import("../../../../src/session
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testAnalytics } = await import("../../../support/analytics")
+const { errorMessage } = await import("../../../../src/errors/catalog")
 beforeEach(() => {
   vi.spyOn(testAnalytics(), "enabled").mockReturnValue(true)
   vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
@@ -524,6 +526,20 @@ describe("a sponsored claim's preparation", () => {
     await vi.advanceTimersByTimeAsync(2_000)
     expect(await claim).toMatchObject({ cause: { code: "timeout" } })
     expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("says the claim took too long once its budget runs out", async () => {
+    vi.useFakeTimers()
+    noteRead.hangs = true
+    const d = deps()
+    Object.assign((d as unknown as { session: { page: object } }).session.page, {
+      now: () => Date.now(),
+    })
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(111_000)
+    const failure = await claim
+    expect(failure).toMatchObject({ code: "paylink.claimTimedOut" })
+    expect(errorMessage(failure)).toBe(catalogCopy["paylink.claimTimedOut"])
   })
 
   it("gives every step what is left of one budget", async () => {

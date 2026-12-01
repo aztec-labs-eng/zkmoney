@@ -13,9 +13,9 @@ import {
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 import {
-  backupPointerEntry,
   deriveMskFromPrfOutput,
   recoveryEntryToHex,
+  type backupPointerEntry,
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { bytesToHex, type Address } from "viem"
@@ -40,8 +40,8 @@ export interface BackupAddDeps {
   /** An upgrade run has yet to finish: the add would move the account out from under it. */
   upgradeUnfinished(): boolean
   seal?: typeof sealMasterKey
-  /** Seals the recovery pointer; a test seam, and `backupPointerEntry` in production. */
-  sealPointer?: typeof backupPointerEntry
+  /** Seals the backup's recovery pointer to its envelope. */
+  sealPointer: typeof backupPointerEntry
   /** Wall time, ms epoch. */
   now: () => number
   attemptId?: () => string
@@ -115,7 +115,7 @@ export async function sealBackup(
     })
     // Sealed under the candidate a sign-in with this passkey derives from the same PRF output.
     const candidate = recoverySecret(deriveMskFromPrfOutput(creation.prfOutput))
-    pointer = await (deps.sealPointer ?? backupPointerEntry)(candidate, {
+    pointer = await deps.sealPointer(candidate, {
       key: pubkeyToR1KeyArg(toHex(created.pubkey)),
       account: deps.owner,
       envelope: bytesToHex(envelope),

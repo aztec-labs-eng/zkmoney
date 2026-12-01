@@ -11,6 +11,7 @@ import {
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
 import {
+  backupPointerEntry,
   decodeBackupPointer,
   deriveMskFromPrfOutput,
   openRecoveryPayload,
@@ -81,6 +82,7 @@ function makeAddDeps(
     store,
     upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
     ...(opts.seal ? { seal: opts.seal } : {}),
+    sealPointer: backupPointerEntry,
     now: () => ++now,
     attemptId: () => "attempt-1",
   }

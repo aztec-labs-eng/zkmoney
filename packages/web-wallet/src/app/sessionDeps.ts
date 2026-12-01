@@ -351,6 +351,7 @@ export function openPage(
       },
       auth,
       config,
+      now,
       platform.l1Wallet,
     ),
     claims: createClaims(),
@@ -373,6 +374,7 @@ export function openPage(
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet,
       query,
@@ -413,7 +415,7 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    speedupEstimator: pageSpeedupEstimator(wallet, config),
+    speedupEstimator: pageSpeedupEstimator(wallet, config, now),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
     fpcRefuel: pageFpcRefuel(wallet, {
