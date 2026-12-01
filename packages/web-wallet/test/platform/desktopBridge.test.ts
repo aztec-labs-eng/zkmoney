@@ -394,6 +394,25 @@ describe("submitViaDesktopBridge with a recheck", () => {
     expect(beforeApprove).not.toHaveBeenCalled()
   })
 
+  it("refuses a send whose record leaves the page's clock too little time to watch it", async () => {
+    let ahead = 0
+    const now = () => Date.now() + ahead
+    clock = { now, seconds: createClock(1_000, now) }
+    // The page's clock passes the window while the approval is recorded.
+    const beforeApprove = vi.fn(async () => {
+      ahead = 15_000
+    })
+    statuses = [{ state: "checking", check: 1 }]
+    const error = await settle(
+      submit({ ...params, recheck: async () => {}, beforeApprove, timeoutMs: 20_000 }),
+    ).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: "desktop.recheckTimeout" })
+    expect(beforeApprove).toHaveBeenCalledOnce()
+    expect(answers()).toEqual([
+      { check: 1, ok: false, message: errorCatalog["desktop.recheckTimeout"].words },
+    ])
+  })
+
   it("refuses the send when the approval cannot be recorded", async () => {
     const cannotKeep = new WalletError("deposit.holdUnsaved")
     statuses = [{ state: "checking", check: 1 }]
