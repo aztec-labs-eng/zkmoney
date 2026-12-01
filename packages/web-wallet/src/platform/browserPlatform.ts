@@ -25,6 +25,7 @@ import type { Network } from "@obsidion/sdk"
 import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
 import { SignerKeyMismatchError } from "./auth/webauthnSigning"
 import {
+  accountBackupFor,
   authenticatorFor,
   backupRecordFor,
   hasOpeningBreadcrumb,
@@ -90,7 +91,6 @@ export type BrowserHost = Pick<
   | "storage"
   | "errors"
   | "telemetry"
-  | "messaging"
   | "provers"
   | "links"
   | "l1Wallet"
@@ -106,6 +106,7 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   walletKeysFor,
   authenticatorFor,
   backupRecordFor,
+  accountBackupFor,
   hasOpeningBreadcrumb,
   userHandleFor,
   rememberUsertag,

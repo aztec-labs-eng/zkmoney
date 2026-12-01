@@ -136,9 +136,10 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
     m.register.mockResolvedValue({ phase: "needsAttention", error: "The record update failed" })
     const main = source("m", false, [3n * TIP])
 
-    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toThrow(
-      "The record update failed",
-    )
+    await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({
+      code: "withdraw.oldVersionSetupFailed",
+      detail: "The record update failed",
+    })
     expect(main.frozen.refundTo).not.toHaveBeenCalled()
   })
 
@@ -153,9 +154,9 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
       moving: { main: 0n, savings: 0n },
       tips: { main: 0n, savings: 0n },
     })
-    await expect(exit().run([main.ws], TO, (stage) => stages.push(stage), usd)).rejects.toThrow(
-      "Nothing is left to send",
-    )
+    await expect(
+      exit().run([main.ws], TO, (stage) => stages.push(stage), usd),
+    ).rejects.toMatchObject({ code: "withdraw.nothingToSend" })
     expect(stages).toEqual(["preparing"])
   })
 

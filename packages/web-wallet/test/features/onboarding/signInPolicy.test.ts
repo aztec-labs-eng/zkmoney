@@ -103,7 +103,10 @@ describe("a refusal or a failed read", () => {
   it.each([
     ["NotAllowedError", () => closed()],
     ["AbortError", () => new DOMException("closed", "AbortError")],
-    ["no credential", () => new Error("Passkey assertion returned no credential")],
+    [
+      "no credential",
+      () => new WalletError("passkey.noCredential", "Passkey assertion returned no credential"),
+    ],
   ])(
     "a chooser closed with %s is unreported, with no retry; Back returns to the screen",
     async (_l, error) => {

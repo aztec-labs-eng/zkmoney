@@ -1,5 +1,6 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { floorToCents, parseAmount } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../parts/Modal"
@@ -9,16 +10,19 @@ import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
 import { Icon } from "@obsidion/web-ds"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
+import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   contactPayFlowDeps,
   openContactPayFlow,
 } from "@obsidion/wallet-features/flows/contacts/contactPayFlow"
 import {
+  contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
   contactPaySavesPayee,
   contactPayTarget,
   contactPayUpgraded,
@@ -32,6 +36,7 @@ import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useSession } from "../../../session/session"
+import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
 
@@ -78,7 +83,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
     ),
   )
   const s = useStore(flow.state)
-  const { entry, phase, stage, refused } = s
+  const { entry, lookupFailure, phase, stage, refused } = s
 
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
@@ -99,11 +104,11 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
 
-  if ((entry === undefined && !request) || upgraded === false) return null
+  if ((entry === undefined && !request && !lookupFailure) || upgraded === false) return null
 
-  const notFound = entry === null && !request
-  const checking = upgraded === undefined
-  const blocked = notFound || checking || refused
+  const notFound = contactPayNotFound(s, flow.route)
+  const checking = contactPayChecking(s, flow.route)
+  const blocked = contactPayBlocked(s, flow.route)
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
@@ -137,10 +142,13 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             onClose={back}
             onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
           />
-          {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+          {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
+          {lookupFailure && (
+            <div className="ww-pay__handle">{errorMessage(new WalletError(lookupFailure))}</div>
+          )}
           {checking && <div className="ww-pay__handle">{fmt(copy.checking, { handle })}</div>}
           {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
 

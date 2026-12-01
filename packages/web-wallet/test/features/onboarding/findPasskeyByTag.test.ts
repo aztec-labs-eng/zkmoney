@@ -125,7 +125,10 @@ const OTHER = `0x${"bb".repeat(32)}`
 const ELSEWHERE = `0x${"cc".repeat(32)}`
 const REGISTRY = `0x${"22".repeat(20)}`
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
-const chain = fakeReads({ oxideTuple: async () => tuple })
+const chain = {
+  ...fakeReads({ oxideTuple: async () => tuple }),
+  resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag),
+}
 const page = {
   config: { rpId: "localhost" },
   chain,
@@ -1354,6 +1357,8 @@ describe("enterWithPasskey under a credential hint", () => {
   it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
+    // The name the passkey carries reads no account.
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), page, undefined, {
       signIn: signInDeps,

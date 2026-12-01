@@ -32,8 +32,9 @@ export interface DeviceSyncLogger {
 export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
 /**
- * Pull history into a fresh installation. Must run before the inbox driver starts: archived
- * messages are older than anything live, so an advanced cursor would skip them.
+ * Pull history into a fresh installation. Run it before the inbox driver starts: archived messages
+ * are older than anything live, so an advanced cursor would skip them. An import that lands after
+ * the driver started needs the driver's `requestHistoryReplay`.
  */
 export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger): Promise<void> {
   try {
