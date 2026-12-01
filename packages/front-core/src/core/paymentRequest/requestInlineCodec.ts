@@ -27,6 +27,7 @@ import { encode as cborEncode, decode as cborDecode } from "cbor-x"
 import { Buffer } from "buffer"
 import { plainText } from "@obsidion/core/text"
 import { WalletError } from "../../engine/errors"
+import { MAX_PAY_METHODS, type PayDetailsRef } from "../payDetails/payDetailsCodec"
 
 /* -------------------------------------------------------------------------- */
 /*  Packet type                                                               */
@@ -88,6 +89,8 @@ export interface RequestInlinePacket {
   requesterPin?: string
   /** A code's stand-in for the preimage: `sipaDeploymentTag` of the deployment `sipaAddress` is from. */
   sipaDeployment?: string
+  /** The requester's pay-details record and the methods this request shows from it. */
+  payDetails?: PayDetailsRef
 }
 
 /**
@@ -126,6 +129,7 @@ const KEY_REQUESTER_ADDRESS = 11
 const KEY_SIPA_ADDRESS = 12
 const KEY_SIPA_PREIMAGE = 13
 const KEY_SIPA_DEPLOYMENT = 14
+const KEY_PAY_DETAILS = 15
 
 /** Every key a given wire format knows. An unknown key fails closed. */
 const KNOWN_KEYS_LEGACY: ReadonlySet<number> = new Set([
@@ -145,6 +149,7 @@ const KNOWN_KEYS_V3: ReadonlySet<number> = new Set([
   KEY_REQUESTER_ADDRESS,
   KEY_SIPA_ADDRESS,
   KEY_SIPA_PREIMAGE,
+  KEY_PAY_DETAILS,
 ])
 
 // Unknown keys fail closed, so a build that predates a key rejects every code that carries it.
@@ -159,6 +164,7 @@ const KNOWN_KEYS_CODE: ReadonlySet<number> = new Set([
   KEY_DECIMALS,
   KEY_SIPA_ADDRESS,
   KEY_SIPA_DEPLOYMENT,
+  KEY_PAY_DETAILS,
 ])
 
 const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode.
@@ -168,6 +174,7 @@ const ETH_ADDRESS_BYTES = 20 // L1 SIPA
 const HASH_BYTES = 32 // keccak / commitment
 const DEPLOYMENT_TAG_BYTES = 4
 const REQUESTER_PIN_BYTES = 8
+const PAY_DETAILS_SEED_BYTES = 16
 const BN254_FR_MODULUS = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001n
 
 /** The detail of every decode reject. No field detail escapes (fail-closed). */
@@ -208,6 +215,9 @@ export function encodeRequestInline(packet: RequestInlinePacket): string {
     if (packet.sipaAddress === undefined)
       throw new WalletError("invariant", "sipaPreimage without sipaAddress")
     map.set(KEY_SIPA_PREIMAGE, preimageToBytes(packet.sipaPreimage))
+  }
+  if (packet.payDetails !== undefined) {
+    map.set(KEY_PAY_DETAILS, payDetailsToBytes(packet.payDetails))
   }
   if (packet.tokenSymbol !== undefined) map.set(KEY_TOKEN_SYMBOL, packet.tokenSymbol)
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
@@ -254,6 +264,9 @@ function encodeCode(packet: RequestInlinePacket): string {
       throw new WalletError("invariant", "A code's address needs its deployment")
     map.set(KEY_SIPA_ADDRESS, hexToAddressBytes(packet.sipaAddress))
     map.set(KEY_SIPA_DEPLOYMENT, hexToBytes(packet.sipaDeployment, DEPLOYMENT_TAG_BYTES))
+  }
+  if (packet.payDetails !== undefined) {
+    map.set(KEY_PAY_DETAILS, payDetailsToBytes(packet.payDetails))
   }
   if (packet.note !== undefined) map.set(KEY_NOTE, packet.note)
   if (packet.expiresAt !== undefined) {
@@ -319,6 +332,8 @@ function decodeStrict(b64url: string): RequestInlinePacket {
       if (sipaAddress === undefined) throw new WalletError("request.linkInvalid", INVALID_LINK)
       packet.sipaPreimage = bytesToPreimage(preimage)
     }
+    const payDetails = readField(decoded, KEY_PAY_DETAILS)
+    if (payDetails !== undefined) packet.payDetails = bytesToPayDetails(payDetails)
   }
 
   const tokenSymbol = readOptional(decoded, KEY_TOKEN_SYMBOL)
@@ -387,6 +402,8 @@ function decodeCode(decoded: unknown): RequestInlinePacket {
     packet.sipaAddress = addressBytesToHex(sipaAddress)
     packet.sipaDeployment = bytesToHex(deployment, DEPLOYMENT_TAG_BYTES)
   }
+  const payDetails = readField(decoded, KEY_PAY_DETAILS)
+  if (payDetails !== undefined) packet.payDetails = bytesToPayDetails(payDetails)
   const note = readOptional(decoded, KEY_NOTE)
   if (note !== undefined) packet.note = plainText(asString(note))
   const expiresAt = readOptional(decoded, KEY_EXPIRES_AT)
@@ -508,6 +525,35 @@ function bytesToPreimage(value: unknown): SipaLinkPreimage {
   return {
     intentHash: bytesToHex(bytes.subarray(0, HASH_BYTES), HASH_BYTES),
     recovery: bytesToHex(bytes.subarray(HASH_BYTES), len - HASH_BYTES),
+  }
+}
+
+/** The seed, then one byte per method id: at least one, each 1-255 and named once. */
+function payDetailsToBytes(ref: PayDetailsRef): Buffer {
+  const ids = ref.methods
+  if (
+    ids.length === 0 ||
+    ids.length > MAX_PAY_METHODS ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !Number.isInteger(id) || id < 1 || id > 255)
+  )
+    throw new WalletError("invariant", "Invalid pay details methods")
+  return Buffer.concat([hexToBytes(ref.seed, PAY_DETAILS_SEED_BYTES), Buffer.from(ids)])
+}
+
+function bytesToPayDetails(value: unknown): PayDetailsRef {
+  if (
+    !(value instanceof Uint8Array) ||
+    value.length <= PAY_DETAILS_SEED_BYTES ||
+    value.length > PAY_DETAILS_SEED_BYTES + MAX_PAY_METHODS
+  )
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
+  const methods = [...value.subarray(PAY_DETAILS_SEED_BYTES)]
+  if (methods.includes(0) || new Set(methods).size !== methods.length)
+    throw new WalletError("request.linkInvalid", INVALID_LINK)
+  return {
+    seed: bytesToHex(value.subarray(0, PAY_DETAILS_SEED_BYTES), PAY_DETAILS_SEED_BYTES),
+    methods,
   }
 }
 

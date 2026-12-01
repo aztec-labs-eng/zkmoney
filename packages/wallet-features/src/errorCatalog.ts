@@ -83,6 +83,8 @@ export const errorCatalog = {
   "request.decimalsMismatch": {},
   "request.linkInvalid": {},
   "request.deploymentUnread": {},
+  "payDetails.invalid": {},
+  "split.invalid": {},
   "receive.addressUnread": {},
   "share.linkUncopied": { words: copy["share.linkUncopied"] },
   "amount.belowUnit": {},
