@@ -211,7 +211,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 15, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 16, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1239,6 +1239,30 @@ describe("engine sign-up", () => {
     ))
     await page.settled()
     expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("fails on a phone with no screen lock by its own code, with nothing to report, and goes on from the tag", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [() => Promise.reject(new WalletError("passkey.noScreenLock"))]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: { code: "passkey.noScreenLock" },
+    })
     expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
   })

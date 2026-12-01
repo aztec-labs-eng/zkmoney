@@ -8,7 +8,7 @@ import {
 } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 15,
+  protocol: 16,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -222,10 +222,15 @@ test("the phone's Face ID, Touch ID or fingerprint is read each time it is asked
   assert.deepEqual(client.unlockMethod(), { kind: "faceID", ready: false })
 })
 
-test("a sign-in names a phone with no passkey and a page that did not load in time", async () => {
+test("a sign-in names a phone with no passkey, one with no screen lock, and a page that did not load in time", async () => {
   const none = createEngineClient(fakeNative(null, coded("WalletEngineNoPasskey")).native)
   const noPasskey = await none.signInWithPasskey()
   assert.equal(noPasskey && !noPasskey.ok && noPasskey.failure.code, "passkey.none")
+
+  const unlocked = createEngineClient(fakeNative(null, coded("WalletEngineNoScreenLock")).native)
+  const noScreenLock = await unlocked.signInWithPasskey()
+  assert.equal(noScreenLock && !noScreenLock.ok && noScreenLock.failure.code, "passkey.noScreenLock")
+  assert.equal(noScreenLock && !noScreenLock.ok && noScreenLock.failure.report, undefined)
 
   const { native, post } = fakeNative(null, coded("WalletEnginePageNotLoaded"))
   const late = createEngineClient(native)
