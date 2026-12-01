@@ -310,17 +310,23 @@ function publicCallSurcharge(
   return { daGas: Math.max(0, surcharge.daGas), l2Gas: surcharge.l2Gas }
 }
 
-/** An L1-operation broadcast emits nothing privately, so its entry is the surcharge alone. */
+/**
+ * An L1-operation broadcast emits nothing privately, so its entry is the surcharge alone. Every
+ * operation after a batch's first adds `operationDa` of its own, which the first one's surcharge
+ * nets against the base's DA, so the entry holds the larger of the two.
+ */
 export function operationBroadcastMarginal(
   measured: ClaimFpcMeasuredTx,
   publicCalls: 1 | 2,
   budgetedBase: ClaimFpcMeasuredTx,
+  operationDa: number,
 ): ClaimFpcMeasuredTx {
-  return publicCallSurcharge(
+  const surcharge = publicCallSurcharge(
     operationAvmExecutionGas(measured, publicCalls),
     publicCalls,
     budgetedBase,
   )
+  return { ...surcharge, daGas: Math.max(surcharge.daGas, publicCalls * operationDa) }
 }
 
 /**
