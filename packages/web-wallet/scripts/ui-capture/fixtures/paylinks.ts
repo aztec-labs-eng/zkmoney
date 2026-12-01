@@ -11,6 +11,7 @@ import {
 import { ROLLUP, TOKEN_INFO, field } from "./data"
 import { formatUnits, parseUnits } from "viem"
 import {
+  DEMO_L2_ADDRESS,
   demoClaimFragments,
   demoEscrowAmount,
   demoFundingTxHash,
@@ -18,9 +19,14 @@ import {
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import { captureSession, fixtureState, inOperation, operation, pause } from "./control"
 
-/** The deps' payer: its override, else the session's account. */
-const signerOf = (deps: actual.SponsoredPaylinkDeps) =>
-  (deps.account ?? valueOf(deps.session.account!))!
+/**
+ * The deps' payer: its override, else the session's account, else the demo account the UI reads,
+ * since a capture never builds the wallet the session's account needs.
+ */
+const payerAddress = (deps: actual.SponsoredPaylinkDeps) =>
+  (deps.account ?? (deps.session.account ? valueOf(deps.session.account) : undefined))
+    ?.getAddress()
+    .toString() ?? DEMO_L2_ADDRESS
 export * from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 
 let fixtureSequence = 0
@@ -109,7 +115,7 @@ const fakeCreate = async (
     kind: "paylink-create" as const,
     token: { ...TOKEN_INFO, amount: Number(amount), price: 1, logo: "" },
     amountAtomic: parseUnits(amount, TOKEN_INFO.decimals),
-    obsidionAccountAddress: signerOf(deps).getAddress().toString(),
+    obsidionAccountAddress: payerAddress(deps),
     tokenAddress: TOKEN_INFO.address,
     memo: opts?.memo,
   }
@@ -174,7 +180,7 @@ async function fakeClaim(
     txHash,
     onTxHash: op.sent,
   })
-  await actual.markLinkClaimed(deps.session, params, signerOf(deps).getAddress().toString())
+  await actual.markLinkClaimed(deps.session, params, payerAddress(deps))
   return txHash
 }
 export const recoverSponsoredLink: typeof actual.recoverSponsoredLink = (...args) =>
@@ -196,7 +202,7 @@ const fakeRecover: typeof actual.recoverSponsoredLink = async (...args) => {
   await actual.markLinkRefunded(
     args[0].session,
     params,
-    signerOf(args[0]).getAddress().toString(),
+    payerAddress(args[0]),
     refundHash,
     "cancel",
   )
