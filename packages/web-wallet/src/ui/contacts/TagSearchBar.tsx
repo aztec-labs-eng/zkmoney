@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import { normalizeTag } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { useContactDirectory } from "../../session/contacts"
 import { useSession } from "../../session/session"
 import {
@@ -28,6 +29,7 @@ import {
 import { useDomEffect } from "../parts/useDomEffect"
 import { useScreenFlow } from "../parts/useScreenFlow"
 import { fmt } from "../../lib/fmt"
+import { errorMessage } from "../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/TagSearchBar.copy"
 
 /**
@@ -202,6 +204,12 @@ export function TagSearchBar({
               subtitle={copy.notFoundHint}
               leading={<IconCircle name="user-unfollow" glyphSize={24} />}
             />
+          )}
+          {panel.kind === "failed" && (
+            <div className="ww-search__row ww-search__row--static">
+              <IconCircle name="user-unfollow" glyphSize={24} />
+              <span className="ww-search__status">{errorMessage(new WalletError(panel.code))}</span>
+            </div>
           )}
           {panel.kind === "reserved" && (
             <ListRow

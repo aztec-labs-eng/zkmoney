@@ -102,20 +102,20 @@ export function openContactSearchFlow(deps: ContactSearchDeps, latest: () => Con
         try {
           fresh = await deps.resolveFresh(tag)
         } catch {
-          if (live()) fail("unverified")
+          if (live()) fail("contact.unverified")
           return null
         }
         if (!live()) return null
         if (fresh.status !== "resolved" || !freshResolutionConfirms(found, tag, fresh)) {
-          fail("changed")
+          fail("contact.changed")
           return "changed"
         }
         try {
           const saved = await saveContact(deps.contacts(), tag, fresh.l2Address)
           if (saved) return saved
-          fail("addFailed")
+          fail("contact.unsaved")
         } catch {
-          fail("addFailed")
+          fail("contact.unsaved")
         }
         return null
       } finally {
