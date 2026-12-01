@@ -5,6 +5,12 @@ locals {
   oxide_periphery_deploy_boundary_name = "github-actions-oxide-periphery-prod-boundary"
   oxide_periphery_deploy_boundary_arn  = "arn:aws:iam::${local.periphery_account}:policy/${local.oxide_periphery_deploy_boundary_name}"
 
+  # The roles this boundary lets the deploy role create and change. The DNSSEC key policy (dns.tf) denies them too.
+  oxide_periphery_role_arn_patterns = [
+    "arn:aws:iam::${local.periphery_account}:role/zkmoney-*",
+    "arn:aws:iam::${local.periphery_account}:role/oxide-otel-collector-*",
+  ]
+
   oxide_periphery_deploy_boundary = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -27,12 +33,10 @@ locals {
         Sid    = "PeripheryRoles"
         Effect = "Allow"
         Action = "iam:*"
-        Resource = [
-          "arn:aws:iam::${local.periphery_account}:role/zkmoney-*",
-          "arn:aws:iam::${local.periphery_account}:role/oxide-otel-collector-*",
+        Resource = concat(local.oxide_periphery_role_arn_patterns, [
           "arn:aws:iam::${local.periphery_account}:instance-profile/zkmoney-*",
           "arn:aws:iam::${local.periphery_account}:policy/zkmoney-*",
-        ]
+        ])
       },
       {
         Sid      = "ServiceLinkedRoles"
@@ -95,12 +99,6 @@ locals {
         Effect   = "Deny"
         Action   = "iam:DeleteRolePermissionsBoundary"
         Resource = "*"
-      },
-      {
-        Sid      = "ProtectZkMoneyKeys"
-        Effect   = "Deny"
-        Action   = ["kms:Sign", "kms:DisableKey", "kms:ScheduleKeyDeletion", "kms:PutKeyPolicy", "kms:CreateGrant"]
-        Resource = [aws_kms_key.dnssec.arn, var.account_service_domain_owner_key_arn]
       },
     ]
   })

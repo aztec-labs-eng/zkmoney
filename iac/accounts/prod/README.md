@@ -43,9 +43,9 @@ The Oxide periphery role has its own boundary, in oxide_periphery_deploy_boundar
 - Secrets Manager covers secrets named `zkmoney*`. Of the RDS-managed `rds!*` secrets it can create, tag and describe any, but read only those of its own `zkmoney-*` databases, so it can't read the app database's master password.
 - Route 53 changes stay in the `zk.money` zone and to A, AAAA and CNAME records, so delegations, DNSSEC and mail records are out of reach.
 
-Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level, with one exception: on the account-service domainOwner key and the DNSSEC KSK key, the role can't sign, disable the key, schedule its deletion, change its key policy or create grants. The boundary names both keys by key ARN, not by alias, because the role could repoint an alias. Its own keys, such as Etherplan's, stay open.
+Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level. zk.money's own keys are protected by their key policies instead.
 
-The production account-service domainOwner key has a separate key-policy deny for this deploy role and its mutable `zkmoney-*` and `oxide-otel-collector-*` role namespaces. Those principals cannot sign with that key, change its policy, or create grants on it. The existing account-service task and operator permissions remain unchanged, as do permissions on Oxide's own keys. The restriction is applied in place through the production app root, which owns the key policy; no key or alias is replaced. It governs KMS calls by these principals, not code executing as the account-service task.
+The production account-service domainOwner key and the DNSSEC KSK key each deny this deploy role and its `zkmoney-*` and `oxide-otel-collector-*` role namespaces in their own key policy. Those principals can't sign with either key, disable it, schedule its deletion, change its key policy or create grants on it. The namespaces are the ones this boundary lets the role create and change, so a role it creates later is covered too. Each key's own root owns its deny: the prod app root (`iac/zkmoney-app`, through `modules/lib/kms-signing-key`) for the domainOwner key, and this root (`dns.tf`) for the DNSSEC key. No key ARN passes between roots, and a replacement domainOwner key carries the deny from its first apply. If this boundary's role namespaces change, change `denied_signing_principal_arns` in `modules/app-tier/account-service.tf` to match. The account-service task, operators, the account root and Route 53's DNSSEC service keep their access, as do permissions on Oxide's own keys such as Etherplan's. Both denies govern KMS calls by these principals, not code executing as the account-service task.
 
 ## Records in `dns.tf`
 
@@ -66,7 +66,7 @@ Follow the [maintenance role cutover](../../docs/operations.md#maintenance-role-
 
 Before applying the feature-config publisher role, restrict the `cdn-production` GitHub environment to `main` and require reviewers.
 
-The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line. The account-service domainOwner key ARN is required for the same reason, so an apply can never silently drop that key's protection; read it from the prod app root, which owns the key.
+The Slack identifiers and the OnCall URL are required so an apply can never silently remove an alert destination. The Slack values are ids, not secrets. The OnCall URL is a secret: read it from the prompt, not the command line.
 
 ```sh
 terraform -chdir=iac/accounts/prod init -lockfile=readonly
@@ -74,13 +74,12 @@ read -rs 'TF_VAR_oncall_sns_endpoint?OnCall SNS URL: ' && export TF_VAR_oncall_s
 terraform -chdir=iac/accounts/prod plan -input=false \
   -var 'slack_alerts_workspace_id=<T...>' \
   -var 'slack_alerts_channel_id=<C... or G...>' \
-  -var "account_service_domain_owner_key_arn=$(iac/scripts/tf.sh prod zkmoney-app output -raw domain_owner_key_arn)" \
   -out=/tmp/prod-account.tfplan
 terraform -chdir=iac/accounts/prod show /tmp/prod-account.tfplan     # read it; watch zone and DNSSEC changes
 terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 ```
 
-Apply this root before either prod app root: their alarms publish to the topics it creates. Then, before the next prod Oxide periphery deploy, [apply `iac/oxide-periphery`](../../oxide-periphery/README.md#apply) for prod from a workstation. That apply puts the periphery boundary on the roles the root already has, which the boundary needs before the deploy role can change them. A deploy can't do it, because each of its stages refuses a plan that changes anything outside its own release.
+Apply this root before either prod app root: their alarms publish to the topics it creates. The domainOwner key's deny applies with the prod app root (`iac/scripts/tf.sh prod zkmoney-app apply`), from a workstation, because the app release role can't change key policies. Then, before the next prod Oxide periphery deploy, [apply `iac/oxide-periphery`](../../oxide-periphery/README.md#apply) for prod from a workstation. That apply puts the periphery boundary on the roles the root already has, which the boundary needs before the deploy role can change them. A deploy can't do it, because each of its stages refuses a plan that changes anything outside its own release.
 
 ## After apply
 
