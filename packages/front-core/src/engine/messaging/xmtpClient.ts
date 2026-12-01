@@ -1,10 +1,7 @@
 import { bestEffort, WalletError } from "../errors"
 import { within } from "../runtime/runtime"
-import { service, type Backoff, type Service, type ServiceState } from "../runtime/service"
+import { service, type Backoff, type Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
-
-/** Where messaging stands, as the messaging banner shows it. */
-export type MessagingState = "starting" | "ready" | "unsupported" | "failed"
 
 /** Bound on building the client: past it the build fails, and backs off. */
 export const XMTP_CREATE_CLIENT_TIMEOUT_MS = 60_000
@@ -79,13 +76,4 @@ export function openXmtpClient<C extends XmtpClientHandle>({
       }
     },
   )
-}
-
-/** Where messaging stands: a view's selector over the client service's state. */
-export function messagingState(client: ServiceState<unknown>): MessagingState {
-  if (client.status === "ready") return "ready"
-  if (client.status === "pending") return "starting"
-  const unsupported =
-    client.error instanceof WalletError && client.error.code === "messaging.unsupported"
-  return unsupported ? "unsupported" : "failed"
 }

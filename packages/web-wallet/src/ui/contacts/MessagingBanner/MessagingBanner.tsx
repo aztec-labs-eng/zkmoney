@@ -1,5 +1,6 @@
-import { messagingState, NO_SERVICE } from "@obsidion/front-core"
+import { NO_SERVICE } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { messagingState } from "@obsidion/wallet-features/contacts/messaging"
 import words from "@obsidion/wallet-features/errorCatalog.copy"
 import { useSession } from "../../../session/session"
 import styles from "./MessagingBanner.module.css"

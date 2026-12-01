@@ -6,7 +6,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  messagingState,
   openXmtpClient,
   XMTP_CREATE_CLIENT_TIMEOUT_MS,
   type XmtpClientDeps,
@@ -64,17 +63,17 @@ describe("openXmtpClient", () => {
     const { client, close, createClient } = open({ when: on.readonly })
     await flush()
     expect(createClient).not.toHaveBeenCalled()
-    expect(messagingState(client.get())).toBe("starting")
+    expect(client.get().status).toBe("pending")
 
     on.set(true)
     await flush()
     expect(createClient).toHaveBeenCalledWith(DB_KEY, expect.any(AbortSignal))
-    expect(messagingState(client.get())).toBe("ready")
+    expect(client.get().status).toBe("ready")
 
     on.set(false)
     await flush()
     expect(close).toHaveBeenCalledTimes(1)
-    expect(messagingState(client.get())).toBe("starting")
+    expect(client.get().status).toBe("pending")
   })
 
   it("closes the client when the service closes, as a lock or a sign-out does", async () => {
@@ -95,14 +94,14 @@ describe("openXmtpClient", () => {
       .mockResolvedValue({ close })
     const { client } = open({ createClient })
     await flush()
-    expect(messagingState(client.get())).toBe("failed")
+    expect(client.get().status).toBe("failed")
     await expect(client.ready()).rejects.toMatchObject({ code: "messaging.failed" })
 
     await vi.advanceTimersByTimeAsync(4_999)
     expect(createClient).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(1)
     expect(createClient).toHaveBeenCalledTimes(2)
-    expect(messagingState(client.get())).toBe("ready")
+    expect(client.get().status).toBe("ready")
   })
 
   it("fails a build that hangs past the bound, aborts it, and closes the client it settles with", async () => {
@@ -112,7 +111,7 @@ describe("openXmtpClient", () => {
     expect(deferred.signals[0]!.aborted).toBe(false)
 
     await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
-    expect(messagingState(client.get())).toBe("failed")
+    expect(client.get().status).toBe("failed")
     expect(deferred.signals[0]!.aborted).toBe(true)
 
     const late = { close: vi.fn() }
@@ -147,7 +146,7 @@ describe("openXmtpClient", () => {
     const { client, createClient } = open({ deriveDbKey: async () => new Uint8Array(16) })
     await flush()
     expect(createClient).not.toHaveBeenCalled()
-    expect(messagingState(client.get())).toBe("failed")
+    expect(client.get().status).toBe("failed")
   })
 
   it("never builds in a browser that cannot run the client, and never tries again", async () => {
@@ -157,6 +156,6 @@ describe("openXmtpClient", () => {
 
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(createClient).not.toHaveBeenCalled()
-    expect(messagingState(client.get())).toBe("unsupported")
+    expect(client.get().status).toBe("failed")
   })
 })
