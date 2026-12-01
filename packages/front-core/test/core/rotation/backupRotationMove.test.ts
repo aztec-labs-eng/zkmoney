@@ -26,7 +26,10 @@ describe("the re-root", () => {
     })
     await store.put(signedRecord("swept"))
     await expect(rerootRotation(deps, (await store.get(OWNER))!)).rejects.toBe(rebindFailed)
-    expect(await store.get(OWNER)).toMatchObject({ phase: "swept", reroot: { switched: true } })
+    expect(await store.get(OWNER)).toMatchObject({
+      phase: "swept",
+      reroot: { switched: true, oneKeyBalances: [{ token: "tok", amount: `${3n * DAI}` }] },
+    })
     const rerooted = await rerootRotation(deps, (await store.get(OWNER))!)
     expect(rerooted).toMatchObject({ phase: "rerooted", reroot: { switched: true, rebound: true } })
   })
@@ -455,6 +458,14 @@ describe("the move", () => {
     await store.put(signedRecord("rerooted"))
     expect(await moveRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "uses" })
     expect(deps.move.send).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries nothing on a record parked for another reason, leaving it parked", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("attention", { attention: "route", suspended: "signed" }))
+    const parked = (await store.get(OWNER))!
+    await expect(retryMove(deps, parked)).rejects.toMatchObject({ code: "phase" })
+    expect(await store.get(OWNER)).toEqual(parked)
   })
 
   it("finishes without a move when nothing is held", async () => {

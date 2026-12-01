@@ -6,6 +6,7 @@ import {
   publishDue,
   publishLanded,
   publishRotation,
+  recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
   resumeRotation,
@@ -86,6 +87,15 @@ describe("publishing", () => {
     expect(publishLanded(published, 12)).toBe(true)
   })
 
+  it("publishes nothing over a record past signed, leaving it where it was", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("funded", { fundings: [funding()] }))
+    const record = (await store.get(OWNER))!
+    await expect(publishRotation(deps, record)).rejects.toMatchObject({ code: "phase" })
+    expect(deps.publish).not.toHaveBeenCalled()
+    expect(await store.get(OWNER)).toEqual(record)
+  })
+
   it("marks a conflict when the keys moved, and installed when the change already ran", async () => {
     const { deps, store } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
@@ -152,6 +162,31 @@ describe("publishing", () => {
     expect(landed.publish?.history).toEqual([{ txHash: word(0x77), l2Block: 12, at: 2000 }])
     expect(publishLanded(landed, 12)).toBe(true)
     expect(publishLanded(landed, 13)).toBe(false)
+  })
+
+  it("keeps every landing in the history, the latest last", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("published", { publish: { count: 2, history: [] } }))
+    const first = await recordPublishLanded(deps, (await store.get(OWNER))!, {
+      txHash: word(0x77),
+      l2Block: 12,
+    })
+    const second = await recordPublishLanded(deps, first, { txHash: word(0x78), l2Block: 15 })
+    expect(second.publish?.history.map((landed) => landed.l2Block)).toEqual([12, 15])
+  })
+
+  it("declines the republish accounting over a change signed since, leaving the replacement's", async () => {
+    const { deps, store } = harness()
+    const first = signedRecord("published", { publish: { count: 1, history: [] } })
+    await store.put(signedRecord("published", { rotation: storedRotation({ sipa: addr(21) }) }))
+    const replacement = await store.get(OWNER)
+    for (const write of [
+      () => recordPublishSend(deps, first),
+      () => recordPublishHash(deps, first, word(0x77)),
+      () => recordPublishLanded(deps, first, { txHash: word(0x77), l2Block: 12 }),
+    ])
+      await expect(write()).rejects.toMatchObject({ code: "phase" })
+    expect(await store.get(OWNER)).toEqual(replacement)
   })
 
   it("publishes a record carried from the saved blob with its envelopes byte for byte, and keeps them through the funding", async () => {

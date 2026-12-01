@@ -224,6 +224,41 @@ describe("taking back paylinks", () => {
     expect(refund).toHaveBeenCalledTimes(2)
   })
 
+  it("sends no refund while an earlier one is still pending", async () => {
+    const { deps, store } = harness({ links: ["row-a", "row-b"] })
+    await store.put(signedRecord("rerooted"))
+    const first = await moveRotation(deps, (await store.get(OWNER))!)
+    const again = await moveRotation(deps, first.record)
+    expect(again.wait).toBe("chunk")
+    expect(again.record.refunds?.links.map((l) => l.state)).toEqual(["submitted", "planned"])
+    expect(deps.move.refund).toHaveBeenCalledTimes(1)
+  })
+
+  it("plans the move once every link was skipped", async () => {
+    const { deps, store } = harness({
+      links: ["row-a", "row-b"],
+      refundable: { "row-a": "spent", "row-b": "spent" },
+    })
+    await store.put(signedRecord("rerooted"))
+    const skipped = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(skipped.record.refunds?.links.map((l) => l.state)).toEqual(["skipped", "skipped"])
+    const moving = await moveRotation(deps, skipped.record)
+    expect(moving.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
+    expect(deps.move.refund).not.toHaveBeenCalled()
+  })
+
+  it("drops a decline once no refund is left to send", async () => {
+    const { deps, store } = harness({ links: ["row-a"] })
+    await store.put(
+      signedRecord("rerooted", {
+        refunds: { links: [{ link: "row-a", state: "skipped" }], declined: true },
+      }),
+    )
+    const next = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(next.record.refunds).toEqual({ links: [{ link: "row-a", state: "skipped" }] })
+    expect(moveDeclined(next.record)).toBe(false)
+  })
+
   it("takes back nothing on a record whose move already planned a run", async () => {
     const { deps, store, world } = harness({ links: ["row-a"] })
     await store.put(signedRecord("rerooted"))

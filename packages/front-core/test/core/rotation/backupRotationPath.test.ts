@@ -200,6 +200,17 @@ describe("the happy path", () => {
     expect(settled.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
+  it("signs nothing over a record already signed, leaving it as it was", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("signed"))
+    const record = (await store.get(OWNER))!
+    await expect(
+      signRotation(deps, record, { prepared, plan: PLAN, fromBlock: 50 }),
+    ).rejects.toMatchObject({ code: "phase" })
+    expect(deps.sign).not.toHaveBeenCalled()
+    expect(await store.get(OWNER)).toEqual(record)
+  })
+
   it("resume at each phase runs exactly the next step", async () => {
     const { deps, world, store } = harness()
     await store.put(signedRecord("signed"))

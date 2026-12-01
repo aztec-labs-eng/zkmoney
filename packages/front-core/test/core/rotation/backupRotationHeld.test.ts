@@ -35,6 +35,19 @@ describe("the watch", () => {
     expect(swept).toMatchObject({ phase: "swept", attention: undefined, suspended: undefined })
   })
 
+  it("keeps waiting on the sweep at the publish bound while money at the deposit address is not yet settled", async () => {
+    const { deps, store } = harness()
+    balances(deps, 1400n, 0n)
+    await store.put(
+      signedRecord("funded", {
+        fundings: [funding()],
+        publish: { count: PUBLISH_BOUND, history: [] },
+      }),
+    )
+    const watched = await watchRotation(deps, (await store.get(OWNER))!)
+    expect(watched).toMatchObject({ record: { phase: "funded" }, wait: "sweep" })
+  })
+
   it("keeps the time a stranded hold began while polls save it, and drops it once the hold ends", async () => {
     const { deps, store, world } = harness()
     world.balance = 1400n

@@ -89,6 +89,7 @@ describe("cancelling", () => {
     world.balance = FLOOR
     const record = signedRecord("signed", { plan: DEPOSITING })
     await store.put(record)
+    expect(cancellable(record)).toBe(true)
     await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -98,6 +99,7 @@ describe("cancelling", () => {
     balances(deps, FLOOR, FLOOR - 1n)
     const record = signedRecord("published", { plan: DEPOSITING })
     await store.put(record)
+    expect(cancellable(record)).toBe(true)
     await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -109,6 +111,7 @@ describe("cancelling", () => {
     })
     const record = signedRecord("published", { plan: DEPOSITING })
     await store.put(record)
+    expect(cancellable(record)).toBe(true)
     await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -119,6 +122,7 @@ describe("cancelling", () => {
     await store.put(signedRecord("published", { plan: DEPOSITING }))
     const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
+    expect(cancellable(corrupt)).toBe(true)
     await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
   })
 
@@ -130,6 +134,7 @@ describe("cancelling", () => {
     )
     await store.put(signedRecord("signed", { rotation: storedRotation({ sipa: moved }) }))
     for (const snapshot of [rotationRecord(), signedRecord("signed")]) {
+      expect(cancellable((await store.get(OWNER))!)).toBe(true)
       await expect(cancelRotation(deps, snapshot)).rejects.toMatchObject({
         code: "not-cancellable",
       })
@@ -146,6 +151,7 @@ describe("cancelling", () => {
     await store.put(signedRecord("signed"))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "route", suspended: "signed" })
+    expect(cancellable(parked)).toBe(true)
     await expect(cancelRotation(deps, parked)).rejects.toMatchObject({ code: "not-cancellable" })
     expect((await store.get(OWNER))?.rotation?.sharedSecretSalt).toBe(
       storedRotation().sharedSecretSalt,
@@ -157,6 +163,7 @@ describe("cancelling", () => {
     balances(deps, 0n, 5n)
     const record = signedRecord("signed")
     await store.put(record)
+    expect(cancellable(record)).toBe(true)
     await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -166,8 +173,42 @@ describe("cancelling", () => {
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     const record = signedRecord("signed")
     await store.put(record)
+    expect(cancellable(record)).toBe(true)
     await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).toEqual(record)
+  })
+
+  it("refuses a cancel over an attempt replaced since, keeping the replacement", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("signed", { attemptId: "attempt-2" }))
+    const replacement = await store.get(OWNER)
+    await expect(cancelRotation(deps, signedRecord("signed"))).rejects.toMatchObject({
+      code: "gone",
+    })
+    expect(await store.get(OWNER)).toEqual(replacement)
+  })
+
+  it("refuses a cancel by the stored record's phase, whatever the snapshot handed in", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("rerooted", { fundings: [funding({ outcome: "swept" })] }))
+    const stored = (await store.get(OWNER))!
+    expect(cancellable(stored)).toBe(false)
+    await expect(cancelRotation(deps, signedRecord("signed"))).rejects.toMatchObject({
+      code: "not-cancellable",
+    })
+    expect(await store.get(OWNER)).toEqual(stored)
+  })
+
+  it("keeps a record whose funding went out while its deposit address was read, and says it moved", async () => {
+    const { deps, store } = harness()
+    await store.put(signedRecord("published"))
+    const snapshot = (await store.get(OWNER))!
+    ;(deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      await store.put(signedRecord("funded", { fundings: [funding()] }))
+      return 0n
+    })
+    await expect(cancelRotation(deps, snapshot)).rejects.toMatchObject({ code: "phase" })
+    expect((await store.get(OWNER))?.phase).toBe("funded")
   })
 
   it("judges a parked attempt by the phase it left", () => {
@@ -228,6 +269,20 @@ describe("cancelling", () => {
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "done" })
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
     expect(parked.rotation?.signature).toBeUndefined()
+  })
+
+  it("keeps an earlier unswept mark through the finish, parking over done though the address now reads empty", async () => {
+    const { deps, store } = harness()
+    await store.put(
+      signedRecord("moved", { fundings: [funding({ outcome: "swept" })], unswept: true }),
+    )
+    const parked = await finishRotation(deps, (await store.get(OWNER))!)
+    expect(parked).toMatchObject({
+      phase: "attention",
+      attention: "stranded",
+      suspended: "done",
+      unswept: true,
+    })
   })
 
   it("keeps the salt and parks over done when money sits at the deposit address at finish", async () => {

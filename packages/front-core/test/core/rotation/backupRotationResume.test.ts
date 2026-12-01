@@ -48,6 +48,7 @@ describe("resume: reconciliation before any precondition", () => {
     const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
     world.balance = 1n
+    expect(cancellable(corrupt)).toBe(true)
     await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).not.toBeNull()
     world.balance = 0n
