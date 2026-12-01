@@ -77,6 +77,7 @@ export const createWallet =
       proverEnabled: config.proverEnabled,
       proveTxPerfLogs: true,
       l1ChainId: l1ChainIdForNetwork(config.network),
+      concurrentContractSyncEnabled: true,
     }
     return ObsidionWallet.create(
       node,

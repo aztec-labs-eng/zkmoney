@@ -184,10 +184,10 @@ interface Pin {
 }
 
 /**
- * A wallet switch drops the pick. A grant learns the wallet's first account once wagmi lists it,
- * maybe after other changes.
+ * The pick once wagmi lists `accounts`. A wallet switch drops it. A grant learns the wallet's first
+ * account once wagmi lists it, maybe after other changes.
  */
-function pinTransition(pin: Pin | null, accounts: readonly Hex[]): Pin | null {
+function followedPin(pin: Pin | null, accounts: readonly Hex[]): Pin | null {
   if (!pin) return null
   const first = accounts[0]?.toLowerCase()
   if (pin.first === undefined) {
@@ -197,7 +197,7 @@ function pinTransition(pin: Pin | null, accounts: readonly Hex[]): Pin | null {
 }
 
 function pickedAccount(pin: Pin | null, accounts: readonly Hex[]): Hex | null {
-  const kept = pinTransition(pin, accounts)
+  const kept = followedPin(pin, accounts)
   const listed = kept ? permittedAccount(accounts, kept.account) : undefined
   // A grant shows before wagmi lists it.
   const granting = kept && !kept.first && accounts.length > 0 ? kept.account : undefined
@@ -233,18 +233,57 @@ const sameView = (a: L1WalletView, b: L1WalletView) =>
   a.chainId === b.chainId &&
   a.walletName === b.walletName &&
   a.connecting === b.connecting &&
-  a.reopening === b.reopening &&
+  a.pickerOpen === b.pickerOpen &&
+  a.reopen === b.reopen &&
   a.accounts.length === b.accounts.length &&
   a.accounts.every((x, i) => x === b.accounts[i])
 
-interface Own {
+/** The app's own state of the L1 wallet, beside wagmi's. */
+export interface L1WalletOwn {
   pin: Pin | null
-  /** The outstanding `connectAnother`. */
-  wait?: number
-  /** It has not opened the picker yet. */
-  opening: boolean
-  /** A network or account switch is out. */
+  /** The outstanding `connectAnother`, and whether the connect picker has shown for it. */
+  ask?: { id: number; seen: boolean }
+  /** RainbowKit's connect picker shows. */
+  shown: boolean
+  /** Network or account switches out. */
   switching: number
+}
+
+export type L1WalletEvent =
+  | { type: "listed"; accounts: readonly Hex[] }
+  | { type: "pinned"; pin: Pin }
+  | { type: "dropped" }
+  | { type: "asked"; id: number }
+  | { type: "seen"; open: boolean }
+  | { type: "ended"; id: number }
+  | { type: "switching" }
+  | { type: "switched" }
+
+/** Every change to the app's own state of the L1 wallet. */
+export function l1WalletTransition(s: L1WalletOwn, e: L1WalletEvent): L1WalletOwn {
+  switch (e.type) {
+    case "listed": {
+      const pin = followedPin(s.pin, e.accounts)
+      return pin === s.pin ? s : { ...s, pin }
+    }
+    case "pinned":
+      return { ...s, pin: e.pin }
+    case "dropped":
+      return s.pin ? { ...s, pin: null } : s
+    case "asked":
+      // A picker that already shows serves the ask.
+      return { ...s, ask: { id: e.id, seen: s.shown } }
+    case "seen": {
+      const ask = e.open && s.ask && !s.ask.seen ? { ...s.ask, seen: true } : s.ask
+      return s.shown === e.open && ask === s.ask ? s : { ...s, shown: e.open, ask }
+    }
+    case "ended":
+      return s.ask?.id === e.id ? { ...s, ask: undefined } : s
+    case "switching":
+      return { ...s, switching: s.switching + 1 }
+    case "switched":
+      return { ...s, switching: s.switching - 1 }
+  }
 }
 
 /**
@@ -252,12 +291,8 @@ interface Own {
  * something subscribes.
  */
 export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
-  const own = memoryStore<Own>({ pin: null, opening: false, switching: 0 })
-  const pinFollows = (accounts: readonly Hex[]) =>
-    own.update((s) => {
-      const pin = pinTransition(s.pin, accounts)
-      return pin === s.pin ? s : { ...s, pin }
-    })
+  const own = memoryStore<L1WalletOwn>({ pin: null, shown: false, switching: 0 })
+  const dispatch = (event: L1WalletEvent) => own.update((s) => l1WalletTransition(s, event))
   const wallet = liveStore<WagmiWallet>(wagmiWallet(wagmi), {
     whileSubscribed(set) {
       let last: WagmiWallet | undefined
@@ -266,7 +301,7 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
         if (last && sameWallet(last, next)) return
         last = next
         batch(() => {
-          pinFollows(next.accounts)
+          dispatch({ type: "listed", accounts: next.accounts })
           set(next)
         })
       }
@@ -283,25 +318,24 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
       chainId: s.chainId,
       walletName: s.walletName,
       connecting: s.connecting || s.switching > 0,
-      reopening: s.opening,
+      pickerOpen: s.shown || (!!s.ask && !s.ask.seen),
+      reopen: s.ask && !s.ask.seen ? s.ask.id : undefined,
     }),
     sameView,
   )
   let attempts = 0
 
   const switching = async <T>(work: () => Promise<T>): Promise<T> => {
-    own.update((s) => ({ ...s, switching: s.switching + 1 }))
+    dispatch({ type: "switching" })
     try {
       return await work()
     } finally {
-      own.update((s) => ({ ...s, switching: s.switching - 1 }))
+      dispatch({ type: "switched" })
     }
   }
-  const endWait = (id: number) =>
-    own.update((s) => (s.wait === id ? { ...s, wait: undefined, opening: false } : s))
 
   const disconnect = () => {
-    own.update((s) => ({ ...s, pin: null }))
+    dispatch({ type: "dropped" })
     // Tear the wallet's session down best-effort, then drop ours regardless. wagmi clears its
     // state only after the wallet answers, and a phone that dropped the session answers a
     // disconnect no sooner than it answers anything else: the button has to work anyway.
@@ -317,29 +351,25 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
 
   return {
     view,
-    async connectAnother(open, pickerOpen, signal) {
+    async connectAnother(signal) {
       const id = ++attempts
       disconnect()
-      own.update((s) => ({ ...s, wait: id, opening: true }))
-      try {
-        await open()
-      } finally {
-        own.update((s) => (s.wait === id ? { ...s, opening: false } : s))
-      }
+      dispatch({ type: "asked", id })
       const connected = await until(
         state,
         (s): ConnectedWallet | null | undefined => {
-          if (s.wait !== id) return null
+          if (s.ask?.id !== id) return null
           const account = s.accounts[0]
-          if (!account) return undefined
-          // A picker dismissed earlier left nothing to continue.
-          return pickerOpen() ? { account, chainId: s.chainId, walletName: s.walletName } : null
+          if (account) return { account, chainId: s.chainId, walletName: s.walletName }
+          // The picker closed with no wallet, and no connect it started is still out.
+          return s.ask.seen && !s.shown && !s.connecting ? null : undefined
         },
         signal,
       )
-      endWait(id)
+      dispatch({ type: "ended", id })
       return connected ?? undefined
     },
+    pickerSeen: (open) => dispatch({ type: "seen", open }),
     disconnect,
     switchNetwork: (chainId) =>
       switching(async () => {
@@ -353,7 +383,7 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
       }),
     selectAccount(account) {
       const first = getAccount(wagmi).addresses?.[0]?.toLowerCase()
-      own.update((s) => ({ ...s, pin: { account, first } }))
+      dispatch({ type: "pinned", pin: { account, first } })
     },
     switchAccount: (prefer) =>
       switching(async () => {
@@ -361,7 +391,7 @@ export function openL1Wallet({ wagmi }: { wagmi: Config }): L1Wallet {
           const permitted = await requestAccountPermissions(wagmi)
           // Without `prefer`, the active account, which the wallet lists first.
           const account = (prefer && permittedAccount(permitted, prefer)) || permitted[0]
-          own.update((s) => ({ ...s, pin: { account } }))
+          dispatch({ type: "pinned", pin: { account } })
           return true
         } catch (e) {
           if (!isWalletRejection(e)) showReportableError(e, "l1-wallet:account-switch")

@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   upgradeApprovals,
   type MigrationQueueJob,
@@ -27,7 +28,6 @@ import { Modal } from "../../parts/Modal"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
-import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   checkSpentViaPaylinkService,
@@ -83,7 +83,6 @@ import {
 } from "@obsidion/wallet-features/flows/migration/probeAccountResiduals"
 import {
   FREEZE_POLL_MS,
-  ManifestUnavailableError,
   watchForFeature,
   watchForFreeze,
 } from "@obsidion/wallet-features/flows/migration/freezeWatch"
@@ -449,7 +448,11 @@ export function MigrationDetectionMount({
         )
       } catch (error) {
         console.warn("[migration] re-probe failed:", error)
-        if (error instanceof ManifestUnavailableError && scan === scans.current) {
+        if (
+          error instanceof WalletError &&
+          error.code === "config.unread" &&
+          scan === scans.current
+        ) {
           clearTimeout(probeRetry.current)
           // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
@@ -523,7 +526,7 @@ export function MigrationDetectionMount({
         if (cancelled) return
         // A manifest that cannot be read is no failed check: the check runs again soon, and
         // nothing shows meanwhile.
-        if (error instanceof ManifestUnavailableError) {
+        if (error instanceof WalletError && error.code === "config.unread") {
           setManifestUnread(true)
           // eslint-disable-next-line local/timer-in-view -- ZKM-1625
           retry = setTimeout(() => setChecks((n) => n + 1), FREEZE_POLL_MS)

@@ -508,7 +508,7 @@ describe("enterWithPasskey under a credential hint", () => {
         gate: gateFor().gate,
         tiers: anchorsOther,
       }),
-    ).rejects.toMatchObject({ name: "PasskeySetUnreadError" })
+    ).rejects.toMatchObject({ code: "passkey.setUnread" })
     nothingAdopted(wallet)
     // Pinned to the account's keys, the key is settled by the read: the mismatch stays the identity's.
     await expect(

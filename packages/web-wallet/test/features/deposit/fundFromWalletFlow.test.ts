@@ -65,7 +65,7 @@ function world(
     chainId,
     walletName: "Rabby",
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const switchNetwork = vi.fn(async () => true)
   const report = vi.fn()
