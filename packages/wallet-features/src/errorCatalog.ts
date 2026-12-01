@@ -217,6 +217,7 @@ export const errorCatalog = {
   "recovery.depositEmpty": { words: copy["recovery.depositEmpty"] },
   "recovery.depositUnread": {},
   "recovery.signedOut": { words: copy["recovery.signedOut"] },
+  "recovery.recordUnread": {},
   "sweep.detailsPending": { words: copy["sweep.detailsPending"] },
   "sweep.addressMismatch": { words: copy["sweep.addressMismatch"] },
   "sweep.reverted": { words: copy["sweep.reverted"] },

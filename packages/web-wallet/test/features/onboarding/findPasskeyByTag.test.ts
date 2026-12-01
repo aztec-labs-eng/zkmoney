@@ -15,7 +15,7 @@ import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "..
 import { openTestSession } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
-import { noRecoveryReads } from "../../support/recoveryReads"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
@@ -135,7 +135,7 @@ const page = {
   oxideGenerations: loadOxideGenerations,
   platform: testPlatform(),
   ...l1Reads,
-  recoveryReads: () => noRecoveryReads,
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),

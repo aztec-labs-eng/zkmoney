@@ -366,6 +366,8 @@ export type ErrorCode =
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
   | "recovery.signedOut"
+  /** A sign-in's read of the account record under its master key got no answer from the node. */
+  | "recovery.recordUnread"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
