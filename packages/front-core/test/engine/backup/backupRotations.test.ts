@@ -198,7 +198,7 @@ function damaged(): unknown[] {
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
     { ...saved, plan: { ...saved.plan, takesMs: "40 min" } },
     { ...saved, plan: { ...saved.plan, proverTip: "oops" } },
-    { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
+    { ...saved, publish: { count: 1, history: [{ l2Block: 12 }] } },
     { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
     { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
     {
@@ -283,13 +283,7 @@ describe("createBackupRotations", () => {
       record({
         phase,
         fromBlock: 100,
-        publish: {
-          txHash: word(40),
-          l2Block: 12,
-          count: 2,
-          lastAt: 50,
-          history: [{ txHash: word(40), l2Block: 12, at: 50 }],
-        },
+        publish: { l2Block: 12, count: 2, lastAt: 50, history: [{ l2Block: 12, at: 50 }] },
         fundings: [
           funding({ outcome: "never-sent", txHash: undefined, expiresAtMs: undefined }),
           funding({ attemptId: "attempt-2", localId: fundingLocalId("attempt-2") }),

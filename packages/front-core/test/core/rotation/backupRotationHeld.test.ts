@@ -96,7 +96,7 @@ describe("the watch", () => {
   it("publishes a funded, unswept address again once the interval passed, under the bound", async () => {
     const { deps, store, world } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
-    const landed = { txHash: word(0x55), l2Block: 7, at: 1 }
+    const landed = { l2Block: 7, at: 1 }
     const publish = (count: number, lastAt: number) => ({ count, lastAt, history: [landed] })
     const funded = (publish: BackupPublish) =>
       signedRecord("funded", { fundings: [funding()], publish })

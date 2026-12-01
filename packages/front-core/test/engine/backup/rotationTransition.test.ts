@@ -184,24 +184,20 @@ describe("the publish and the funding", () => {
     expect(on(counted, { type: "published", basis: counted })?.publish).toEqual(counted.publish)
   })
 
-  it("counts each broadcast of the change it was sent for, with its hash and where it landed", () => {
+  it("counts each broadcast of the change it was sent for, and where it landed", () => {
     const record = signedRecord("published")
     const sipa = record.rotation!.sipa
     const sent = on(record, { type: "publishSent", sipa })!
     expect(sent.publish).toEqual({ count: 1, lastAt: AT, history: [] })
-    const hashed = on(sent, { type: "publishHashed", sipa, txHash: word(40) })!
-    expect(hashed.publish).toMatchObject({ count: 1, txHash: word(40) })
-    const landing = { type: "publishLanded", sipa, txHash: word(40), l2Block: 12 } as const
-    expect(on(hashed, landing, { at: 600 })?.publish).toEqual({
+    const landing = { type: "publishLanded", sipa, l2Block: 12 } as const
+    expect(on(sent, landing, { at: 600 })?.publish).toEqual({
       count: 1,
       lastAt: AT,
-      txHash: word(40),
       l2Block: 12,
-      history: [{ txHash: word(40), l2Block: 12, at: 600 }],
+      history: [{ l2Block: 12, at: 600 }],
     })
     const other = addr(98)
     expect(on(record, { type: "publishSent", sipa: other })).toBeUndefined()
-    expect(on(record, { type: "publishHashed", sipa: other, txHash: word(40) })).toBeUndefined()
     expect(on(record, { ...landing, sipa: other })).toBeUndefined()
     // A change restarted meanwhile has no deposit address to publish.
     expect(on(rotationRecord(), { type: "publishSent", sipa: undefined })).toBeUndefined()

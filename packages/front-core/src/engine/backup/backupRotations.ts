@@ -325,11 +325,10 @@ export const fundingLocalId = (attemptId: string): string => `wdraw_backup_${att
 
 /** The republish accounting of the deposit address's broadcast; `count` is written before each send. */
 export interface BackupPublish {
-  txHash?: Hex
   l2Block?: number
   count: number
   lastAt?: number
-  history: { txHash: Hex; l2Block: number; at: number }[]
+  history: { l2Block: number; at: number }[]
 }
 
 /** `mined` once an L1 checkpoint holds the transaction; the sequencer alone can drop the tiers before. */
@@ -626,14 +625,12 @@ function isFunding(v: unknown): v is BackupFunding {
 function isPublish(v: unknown): v is BackupPublish {
   return (
     isObj(v) &&
-    optional(v.txHash, isWord) &&
     optional(v.l2Block, isNum) &&
     isNum(v.count) &&
     optional(v.lastAt, isNum) &&
     arrayOf(
       v.history,
-      (h): h is BackupPublish["history"][number] =>
-        isObj(h) && isWord(h.txHash) && isNum(h.l2Block) && isNum(h.at),
+      (h): h is BackupPublish["history"][number] => isObj(h) && isNum(h.l2Block) && isNum(h.at),
     )
   )
 }

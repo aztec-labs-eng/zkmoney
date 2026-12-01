@@ -1838,20 +1838,12 @@ export async function recordPublishSend(
   return save(deps, record, { type: "publishSent", sipa: record.rotation?.sipa })
 }
 
-export async function recordPublishHash(
-  deps: Pick<RotationFlowDeps, "store" | "now">,
-  record: BackupRotationRecord,
-  txHash: Hex,
-): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "publishHashed", sipa: record.rotation?.sipa, txHash })
-}
-
 export async function recordPublishLanded(
   deps: Pick<RotationFlowDeps, "store" | "now">,
   record: BackupRotationRecord,
-  landed: { txHash: Hex; l2Block: number },
+  l2Block: number,
 ): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "publishLanded", sipa: record.rotation?.sipa, ...landed })
+  return save(deps, record, { type: "publishLanded", sipa: record.rotation?.sipa, l2Block })
 }
 
 /** Whether a publication landed at or past `since`, the scheduler's floor for the job. */

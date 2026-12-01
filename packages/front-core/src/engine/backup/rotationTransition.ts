@@ -353,8 +353,7 @@ export type RotationStep =
   | ({ type: "cancelled" } & Basis)
   /** The broadcast for deposit address `sipa` is about to go out. */
   | { type: "publishSent"; sipa: Address | undefined }
-  | { type: "publishHashed"; sipa: Address | undefined; txHash: Hex }
-  | { type: "publishLanded"; sipa: Address | undefined; txHash: Hex; l2Block: number }
+  | { type: "publishLanded"; sipa: Address | undefined; l2Block: number }
 
 export type RotationEvent =
   /** A new attempt's record. */
@@ -537,16 +536,11 @@ function stepped(
       const publish = c.publish ?? { count: 0, history: [] }
       return { publish: { ...publish, count: publish.count + 1, lastAt: e.at } }
     }
-    case "publishHashed":
-      if (!sameChange(c, e.sipa)) return undefined
-      return { publish: { ...(c.publish ?? { count: 0, history: [] }), txHash: e.txHash } }
     case "publishLanded": {
       if (!sameChange(c, e.sipa)) return undefined
       const publish = c.publish ?? { count: 0, history: [] }
-      const landed = { txHash: e.txHash, l2Block: e.l2Block }
-      return {
-        publish: { ...publish, ...landed, history: [...publish.history, { ...landed, at: e.at }] },
-      }
+      const { l2Block, at } = e
+      return { publish: { ...publish, l2Block, history: [...publish.history, { l2Block, at }] } }
     }
   }
 }
