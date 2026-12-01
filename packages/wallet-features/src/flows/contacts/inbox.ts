@@ -153,11 +153,15 @@ export async function startInbox(
   let disposed = false
   let stopPublisher: (() => void) | null = null
   onState("catching-up")
-  await driver.start()
+  const started = await driver.start()
   if (signal.aborted) {
     onState("idle")
     driver.stop()
     throw new WalletError("aborted", "xmtp inbox start abandoned")
+  }
+  if (!started) {
+    onState("stopped")
+    return { close: () => onState("idle") }
   }
   void late?.then(() => {
     if (!disposed) driver.requestHistoryReplay()
