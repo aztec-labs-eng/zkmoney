@@ -1,6 +1,6 @@
 /**
- * The recipient field's screen. It reads the page's pass while the person types, and its Retry asks
- * Predicate again instead of reading that pass.
+ * The recipient field's screen. It reads the page's pass while the person types, its Retry asks
+ * Predicate again instead of reading that pass, and it shows the answer Confirm's check gets.
  */
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
@@ -69,6 +69,18 @@ it("asks Predicate again on Retry, and shows what it answers now", async () => {
   predicate.answer(RECIPIENT, "blocked")
 
   await act(async () => field.rescreen())
+  await settled("blocked")
+  expect(asked(RECIPIENT)).toBe(2)
+})
+
+it("shows the block Confirm's check gets after the field passed the address", async () => {
+  await show(RECIPIENT)
+  await settled("compliant")
+  predicate.answer(RECIPIENT, "blocked")
+
+  await act(async () => {
+    await field.screener.screenFresh(RECIPIENT)
+  })
   await settled("blocked")
   expect(asked(RECIPIENT)).toBe(2)
 })

@@ -1,6 +1,6 @@
 import { useCallback } from "react"
-import type { ScreeningReason } from "@obsidion/front-core"
-import { useLookup, useScreener, useScreenings } from "@obsidion/front-core/react"
+import { UNREAD, type ScreeningReason } from "@obsidion/front-core"
+import { useLookup, useScreener, useScreenings, useStore } from "@obsidion/front-core/react"
 import { useAnalytics } from "../../lib/analytics"
 import { Opened } from "./useScreenFlow"
 
@@ -19,7 +19,8 @@ export type ScreeningVerdict = {
 /**
  * Screen one address (the current field or account value) on the chain it sends from, the L1 when
  * `chainId` is unset, and hold the verdict only while it still matches — a stale verdict must never
- * clear a new address. `late` once `waitMs` passes with no verdict.
+ * clear a new address. Once it is answered, a later check of the same address, such as Confirm's,
+ * shows here too. `late` once `waitMs` passes with no verdict.
  */
 export function useScreenedAddress(
   address: string | null,
@@ -34,12 +35,15 @@ export function useScreenedAddress(
     delayMs: opts.debounceMs ?? 0,
     lateMs: opts.waitMs,
   })
+  const held = useStore(asked && lookup.status === "answered" ? onChain(asked) : UNREAD)
+  const answer =
+    held.status === "ready" ? held.value : lookup.status === "answered" ? lookup.value : undefined
   const verdict: ScreeningVerdict = !asked
     ? null
-    : lookup.status === "answered"
-    ? lookup.value.compliant
+    : answer
+    ? answer.compliant
       ? { address: asked, status: "compliant" }
-      : { address: asked, status: "blocked", reason: lookup.value.reason }
+      : { address: asked, status: "blocked", reason: answer.reason }
     : { address: asked, status: lookup.status === "failed" ? "error" : "screening" }
 
   return {
