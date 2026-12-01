@@ -474,9 +474,9 @@ describe("UnlockGate", () => {
   })
 
   it("a session that changed while the prompt was open ends the click quietly", async () => {
-    const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
+    const { WalletError } = await import("@obsidion/core/errors")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new SessionChangedError())
+    h.unlock.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
     await render()
     await tapUnlock()
     expect(container.textContent).not.toContain("enter route")
@@ -505,9 +505,9 @@ describe("UnlockGate", () => {
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {
-    const { NoPasskeySessionError } = await import("../../../src/platform/auth/sessionErrors")
+    const { WalletError } = await import("@obsidion/core/errors")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new NoPasskeySessionError())
+    h.unlock.mockRejectedValueOnce(new WalletError("account.noPasskeySession"))
     await render()
     await tapUnlock()
     expect(container.textContent).toContain("enter route")
