@@ -221,6 +221,7 @@ describe("the move", () => {
     })
     release()
     await expect(slow).rejects.toMatchObject({ code: "phase" })
+    // Both moves reach the try, and the slow one loses the claim before its send: one send, one hash.
     expect(world.hashes).toBe(1)
     expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
