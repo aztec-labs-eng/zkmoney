@@ -17,13 +17,17 @@ interface Props {
 
 /**
  * The payments on a contact or wallet page, as chat bubbles under their days. It fills the space
- * between the page's head and Send, scrolls on its own, and keeps the latest payment in view. Android
- * runs a scroll before the layout that asked for it reaches the screen, so the scroll waits a frame.
+ * between the page's head and Send, scrolls on its own, and keeps the latest payment in view. With no
+ * payments, its empty state shows from the top. Android runs a scroll before the layout that asked
+ * for it reaches the screen, so the scroll waits a frame.
  */
 export function ChatList({ chat, me, them, onOpen }: Props) {
   const scroll = useRef<ScrollViewInstance>(null)
   const { color } = usePalette()
-  const toEnd = () => requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
+  const toEnd = () => {
+    if (chat.length > 0)
+      requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
+  }
   const fade = (to: "top" | "bottom") => (
     <View
       pointerEvents="none"
