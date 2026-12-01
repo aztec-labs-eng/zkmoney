@@ -1,6 +1,7 @@
 import {
   CONNECT_FORMAT_VERSION,
   STAGE_NOTHING,
+  WalletError,
   buildHandshakeLink,
   deriveBootstrapKey,
   encodeInline,
@@ -51,7 +52,7 @@ export async function seedScannerGuard(state: "nameless" | "pending") {
   const session = captureSession()
   if (state === "pending") return seedRegistration(session, "awaiting")
   const identity = session.identity.get().value
-  if (!identity) throw new Error("Seed the local demo wallet first")
+  if (!identity) throw new WalletError("invariant", "Seed the local demo wallet first")
   await saveIdentity(
     session.page,
     { address: identity.address, claimedAt: identity.claimedAt },
