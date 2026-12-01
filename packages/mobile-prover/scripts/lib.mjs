@@ -106,21 +106,31 @@ export function loadPin(name) {
   const pin = JSON.parse(readFileSync(file, "utf8"))
   const major = pin.aztecVersion.split(".")[0]
   const framework = `ZkmProverV${major}`
+  // The C entry points: prove, and the step and finish that stream a proof's steps as the PXE
+  // makes them.
+  const symbol = `zkm_prove_v${major}`
+  const streamStep = `zkm_stream_step_v${major}`
+  const streamFinish = `zkm_stream_finish_v${major}`
+  // The JNI names of the app's money.zk.walletengine.ZkmProverV<major> prove, step and finish.
+  const jni = `Java_money_zk_walletengine_${framework}_prove`
+  const jniStep = `Java_money_zk_walletengine_${framework}_step`
+  const jniFinish = `Java_money_zk_walletengine_${framework}_finish`
   return {
     ...pin,
     name,
     framework,
-    symbol: `zkm_prove_v${major}`,
-    // The C names of its step and finish, which stream a proof's steps as the PXE makes them.
-    streamStep: `zkm_stream_step_v${major}`,
-    streamFinish: `zkm_stream_finish_v${major}`,
-    // What Android's System.loadLibrary takes, and the JNI name of the app's
-    // money.zk.walletengine.ZkmProverV<major>.prove.
+    symbol,
+    streamStep,
+    streamFinish,
+    // What Android's System.loadLibrary takes.
     library: `zkm_prover_v${major}`,
-    jni: `Java_money_zk_walletengine_${framework}_prove`,
-    // The JNI names of its step and finish, which stream a proof's steps as the PXE makes them.
-    jniStep: `Java_money_zk_walletengine_${framework}_step`,
-    jniFinish: `Java_money_zk_walletengine_${framework}_finish`,
+    jni,
+    jniStep,
+    jniFinish,
+    // The only symbols each library exports. Android's also exports the C prove, which the
+    // parity test's Linux driver calls.
+    appleExports: [symbol, streamStep, streamFinish],
+    androidExports: [symbol, jni, jniStep, jniFinish],
     // The app's CRS folder, which the prover reads before it downloads what it lacks.
     crsFolder: `zkm-prover-v${major}-crs`,
   }
@@ -384,7 +394,7 @@ function buildBarretenberg(pin, slice) {
 
 const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`
 
-/** Writes the wrapper's header, for the pin's symbol, into `out`. */
+/** Writes the wrapper's header, with the pin's symbols, into `out`. */
 function writeHeader(pin, out) {
   const header = path.join(out, "zkm_prover.h")
   writeFileSync(
@@ -476,7 +486,7 @@ export function linkSlice(pin, slice, installName, out) {
     api,
     bb.library,
     deflate,
-    ...[pin.symbol, pin.streamStep, pin.streamFinish].map((name) => `-Wl,-exported_symbol,_${name}`),
+    ...pin.appleExports.map((name) => `-Wl,-exported_symbol,_${name}`),
     "-Wl,-dead_strip",
     `-Wl,-install_name,${installName}`,
   ])
@@ -485,7 +495,7 @@ export function linkSlice(pin, slice, installName, out) {
     .split("\n")
     .map((line) => line.split(" ").pop())
     .sort()
-  const expected = [pin.symbol, pin.streamStep, pin.streamFinish].map((name) => `_${name}`).sort()
+  const expected = pin.appleExports.map((name) => `_${name}`).sort()
   if (exported.join() !== expected.join())
     throw new Error(`${library} exports ${exported.join(", ")}, not only ${expected.join(", ")}`)
 
@@ -511,7 +521,7 @@ const PAGE = 0x4000n
 
 /**
  * Checks a shared library that linkShared made, with the NDK's tools, and throws on the first
- * fault: it must export the two entry points and nothing else. An Android library must also need
+ * fault: it must export the pin's Android entry points and nothing else. An Android library must also need
  * no library but Android's system ones, align its segments for 16 KB pages, have no text
  * relocations, and have no ELF TLS segment below API 29. Returns what it read.
  */
@@ -526,9 +536,9 @@ export function checkShared(pin, library, minApi) {
     .split("\n")
     .filter(Boolean)
     .sort()
-  const expected = [pin.jni, pin.jniStep, pin.jniFinish, pin.symbol].sort()
+  const expected = [...pin.androidExports].sort()
   if (exported.join() !== expected.join())
-    fail(`exports ${exported.join(", ")}, not only ${expected.join(" and ")}`)
+    fail(`exports ${exported.join(", ")}, not only ${expected.join(", ")}`)
   if (!minApi) return { exported }
 
   const dynamic = tool("llvm-readelf", ["--dynamic"])
@@ -572,7 +582,7 @@ export function checkShared(pin, library, minApi) {
  * Zig compiles the wrapper and its JNI entry as linkSlice does, and links against Android's API
  * stubs of the pin's minimum, with no symbol left undefined. Zig's libc++ goes into the library
  * whole: barretenberg compiled against its headers, which the NDK's libc++ does not match. A
- * version script keeps every symbol but the two entry points local, libc++'s with them.
+ * version script keeps every symbol but the entry points local, libc++'s with them.
  */
 export function linkShared(pin, slice, out) {
   const bb = buildBarretenberg(pin, slice)
@@ -596,10 +606,8 @@ export function linkShared(pin, slice, out) {
   run("zig", ["ar", "rcs", api, ...bb.apiObjects], { env: bb.env })
 
   const exports = path.join(out, "exports.map")
-  writeFileSync(
-    exports,
-    `{\n  global:\n    ${[pin.symbol, pin.jni, pin.jniStep, pin.jniFinish].join(";\n    ")};\n  local:\n    *;\n};\n`,
-  )
+  const global = pin.androidExports.map((name) => `    ${name};\n`).join("")
+  writeFileSync(exports, `{\n  global:\n${global}  local:\n    *;\n};\n`)
 
   // Zig has no Android libc of its own. This file points it at the NDK's, at the pin's API level.
   const env = { ...bb.env }

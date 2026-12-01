@@ -4,27 +4,31 @@ title: The native Chonk prover for mobile
 
 # The native Chonk prover for mobile
 
-The mobile app runs the v6 wallet in a hidden web view. The web view's PXE simulates a transaction and builds its witnesses, then hands the last and heaviest step, the Chonk proof, to native code. `packages/mobile-prover` builds that native code: barretenberg at the commit of an Aztec release behind one C function, as one dynamic framework per Aztec major version for iOS, and one shared library per ABI and Aztec major version for Android.
+The mobile app runs the v6 wallet in a hidden web view. The web view's PXE simulates a transaction and builds its witnesses, then hands the last and heaviest step, the Chonk proof, to native code. `packages/mobile-prover` builds that native code: barretenberg at the commit of an Aztec release behind three C functions, as one dynamic framework per Aztec major version for iOS, and one shared library per ABI and Aztec major version for Android.
 
-Nothing built is committed. The package holds a pin per Aztec version, a wrapper of about 60 lines, a JNI entry of about 50 lines for Android, and the scripts that build and test them.
+Nothing built is committed. The package holds a pin per Aztec version, a wrapper of about 220 lines, JNI entries of about 90 lines for Android, and the scripts that build and test them.
 
 ## What the iOS app gets
 
-`pnpm --filter @obsidion/mobile-prover build:xcframework v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 18.4 and later. Each slice exports one symbol:
+`pnpm --filter @obsidion/mobile-prover build:xcframework v6` writes `packages/mobile-prover/dist/ZkmProverV6.xcframework`. It has two slices, iOS arm64 and iOS simulator arm64, of 17 MB each, for iOS 18.4 and later. Each slice exports three symbols:
 
 ```c
 int zkm_prove_v6(const char* inputs_path, const char* out_dir, const char* crs_dir,
                  int low_memory, char* err, int err_len);
+int zkm_stream_step_v6(const char* step_path, const char* crs_dir, int first, char* err, int err_len);
+int zkm_stream_finish_v6(const char* out_dir, char* err, int err_len);
 ```
+
+The first proves a whole transaction's steps. The other two prove a [streamed proof](#streamed-proofs).
 
 The framework's header, built from `src/zkm_prover.h.in`, says what each argument means and what the call leaves behind. Three measurements add to it:
 
 - `crs_dir` grows to what the largest transaction proven needs. For the transactions below, a proof downloads about 17 MB and the folder then holds about 65 MB. These measurements started from an empty folder, which the app seeds before a proof ([Proving](./README.md#proving)).
 - Low memory mode saves no memory at this pin. Barretenberg 6.0.0 backs each large polynomial with a file under `TMPDIR` that it maps `MAP_PRIVATE`. Every page a proof writes is then a private copy, which counts in the footprint and never reaches the file. In the [parity test](#parity-test) its footprint came out between 18% below and 9% above normal mode's, and on Linux the free space under `TMPDIR` never fell. So the app proves in normal mode on every phone ([Proving](./README.md#proving)).
 
-The framework and the symbol carry the Aztec major version, so a v7 build links beside this one. During a migration the app ships both and calls the one that matches the deployment. Each framework holds its own copy of barretenberg and exports nothing but its entry points, so the symbols of two copies cannot collide. Static libraries cannot do this: two copies of barretenberg in one binary define the same symbols. The copies do share `TMPDIR`, where low memory mode names its files by process, so the app proves with one version at a time.
+The framework and its symbols carry the Aztec major version, so a v7 build links beside this one. During a migration the app ships both and calls the one that matches the deployment. Each framework holds its own copy of barretenberg and exports nothing but its entry points, so the symbols of two copies cannot collide. Static libraries cannot do this: two copies of barretenberg in one binary define the same symbols. The copies do share `TMPDIR`, where low memory mode names its files by process, so the app proves with one version at a time.
 
-The wrapper (`src/zkm_prover.cpp`) holds no proving logic. It sets barretenberg's `slow_low_memory` flag, as `bb prove --slow_low_memory` does, and calls three functions of barretenberg's C++ API: `srs::init_net_crs_factory`, `ChonkAPI::prove` and `ChonkAPI::proof_stats`. The last two are what `bb prove --scheme chonk` and `bb proof_stats --scheme chonk` run.
+The wrapper (`src/zkm_prover.cpp`) holds no proving logic of its own. Its first function sets barretenberg's `slow_low_memory` flag, as `bb prove --slow_low_memory` does, and calls three functions of barretenberg's C++ API: `srs::init_net_crs_factory`, `ChonkAPI::prove` and `ChonkAPI::proof_stats`. The last two are what `bb prove --scheme chonk` and `bb proof_stats --scheme chonk` run. The streamed functions run barretenberg's `bbapi` commands `ChonkStart`, `ChonkLoad`, `ChonkAccumulate` and `ChonkProve` one circuit at a time.
 
 ## What the Android app gets
 
@@ -35,33 +39,50 @@ The wrapper (`src/zkm_prover.cpp`) holds no proving logic. It sets barretenberg'
 
 `dist/ZkmProverV6.android.json` records each library's sha256 and size, its minimum API level, the libraries it needs, and the NDK version. Each library keeps its symbol table, about 6 MB, so a native crash can be symbolized. The app's packaging may strip it.
 
-Each library exports two symbols and nothing else:
+Each library exports four symbols and nothing else:
 
 ```c
 int zkm_prove_v6(const char* inputs_path, const char* out_dir, const char* crs_dir,
                  int low_memory, char* err, int err_len);
 jstring Java_money_zk_walletengine_ZkmProverV6_prove(JNIEnv* env, jclass prover, jstring inputs_path,
                                                      jstring out_dir, jstring crs_dir, jboolean low_memory);
+jstring Java_money_zk_walletengine_ZkmProverV6_step(JNIEnv* env, jclass prover, jstring step_path,
+                                                    jstring crs_dir, jboolean first);
+jstring Java_money_zk_walletengine_ZkmProverV6_finish(JNIEnv* env, jclass prover, jstring out_dir);
 ```
 
-The first is the iOS function, built from the same `src/zkm_prover.cpp`. The second is the JNI entry for this Kotlin declaration. `src/zkm_prover_jni.cpp` implements it by calling the first, so both platforms prove through one function.
+The first is the iOS function of the same name, built from the same `src/zkm_prover.cpp`, which the [parity test](#parity-test) calls. The other three are the JNI entries for this Kotlin declaration. `src/zkm_prover_jni.cpp` implements each by calling the C function that iOS calls, so both platforms prove through the same functions.
 
 ```kotlin
 package money.zk.walletengine
 
 object ZkmProverV6 {
     @JvmStatic external fun prove(inputsPath: String, outDir: String, crsDir: String, lowMemory: Boolean): String?
+    @JvmStatic external fun step(stepPath: String, crsDir: String, first: Boolean): String?
+    @JvmStatic external fun finish(outDir: String): String?
 }
 ```
 
-`prove` returns null once the proof is written, and the reason otherwise. Its arguments mean what the C header says. The app loads the library with `System.loadLibrary("zkm_prover_v6")` and calls `prove` on a thread with an 8 MB stack. The library and the JNI class carry the Aztec major version, as the framework does, so a v7 library can load beside this one.
+Each returns null once its work is done, and the reason otherwise. Their arguments mean what the C header says. The app loads the library with `System.loadLibrary("zkm_prover_v6")` and calls each on a thread with an 8 MB stack. The library and the JNI class carry the Aztec major version, as the framework does, so a v7 library can load beside this one.
 
 Four facts shape the app's side.
 
-- **The library holds its own libc++, and it is Zig's.** Barretenberg's Android presets compile with Zig, against Zig's libc++ headers: LLVM 20's, in the namespace `std::__1`. The NDK's `c++_static` is another libc++, LLVM 21's in `std::__ndk1`, so the compiled objects cannot link against it. Zig links each library instead, with its own libc++ inside, and a version script makes every symbol but the two entry points local, libc++'s with them. So the app ships no `libc++_shared.so` for the prover, and nothing in the library can collide with React Native's libc++.
+- **The library holds its own libc++, and it is Zig's.** Barretenberg's Android presets compile with Zig, against Zig's libc++ headers: LLVM 20's, in the namespace `std::__1`. The NDK's `c++_static` is another libc++, LLVM 21's in `std::__ndk1`, so the compiled objects cannot link against it. Zig links each library instead, with its own libc++ inside, and a version script makes every symbol but the entry points local, libc++'s with them. So the app ships no `libc++_shared.so` for the prover, and nothing in the library can collide with React Native's libc++.
 - **The allocator is the system's.** Barretenberg 6.0.0 replaces `operator new` only in its Tracy memory profiler (`common/tracy_mem`), which only the `bb` executables link, and only when `TRACY_MEMORY` is set. So each library allocates with bionic's `malloc`, as the framework does with Apple's, and frees what it allocates itself: the entry points pass no object across.
 - **Low memory mode creates its files under `TMPDIR`.** Android sets `TMPDIR` to the app's cache folder from Android 13 only. Without it, the library's libc++ falls back to `/data/local/tmp`, which an app cannot write, and barretenberg 6.0.0 then allocates each polynomial in memory, as normal mode does. The app sets `TMPDIR` to its cache folder, with `Os.setenv`, before its first low memory proof. No device has shown either behavior: they come from Android's, libc++'s and barretenberg's sources.
 - **Thread-local storage is emulated, with the NDK's code.** At API 28 every access to a thread-local variable calls `__emutls_get_address`. Each library takes that function from the NDK's compiler-rt and not from Zig's, whose version gives some threads a garbage address ([why](#android-build)). Barretenberg reads thread-local variables in its thread pool and its random engine, not in its arithmetic. No device measured the cost.
+
+## Streamed proofs
+
+The PXE makes a transaction's steps one circuit at a time. A streamed proof sends each step to the prover as the PXE makes it, so the prover works while the PXE makes the next step. The page streams only to a handler whose `streams` flag is true. The app sets the flag in normal memory mode only.
+
+- `zkm_stream_step_v6` with `first` set starts a proof and drops any open one. Each call adds one step, as `serializePrivateExecutionSteps` writes a list of one.
+- `zkm_stream_finish_v6` proves the steps and writes the proof as `zkm_prove_v6` does.
+- Chonk accumulates a circuit only once it knows the next circuit's kind. So the wrapper holds each step until the next one arrives, and the finish accumulates the last.
+- Chonk takes the list of kinds when the proof starts, and a stream learns the kinds only as it goes. So the wrapper starts with 64 placeholder kinds, an app first and the hiding kernel last, and writes each later kind before Chonk reads it. The first kind stays the app placeholder, and barretenberg refuses a first step of another kind. A transaction with more than 63 circuits fails.
+- Chonk keeps the kinds in two private members, `ChonkStepProcessor::ivc` and `Chonk::circuit_kinds`. The wrapper reaches them through explicit template instantiation. A new pin must still have both members.
+- A failed step ends the streamed proof. When a step or the finish fails, the page proves every step in one go with `zkm_prove_v6`.
+- One lock covers all three functions, so the library proves one proof at a time. A streamed proof that never finishes keeps its memory until the next first step.
 
 ## The pin
 
@@ -120,7 +141,7 @@ The script does four things.
 1. It fetches Zig 0.15.1, CMake 3.31.12 and Ninja 1.13.2 for Linux, and NDK r30 (30.0.16248370), the latest stable NDK on 2026-11-16. The pin keeps each host's tools under its own key, `darwin-arm64` or `linux-x64`, and the NDK under `ndk.linux-x64`.
 2. It checks out the pinned commit as the iOS build does.
 3. It builds three targets with barretenberg's `arm64-android` and `x86_64-android` presets, at API 28: `bb-external`, `api_objects` and `libdeflate_static`.
-4. It compiles the wrapper and the JNI entry with the command barretenberg's build uses for its own Chonk API file. Zig links each library against the NDK's API 28 stubs with `--no-undefined`, so a symbol that Android 9 lacks fails the link. The link takes `__emutls_get_address` from the NDK's `emutls.c.o`, ahead of Zig's compiler-rt. Then the NDK's `llvm-nm` and `llvm-readelf` check each library. The build fails when a library exports anything but its two entry points, needs a library other than `libc.so`, `libm.so`, `libdl.so`, `liblog.so` and `libandroid.so`, has a load segment that is not aligned to 16 KB, has text relocations, or has an ELF TLS segment while its minimum is below API 29.
+4. It compiles the wrapper and the JNI entry with the command barretenberg's build uses for its own Chonk API file. Zig links each library against the NDK's API 28 stubs with `--no-undefined`, so a symbol that Android 9 lacks fails the link. The link takes `__emutls_get_address` from the NDK's `emutls.c.o`, ahead of Zig's compiler-rt. Then the NDK's `llvm-nm` and `llvm-readelf` check each library. The build fails when a library exports anything but its entry points, needs a library other than `libc.so`, `libm.so`, `libdl.so`, `liblog.so` and `libandroid.so`, has a load segment that is not aligned to 16 KB, has text relocations, or has an ELF TLS segment while its minimum is below API 29.
 
 Both libraries need `libc.so` and `libdl.so` and nothing else. Each aligns its four load segments to 16 KB, which Google Play requires for Android 15's 16 KB pages, and carries the NDK's note that names API 28.
 

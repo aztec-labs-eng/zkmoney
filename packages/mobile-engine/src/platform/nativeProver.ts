@@ -47,7 +47,7 @@ export function nativeProve(
   if (!handler) return undefined
   const base64 = (bytes: Uint8Array) =>
     Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64")
-  const proof = (reply: unknown): NativeProof => {
+  const readProof = (reply: unknown): NativeProof => {
     const { proof, compressed } = (reply ?? {}) as { proof?: unknown; compressed?: unknown }
     if (typeof proof !== "string" || typeof compressed !== "string") {
       throw new WalletError("tx.failed", "the app's prover replied without a proof")
@@ -55,13 +55,13 @@ export function nativeProve(
     proved()
     return { proof: Buffer.from(proof, "base64"), compressed: Buffer.from(compressed, "base64") }
   }
-  const prove: NativeProve = async (steps) => proof(await handler.postMessage(base64(steps)))
+  const prove: NativeProve = async (steps) => readProof(await handler.postMessage(base64(steps)))
   if (handler.streams === true) {
     prove.stream = {
       step: async (step, first) => {
         await handler.postMessage({ step: base64(step), first })
       },
-      finish: async () => proof(await handler.postMessage({ finish: true })),
+      finish: async () => readProof(await handler.postMessage({ finish: true })),
     }
   }
   return prove
@@ -85,8 +85,12 @@ function fields({ proof, compressed }: NativeProof): Uint8Array[] {
  * of bb.js (docs/mobile/README.md, "Proving").
  */
 export class NativeChonkProver extends BBLazyPrivateKernelProver {
-  /** The steps of the proof being streamed, and each step's delivery. */
-  private streamed?: { steps: PrivateExecutionStep[]; sent: Promise<unknown>[] }
+  /** The proof being streamed: its steps, the stream they go to, and each step's failure, if any. */
+  private streamed?: {
+    steps: PrivateExecutionStep[]
+    stream: NativeStream
+    failures: Promise<unknown>[]
+  }
 
   constructor(private readonly prove: NativeProve, private readonly logger: Logger) {
     super(new WASMSimulator(), { logger })
@@ -94,18 +98,20 @@ export class NativeChonkProver extends BBLazyPrivateKernelProver {
 
   /**
    * The list the PXE pushes a proof's steps to (patches/@aztec-labs__pxe@6.0.0.patch). Each step
-   * goes to the app as it is pushed, so the app proves while the PXE makes the next one.
+   * goes to the app as it is pushed, so the app proves while the PXE makes the next one. The PXE
+   * then passes the same list to `createChonkProof`.
    */
   startChonkProof(): PrivateExecutionStep[] | undefined {
     const stream = this.prove.stream
     if (!stream) return undefined
     const steps: PrivateExecutionStep[] = []
-    // Each delivery settles with its failure, which createChonkProof rethrows.
-    const sent: Promise<unknown>[] = []
+    // Each delivery resolves with its failure, so createChonkProof can wait for every step and
+    // rethrow the first failure without an unhandled rejection in between.
+    const failures: Promise<unknown>[] = []
     steps.push = (...items) => {
       for (const step of items) {
-        const first = sent.length === 0
-        sent.push(
+        const first = failures.length === 0
+        failures.push(
           stream.step(serializePrivateExecutionSteps([step]), first).then(
             () => undefined,
             (e: unknown) => e ?? new Error("a streamed step failed"),
@@ -114,7 +120,7 @@ export class NativeChonkProver extends BBLazyPrivateKernelProver {
       }
       return Array.prototype.push.apply(steps, items)
     }
-    this.streamed = { steps, sent }
+    this.streamed = { steps, stream, failures }
     return steps
   }
 
@@ -124,11 +130,11 @@ export class NativeChonkProver extends BBLazyPrivateKernelProver {
     const streamed = this.streamed
     this.streamed = undefined
     let made: NativeProof | undefined
-    if (streamed?.steps === steps && this.prove.stream) {
+    if (streamed?.steps === steps) {
       try {
-        const failed = (await Promise.all(streamed.sent)).find((e) => e !== undefined)
+        const failed = (await Promise.all(streamed.failures)).find((e) => e !== undefined)
         if (failed !== undefined) throw failed
-        made = await this.prove.stream.finish()
+        made = await streamed.stream.finish()
       } catch (e) {
         this.logger.warn(`The streamed proof failed, so the app proves the steps in one go: ${e}`)
       }

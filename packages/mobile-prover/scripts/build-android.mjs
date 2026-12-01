@@ -47,7 +47,7 @@ writeFileSync(
   `${JSON.stringify(
     {
       library: pin.library,
-      symbols: [pin.symbol, pin.jni, pin.jniStep, pin.jniFinish],
+      symbols: pin.androidExports,
       aztecVersion: pin.aztecVersion,
       barretenberg: pin.barretenberg.commit,
       ndk: built[0].ndk,

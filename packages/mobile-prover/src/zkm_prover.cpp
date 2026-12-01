@@ -11,34 +11,44 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
 
-// Chonk takes every circuit's kind when it starts, but the PXE learns how many resets a
-// transaction needs only as it goes. Chonk reads a circuit's kind only when it accumulates that
-// circuit or the one before it, so a streamed proof starts with a placeholder list and writes each
-// kind in just before Chonk reads it. An explicit instantiation may name private members, which is
-// how this file reaches the list.
 namespace {
 
-template <typename Tag, typename Tag::Type Member> struct Reach {
-    friend typename Tag::Type reach(Tag) { return Member; }
+// A streamed proof writes Chonk's private list of circuit kinds. An explicit template
+// instantiation skips access checks, so it may name private members. A barretenberg pin bump must
+// check that `ChonkStepProcessor::ivc` and `Chonk::circuit_kinds` still exist, and that Chonk still
+// reads a kind only when it accumulates that circuit or the one before it.
+template <typename Tag, typename Tag::Type Member> struct PrivateMember {
+    friend typename Tag::Type get(Tag) { return Member; }
 };
-struct ProcessorIvc {
+struct ChonkStepProcessorIvc {
     using Type = std::shared_ptr<bb::Chonk> bb::ChonkStepProcessor::*;
-    friend Type reach(ProcessorIvc);
+    friend Type get(ChonkStepProcessorIvc);
 };
-struct ChonkKinds {
+struct ChonkCircuitKinds {
     using Type = std::vector<bb::CircuitKind> bb::Chonk::*;
-    friend Type reach(ChonkKinds);
+    friend Type get(ChonkCircuitKinds);
 };
-template struct Reach<ProcessorIvc, &bb::ChonkStepProcessor::ivc>;
-template struct Reach<ChonkKinds, &bb::Chonk::circuit_kinds>;
+template struct PrivateMember<ChonkStepProcessorIvc, &bb::ChonkStepProcessor::ivc>;
+template struct PrivateMember<ChonkCircuitKinds, &bb::Chonk::circuit_kinds>;
 
 // This copy of barretenberg keeps one memory mode and one CRS, so its proofs take turns.
 std::mutex turn;
+
+/** Writes the compressed form of the proof in `out`, beside it. */
+void write_compressed(const std::filesystem::path& out)
+{
+    // proof_stats writes the compressed proof beside its statistics, as `<statistics>.bin`.
+    bb::ChonkAPI api;
+    api.proof_stats(out / "proof", out / "proof.stats");
+    std::filesystem::rename(out / "proof.stats.bin", out / "proof.compressed");
+    std::filesystem::remove(out / "proof.stats");
+}
 
 void prove(const std::filesystem::path& inputs,
            const std::filesystem::path& out,
@@ -54,33 +64,41 @@ void prove(const std::filesystem::path& inputs,
     flags.scheme = "chonk";
     bb::ChonkAPI api;
     api.prove(flags, inputs, out);
-    // proof_stats writes the compressed proof beside its statistics, as `<statistics>.bin`.
-    api.proof_stats(out / "proof", out / "proof.stats");
-    std::filesystem::rename(out / "proof.stats.bin", out / "proof.compressed");
-    std::filesystem::remove(out / "proof.stats");
+    write_compressed(out);
 }
 
-/** The longest stack a streamed proof takes. A transaction has far fewer circuits. */
+/**
+ * The length of a streamed proof's list of kinds. A stream holds one circuit fewer, and a
+ * transaction far fewer.
+ */
 constexpr size_t MAX_STREAMED_CIRCUITS = 64;
 
-/** A proof whose steps arrive one at a time. The last step waits until the next one names its kind. */
+/**
+ * A proof whose steps arrive one at a time. Chonk needs the next circuit's kind to accumulate a
+ * circuit, so each step waits in `held` until the next one arrives.
+ */
 struct Stream {
     bb::bbapi::BBApiRequest request;
+    /** Empty only before the first step: a step that fails ends the stream. */
     std::optional<bb::PrivateExecutionStepRaw> held;
     size_t accumulated = 0;
 };
 std::unique_ptr<Stream> stream;
 
+/**
+ * Accumulates the held step. Chonk takes every circuit's kind when it starts, but the PXE learns
+ * how many resets a transaction needs only as it goes. So the stream starts with placeholder kinds
+ * and writes the next circuit's kind just before Chonk reads it.
+ */
 void accumulate_held(Stream& s, bb::CircuitKind next)
 {
     auto& processor = *s.request.ivc_in_progress;
-    auto& kinds = *(processor.*reach(ProcessorIvc{})).*reach(ChonkKinds{});
+    auto& kinds = *(processor.*get(ChonkStepProcessorIvc{})).*get(ChonkCircuitKinds{});
     if (s.accumulated + 1 >= kinds.size()) {
         throw std::runtime_error("the streamed proof has too many circuits");
     }
     auto step = std::move(*s.held);
     s.held.reset();
-    kinds[s.accumulated] = step.kind;
     kinds[s.accumulated + 1] = next;
     step.self_decompress();
     bb::bbapi::ChonkLoad{ .circuit = { .name = step.function_name,
@@ -92,22 +110,28 @@ void accumulate_held(Stream& s, bb::CircuitKind next)
     s.accumulated++;
 }
 
+void start_stream(const std::filesystem::path& crs)
+{
+    stream = std::make_unique<Stream>();
+    slow_low_memory = false;
+    bb::srs::init_net_crs_factory(crs);
+    // Chonk refuses a list that does not start with an app and end with the hiding kernel.
+    std::vector<bb::CircuitKind> kinds(MAX_STREAMED_CIRCUITS, bb::CircuitKind::Kernel);
+    kinds.front() = bb::CircuitKind::App;
+    kinds.back() = bb::CircuitKind::HidingKernel;
+    bb::bbapi::ChonkStart{ .kinds = std::move(kinds) }.execute(stream->request);
+}
+
 void stream_step(const std::filesystem::path& step, const std::filesystem::path& crs, bool first)
 {
     const std::lock_guard<std::mutex> lock(turn);
-    if (first) {
-        stream = std::make_unique<Stream>();
-        slow_low_memory = false;
-        bb::srs::init_net_crs_factory(crs);
-        std::vector<bb::CircuitKind> kinds(MAX_STREAMED_CIRCUITS, bb::CircuitKind::Kernel);
-        kinds.front() = bb::CircuitKind::App;
-        kinds.back() = bb::CircuitKind::HidingKernel;
-        bb::bbapi::ChonkStart{ .kinds = std::move(kinds) }.execute(stream->request);
-    }
-    if (!stream) {
-        throw std::runtime_error("no streamed proof is open");
-    }
     try {
+        if (first) {
+            start_stream(crs);
+        }
+        if (!stream) {
+            throw std::runtime_error("no streamed proof is open");
+        }
         auto steps = bb::PrivateExecutionStepRaw::load(step);
         if (steps.size() != 1) {
             throw std::runtime_error("a streamed step file must hold one step");
@@ -125,7 +149,7 @@ void stream_step(const std::filesystem::path& step, const std::filesystem::path&
 void stream_finish(const std::filesystem::path& out)
 {
     const std::lock_guard<std::mutex> lock(turn);
-    if (!stream || !stream->held) {
+    if (!stream) {
         throw std::runtime_error("no streamed proof is open");
     }
     const auto open = std::move(stream);
@@ -133,12 +157,10 @@ void stream_finish(const std::filesystem::path& out)
     const auto proof = bb::bbapi::ChonkProve{}.execute(open->request).proof;
     std::filesystem::create_directories(out);
     bb::write_file(out / "proof", to_buffer(proof.to_field_elements()));
-    bb::ChonkAPI api;
-    api.proof_stats(out / "proof", out / "proof.stats");
-    std::filesystem::rename(out / "proof.stats.bin", out / "proof.compressed");
-    std::filesystem::remove(out / "proof.stats");
+    write_compressed(out);
 }
 
+/** Runs `body` and returns 0, or writes why it threw into `err` and returns 1. */
 template <typename Body> int guarded(char* err, int err_len, Body body)
 {
     const auto fail = [&](const char* reason) {
@@ -157,24 +179,16 @@ template <typename Body> int guarded(char* err, int err_len, Body body)
     }
 }
 
+void require_paths(std::initializer_list<const char*> paths)
+{
+    for (const auto* path : paths) {
+        if (path == nullptr) {
+            throw std::runtime_error("a path argument is null");
+        }
+    }
+}
+
 } // namespace
-
-extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_STEP(
-    const char* step_path, const char* crs_dir, int first, char* err, int err_len)
-{
-    if (step_path == nullptr || crs_dir == nullptr) {
-        return guarded(err, err_len, [] { throw std::runtime_error("a path argument is null"); });
-    }
-    return guarded(err, err_len, [&] { stream_step(step_path, crs_dir, first != 0); });
-}
-
-extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_FINISH(const char* out_dir, char* err, int err_len)
-{
-    if (out_dir == nullptr) {
-        return guarded(err, err_len, [] { throw std::runtime_error("a path argument is null"); });
-    }
-    return guarded(err, err_len, [&] { stream_finish(out_dir); });
-}
 
 extern "C" __attribute__((visibility("default"))) int ZKM_PROVE(const char* inputs_path,
                                                                 const char* out_dir,
@@ -183,21 +197,27 @@ extern "C" __attribute__((visibility("default"))) int ZKM_PROVE(const char* inpu
                                                                 char* err,
                                                                 int err_len)
 {
-    const auto fail = [&](const char* reason) {
-        if (err != nullptr && err_len > 0) {
-            std::snprintf(err, static_cast<size_t>(err_len), "%s", reason);
-        }
-        return 1;
-    };
-    if (inputs_path == nullptr || out_dir == nullptr || crs_dir == nullptr) {
-        return fail("a path argument is null");
-    }
-    try {
+    return guarded(err, err_len, [&] {
+        require_paths({ inputs_path, out_dir, crs_dir });
         prove(inputs_path, out_dir, crs_dir, low_memory != 0);
-        return 0;
-    } catch (const std::exception& e) {
-        return fail(e.what());
-    } catch (...) {
-        return fail("unknown error");
-    }
+    });
+}
+
+extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_STEP(
+    const char* step_path, const char* crs_dir, int first, char* err, int err_len)
+{
+    return guarded(err, err_len, [&] {
+        require_paths({ step_path, crs_dir });
+        stream_step(step_path, crs_dir, first != 0);
+    });
+}
+
+extern "C" __attribute__((visibility("default"))) int ZKM_STREAM_FINISH(const char* out_dir,
+                                                                        char* err,
+                                                                        int err_len)
+{
+    return guarded(err, err_len, [&] {
+        require_paths({ out_dir });
+        stream_finish(out_dir);
+    });
 }

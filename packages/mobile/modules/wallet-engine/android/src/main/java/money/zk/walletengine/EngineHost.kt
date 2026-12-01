@@ -63,7 +63,7 @@ internal class EngineHost(activity: Activity) {
      * The handlers the page reads on iOS, `window.webkit.messageHandlers`, over the web view's
      * channel: each post resolves with the app's reply, or rejects with its reason.
      */
-    private fun handlers(prover: Boolean) = """
+    private fun handlers(prover: Boolean, streams: Boolean) = """
       (() => {
         const channel = window.$CHANNEL
         if (!channel || window.webkit) return
@@ -85,7 +85,7 @@ internal class EngineHost(activity: Activity) {
           }),
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
-        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: true })
+        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: $streams })
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -217,7 +217,8 @@ internal class EngineHost(activity: Activity) {
     // Only frames of the page's own origin get the channel; of those, only the page is heard.
     val origin = setOf(EnginePage.ORIGIN)
     WebViewCompat.addWebMessageListener(this, CHANNEL, origin, this@EngineHost::hear)
-    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover), origin)
+    val streams = !ChonkProver.lowMemory(activity, activity.intent)
+    WebViewCompat.addDocumentStartJavaScript(this, handlers(prover, streams), origin)
     loadUrl(EnginePage.START)
   }
 
@@ -304,7 +305,7 @@ internal class EngineHost(activity: Activity) {
   }
 
   /** Replies with what `work` gives, or with why it failed. */
-  private fun respond(answer: (Any?, String?) -> Unit, work: suspend () -> String) {
+  private fun respond(answer: (Any?, String?) -> Unit, work: suspend () -> Any?) {
     scope.launch {
       try {
         answer(work(), null)
@@ -314,51 +315,47 @@ internal class EngineHost(activity: Activity) {
     }
   }
 
-  /**
-   * Proves the steps the page sent and replies with the proof's two forms, all as base64. The app
-   * keeps running while it proves.
-   */
-  private fun prove(body: Any?, answer: (Any?, String?) -> Unit) {
-    if (body is JSONObject) return stream(body, answer)
-    val steps = (body as? String)?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-      ?: return answer(null, "the steps are not base64")
+  /** Replies as `respond` does, and keeps the app running until it has. */
+  private fun respondHeld(answer: (Any?, String?) -> Unit, work: suspend () -> Any?) {
     val hold = lifecycle.hold()
-    scope.launch {
+    respond({ value, error ->
       try {
-        answer(proofReply(ChonkProver.prove(activity.applicationContext, activity.intent, steps)), null)
-      } catch (e: Exception) {
-        answer(null, e.message ?: e.toString())
+        answer(value, error)
       } finally {
         hold.end()
       }
+    }, work)
+  }
+
+  /** Proves the steps the page sent and replies with the proof's two forms, all as base64. */
+  private fun prove(body: Any?, answer: (Any?, String?) -> Unit) {
+    if (body is JSONObject) return stream(body, answer)
+    val steps = decode(body as? String) ?: return answer(null, "the steps are not base64")
+    respondHeld(answer) {
+      proofReply(ChonkProver.prove(activity.applicationContext, activity.intent, steps))
     }
   }
 
   /**
    * A streamed proof's message: `{ step, first }` adds a step, as base64, and `{ finish: true }`
-   * replies with the proof as `prove` does. The app runs them in the order the page sent them.
+   * replies with the proof as `prove` does. `hear` runs on the main thread and `scope` starts each
+   * coroutine at once, so each message reaches the prover's queue in the order the page sent it.
    */
   private fun stream(body: JSONObject, answer: (Any?, String?) -> Unit) {
-    val finish = body.optBoolean("finish")
-    val step = if (finish) null else body.optString("step").let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-      ?: return answer(null, "the step is not base64")
     val context = activity.applicationContext
-    val hold = lifecycle.hold()
-    scope.launch {
-      try {
-        if (step != null) {
-          ChonkProver.step(context, step, body.optBoolean("first"))
-          answer(null, null)
-        } else {
-          answer(proofReply(ChonkProver.finish(context)), null)
-        }
-      } catch (e: Exception) {
-        answer(null, e.message ?: e.toString())
-      } finally {
-        hold.end()
-      }
+    if (body.optBoolean("finish")) {
+      return respondHeld(answer) { proofReply(ChonkProver.finish(context)) }
+    }
+    val step = decode(body.optString("step")) ?: return answer(null, "the step is not base64")
+    respondHeld(answer) {
+      ChonkProver.step(context, step, body.optBoolean("first"))
+      null
     }
   }
+
+  /** The bytes of non-empty base64 text, or null. */
+  private fun decode(text: String?): ByteArray? =
+    text?.takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
 
   private fun proofReply(proof: ChonkProver.Proof): JSONObject {
     val encoder = Base64.getEncoder()

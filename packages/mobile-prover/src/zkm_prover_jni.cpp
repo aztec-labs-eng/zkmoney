@@ -1,4 +1,4 @@
-// The entry point the app's Kotlin calls on Android, for this declaration:
+// The entry points the app's Kotlin calls on Android, for this declaration:
 //
 //   package money.zk.walletengine
 //   object ZkmProverV6 {
@@ -7,13 +7,15 @@
 //       @JvmStatic external fun finish(outDir: String): String?
 //   }
 //
-// It returns null once the proof is written, and the reason otherwise. The proof itself is the C
-// entry point's, so both platforms prove through one function.
+// Each returns null on success and the reason otherwise. Each calls the matching C entry point in
+// zkm_prover.h, so both platforms prove through the same functions.
 #include "zkm_prover.h"
 
 #include <jni.h>
 
 namespace {
+
+constexpr const char* BAD_PATH = "a path argument is null or longer than 4095 bytes";
 
 /** A path argument's characters. Modified UTF-8 is UTF-8 for any path without NUL or emoji. */
 struct Path {
@@ -49,7 +51,7 @@ extern "C" JNIEXPORT jstring JNICALL ZKM_JNI_PROVE(
     Path out;
     Path crs;
     if (!inputs.read(env, inputs_path) || !out.read(env, out_dir) || !crs.read(env, crs_dir)) {
-        return env->NewStringUTF("a path argument is null or longer than 4095 bytes");
+        return env->NewStringUTF(BAD_PATH);
     }
     char err[1024] = {};
     if (ZKM_PROVE(inputs.chars, out.chars, crs.chars, low_memory == JNI_FALSE ? 0 : 1, err, sizeof err) == 0) {
@@ -64,7 +66,7 @@ extern "C" JNIEXPORT jstring JNICALL ZKM_JNI_STEP(
     Path step;
     Path crs;
     if (!step.read(env, step_path) || !crs.read(env, crs_dir)) {
-        return env->NewStringUTF("a path argument is null or longer than 4095 bytes");
+        return env->NewStringUTF(BAD_PATH);
     }
     char err[1024] = {};
     if (ZKM_STREAM_STEP(step.chars, crs.chars, first == JNI_FALSE ? 0 : 1, err, sizeof err) == 0) {
@@ -77,7 +79,7 @@ extern "C" JNIEXPORT jstring JNICALL ZKM_JNI_FINISH(JNIEnv* env, jclass /*prover
 {
     Path out;
     if (!out.read(env, out_dir)) {
-        return env->NewStringUTF("a path argument is null or longer than 4095 bytes");
+        return env->NewStringUTF(BAD_PATH);
     }
     char err[1024] = {};
     if (ZKM_STREAM_FINISH(out.chars, err, sizeof err) == 0) {
