@@ -180,17 +180,17 @@ export function deriveClaimFpcGasBudgets(
     base,
     "noticeboard.post",
   )
-  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base)
+  // What an L1 operation adds to a batch that already broadcasts one: the pair less the lone one.
+  const pairOperation = measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]")
+  const operationDa = gasSub(pairOperation, bareOperation, "a second L1 operation").daGas
+  const mL1Operation = operationBroadcastMarginal(bareOperation, 1, base, operationDa)
   const mL1Operation4k = operationBroadcastMarginal(
     measuredTx("sponsor[broadcaster.broadcast_l1_operation_4k]"),
     1,
     base,
+    operationDa,
   )
-  const mL1OperationPair = operationBroadcastMarginal(
-    measuredTx("sponsor[broadcaster.broadcast_l1_operation_pair_2k]"),
-    2,
-    base,
-  )
+  const mL1OperationPair = operationBroadcastMarginal(pairOperation, 2, base, operationDa)
   const mPublishDa = worstPublishDaMarginal()
   const mTransfer = worstTransferMarginal()
   const mWithdraw = worstWithdrawMarginal(MAX_WITHDRAWAL_RECOVERY_CHUNKS)

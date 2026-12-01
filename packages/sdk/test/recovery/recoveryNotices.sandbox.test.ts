@@ -1,5 +1,5 @@
 /**
- * Recovery entries on a real node: one Noticeboard `post` call writes up to four entries, a longer
+ * Recovery entries on a real node: one Noticeboard `post` call writes up to eight entries, a longer
  * write takes a second call, and each reader finds its entries by their siloed tags.
  *
  * Run:
@@ -126,12 +126,14 @@ describe("recovery entries on the Noticeboard (sandbox)", () => {
   )
 
   it(
-    "takes a second call past four entries, and a later snapshot replaces the record",
+    "takes a second call past eight entries, and a later snapshot replaces the record",
     async () => {
       const masterSecret = random(32)
-      const later = record(2n)
+      const later = record(4n)
       const entries = [
         ...(await accountRecordEntries(masterSecret, record(1n))),
+        ...(await accountRecordEntries(masterSecret, record(2n))),
+        ...(await accountRecordEntries(masterSecret, record(3n))),
         ...(await accountRecordEntries(masterSecret, later)),
         await backupPointerEntry(random(32), {
           account: getAddress(randomHex(20)),
@@ -139,7 +141,7 @@ describe("recovery entries on the Noticeboard (sandbox)", () => {
           key: { qx: randomHex(32), qy: randomHex(32) },
         }),
       ]
-      expect(entries).toHaveLength(5)
+      expect(entries).toHaveLength(9)
       expect(await post(entries)).toBe(2)
       expect(await readAccountRecord(node, contractService, masterSecret)).toEqual(later)
     },
