@@ -1132,12 +1132,11 @@ export function MigrationDetectionMount({
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    void loadRecords(registrations.view)
-      .then((records) => {
-        if (cancelled) return
-        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
-      })
-      .catch((error) => console.warn("[migration] registration record read failed:", error))
+    void bestEffort("storage.unavailable", loadRecords(registrations.view)).then((records) => {
+      if (cancelled) return
+      if (records) setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
+      else setCheckFailed(true)
+    })
     return () => {
       cancelled = true
     }
