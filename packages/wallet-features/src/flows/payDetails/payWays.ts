@@ -1,0 +1,166 @@
+/**
+ * The account's other ways to pay as screens show them: each method's name and details, and the
+ * account's next details once a method is added, changed or removed.
+ */
+import {
+  BANK_FORMATS,
+  MAX_PAY_METHODS,
+  bankFormatsFor,
+  isBankCountry,
+  nextPayMethodId,
+  parsePayMethod,
+  type BankFieldKey,
+  type BankFormatId,
+  type PayApp,
+  type PayDetails,
+  type PayMethod,
+  type PayMethodInput,
+  type PayMethodProblems,
+} from "@obsidion/front-core/headless"
+import copy from "../../payDetails/payWays.copy"
+
+/** What the method is called: "Bank transfer", the app's name, or the label its owner gave it. */
+export function payWayName(method: PayMethod): string {
+  switch (method.kind) {
+    case "bank":
+      return copy.bank
+    case "app":
+      return copy.apps[method.app]
+    case "crypto":
+      return copy.networks[method.network]
+    case "other":
+      return method.label
+  }
+}
+
+/** The method's name inside a sentence: "bank transfer", or the app's name. */
+export const payWayInline = (method: PayMethod): string =>
+  method.kind === "bank" ? copy.bankInline : payWayName(method)
+
+/** The account's ways as one line, each name once: "Bank transfer, Revolut". */
+export const payWaysSummary = (methods: readonly PayMethod[]): string =>
+  [...new Set(methods.map(payWayName))].join(", ")
+
+/** A sort code as banks print it: "60-16-13". */
+const sortCode = (value: string) => value.replace(/(\d{2})(?=\d)/g, "$1-")
+
+/** An IBAN in groups of four, as banks print it. */
+const grouped = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ")
+
+const shown = (key: BankFieldKey, value: string) =>
+  key === "sortCode" ? sortCode(value) : key === "iban" ? grouped(value) : value
+
+/** What a payer needs beside the name: "Joe Andrews · 60-16-13 · 31926819", or the handle. */
+export function payWayDetail(method: PayMethod): string {
+  switch (method.kind) {
+    case "bank":
+      return [
+        method.name,
+        ...BANK_FORMATS[method.format].fields.flatMap((field) => {
+          const value = method.fields[field.key]
+          return value ? [shown(field.key, value)] : []
+        }),
+      ].join(" · ")
+    case "app":
+      return method.handle
+    case "crypto":
+      return method.address
+    case "other":
+      return method.details
+  }
+}
+
+/** The account a payment lands in, as the requester checks it: "Joe Andrews · 31926819". */
+export function payWayAccount(method: PayMethod): string {
+  if (method.kind !== "bank") return payWayDetail(method)
+  const { fields } = method
+  const account = fields.account ?? fields.iban ?? fields.clabe ?? fields.cbu ?? fields.details
+  return account
+    ? `${method.name} · ${shown(fields.account ? "account" : "iban", account)}`
+    : method.name
+}
+
+/** The country a new bank account defaults to: the first of the device's locales that names one. */
+export function defaultBankCountry(locales: readonly string[]): string | undefined {
+  for (const locale of locales) {
+    const region = /[-_]([A-Za-z]{2})(?:[-_]|$)/.exec(locale)?.[1]?.toUpperCase()
+    if (region && isBankCountry(region)) return region
+  }
+  return undefined
+}
+
+/** A method as its form holds it, every field raw text. */
+export type PayWayDraft =
+  | {
+      kind: "bank"
+      country: string
+      format: BankFormatId
+      name: string
+      fields: Partial<Record<BankFieldKey, string>>
+    }
+  | { kind: "app"; app: PayApp; handle: string }
+
+export type BankDraft = Extract<PayWayDraft, { kind: "bank" }>
+
+/** A new bank account in `country`, in the format its banks use first. */
+export const bankDraft = (country: string): BankDraft => ({
+  kind: "bank",
+  country,
+  format: bankFormatsFor(country)[0]!,
+  name: "",
+  fields: {},
+})
+
+/** The form of a saved method; a method no form edits has none. */
+export function draftOf(method: PayMethod): PayWayDraft | undefined {
+  if (method.kind === "bank") {
+    const { country, format, name, fields } = method
+    return { kind: "bank", country, format, name, fields }
+  }
+  if (method.kind === "app") return { kind: "app", app: method.app, handle: method.handle }
+  return undefined
+}
+
+/** The draft in another country, in that country's first format; typed fields carry over. */
+export function draftInCountry(draft: BankDraft, country: string): BankDraft {
+  const formats = bankFormatsFor(country)
+  return { ...draft, country, format: formats.includes(draft.format) ? draft.format : formats[0]! }
+}
+
+export type PayWaySave =
+  | { details: PayDetails }
+  | { problems: PayMethodProblems }
+  /** Every method the record holds, or every id, is taken. */
+  | { full: true }
+
+/**
+ * The account's details with the drafted method saved: in place of method `id`, or as a new one
+ * under the next id. Each field's problem when the draft doesn't check.
+ */
+export function withPayWay(
+  details: PayDetails | undefined,
+  draft: PayWayDraft,
+  id?: number,
+): PayWaySave {
+  const methods = details?.methods ?? []
+  const nextId = id ?? nextPayMethodId(details)
+  if (nextId === undefined || (id === undefined && methods.length >= MAX_PAY_METHODS))
+    return { full: true }
+  const input: PayMethodInput =
+    draft.kind === "bank"
+      ? { ...draft, fields: { ...draft.fields } }
+      : { kind: "app", app: draft.app, handle: draft.handle }
+  const parsed = parsePayMethod(nextId, input)
+  if ("problems" in parsed) return parsed
+  const saved =
+    id === undefined
+      ? [...methods, parsed.method]
+      : methods.map((m) => (m.id === id ? parsed.method : m))
+  return { details: { lastId: Math.max(details?.lastId ?? 0, nextId), methods: saved } }
+}
+
+/** The account's details without method `id`; its id is never given again. */
+export const withoutPayWay = (details: PayDetails, id: number): PayDetails => ({
+  lastId: details.lastId,
+  methods: details.methods.filter((m) => m.id !== id),
+})
