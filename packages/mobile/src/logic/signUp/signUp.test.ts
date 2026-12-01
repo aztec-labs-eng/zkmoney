@@ -43,8 +43,9 @@ test("a failure once the account opens says the passkey is saved, on every later
 })
 
 test("a phone with no screen lock says so, before the passkey exists", () => {
-  const refused = afterSignUp(reach(trying(OFFERED), "creating"), { code: "passkey.noScreenLock" })
-  assert.deepEqual(troubleOf(refused), { kind: "noScreenLock" })
+  const failure = { code: "passkey.noScreenLock" }
+  const refused = afterSignUp(reach(trying(OFFERED), "creating"), failure)
+  assert.deepEqual(troubleOf(refused), { kind: "noScreenLock", failure })
   assert.equal(troubleOf(trying(refused)), undefined)
 })
 
