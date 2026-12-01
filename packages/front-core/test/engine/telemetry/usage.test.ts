@@ -1,3 +1,4 @@
+import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createUsage } from "../../../src/engine/telemetry/usage"
@@ -82,7 +83,7 @@ describe("createUsage", () => {
     expect(frames.map((frame) => frame.function)).toEqual(["logout", "fetchNode", "read"])
   })
 
-  it("sends at most 64 frames, and each stack keeps the frame it threw from", async () => {
+  it("sends no more frames than the error-report API takes, and each stack keeps its throw", async () => {
     const sent = posts()
     const deep = (error: Error, fn: string) =>
       Object.assign(error, {
@@ -104,7 +105,7 @@ describe("createUsage", () => {
     })
     const { frames } = JSON.parse(sent[0].init.body as string) as { frames: { function: string }[] }
     const sentFunctions = frames.map((frame) => frame.function)
-    expect(sentFunctions.length).toBeLessThanOrEqual(64)
+    expect(sentFunctions.length).toBeLessThanOrEqual(ERROR_REPORT_MAX_FRAMES)
     expect(sentFunctions).toContain("wrapper0")
     expect(sentFunctions).toContain("cause0")
   })
