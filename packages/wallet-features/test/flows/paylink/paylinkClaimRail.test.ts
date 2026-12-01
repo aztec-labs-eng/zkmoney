@@ -5,7 +5,7 @@
  * retryable error rather than a refusal.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RegistrationPendingError } from "@obsidion/front-core/headless"
+import { registrationPendingError } from "@obsidion/front-core/headless"
 import { claimRail as railOf, VoucherReadError } from "../../../src/flows/paylink/sponsoredPaylink"
 
 const VOUCHER = { fpcAddress: {}, fpcArtifact: {}, railId: 2 }
@@ -24,7 +24,7 @@ const deps = {
   session: { page: { sponsors: { rail: claimSponsorRail, context: claimSponsorContext } } },
 } as never
 const params = {} as never
-const noRegisteredRail = new RegistrationPendingError({ pending: "message" })
+const noRegisteredRail = registrationPendingError({ pending: "message" })
 const unreadable = new Error("PXE is busy")
 
 describe("claimRail — an ordinary claim", () => {
