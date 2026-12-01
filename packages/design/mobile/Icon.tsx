@@ -53,6 +53,7 @@ const glyphs = {
   "fingerprint": icons.fingerprint,
   "hourglass": icons.hourglass,
   "scan": icons.scan,
+  "bell": phoneIcons.bell,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

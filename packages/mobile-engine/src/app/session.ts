@@ -7,10 +7,12 @@ import {
   createRequests,
   createSignupStash,
   createSubscriptionChecks,
+  backupAddEndingReports,
   balanceScope,
   bestEffort,
   broadcastState,
   chainClock,
+  claimReversalReports,
   createClaims,
   createXmtpCatchUp,
   derived,
@@ -20,6 +22,7 @@ import {
   linkStatuses,
   memoryStore,
   mergedRows,
+  notificationStamps,
   oneKeyBalances,
   openSession,
   openSipaDiscovery,
@@ -27,6 +30,7 @@ import {
   pageFpcRefuel,
   pageSpeedupEstimator,
   pageTokenServices,
+  recordReorgOutcome,
   registrationFunnel,
   reorg,
   resolverDeployments,
@@ -63,6 +67,7 @@ import {
   type TrackerRails,
   type TicketDeviceKeys,
   type Transaction,
+  type UpgradePricing,
 } from "@obsidion/front-core/headless"
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
@@ -89,6 +94,11 @@ import {
   feedSources,
 } from "@obsidion/wallet-features/flows/feedSources"
 import { slotGrids } from "@obsidion/wallet-features/flows/pageChain"
+import {
+  bell,
+  bellRows,
+  notificationSources,
+} from "@obsidion/wallet-features/notifications/notifications"
 import {
   readLinkStatus,
   type LinkStatus,
@@ -267,6 +277,10 @@ export function mobilePage(
 const NOTHING_WAITS = memoryStore<ReadonlyMap<string, SipaProcessingState>>(new Map()).readonly
 /** The page holds no Savings, so no move replay waits. */
 const MOVES_REPLAYED = memoryStore(true).readonly
+/** The page runs no upgrade, so the bell values none. */
+const NO_PRICING = memoryStore<UpgradePricing>({ settled: true }).readonly
+/** The page reads no account history, so the bell reports no earlier address's funds. */
+const NO_PREVIOUS_MOVE = memoryStore(undefined).readonly
 
 /**
  * Main's stored read as the app shows it: complete once read after the deposits settled. A read
@@ -368,6 +382,17 @@ const mobileFront =
       page.wallClock,
     )
     const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
+    const { notifications } = core
+    const bellSources = notificationSources(
+      base,
+      bellRows(transfers, core.paylinks, notifications, reads.open, page.now),
+      core.identity,
+      milestones,
+      core.registrations.view,
+      core.operations,
+      core.savedPreviousAccount.address,
+      NO_PREVIOUS_MOVE,
+    )
     const transactions = mergedRows([transfers.where("time", { reverse: true }), reads.transfers])
     const { scan, paylinks } = accountScan({
       account,
@@ -529,8 +554,12 @@ const mobileFront =
           withdrawals: core.withdrawals,
           operations: core.operations,
           tracker: core.withdrawalTracker,
-          onOutcome: () => {},
+          onOutcome: (outcome) =>
+            void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
         }),
+        notificationStamps(bellSources, page.wallClock, notifications, page.now),
+        claimReversalReports(bellSources, notifications, page.now),
+        backupAddEndingReports(bellSources, notifications),
         operations.provingMarks,
         operations.settle,
         operations.interruptedSweep,
@@ -563,6 +592,7 @@ const mobileFront =
         feedBase: base,
         homeRows,
         feed: feedSources(base, homeRows),
+        bell: bell(bellSources, NO_PRICING, notifications, page.wallClock),
         contactActivity: contactActivity(
           transfers,
           reads,
@@ -644,6 +674,8 @@ export interface AccountSessionDeps {
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
   /** The XMTP network the config profile names, which the account's client joins. */
   xmtpEnv: WebXmtpEnv
+  /** While true, the Session's background tasks hold: a payment is sending. */
+  held: ReadonlyStore<boolean>
 }
 
 /** Where the Session keeps, under the account's prefix, which account pays on each ClaimFPC. */
@@ -729,6 +761,7 @@ export async function openAccountSession(
     passkey,
     signerOver,
     xmtpEnv,
+    held,
   }: AccountSessionDeps,
 ): Promise<Session> {
   const address = account.getAddress().toString()
@@ -751,6 +784,7 @@ export async function openAccountSession(
     wallet: page.wallet,
     contractService: page.contractService,
     visible: page.visible,
+    held,
     // The transfer scan holds this one while it catches up, and Activity reads it.
     catchUp: syncCatchUp,
     teeSignerSource,

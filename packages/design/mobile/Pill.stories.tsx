@@ -11,3 +11,5 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Currency: Story = {}
+
+export const Count: Story = { args: { label: "3 new", tone: "brand" } }

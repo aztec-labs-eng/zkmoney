@@ -42,6 +42,7 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
+import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
@@ -85,7 +86,7 @@ export interface PageDeps {
   rpId: string
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
-  payment: Pick<PaymentStage, "hear">
+  payment: Pick<PaymentStage, "hear" | "holdsTasks">
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -211,6 +212,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
       xmtpEnv: ctx.xmtpEnv,
+      held: page.payment.holdsTasks,
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
@@ -262,10 +264,12 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
+    const notifications = openNotifications(session, ctx.page)
     return {
       ...payments,
       running: session.operations.running,
       activity,
+      notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
@@ -347,7 +351,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
-      close: session.close,
+      close() {
+        notifications.close()
+        session.close()
+      },
     }
   }
 

@@ -15,6 +15,7 @@ import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
+import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -31,6 +32,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/links"
+export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -59,14 +61,15 @@ export type * from "./protocol/withdraw"
  * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
  * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
  * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
- * and the page fails it as `passkey.noScreenLock`.
- * Version 16 lists the requests the account sent its contacts beside its request links, told apart
+ * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
+ * Store and `notificationsAction`.
+ * Version 17 lists the requests the account sent its contacts beside its request links, told apart
  * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
  */
-export type ProtocolVersion = 16
+export type ProtocolVersion = 17
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -158,6 +161,7 @@ export interface EngineRequests
     ContactRequests,
     DepositRequests,
     LinkRequests,
+    NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,

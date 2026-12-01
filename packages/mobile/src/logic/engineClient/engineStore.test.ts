@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 16,
+  protocol: 17,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -24,8 +24,9 @@ function fakeNative() {
     requestSigned: () => Promise.resolve('{"ok":true,"value":null}'),
     requestCreating: () => Promise.resolve('{"ok":true,"value":null}'),
     passkeyDomain: () => null,
-    rememberedAccount: () => null,
+    rememberedAccounts: () => "[]",
     forgetRememberedAccount: () => {},
+    rememberRegistered: () => {},
     signInWithPasskey: () => Promise.resolve(null),
     keepsAccount: () => false,
     unlockMethod: () => null,
@@ -91,7 +92,7 @@ test("follows the page's own Store before any sign-in, and keeps it through one"
   )
 })
 
-test("shows the account with the activity, contacts and chats the page posts for it", () => {
+test("shows the account with the activity, contacts, chats and notifications the page posts for it", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
   assert.deepEqual(asked, [])
@@ -100,14 +101,23 @@ test("shows the account with the activity, contacts and chats the page posts for
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"notifications","store":"notifications"}',
   ])
   assert.deepEqual(client.getState()?.account, { address: "0x1", tag: "ana" })
   const activity = { items: [], complete: true }
   const contacts = { all: [], recent: [], complete: true }
   const chats = { byTag: {}, complete: true }
-  post("onStores", { values: JSON.stringify({ activity, contacts, chats }) })
+  const notifications = { items: [] }
+  post("onStores", { values: JSON.stringify({ activity, contacts, chats, notifications }) })
   const shown = client.getState()
-  assert.deepEqual(shown?.account, { address: "0x1", tag: "ana", activity, contacts, chats })
+  assert.deepEqual(shown?.account, {
+    address: "0x1",
+    tag: "ana",
+    activity,
+    contacts,
+    chats,
+    notifications,
+  })
   assert.equal(client.getState(), shown)
   post("onState", { state: JSON.stringify(signedIn("0x2")) })
   assert.deepEqual(client.getState()?.account, { address: "0x2", tag: "ana" })
@@ -132,6 +142,7 @@ test("asks again with the next state for a Store whose subscribe failed", async 
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"chats","store":"chats"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"notifications","store":"notifications"}',
   ])
 })
 

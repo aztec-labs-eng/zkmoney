@@ -66,7 +66,9 @@ const notes = vi.hoisted(() => ({
 vi.mock("../../../src/session/session", async (importOriginal) => {
   const { useOpenSession } = await importOriginal<typeof import("../../../src/session/session")>()
   const core = await import("@obsidion/front-core")
-  const { notificationText } = await import("../../../src/ui/shell/notificationText")
+  const { notificationText } = await import(
+    "@obsidion/wallet-features/flows/notifications/notificationText"
+  )
   const bell = core.createNotifications({
     db: core.openDatabase(core.memoryBackend()),
     now: () => Date.now(),
