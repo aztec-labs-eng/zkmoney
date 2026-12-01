@@ -53,7 +53,6 @@ const lint = migrated({
     "src/ui/parts/EndpointsModal.tsx",
     "src/ui/parts/FeedbackModals.tsx",
     "src/ui/parts/L1AddressLabel.tsx",
-    "src/ui/identity/LocalPasskeyHint.tsx",
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
     "src/ui/parts/OnboardingLayout.tsx",

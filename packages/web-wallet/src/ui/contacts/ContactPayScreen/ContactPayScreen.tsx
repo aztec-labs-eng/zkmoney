@@ -13,7 +13,7 @@ import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   contactPayFlowDeps,
   openContactPayFlow,
