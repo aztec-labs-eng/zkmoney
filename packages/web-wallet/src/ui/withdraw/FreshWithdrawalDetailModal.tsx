@@ -15,9 +15,11 @@ import {
   withdrawalWait,
 } from "@obsidion/front-core"
 import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
+import copy from "@obsidion/wallet-features/withdraw/FreshWithdrawalDetailModal.copy"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { fmt } from "../../lib/fmt"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { tokenAmount, usdFigure } from "../parts/format"
 import { L1AddressLabel } from "../parts/L1AddressLabel"
@@ -26,9 +28,6 @@ import { DepositFact } from "../parts/DepositFact"
 import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalHeroAmount, withdrawalStatus } from "./WithdrawalDetailModal"
 import { waitingNote } from "@obsidion/wallet-features/withdraw/waitingNote"
-
-export const FUNDS_UNSENT_NOTE =
-  "Only the gas reached this address. The funds stayed in your balance, so you can withdraw them again."
 
 export function FreshWithdrawalDetailModal({
   group,
@@ -63,7 +62,7 @@ export function FreshWithdrawalDetailModal({
   return (
     <Modal
       variant="create"
-      label="Withdrawal details"
+      label={copy.label}
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -74,16 +73,16 @@ export function FreshWithdrawalDetailModal({
         <GradientText size={32} weight={700}>
           -{usdFigure(withdrawalGroupAmount(group))}
         </GradientText>
-        <small>Withdrawal · {whenLabel(withdrawalGroupTime(group))}</small>
+        <small>{fmt(copy.when, { when: whenLabel(withdrawalGroupTime(group)) })}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
 
       <div className="ww-sheet__facts">
-        <DepositFact label="Status">
+        <DepositFact label={copy.status}>
           <DepositStatusValue {...status} />
         </DepositFact>
-        <DepositFact label="To">
+        <DepositFact label={copy.to}>
           <b>
             <L1AddressLabel
               address={head.recipient}
@@ -92,10 +91,10 @@ export function FreshWithdrawalDetailModal({
             />
           </b>
         </DepositFact>
-        <DepositFact label="Network">
+        <DepositFact label={copy.network}>
           <b>
             <img src={ethIcon} alt="" width={16} height={16} />
-            Ethereum
+            {copy.ethereum}
           </b>
         </DepositFact>
       </div>
@@ -117,7 +116,7 @@ export function FreshWithdrawalDetailModal({
                   onClick={() => onViewLeg(record)}
                 >
                   <span className="ww-deposit__connect-text">
-                    <b>{record.groupLeg === "gas" ? "Gas" : "Funds"}</b>
+                    <b>{record.groupLeg === "gas" ? copy.legs.gas : copy.legs.funds}</b>
                     {/* The no-break space keeps the unit with its figure in a narrow column. */}
                     {estimate && record.swapOutput && (
                       <span>
@@ -142,7 +141,7 @@ export function FreshWithdrawalDetailModal({
       )}
 
       {unsent ? (
-        <p className="ww-sheet__note">{FUNDS_UNSENT_NOTE}</p>
+        <p className="ww-sheet__note">{copy.fundsUnsent}</p>
       ) : (
         note && <p className="ww-sheet__note">{note}</p>
       )}

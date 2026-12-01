@@ -5,7 +5,9 @@ import {
   type OpenSession,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { formatUtcDate } from "../../lib/date"
+import { fmt } from "../../lib/fmt"
 import { reloadPage } from "../../platform/storage/pageExit"
+import copy from "./ConfigNotice.copy"
 import "./configNotice.css"
 
 interface NoticeStripProps {
@@ -35,7 +37,7 @@ function NoticeStrip({ tone, children, action }: NoticeStripProps) {
       <button
         type="button"
         className="zkm-btn-reset ww-config-notice__dismiss"
-        aria-label="Dismiss"
+        aria-label={copy.dismiss}
         onClick={() => setDismissed(true)}
       >
         <Icon name="x" size={14} strokeWidth={2.5} />
@@ -76,7 +78,7 @@ export function BakedProfileNotice({
   const action = forced ? (
     settingsPath && (
       <a className="ww-config-notice__action" href={settingsPath}>
-        Settings
+        {copy.settings}
       </a>
     )
   ) : (
@@ -86,7 +88,7 @@ export function BakedProfileNotice({
       onClick={reload}
       disabled={losesTransaction}
     >
-      Reload
+      {copy.reload}
     </button>
   )
   return (
@@ -99,11 +101,7 @@ export function BakedProfileNotice({
           before sending funds.
         </>
       ) : (
-        <>
-          zk.money's configuration service could not be reached, so this wallet is running on the
-          configuration it shipped with (published {date}). That configuration may be outdated and
-          some actions may fail — reload to try again before transacting.
-        </>
+        fmt(copy.unreachable, { date })
       )}
     </NoticeStrip>
   )
@@ -128,7 +126,7 @@ export function CustomProfileNotice({ url, settingsPath }: CustomProfileNoticePr
       action={
         settingsPath && (
           <a className="ww-config-notice__action" href={settingsPath}>
-            Settings
+            {copy.settings}
           </a>
         )
       }

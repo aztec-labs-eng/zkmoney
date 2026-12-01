@@ -91,17 +91,17 @@ export function withdrawalStatus(
     return { ...status, label: WITHDRAWAL_PHASE_COPY.submitting.proving ?? status.label }
   }
   if (record.phase === "finalizing_l1" && record.finalizeTxHash) {
-    return { ...status, label: "Waiting for your finalization" }
+    return { ...status, label: copy.waiting.finalization }
   }
   // The shared table names Ethereum; a bridge-out is released toward its destination.
   if (record.bridgeOut && RELEASING_PHASES.has(record.phase)) {
     return { ...status, label: fmt(copy.releasingTo, { chain: record.bridgeOut.chainName }) }
   }
   if (record.phase === "swapping" && record.swapExecuteTxHash) {
-    return { ...status, label: "Waiting for your swap" }
+    return { ...status, label: copy.waiting.swap }
   }
   if (record.phase === "recoverable" && record.recoveryTxHash) {
-    return { ...status, label: "Waiting for your recovery", badge: "pending" }
+    return { ...status, label: copy.waiting.recovery, badge: "pending" }
   }
   return status
 }
@@ -208,9 +208,9 @@ export function WithdrawalDetailModal({
     ? originAddressUrl(bridgeOut.chainId, record.recipient)
     : l1AddressUrl(record.recipient)
   const recipientAlias = registration
-    ? "Registration address"
+    ? copy.recipientAlias.registration
     : backup
-    ? "Backup passkey deposit address"
+    ? copy.recipientAlias.backup
     : record.recipientAlias
 
   // Where the burn went and what it moved.
@@ -334,12 +334,12 @@ export function WithdrawalDetailModal({
       variant="create"
       label={
         registration
-          ? "Registration details"
+          ? copy.titles.registration
           : backup
           ? backupFundingTitle({ recovery, added }, rowCopy.counterparty.backupPasskeyFee)
           : record.source === "paylink"
-          ? "Paylink withdrawal details"
-          : "Withdrawal details"
+          ? copy.titles.paylink
+          : copy.titles.withdrawal
       }
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
@@ -415,7 +415,8 @@ export function WithdrawalDetailModal({
               <DepositFact label={copy.facts.arrivesAsGas}>
                 <b>
                   {usdFigure(swap.gas.daiDisplay)}
-                  {swap.gas.ethOutDisplay && ` ≈ ${tokenAmount(swap.gas.ethOutDisplay)} ETH`}
+                  {swap.gas.ethOutDisplay &&
+                    fmt(copy.ethOut, { amount: tokenAmount(swap.gas.ethOutDisplay) })}
                 </b>
               </DepositFact>
             )}
@@ -485,7 +486,7 @@ export function WithdrawalDetailModal({
       <TabLine operationId={record.operationId} />
       {onCheckAgain && (
         <PrimaryGradientButton
-          title="Check again"
+          title={copy.checkAgain}
           buttonStyle={exit ? "secondary" : undefined}
           onClick={onCheckAgain}
         />

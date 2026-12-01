@@ -10,6 +10,7 @@ import { importOrReload } from "./platform/moduleDownload"
 import { deviceStash } from "./platform/storage/rollupStorage"
 import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
 import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
+import copy from "./main.copy"
 
 // A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts
 // the wallet's boot, once per page.
@@ -42,7 +43,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
     if (this.state.error) {
       return (
         <div style={{ padding: 24, fontFamily: "monospace", color: "#f66" }}>
-          <p>zk.money failed to start:</p>
+          <p>{copy.failedToStart}</p>
           <pre style={{ whiteSpace: "pre-wrap" }}>{errorMessage(this.state.error)}</pre>
         </div>
       )

@@ -11,6 +11,7 @@ import { PreBootLayer } from "./ui/shell/PreBootLayer"
 import { BootSplash } from "./ui/shell/PxeBoot/PxeBoot"
 import { PreviewDraftRecovery } from "./dev/PreviewDraftRecovery"
 import { CurrentSessionContext } from "./session/currentSession"
+import copy from "./BootGate.copy"
 
 /** The page's configuration, read once the gate subscribes. */
 export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
@@ -22,7 +23,7 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
     const settingsPath = getDesktopSettingsPath()
     return (
       <div role="alert" style={BOOT_ERROR_LAYOUT}>
-        <span className="zkm-type-card-title">zk.money could not load its configuration</span>
+        <span className="zkm-type-card-title">{copy.loadFailed}</span>
         <span
           className="zkm-type-body"
           style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
@@ -35,7 +36,7 @@ export function BootGate({ boot: read }: { boot: QueryEntry<PageBoot> }) {
             the wallet at other services or start it from the configuration it shipped with.
           </span>
         )}
-        <PrimaryGradientButton title="Retry" onClick={retry} />
+        <PrimaryGradientButton title={copy.retry} onClick={retry} />
         {import.meta.env.VITE_CONFIG_EDITOR === "true" && <PreviewDraftRecovery />}
       </div>
     )

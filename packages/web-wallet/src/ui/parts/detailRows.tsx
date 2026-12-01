@@ -9,6 +9,7 @@ import type { DemoMode } from "../../dev/demoFlag"
 import { l1AddressUrl as etherscanAddress, l1TxUrl as etherscanTx } from "../../lib/explorer"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
+import detailCopy from "./detailRows.copy"
 import { useCopy } from "./hooks"
 
 export const whenLabel = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
@@ -62,7 +63,7 @@ export function CopyableValue({
     <button
       type="button"
       className="zkm-btn-reset zkm-pressable ww-copy-value"
-      aria-label="Copy deposit address"
+      aria-label={detailCopy.copyDepositAddress}
       onClick={() => copy(text)}
     >
       {truncateMiddle(text, 12)}

@@ -17,6 +17,8 @@ import {
   type SipaDeposit,
   type UpgradeBatchItem,
 } from "@obsidion/front-core"
+import copy from "@obsidion/wallet-features/migration/UpgradeRunDetailModal.copy"
+import { fmt } from "../../lib/fmt"
 import { whenLabel } from "../parts/detailRows"
 import { usdFigure } from "../parts/format"
 import { Modal } from "../parts/Modal"
@@ -54,7 +56,7 @@ export function UpgradeRunDetailModal({
   return (
     <Modal
       variant="create"
-      label="Upgrade details"
+      label={copy.label}
       className="ww-sheet ww-sheet--detail"
       onClose={onClose}
     >
@@ -71,10 +73,12 @@ export function UpgradeRunDetailModal({
       </div>
 
       <div className="ww-sheet__facts">
-        <DepositFact label="Status">
+        <DepositFact label={copy.status}>
           <DepositStatusValue
             label={
-              run.complete ? "Complete" : `${run.arrived} of ${run.legs.length} transfers arrived`
+              run.complete
+                ? copy.complete
+                : fmt(copy.arrived, { arrived: run.arrived, total: run.legs.length })
             }
             badge={run.complete ? "awaitingClaim" : run.settled ? "failed" : "pending"}
           />
@@ -95,7 +99,7 @@ export function UpgradeRunDetailModal({
               }}
             >
               <span className="ww-deposit__connect-text">
-                <b>Transfer {i + 1}</b>
+                <b>{fmt(copy.transfer, { n: i + 1 })}</b>
               </span>
               <b className="ww-fresh__to">
                 {figure(upgradeLegValue(leg, pricing))}
