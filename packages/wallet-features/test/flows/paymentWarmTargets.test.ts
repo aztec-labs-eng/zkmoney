@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { ContractSyncTarget } from "@obsidion/sdk"
+import type { LazySyncTarget } from "@obsidion/sdk"
 import { paymentWarmTargets } from "../../src/flows/sessionTasks"
 
 /** Resolves each target in turn, as the wallet's warm-up does, and keeps the ones it syncs. */
-async function warmed(targets: (() => Promise<ContractSyncTarget | undefined>)[]) {
+async function warmed(targets: LazySyncTarget[]) {
   const synced: [string, string[]][] = []
   for (const next of targets) {
     const target = await next()
@@ -28,7 +28,7 @@ describe("paymentWarmTargets", async () => {
     const targets = paymentWarmTargets({
       account,
       token,
-      ride: () => ({ fpcAddress: retired }),
+      lastRide: () => ({ fpcAddress: retired }),
       railFpc,
     })
     expect(await warmed(targets())).toEqual([
@@ -42,7 +42,7 @@ describe("paymentWarmTargets", async () => {
     const targets = paymentWarmTargets({
       account,
       token,
-      ride: () => ({ fpcAddress: retired, payer }),
+      lastRide: () => ({ fpcAddress: retired, payer }),
       railFpc: async () => current,
     })
     const scopes = [s(payer), s(account)]
@@ -59,7 +59,7 @@ describe("paymentWarmTargets", async () => {
       .fn<() => Promise<AztecAddress>>()
       .mockRejectedValueOnce(new Error("manifest unreachable"))
       .mockResolvedValue(current)
-    const targets = paymentWarmTargets({ account, token, ride: () => undefined, railFpc })
+    const targets = paymentWarmTargets({ account, token, lastRide: () => undefined, railFpc })
 
     expect(await warmed(targets())).toEqual([[s(account), [s(account)]]])
     expect(warn).toHaveBeenCalledTimes(1)

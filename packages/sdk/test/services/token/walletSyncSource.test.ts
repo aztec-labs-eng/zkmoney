@@ -47,16 +47,8 @@ describe("createWalletSyncSource", () => {
     expect(wallet.getPrivateEventsSnapshot).not.toHaveBeenCalled()
   })
 
-  it("warms the payment's contracts when asked, once per anchor a synced read landed on", async () => {
-    let anchorBlock = 7
-    const wallet = {
-      getPrivateEventsSnapshot: vi.fn(async () => ({ events: [], projection: {}, anchorBlock })),
-      getSnapshot: vi.fn(async (read: () => Promise<unknown>) => ({
-        value: await read(),
-        anchorBlock,
-      })),
-      warmContractSyncs: vi.fn(async () => {}),
-    } as unknown as ObsidionWallet
+  it("hands the payment's warm-up targets to the wallet when asked", async () => {
+    const wallet = { warmContractSyncs: vi.fn(async () => {}) } as unknown as ObsidionWallet
     const targets = [async () => undefined]
     const source = createWalletSyncSource({
       wallet,
@@ -68,18 +60,6 @@ describe("createWalletSyncSource", () => {
     })
 
     source.warm?.()
-    await source.readSnapshot(1, 8, { assumeSynced: true })
-    source.warm?.()
-    expect(wallet.warmContractSyncs).not.toHaveBeenCalled()
-    await source.readSnapshot(1, 8)
-    expect(wallet.warmContractSyncs).not.toHaveBeenCalled()
-    source.warm?.()
-    source.warm?.()
-    expect(wallet.warmContractSyncs).toHaveBeenCalledTimes(1)
     expect(wallet.warmContractSyncs).toHaveBeenCalledWith(targets)
-    anchorBlock = 8
-    await source.readBalanceSnapshot()
-    source.warm?.()
-    expect(wallet.warmContractSyncs).toHaveBeenCalledTimes(2)
   })
 })

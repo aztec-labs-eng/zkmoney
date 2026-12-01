@@ -187,44 +187,63 @@ describe("anchor step", () => {
 })
 
 describe("warmContractSyncs", () => {
-  const recordReads = (stubPxe: object) => {
-    const read: [string, string[]][] = []
-    Object.assign(stubPxe, {
-      getPrivateEvents: vi.fn(async (_sel: unknown, f: { contractAddress: Fr; scopes: Fr[] }) => {
-        read.push([f.contractAddress.toString(), f.scopes.map(String)])
+  /** A wallet whose PXE records each contract a warm-up syncs, with the scopes it syncs it for. */
+  const warmingWallet = () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const synced: [string, string[]][] = []
+    const getPrivateEvents = vi.fn(
+      async (_sel: unknown, f: { contractAddress: Fr; scopes: Fr[] }) => {
+        synced.push([f.contractAddress.toString(), f.scopes.map(String)])
         return []
-      }),
-    })
-    return read
+      },
+    )
+    Object.assign(stubPxe, { getPrivateEvents })
+    return { wallet, stubPxe, synced, getPrivateEvents }
   }
-  const at =
+  const target =
     (contract: number, ...scopes: number[]) =>
     async () =>
       ({ contractAddress: new Fr(contract), scopes: scopes.map((s) => new Fr(s)) } as never)
+  const entry = (contract: number, ...scopes: number[]): [string, string[]] => [
+    new Fr(contract).toString(),
+    scopes.map((s) => new Fr(s).toString()),
+  ]
 
   it("syncs each target for its scopes at the current anchor, in order, without moving it", async () => {
-    const { wallet, stubPxe } = makeStubWallet()
-    const read = recordReads(stubPxe)
-    await wallet.warmContractSyncs([at(1, 9), async () => undefined, at(2, 8, 9)])
-    expect(read).toEqual([
-      [new Fr(1).toString(), [new Fr(9).toString()]],
-      [new Fr(2).toString(), [new Fr(8).toString(), new Fr(9).toString()]],
-    ])
+    const { wallet, stubPxe, synced } = warmingWallet()
+    await wallet.warmContractSyncs([target(1, 9), async () => undefined, target(2, 8, 9)])
+    expect(synced).toEqual([entry(1, 9), entry(2, 8, 9)])
     expect(stubPxe.sync).not.toHaveBeenCalled()
   })
 
   it("goes on past a target it cannot resolve or sync", async () => {
-    const { wallet, stubPxe } = makeStubWallet()
-    const read = recordReads(stubPxe)
-    const synced = stubPxe as unknown as { getPrivateEvents: ReturnType<typeof vi.fn> }
-    synced.getPrivateEvents.mockRejectedValueOnce(new Error("node unreachable"))
+    const { wallet, synced, getPrivateEvents } = warmingWallet()
+    getPrivateEvents.mockRejectedValueOnce(new Error("node unreachable"))
     await expect(
       wallet.warmContractSyncs([
-        at(1, 9),
+        target(1, 9),
         () => Promise.reject(new Error("rail unreadable")),
-        at(2, 9),
+        target(2, 9),
       ]),
     ).resolves.toBeUndefined()
-    expect(read).toEqual([[new Fr(2).toString(), [new Fr(9).toString()]]])
+    expect(synced).toEqual([entry(2, 9)])
+  })
+
+  it("warms the same anchor again after a sync fails, since the PXE dropped its sync cache", async () => {
+    const { wallet, synced, getPrivateEvents } = warmingWallet()
+    getPrivateEvents.mockRejectedValueOnce(new Error("node unreachable"))
+    await wallet.warmContractSyncs([target(1, 9)])
+    await wallet.warmContractSyncs([target(1, 9)])
+    expect(synced).toEqual([entry(1, 9)])
+  })
+
+  it("runs once per anchor", async () => {
+    const { wallet, stubPxe, synced } = warmingWallet()
+    await wallet.warmContractSyncs([target(1, 9)])
+    await wallet.warmContractSyncs([target(1, 9)])
+    expect(synced).toHaveLength(1)
+    stubPxe.getSyncedBlockHeader = vi.fn(async () => header(1))
+    await wallet.warmContractSyncs([target(1, 9)])
+    expect(synced).toHaveLength(2)
   })
 })

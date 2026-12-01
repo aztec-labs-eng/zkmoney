@@ -205,10 +205,10 @@ export interface PageSponsors {
   /** One rail's ClaimFPC, registered, with no subscribe leg: a batch whose user is no account. */
   rail: typeof claimSponsorRail
   /**
-   * The ClaimFPC instance and payer that `context` last picked for `acting` on the registered rail
-   * of the current deployment; undefined until it picks one. Batches on that rail ride them.
+   * The ClaimFPC instance and payer that `context` last picked for `acting`'s unpinned batches on
+   * the registered rail; undefined until it picks one.
    */
-  ridden(acting: AztecAddress): SponsorRide | undefined
+  lastRide(acting: AztecAddress): SponsorRide | undefined
 }
 
 /** Where a sponsored batch rides: its ClaimFPC instance, and its payer when another account pays. */
@@ -233,7 +233,7 @@ export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): Pa
 /** `context` that remembers, per account, where it last sent the registered rail's batches. */
 export function rememberRides(
   context: PageSponsors["context"],
-): Pick<PageSponsors, "context" | "ridden"> {
+): Pick<PageSponsors, "context" | "lastRide"> {
   const rides = new Map<string, SponsorRide>()
   return {
     async context(deps, railName, opts = {}) {
@@ -244,6 +244,6 @@ export function rememberRides(
       }
       return sponsor
     },
-    ridden: (acting) => rides.get(acting.toString()),
+    lastRide: (acting) => rides.get(acting.toString()),
   }
 }

@@ -3,7 +3,7 @@
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { ContractSyncTarget } from "@obsidion/sdk"
+import type { LazySyncTarget } from "@obsidion/sdk"
 import {
   WalletSyncCoordinator,
   balanceScope,
@@ -46,7 +46,7 @@ export interface AccountReads
   /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
   transactions(): WalletSyncCoordinatorOptions["transactions"]
   /** The ClaimFPC instance and payer an account's sponsored batches last rode, if any yet. */
-  sponsorRide(acting: AztecAddress): SponsorRide | undefined
+  lastRide(acting: AztecAddress): SponsorRide | undefined
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -123,7 +123,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
       const warmContracts = paymentWarmTargets({
         account: account.getAddress(),
         token: AztecAddress.fromStringUnsafe(token.metadata.address),
-        ride: () => reads.sponsorRide(account.getAddress()),
+        lastRide: () => reads.lastRide(account.getAddress()),
         railFpc: async () =>
           (await claimSponsorRail({ wallet, contractService }, RAIL_REGISTERED)).sponsor.fpcAddress,
       })
@@ -178,34 +178,37 @@ declare module "@obsidion/front-core/headless" {
 }
 
 /**
- * What a send syncs beyond the token the scan syncs for the account, in the order a warm-up syncs
- * it: the account, then the ClaimFPC the account's batches rode last, else the registered rail's
- * current one. A payer other than the account is a scope of the send beside it, so each contract,
- * the token too, syncs for both. The current ClaimFPC is read once, and again after a failed read.
+ * The contracts a send syncs beyond the token the scan already synced, in the order a warm-up
+ * syncs them:
+ * 1. the account contract;
+ * 2. the ClaimFPC the account's batches last rode, else the registered rail's current one;
+ * 3. the token, only when another account pays.
+ * When another account pays, the send runs for both accounts, so each contract syncs for both.
+ * The current ClaimFPC is read once, and again after a failed read.
  */
 export function paymentWarmTargets(deps: {
   account: AztecAddress
   token: AztecAddress
-  ride: () => SponsorRide | undefined
+  lastRide: () => SponsorRide | undefined
   railFpc: () => Promise<AztecAddress>
-}): () => (() => Promise<ContractSyncTarget | undefined>)[] {
-  let current: Promise<AztecAddress | undefined> | undefined
+}): () => LazySyncTarget[] {
+  let railFpcRead: Promise<AztecAddress | undefined> | undefined
   const currentFpc = () =>
-    (current ??= deps.railFpc().catch((err: unknown) => {
-      current = undefined
+    (railFpcRead ??= deps.railFpc().catch((err: unknown) => {
+      railFpcRead = undefined
       console.warn("[warm-up] could not read the registered rail's ClaimFPC", err)
       return undefined
     }))
   return () => {
-    const ride = deps.ride()
-    const scopes =
-      ride?.payer && !ride.payer.equals(deps.account) ? [ride.payer, deps.account] : [deps.account]
-    const at = (contractAddress: AztecAddress | undefined) =>
+    const ride = deps.lastRide()
+    const payer = ride?.payer && !ride.payer.equals(deps.account) ? ride.payer : undefined
+    const scopes = payer ? [payer, deps.account] : [deps.account]
+    const syncFor = (contractAddress: AztecAddress | undefined) =>
       contractAddress && { contractAddress, scopes }
     return [
-      async () => at(deps.account),
-      async () => at(ride?.fpcAddress ?? (await currentFpc())),
-      async () => (scopes.length > 1 ? at(deps.token) : undefined),
+      async () => syncFor(deps.account),
+      async () => syncFor(ride?.fpcAddress ?? (await currentFpc())),
+      ...(payer ? [async () => syncFor(deps.token)] : []),
     ]
   }
 }

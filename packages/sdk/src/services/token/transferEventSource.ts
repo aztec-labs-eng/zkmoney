@@ -13,7 +13,7 @@ import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
 import type {
-  ContractSyncTarget,
+  LazySyncTarget,
   ObsidionWallet,
   SnapshotOpts,
 } from "../../obsidion/ObsidionWallet.js"
@@ -70,18 +70,18 @@ export interface WalletSyncSnapshot extends WalletBalanceRead {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  /** Reads on one sync; see `SnapshotOpts` for how that sync runs. */
+  /** Reads at one anchor; see `SnapshotOpts` for how the read syncs first. */
   readSnapshot(
     fromBlock: number,
     toBlockExclusive: number,
     opts?: SnapshotOpts,
   ): Promise<WalletSyncSnapshot>
-  /** The balances alone, on one sync. */
+  /** The balances alone, at the newest block: a caller asks after a change it expects to see. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
   /**
-   * Syncs a payment's other contracts in the background at the anchor the last synced read landed
-   * on, once per anchor, so a send that keeps that anchor skips their syncs. Call it once a pass
-   * ends: the PXE runs one operation at a time, so a warm-up mid-pass delays the pass's own reads.
+   * Syncs a payment's other contracts in the background at the current anchor, once per anchor
+   * (see `ObsidionWallet.warmContractSyncs`). Call it once a pass ends: the PXE runs one operation
+   * at a time, so a warm-up mid-pass delays the pass's own reads.
    */
   warm?(): void
 }
@@ -159,12 +159,8 @@ export function createWalletSyncSource(deps: {
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
   /** What `warm` syncs: the contracts a payment runs beyond the token the scan syncs, in order. */
-  warmContracts?: () => readonly (() => Promise<ContractSyncTarget | undefined>)[]
+  warmContracts?: () => readonly LazySyncTarget[]
 }): WalletSyncSource {
-  const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
-  let syncedAt: number | undefined
-  // Once per anchor: at the same anchor the PXE's sync cache already holds them.
-  let warmedAt: number | undefined
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
@@ -178,12 +174,11 @@ export function createWalletSyncSource(deps: {
           contractAddress: AztecAddress.fromStringUnsafe(deps.tokenAddress),
           fromBlock: BlockNumber(fromBlock),
           toBlock: BlockNumber(toBlockExclusive),
-          scopes: [scope],
+          scopes: [AztecAddress.fromStringUnsafe(deps.accountAddress)],
         },
         deps.readBalances,
         opts,
       )
-      if (!opts?.assumeSynced) syncedAt = anchorBlock
       return {
         events: await decodeEvents(events, deps.contractService),
         ...projection,
@@ -191,14 +186,13 @@ export function createWalletSyncSource(deps: {
       }
     },
     async readBalanceSnapshot() {
-      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
-      syncedAt = anchorBlock
+      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances, {
+        fresh: true,
+      })
       return { ...value, anchorBlock }
     },
     warm() {
-      if (!deps.warmContracts || syncedAt === undefined || syncedAt === warmedAt) return
-      warmedAt = syncedAt
-      void deps.wallet.warmContractSyncs(deps.warmContracts())
+      if (deps.warmContracts) void deps.wallet.warmContractSyncs(deps.warmContracts())
     },
   }
 }

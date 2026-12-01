@@ -92,7 +92,10 @@ function sendsOverFakeChain(expiresInS = 0) {
   const syncs: { mined: boolean; at: number }[] = []
   const pxe = {
     sync: async () => void syncs.push({ mined: chain.mined, at: Date.now() }),
-    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 1 } }),
+    getSyncedBlockHeader: async () => ({
+      hash: async () => new Fr(1),
+      globalVariables: { blockNumber: 1 },
+    }),
     proveTx: async () => ({
       publicInputs: {
         gasUsed: Gas.empty(),
@@ -170,7 +173,7 @@ function sendsOverFakeChain(expiresInS = 0) {
         fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
       } as never,
     )
-  return { chain, sent, syncs, waits, send, payload, wallet, pxe }
+  return { chain, sent, syncs, waits, send, payload, wallet, pxe, node }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -428,7 +431,7 @@ describe("ObsidionWallet staged send", () => {
 })
 
 describe("ObsidionWallet warm-up during a send", () => {
-  it("syncs nothing while a send holds the anchor, and syncs once the send ends", async () => {
+  it("warms nothing while a send holds the anchor, and warms once the send ends", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     const { wallet, pxe, send } = sendsOverFakeChain()
     const read: string[] = []
@@ -457,5 +460,57 @@ describe("ObsidionWallet warm-up during a send", () => {
     await sending
     await wallet.warmContractSyncs([target])
     expect(read).toEqual([new Fr(1).toString()])
+  })
+
+  it("warms the rest of a warm-up a send cut short once the send ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, send } = sendsOverFakeChain()
+    const read: string[] = []
+    Object.assign(pxe, {
+      getPrivateEvents: async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      },
+    })
+    let sending: Promise<unknown> | undefined
+    const target = (contract: number) => async () =>
+      ({ contractAddress: new Fr(contract), scopes: [] } as never)
+    const startSend = async () => {
+      sending = send(NO_WAIT)
+      return target(1)()
+    }
+    await wallet.warmContractSyncs([startSend, target(2)])
+    await sending
+    await wallet.warmContractSyncs([target(1), target(2)])
+    expect(read).toEqual([new Fr(1).toString(), new Fr(2).toString()])
+  })
+
+  it("a read whose step check spans the start of a send leaves the send's anchor alone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, node, syncs, send } = sendsOverFakeChain()
+    let answerTip: ((tip: number) => void) | undefined
+    Object.assign(node, { getBlockNumber: () => new Promise<number>((r) => (answerTip = r)) })
+    let proving = false
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const prove = pxe.proveTx
+    Object.assign(pxe, {
+      proveTx: async () => {
+        proving = true
+        await held
+        return prove()
+      },
+    })
+
+    const reading = wallet.getSnapshot(async () => 1n)
+    while (!answerTip) await flush()
+    const sending = send(NO_WAIT)
+    while (!proving) await flush()
+    const sendSyncs = syncs.length
+    answerTip(100)
+    await reading
+    expect(syncs).toHaveLength(sendSyncs)
+    release()
+    await sending
   })
 })

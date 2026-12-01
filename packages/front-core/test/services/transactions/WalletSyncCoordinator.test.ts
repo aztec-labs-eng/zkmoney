@@ -422,15 +422,45 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("warms the payment's contracts only after a pass reaches head, and after a balance read", async () => {
+  it("warms the payment's contracts after a pass, and after a balance read", async () => {
+    const h = harness({ balance: () => 5n })
+    const log: string[] = []
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 101 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    await h.start()
+    await h.refreshBalance()
+    expect(log).toEqual(["pass", "warm", "balance", "warm"])
+    h.stop()
+  })
+
+  it("leaves the warm-up to a pass still running when a balance read ends, though it stops short", async () => {
     const h = harness({ balance: () => 5n })
     await h.start()
-    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder
-    expect(order(h.source.warm)).toHaveLength(1)
-    expect(order(h.source.warm)[0]).toBeGreaterThan(order(h.source.readSnapshot).at(-1)!)
+    const log: string[] = []
+    let release: (() => void) | undefined
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      await new Promise<void>((resolve) => (release = resolve))
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 99 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    const passing = h.coordinator.pass(h.ctx, { full: true })
+    while (!release) await vi.advanceTimersByTimeAsync(0)
     await h.refreshBalance()
-    expect(order(h.source.warm)).toHaveLength(2)
-    expect(order(h.source.warm)[1]).toBeGreaterThan(order(h.source.readBalanceSnapshot).at(-1)!)
+    release()
+    await passing
+    expect(log).toEqual(["pass", "balance", "warm"])
     h.stop()
   })
 

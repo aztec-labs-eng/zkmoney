@@ -20,8 +20,8 @@
  * but `listIncoming` only sees what PXE has decrypted, and PXE lags whenever a send pins the sync —
  * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
- * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass keeps
- * rescanning instead of idling, which re-triggers the very sync that advances the anchor. An anchor
+ * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass stops at
+ * the anchor; the wallet moves it once head is `ANCHOR_STEP_BLOCKS` past it. An anchor
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
  * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A
  * registry outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS`
@@ -34,9 +34,10 @@
  * no hung RPC or registry fetch can wedge a pass or outlive it. A catch-up read gets a longer
  * bound: a fresh device's first note discovery can outlast the normal one, and a timed-out or
  * abandoned read keeps running in PXE's queue ahead of its retry.
- * While head is static a scheduled pass skips the scan entirely — `headBlock` is a plain node read
- * but `listIncoming` drags a full PXE sync behind it — with a periodic full pass so a static-head
- * rebuild is still caught. A `full` pass (a wake: resume, pull-to-refresh) never skips.
+ * Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, a scheduled pass skips the scan —
+ * `headBlock` is a plain node read, and the wallet keeps its anchor until then, so a read finds
+ * nothing new — with a periodic full pass so a rebuild that did not advance head is still caught.
+ * A `full` pass (a wake: resume, pull-to-refresh) never skips.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
  * the snapshot before event attribution/persistence, so their failures cannot withhold a balance.
@@ -69,6 +70,7 @@ import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
+import { ANCHOR_STEP_BLOCKS } from "@obsidion/sdk"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -83,11 +85,8 @@ export const TRANSFER_SCAN_CATCH_UP_TIMEOUT_MS = 300_000
 const CURSOR_PREFIX = "acct/transferScanCursor/"
 /** Failed ingests for one txHash before attribution degrades to the raw sender address. */
 const MAX_INGEST_ATTEMPTS = 3
-/** Full rescan cadence while head is static, so a reorg that rebuilt without advancing head lands. */
+/** Skipped passes before a full one, so a reorg that rebuilt without advancing head lands. */
 const IDLE_TICKS_PER_FULL_PASS = 12
-
-/** Blocks the chain runs ahead before `ObsidionWallet` moves the PXE's anchor; keep the two equal. */
-const ANCHOR_STEP_BLOCKS = 5
 
 /** A cursor's key: its prefix, then `<network>[/<endpoint scope>]/<account>`. */
 function cursorKey(ctx: TransferScanContext): string {
@@ -167,7 +166,8 @@ export class TransferEventScanner {
   private readonly catchUpTimeoutMs: number
   /** Failed ingest attempts per txHash; at `MAX_INGEST_ATTEMPTS` the ingest goes degraded. */
   private readonly ingestAttempts = new Map<string, number>()
-  private lastScannedHead: number | undefined
+  /** The anchor the last scan read up to; undefined forces the next pass to scan. */
+  private lastScannedAnchor: number | undefined
   private idleTicks = 0
 
   constructor(options: TransferEventScannerOptions) {
@@ -188,7 +188,7 @@ export class TransferEventScanner {
     }
     signal?.addEventListener("abort", release)
     try {
-      return await this.scan(ctx, signal, !!opts.full, () => {
+      return await this.scan(ctx, opts, () => {
         if (!signal?.aborted) endCatchUp ??= (this.opts.catchUp ?? syncCatchUp).begin()
       })
     } catch (err) {
@@ -207,8 +207,7 @@ export class TransferEventScanner {
    */
   private async scan(
     ctx: TransferScanContext,
-    signal: AbortSignal | undefined,
-    full: boolean,
+    { signal, full }: TransferScanPass,
     catchUp: () => void,
   ): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
@@ -234,14 +233,11 @@ export class TransferEventScanner {
     let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
     if (head < from) return true
 
-    // `headBlock` is a plain node read; `listIncoming` drags a full PXE sync behind it. Until head is
-    // a wallet anchor step past the last scan, the wallet would read at the same anchor: idle.
-    const sinceScan = head - (this.lastScannedHead ?? -Infinity)
-    if (
-      sinceScan >= 0 &&
-      sinceScan < ANCHOR_STEP_BLOCKS &&
-      this.idleTicks < IDLE_TICKS_PER_FULL_PASS
-    ) {
+    // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet keeps that
+    // anchor, so a read finds nothing new.
+    const last = this.lastScannedAnchor
+    const anchorUnmoved = last !== undefined && head >= last && head - last < ANCHOR_STEP_BLOCKS
+    if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
       this.idleTicks++
       return true
     }
@@ -293,10 +289,13 @@ export class TransferEventScanner {
       const covered = ingested.complete && balanceComplete && scannedTo >= from
       await this.save(ctx, ingested.writes, covered ? scannedTo : undefined)
       if (!ingested.complete || !balanceComplete) return false
-      if (anchor < chunkEnd) return true // next pass rescans and re-syncs
+      if (anchor < chunkEnd) {
+        this.lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
+        return true
+      }
       from = chunkEnd + 1
     }
-    this.lastScannedHead = head
+    this.lastScannedAnchor = anchor
     this.opts.onCaughtUp?.()
     return true
   }
@@ -314,7 +313,7 @@ export class TransferEventScanner {
     } catch (err) {
       if (signal?.aborted) throw err
       logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
-      this.lastScannedHead = undefined
+      this.lastScannedAnchor = undefined
       return false
     }
   }

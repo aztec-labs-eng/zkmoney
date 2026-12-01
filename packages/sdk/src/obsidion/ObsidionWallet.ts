@@ -277,7 +277,7 @@ const ANCHOR_REUSE_MAX_AGE_MS = 5 * 60_000
  * again: moving on every block repeats those syncs every block.
  */
 // ponytail: fixed step, tune from device runs
-const ANCHOR_STEP_BLOCKS = 5
+export const ANCHOR_STEP_BLOCKS = 5
 
 /** How long after a send each read moves the anchor to the newest block, so the send shows soon. */
 const FOLLOW_TIP_AFTER_SEND_MS = 2 * 60_000
@@ -303,9 +303,13 @@ export interface ContractSyncTarget {
   scopes: AztecAddress[]
 }
 
+/** A target resolved only when the warm-up reaches it; undefined skips it. */
+export type LazySyncTarget = () => Promise<ContractSyncTarget | undefined>
+
 /**
  * How a snapshot syncs first. `assumeSynced` reads at the PXE's current anchor, for a later range
  * of an already-synced pass. `fresh` moves the anchor to the newest block, for a resume or a refresh.
+ * With neither, the anchor moves in steps of `ANCHOR_STEP_BLOCKS`.
  */
 export interface SnapshotOpts {
   assumeSynced?: boolean
@@ -780,6 +784,7 @@ export class ObsidionWallet extends BaseWallet {
   // The PXE runs with `autoSync: false`; the wallet syncs on demand:
   //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
+  //     That sync moves the anchor only in steps (`syncPXEStepped`).
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
   // No boot-time sync.
   //
@@ -789,6 +794,9 @@ export class ObsidionWallet extends BaseWallet {
   // send is in flight, reads skip their sync and execute at the send's anchor — at most one
   // send-duration stale, fine for balances, events and profiling. Snapshots run one at a time and
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
+  //
+  // STEP: an unpinned read moves the anchor only once the chain is `ANCHOR_STEP_BLOCKS` past it,
+  // so the contracts a warm-up synced stay synced for the next send.
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
@@ -796,33 +804,39 @@ export class ObsidionWallet extends BaseWallet {
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
   private snapshots: Promise<unknown> = Promise.resolve()
-
-  private async syncPXEUnlessPinned(): Promise<void> {
-    if (this.anchorPinDepth > 0 || this.snapshotHeld) {
-      return
-    }
-    await this.syncPXEStepped()
-  }
-
   /** Reads move the anchor to the newest block, rather than step, until this time. */
   private followTipUntil = 0
+  /** The anchor's hash at the last warm-up. */
+  private warmedAnchor: string | undefined
+
+  private async syncPXEUnlessPinned(): Promise<void> {
+    await this.syncPXEStepped(() => this.anchorPinDepth > 0 || this.snapshotHeld)
+  }
 
   /**
-   * Moves the anchor to the newest block once the chain is `ANCHOR_STEP_BLOCKS` ahead of it, or
-   * below it after a reorg. `fresh`, and every read soon after a send, moves it at once.
+   * Syncs when the anchor is stale (`anchorStale`), or at once when `fresh` or soon after a send.
+   * Skips the sync while `pinned` holds. It checks `pinned` again after the node answers, since a
+   * send can start in between.
    */
-  private async syncPXEStepped(fresh = false): Promise<void> {
-    if (!fresh && Date.now() >= this.followTipUntil) {
-      try {
-        const tip = await this.node.getBlockNumber()
-        const anchor = await this.pxe.getSyncedBlockHeader()
-        const ahead = tip - Number(anchor.globalVariables.blockNumber)
-        if (ahead >= 0 && ahead < ANCHOR_STEP_BLOCKS) return
-      } catch {
-        // No anchor yet, or the node did not answer: let the sync decide.
-      }
+  private async syncPXEStepped(pinned: () => boolean, fresh = false): Promise<void> {
+    if (pinned()) return
+    if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale())) return
+    if (!pinned()) await this.pxe.sync()
+  }
+
+  /**
+   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or below it after a reorg.
+   * True when there is no anchor yet or the node does not answer, so the sync decides.
+   */
+  private async anchorStale(): Promise<boolean> {
+    try {
+      const tip = await this.node.getBlockNumber()
+      const anchor = await this.pxe.getSyncedBlockHeader()
+      const ahead = tip - Number(anchor.globalVariables.blockNumber)
+      return ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS
+    } catch {
+      return true
     }
-    await this.pxe.sync()
   }
 
   override async executeUtility(
@@ -842,7 +856,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
+   * Events plus a projection at one anchor. Throws if the anchor moved in between (a send's entry
    * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
    */
@@ -859,7 +873,7 @@ export class ObsidionWallet extends BaseWallet {
     return { ...value, anchorBlock }
   }
 
-  /** `read` on one sync, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
+  /** `read` at one anchor, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
   async getSnapshot<P>(
     read: () => Promise<P>,
     opts: SnapshotOpts = {},
@@ -868,25 +882,43 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Syncs each target at the current anchor, in order and with no entry sync, so a send that keeps
-   * this anchor finds them synced. The PXE syncs a contract before any event read; the empty
-   * selector matches no event, so the read itself returns nothing. A target resolves only when its
-   * turn comes; one that fails or resolves to undefined is skipped. Never throws. Stops while a send
-   * is in flight: the send syncs them itself, and a failed sync discards its operation, which clears
-   * the PXE's whole sync cache under the send.
+   * Syncs each target at the current anchor, in order, so a send that keeps this anchor skips those
+   * syncs. Runs once per anchor, resolves each target only when it is reached, skips one that fails
+   * or is undefined, and never throws. Stops once a send holds the anchor: the send syncs them
+   * itself, and a failed sync here would clear the PXE's sync cache under it. A warm-up that a send
+   * cut short, or that a failed sync undid, runs again at the same anchor.
    */
-  async warmContractSyncs(
-    targets: readonly (() => Promise<ContractSyncTarget | undefined>)[],
-  ): Promise<void> {
+  async warmContractSyncs(targets: readonly LazySyncTarget[]): Promise<void> {
+    const sending = () => this.anchorPinDepth > 0
+    if (sending()) return
+    try {
+      const anchor = (await (await this.pxe.getSyncedBlockHeader()).hash()).toString()
+      if (anchor === this.warmedAnchor) return
+      this.warmedAnchor = anchor
+    } catch {
+      return // No anchor yet: nothing a send could keep.
+    }
     for (const next of targets) {
+      if (sending()) break
+      let target: ContractSyncTarget | undefined
       try {
-        const target = await next()
-        if (this.anchorPinDepth > 0) return
-        if (target) await this.pxe.getPrivateEvents(EventSelector.empty(), target)
+        target = await next()
+      } catch (err) {
+        this.log.warn("Contract sync warm-up could not resolve a target", err)
+        continue
+      }
+      if (sending()) break
+      if (!target) continue
+      try {
+        // The PXE syncs a contract before any event read. The empty selector matches no event.
+        await this.pxe.getPrivateEvents(EventSelector.empty(), target)
       } catch (err) {
         this.log.warn("Contract sync warm-up failed; a send syncs it itself", err)
+        // The PXE discards the failed operation and clears its whole sync cache: warm again.
+        this.warmedAnchor = undefined
       }
     }
+    if (sending()) this.warmedAnchor = undefined
   }
 
   /**
@@ -916,7 +948,7 @@ export class ObsidionWallet extends BaseWallet {
     // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
     this.snapshotHeld = true
     try {
-      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.syncPXEStepped(opts.fresh)
+      if (!opts.assumeSynced) await this.syncPXEStepped(() => this.anchorPinDepth > 0, opts.fresh)
       // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
       for (let attempt = 1; ; attempt++) {
         const before = await this.pxe.getSyncedBlockHeader()
@@ -1350,6 +1382,7 @@ export class ObsidionWallet extends BaseWallet {
             throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
+          this.followTipUntil = Date.now() + FOLLOW_TIP_AFTER_SEND_MS
           this.log.info(`Sent transaction ${txHash}`)
 
           // Only after a successful submit (a persist-error tx is still on-chain, so before the
@@ -1369,7 +1402,6 @@ export class ObsidionWallet extends BaseWallet {
             })
           }
 
-          this.followTipUntil = Date.now() + FOLLOW_TIP_AFTER_SEND_MS
           // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
           // (sponsored batches, signerless deploys) has no activity row to flip.
           if (opts.from !== NO_FROM) {

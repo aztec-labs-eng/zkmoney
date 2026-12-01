@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import { ANCHOR_STEP_BLOCKS } from "@obsidion/sdk"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
@@ -482,10 +483,8 @@ describe("TransferEventScanner", () => {
   })
 
   it("syncs a snapshot pass on its first chunk only", async () => {
-    const h = harness({ head: 25_000, events: [] })
-    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
-    const src = h.scanner as unknown as { opts: { source: Record<string, unknown> } }
-    src.opts.source.readSnapshot = readSnapshot
+    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 25_000 }))
+    const h = harness({ head: 25_000, events: [], readSnapshot })
     await h.pass()
     expect(readSnapshot.mock.calls).toEqual([
       [1, 10_001, { fresh: true }],
@@ -498,19 +497,30 @@ describe("TransferEventScanner", () => {
 
   it("a routine pass reads only once head is a wallet anchor step past the last scan", async () => {
     let head = 1_000
-    const h = harness({ head: () => head, events: [] })
-    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: head }))
-    const src = h.scanner as unknown as { opts: { source: Record<string, unknown> } }
-    src.opts.source.readSnapshot = readSnapshot
+    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: head }))
+    const h = harness({ head: () => head, events: [], readSnapshot })
     await h.pass()
-    head = 1_004
+    head = 1_000 + ANCHOR_STEP_BLOCKS - 1
     await h.pass({ full: false })
     expect(readSnapshot).toHaveBeenCalledTimes(1)
-    head = 1_005
+    head = 1_000 + ANCHOR_STEP_BLOCKS
     await h.pass({ full: false })
     expect(readSnapshot.mock.calls.slice(1)).toEqual([
-      [1_000 - TRANSFER_SCAN_REORG_MARGIN, 1_006, undefined],
+      [1_000 - TRANSFER_SCAN_REORG_MARGIN, head + 1, undefined],
     ])
+  })
+
+  it("idles until head is a wallet anchor step past the anchor a short pass read", async () => {
+    let head = 1_000
+    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 998 }))
+    const h = harness({ head: () => head, events: [], readSnapshot })
+    await h.pass()
+    head = 998 + ANCHOR_STEP_BLOCKS - 1
+    await h.pass({ full: false })
+    expect(readSnapshot).toHaveBeenCalledTimes(1)
+    head = 998 + ANCHOR_STEP_BLOCKS
+    await h.pass({ full: false })
+    expect(readSnapshot).toHaveBeenCalledTimes(2)
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {
