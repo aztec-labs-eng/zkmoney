@@ -12,8 +12,8 @@ import {
   type AccountRecord,
   assembleAccountRecords,
   type BackupPointer,
+  credentialListIds,
   decodeBackupPointer,
-  decodeCredentialList,
   decodeRecordChunk,
   openRecoveryPayload,
   RecoveryEntryKind,
@@ -114,9 +114,6 @@ export function openBackupPointer(
  * later junk id costs a failed match, never a listed id.
  */
 export function openCredentialList(key: RecoveryKey, payloads: readonly Fr[][]): Hex[] {
-  const ids = new Set<Hex>()
-  for (const data of opened(key, payloads)) {
-    for (const id of decodeCredentialList(data) ?? []) ids.add(id.toLowerCase() as Hex)
-  }
+  const ids = new Set(credentialListIds(opened(key, payloads)).map((id) => id.toLowerCase() as Hex))
   return [...ids].slice(0, MAX_LISTED_CREDENTIAL_IDS)
 }

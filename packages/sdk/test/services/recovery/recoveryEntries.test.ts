@@ -8,6 +8,7 @@ import {
   assembleAccountRecords,
   backupPointerEntry,
   credentialListEntries,
+  credentialListIds,
   decodeBackupPointer,
   decodeCredentialList,
   decodeRecordChunk,
@@ -182,5 +183,30 @@ describe("credential list", () => {
     expect(
       entries.flatMap((entry) => decodeCredentialList(openRecoveryPayload(key, entry.payload)!)!),
     ).toEqual(ids)
+  })
+
+  it("splits an id longer than one log across logs and joins it back", async () => {
+    const nameHash = hex(32, 8)
+    const long = hex(1023, 6)
+    const entries = await credentialListEntries(nameHash, [long, hex(128, 2)])
+    expect(entries.length).toBe(3)
+    const key = await recoveryKey(RecoveryEntryKind.CredentialList, bytes(32, 8))
+    const logs = entries.map((entry) => openRecoveryPayload(key, entry.payload)!)
+    expect(credentialListIds(logs)).toEqual([hex(128, 2), long])
+    expect(credentialListIds([...logs].reverse())).toContain(long)
+    expect(credentialListIds(logs.slice(0, 2))).toEqual([hex(128, 2)])
+  })
+
+  it("drops a split id whose joined bytes do not match its digest", async () => {
+    const nameHash = hex(32, 8)
+    const key = await recoveryKey(RecoveryEntryKind.CredentialList, bytes(32, 8))
+    const open = async (id: Hex) =>
+      (await credentialListEntries(nameHash, [id])).map(
+        (entry) => openRecoveryPayload(key, entry.payload)!,
+      )
+    const [first, ...rest] = await open(hex(1023, 6))
+    const [forged] = await open(hex(1023, 7))
+    forged!.set(first!.subarray(1, 9), 1)
+    expect(credentialListIds([forged!, ...rest])).toEqual([])
   })
 })

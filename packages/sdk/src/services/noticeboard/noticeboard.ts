@@ -16,7 +16,7 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { classOnlyInstance, type ContractClasses } from "../helpers/contractClasses.js"
 
 /** `post` takes this many payloads at most (the contract's `MAX_POSTS`). */
-export const NOTICEBOARD_POSTS_PER_CALL = 4
+export const NOTICEBOARD_POSTS_PER_CALL = 8
 
 /** One log to post: the unsiloed tag and its encrypted payload, which fills the log. */
 export interface NoticeboardPost {
