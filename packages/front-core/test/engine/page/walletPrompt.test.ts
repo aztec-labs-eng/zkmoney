@@ -1,10 +1,6 @@
 /** How the page's one wallet request refuses a second while the wallet holds the first. */
 import { beforeEach, describe, expect, it } from "vitest"
-import {
-  createWalletPrompt,
-  WalletPromptOpenError,
-  type WalletPrompt,
-} from "../../../src/engine/page/walletPrompt"
+import { createWalletPrompt, type WalletPrompt } from "../../../src/engine/page/walletPrompt"
 
 describe("the page's wallet request", () => {
   let prompt: WalletPrompt
@@ -14,7 +10,7 @@ describe("the page's wallet request", () => {
   it("refuses a second request while the first is open, and allows one once it settles", () => {
     const first = prompt.begin()
     expect(open()).toBe(true)
-    expect(() => prompt.begin()).toThrow(WalletPromptOpenError)
+    expect(() => prompt.begin()).toThrow(expect.objectContaining({ code: "wallet.promptOpen" }))
     prompt.settle(first)
     expect(open()).toBe(false)
     prompt.begin()
@@ -24,15 +20,15 @@ describe("the page's wallet request", () => {
   it("marks a cancelled request abandoned until the wallet answers, and refuses a new one", () => {
     const token = prompt.begin()
     expect(prompt.cancelled(token)).toBe(false)
-    expect(prompt.openElsewhere()).toBeUndefined()
+    expect(prompt.openElsewhere()).toBe(false)
     prompt.cancel()
     expect(prompt.cancelled(token)).toBe(true)
     expect(open()).toBe(true)
-    expect(prompt.openElsewhere()).toBeDefined()
-    expect(() => prompt.begin()).toThrow(WalletPromptOpenError)
+    expect(prompt.openElsewhere()).toBe(true)
+    expect(() => prompt.begin()).toThrow(expect.objectContaining({ code: "wallet.promptOpen" }))
     prompt.settle(token)
     expect(open()).toBe(false)
-    expect(prompt.openElsewhere()).toBeUndefined()
+    expect(prompt.openElsewhere()).toBe(false)
     expect(prompt.cancelled(token)).toBe(false)
   })
 

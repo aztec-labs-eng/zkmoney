@@ -1,6 +1,5 @@
 import {
   fundingLocalId,
-  RootPasskeyRequiredError,
   WalletError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -137,6 +136,14 @@ const DEVICE: UserAgentInfo = {
 const PLACE: BackupAddOptions = backupAddOptionsFor({
   reach: "ok",
   extension: "none",
+  protonKept: false,
+  ignoresHints: false,
+  os: "macos",
+  signUpManager: "iCloud Keychain",
+})
+const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
+  reach: "ok",
+  extension: "bitwarden",
   protonKept: false,
   ignoresHints: false,
   os: "macos",
@@ -380,6 +387,8 @@ export const BACKUP_FIXTURES = {
     input: { saved: null },
   },
   "keys-unregistered": { screen: "keys", keys: "unverified", input: start() },
+  // A1 once Add is tapped, while the add's cost and time are read.
+  "keys-adding": { screen: "keys", keys: [SIGN_UP], input: start({ start: "intro" }) },
   // A2, A3
   "intro": {
     screen: "intro",
@@ -391,7 +400,24 @@ export const BACKUP_FIXTURES = {
     keys: [SIGN_UP],
     input: start({ start: "intro", release: RELEASE, offer: CAPTURE_OFFER, entry: TIP_SHORT }),
   },
+  // A2 over an open paylink the add takes back.
+  "intro-links": {
+    screen: "intro",
+    keys: [SIGN_UP],
+    input: start({
+      start: "intro",
+      release: RELEASE,
+      offer: CAPTURE_OFFER,
+      entry: entry({ facts: { ...FACTS, links: 1 } }),
+    }),
+  },
   "place": { screen: "place", keys: [SIGN_UP], input: start({ start: "place" }) },
+  // A3 with the security key picked, where a password manager's extension answers passkeys.
+  "place-key": {
+    screen: "place",
+    keys: [SIGN_UP],
+    input: start({ start: "place", picked: "key", entry: entry({ place: PLACE_EXTENSION }) }),
+  },
   // B1-B4
   "blocked": {
     screen: "blocked",
@@ -433,7 +459,7 @@ export const BACKUP_FIXTURES = {
   "first-passkey-raised": {
     screen: "firstPasskey",
     keys: ELSEWHERE,
-    input: approveFailed(new RootPasskeyRequiredError()),
+    input: approveFailed(new WalletError("account.firstPasskeyRequired")),
   },
   // A4, the pay step, C3
   "approve": { screen: "approve", keys: [SIGN_UP], input: saved(created(), null) },

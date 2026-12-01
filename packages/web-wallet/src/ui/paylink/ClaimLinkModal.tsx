@@ -18,8 +18,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { WORKING_WARNING } from "../contacts/PayWorking"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
+import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
@@ -208,9 +208,9 @@ export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
               {hint}
             </div>
             <span className="ww-claim-proving__warning">
-              {WORKING_WARNING[0]}
+              {working.keepOpen}
               <br />
-              {WORKING_WARNING[1]}
+              {working.closing}
             </span>
           </div>
         )}

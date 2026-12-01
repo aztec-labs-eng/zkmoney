@@ -7,7 +7,6 @@ import {
   fundingLocalId,
   memoryStore,
   persistedRotation,
-  RootPasskeyRequiredError,
   type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
@@ -419,10 +418,9 @@ describe("signedChangeFor", () => {
 
   it("refuses a session signed in with another passkey", () => {
     const other = `${word(21).slice(2)}${word(22).slice(2)}`
-    expect(() => signedChangeFor(rotation, other)).toThrow(RootPasskeyRequiredError)
-    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow(
-      RootPasskeyRequiredError,
-    )
+    const firstPasskey = expect.objectContaining({ code: "account.firstPasskeyRequired" })
+    expect(() => signedChangeFor(rotation, other)).toThrow(firstPasskey)
+    expect(() => signedChangeFor({ ...rotation, expectedKeys: [] }, root)).toThrow(firstPasskey)
   })
 
   it("refuses a record with nothing signed", () => {
@@ -877,12 +875,15 @@ describe("the funding", () => {
     try {
       fakes.readSpendShape.mockImplementation(() => new Promise(() => {}))
       const { deps } = await fundDeps(PLAN)
-      const settled = deps.fundable().then(
-        () => "answered",
-        () => "failed",
+      let settled: string | undefined
+      void deps.fundable().then(
+        () => (settled = "answered"),
+        () => (settled = "failed"),
       )
-      await vi.advanceTimersByTimeAsync(15_000)
-      expect(await settled).toBe("failed")
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(settled).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(settled).toBe("failed")
     } finally {
       vi.useRealTimers()
       fakes.readSpendShape.mockResolvedValue({ notes: [], depositTotal: 0n, balance: 0n })

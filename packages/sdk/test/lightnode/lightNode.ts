@@ -793,9 +793,11 @@ export class LightAztecNode {
   }
 }
 
+/** `funded`: accounts that genesis funds with fee juice, besides the initial test accounts and the sponsored FPC. */
 export async function createLightNode(
   l1?: LightL1,
   restore?: { dir: string; state: LightNodeState },
+  funded: AztecAddress[] = [],
 ): Promise<LightNode> {
   const timings: Record<string, number> = {}
   let t = performance.now()
@@ -804,11 +806,11 @@ export async function createLightNode(
     timings[k] = Math.round(n - t)
     t = n
   }
-  const funded = [
+  const { genesis, genesisArchiveRoot } = await getGenesisValues([
     ...(await getInitialTestAccountsData()).map((a) => a.address),
     await getSponsoredFPCAddress(),
-  ]
-  const { genesis, genesisArchiveRoot } = await getGenesisValues(funded)
+    ...funded,
+  ])
   lap("genesis")
   const ws = restore
     ? await worldStateFrom(join(restore.dir, "ws"), genesis)

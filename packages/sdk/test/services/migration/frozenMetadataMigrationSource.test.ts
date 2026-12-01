@@ -65,7 +65,11 @@ function fixture(
     runtime,
     owner: addr("0a"),
     destinationAsset: addr("55"),
-    destination: { portal: ROUTE.destinationPortal, factory: addr("fa"), rollupVersion: 5n },
+    destination: {
+      portal: ROUTE.destinationPortal,
+      generation: { depositSIPAFactory: addr("fa") },
+      rollupVersion: 5n,
+    },
     registered: { user: AztecAddress.ZERO },
     selfResolver: { resolve: async () => ({ messageSecret: { toBigInt: () => 7n } }) },
     wallet: { node: {} },

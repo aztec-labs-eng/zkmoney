@@ -6,12 +6,12 @@ import {
   SELF_SLOTS,
   type ReadonlyStore,
   type SipaDeposit,
-  RegistrationPendingError,
+  WalletError,
   type WalletPlatform,
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
-import { AddressesPublishingError, addressesPublishing } from "../../deposit/addressesPublishing"
+import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
 import type { SipaAddresses } from "./sipaAddresses"
 import type { ShownAddress } from "../../sipa/depositTarget"
@@ -30,11 +30,15 @@ interface HandOut {
 }
 
 export interface HandOutInputs {
+  sheetOpen: boolean
+}
+
+/** The account a hand-out derives for, read from its stores when the hand-out runs. */
+export interface HandOutSource {
   handle?: string
   account?: string
   /** Unset while no hand-out may run. */
   addresses?: Pick<SipaAddresses, "depositAddress">
-  sheetOpen: boolean
 }
 
 /**
@@ -43,6 +47,7 @@ export interface HandOutInputs {
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
+  source: () => HandOutSource,
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   friendlyError: (e: unknown) => string,
   { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
@@ -55,7 +60,7 @@ export function openDepositHandOutFlow(
     const all = records.get().records
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
-      unpublishedSlots(all, latest().account ?? "", now()) >= SELF_SLOTS.lookahead
+      unpublishedSlots(all, source().account ?? "", now()) >= SELF_SLOTS.lookahead
     if (!state.get().capped || held) return
     batch(() => {
       set({ capped: false })
@@ -88,8 +93,8 @@ export function openDepositHandOutFlow(
           if (held?.address === address) set({ address: { ...held, publishing: false } })
         },
         (e) =>
-          e instanceof RegistrationPendingError
-            ? telemetry.event("address_publish_deferred", { reason: e.state.pending })
+          e instanceof WalletError && e.code === "registration.pending"
+            ? telemetry.event("address_publish_deferred", { reason: e.data!.pending })
             : telemetry.event("address_publish_failed", {
                 duration_ms: publishLap(),
                 code: failureCode(e),
@@ -98,10 +103,8 @@ export function openDepositHandOutFlow(
       return true
     } catch (e) {
       if (signal?.aborted) return false
-      if (e instanceof AddressesPublishingError) {
+      if (e instanceof WalletError && e.code === "deposit.addressesPublishing") {
         set({ capped: !quiet })
-        // The limit may have freed since the refusal: check once this run has settled.
-        queueMicrotask(release)
       } else if (!quiet) {
         telemetry.event("address_resolve_failed", {
           duration_ms: elapsed(),
@@ -111,18 +114,23 @@ export function openDepositHandOutFlow(
         set({ failed: true })
       }
       return false
-    } finally {
-      set({ running: undefined })
     }
   }
 
-  /** The held address, else one from the pool, else, past limit 0, a fresh one. */
-  const handOut = (limit = PUBLISHING_LIMIT): Promise<boolean> => {
-    const { address, running } = state.get()
-    if (address) return Promise.resolve(true)
-    if (running)
-      return running.limit >= limit ? running.run : running.run.then((ok) => ok || handOut(limit))
-    const { handle, addresses } = latest()
+  /** Holds `run` as the hand-out in flight until it settles, unless a later one took its place. */
+  const hold = (limit: number, run: Promise<boolean>, patch: Partial<HandOut> = {}) => {
+    const running = { limit, run }
+    set({ ...patch, running })
+    void run.then(() => {
+      if (state.get().running === running) set({ running: undefined })
+      // The limit may have freed since a refusal: check once the run has settled.
+      release()
+    })
+    return run
+  }
+
+  const begin = (limit: number): Promise<boolean> => {
+    const { handle, addresses } = source()
     if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
     const stageLap = lapTimer(now)
     const onStage = (stage: DepositStage) =>
@@ -132,8 +140,22 @@ export function openDepositHandOutFlow(
       () => addresses.depositAddress(handle, { onStage, publishingLimit: limit, signal }),
       limit,
     )
-    set({ running: { limit, run: next }, capped: false, failed: false })
-    return next
+    return hold(limit, next, { capped: false, failed: false })
+  }
+
+  /**
+   * The held address, else one from the pool, else, past limit 0, a fresh one. A call that may derive
+   * more than the run in flight holds the hand-out from then until its own run starts.
+   */
+  const handOut = (limit = PUBLISHING_LIMIT): Promise<boolean> => {
+    const { address, running } = state.get()
+    if (address) return Promise.resolve(true)
+    if (!running) return begin(limit)
+    if (running.limit >= limit) return running.run
+    return hold(
+      limit,
+      running.run.then((ok) => ok || begin(limit)),
+    )
   }
 
   return {

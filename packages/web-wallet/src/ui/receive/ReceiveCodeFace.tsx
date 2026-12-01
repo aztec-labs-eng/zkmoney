@@ -10,6 +10,9 @@ import { requestAmountLabel } from "../parts/format"
 import { StyledQr } from "../parts/StyledQr"
 import type { ReceiveCode } from "@obsidion/front-core"
 import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
+import copy from "@obsidion/wallet-features/receive/ReceiveCodeFace/ReceiveCodeFace.copy"
+import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
+import { fmt } from "../../lib/fmt"
 
 export const CODE_LOGO = coinLogo
 
@@ -29,13 +32,15 @@ export function ReceiveCodeCard({
 }) {
   return (
     <div className="ww-receive__card">
-      <span className="ww-receive__eyebrow">Scan to pay</span>
+      <span className="ww-receive__eyebrow">{receiveCodeCopy.scanToPay}</span>
       {code && code.amount > 0 && (
         <b className="ww-receive__amount">{requestAmountLabel(code.amount)}</b>
       )}
       {code?.note && <span className="ww-receive__muted">{code.note}</span>}
       <span className="ww-receive__qr">
-        {code && url && <StyledQr value={url} icon={CODE_LOGO} busy={busy} label="Your pay code" />}
+        {code && url && (
+          <StyledQr value={url} icon={CODE_LOGO} busy={busy} label={receiveCodeCopy.payCodeLabel} />
+        )}
       </span>
       <b className="ww-receive__tag">@{tag}</b>
     </div>
@@ -68,27 +73,24 @@ export function ReceivePaid({
         <b className="ww-receive__big">{requestAmountLabel(payment.amount)}</b>
         {ethereum ? (
           <>
-            <span className="ww-receive__sub">On its way from an Ethereum wallet</span>
+            <span className="ww-receive__sub">{copy.onItsWay}</span>
             <div className="ww-review-card ww-receive__facts">
               <ConfirmationSheetDetailRow
-                label="Sent on Ethereum"
-                value={<b className="ww-receive__ok">Seen</b>}
+                label={copy.sentOnEthereum}
+                value={<b className="ww-receive__ok">{copy.seen}</b>}
               />
-              <ConfirmationSheetDetailRow
-                label="Arrives in your balance"
-                value="In a few minutes"
-              />
+              <ConfirmationSheetDetailRow label={copy.arrives} value={copy.inAFewMinutes} />
             </div>
           </>
         ) : (
           <>
             <span className="ww-receive__sub">
-              {payment.payer ? `Received from ${payment.payer}` : "Received"}
+              {payment.payer ? fmt(copy.receivedFrom, { payer: payment.payer }) : copy.received}
             </span>
             {payment.added && payer && (
               <span className="ww-receive__chip">
                 <GradientInitialAvatar name={payer} colors={avatarColors(payer)} size={28} />
-                Added to your contacts
+                {copy.addedToContacts}
               </span>
             )}
           </>
@@ -97,11 +99,11 @@ export function ReceivePaid({
       <div className="ww-receive__mini">
         {next && <StyledQr value={next.url} size={44} />}
         <span className="ww-send-option__text">
-          <span>{next ? "Ready for the next payment" : "Making your next code"}</span>
-          {next && payment.hadAddress && <span>Your code now uses a new address.</span>}
+          <span>{next ? copy.readyForNext : copy.makingNext}</span>
+          {next && payment.hadAddress && <span>{copy.newAddress}</span>}
         </span>
       </div>
-      <PrimaryGradientButton title="Show code" isDisabled={!next} onClick={onShowCode} />
+      <PrimaryGradientButton title={copy.showCode} isDisabled={!next} onClick={onShowCode} />
     </>
   )
 }

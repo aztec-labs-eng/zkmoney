@@ -20,6 +20,40 @@
       "action": "screenshot",
       "file": "a3-place.png",
       "state": "A3: where the backup lives, on a laptop"
+    },
+    {
+      "action": "goto",
+      "path": "/settings?flowFixture=success&backupFixture=place-key"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-settings__user"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Passkeys",
+      "exact": false
+    },
+    {
+      "action": "waitFor",
+      "selector": "html[data-backup-screen=place]"
+    },
+    {
+      "action": "screenshot",
+      "file": "a3-place-key.png",
+      "state": "A3: the security key picked, under a password manager's extension"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "About security keys",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "a3-place-key-tip.png",
+      "state": "A3: the security key's tip opened"
     }
   ],
   "finalScreenshot": false

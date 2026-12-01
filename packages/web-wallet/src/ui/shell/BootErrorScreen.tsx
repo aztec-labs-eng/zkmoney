@@ -5,7 +5,7 @@ import type { WebWalletConfig } from "../../config/env"
 import { leavePage, reloadPage } from "../../platform/storage/walletStorage"
 import { EndpointsModal, PreWalletEndpointsModal } from "../parts/EndpointsModal"
 import type { OpenSession } from "@obsidion/wallet-features/flows/operations/useOperations"
-import type { BootError } from "./PxeBoot"
+import type { BootError } from "../../app/pxeBoot"
 import { RESET_PATH } from "./ResetScreen"
 import { PreviewDraftRecovery } from "../../dev/PreviewDraftRecovery"
 
@@ -27,36 +27,35 @@ export const BOOT_ERROR_LAYOUT = {
  * a boot that failed before the wallet database opened; `session` is the session it opened, if any.
  */
 export function BootErrorScreen({
-  error,
+  stopped,
   onRetry,
   walletOpen,
   config,
   session,
 }: {
-  error?: BootError
+  stopped?: BootError
   onRetry: () => void
   walletOpen: boolean
   config: WebWalletConfig
   session: OpenSession
 }) {
   return (
-    <div role="alert" data-testid="boot-error" data-kind={error?.kind} style={BOOT_ERROR_LAYOUT}>
-      {error && (
+    <div role="alert" data-testid="boot-error" data-kind={stopped?.kind} style={BOOT_ERROR_LAYOUT}>
+      {stopped && (
         <>
           {/* Both can carry a user's endpoint URL, which has no break point of its own. */}
           <span className="zkm-type-card-title" style={{ overflowWrap: "anywhere" }}>
-            {error.title}
+            {stopped.title}
           </span>
           <span
             className="zkm-type-body"
             style={{ color: "var(--text-secondary)", overflowWrap: "anywhere" }}
           >
-            {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-            {error.message}
+            {stopped.message}
           </span>
         </>
       )}
-      {error?.kind === "corrupt" ? (
+      {stopped?.kind === "corrupt" ? (
         <PrimaryGradientButton
           title="Clear wallet data"
           testId="boot-clear-data"

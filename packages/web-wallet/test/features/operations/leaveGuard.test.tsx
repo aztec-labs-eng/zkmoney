@@ -16,7 +16,7 @@ async function page() {
   const { memoryStore, trackSubmission } = await import("@obsidion/front-core")
   const { runOperation } = await import("@obsidion/wallet-features/operations/operations")
   const { flowCancelled } = await import("@obsidion/wallet-features/operations/flowCancelled")
-  const { LeaveGuardMount } = await import("../../../src/ui/operations/LeaveGuardMount")
+  const { LeaveGuard } = await import("../../../src/ui/operations/LeaveGuard/LeaveGuard")
   const { revokeTab } = await import("../../../src/platform/storage/activeTab")
   const { beforePageExit, leavePage } = await import("../../../src/platform/storage/walletStorage")
   const session = (await import("../../support/operations")).testSession()
@@ -26,7 +26,7 @@ async function page() {
     runOperation,
     flowCancelled,
     session,
-    LeaveGuardMount,
+    LeaveGuard,
     tab,
     revoke: () => revokeTab(tab),
     beforePageExit,
@@ -44,12 +44,12 @@ let saveHash: ((txHash: string) => Promise<void>) | undefined
 
 beforeEach(async () => {
   m = await page()
-  const { LeaveGuardMount, tab } = m
+  const { LeaveGuard, tab } = m
   container = document.createElement("div")
   document.body.appendChild(container)
   root = (await import("../../support/page")).pageRoot(container)
   fireEvent = vi.spyOn((await import("../../support/analytics")).testAnalytics(), "fireEvent")
-  await act(async () => root.render(<LeaveGuardMount tab={tab} />))
+  await act(async () => root.render(<LeaveGuard tab={tab} />))
 })
 
 afterEach(async () => {
@@ -111,7 +111,7 @@ async function start(operationId: string, flow: "send" | "withdraw" = "withdraw"
   return () => done
 }
 
-describe("LeaveGuardMount", () => {
+describe("LeaveGuard", () => {
   it("lets the page go when nothing is proving", () => {
     expect(leave()).toBe(false)
     expect(fireEvent).not.toHaveBeenCalled()

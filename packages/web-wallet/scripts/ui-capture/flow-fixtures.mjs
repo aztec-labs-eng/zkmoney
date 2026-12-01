@@ -35,6 +35,7 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/useAccountKeys.ts", "use-account-keys.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
@@ -121,7 +122,7 @@ export function flowFixturePlugin(walletDir) {
       if (
         owner ===
           path.join(walletDir, "src/ui/requests/RequestLandingScreen/RequestLandingScreen.tsx") &&
-        resolved?.id === path.join(walletDir, "src/ui/shell/PxeBoot.tsx")
+        resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
       ) {
         return path.join(fixtures, "request-identity.ts")
       }

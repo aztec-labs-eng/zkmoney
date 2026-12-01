@@ -5,10 +5,18 @@ export default {
     "This device already has a wallet. Recovering a different security key here would replace it — " +
     "confirm 'replace this device's wallet' to proceed.",
   "account.locked": "the wallet is locked",
+  "account.recoveryUnsynced":
+    "Cannot verify the recovered wallet: no stored account address (the recovery " +
+    "record has not synced to this device yet). Retry once iCloud sync completes, " +
+    "or recover on the original device.",
   "account.outdated":
     "This page is running an outdated account for your wallet. Refresh the page to continue.",
   "account.noPasskeyCredential":
     "no passkey credential id for the current account — cannot install the r1 key on registration",
+  "account.passkeyUnset": "Finish setting up your account's passkey, then try again",
+  "account.passkeyLocked": "Unlock the installed account passkey to sign",
+  "account.assertionUnverified": "The passkey's assertion did not verify",
+  "account.firstPasskeyRequired": "Use your first passkey to approve this change",
   "tx.overGasLimit": "This transaction exceeds the network's gas limit and cannot be submitted.",
   "withdrawal.interrupted":
     "This withdrawal was interrupted before it finished. The amount is still in your balance.",
@@ -30,9 +38,22 @@ export default {
     "in a moment.",
   "wallet.notReady": "The wallet is still starting. Try again in a moment.",
   "wallet.missing": "wallet not found",
+  "wallet.promptOpen":
+    "Your wallet still has the previous request open. Approve or reject it there first.",
   "onboarding.signupUnsaved":
     "This signup's account was not saved. Reopen the payment link to continue.",
   "onboarding.linkMissing": "Open your payment link again to continue signup.",
+  "onboarding.signupUnreadable":
+    "This payment already has a signup whose account could not be read. " +
+    "Sign in to that account to continue.",
+  "onboarding.passkeyUnfinished":
+    "The previous passkey attempt did not finish saving. " +
+    "Restart it explicitly to create another passkey.",
+  "onboarding.signupExists": "This payment already has a signup. Continue that signup first.",
+  "onboarding.attemptInactive": "This signup attempt is no longer active.",
+  "onboarding.signupHasAccount": "This signup already has an account. Continue with its passkey.",
+  "onboarding.attemptRestarted":
+    "This signup attempt was restarted in another tab. Continue there.",
   "registration.ticketRefused":
     "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
   // Proposed copy, pending review.
@@ -45,11 +66,13 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
-  "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
+  "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
-  "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",
-  "messaging.starting": "Messaging is still starting up — try again in a moment",
+  "messaging.failed":
+    "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
+  "passkey.tabWedged":
+    "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
@@ -57,6 +80,9 @@ export default {
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
   "deposit.addressRetired": "This address is no longer in use",
+  // Proposed copy, pending review.
+  "deposit.addressesPublishing":
+    "Your last addresses are still being published. A new one is ready once one lands.",
   "deposit.sendHeld": "Another deposit from your browser wallet may still be sent.",
   "deposit.holdUnsaved": "This browser couldn't save the deposit's progress.",
   "deposit.belowFee": "Amount must exceed the deposit fee ({fee} {symbol})",
@@ -96,6 +122,10 @@ export default {
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",
+  "recovery.passkeyNotInstalled": "This passkey is not installed on the recovery account",
+  "recovery.deployUnknown":
+    "This deposit's address has not been deployed yet, and its deployment details could not " +
+    "be reconstructed. The funds are safe at the deposit address.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
   "sweep.addressMismatch":
@@ -123,8 +153,10 @@ export default {
     "The network has no route for this token, so it can't be swept. Recover it to an Ethereum address instead.",
   "sweep.addressBlocked": "This address can't be used here. Use a different one.",
   "sweep.addressRefused": "{reason}",
-  "registration.sweepAddressMismatch":
-    "This claim's details point to a different deposit address, so the sweep was stopped before signing.",
+  "registration.addressRetired":
+    "This address belongs to contracts zk.money has since replaced, so it can't register your name. Recover the deposit, then register again.",
+  "registration.deploymentMoving":
+    "zk.money is moving to new contracts. Try again in a few minutes.",
   "registration.priceCommitted":
     "This address is registered at a different price. Recover the deposit, then register again at the current price.",
   "registration.quoteUnusable":
@@ -142,13 +174,13 @@ export default {
   "registration.claimInflight":
     "A name claim for this device is still going through. Try the sweep again in a moment.",
   "registration.claimUnrefreshed": "Couldn't refresh the reservation for this name: {reason}",
+  "registration.quoteUnrenewed":
+    "Couldn't refresh the reservation for this name. No money moved. Try again in a moment.",
   "registration.earnedUnconfirmed":
     "Your earned tag price has not been confirmed yet. Wait a few minutes, then try again.",
   "registration.nameLocked":
     "Your first deposit has reached your address, so your name cannot change here.",
   "registration.nameConfirmed": "Your name is confirmed and cannot change during registration.",
-  "registration.noBeneficiary":
-    "the registration controller allowlists no fee beneficiary, so a registration cannot be priced",
   "registration.ticketBelowThreshold": "this payment is below the amount that waives the tag price",
   "registration.ticketCannotCover": "this payment cannot cover the account deposit",
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
@@ -173,7 +205,14 @@ export default {
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
+  "paylink.otherVersion": "This link was made with another version of the app",
+  "paylink.claimLoading": "The wallet is still loading — try again in a moment",
+  "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
+  "withdraw.earlierPending":
+    "An earlier withdrawal of these funds is still pending. It is back in your activity.",
+  "withdraw.notesHeld":
+    "These funds are held by a transaction that is still pending. Try again once it finishes.",
   // Proposed copy for the bridge refusals, pending review.
   "bridge.belowFee": "This amount is too small to cover the bridge fee.",
   "bridge.quoteFailed": "Couldn't get a bridge quote. Try again.",
@@ -184,6 +223,10 @@ export default {
     "This address is a contract, which can't take ETH for gas. Withdraw without gas.",
   "withdraw.detailsUnstored":
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
+  "withdraw.escrowUnstored":
+    "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
+  "escrow.recoveryAccountMismatch":
+    "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.
   "move.routeMismatch": "Savings changed on the network since this move was set up. Try again.",
   "move.tipsExceedAmount": "This amount does not cover the L1 fees. Try a larger amount.",

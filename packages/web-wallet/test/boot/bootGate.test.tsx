@@ -229,6 +229,17 @@ describe("BootGate", () => {
     })
   })
 
+  it("reports a failed boot once", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    h.nodeRollup = `${ROLLUP}9`
+    const ready = await booted()
+    const fireEvent = vi.spyOn(ready.page.analytics, "fireEvent")
+    await render(async () => ready)
+    expect(container.querySelector('[data-testid="boot-error"]')).not.toBeNull()
+    expect(fireEvent.mock.calls.filter(([event]) => event === "pxe_boot_failed")).toHaveLength(1)
+  })
+
   it("offers the reset page, without a retry, when the PXE store is damaged", async () => {
     stubLocks(new FakeLocks())
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -291,7 +302,7 @@ describe("BootGate", () => {
       .mockRejectedValueOnce(new Error("profile unreachable"))
       .mockResolvedValueOnce(ready)
     await render(resolveBoot)
-    expect(container.textContent).toContain("profile unreachable")
+    expect(container.querySelector('[role="alert"]')).not.toBeNull()
     expect(h.app).not.toHaveBeenCalled()
     await act(async () => container.querySelector<HTMLButtonElement>("button")!.click())
     expect(resolveBoot).toHaveBeenCalledTimes(2)

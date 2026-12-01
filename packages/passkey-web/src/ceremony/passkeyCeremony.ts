@@ -5,6 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
@@ -295,30 +296,21 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 }
 
 function announce(slot: TabSlot, active: boolean, kept = false): void {
-  for (const listener of slot.listeners ?? []) {
-    try {
-      listener(active, kept)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A listener never fails a ceremony.
-    }
-  }
+  // A listener never fails a ceremony.
+  for (const listener of slot.listeners ?? [])
+    bestEffortSync("unknown", () => listener(active, kept), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
 
-/** Shown when the browser will not let go of an earlier request; only a reload clears that. */
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
-
-const EVICTED_MESSAGE = "evicted a wedged passkey request"
-const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
-const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+/**
+ * Marks the abort a later ceremony evicts a wedged holder with. A non-enumerable symbol, since the
+ * reason stays a `DOMException` that every cancel check reads by name. From the registry, because
+ * the evicting ceremony can be a second bundled copy of this file sharing the tab slot.
+ */
+const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
-const NOT_ES256_PREFIX = "Passkey was created with algorithm "
-const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
 /** A thrown value's `name` and `message`, each only when it is a string. */
 function describeError(error: unknown): { name?: string; message?: string } {
@@ -335,25 +327,19 @@ function describeError(error: unknown): { name?: string; message?: string } {
 
 /** The tab's earlier request never let go, through every re-issue. */
 export const isWedgedTabError = (error: unknown): boolean =>
-  describeError(error).message === WEDGED_TAB_MESSAGE
+  error instanceof WalletError && error.code === "passkey.tabWedged"
 
 /** A request aborted by a later ceremony that found it wedged. */
-export function isEvictedRequestError(error: unknown): boolean {
-  const { name, message } = describeError(error)
-  return name === "AbortError" && message === EVICTED_MESSAGE
-}
+export const isEvictedRequestError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && Object.hasOwn(error, EVICTED)
 
 /** The browser resolved a request with no credential. */
-export function isNoCredentialError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return message === NO_CREATED_CREDENTIAL_MESSAGE || message === NO_ASSERTED_CREDENTIAL_MESSAGE
-}
+export const isNoCredentialError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.noCredential"
 
 /** A creation answered with a key other than P-256. */
-export function isUnsupportedAlgorithmError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
-}
+export const isUnsupportedAlgorithmError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.unsupportedAlgorithm"
 
 function isRpRefusal(error: unknown): boolean {
   const { name, message } = describeError(error)
@@ -483,8 +469,8 @@ async function issueWithRetries<T>(
       // DOMException is not `instanceof Error` in every realm — match on the message.
       if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
         throw err
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (attempt >= delaysMs.length) throw new Error(WEDGED_TAB_MESSAGE, { cause: err })
+      if (attempt >= delaysMs.length)
+        throw new WalletError("passkey.tabWedged", undefined, { cause: err })
       await sleep(delaysMs[attempt]!)
       signal.throwIfAborted()
     }
@@ -513,7 +499,14 @@ async function withTabSlot<T>(
     await awaitWithDeadline(
       turn,
       timing.handoffWaitMs,
-      () => slot.active?.controller.abort(new DOMException(EVICTED_MESSAGE, "AbortError")),
+      () =>
+        slot.active?.controller.abort(
+          Object.defineProperty(
+            new DOMException("evicted a wedged passkey request", "AbortError"),
+            EVICTED,
+            { value: true },
+          ),
+        ),
       timing.teardownWaitMs,
       controller.signal,
     )
@@ -678,13 +671,8 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
 /** Hands a signal to the hook. Nothing the hook or the evidence read does reaches the ceremony. */
 function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
   if (!hook) return
-  try {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(hook(signal())).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Telemetry never fails a ceremony.
-  }
+  // The hook runs at once: the async wrapper only turns its throw into a logged rejection.
+  void bestEffort("unknown", (async () => hook(signal()))())
 }
 
 /**
@@ -831,8 +819,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey creation returned no credential")
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
       request.onWritten?.(credential.id)
@@ -861,8 +849,11 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         // it says which of those it was.
         const alg = readAlgorithm(response)
         const provider = readAaguid(authData) ?? "unknown provider"
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
+        throw new WalletError(
+          "passkey.unsupportedAlgorithm",
+          `Passkey was created with algorithm ${String(alg)} by ${provider}, ` +
+            "not ES256; the account contract requires P-256",
+        )
       }
 
       const extensions = credential.getClientExtensionResults() as {
@@ -923,8 +914,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!credential) throw new Error(NO_ASSERTED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey assertion returned no credential")
     notify(this.onRequest, () => ({
       phase: "answered",
       kind: "assert",

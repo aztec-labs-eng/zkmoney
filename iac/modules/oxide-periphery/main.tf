@@ -108,6 +108,9 @@ module "otel_collector" {
   vpc_id     = local.network.vpc_id
   subnet_ids = local.network.private_subnet_ids
 
+  # The root tags every resource of a target with peripheryTarget (iac/oxide-periphery/main.tf).
+  aws_metrics_search_tag = { key = "peripheryTarget", value = var.target }
+
   producer_security_group_ids = merge(
     { "l1-observer" = module.l1_observer.security_group_id },
     var.resolver == null ? {} : { "resolver-gateway" = module.resolver[0].gateway_security_group_id },

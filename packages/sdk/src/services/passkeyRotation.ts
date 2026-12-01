@@ -13,16 +13,13 @@ import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants
 import {
   AccountMetadataRegistryAbi,
   EntryPointAbi,
+  ISIPAFactoryAbi,
   OxideAccountAbi,
-  SIPAFactoryAbi,
 } from "@obsidion/l1-contracts/artifacts.js"
 import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
-import {
-  SipaIntent as OxideSipaIntent,
-  readBlessedIntent,
-  readSIPAImplementation,
-  type SipaDeployArgs,
-} from "@obsidion/l1-contracts/sipa_factory.js"
+import { readSIPAImplementation, type SipaDeployArgs } from "@obsidion/l1-contracts/sipa_factory.js"
+import type { IntentSipaDeployArgs } from "@obsidion/l1-contracts/intent_sipa.js"
+import type { SipaGeneration } from "@obsidion/core/types"
 import {
   encodeAddAuthKey,
   getAuthKeys,
@@ -74,21 +71,30 @@ import {
   type PublicClient,
 } from "viem"
 import { RevertingSweepError, UnprofitableSweepError } from "../oxide/tip/l1OperationQuote.js"
+import { isIntentDeployArgs } from "./sipa/sipaGeneration.js"
 import {
   assertSubsidySweepsSipa,
   readSweepRouteLiveness,
-  readAddPasskeySIPAImplementation,
+  isIntentGeneration,
+  OxideSipaIntent,
+  sipaFactoryOf,
   SupersededImplementationError,
 } from "./sipa/sipaIntents.js"
 
-/** An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. */
-export type RotationIntent = AddPasskeySipa
+/**
+ * An add-passkey SIPA with the intent, the deploy args and the hash the root key signs. A record
+ * of the intent factory keeps that factory's deploy args.
+ */
+export type RotationIntent = Omit<AddPasskeySipa, "deployArgs"> & {
+  deployArgs: SipaDeployArgs | IntentSipaDeployArgs
+}
 
 /** The deployment a rotation runs on. A `MetadataDestination` satisfies it. */
 export interface BackupRotationTuple {
   rollupVersion: bigint
   metadataRegistry: Address
-  factory: Address
+  /** The SIPA contracts of the deployment. A rotation runs on its add-passkey factory. */
+  generation: SipaGeneration
   forwardingTable: Address
   namePortal: Address
   portal: Address
@@ -234,6 +240,16 @@ const sameEntry = (a: AuthKeyEntry, b: AuthKeyEntry) =>
 const sameKeySet = (a: readonly AuthKeyEntry[], b: readonly AuthKeyEntry[]) =>
   a.length === b.length && a.every((entry, i) => sameEntry(entry, b[i]!))
 
+/** The factory a rotation's SIPA deploys through. */
+function addPasskeyFactory(tuple: Pick<BackupRotationTuple, "generation">): Address {
+  if (isIntentGeneration(tuple.generation)) {
+    throw new Error(
+      "A rotation runs on an add-passkey SIPA factory; the deployment has the intent factory",
+    )
+  }
+  return sipaFactoryOf(tuple.generation, OxideSipaIntent.AddPasskey)
+}
+
 /** Field-wise equality of two registry records. */
 export function sameUserRecord(a: UserRecordArg, b: UserRecordArg): boolean {
   return (
@@ -259,10 +275,11 @@ export async function prepareBackupRotation(
   args: PrepareBackupRotationArgs,
 ): Promise<PreparedBackupRotation> {
   const { tuple, owner, recordExpected, add } = args
+  const sipaFactory = addPasskeyFactory(tuple)
   const [hasRecord, keys, implementation] = await Promise.all([
     hasUserRecord(client, tuple.metadataRegistry, owner),
     getAuthKeys(client, owner),
-    readAddPasskeySIPAImplementation(client, tuple.factory),
+    readSIPAImplementation(client, sipaFactory),
   ])
   if (!hasRecord) throw new AccountRecordMismatchError(recordExpected, undefined)
   const record = await getUserRecord(client, tuple.metadataRegistry, owner)
@@ -277,9 +294,7 @@ export async function prepareBackupRotation(
     throw new BackupSetConflictError("the keys are not the root key alone", [args.rootKey], keys)
   }
   const rotation = await buildAddPasskeySipa(client, {
-    sipaFactory: tuple.factory,
-    implementation,
-    forwardingTable: tuple.forwardingTable,
+    addPasskeySIPAFactory: sipaFactory,
     metadataRegistry: tuple.metadataRegistry,
     namePortal: tuple.namePortal,
     rollupVersion: tuple.rollupVersion,
@@ -296,7 +311,7 @@ export async function prepareBackupRotation(
     rotation,
     expectedKeys: [...keys],
     implementation,
-    sipaFactory: tuple.factory,
+    sipaFactory,
     builtOver: record,
     add,
   }
@@ -451,11 +466,10 @@ export async function readRotationFundability(
 ): Promise<RotationFundability> {
   const { rotation, expectedKeys, builtOver, add, implementation, sipaFactory } = prepared
   const { intent } = rotation
+  // A rotation of the intent factory: the deployment's subsidies deploy only per-type SIPAs.
   const fundable = async (): Promise<RotationFundability> =>
-    sameHex(
-      await readSIPAImplementation(client, sipaFactory, OxideSipaIntent.AddPasskey),
-      implementation,
-    )
+    !isIntentDeployArgs(rotation.deployArgs) &&
+    sameHex(await readSIPAImplementation(client, sipaFactory), implementation)
       ? "fundable"
       : "superseded"
   const installed = [...expectedKeys, backupKeyEntry(add)]
@@ -514,7 +528,7 @@ export interface PersistedRotation {
   builtOver: UserRecordArg
   expectedKeys: AuthKeyEntry[]
   implementation: Address
-  deployArgs: SipaDeployArgs
+  deployArgs: SipaDeployArgs | IntentSipaDeployArgs
   sipa: Address
   add: BackupPasskeyAdd
   /** The root key's signature over the user-op hash, as `OxideAccount` decodes it. */
@@ -584,26 +598,19 @@ export async function verifyPersistedRotation(
     for (const expected of record.expectedKeys) encodeAddAuthKey(expected.key, expected.metadata)
     encodeAddPasskeyIntentData(record.intent)
     encodeFunctionData({
-      abi: SIPAFactoryAbi,
+      abi: ISIPAFactoryAbi,
       functionName: "predictSIPA",
-      args: [
-        deployArgs.implementation,
-        deployArgs.intentHash,
-        deployArgs.recoveryCommitment,
-        deployArgs.rollupVersion,
-        deployArgs.resweepable,
-        deployArgs.forwardingTable,
-      ],
+      args: [deployArgs.intentHash, deployArgs.recoveryCommitment, deployArgs.resweepable],
     })
   } catch {
     return corrupt("the record's shape")
   }
 
-  const [liveKeys, blessedAs] = await Promise.all([
+  if (isIntentDeployArgs(deployArgs)) return corrupt("the record is of the intent factory")
+  const sipaFactory = addPasskeyFactory(tuple)
+  const [liveKeys, factoryImplementation] = await Promise.all([
     unavailable("the account's keys", () => getAuthKeys(client, record.owner)),
-    unavailable("the factory's blessing", () =>
-      readBlessedIntent(client, tuple.factory, record.implementation),
-    ),
+    unavailable("the factory's implementation", () => readSIPAImplementation(client, sipaFactory)),
   ])
   const rootExpected = record.expectedKeys[0]
   if (!rootExpected || record.expectedKeys.length !== 1) {
@@ -615,8 +622,8 @@ export async function verifyPersistedRotation(
   if (!sameHex(rootExpected.metadata, rootKey.metadata)) {
     return corrupt("the root key's metadata is not the account's")
   }
-  if (blessedAs !== OxideSipaIntent.AddPasskey) {
-    return corrupt("the implementation is not a blessed add-passkey clone")
+  if (!sameHex(factoryImplementation, record.implementation)) {
+    return corrupt("the implementation is not the add-passkey factory's")
   }
 
   const [recipient, oneKey] = await Promise.all([
@@ -653,21 +660,13 @@ export async function verifyPersistedRotation(
     return corrupt("the deploy args' implementation")
   }
   if (!sameWord(deployArgs.intentHash, intentHash)) return corrupt("the intent hash")
-  if (
-    deployArgs.rollupVersion !== tuple.rollupVersion ||
-    deployArgs.resweepable ||
-    !sameHex(deployArgs.forwardingTable, tuple.forwardingTable)
-  ) {
-    return corrupt("the deploy args' plumbing")
-  }
+  if (deployArgs.resweepable) return corrupt("the deploy args are resweepable")
   const sipa = computeSIPAAddress({
-    sipaFactory: EthAddress.fromString(tuple.factory),
+    sipaFactory: EthAddress.fromString(sipaFactory),
     implementation: EthAddress.fromString(record.implementation),
     intentHash: Buffer.from(hexToBytes(intentHash)),
     recoveryCommitment,
-    rollupVersion: tuple.rollupVersion,
     resweepable: false,
-    forwardingTable: EthAddress.fromString(tuple.forwardingTable),
   })
   if (!sameHex(sipa.toString(), record.sipa)) return corrupt("the SIPA address")
 
@@ -838,8 +837,9 @@ export async function buildBackupSweep(
   signature: Hex,
   tuple: BackupRotationTuple,
 ): Promise<BroadcastL1Operation> {
+  const sipaFactory = addPasskeyFactory(tuple)
   const operation = buildAddPasskeySweep(rotation, signature, {
-    sipaFactory: tuple.factory,
+    addPasskeySIPAFactory: sipaFactory,
     token: tuple.token,
     operationExecutor: tuple.operationExecutor,
     depositSubsidy: tuple.depositSubsidy,
@@ -850,7 +850,7 @@ export async function buildBackupSweep(
   })
   await assertSubsidySweepsSipa(client, {
     routes: [{ portal: tuple.portal, depositSubsidy: tuple.depositSubsidy }],
-    sipaFactory: tuple.factory,
+    sipaFactory,
     intent: OxideSipaIntent.AddPasskey,
     deployArgs: rotation.deployArgs,
     intentData: encodeAddPasskeyIntentData(rotation.intent),
@@ -891,6 +891,7 @@ export async function fundingAmount(
       token: tuple.token,
       depositSubsidy: tuple.depositSubsidy,
       intent: OxideSipaIntent.AddPasskey,
+      rowKey: addPasskeyFactory(tuple),
     }),
   ])
   if (!route.live) throw new RotationRouteNotLiveError(route.reason)

@@ -10,8 +10,9 @@ import { repoRoot, root } from '../lib/commands.js';
 // The CLIs that the periphery stages call, faked on PATH. Each answers from the files a test names in its environment.
 const fakes = {
   terraform: `case $2 in
+  init) ;;
   output) cat "$FAKE_TERRAFORM_OUTPUT" ;;
-  plan) ;;
+  plan) printf '%s\\n' "$@" > "\${FAKE_TERRAFORM_PLAN_ARGS:-/dev/null}" ;;
   show) cat "$FAKE_TERRAFORM_PLAN" ;;
   *) exit 2 ;;
 esac`,
@@ -233,7 +234,7 @@ test('a service release may add its own collector rule and no other collector ch
       env: {},
       allowed: [
         'module.oxide_periphery.module.relayer["r1"].aws_instance.relayer',
-        'aws_ssm_parameter.release["relayer/r1"]',
+        'aws_ssm_parameter.relayer_release["r1"]',
         producerRule('relayer-r1'),
       ],
       refused: [
@@ -258,4 +259,29 @@ test('a service release may add its own collector rule and no other collector ch
       assert.ok(refusal.stderr.includes(`The plan changes ${address}, outside `), refusal.stderr);
     }
   }
+});
+
+test('a relayer release plans only its own addresses', t => {
+  const w = workspace(t);
+  const out = path.join(w.dir, 'out');
+  mkdirSync(out);
+  writeFileSync(path.join(out, 'relayer-image.json'), JSON.stringify({ digest: `sha256:${'d'.repeat(64)}` }));
+  const own = [
+    'module.oxide_periphery.module.relayer["r1"]',
+    'aws_ssm_parameter.relayer_release["r1"]',
+    producerRule('relayer-r1'),
+  ] as const;
+  const args = path.join(w.dir, 'plan-args');
+  const result = w.run(['bash/relayer/apply_relayer.sh', w.file('relayer.json', relayerConfig), out, 'plan'], {
+    TF_DATA_DIR: path.join(w.dir, 'tf'),
+    FAKE_TERRAFORM_OUTPUT: w.file('outputs.json', terraformOutput),
+    FAKE_TERRAFORM_PLAN: w.file('plan.json', plan([`${own[0]}.aws_instance.relayer`, own[1], own[2]])),
+    FAKE_TERRAFORM_PLAN_ARGS: args,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const targets = readFileSync(args, 'utf8')
+    .split('\n')
+    .filter(arg => arg.startsWith('-target='))
+    .map(arg => arg.slice('-target='.length));
+  assert.deepEqual(targets, own);
 });

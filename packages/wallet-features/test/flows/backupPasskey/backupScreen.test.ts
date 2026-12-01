@@ -6,7 +6,6 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
-  RootPasskeyRequiredError,
   RotationFlowError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -26,14 +25,14 @@ import {
   selectAddBadge,
   selectBackupScreen,
   selectSheetClose,
-  type BackupAddOptions,
-  type BackupDevice,
+  timeShows,
   type BackupScreen,
   type BackupScreenInput,
   type EntryInput,
   type KeysRead,
   type MoveTokens,
 } from "../../../src/flows/backupPasskey/backupScreen"
+import type { BackupAddOptions, BackupDevice } from "../../../src/flows/identity/backupPasskeyTerms"
 import {
   BACKUP_PASSKEY,
   BITWARDEN,
@@ -689,7 +688,7 @@ describe("selectSheetClose", () => {
       "finish",
       "asks",
     ],
-    [signedRecord({ phase: "done" }), {}, "done", "closes"],
+    [signedRecord({ phase: "done" }), {}, "done", "finishes"],
     [signedRecord({ phase: "conflict" }), {}, "failed", "closes"],
     [parked("route", { suspended: "signed" }), {}, "failed", "closes"],
     [parked("stranded", sent(5, { outcome: "mined" })), {}, "recovery", "closes"],
@@ -697,7 +696,7 @@ describe("selectSheetClose", () => {
       signedRecord({ phase: "recovered", recovery: { txHash: word(0xab) } }),
       {},
       "recovery",
-      "closes",
+      "finishes",
     ],
   ]
 
@@ -777,7 +776,9 @@ describe("selectBackupScreen, a step's failure", () => {
         failure: tapped(new RotationRouteNotLiveError("off"), "approve", record),
       }),
     ).toMatchObject({ id: "unavailable", under: { id: "approve" } })
-    expect(at(movedRecord(), { error: new RootPasskeyRequiredError() })).toMatchObject({
+    expect(
+      at(movedRecord(), { error: new WalletError("account.firstPasskeyRequired") }),
+    ).toMatchObject({
       id: "firstPasskey",
       keys: KEYS.keys,
       under: { id: "finish" },
@@ -910,29 +911,43 @@ describe("selectBackupScreen, the add", () => {
   })
 
   it("walks the start screens, a phone going from A2 straight to the add", () => {
-    expect(select({ entry: entry(), start: "intro" })).toEqual({
+    expect(select({ entry: entry(), start: "intro", release: RELEASE })).toEqual({
       id: "intro",
       links: 1,
+      eta: 120 + 600 + TAIL,
       picker: false,
       device: DEVICE,
       busy: false,
     })
-    expect(select({ entry: entry(), start: "place" })).toMatchObject({ id: "intro" })
-    expect(select({ laptop: true, entry: entry({ place: PLACE }), start: "intro" })).toMatchObject({
+    expect(select({ entry: entry(), start: "place", release: RELEASE })).toMatchObject({
       id: "intro",
-      picker: true,
     })
+    expect(
+      select({ laptop: true, entry: entry({ place: PLACE }), start: "intro", release: RELEASE }),
+    ).toMatchObject({ id: "intro", picker: true })
   })
 
-  it("quotes the add's cost and time on A1 and A2 at the speed the pay step opens on", () => {
+  it("reads the add's time only once Add is tapped", () => {
+    const input = { addable: true, keys: { keys: [], count: 1 }, saved: null }
+    expect(timeShows(input)).toBe(false)
+    expect(timeShows({ ...input, start: "intro" })).toBe(true)
+  })
+
+  it("quotes the add's cost and time on A2 at the speed the pay step opens on, and not on A1", () => {
     const quote = { total: (6n * DAI) / 10n, fixed: DAI / 2n, network: DAI / 10n }
     const funding = { sent: 2n * DAI, credited: (14n * DAI) / 10n }
     const intro = (over: Partial<BackupScreenInput> = {}, facts: Partial<EntryFacts> = {}) =>
       select({ entry: entry({ facts: { ...FACTS, quote, ...facts } }), start: "intro", ...over })
     const cost = { funding, fixed: quote.fixed }
-    expect(intro()).toMatchObject({ id: "intro", cost })
-    expect(intro()).not.toHaveProperty("eta")
-    expect(intro({ release: RELEASE })).toMatchObject({ eta: 120 + 600 + TAIL })
+    // A2 opens on its figures: Add stays busy while the time or the offer is out.
+    expect(intro()).toMatchObject({ id: "keys", starting: true })
+    expect(intro({ release: RELEASE, offerLoading: true })).toMatchObject({
+      id: "keys",
+      starting: true,
+    })
+    expect(intro({ release: RELEASE })).toMatchObject({ id: "intro", cost, eta: 120 + 600 + TAIL })
+    // A time read that failed takes the add's own read failure.
+    expect(intro({ releaseFailed: true })).toEqual({ id: "unreadable", read: "entry" })
     // Faster where the offer's tip is worth it, its tip in the cost.
     const tip = DAI / 10n
     const offer: FasterWithdrawal = {
@@ -946,11 +961,11 @@ describe("selectBackupScreen, the add", () => {
       eta: 120 + 180 + TAIL,
       cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
     })
-    expect(intro({ release: RELEASE, offer, start: undefined })).toMatchObject({
-      id: "keys",
-      eta: 120 + 180 + TAIL,
-      cost: { ...cost, funding: { ...funding, sent: funding.sent + tip } },
-    })
+    const keys = intro({ release: RELEASE, offer, start: undefined })
+    expect(keys).toMatchObject({ id: "keys" })
+    expect(keys).not.toHaveProperty("eta")
+    expect(keys).not.toHaveProperty("cost")
+    expect(keys).not.toHaveProperty("starting")
     const standard = { eta: 120 + 600 + TAIL, cost }
     expect(intro({ release: RELEASE, offer: { ...offer, worstSpeedupSeconds: 30 } })).toMatchObject(
       standard,

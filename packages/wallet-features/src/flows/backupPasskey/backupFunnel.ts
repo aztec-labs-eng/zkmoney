@@ -23,9 +23,9 @@ import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "../../backupPasskey/backupPasskeyEntry"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 import {
   blockedScreen,
-  type BackupAddChoice,
   type BackupAddState,
   type BackupDelay,
   type BackupScreenId,
@@ -97,19 +97,27 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
   uses: "uses",
 }
 
-/** A1's Add, once the entry checks answered: what it opened, and what holds the add. */
-export function reportAddTapped(telemetry: Telemetry, add: BackupAddState): void {
+/** A1's Add, as it is tapped: every tap counts, the sheet closed while its reads are out included. */
+export function reportAddTapped(telemetry: Telemetry): void {
+  telemetry.event("backup_add_tapped", {})
+}
+
+/**
+ * What a tap of A1's Add found once its reads landed: the sheet that holds the add, as it opens, or
+ * a ready add, as Before you start's Continue is tapped.
+ */
+export function reportAddChecked(telemetry: Telemetry, add: BackupAddState): void {
   switch (add.kind) {
     case "none":
     case "checking":
       return
     case "unreadable":
-      return telemetry.event("backup_add_tapped", { entry: "unreadable" })
+      return telemetry.event("backup_add_checked", { entry: "unreadable" })
     case "ready":
-      return telemetry.event("backup_add_tapped", { entry: "ready", links: upTo(add.links, 2) })
+      return telemetry.event("backup_add_checked", { entry: "ready", links: upTo(add.links, 2) })
     case "blocked": {
       const screen = add.screen === "blocked" ? blockedScreen(add.blocks).id : add.screen
-      return telemetry.event("backup_add_tapped", {
+      return telemetry.event("backup_add_checked", {
         entry: HELD[screen],
         block: BLOCKS[add.block.id],
         blocks: upTo(add.blocks.filter((block) => !block.done).length, 3),

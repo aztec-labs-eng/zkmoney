@@ -27,12 +27,15 @@ import {
   predictSipaCandidate,
 } from "@obsidion/front-core/headless"
 import {
+  isIntentGeneration,
+  OxideSipaIntent,
   readDepositFee,
   readDepositSIPAImplementation,
   readUserL2AddressHistory,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
   SipaNameUndepositableError,
+  sipaFactoryOf,
 } from "@obsidion/sdk"
 import { requireTupleField, within } from "@obsidion/front-core/headless"
 import {
@@ -88,32 +91,34 @@ function predictActiveSipa(
   implementation: Address,
   preimage: SipaLinkPreimage,
 ): Promise<Address> {
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Deposit)
   const common = {
     implementation,
     intentHash: preimage.intentHash as Hex,
-    rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     resweepable: SELF_BROADCAST_RESWEEPABLE,
   }
+  const rollupVersion = BigInt(requireTupleField(tuple, "rollupVersion"))
   // A 20-byte recovery is a legacy-eoa address; 32 bytes an account commitment.
-  return predictSipaCandidate(
-    publicClient,
-    preimage.recovery.length === 42
+  if (preimage.recovery.length === 42) {
+    return predictSipaCandidate(publicClient, {
+      protocol: "legacy-eoa",
+      sipaFactory,
+      args: { ...common, rollupVersion, recoveryAddress: preimage.recovery as Address },
+    })
+  }
+  const recoveryCommitment = preimage.recovery as Hex
+  return predictSipaCandidate(publicClient, {
+    protocol: "account",
+    sipaFactory,
+    args: isIntentGeneration(tuple)
       ? {
-          protocol: "legacy-eoa",
-          sipaFactory,
-          args: { ...common, recoveryAddress: preimage.recovery as Address },
+          ...common,
+          recoveryCommitment,
+          rollupVersion,
+          forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
         }
-      : {
-          protocol: "account",
-          sipaFactory,
-          args: {
-            ...common,
-            recoveryCommitment: preimage.recovery as Hex,
-            forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
-          },
-        },
-  )
+      : { ...common, recoveryCommitment },
+  })
 }
 
 export async function resolveAccountlessRequest(
@@ -132,10 +137,7 @@ export async function resolveAccountlessRequest(
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
   // asks for is priced off what its sweep costs: the deployment's deposit row fee.
   const [implementation, feeAtomic, decimals] = await Promise.all([
-    readDepositSIPAImplementation(
-      deps.publicClient,
-      requireTupleField(deps.tuple, "sipaFactory") as Address,
-    ),
+    readDepositSIPAImplementation(deps.publicClient, deps.tuple),
     readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
@@ -150,9 +152,11 @@ export async function resolveAccountlessRequest(
   let sipaAddress = packet.sipaAddress as Address | undefined
   // A failed check leaves the address as unproven as a link without a preimage.
   const activeTag = sipaDeploymentTag({
-    sipaFactory: requireTupleField(deps.tuple, "sipaFactory"),
+    sipaFactory: sipaFactoryOf(deps.tuple, OxideSipaIntent.Deposit),
     implementation,
-    rollupVersion: requireTupleField(deps.tuple, "rollupVersion"),
+    ...(isIntentGeneration(deps.tuple)
+      ? { rollupVersion: requireTupleField(deps.tuple, "rollupVersion") }
+      : {}),
   })
   let deployment = await linkDeployment(
     packet,

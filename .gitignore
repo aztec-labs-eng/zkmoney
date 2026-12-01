@@ -65,6 +65,7 @@ packages/wallet-web/public/*.wasm
 packages/web-wallet-desktop/web/
 packages/web-wallet-desktop/build-meta.json
 packages/web-wallet-desktop/config/generated.json
+packages/web-wallet-desktop/config/mainnet.env
 # The deploy build's source maps, kept out of the published dist (deployctl build_wallet_bundle.sh)
 packages/web-wallet/dist-source-maps/
 

@@ -5,7 +5,7 @@ import type { InviteNotice } from "../../../registration/TagAvailabilityNotes/Ta
 import { LandingFeatureCards, useLandingRate } from "../LandingFeatureCards"
 import type { LandingRate } from "@obsidion/front-core"
 import { useSession } from "../../../../session/session"
-import { BootSplash } from "../../../shell/PxeBoot"
+import { BootSplash } from "../../../shell/PxeBoot/PxeBoot"
 import copy from "@obsidion/wallet-features/onboarding/steps/CreateWalletStep/CreateWalletStep.copy"
 import styles from "./CreateWalletStep.module.css"
 
@@ -17,8 +17,6 @@ type CreateWalletProps = {
   notice?: InviteNotice
   onCreate: () => void
   onLogIn: () => void
-  /** Abandons the draw the busy state is waiting on. */
-  onCancel: () => void
 }
 
 /** The landing for a visitor with nothing here yet: the claim server draws their tag. */
@@ -33,7 +31,6 @@ export function CreateWalletLanding({
   notice,
   onCreate,
   onLogIn,
-  onCancel,
   landingRate,
 }: CreateWalletProps & { landingRate: LandingRate }) {
   const rate = useLandingRate(landingRate)
@@ -63,15 +60,7 @@ export function CreateWalletLanding({
             {notice.message}
           </p>
         )}
-        {busy ? (
-          <button
-            type="button"
-            className="zkm-btn-reset zkm-pressable ww-invite-cancel"
-            onClick={onCancel}
-          >
-            {copy.cancel}
-          </button>
-        ) : loginFirst ? (
+        {busy ? null : loginFirst ? (
           <p className="ww-invite__footer">
             {copy.newHere}{" "}
             <button

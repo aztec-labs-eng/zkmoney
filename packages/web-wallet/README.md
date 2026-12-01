@@ -145,13 +145,32 @@ writing fixtures.
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `recovery` | The SIPA recovery exit: every branch of `recoveryReasonFor` (unsweepable at both ends of the sweep window, stuck, too-young, both terminal phases, and a self-sweep in flight) |
 | `activity` | The full feed: transactions in every status, withdrawals in every phase, incoming/outgoing/link payment requests, and contacts with chat history      |
-| `onboarding` | Identity-free onboarding; combine with the existing `/claim?mock=create`, `claiming`, `deposit`, `deposit-wrong-chain`, `deposit-expired`, or `funded` states |
+| `onboarding` | Identity-free onboarding; combine with a `/claim?mock=<state>` from `src/dev/mockOnboarding.ts` (see below) |
 | `fresh`    | An onboarded but empty wallet                                                                                                                         |
 
 Wallet scenarios seed a claimed identity, an unlocked session and a balance. The onboarding scenario primes local configuration and leaves the identity and injected provider untouched. `recovery` is the
 flagship: its deposits carry real message secrets and the recovery addresses actually derived from
 them, so clicking **Recover** runs the real `runSipaRecovery` — signature and all — against a fake
 injected wallet, and the record flips to `recovered` live.
+
+### Sign-up and backup passkey previews
+
+Each sign-up step opens directly at `/claim?demo=onboarding&mock=<state>&handle=demo`, in `pnpm dev` or the UI capture server. `/dev/mock/onboarding?demo=onboarding` links every one. `src/dev/mockOnboarding.ts` lists every state and its query options:
+
+| `mock=`                     | What it shows                                                                                   |
+| --------------------------- | ----------------------------------------------------------------------------------------------- |
+| `terms`                     | The card the passkey starts from, with what the account costs                                   |
+| `passkey`                   | The laptop sheet that picks where the passkey lives, as this browser answers it; `&browser=mac-chrome\|mac-safari\|windows-chrome\|linux-firefox\|phone`, `&reach=ok\|no-hybrid\|below-floor` and `&reopened=unfinished\|blocked\|blocked-again` stand in other answers |
+| `creating`                  | The passkey being made                                                                          |
+| `refused`                   | A passkey this computer refused                                                                 |
+| `ready`, `ready-poor`       | "Your passkey is ready" for a synced passkey and for one on a single device, with Back          |
+| `backup`, `backup-adding`   | The backup picker, and the picker while the backup is made                                      |
+| `backup-refused`            | A backup in the sign-up passkey's own manager                                                   |
+| `account-ready`             | "Your account is ready" with both passkeys                                                      |
+| `draft` (on `/`)            | Home's drawn tag with the passkey made and "Add backup"; needs `VITE_BACKUP_PASSKEY_SIGNUP=true` under `pnpm dev` |
+| `claim`, `claiming`, `deposit`, `deposit-free`, `deposit-expired`, `funded` | The claim and the deposit panel                         |
+
+Settings › Passkeys' backup passkey screens need the capture server's fixtures. Run `pnpm ui:serve` (port 5499; `--port` picks another). `http://127.0.0.1:5499/__views` links to every sign-up mock and backup passkey fixture. For one fixture, open `http://127.0.0.1:5499/settings?demo=activity&flowFixture=success&backupFixture=<name>` and tap Passkeys. The names are the keys of `BACKUP_FIXTURES` in `scripts/ui-capture/fixtures/backup-passkey.ts`; [the plans](scripts/ui-capture/plans/backup-passkey/README.md) capture each one. The same server serves the `/claim?mock=` states with the sign-up backup flag on.
 
 ### How it fits together
 

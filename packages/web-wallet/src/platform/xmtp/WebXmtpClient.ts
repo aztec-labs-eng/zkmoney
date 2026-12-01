@@ -31,6 +31,7 @@ import {
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   deriveBootstrapKey,
   type FieldLike,
@@ -42,6 +43,7 @@ import {
   type XmtpInbox,
 } from "@obsidion/front-core"
 import { buildConnectBack, type AztecPaymentRequestContent } from "@obsidion/sdk"
+import { beforePageExit } from "../storage/walletStorage"
 import { webConnectBackCodec, webPaymentRequestCodec, webXmtpCodecs } from "./codecs"
 
 export type WebXmtpEnv = "local" | "dev" | "production"
@@ -155,10 +157,7 @@ async function warmStart(
 }
 
 function closeQuietly(client: NativeClient): void {
-  try {
-    client.close()
-    // eslint-disable-next-line no-empty, no-restricted-syntax -- ZKM-1671
-  } catch {}
+  bestEffortSync("unknown", () => client.close(), undefined)
 }
 
 /** Resolves after `ms`, or at once when `signal` fires. */
@@ -269,6 +268,20 @@ async function coldStart(
   return client
 }
 
+/**
+ * Holds a page exit until the returned release. The exit's earlier step, the session's stop,
+ * closes the client or abandons its build.
+ */
+function holdPageExit(): () => void {
+  let release!: () => void
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const off = beforePageExit(() => released)
+  return () => {
+    off()
+    release()
+  }
+}
+
 export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, DeviceSyncPort {
   private constructor(
     private readonly client: NativeClient,
@@ -276,9 +289,31 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     readonly xmtpAddress: string,
     /** True on the cold `Client.create` path — the mount imports history then (KTD-10). */
     readonly isFirstInstallation: boolean,
+    private readonly releaseExit: () => void,
   ) {}
 
+  /** A page exit waits while the client builds and until it closes: its worker writes OPFS. */
   static async create(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
+    const release = holdPageExit()
+    try {
+      const { client, address, isFirstInstallation } = await WebXmtpClient.start(options)
+      return new WebXmtpClient(client, address, isFirstInstallation, release)
+    } catch (err) {
+      release()
+      throw err
+    }
+  }
+
+  close(): void {
+    try {
+      this.client.close()
+    } finally {
+      this.releaseExit()
+    }
+  }
+
+  /** The warm start, else the cold one. */
+  private static async start(options: WebXmtpClientOptions) {
     if (options.dbEncryptionKey.length !== 32) {
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
@@ -315,11 +350,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       throw new Error(XMTP_ABANDONED)
     }
-    return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
-  }
-
-  close(): void {
-    this.client.close()
+    return { client, address: bootstrap.address, isFirstInstallation }
   }
 
   // ── Port surface (XmtpClientManagerLike) ──────────────────────────────────
@@ -378,8 +409,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       onFail: () => onClose?.(),
     })
     return () => {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      void stream.end().catch(() => {})
+      void bestEffort("unknown", stream.end())
     }
   }
 
