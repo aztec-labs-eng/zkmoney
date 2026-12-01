@@ -57,7 +57,7 @@ export function ChatHeader({
       </View>
       {actions.length > 0 ? (
         <Menu label={actionsLabel} actions={actions}>
-          <RoundButton icon="more" label={actionsLabel} onPress={() => {}} />
+          <RoundButton icon="more" label={actionsLabel} />
         </Menu>
       ) : (
         <View style={styles.end} />
