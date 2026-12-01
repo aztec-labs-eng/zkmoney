@@ -26,12 +26,7 @@ import {
   settle,
   type KeptTurn,
 } from "../../logic/signIn/signIn"
-import {
-  afterSignOut,
-  lostByLogOut,
-  SIGNED_IN,
-  stoppedByLogOut,
-} from "../../logic/signOut/signOut"
+import { afterSignOut, lostByLogOut, SIGNED_IN, stoppedByLogOut } from "../../logic/signOut/signOut"
 import {
   afterSignUp,
   closable,
@@ -208,7 +203,7 @@ export function Root({
   const page = walletFirst(
     wayIn(state, signIn, Date.now()),
     remembered,
-    askingSoon || keptSoon || !state || !!autoTag,
+    askingSoon || keptSoon || !state || !!autoTag || !!signOut.deleting,
     missed && method && { kind: missed, method: method.kind },
     guest,
   )
@@ -359,7 +354,7 @@ export function Root({
     setReceiving(undefined)
     setSending(false)
     setSignIn(IDLE)
-    setSignOut({ leaving: true })
+    setSignOut({ leaving: true, deleting: true })
     const out = afterSignOut(await engine.request("signOut", null))
     if (lost && out.leaving) engine.forgetRemembered(lost)
     setSignOut(out)

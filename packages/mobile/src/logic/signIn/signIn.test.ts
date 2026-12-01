@@ -80,6 +80,8 @@ test("the phone hears a new account's @tag registered once the page says so and 
   // The page still registers it, or hasn't read it yet: it stays the only account offered.
   assert.equal(registeredTag({ ...maya, registering: true }, remembered), undefined)
   assert.equal(registeredTag({ address: "0x1", tag: "maya" }, remembered), undefined)
+  // Its registration stopped, so the @tag never registered: only this phone's data opens it.
+  assert.equal(registeredTag({ ...maya, unregistered: true }, remembered), undefined)
   // Nothing to tell: the phone already lists it, or doesn't remember it, or nothing is open.
   assert.equal(registeredTag({ ...maya, tag: "leo" }, remembered), undefined)
   assert.equal(registeredTag({ ...maya, tag: "sam" }, remembered), undefined)

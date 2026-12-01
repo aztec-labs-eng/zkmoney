@@ -30,6 +30,10 @@ test("Log out waits for a payment the page still proves or sends, and names it",
     stoppedByLogOut({ kind: "createPaylink", amount: "10.5", since: 0, step: "proving" }),
     { amount: "$10.50" },
   )
+  assert.deepEqual(
+    stoppedByLogOut({ kind: "withdraw", amount: "40", address: "0xab", since: 0, step: "sending" }),
+    { amount: "$40.00", address: "0xab" },
+  )
 })
 
 test("Log out goes ahead once the node has the payment, and for none", () => {

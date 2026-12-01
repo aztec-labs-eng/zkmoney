@@ -60,15 +60,17 @@ export function rememberedTag(
 }
 
 /**
- * The @tag the app tells the phone has registered: the open account's, once the page says it
- * registers no more and has read its balance, while the phone still marks it as registering. Until
- * then the way in offers that account alone, since only this phone's data opens it.
+ * The @tag the app tells the phone has registered: the open account's, once the page has read its
+ * balance and says it neither registers nor stopped registering, while the phone still marks it as
+ * registering. Until then the way in offers that account alone, since only this phone's data opens
+ * it. A registration that stopped never registers, so its account keeps the mark.
  */
 export function registeredTag(
   account: WalletAccount | undefined,
   remembered: readonly RememberedAccount[],
 ): string | undefined {
-  if (!account?.tag || account.registering || !account.balance) return undefined
+  if (!account?.tag || account.registering || account.unregistered || !account.balance)
+    return undefined
   const { tag } = account
   return remembered.some((one) => one.tag === tag && one.registering) ? tag : undefined
 }

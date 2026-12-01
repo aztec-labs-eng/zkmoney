@@ -30,9 +30,11 @@ export const copy = {
   /** In place of the log out question while the page still proves or sends a payment. */
   logOutWait: {
     title: "Wait for your payment",
-    body: ({ amount, tag }: PaymentAbout) =>
+    body: ({ amount, tag, address }: PaymentAbout) =>
       tag
         ? `Your ${amount} payment to @${tag} is still being sent. Log out once it's sent.`
+        : address
+        ? `Your ${amount} withdrawal is still being sent. Log out once it's sent.`
         : `Your ${amount} paylink is still being created. Log out once it's ready.`,
     ok: "OK",
   },

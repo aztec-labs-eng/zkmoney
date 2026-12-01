@@ -90,13 +90,13 @@ export interface WalletFirst {
 /**
  * Wallet on the way in, from where the way in stands and the accounts the phone remembers. While
  * `askingSoon`, the app is about to ask the remembered account's passkey by itself, to answer the
- * page's ask for the @tag with the remembered one, or waits for the page to name its network, so
- * no sheet shows. The app's sheet shows only once the way in waits on the person: before anyone
- * asked, after the passkey sheet closed, while the page asks for the @tag, and after a sign-in
- * failed. A boot fault the person can report shows on that sheet too, which covers the notice's
- * Report. `unlock` says why the account the phone kept didn't open, which Welcome back tells.
- * `guest` once the person closed the first-run sheet, which stays down until a sign-in fails or
- * its passkey sheet closes.
+ * page's ask for the @tag with the remembered one, or waits for the page to name its network or to
+ * delete a removed account's data, so no sheet shows. The app's sheet shows only once the way in
+ * waits on the person: before anyone asked, after the passkey sheet closed, while the page asks for
+ * the @tag, and after a sign-in failed. A boot fault the person can report shows on that sheet too,
+ * which covers the notice's Report. `unlock` says why the account the phone kept didn't open, which
+ * Welcome back tells. `guest` once the person closed the first-run sheet, which stays down until a
+ * sign-in fails or its passkey sheet closes.
  */
 export function walletFirst(
   way: WayIn,
