@@ -1,6 +1,6 @@
 import type { EthAddress } from '@aztec-labs/foundation/eth-address';
 
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { addressKey } from './address_key.js';
 
 import { type PublicClient, erc20Abi } from 'viem';
 

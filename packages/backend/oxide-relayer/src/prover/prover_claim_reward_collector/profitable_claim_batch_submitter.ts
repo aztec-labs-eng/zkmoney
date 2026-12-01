@@ -9,7 +9,7 @@ import { SIMULATED_SENDER_BALANCE } from '@obsidion/app-client/l1_operation_quot
 import type { FeeValuesEIP1559 } from 'viem';
 
 import { isAboveMaxFeePerGas } from '../../l1/l1_tx_queue.js';
-import { type PriceOracle, tokenToUsd, weiToUsd } from '../../price_oracle/price_oracle.js';
+import { type PriceOracle, tokenToUsd, weiToUsd } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import { MAX_ITEMS_PER_BATCH, selectProfitableBatch, sortByTipDescending } from '../batch_selection.js';
 import type { ProverClaimPortalConfig } from '../prover_claim_lib/index.js';
 import { portalId } from '../types.js';
