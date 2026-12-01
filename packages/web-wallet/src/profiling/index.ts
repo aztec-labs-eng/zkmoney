@@ -16,9 +16,9 @@
  *   const report = profiler.stop()
  */
 
-import { bestEffortSync } from "@obsidion/core/errors"
 // eslint-disable-next-line local/barrel -- ZKM-1668
 import { service, type Service } from "@obsidion/front-core"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import type { ScreenFlow } from "../ui/parts/useScreenFlow"
