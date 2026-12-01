@@ -78,10 +78,21 @@ Terraform sets `FAUCET_DRIPS_ENABLED=true` and publishes a new numbered version 
 Start at the maintenance window after applying hosting and the `accounts/prod` publisher role and publishing a real build through Deploy Faucet. Freeze faucet deploys and websites applies until the cutover finishes. This branch repoints live DNS on the next production websites apply.
 
 1. Seed the faucet settings as SecureStrings under `/obsidion/prod/web-faucet/`, including Google credentials and allowed domains, dedicated signing keys, and the Upstash URL and token. If the team cannot retain and rotate the existing Upstash database independently of Vercel, provision a team-owned database and wait out the longest existing cooldown after step 3 before enabling writes. [Environment settings](../../packages/web-faucet/.env.example)
-2. Record the current `live` version and check AWS with drips disabled. Use `T=$(terraform output -json web_faucet | jq -r .target_domain)` and `curl --connect-to faucet.zk.money:443:$T:443 https://faucet.zk.money/api/config`. Use the same host override for basic auth if configured, Google login and callback, and repeated authenticated `POST /api/quota` returning 429 with `Retry-After`. Confirm `POST /api/drip` returns 503.
+2. Record the current `live` version and check AWS with drips disabled. Use a fresh Chrome profile to send requests for the canonical hostname to the regional API before public DNS changes. [Chrome hostname override](https://www.chromium.org/spdy/spdy-tools-and-debugging/)
+
+   ```sh
+   target=$(terraform output -json web_faucet | jq -er .target_domain)
+   curl --connect-to "faucet.zk.money:443:$target:443" https://faucet.zk.money/api/config
+   chrome=google-chrome
+   # On macOS, use chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".
+   "$chrome" --user-data-dir="$(mktemp -d)" \
+     --host-resolver-rules="MAP faucet.zk.money $target" https://faucet.zk.money/
+   ```
+
+   In that window, enable **Preserve log** in DevTools Network before completing Google sign-in. Match the `/auth/google/callback` response's `apigw-requestid` to the AWS access logs and confirm the faucet shows you signed in. Check basic auth if configured, repeated authenticated `POST /api/quota` returning 429 with `Retry-After`, and `POST /api/drip` returning 503. [API Gateway request ID](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging-variables.html)
 3. Fence Vercel: deny `/api/drip` and `/api/quota` on the custom host, the project host and every deployment URL that can sign, and let in-flight calls drain. If that cannot be proven, first move the old signer's BOLD and revoke its Sepolia mint role.
 4. Plan ([Apply](#apply)). Expect one import, an in-place CNAME update to `target_domain`, an in-place Lambda environment update with a new published version, and nothing else. Apply.
-5. After the 300 s TTL, repeat step 2 through public DNS.
+5. After the 300 s TTL, repeat the HTTP and Google sign-in checks through public DNS. Omit `--connect-to` from curl and use a browser window launched without the hostname override.
 6. Check the published `version` from the output with `aws lambda get-function-configuration`. Verify it has the checked ZIP's code hash and `FAUCET_DRIPS_ENABLED=true`. Promote it with `aws lambda update-alias --function-name obsidion-prod-web-faucet --name live --function-version <version>`. Check quota and monitoring. A funded drip requires operator approval.
 7. Lift the freeze after the checks pass. Delete the one-shot `import` block after the importing apply.
 
