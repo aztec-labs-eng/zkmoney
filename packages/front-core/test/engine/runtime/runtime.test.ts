@@ -517,6 +517,50 @@ describe("task runtime", () => {
     expect(run.mock.calls[1]![0].signal.aborted).toBe(false)
   })
 
+  it("starts no run while held, and runs each task held once the hold ends", async () => {
+    const held = memoryStore(false)
+    const runs: ReturnType<typeof gate>[] = []
+    const run = vi.fn<(ctx: { signal: AbortSignal; woken: boolean }) => Promise<void>>(
+      () => (runs.push(gate()), runs[runs.length - 1]!.opened),
+    )
+    const once = t({ every: "once", run })
+    const rt = start([once], { held: held.readonly })
+    await flush()
+    held.set(true)
+    // A once task's run goes on: it keeps running while the page is hidden, too.
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(false)
+    runs[0]!.open()
+    await flush()
+    let settled = false
+    void rt.wake(once).then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect([run.mock.calls.length, settled]).toEqual([1, false])
+    held.set(false)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1]![0].woken).toBe(true)
+    runs[1]!.open()
+    await flush()
+    expect(settled).toBe(true)
+  })
+
+  it("aborts a pausing task's run in flight while held, as on hide, and runs it again after", async () => {
+    const held = memoryStore(false)
+    const run = vi.fn<(ctx: { signal: AbortSignal; woken: boolean }) => Promise<void>>(untilAborted)
+    const pausingTask = t({ every: 5_000, run })
+    start([pausingTask], { held: held.readonly })
+    await flush()
+    expect(run).toHaveBeenCalledTimes(1)
+    held.set(true)
+    expect(run.mock.calls[0]![0].signal.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(run).toHaveBeenCalledTimes(1)
+    held.set(false)
+    await flush()
+    expect(run).toHaveBeenCalledTimes(2)
+    expect(run.mock.calls[1]![0].signal.aborted).toBe(false)
+  })
+
   it("runs a once task again on each change of a store it runs on", async () => {
     const store = memoryStore(1)
     const run = vi.fn(async () => {})

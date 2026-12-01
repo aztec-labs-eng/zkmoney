@@ -438,6 +438,7 @@ export function createEngine(deps: EngineDeps): Engine {
       const handed = new AbortController()
       // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
       paying = true
+      deps.payment.sending.set(true)
       try {
         const made = held.bridged
           .prepare()
@@ -450,6 +451,8 @@ export function createEngine(deps: EngineDeps): Engine {
             ) || undefined,
           handed.signal,
         )
+        const sent = () => deps.payment.sending.set(false)
+        void hashed.then(sent, sent)
         await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
         return await made
       } catch (e) {
@@ -459,6 +462,7 @@ export function createEngine(deps: EngineDeps): Engine {
       } finally {
         handed.abort()
         paying = false
+        deps.payment.sending.set(false)
       }
     }
   const bridge = storeBridge(

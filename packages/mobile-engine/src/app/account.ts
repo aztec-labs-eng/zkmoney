@@ -77,7 +77,7 @@ export interface PageDeps {
   rpId: string
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
-  payment: Pick<PaymentStage, "hear">
+  payment: Pick<PaymentStage, "hear" | "holdsTasks">
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -199,6 +199,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
+      held: page.payment.holdsTasks,
     })
     const { teeSigner } = session
     // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
