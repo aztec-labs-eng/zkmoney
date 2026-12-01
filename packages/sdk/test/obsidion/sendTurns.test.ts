@@ -60,6 +60,7 @@ describe("ObsidionWallet send turns", () => {
         syncs.push(sync)
         return sync.promise
       },
+      getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 0 } }),
     }
     // The stub node answers nothing, so each send fails right after its entry sync.
     const wallet = new ObsidionWallet(pxe as never, {} as never, "0xrollup")
@@ -270,5 +271,158 @@ describe("ObsidionWallet staged send", () => {
       finalizer(async () => {}),
     )
     expect(sent).toHaveLength(1)
+  })
+})
+
+/**
+ * A wallet over a fake chain whose account holds three notes. Like the PXE, a send's simulation
+ * picks the first note that is unspent at the PXE's anchor block: a note reads as spent only at an
+ * anchor that holds the block that spent it. The node puts each tx in the next block at once.
+ * `restart` opens a new wallet over the same PXE and chain, as the app does when it starts again:
+ * the PXE keeps the anchor it last synced to.
+ */
+function paymentsOverFakeNotes() {
+  const chain = { tip: 10, spentAt: new Map<string, number>() }
+  const notes = ["note-a", "note-b", "note-c"]
+  const included = new Map<string, number>()
+  const spent: string[] = []
+  let picked: string | undefined
+  const pxe = {
+    anchor: chain.tip,
+    syncs: 0,
+    sync: async () => {
+      pxe.anchor = chain.tip
+      pxe.syncs++
+    },
+    // A fresh timestamp: only the block, not the age, can make a send sync.
+    getSyncedBlockHeader: async () => ({
+      globalVariables: {
+        blockNumber: pxe.anchor,
+        timestamp: BigInt(Math.floor(Date.now() / 1000)),
+      },
+    }),
+    proveTx: async () => ({
+      publicInputs: {
+        gasUsed: Gas.empty(),
+        expirationTimestamp: 0n,
+        constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
+      },
+      getOffchainEffects: () => [],
+      toTx: async () => {
+        const hash = TxHash.fromField(new Fr(spent.length + 1))
+        return { getTxHash: () => hash }
+      },
+    }),
+  }
+  const unspentAtAnchor = (note: string) => !((chain.spentAt.get(note) ?? Infinity) <= pxe.anchor)
+  const node = {
+    getNodeInfo: async () => ({
+      l1ChainId: 1,
+      rollupVersion: 1,
+      txsLimits: { gas: { daGas: 1e9, l2Gas: 1e9 } },
+    }),
+    getTxEffect: async () => undefined,
+    sendTx: async (tx: { getTxHash(): TxHash }) => {
+      chain.tip++
+      chain.spentAt.set(picked!, chain.tip)
+      spent.push(picked!)
+      included.set(tx.getTxHash().toString(), chain.tip)
+    },
+    getTxReceipt: async (hash: TxHash) =>
+      new MinedTxReceipt(
+        hash,
+        TxStatus.PROPOSED,
+        TxExecutionResult.SUCCESS,
+        1n,
+        {} as never,
+        included.get(hash.toString()) as never,
+        1 as never,
+        0,
+        1 as never,
+        undefined,
+      ),
+  }
+  const simulated = TxSimulationResultWithAppOffset.fromResultAndOffset(
+    {
+      privateExecutionResult: { entrypoint: { offchainEffects: [], nestedExecutionResults: [] } },
+      publicInputs: { gasUsed: Gas.empty() },
+    } as never,
+    0,
+  )
+  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockImplementation(async () => {
+    picked = notes.find(unspentAtAnchor)
+    if (!picked) throw new Error("no unspent note")
+    return simulated
+  })
+  vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
+    {} as never,
+  )
+  const progress = { stage: () => {}, lastSendWait: () => {} }
+  const open = () => {
+    const turns = serialTurns()
+    return new ObsidionWallet(pxe as never, node as never, "0xrollup", {
+      prover: { turn: (send) => turns.turn(() => send(progress)) },
+      pace: { mark: () => 0, wait: async () => flush() },
+    })
+  }
+  let wallet = open()
+  const restart = () => void (wallet = open())
+  const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
+  const send = (wait?: typeof NO_WAIT) =>
+    wallet.sendTx(
+      payload as never,
+      { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
+    )
+  return { pxe, spent, send, restart }
+}
+
+describe("ObsidionWallet never spends a note twice", () => {
+  it("leaves out the note the last payment spent, after a payment that waited for its receipt", async () => {
+    const { spent, send } = paymentsOverFakeNotes()
+
+    await send()
+    await send()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b", "note-c"])
+  })
+
+  it("leaves out the note the last payment spent, after a payment that did not wait", async () => {
+    const { spent, send } = paymentsOverFakeNotes()
+
+    await send(NO_WAIT)
+    await send(NO_WAIT)
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+
+  it("leaves out the note a payment spent before the app restarted", async () => {
+    const { spent, send, restart } = paymentsOverFakeNotes()
+
+    await send()
+    // The app closes before anything syncs past the payment's block, and opens again at once.
+    restart()
+    await send()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b", "note-c"])
+  })
+
+  it("leaves out the note a payment that did not wait spent before the app restarted", async () => {
+    const { spent, send, restart } = paymentsOverFakeNotes()
+
+    await send(NO_WAIT)
+    restart()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+
+  it("keeps a recent anchor that already holds the last payment's block", async () => {
+    const { pxe, spent, send } = paymentsOverFakeNotes()
+
+    await send()
+    // The balance read after a payment syncs past its block.
+    await pxe.sync()
+    const syncs = pxe.syncs
+    await send()
+    expect(pxe.syncs).toBe(syncs)
+    expect(spent).toEqual(["note-a", "note-b"])
   })
 })
