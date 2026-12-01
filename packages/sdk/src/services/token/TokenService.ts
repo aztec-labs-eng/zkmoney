@@ -884,6 +884,20 @@ export class TokenService extends ServiceContractBase {
       },
     )
 
+    // The passkey asks as the gate opens, while the send may still sync and simulate.
+    const signed =
+      signsLater &&
+      options.confirmGate!.then(() =>
+        signIntents(
+          userAccount.getAuthProvider(),
+          user,
+          { chainId, version },
+          [intentHash],
+          options.signal,
+        ),
+      )
+    // The send reads it at its gate, which a failure before the gate never reaches.
+    if (signed) void Promise.allSettled([signed])
     const sent = await this.wallet.sendTx(op.payload, {
       from: NO_FROM,
       sendMessagesAs: user,
@@ -893,17 +907,7 @@ export class TokenService extends ServiceContractBase {
       operationId: options?.operationId,
       kind: options?.kind ?? "send",
       confirmGate: options?.confirmGate,
-      ...(signsLater && {
-        signAtGate: async () => [
-          await signIntents(
-            userAccount.getAuthProvider(),
-            user,
-            { chainId, version },
-            [intentHash],
-            options?.signal,
-          ),
-        ],
-      }),
+      ...(signed && { signAtGate: async () => [await signed] }),
       onTxHash: options?.onTxHash,
     })
     const receipt = (

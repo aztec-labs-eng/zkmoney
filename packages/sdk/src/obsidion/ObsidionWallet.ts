@@ -189,9 +189,9 @@ export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
      */
     confirmGate?: Promise<unknown>
     /**
-     * Signs once `confirmGate` resolves, for a NO_FROM send whose `sendMessagesAs` account signs
-     * its batch: the pre-simulation and finalize run that account as its stub, and the witnesses
-     * this returns join the payload before the proof. A passkey can then ask after the confirm.
+     * For a NO_FROM send whose `sendMessagesAs` account signs its batch after the confirm: the
+     * pre-simulation and finalize run that account as its stub, and the witnesses this returns,
+     * read once `confirmGate` resolves, join the payload before the proof.
      */
     signAtGate?: () => Promise<AuthWitness[]>
     onTxHash?: TxHashCallback
