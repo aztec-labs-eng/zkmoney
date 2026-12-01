@@ -127,6 +127,8 @@ export interface TransferScanContext {
 }
 
 export interface TransferEventScannerOptions {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
   /** The account's database: the cursor saves in one transaction with the rows it covers. */
   db: Database
@@ -423,7 +425,7 @@ export class TransferEventScanner {
       const { operations } = this.opts
       const { memo } = event
       return async (w) => {
-        await operations?.apply(op, { type: "settled", at: Date.now() }, w)
+        await operations?.apply(op, { type: "settled", at: this.opts.now() }, w)
         if (memo) await operations?.apply(op, { type: "noted", memo }, w)
         return undefined
       }

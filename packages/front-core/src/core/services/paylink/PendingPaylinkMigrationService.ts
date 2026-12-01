@@ -44,8 +44,8 @@ export interface PendingPaylinkMigrationServiceDeps {
    * and running work then stops before its next write; that account's next session redoes it.
    */
   ownsStorage?: () => boolean
-  /** Test seam; defaults to `Date.now`. */
-  now?: () => number
+  /** The page's wall time, ms epoch. */
+  now: () => number
 }
 
 /** Work in flight on each store. Every service over one store runs its changes one at a time. */
@@ -62,7 +62,7 @@ export class PendingPaylinkMigrationService {
   private readonly now: () => number
 
   constructor(private readonly deps: PendingPaylinkMigrationServiceDeps) {
-    this.now = deps.now ?? Date.now
+    this.now = deps.now
   }
 
   /** Still-escrowed rows the residual probe attributed to a retired deployment, whatever their window state. */

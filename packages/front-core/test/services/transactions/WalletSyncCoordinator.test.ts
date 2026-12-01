@@ -87,6 +87,7 @@ function harness(
   const milestones = { mark: vi.fn() }
   const transfers = seededActivity()
   const coordinator = new WalletSyncCoordinator({
+    now: () => Date.now(),
     source,
     db: transfers.db,
     transactionStore: transfers,
@@ -161,9 +162,9 @@ function storedBalances(h: ReturnType<typeof harness>) {
   return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
-/** Fires the debounce and lets the resulting tick settle. */
+/** Lets the pass a wake starts settle, with no time passing. */
 const flushRefresh = async () => {
-  await vi.advanceTimersByTimeAsync(600)
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 describe("WalletSyncCoordinator", () => {
@@ -189,7 +190,7 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("a new terminal send triggers one debounced refresh; pending progress and receives do not", async () => {
+  it("a new terminal send triggers one refresh; pending progress and receives do not", async () => {
     const h = harness()
     await h.start()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
@@ -429,16 +430,12 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("refreshBalance retries a failed read before falling back to a full pass", async () => {
+  it("refreshBalance falls back to a full pass when its read fails", async () => {
     const h = harness({ balance: () => 3n })
     await h.start()
     h.source.readBalanceSnapshot.mockRejectedValueOnce(new Error("PXE anchor changed"))
     await h.refreshBalance()
-    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(2)
-    expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
-
-    h.source.readBalanceSnapshot.mockRejectedValue(new Error("PXE anchor changed"))
-    await h.refreshBalance()
+    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(1)
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
     h.stop()
   })

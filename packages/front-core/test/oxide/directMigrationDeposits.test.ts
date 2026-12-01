@@ -83,6 +83,7 @@ function makeDeps(
     store,
     secret,
     deps: {
+      now: () => Date.now(),
       store,
       batches: async () => batches,
       rows: ROWS,

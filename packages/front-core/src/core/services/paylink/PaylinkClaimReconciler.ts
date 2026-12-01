@@ -31,6 +31,8 @@ export type SpendCheckInput = Pick<PaylinkTransaction, "txHash" | "paylink" | "f
 export type CheckSpent = (links: readonly SpendCheckInput[]) => Promise<Map<string, boolean>>
 
 export interface LinkSweepDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   /** One batched read per pass. */
   checkSpent: CheckSpent
   links: Pick<Paylinks, "view" | "apply">
@@ -132,7 +134,7 @@ export async function sweepLinks(
     // The transition rereads the link, so a refund that started meanwhile keeps it unclaimed.
     await deps.links.apply(link.id, {
       type: "claimed",
-      at: Date.now(),
+      at: deps.now(),
       epoch: epochs.get(link.id),
       refundInFlight: refundRuns(deps.operations, link.id),
       by: "chain",
