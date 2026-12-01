@@ -205,6 +205,24 @@ test("a paylink answers with a demo link, and Activity lists it unclaimed once i
   assert.equal(client.payment.get(), undefined)
 })
 
+test("a demo paylink's cancel answers once it lands, with its money back and the link Cancelled", async () => {
+  const { client, tick, account, steps } = demo()
+  const before = balanceOf(client.getState())
+  const link = account().activity!.items.find((i) => i.kind === "paylink" && i.cancellable)!
+  const reply = client.requestSigned("cancelPaylink", { id: link.id })
+  await tick(STEPS.length)
+  assert.equal(client.payment.get()?.step, "sent")
+  await tick()
+  assert.ok((await reply).ok)
+  assert.deepEqual(steps, [...STEPS.map(([step]) => step), "sent", "settled"])
+  assert.equal(balanceOf(client.getState()), before + 20_000_000_000_000_000_000n)
+  const cancelled = account().activity!.items.find((i) => i.id === link.id)
+  assert.ok(cancelled?.kind === "paylink" && cancelled.label === "Cancelled")
+  assert.ok(!cancelled.cancellable && !cancelled.url)
+  const again = await client.requestSigned("cancelPaylink", { id: link.id })
+  assert.equal(!again.ok && again.failure.code, "invariant")
+})
+
 test("a request link is a fresh demo link each time, for an amount or for any", async () => {
   const { client } = demo()
   const urls = await Promise.all(

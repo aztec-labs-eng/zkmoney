@@ -106,7 +106,7 @@ const madeLink =
     state: "success",
     created: true,
     label,
-    ...(label === "Unclaimed" && { url: demoLink("paylink", 0) }),
+    ...(label === "Unclaimed" && { url: demoLink("paylink", 0), cancellable: true as const }),
     claimableUntil: Math.floor((now - ago + until) / 1000),
   })
 

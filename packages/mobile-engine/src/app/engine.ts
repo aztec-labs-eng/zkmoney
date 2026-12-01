@@ -1,6 +1,8 @@
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
   derived,
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   memoryStore,
   normalizeTag,
   service,
@@ -194,7 +196,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 13
+const PROTOCOL: ProtocolVersion = 14
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -239,6 +241,10 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(unreachable(e) && { unreachable: true as const }),
 })
 
+/** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
+const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
+  isPaylinkAlreadySpentRevert(e) ? "spent" : isPaylinkWindowRevert(e) ? "windowClosed" : undefined
+
 /** How many failures the page holds for the app to report: the newest ones. */
 const HELD_REPORTS = 20
 
@@ -266,12 +272,14 @@ export function createEngine(deps: EngineDeps): Engine {
    * the same error keeps however often the app hears it.
    */
   const failed = (e: unknown, context: string): EngineFailure => {
-    const failure = failureOf(e)
+    const linkCancel = context === "cancelPaylink" ? cancelRefusal(e) : undefined
+    const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
       failure.code === "aborted" ||
       failure.refusal ||
-      failure.unreachable
+      failure.unreachable ||
+      failure.linkCancel
     )
       return failure
     let id = reportIds.get(e)
@@ -413,7 +421,7 @@ export function createEngine(deps: EngineDeps): Engine {
       void bestEffort("unknown", held.queued.asked())
       if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
-      const { amount, tag: typed, address }: Paid = about?.() ?? (params as Paid)
+      const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
         kind: "begin",
@@ -470,6 +478,7 @@ export function createEngine(deps: EngineDeps): Engine {
               run: ({ id }) => links.claim(id),
               about: links.about,
             }),
+            cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
             withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
           },
         }
