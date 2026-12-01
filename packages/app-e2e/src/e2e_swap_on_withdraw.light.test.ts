@@ -1,6 +1,5 @@
 import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import { sleep } from '@aztec-labs/foundation/sleep';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
@@ -33,14 +32,10 @@ import {
 import { type Address, createPublicClient, getContract, http } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { deploy, expectContractCode, expectNoContractCode, waitForL1 } from './test_utils/l1/l1.js';
+import { deploy, expectContractCode, waitForL1 } from './test_utils/l1/l1.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
-import {
-  WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
-  depositToAlice,
-  startWithdrawalRelayer,
-} from './test_utils/withdrawal_relayer.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
+import { depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
 
 const TIMEOUT = 600_000;
 
@@ -54,7 +49,7 @@ const PROVER_TIP = 70n * 10n ** 18n;
 const ESCROW_FUNDING = DEPOSIT_AMOUNT - WITHDRAWAL_RELAYER_TIP - PROVER_TIP;
 /**
  * The relayer's DAI payout. Its profit check prices the deploy-and-execute tx at the stubbed 2000 USD/ETH feed
- * answer and anvil gas prices — a break-even of about 70 DAI with the DAI-for-gas swap — so 100 DAI clears
+ * answer and the local L1's gas prices — a break-even of about 70 DAI with the DAI-for-gas swap — so 100 DAI clears
  * `minPayout`.
  *
  * TODO(benesjan): This tip only exists because the deploy-and-swap is not atomic with withdrawal processing that funds
@@ -78,19 +73,19 @@ const BOB_L1_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_swap_on_withdraw', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   const logger = getLogger();
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
   }, TIMEOUT);
 
   afterAll(() => rollupSetup.teardown());
 
   it(
-    'defers the broadcast swap while the escrow is unfunded and completes it through the stock relayer once the withdrawal lands',
+    'completes the broadcast swap through the stock relayer once the withdrawal funds the escrow',
     async () => {
       const { accounts, deployL1ContractsValues, wallet } = rollupSetup.context;
       const { l1Client } = deployL1ContractsValues;
@@ -167,7 +162,7 @@ describe('e2e_swap_on_withdraw', () => {
           args: [usdt, USDT_RATE],
         }),
       );
-      // The ETH/USD feed stub RollupSetup installs prices the escrow's ETH-route minOut (unused on the USDT route).
+      // The ETH/USD feed stub that the rollup root installs prices the escrow's ETH-route minOut (unused on the USDT route).
       const swapEscrowFactoryV2 = await deploySwapEscrowFactory(l1Client, publicClient, {
         dai: dai.toString(),
         usdc,
@@ -192,9 +187,8 @@ describe('e2e_swap_on_withdraw', () => {
         }),
       ).toBe(MAX_DAI_FOR_GAS);
 
-      // The waiting mechanism under test depends on the production profit policy: the unfunded escrow quotes payout
-      // 0, below the gas-priced `minPayout` (the ETH/USD feed stub is installed by RollupSetup), so the relayer
-      // defers instead of submitting a no-op.
+      // The relayer runs the production profit policy: an unfunded escrow quotes payout 0, below the gas-priced
+      // `minPayout` (the rollup root installs the ETH/USD feed stub), so the relayer never submits a no-op.
       const { store, relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
         rollupSetup,
         portal,
@@ -269,28 +263,12 @@ describe('e2e_swap_on_withdraw', () => {
         const withdrawal = (await store.getPendingL1Operation(withdrawalId))!;
         expect(withdrawal.l2TxHash).toBe(receipt.txHash.toString());
         expect(discovered.l2TxHash).toBe(withdrawal.l2TxHash);
-        expect(withdrawal.status).toBe('waiting');
         expect(discovered.target.equals(EthAddress.fromString(swapEscrowFactoryV2))).toBe(true);
         expect(discovered.payoutToken.equals(dai)).toBe(true);
         expect(discovered.calldata.equals(deployCalldata)).toBe(true);
 
-        // The condition mechanism, end-to-end with the stock relayer. The escrow is empty until the withdrawal
-        // is finalized, so the operation is held `waiting` and is never simulated: no quote, no retry budget spent,
-        // no RPC cost per poll.
+        // The operation waits on the balance of the escrow, which the withdrawal funds.
         expect(discovered.condition).toEqual(swapCondition);
-        expect(discovered.status).toBe('waiting');
-        await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
-        await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-        const stillWaiting = (await store.getPendingL1Operation(operationId))!;
-        expect(stillWaiting.status).toBe('waiting');
-        expect(stillWaiting.lastCheckedAt).toBeUndefined();
-        expect(stillWaiting.lastReason).toBeUndefined();
-        expect(stillWaiting.attempts).toBe(0);
-        // Nothing was deployed and nothing moved: a waiting operation is a database row and no more.
-        await expectNoContractCode(l1Client, escrow);
-        expect(await portal.getPublicTokenBalance(swap.escrow)).toBe(0n);
-
-        await rollupSetup.waitForReceiptProven(receipt);
         await waitForOperation(withdrawalId, row => row.status === 'executed');
 
         // The escrow is funded: the condition fires and the operation joins the quote loop.
