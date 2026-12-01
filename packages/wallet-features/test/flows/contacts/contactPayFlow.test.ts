@@ -33,7 +33,7 @@ const PASSKEY_CLOSED = new Error("prompt closed")
 interface Paying {
   args: ContactPayArgs
   stage(stage: PayStage): void
-  resolve(result: { txHash?: string }): void
+  resolve(result: { txHash?: string; contactUnsaved?: boolean }): void
   reject(error: unknown): void
 }
 
@@ -393,6 +393,23 @@ describe("a submit", () => {
     expect(w.reported).toEqual([failure])
     void w.flow.submit()
     expect(w.events.map((e) => e.name)).toContain("retry_clicked")
+  })
+
+  it("reports contact.unsaved over a send that landed without saving its contact", async () => {
+    const w = await opened(world())
+    const { done, paying } = await submitted(w)
+    paying.resolve({ txHash: "0x1", contactUnsaved: true })
+    await done
+    expect(w.ended).toEqual(["finished"])
+    expect(w.reported).toEqual([expect.objectContaining({ code: "contact.unsaved" })])
+  })
+
+  it("reports nothing for a send that saved its contact", async () => {
+    const w = await opened(world())
+    const { done, paying } = await submitted(w)
+    paying.resolve({ txHash: "0x1" })
+    await done
+    expect(w.reported).toEqual([])
   })
 
   it("keeps a failure off the screen once the user has left it", async () => {
