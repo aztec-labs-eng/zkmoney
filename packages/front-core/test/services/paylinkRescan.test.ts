@@ -606,7 +606,7 @@ describe("a rebuilt claim in the bell", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     }
     return deriveNotifications(sources, new Map(), now).filter((e) => e.id.startsWith("paylink:"))
