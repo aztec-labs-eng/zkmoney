@@ -244,12 +244,14 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
+        feesTooHigh: ctx.page.highFees.aboveCap,
         tag,
         networkId: wallet.networkId,
         screener: ctx.page.screener,
         decimals,
         book,
       }),
+      feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal({ chain: ctx.page.chain, withdrawals: session.withdrawals.list }, to),
       address: recipient.toString(),

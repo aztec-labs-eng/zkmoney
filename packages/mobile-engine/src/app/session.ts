@@ -14,6 +14,7 @@ import {
   createClaims,
   derived,
   fixed,
+  highFees,
   keyedService,
   linkStatuses,
   memoryStore,
@@ -222,6 +223,12 @@ export function mobilePage(
       teeSignerOfToken: refuse("token co-signer"),
     },
     screener,
+    // The fee reads the web's Home warns on. The page reads only whether fees are above the ClaimFPC's cap.
+    highFees: highFees(
+      query,
+      { network: config.network, publicClient: page.chain.l1Client },
+      wallet,
+    ),
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     tokenServices: pageTokenServices(wallet),

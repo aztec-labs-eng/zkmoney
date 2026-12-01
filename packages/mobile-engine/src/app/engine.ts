@@ -8,6 +8,7 @@ import {
   valueOf,
   type Backoff,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
@@ -97,6 +98,8 @@ export interface OpenedAccount extends Payments {
   bridged: BridgedSession
   /** What opens it again without its passkey, which the app keeps on the phone. */
   kept: KeptAccount
+  /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
+  feesTooHigh: ReadonlyStore<QueryState<boolean>>
   /** What a withdrawal to an address costs, and whether the account sent there before. */
   quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
   /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
@@ -285,6 +288,8 @@ export function createEngine(deps: EngineDeps): Engine {
   const balance = memoryStore<EngineBalance | undefined>(undefined)
   /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
   const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** The open account's fee read, which it polls while the page follows it. */
+  const fees = memoryStore<QueryState<boolean> | undefined>(undefined)
   /** The open account's @tag is still registering, as `balance` follows its own. */
   const registering = memoryStore(false)
   /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
@@ -316,8 +321,22 @@ export function createEngine(deps: EngineDeps): Engine {
       unregistered,
       deps.lifecycle.busy,
       prefs,
+      fees,
     ],
-    (booted, held, at, entering, joining, figure, lost, owes, lapsed, busy, set): EngineState => ({
+    (
+      booted,
+      held,
+      at,
+      entering,
+      joining,
+      figure,
+      lost,
+      owes,
+      lapsed,
+      busy,
+      set,
+      fee,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
@@ -338,6 +357,7 @@ export function createEngine(deps: EngineDeps): Engine {
           ...(held.tag && { tag: held.tag }),
           ...(at !== undefined && { openedAt: at }),
           ...(figure && { balance: figure }),
+          ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
           ...(lost && { dropped: lost }),
           ...(owes && { registering: true as const }),
           ...(lapsed && { unregistered: true as const }),
@@ -472,6 +492,7 @@ export function createEngine(deps: EngineDeps): Engine {
   let stopEndings = () => {}
   let stopBalance = () => {}
   let stopDropped = () => {}
+  let stopFees = () => {}
   let stopRegistering = () => {}
   let stopUnregistered = () => {}
   /**
@@ -498,6 +519,8 @@ export function createEngine(deps: EngineDeps): Engine {
     stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
     unregistered.set(held.unregistered.get())
     stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
+    fees.set(held.feesTooHigh.get())
+    stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
     opened.set(held)
     stopEndings = followEndings(held)
     await keepFor(held)
@@ -795,6 +818,7 @@ export function createEngine(deps: EngineDeps): Engine {
       stopEndings()
       stopBalance()
       stopDropped()
+      stopFees()
       stopRegistering()
       stopUnregistered()
       opened.get()?.close()

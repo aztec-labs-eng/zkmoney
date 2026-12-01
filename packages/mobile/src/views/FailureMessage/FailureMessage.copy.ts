@@ -17,6 +17,7 @@ export const copy: FailureCopy = {
     "contact.notUpgraded": "They haven't upgraded yet. You can pay them once they upgrade.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     "sponsorship.paused": "Payments aren't available on this network yet.",
+    "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
   },
   unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",

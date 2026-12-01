@@ -1,12 +1,14 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadRecords,
   normalizeTag,
   upsertSavedL1WalletContact,
   type Contacts,
+  within,
   type OperationRecord,
+  type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
   sendToContact,
@@ -28,6 +30,8 @@ import type { Bridged } from "./storeBridge"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
+/** How long a payment waits on the fee read before it leaves the payment to the node. */
+export const FEE_READ_MS = 15_000
 
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
@@ -50,7 +54,11 @@ export type SessionWork = Exclude<BusyWork, "claimPaylink">
 export interface BridgedSession {
   stores: Pick<Bridged["stores"], "operations">
   payments: { [K in SessionWork]: BridgedPayment<K> }
-  /** Gives the Session's token what a payment needs and a balance read does not: its TEE signer. */
+  /**
+   * Readies a payment, before its passkey: refuses it with `sponsorship.feesTooHigh` while network
+   * fees are above what the ClaimFPC pays, then gives the Session's token what a payment needs and a
+   * balance read does not: its TEE signer.
+   */
   prepare(): Promise<unknown>
   /**
    * The payment an earlier page ran, rebuilt from its Operation, while this page has yet to show
@@ -60,7 +68,14 @@ export interface BridgedSession {
   lastPayment(pageStart: number): Promise<PaymentRun | undefined>
 }
 
-export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
+export interface BridgedDeps {
+  /** Gives the Session's token its TEE signer. */
+  prepare(): Promise<unknown>
+  /**
+   * Whether network fees are above what the ClaimFPC pays, from front-core's `highFees`. While they
+   * are, the node refuses every payment the ClaimFPC pays.
+   */
+  feesTooHigh: QueryEntry<boolean>
   /** The account's name, which a payment carries. */
   tag: string
   /** What a link names its rollup by. */
@@ -130,7 +145,18 @@ export function bridgedSession(
   deps: BridgedDeps,
 ): BridgedSession {
   return {
-    prepare: deps.prepare,
+    async prepare() {
+      // The node would refuse it after the passkey and the proof. A failed or slow read lets the node
+      // decide.
+      deps.feesTooHigh.refresh()
+      const above = within(deps.feesTooHigh.read(), "network fees", { ms: FEE_READ_MS })
+      if (await bestEffort("unknown", above))
+        throw new WalletError(
+          "sponsorship.feesTooHigh",
+          "network fees are above the ClaimFPC's cap",
+        )
+      return deps.prepare()
+    },
     async lastPayment(pageStart) {
       const [op] = (await loadRecords(session.operations.view))
         .filter((r) => !r.background && WORK[r.flow] && r.startedAt < pageStart)

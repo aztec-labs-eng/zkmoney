@@ -7,6 +7,7 @@ import {
   memoryStore,
   openDatabase,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
@@ -144,6 +145,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
   queued: {
@@ -414,6 +416,20 @@ describe("engine account", () => {
     states
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("says while network fees are above what the ClaimFPC pays", async () => {
+    const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
+    const page = (open = running(holding(account({ feesTooHigh: fees.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const said = () => page.states.at(-1)?.account?.feesTooHigh
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.address).toBe(ADDRESS))
+    expect(said()).toBeUndefined()
+    fees.set({ status: "ready", value: true, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBe(true))
+    fees.set({ status: "ready", value: false, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBeUndefined())
+  })
 
   it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
     vi.useFakeTimers()
@@ -1555,6 +1571,24 @@ describe("engine payments", () => {
       failure: { code: "aborted" },
     })
     expect(run(page)).toBeUndefined()
+  })
+
+  it("runs no flow once the payment's preparation refuses it, as while network fees are high", async () => {
+    const send = vi.fn(() => Promise.resolve(SENT))
+    const refused = new WalletError("sponsorship.feesTooHigh", "network fees are above the cap")
+    const prepare = () => Promise.reject(refused)
+    const page = (open = running(holding(account({ bridged: { ...bridged({ send }), prepare } }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(run(page)).toMatchObject({
+      step: "preparing",
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
   })
 
   it("reads the balance again once an Operation ends, ahead of the scan's cadence", async () => {
