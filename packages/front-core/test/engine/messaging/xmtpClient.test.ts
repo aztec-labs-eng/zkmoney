@@ -157,5 +157,13 @@ describe("openXmtpClient", () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000)
     expect(createClient).not.toHaveBeenCalled()
     expect(client.get().status).toBe("failed")
+    const unsupported = vi
+      .mocked(console.warn)
+      .mock.calls.filter(
+        ([line, error]) =>
+          String(line).includes("[service] xmtpClient failed") &&
+          (error as { code?: string }).code === "messaging.unsupported",
+      )
+    expect(unsupported).toHaveLength(1)
   })
 })

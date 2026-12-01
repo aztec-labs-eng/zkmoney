@@ -224,6 +224,35 @@ describe("contact pay note", () => {
     expect(h.requestAdd).not.toHaveBeenCalled()
   })
 
+  it("stops a request whose screen closes while the account's services build: nothing goes and no row is stored", async () => {
+    const building = service(
+      "token",
+      { from: [], when: memoryStore(false).readonly, retry: "manual" },
+      async () => token,
+    )
+    const waited = vi.spyOn(building, "ready")
+    Object.defineProperty(session, "token", { configurable: true, value: building })
+    const screen = new AbortController()
+
+    const requested = runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: screen.signal,
+      },
+      () => {},
+    )
+    await vi.waitFor(() => expect(waited).toHaveBeenCalled())
+    screen.abort()
+
+    await expect(requested).rejects.toMatchObject({ code: "aborted" })
+    expect(sent).toEqual([])
+    expect(h.requestAdd).not.toHaveBeenCalled()
+  })
+
   it("persists a send note in the same write as the transaction row", async () => {
     vi.clearAllMocks()
     let atProof: ReturnType<typeof sendOp>
