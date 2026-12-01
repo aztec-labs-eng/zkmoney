@@ -134,6 +134,8 @@ export default {
   "recovery.deployUnknown":
     "This deposit's address has not been deployed yet, and its deployment details could not " +
     "be reconstructed. The funds are safe at the deposit address.",
+  "recovery.depositEmpty": "This deposit address holds none of that token.",
+  "recovery.signedOut": "Sign in to look up this deposit.",
   "sweep.detailsPending":
     "This wallet is still looking up this deposit's details. Sweeping becomes available once it has them.",
   "sweep.addressMismatch":
@@ -194,12 +196,25 @@ export default {
   "registration.restartWrongWallet": "Use the original wallet to restart this registration.",
   "registration.earnedSameAddress":
     "The earned quote did not produce a new address for this wallet.",
+  "registration.fundingUncovered": "This payment cannot cover the account deposit.",
+  "registration.fundingExpired":
+    "The reservation needs a fresh quote. Refresh it on the registration page first.",
+  "registration.fundingBlocked": "This payment cannot fund the registration at its current price.",
+  "registration.fundingUnpublished":
+    "The registration's address is still being set up. Try again in a moment.",
+  "registration.fundingRefused": "This payment cannot fund the registration right now.",
   "onboarding.alreadyClaimed": "this passkey already claimed {name} — use Enter instead",
   "onboarding.alreadyClaimedOther":
     "this passkey already claimed another tag — use Enter to recover it",
   "onboarding.tagMismatch": "@{handle} is not the tag this passkey claimed",
+  "name.registered":
+    "@{handle} already belongs to an account. Pick a different tag, or sign in with the passkey that holds it.",
+  "name.reserved":
+    "@{handle} is held by another account's signup. Check the spelling, or pick a different tag.",
+  "name.blocked": "@{handle} can't be used. Pick a different tag.",
   "pastUser.unsigned": "The wallet did not sign the message. Try again.",
   "pastUser.unchecked": "The check did not finish. Try again.",
+  "pastUser.nameTaken": "That tag was just taken. Choose another.",
   "refund.registrationChanged": "This registration changed. Reopen its status before continuing.",
   "refund.depositUnavailable":
     "The original deposit details are not available yet. Unlock this wallet and try again.",
@@ -211,6 +226,7 @@ export default {
   "refund.incomplete":
     "The original refund is not complete. Check it before requesting a new address.",
   "refund.receiptUnread": "A refund receipt could not be read. Try again.",
+  "refund.nothingLeft": "This deposit has nothing left to refund. It may already be refunded.",
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
@@ -218,6 +234,16 @@ export default {
   "paylink.windowClosed":
     "The window for this action has closed. Refresh the link to see what it offers now.",
   "paylink.alreadySpent": "This paylink has already been claimed or refunded.",
+  "paylink.balanceChanged": "The link balance changed; reopen the withdrawal",
+  "paylink.deploymentUnavailable": "This link's token deployment is unavailable",
+  "paylink.notCreator": "Only the account that made this link can take it back",
+  "paylink.emailUnsupported": "Email-locked payment links aren't supported in this wallet.",
+  "paylink.limitUnvalued":
+    "This link's token cannot be checked against the {limit} withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+  "paylink.overPublicLimit":
+    "This link holds more than the {limit} withdrawal limit, so it cannot be claimed to an Ethereum wallet.",
+  "paylink.overNetworkMax":
+    "This link holds more than the network allows in one withdrawal, so it cannot be claimed to an Ethereum wallet.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",
@@ -273,6 +299,9 @@ export default {
   "withdraw.oldVersionPending":
     "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
   "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
+  "withdraw.limitUnvalued": "This token can't be checked against the {limit} withdrawal limit.",
+  "withdraw.overPublicLimit": "This withdrawal is over the {limit} limit, fees included.",
+  "withdraw.overNetworkMax": "This withdrawal is over the network's maximum per withdrawal.",
   "escrow.recoveryAccountMismatch":
     "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.

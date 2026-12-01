@@ -27,7 +27,7 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../../src/app/signInDeps"
 import { askRules } from "../../../src/app/askRules"
-import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
 
@@ -93,7 +93,7 @@ function world({
     reason: "stuck",
     sweepable: false,
     registered: false,
-    gate: () => Promise.reject(new GateCancelledError()),
+    gate: () => Promise.reject(gateCancelled()),
     cancelGate,
     onRecovered: (hash) => void recovered.push(hash),
     onClose: closed,
@@ -259,7 +259,7 @@ describe("a registration-backed deposit", () => {
     await registration()
     const { flow } = world({
       inputs: { registered: true },
-      exits: { signIn: () => Promise.reject(new GateCancelledError()) },
+      exits: { signIn: () => Promise.reject(gateCancelled()) },
     })
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refusal: undefined })

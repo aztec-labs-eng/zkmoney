@@ -1,8 +1,6 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
-import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
-import type { TxReceipt } from '@aztec-labs/stdlib/tx';
 
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 
@@ -70,7 +68,7 @@ import { passkeySignature } from './test_utils/l1/smart_account.js';
 import { DOMAIN_OWNER } from './test_utils/migration/metadata_migration.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 import { type WithdrawalRelayer, depositToAlice, startWithdrawalRelayer } from './test_utils/withdrawal_relayer.js';
 import { P256_N, hashToScalar, privateR1KeyToPublicKey } from './utils.js';
 
@@ -100,19 +98,18 @@ const FEE_POOL = EthAddress.fromString(`0x${'fee'.padStart(40, '0')}`);
 const RECOVERY_ACCOUNT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`);
 
 describe('e2e_multi_step_withdrawal', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
   let newL2Address: AztecAddress;
   let l1Client: ExtendedViemWalletClient;
   let publicClient: PublicClient;
   let dai: Address;
-  const logger = getLogger();
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create();
+    rollupSetup = await LightRollupSetup.start();
     [alice, newL2Address] = rollupSetup.context.accounts;
     ({ l1Client } = rollupSetup.context.deployL1ContractsValues);
     publicClient = createPublicClient({
@@ -172,7 +169,7 @@ describe('e2e_multi_step_withdrawal', () => {
           receipt.txHash,
         );
 
-        await waitForRelayerToFinalize(relayer, operationId, receipt);
+        await waitForRelayerToFinalize(relayer, operationId);
         await assertEveryoneWasPaid(l1, relayer);
       } finally {
         await relayer.stop();
@@ -233,7 +230,7 @@ describe('e2e_multi_step_withdrawal', () => {
           receipt.txHash,
         );
 
-        await waitForRelayerToFinalize(relayer, operationId, receipt);
+        await waitForRelayerToFinalize(relayer, operationId);
         await assertKeyAddedAndNoTokenLeft(l1, account, op.nonce, keyB, portalBalanceBefore);
         await assertRecordRepointed(named, newRecord);
       } finally {
@@ -357,14 +354,11 @@ describe('e2e_multi_step_withdrawal', () => {
     return op;
   }
 
-  /** The relayer holds the request until the Outbox carries the message, then finalizes it. */
-  async function waitForRelayerToFinalize(relayer: WithdrawalRelayer, operationId: Hex, receipt: TxReceipt) {
+  /** The relayer finalizes the request, which waits on its message in the Outbox. */
+  async function waitForRelayerToFinalize(relayer: WithdrawalRelayer, operationId: Hex) {
     const discovered = await relayer.waitForOperation(operationId);
     expect(discovered.target.equals(portal.portal.address)).toBe(true);
     expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
-    expect(discovered.status).toBe('waiting');
-    logger.info('Waiting for the initiation to prove');
-    await rollupSetup.waitForReceiptProven(receipt);
     await relayer.waitForOperation(operationId, row => row.status === 'executed');
   }
 

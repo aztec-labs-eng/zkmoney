@@ -53,7 +53,7 @@ Design documents and scorecards that came from oxide with the code they describe
 | --- | --- | --- |
 | `current` | [`oxide-periphery/relayer.md`](oxide-periphery/relayer.md) | Relayer: the L1 operations users broadcast on L2, and how the relayer finds, prices, and executes them. |
 | `current` | [`oxide-periphery/subsidy.md`](oxide-periphery/subsidy.md) | Subsidies: the relayer transaction they pay for, and why liveness and no farming hold. |
-| `current` | [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md) | FPC fee-juice funding through the FPCFunder contract. |
+| `current` | [`oxide-periphery/fpc-funding.md`](oxide-periphery/fpc-funding.md) | FPC fee-juice funding: the fee converter, the FeePool, and the FeePool funder. |
 | `current` | [`oxide-periphery/l1-user-account-management.md`](oxide-periphery/l1-user-account-management.md) | L1 user accounts: NameRegistry, OxideAccount, AccountMetadataRegistry, Resolver, RegistrationController, and NamePortal. |
 | `current` | [`oxide-periphery/resolver-gateway.md`](oxide-periphery/resolver-gateway.md) | Resolver gateway: the versioned gateway deployment, the live alias and the native bb backend. |
 | `contributor` | [`oxide-periphery/migration-tests.md`](oxide-periphery/migration-tests.md) | Inter-rollup migration tests: each pull request moves user funds from every old release to the code under test. |

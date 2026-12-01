@@ -6,7 +6,6 @@ import { PasskeyEnvelopeError, StoredAddressMismatchError, WalletError } from "@
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
-import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,
   pinnedMiss,
@@ -76,7 +75,7 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "a passkey set too large to read",
-      () => new PasskeySetUnreadError(),
+      () => new WalletError("passkey.setUnread"),
       "enter",
       { refusal: { name: "PasskeySetUnreadError" } },
     ],

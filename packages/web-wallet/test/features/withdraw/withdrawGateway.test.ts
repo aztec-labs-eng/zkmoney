@@ -3,6 +3,7 @@
  * executor pays it out of the burned amount, and the record is the only place the sheet can learn
  * what the recipient is left with, since nothing reads it back off chain.
  */
+import { WalletError } from "@obsidion/core/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { testPage, testCore, closeTestSession } from "../../support/page"
@@ -261,7 +262,7 @@ describe("submitSponsoredWithdrawal", () => {
 
   it("drops the seeded record when the stage callback cancels before the burn", async () => {
     const cancel = (stage: string) => {
-      if (stage === "proving") throw new Error("Cancelled")
+      if (stage === "proving") throw new WalletError("aborted", "Cancelled")
     }
     await expect(submitSponsoredWithdrawal(deps(), RECIPIENT, D120, cancel)).rejects.toThrow(
       /Cancelled/,
@@ -314,9 +315,7 @@ describe("submitSponsoredWithdrawal", () => {
       parseUnits(String(LIMIT), 18) + 1n,
       vi.fn(),
     )
-    await expect(run).rejects.toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "withdraw.overPublicLimit" })
     expect(screen).not.toHaveBeenCalled()
     expect(over.tokenService.exitToL1PrivateSponsored).not.toHaveBeenCalled()
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(

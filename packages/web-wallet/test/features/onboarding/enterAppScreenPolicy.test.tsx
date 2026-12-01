@@ -41,10 +41,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", async () => ({
   enterWithPasskey: h.enterWithPasskey,
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-    name = "PasskeySetUnreadError"
-  },
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")

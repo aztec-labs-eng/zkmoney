@@ -35,6 +35,7 @@ import {
 import { openL1Wallet } from "../../../src/session/l1Wallet"
 import { testPlatform, testWagmi } from "../../support/page"
 import { answered, testQuery } from "../../support/query"
+import { DISCONNECTED, fakeL1Wallet } from "../../support/fakeL1Wallet"
 
 const RECIPIENT = getAddress(`0x${"11".repeat(20)}`)
 const BASE = 8453
@@ -196,8 +197,6 @@ function harness(
     saved: [],
     outcome: { start() {}, updateStage() {}, finish() {}, cancel() {} },
     handOff: { current: null },
-    openPicker: () => {},
-    pickerShown: () => false,
     onClose: () => void closed++,
   })
   const flow = openWithdrawFlow(deps, inputs)
@@ -212,6 +211,33 @@ const atReview = (): WithdrawState => ({
   history: ["address", "amount", "review"],
   amount: { text: "20", side: "from", maxed: false },
   review: { feeAtomic: dai("0.1"), changed: false },
+})
+
+describe("openWithdrawFlow: a wallet the picker connects", () => {
+  const ANOTHER = getAddress(`0x${"33".repeat(20)}`)
+  /** At the amount step for RECIPIENT, with the picker up for another wallet. */
+  function picking() {
+    const l1 = fakeL1Wallet()
+    const { flow } = harness(withdrawInitial({ recipient: RECIPIENT, atAmount: true }, 1), {
+      l1Wallet: l1.wallet,
+    })
+    l1.view.set({ ...DISCONNECTED, pickerOpen: true })
+    flow.walletPicked()
+    return { flow, l1 }
+  }
+
+  it("becomes the recipient when it connects while the picker is up", () => {
+    const { flow, l1 } = picking()
+    l1.connect(ANOTHER)
+    expect(flow.state.get().chosen?.recipient).toBe(ANOTHER)
+  })
+
+  it("is not the recipient once the picker closed before it connected", () => {
+    const { flow, l1 } = picking()
+    l1.set({ pickerOpen: false })
+    l1.connect(ANOTHER)
+    expect(flow.state.get().chosen?.recipient).toBe(RECIPIENT)
+  })
 })
 
 describe("openWithdrawFlow: submit", () => {

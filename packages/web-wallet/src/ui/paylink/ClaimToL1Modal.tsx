@@ -1,14 +1,14 @@
+import { errorMessage } from "../../errors/catalog"
 import { Modal } from "../parts/Modal"
 import { useMemo, useRef, useState } from "react"
 import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   type SavedL1Wallet,
   swapFloorAtomic,
   withdrawalFeeDisplay,
   paylinkWindowRevert,
-  WalletError,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
@@ -246,7 +246,7 @@ export function ClaimToL1Modal({
     setPhase("working")
     setStage("building")
     setRepriced(false)
-    const cancellation = new Error("Cancelled")
+    const cancellation = new WalletError("aborted", "Cancelled")
     cancelled.current = false
     try {
       const bridgeQuote =
@@ -360,7 +360,7 @@ export function ClaimToL1Modal({
   if (!ready || !amountAtomic || directFeePending) confirmTitle = claimCopy.confirm.connecting
   if (busy) confirmTitle = busyLabel
   const limitNotice = limitProblem && (
-    <LimitReason reason={withdrawalLimitRefusal(limitProblem, "link")} />
+    <LimitReason reason={errorMessage(withdrawalLimitRefusal(limitProblem, "link"))} />
   )
 
   const facts = (

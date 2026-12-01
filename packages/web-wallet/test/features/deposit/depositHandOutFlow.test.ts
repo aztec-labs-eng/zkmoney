@@ -76,7 +76,6 @@ function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
     () => ({ sheetOpen }),
     () => ({ handle: "alice", account: ACCOUNT, addresses: source }),
     records.readonly,
-    String,
     testPlatform(),
   )
   const screen = new AbortController()

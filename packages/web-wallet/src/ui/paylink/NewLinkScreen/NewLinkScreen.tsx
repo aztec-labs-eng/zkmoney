@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
@@ -154,7 +155,7 @@ export function NewLinkScreen() {
     outcome.start("building")
     setPhase("working")
     setStage("building")
-    const cancellation = new Error("Cancelled")
+    const cancellation = new WalletError("aborted", "Cancelled")
     cancelled.current = false
     link.current = null
     try {
