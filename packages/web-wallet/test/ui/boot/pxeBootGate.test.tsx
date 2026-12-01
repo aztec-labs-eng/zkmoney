@@ -5,6 +5,7 @@
  * fault, never the default RPC's provider key.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import type { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { PortalIdentityCall } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
@@ -225,12 +226,12 @@ describe("verifiedIdentity", () => {
       const reads = identityReads(h.config as never, l1, node)
       void verifiedIdentity(analytics, h.config as never, reads).then(
         () => (outcome = "resolved"),
-        (e: Error) => (outcome = e.name),
+        (e: WalletError) => (outcome = e.code),
       )
       await vi.advanceTimersByTimeAsync(29_000)
       expect(outcome).toBeUndefined()
       await vi.advanceTimersByTimeAsync(1_000)
-      expect(outcome).toBe("NodeUnreachableError")
+      expect(outcome).toBe("node.unreachable")
     } finally {
       vi.useRealTimers()
     }
@@ -338,7 +339,14 @@ describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
     const { reportBootFailure } = await import("../../../src/app/pxeBoot")
     const target = { bootStartedAt: undefined, attempts: 0 }
-    reportBootFailure(analytics, e, h.config as never, target, h.showReportableError)
+    reportBootFailure(
+      analytics,
+      e,
+      h.config as never,
+      target,
+      () => Date.now(),
+      h.showReportableError,
+    )
   }
   const bootFailedCode = () =>
     fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code

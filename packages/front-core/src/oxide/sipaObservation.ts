@@ -14,6 +14,7 @@ import {
   type TokenTransfer,
 } from "@obsidion/sdk"
 import { logger } from "../utils/logger"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 
 /** One SIPA address to observe. */
 export interface SipaSubject {
@@ -174,16 +175,13 @@ export async function observeSipas(
     const senders = sendersOf(deposit, byCommitment.get(deposit.recipientCommitment) ?? [], out)
     let owner: string | undefined = senders[0]
     if (senders.length > 1) {
-      const emitters = await readSweepEmitters(publicClient, deposit.txHash, deposit.index).catch(
-        (err: unknown) => {
-          logger.warn(
-            `[sipaObservation] could not read which SIPA swept deposit ${deposit.index}:`,
-            err,
-          )
-          return null
-        },
+      const emitters = await bestEffort(
+        "tx.receiptUnread",
+        readSweepEmitters(publicClient, deposit.txHash, deposit.index).catch((err: unknown) => {
+          throw new WalletError("tx.receiptUnread", `deposit ${deposit.index}`, { cause: err })
+        }),
       )
-      if (emitters === null) {
+      if (!emitters) {
         for (const key of senders) unread.add(key)
         continue
       }
@@ -221,13 +219,13 @@ async function readHoldings(
   tokens: readonly Address[],
 ): Promise<{ timestamp?: bigint; balances: Map<string, Map<string, bigint>> } | undefined> {
   if (addresses.length === 0) return { balances: new Map() }
-  return readSipaHoldingsAtHead(
-    publicClient,
-    addresses.map((sipa) => ({ sipa, tokens })),
-  ).catch((err: unknown) => {
-    logger.warn("[sipaObservation] holdings read failed:", err)
-    return undefined
-  })
+  return bestEffort(
+    "balance.unread",
+    readSipaHoldingsAtHead(
+      publicClient,
+      addresses.map((sipa) => ({ sipa, tokens })),
+    ),
+  )
 }
 
 /**

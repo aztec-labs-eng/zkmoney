@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   accountRecordState,
   collectOnboardingKeys,
@@ -33,8 +34,10 @@ import { sourceSavingsDeposits } from "./sourceSavingsDeposits"
 import { sourceSweptDeposits } from "./sourceSipaSources"
 import { oldVersionScope } from "./oldVersionBalance"
 import type { UpgradeLockPage } from "./upgradeLock"
-import { FREEZE_POLL_MS, ManifestUnavailableError, pause } from "./freezeWatch"
-import { SourceBusyError } from "../../migration/migrationErrors"
+import { FREEZE_POLL_MS, pause } from "./freezeWatch"
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 export const webMetadataMigrationKey = (
   current: OxideEnvTuple,
@@ -117,20 +120,16 @@ export async function createWebMetadataMigration(params: {
   const { config, chain: pageChain, platform } = params.own.page
   // Folds contract reads, such as the migration subsidy's, into Multicall3 calls.
   const client = pageChain.l1MulticallClient()
-  const keys = await collectOnboardingKeys(
-    { auth: params.auth, page: params.own.page },
-    params.account,
-  )
+  const keys = await collectOnboardingKeys({ auth: params.auth }, params.account)
   const { own } = params
   const storageId = own.namespace.id
   const balances = own.balanceStore
   const { credentialId } = own.device.get()
-  if (!storageId || !balances || !platform.session.stillCommitted(own))
-    throw platform.errors.sessionChanged()
+  if (!storageId || !balances || !platform.session.stillCommitted(own)) throw sessionChanged()
   // The run is one session's: another account, or this account under another passkey, ends it.
   const checkSession = () => {
     if (!platform.session.stillCommitted(own) || own.device.get().credentialId !== credentialId) {
-      throw platform.errors.sessionChanged()
+      throw sessionChanged()
     }
   }
   const key = webMetadataMigrationKey(params.current, params.historic, params.account)
@@ -173,7 +172,9 @@ export async function createWebMetadataMigration(params: {
    */
   const usableRoute = async (destinationPortal: Address, operationExecutor: Address) => {
     const { deployment } = await pageChain.oxideDeployment.read().catch((error) => {
-      throw new ManifestUnavailableError(error)
+      throw new WalletError("config.unread", "The oxide manifest could not be read", {
+        cause: error,
+      })
     })
     try {
       const route = migrationRouteFor(
@@ -200,7 +201,7 @@ export async function createWebMetadataMigration(params: {
     })
   const lockNow = <T>(fn: () => Promise<T>) =>
     platform.storage.locks.holdIfFree(lockName, async (held) => {
-      if (!held) throw new SourceBusyError()
+      if (!held) throw new WalletError("migration.sourceBusy")
       checkSession()
       return fn()
     })
@@ -211,7 +212,9 @@ export async function createWebMetadataMigration(params: {
     tokenService: params.toTokenService,
     current: params.current,
     metadataCurrent: await pageChain.feeTokenBridgeTuple.read().catch((error) => {
-      throw new ManifestUnavailableError(error)
+      throw new WalletError("config.unread", "The oxide manifest could not be read", {
+        cause: error,
+      })
     }),
     ...(params.recoveryOnly ? { recoveryOnly: true } : {}),
     client,
@@ -271,8 +274,8 @@ export async function createWebMetadataMigration(params: {
           context.destination.operationExecutor,
         )
         if (!route && !params.withdrawal)
-          // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-          throw new Error(
+          throw new WalletError(
+            "migration.noRoute",
             `The new version lists no migration route for ${params.historic.portal} yet`,
           )
         const generation = await chain.session.refundRuntime({
@@ -363,7 +366,8 @@ export async function createWebMetadataMigrationQuietly(
     try {
       return await createWebMetadataMigration(params)
     } catch (error) {
-      if (!(error instanceof ManifestUnavailableError) || signal.aborted) throw error
+      if (!(error instanceof WalletError && error.code === "config.unread") || signal.aborted)
+        throw error
       console.warn("[migration] the manifest could not be read; trying again:", error)
       onUnavailable?.()
       await pause(retryMs, signal)

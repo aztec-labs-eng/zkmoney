@@ -66,8 +66,8 @@ export interface PaylinkRescanDeps {
   token: { address: string; symbol: string; decimals: number }
   /** First block to scan when no cursor is stored. Default 1, the lowest PXE accepts. */
   fromBlock?: number
-  /** Stands in for a funding tx whose block time cannot be read. Defaults to Date.now. */
-  now?: () => number
+  /** The page's wall time, ms epoch: it stands in for a funding tx whose block time cannot be read. */
+  now: () => number
 }
 
 export interface PaylinkRescanResult {
@@ -323,7 +323,7 @@ async function writePayout(
 }
 
 async function blockTime(deps: PaylinkRescanDeps, blockNumber: number): Promise<number> {
-  return (await deps.source.blockTimestampMs(blockNumber)) ?? (deps.now ?? Date.now)()
+  return (await deps.source.blockTimestampMs(blockNumber)) ?? deps.now()
 }
 
 /** Single USD-pegged asset; the activity feed multiplies amount × price, as the create rows do. */

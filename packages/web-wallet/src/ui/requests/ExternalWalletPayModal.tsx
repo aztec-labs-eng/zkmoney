@@ -209,15 +209,8 @@ export function ExternalWalletPayModal({
   // The address stays on screen, but nothing offers to pay an amount the limits or known capacity
   // refuse. The amount is never changed to fit.
   const over = fixedAmountLimits(route, valuation)?.over ?? capacityHold(eligibility)
-  const flow = useScreenFlow(
-    {
-      over: !!over,
-      canFund,
-      connected: !!l1.account,
-      openPicker: l1.openPicker,
-      pickerShown: l1.pickerShown,
-    },
-    (latest) => openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
+  const flow = useScreenFlow({ over: !!over, canFund, connected: !!l1.account }, (latest) =>
+    openPayFlow({ l1Wallet: page.l1Wallet, start }, latest),
   )
   const pay = useStore(flow.state)
   const { opening, sent } = pay

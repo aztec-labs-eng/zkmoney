@@ -6,6 +6,7 @@ import {
   isPhysicalOnly,
   providerSlugFor,
 } from "@obsidion/passkey-web"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import {
@@ -67,15 +68,15 @@ export function LocalPasskeyHint() {
       countShowing: () => countHintShowing(database, HINT_SHOWINGS),
       saveDismissed: () => savePrefs(database, { localPasskeyHintShown: String(HINT_SHOWINGS) }),
     },
-    (latest) => {
-      let shown: boolean
-      try {
-        shown = localPasskeyHintApplies(liveHintReaders(device.get()))
-      } catch {
-        shown = false
-      }
-      return openPasskeyHintFlow(shown, latest)
-    },
+    (latest) =>
+      openPasskeyHintFlow(
+        bestEffortSync(
+          "invariant",
+          () => localPasskeyHintApplies(liveHintReaders(device.get())),
+          false,
+        ),
+        latest,
+      ),
   )
   if (!useStore(flow.show)) return null
   const passkey = currentUserAgentInfoSync().osFamily === "macos" ? copy.touchId : copy.savedHere

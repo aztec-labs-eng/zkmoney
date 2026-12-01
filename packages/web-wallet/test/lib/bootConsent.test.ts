@@ -23,7 +23,7 @@ describe("a boot failure after the wallet database closes", () => {
     bindSavedConsent(analytics, device)
     await closeWalletStore()
     const target = { bootStartedAt: undefined, attempts: 0 }
-    reportBootFailure(analytics, new Error("boom"), {} as never, target, vi.fn())
+    reportBootFailure(analytics, new Error("boom"), {} as never, target, () => Date.now(), vi.fn())
     expect(sent()).toEqual(events)
   })
 })

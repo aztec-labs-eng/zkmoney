@@ -4,7 +4,7 @@
  */
 import type { Address } from "viem"
 import { bestEffort } from "@obsidion/core/errors"
-import type { BridgeInProvider, Session } from "@obsidion/front-core"
+import { clockPasses, type BridgeInProvider, type Session } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import type { PageScreens } from "../app/sessionDeps"
 import type { PageLoaders } from "@obsidion/wallet-features/flows/pageChain"
@@ -55,13 +55,14 @@ export async function seedSavedWallets(session: Session, wallets: SavedL1Wallet[
     })
 }
 
-/** Runs each step `at` ms from now on the page's pace, until the page is leaving. */
+/** Runs each step `at` ms from now on the page's clock, until the page is leaving. */
 export function playJourney(
   session: Session,
   steps: { at: number; run: () => Promise<unknown> }[],
 ) {
+  const { now, seconds } = session.page
   for (const { at, run } of steps)
-    session.page.pace.after(at, () => {
+    void clockPasses(seconds, now() + at).then(() => {
       if (session.leaving.get() === "no") void bestEffort("unknown", run())
     })
 }

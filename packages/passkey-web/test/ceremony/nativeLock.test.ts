@@ -573,6 +573,20 @@ describe("the lock script", () => {
     expect(frozen.record()).toBe("held")
   })
 
+  it("records lost_race for every name when the page's globals cannot be read, and still publishes", () => {
+    const r = realm((r) => {
+      runInContext(
+        `Object.defineProperty(globalThis, "navigator", {
+          get: function () { throw new Error("blocked") },
+        })`,
+        r.context,
+      )
+    })
+    expect(() => r.run()).not.toThrow()
+    expect(r.record()).toEqual(Object.fromEntries(NAMES.map((name) => [name, "lost_race"])))
+    keptExactly(r, {})
+  })
+
   it("publishes each slot on its own: a held record still gets the kept slot, and the reverse", () => {
     const create = protonCreate()
     const recordHeld = realm((r) => {

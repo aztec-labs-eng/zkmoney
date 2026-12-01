@@ -11,6 +11,7 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
 import type { Address, Hex } from "viem"
 import {
+  createClock,
   memoryBackend,
   openDatabase,
   createWithdrawals,
@@ -202,7 +203,12 @@ const session = {
     pace,
     config: L1_CONFIG,
     // The web's own exits, over the injected wallet and the desktop bridge this suite stubs.
-    platform: { l1: browserL1Exits(L1_CONFIG as never, {} as never, pace) },
+    platform: {
+      l1: browserL1Exits(L1_CONFIG as never, {} as never, pace, () => ({
+        now: () => Date.now(),
+        seconds: createClock(1_000, () => Date.now()),
+      })),
+    },
     chain: {
       ...fakeReads({
         oxideTuple: async () => ({

@@ -134,8 +134,13 @@ export function __newPageLoadForTests(): void {
 }
 
 function load(platform: FunnelPlatform, account: string): Funnel {
+  const raw = bestEffortSync(
+    "storage.unavailable",
+    () => platform.storage.wallet.getItem(key(account)),
+    null,
+  )
   try {
-    return (JSON.parse(platform.storage.wallet.getItem(key(account)) ?? "{}") as Funnel) ?? {}
+    return (JSON.parse(raw ?? "{}") as Funnel) ?? {}
   } catch {
     return {}
   }

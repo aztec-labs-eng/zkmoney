@@ -6,6 +6,7 @@ import { AccountServiceClient } from "../../oxide/accountServiceClient"
 import { normalizeTag } from "../../utils/normalizeTag"
 import { lookup } from "../runtime/lookup"
 import type { QueryFactory } from "../runtime/query"
+import { within } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 import { requireTupleField, type RegistrationPageChain } from "./registrationFacts"
 import type { SignupStash } from "./signupStash"
@@ -70,22 +71,16 @@ export async function probeNameAvailability(
   page: NamePage,
   handle: string,
   grantToken?: string,
+  signal?: AbortSignal,
 ): Promise<NameProbe> {
   const unknown: NameProbe = { status: "unknown", grantValid: false, grantBound: false }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // The client's read retries would stretch the per-request timeout to several seconds.
-  const deadline = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-    timer = setTimeout(
-      () => reject(new WalletError("timeout", "Name availability timed out")),
-      TIMEOUT_MS,
-    )
-  })
   try {
-    const { status, blocked, grantValid, grantBound } = await Promise.race([
+    // The tuple read counts against the same deadline as the request.
+    const { status, blocked, grantValid, grantBound } = await within(
       readAvailability(page, handle, grantToken),
-      deadline,
-    ])
+      "name availability",
+      { ms: TIMEOUT_MS, signal },
+    )
     if (!isStatus(status)) return unknown
     const availability =
       status === "reserved" && blocked ? "blocked-reserved" : blocked ? "blocked" : status
@@ -96,8 +91,6 @@ export async function probeNameAvailability(
     }
   } catch {
     return unknown
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -118,7 +111,7 @@ export type ProbePage = NamePage & { query: QueryFactory }
 /** The claim server's answer for a tag and grant. Each new reader probes afresh. */
 export function nameProbes(page: ProbePage) {
   return page.query<[string, string | undefined], NameProbe>("nameProbe", {
-    load: (handle, grantToken) => probeNameAvailability(page, handle, grantToken),
+    load: (handle, grantToken, signal) => probeNameAvailability(page, handle, grantToken, signal),
     stale: 0,
   })
 }

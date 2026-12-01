@@ -8,6 +8,7 @@ import {
   accountKitOf,
   amountBucket,
   bestEffort,
+  clockPasses,
   lapTimer,
   memoryStore,
   requestAmountBucket,
@@ -28,7 +29,6 @@ import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import {
-  RecipientNotUpgradedError,
   recipientUpgraded,
   runContactPay,
   type ContactSession,
@@ -72,7 +72,11 @@ export interface ContactPayDeps {
   ready(signal?: AbortSignal): Promise<unknown>
   /** The signed-in user's tag. */
   self(): string | undefined
-  pay(args: ContactPayArgs, onStage: (stage: PayStage) => void): Promise<{ txHash?: string }>
+  /** Sends or requests. A send that landed without saving the contact it was asked to says so. */
+  pay(
+    args: ContactPayArgs,
+    onStage: (stage: PayStage) => void,
+  ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
   /** The wallet token's logo and price, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and failures go, and how it tells a closed passkey prompt. */
@@ -242,7 +246,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
       dispatch({ type: "working" })
-      const cancellation = new Error("Cancelled")
+      const cancellation = new WalletError("aborted", "Cancelled")
       cancelled = false
       const elapsed = lapTimer(deps.clock.now)
       // Range only — never the exact amount or tag.
@@ -293,6 +297,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
             })
           }
         }
+        if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         if (isSend) return
         telemetry.event("request_created", {
           source: "contact",
@@ -302,14 +307,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // The screen going drops the beat.
         if (!shown || shown.aborted) return
         const { clock } = deps
-        const due = clock.now() + SENT_BEAT_MS
-        let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
-          if (clock.seconds.get() < due) return
-          beat?.()
-          beat = undefined
-          finish()
-        })
-        shown.addEventListener("abort", () => beat?.(), { once: true })
+        void clockPasses(clock.seconds, clock.now() + SENT_BEAT_MS, shown).then(
+          (passed) => passed && finish(),
+        )
       } catch (e) {
         // The screen went while a service rebuilt: nothing was sent.
         const gone = signal?.aborted === true && e instanceof WalletError && e.code === "aborted"
@@ -327,7 +327,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         }
         outcome.finish()
         // Nothing was sent and nothing failed: the sheet shows the hint.
-        if (e instanceof RecipientNotUpgradedError) {
+        if (e instanceof WalletError && e.code === "contact.notUpgraded") {
           dispatch({ type: "refused" })
           return
         }

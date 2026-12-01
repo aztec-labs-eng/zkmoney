@@ -21,6 +21,7 @@ import {
   type L1Wallet,
   type WalletPlatform,
   amountBucket,
+  clockPasses,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
@@ -50,8 +51,6 @@ export interface DepositScreenInputs {
   clearStart: () => void
   /** The desktop launcher sends with no connected wallet. */
   bridgeMode: boolean
-  /** The latest render's connect picker, or the connect it started. */
-  pickerShown: () => boolean
   /** Carries a held step on with the wallet as it is now. */
   resume: (kind: WalletKind | "pick", saved?: SavedL1Wallet) => void
   /** The shown address's funds are read: a coin is picked, and the page is no demo. */
@@ -88,7 +87,6 @@ export interface DepositScreenDeps {
   prover: ReadonlyStore<ProvingState>
   /** The saved send that holds new funding. */
   holds: ReadonlyStore<RecordSet<UnresolvedSend>>
-  friendlyError: (e: unknown) => string
 }
 
 export interface DepositScreenFlow {
@@ -154,7 +152,6 @@ export function openDepositScreenFlow(
     demoDepositAddress,
     prover,
     holds,
-    friendlyError,
   }: DepositScreenDeps,
   latest: () => DepositScreenInputs,
 ): DepositScreenFlow {
@@ -173,15 +170,14 @@ export function openDepositScreenFlow(
     () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
     source,
     records,
-    friendlyError,
     platform,
   )
   const dispatch = (event: DepositScreenEvent) =>
     state.set(depositScreenTransition(state.get(), event))
   let screen: AbortSignal | undefined
-  let handOff: (() => void) | undefined
+  let handOff: AbortController | undefined
   const dropHandOff = () => {
-    handOff?.()
+    handOff?.abort()
     handOff = undefined
     dispatch({ type: "copied", on: false })
   }
@@ -212,16 +208,19 @@ export function openDepositScreenFlow(
     quoted = { entry, off: entry.subscribe(report) }
   }
 
+  /** A connect was out at the wallet's last change: the account it lands came from the picker. */
+  let wasConnecting = false
   const settle = () => {
     const view = l1Wallet.view.get()
-    const { bridgeMode, pickerShown, resume } = latest()
+    const { bridgeMode, resume } = latest()
     const { waits } = state.get()
     const outcome = walletWaitOutcome(waits, {
       canFund: bridgeMode || !!view.account,
       account: view.account,
       accounts: view.accounts,
-      pickerOpen: view.reopening || pickerShown(),
+      pickerOpen: view.pickerOpen || view.connecting || wasConnecting,
     })
+    wasConnecting = view.connecting
     dispatch({
       type: "settled",
       connect: outcome.connect !== "wait",
@@ -378,10 +377,9 @@ export function openDepositScreenFlow(
       if (screen?.aborted) return
       dropHandOff()
       dispatch({ type: "copied", on: true })
-      const due = clock.now() + COPIED_MS
-      handOff = clock.seconds.subscribe(() => {
-        if (clock.seconds.get() < due) return
-        handOff?.()
+      const beat = (handOff = new AbortController())
+      void clockPasses(clock.seconds, clock.now() + COPIED_MS, beat.signal).then((passed) => {
+        if (!passed || beat.signal.aborted) return
         handOff = undefined
         dispatch({ type: "awaiting", on: true })
       })

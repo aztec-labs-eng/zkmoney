@@ -19,10 +19,7 @@ export default {
     retired: "Retired",
   },
   notClaimableYetTitle: "Not claimable yet",
-  notClaimableYet: "This link isn't claimable yet. Try again in a moment.",
   windowClosedTitle: "Window closed",
-  windowClosed:
-    "The window for this action has closed. Refresh the link to see what it offers now.",
   readyAnyMoment: "Ready to claim any moment now",
   readyIn: "Ready to claim in {countdown}",
   readyInAbout: "Ready to claim in about {countdown}",

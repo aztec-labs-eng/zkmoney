@@ -58,7 +58,7 @@ export function createAuthService(
   config: AuthConfig & { backupPasskeySettings: boolean },
   page: Pick<
     WebAlphaAuthServiceOptions,
-    "database" | "device" | "sessionLock" | "signing" | "analytics"
+    "database" | "device" | "sessionLock" | "signing" | "analytics" | "now"
   >,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {

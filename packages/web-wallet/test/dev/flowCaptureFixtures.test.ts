@@ -19,13 +19,9 @@ import {
 } from "../../scripts/ui-capture/fixtures/paylinks"
 import { runContactPay as runCaptureContactPay } from "../../scripts/ui-capture/fixtures/contact-pay"
 import { demoClaimFragments, demoFundingTxHash } from "../../src/dev/demoFixtures"
-import {
-  EmailPaylinkUnsupportedError,
-  type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { fundDeposit } from "../../scripts/ui-capture/fixtures/deposits"
 import { SIPA } from "../../scripts/ui-capture/fixtures/data"
-import { DesktopSendUnresolvedError } from "../../src/platform/desktopBridge"
 
 const demo = { enabled: true }
 
@@ -280,7 +276,7 @@ describe("capture service boundary contracts", () => {
     )
     await vi.runAllTimersAsync()
     const { error } = await sent
-    expect(error).toBeInstanceOf(DesktopSendUnresolvedError)
+    expect(error).toMatchObject({ code: "desktop.sendUnresolved" })
     expect(calls).toEqual([
       "preflight",
       "awaiting-browser",
@@ -394,9 +390,9 @@ describe("capture service boundary contracts", () => {
   )
 
   it("refuses an email link before creating a claim row", async () => {
-    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toThrow(
-      EmailPaylinkUnsupportedError,
-    )
+    await expect(claimSponsoredLink(deps, demoClaimFragments().email)).rejects.toMatchObject({
+      code: "paylink.emailUnsupported",
+    })
     expect(await capturePaylinkRows()).toEqual([])
     expect(events).toEqual([])
   })
