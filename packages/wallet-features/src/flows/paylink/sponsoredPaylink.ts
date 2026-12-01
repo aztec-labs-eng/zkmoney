@@ -919,10 +919,7 @@ export async function claimSponsoredLink(
         return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts)
       },
       (txHash) => txHash,
-      {
-        dropRetryable: opts?.dropRetryable,
-        failureCode: (e) => claimWindowRevertCode(paylinkWindowRevert(e)),
-      },
+      { dropRetryable: opts?.dropRetryable },
     )
   } finally {
     release?.()
@@ -1045,7 +1042,11 @@ async function claimSponsoredLinkFlow(
     )
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
+    throw windowCode
+      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
+      : failure
   } finally {
     submission.stop()
   }

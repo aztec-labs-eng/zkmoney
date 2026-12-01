@@ -16,7 +16,9 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
-import { operationRecord, testOperations } from "../../../support/operations"
+import { operationEntry, operationRecord, testOperations } from "../../../support/operations"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -119,7 +121,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
   await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { TxInFlightError, fixed } = await import("@obsidion/front-core")
+const { TxInFlightError, fixed, paylinkWindowRevert } = await import("@obsidion/front-core")
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
@@ -629,4 +631,32 @@ describe("a link's submit boundary", () => {
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toBeInstanceOf(TxInFlightError)
   })
+})
+
+describe("a claim its link's window refuses", () => {
+  const node = { getTxReceipt: async () => ({ status: TxStatus.PENDING }) }
+
+  it.each([
+    ["Assertion failed: window not open", "paylink.windowNotOpen"],
+    ["Invalid expiration timestamp", "paylink.windowClosed"],
+  ] as const)(
+    "fails with %j as %s, which its record keeps and the bell words",
+    async (text, code) => {
+      sends.claimSponsoredPaylink.mockImplementationOnce(
+        async (_params: unknown, _sponsor: unknown, { operationId }: { operationId: string }) => {
+          await testOperations().apply(operationId, { type: "handedOff", at: Date.now() })
+          throw new Error(text)
+        },
+      )
+      const err = await claimSponsoredLink(deps(node), "frag").catch((e: unknown) => e)
+      expect(err).toMatchObject({ code, message: text })
+      expect(claimWindowRevertCode(paylinkWindowRevert(err))).toBe(code)
+      const { operationId } = sends.claimSponsoredPaylink.mock.lastCall![2] as {
+        operationId: string
+      }
+      const record = operationRecord(operationId)!
+      expect(record).toMatchObject({ flow: "paylink-claim", state: "failed", failure: { code } })
+      expect(operationEntry(record)).toMatchObject({ description: errorCatalog[code].words })
+    },
+  )
 })

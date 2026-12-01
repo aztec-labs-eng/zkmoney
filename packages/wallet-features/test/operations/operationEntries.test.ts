@@ -70,62 +70,75 @@ describe("operationText", () => {
   })
 })
 
-describe("a failed record saved before failures were codes", () => {
-  const refused = (code: SponsorshipRefusalCode) => `$1. ${errorCatalog[code].words}`
-  it.each([
-    ["send", "Insufficient fee payer balance", "sponsorship.paused", refused("sponsorship.paused")],
-    [
-      "paylink-claim",
-      "Assertion failed: gas settings exceed whitelist max_fee",
-      "sponsorship.feesTooHigh",
-      refused("sponsorship.feesTooHigh"),
-    ],
-    [
-      "send",
-      "Assertion failed: allowance exhausted",
-      "sponsorship.allowanceExhausted",
-      refused("sponsorship.allowanceExhausted"),
-    ],
-    [
-      "paylink-claim",
-      "Assertion failed: allowance exhausted",
-      "unknown",
-      `$1. ${copy.failure.thrown}`,
-    ],
-    [
-      "paylink-claim",
-      "Assertion failed: window not open",
-      "paylink.windowNotOpen",
-      errorCatalog["paylink.windowNotOpen"].words,
-    ],
-    [
-      "paylink-claim",
-      "Invalid expiration timestamp",
-      "paylink.windowClosed",
-      errorCatalog["paylink.windowClosed"].words,
-    ],
-  ] as const)(
-    "a %s that failed with %j loads as %s and reads as it did",
-    async (flow, error, code, words) => {
-      const saved = {
-        operationId: "o",
-        flow,
-        summary: "$1",
-        state: "failed",
-        startedAt: 1,
-        endedAt: 2,
-      }
-      const entries = new Map([
-        ["acct/meta/operations", "2"],
-        ["acct/operations/o", encodeRecord({ ...saved, error, failure: { code: "unknown" } })],
-      ])
-      const operations = createOperations({
-        db: openDatabase(memoryBackend(entries)),
-        now: () => 3,
-      })
-      const [record] = await loadRecords(operations.view)
-      expect(record).toEqual({ ...saved, failure: { code } })
-      expect(operationText(record!, { interrupted: () => undefined }).description).toBe(words)
-    },
-  )
-})
+describe.each(["1", "2"])(
+  "a failed record a version %s store saved before failures were codes",
+  (version) => {
+    const refused = (code: SponsorshipRefusalCode) => `$1. ${errorCatalog[code].words}`
+    const exhausted = "Assertion failed: allowance exhausted"
+    it.each([
+      [
+        "send",
+        "Insufficient fee payer balance",
+        "sponsorship.paused",
+        refused("sponsorship.paused"),
+      ],
+      [
+        "paylink-claim",
+        "Assertion failed: gas settings exceed whitelist max_fee",
+        "sponsorship.feesTooHigh",
+        refused("sponsorship.feesTooHigh"),
+      ],
+      ...(["send", "withdraw", "paylink-create", "deposit", "request-link"] as const).map(
+        (flow) =>
+          [
+            flow,
+            exhausted,
+            "sponsorship.allowanceExhausted",
+            refused("sponsorship.allowanceExhausted"),
+          ] as const,
+      ),
+      ["paylink-claim", exhausted, "unknown", `$1. ${copy.failure.thrown}`],
+      [
+        "paylink-claim",
+        "Assertion failed: window not open",
+        "paylink.windowNotOpen",
+        errorCatalog["paylink.windowNotOpen"].words,
+      ],
+      [
+        "paylink-claim",
+        "Invalid expiration timestamp",
+        "paylink.windowClosed",
+        errorCatalog["paylink.windowClosed"].words,
+      ],
+      [
+        "migration-arrival",
+        "Insufficient fee payer balance",
+        "sponsorship.paused",
+        copy.migrationArrival,
+      ],
+    ] as const)(
+      "a %s that failed with %j loads as %s and reads as it did",
+      async (flow, error, code, words) => {
+        const saved = {
+          operationId: "o",
+          flow,
+          summary: "$1",
+          state: "failed",
+          startedAt: 1,
+          endedAt: 2,
+        }
+        const entries = new Map([
+          ["acct/meta/operations", version],
+          ["acct/operations/o", encodeRecord({ ...saved, error, failure: { code: "unknown" } })],
+        ])
+        const operations = createOperations({
+          db: openDatabase(memoryBackend(entries)),
+          now: () => 3,
+        })
+        const [record] = await loadRecords(operations.view)
+        expect(record).toEqual({ ...saved, failure: { code } })
+        expect(operationText(record!, { interrupted: () => undefined }).description).toBe(words)
+      },
+    )
+  },
+)

@@ -139,11 +139,6 @@ export interface RunOptions {
    * later try may get past leaves no record, so the retries do not fill the history.
    */
   dropRetryable?: boolean
-  /**
-   * The code of a failure the flow's own domain names from an error that carries none, such as a
-   * claim outside its window. Any other failure records the error's own code.
-   */
-  failureCode?: (err: unknown) => ErrorCode | undefined
 }
 
 /** Runs a begun operation's flow and ends its record by how the flow ended. */
@@ -181,7 +176,7 @@ async function operate<T>(
     const record = await bestEffort("unknown", operations.get(operationId))
     const failed = {
       type: "failed",
-      failure: { code: opts?.failureCode?.(err) ?? failureCodeOf(err) },
+      failure: { code: failureCodeOf(err) },
       at: page.now(),
     } as const
     if (err instanceof TxInFlightError) {
