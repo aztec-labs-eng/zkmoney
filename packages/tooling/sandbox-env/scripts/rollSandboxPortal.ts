@@ -348,7 +348,7 @@ function restartRelayers(
   const logDir = env("SANDBOX_LOG_DIR", "/tmp/webwallet-sandbox-logs")
   mkdirSync(logDir, { recursive: true })
   try {
-    execFileSync("pkill", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], { stdio: "ignore" })
+    execFileSync("pkill", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], { stdio: "ignore" })
   } catch {
     // nothing running
   }

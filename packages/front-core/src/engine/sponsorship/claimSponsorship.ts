@@ -53,7 +53,7 @@ import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { buildClaimSubscribeWitness } from "../registration/registrationAdapters"
 import {
   registrationGateWitness,
-  RegistrationPendingError,
+  registrationPendingError,
   type RegistrationPending,
 } from "./registrationRail"
 import { loadOxideGenerations } from "../page/oxideGenerations"
@@ -508,7 +508,7 @@ async function registrationSponsor(
     if ("gate" in found) return { ...sponsor.sponsor, subscribe: { gate: found.gate } }
     waiting ??= found
   }
-  throw new RegistrationPendingError(waiting ?? { pending: "message" })
+  throw registrationPendingError(waiting ?? { pending: "message" })
 }
 
 /**

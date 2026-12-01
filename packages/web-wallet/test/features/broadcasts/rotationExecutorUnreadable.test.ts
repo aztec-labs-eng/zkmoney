@@ -1,11 +1,6 @@
 /** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
-import {
-  BroadcastDeferred,
-  memoryBackend,
-  type BackupRotations,
-  type BroadcastJobOf,
-} from "@obsidion/front-core"
+import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   rotationExecutor,
@@ -34,6 +29,6 @@ describe("the rotation executor over records that do not read", () => {
       } as ExecutorSession,
     )
     const attempt = { onTxHash: async () => {} }
-    await expect(executor.send(job, attempt)).rejects.toBeInstanceOf(BroadcastDeferred)
+    await expect(executor.send(job, attempt)).rejects.toMatchObject({ code: "broadcast.deferred" })
   })
 })

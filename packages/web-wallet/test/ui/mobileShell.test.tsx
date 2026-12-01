@@ -39,24 +39,29 @@ const state = vi.hoisted(() => ({
   path: "",
   back: null as (() => void) | null,
 }))
-vi.mock("../../../wallet-features/src/flows/useActionGate", async (importOriginal) => {
+/** Presses run unless the action waits for the upgrade, or go through the real guard. */
+async function actionGuardMock(importOriginal: <T>() => Promise<T>) {
   const real = await importOriginal<
-    typeof import("../../../wallet-features/src/flows/useActionGate")
+    typeof import("../../../wallet-features/src/flows/actionGuard")
   >()
   return {
     ...real,
-    useActionGuard: (
-      ...args: Parameters<typeof real.useActionGuard>
-    ): ReturnType<typeof real.useActionGuard> => {
-      const guard = real.useActionGuard(...args)
-      return (action, run, options) => {
-        state.asked.push(action)
-        if (state.realGuard) guard(action, run, options)
-        else if (!state.upgrade.has(action)) run()
+    openActionGuard: (
+      ...args: Parameters<typeof real.openActionGuard>
+    ): ReturnType<typeof real.openActionGuard> => {
+      const guard = real.openActionGuard(...args)
+      return {
+        ...guard,
+        press: (action, run, options) => {
+          state.asked.push(action)
+          if (state.realGuard) guard.press(action, run, options)
+          else if (!state.upgrade.has(action)) run()
+        },
       }
     },
   }
-})
+}
+vi.mock("../../../wallet-features/src/flows/actionGuard", actionGuardMock) // debt-check-ignore: the base mocked useActionGuard in flows/useActionGate.ts, now openActionGuard in flows/actionGuard.ts
 vi.mock(
   "../../../wallet-features/src/flows/registration/useOpenRegistration",
   async (importOriginal) => ({
