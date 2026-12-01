@@ -59,6 +59,7 @@ export const components = {
   ExampleChip: { native: "ExampleChip" },
   FactBox: { web: "FactBox" },
   Field: { web: "TextField", native: "Field" },
+  Glass: { native: "Glass" },
   GlassRowCard: { web: "GlassRowCard" },
   GlyphShimmer: {
     native: "GlyphShimmer",
@@ -112,7 +113,9 @@ export const components = {
   RowChevron: { web: "RowChevron" },
   ScreenHeader: { native: "ScreenHeader" },
   ScreenNavBar: { web: "ScreenNavBar" },
+  SearchBar: { native: "SearchBar" },
   SearchField: { native: "SearchField" },
+  SearchOverlay: { native: "SearchOverlay" },
   SearchResultRow: { web: "SearchResultRow" },
   SettingsGroup: {
     native: "SettingsGroup",

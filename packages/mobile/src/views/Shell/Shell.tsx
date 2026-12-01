@@ -209,13 +209,9 @@ export function Shell({
       ],
     )
   }
-  const topBar = (
-    scroll: Animated.Value,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ) => (
+  const topBar = (scroll: Animated.Value) => (
     <TopBar scroll={scroll}>
-      {searching ? null : !account ? (
+      {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
         ) : onLogIn ? (
@@ -256,42 +252,37 @@ export function Shell({
         onRequest={onRequest}
         onDetail={onDetail}
         onAction={onAction}
-        onOpenChange={onSearching}
         disabled={!account}
       />
-      {!searching && (
-        <RoundButton
-          big
-          icon="qr-code"
-          iconSize={size.menuIcon}
-          label={copy.scan}
-          disabled={!account}
-          onPress={() => {
-            Keyboard.dismiss()
-            onScan()
-          }}
-        />
-      )}
-      {!searching && (
-        <RoundButton
-          big
-          icon="bell"
-          iconSize={size.menuIcon}
-          label={
-            unread > 0
-              ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
-                  count: unread,
-                })}`
-              : notificationsCopy.bell.label
-          }
-          disabled={!account}
-          dot={unread > 0}
-          onPress={() => {
-            Keyboard.dismiss()
-            onNotifications()
-          }}
-        />
-      )}
+      <RoundButton
+        big
+        icon="qr-code"
+        iconSize={size.menuIcon}
+        label={copy.scan}
+        disabled={!account}
+        onPress={() => {
+          Keyboard.dismiss()
+          onScan()
+        }}
+      />
+      <RoundButton
+        big
+        icon="bell"
+        iconSize={size.menuIcon}
+        label={
+          unread > 0
+            ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                count: unread,
+              })}`
+            : notificationsCopy.bell.label
+        }
+        disabled={!account}
+        dot={unread > 0}
+        onPress={() => {
+          Keyboard.dismiss()
+          onNotifications()
+        }}
+      />
     </TopBar>
   )
   return (
@@ -360,11 +351,7 @@ function Page({
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  topBar?(
-    scroll: Animated.Value,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ): ReactNode
+  topBar?(scroll: Animated.Value): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
@@ -372,7 +359,6 @@ function Page({
   const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
   const scroll = useRef(new Animated.Value(0)).current
-  const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
   const fixedScroll = useRef<ScrollViewInstance>(null)
   const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
@@ -385,11 +371,6 @@ function Page({
       paddingRight: sides.right,
     },
   ]
-  // The search's panel covers the page.
-  const hidden = {
-    accessibilityElementsHidden: searching,
-    importantForAccessibility: searching ? ("no-hide-descendants" as const) : ("auto" as const),
-  }
   const content = (
     <>
       {demo && (
@@ -408,7 +389,6 @@ function Page({
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           // The body's own bottom padding already clears the tab bar the keyboard covers.
           keyboardVerticalOffset={insets.bottom}
-          {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
         >
           <ScrollView
@@ -425,7 +405,6 @@ function Page({
         </KeyboardAvoidingView>
       ) : (
         <Animated.ScrollView
-          {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
@@ -452,15 +431,7 @@ function Page({
           {content}
         </Animated.ScrollView>
       )}
-      {searching && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={() => Keyboard.dismiss()}
-        />
-      )}
-      {topBar?.(scroll, searching, setSearching)}
+      {topBar?.(scroll)}
     </>
   )
 }

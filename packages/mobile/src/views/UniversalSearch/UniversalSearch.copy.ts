@@ -2,6 +2,8 @@
 export const copy = {
   sendToL1Wallet: "Send {amount} to {name}",
   withdrawToL1Wallet: "Withdraw {amount} to {name}",
+  /** The cross that empties the field. */
+  clear: "Clear",
   /** Proposed: the field's placeholder, which says it finds and sends. */
   placeholder: "Search or send",
   /** Proposed: over the commands the empty search offers to type. */
