@@ -74,6 +74,8 @@ export type ErrorCode =
   | "request.undelivered"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link or code that is malformed, tampered, or of an unknown format. */
+  | "request.linkInvalid"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
   | "messaging.anotherTab"
