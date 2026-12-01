@@ -54,6 +54,8 @@ import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createPayDetails } from "../payDetails/payDetails"
+import { createSplits } from "../splits/splits"
 import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
@@ -235,6 +237,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
   const receiveVisits = signIn ? createReceiveVisits() : null
+  const payDetails = signIn ? createPayDetails({ db }) : null
+  const splits = signIn ? createSplits({ db }) : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -279,6 +283,8 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     moves,
     receiveCodes,
     receiveVisits,
+    payDetails,
+    splits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -426,6 +432,10 @@ export function openSession(deps: SessionDeps): Session {
     receiveCodes: core.receiveCodes,
     /** Receive's showing now: its code and whether it was paid; a visitor has none. */
     receiveVisits: core.receiveVisits,
+    /** The account's other ways to get paid; a visitor has none. */
+    payDetails: core.payDetails,
+    /** The account's split bills; a visitor has none. */
+    splits: core.splits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */

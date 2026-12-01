@@ -140,6 +140,8 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import { payDetailsRebuild } from "./payDetails/payDetails"
+import { splitTasks } from "./splits/splits"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
@@ -354,6 +356,7 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "requests"
 
 type Listed = readonly [TaskGroup, Task]
 
@@ -1017,6 +1020,14 @@ export function sessionFront(
       now: page.now,
     }),
   }
+  /** What the account's other ways to pay and its split bills read; null for a visitor. */
+  const requesting = signedIn && {
+    ...session,
+    network: page.config.network,
+    requests: signedIn.requests,
+    sipaAddresses,
+    xmtpClient: messaging?.client ?? null,
+  }
   const tasks: Listed[] = [
     ...tagged("bridgeIn", [bridgeIns.tracker, bridgeIns.rebuild]),
     // They need the page's wallet: demo mode has none, so they never run.
@@ -1028,6 +1039,19 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("requests", [
+      ...(core.payDetails && account
+        ? [
+            payDetailsRebuild({
+              wallet,
+              contractService,
+              payDetails: core.payDetails,
+              auth: page.auth,
+            }),
+          ]
+        : []),
+      ...(requesting ? splitTasks(requesting) : []),
+    ]),
     ...tagged("reorg", [
       reorg({
         wallet,

@@ -25,7 +25,7 @@ import {
 } from "@obsidion/sdk"
 import type { OperationHandle } from "@obsidion/wallet-features/operations/operations"
 import {
-  announceCode,
+  announceLink,
   codePayload,
   publishCode,
   requestLinkSummary,
@@ -141,7 +141,7 @@ describe("codePayload", () => {
   })
 })
 
-describe("announceCode", () => {
+describe("announceLink", () => {
   beforeEach(() => {
     session = openTestSession({ auth, primed })
   })
@@ -151,7 +151,7 @@ describe("announceCode", () => {
     const { wallet, sent } = fakeWallet()
     const op = handle()
     const key = randomLinkKey()
-    await announceCode(depsOver(wallet), key, bytes, op)
+    await announceLink(depsOver(wallet), LinkKind.Request, key, [bytes], op)
 
     const { rail } = await loadClaimFpcPolicy(contractService as never, RAIL_REGISTERED)
     const announce = await linkAnnounceInteraction(
@@ -184,7 +184,7 @@ describe("announceCode", () => {
       deadline: "2",
     })
     const { wallet, sent } = fakeWallet()
-    await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())
+    await announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle())
     expect(sent.map(({ payload }) => payload.calls[0]!.name)).toEqual(["subscribe"])
     expect(
       await session.subscriptionChecks
@@ -201,9 +201,13 @@ describe("announceCode", () => {
         throw refused
       }),
     )
-    const thrown = await announceCode(depsOver(wallet), randomLinkKey(), bytes, handle()).catch(
-      (e: unknown) => e,
-    )
+    const thrown = await announceLink(
+      depsOver(wallet),
+      LinkKind.Request,
+      randomLinkKey(),
+      [bytes],
+      handle(),
+    ).catch((e: unknown) => e)
     expect(thrown).toBeInstanceOf(TxInFlightError)
     expect(thrown).toMatchObject({ txHash: TX, cause: refused })
   })
@@ -212,9 +216,9 @@ describe("announceCode", () => {
     session.subscriptionChecks = checksHolding(true)
     const refused = new Error("rejected")
     const { wallet } = fakeWallet(() => Promise.reject(refused))
-    await expect(announceCode(depsOver(wallet), randomLinkKey(), bytes, handle())).rejects.toBe(
-      refused,
-    )
+    await expect(
+      announceLink(depsOver(wallet), LinkKind.Request, randomLinkKey(), [bytes], handle()),
+    ).rejects.toBe(refused)
   })
 })
 

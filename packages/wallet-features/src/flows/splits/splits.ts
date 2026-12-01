@@ -1,0 +1,365 @@
+/**
+ * The account's split bills. A split is one link record under a key the master secret derives from
+ * the split's index, and one outgoing request per share. Saving one publishes it in one sponsored tx
+ * with no passkey; each change to a share's state publishes its next version, so every payer
+ * holding the link sees who has paid. A new device counts the splits back up from the chain.
+ */
+import { hexToBytes, type Hex } from "viem"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import {
+  encodeSplit,
+  readSplit,
+  signerKitOf,
+  sipaDeploymentTag,
+  splitLinkKey,
+  splitShareRequestId,
+  splitShareRows,
+  splitWithRequestStates,
+  task,
+  type FoundSplit,
+  type Page,
+  type QueryFactory,
+  type Requests,
+  type Session,
+  type Split,
+  type SplitPayer,
+  type Splits,
+  type Task,
+} from "@obsidion/front-core/headless"
+import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
+import { flowCancelled } from "../../operations/flowCancelled"
+import { runOperation } from "../../operations/operations"
+import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
+import copy from "../../splits/splits.copy"
+import { requestBroadcaster } from "../contacts/inbox"
+import { verifyTag } from "../contacts/registryResolution"
+import { resolveXmtpAddress } from "../contacts/requestActions"
+import { announceOutgoingRequest } from "../contacts/requestFlow"
+import type { SipaAddresses } from "../deposit/sipaAddresses"
+import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
+import { announceLink } from "../requests/shortRequest"
+import { shortSplitUrl } from "../shortLinks"
+
+/** What the split flows read of the session. */
+export type SplitSession = PayDetailsSession &
+  Pick<Session, "db" | "identity" | "token" | "network" | "sipaDeposits" | "xmtpClient"> & {
+    page: Page
+    splits: Splits | null
+    requests: Requests
+    sipaAddresses: SipaAddresses | null
+  }
+
+type SignerKit = Awaited<ReturnType<typeof signerKitOf>>
+
+/** A new split as its screen settles it: every amount in the account token's base units. */
+export interface NewSplit {
+  note: string
+  mineAtomic: bigint
+  shares: readonly { payer: SplitPayer; amountAtomic: bigint }[]
+  /** The pay methods the split shows; none shows no other ways to pay. */
+  ways: readonly number[]
+}
+
+export interface CreatedSplit {
+  index: number
+  /** The link every payer opens. */
+  url: string
+  /** The tagged shares whose request did not reach their payer's wallet. */
+  unsent: readonly number[]
+}
+
+/** Every chain read of the split indexes stops after this many, so a pass has a fixed budget. */
+const MAX_SPLIT_SCAN = 64
+
+const storeOf = (session: Pick<SplitSession, "splits">): Splits => {
+  if (!session.splits) throw new WalletError("wallet.notReady", "a visitor has no splits")
+  return session.splits
+}
+
+async function keyAt(session: Pick<SplitSession, "auth">, index: number): Promise<LinkKey> {
+  const secret = await session.auth.getSecretKey()
+  if (!secret) throw new WalletError("wallet.notReady", "no master secret")
+  return splitLinkKey(secret, index)
+}
+
+/** The split's link: the seed under its key, as the payer's page reads it. */
+export async function splitUrl(session: SplitSession, index: number): Promise<string> {
+  const { seed } = await keyAt(session, index)
+  return shortSplitUrl(session.page.platform.links, seed, session.network)
+}
+
+/** Publishes version `version` of split `index` as the Operation the bell reports. */
+function publish(
+  session: SplitSession,
+  kit: SignerKit,
+  key: LinkKey,
+  version: number,
+  split: Split,
+  operationId: string,
+): void {
+  const payloads = linkRecordPayloads({ version, bytes: encodeSplit(split) })
+  const { operations, page } = session
+  void bestEffort(
+    "unknown",
+    runOperation(
+      session,
+      flowCancelled(page.platform),
+      { operationId, flow: "split", summary: copy.summary },
+      async (op) => {
+        // No screen waits on it, so the bell reports how it ends.
+        await operations.apply(operationId, { type: "handedOff", at: page.now() })
+        await announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op)
+      },
+    ),
+  )
+}
+
+const operationIdOf = (index: number, version: number) =>
+  `split_${index}_${version}_${crypto.randomUUID()}`
+
+/** The first index past every split this device holds and the chain has. */
+async function nextIndex(session: SplitSession, kit: SignerKit): Promise<number> {
+  const store = storeOf(session)
+  await store.ready
+  const held = store.view.get().records
+  let index = held.length ? Math.max(...held.map((r) => r.index)) + 1 : 0
+  for (let read = 0; read < MAX_SPLIT_SCAN; read++, index++) {
+    const { seed } = await keyAt(session, index)
+    if (!(await readSplit(kit.wallet.node, kit.contractService, seed))) return index
+  }
+  throw new WalletError("unknown", "too many splits to count")
+}
+
+/** Sends each tagged share's request to its payer's wallet; returns the shares it did not reach. */
+async function announceShares(
+  session: SplitSession,
+  networkId: string,
+  rows: ReturnType<typeof splitShareRows>,
+  token: Split["token"],
+): Promise<number[]> {
+  const broadcaster = requestBroadcaster(session)
+  const unsent: number[] = []
+  for (const [share, row] of rows.entries()) {
+    if (row.kind !== "contact") continue
+    const delivered =
+      !!broadcaster &&
+      !!row.requesterTag &&
+      (await announceOutgoingRequest(row, {
+        broadcaster,
+        resolveXmtpAddress: (tag) => resolveXmtpAddress(session, tag),
+        requesterTag: row.requesterTag,
+        networkId,
+        token,
+      }))
+    if (!delivered) unsent.push(share)
+  }
+  return unsent
+}
+
+/**
+ * Saves a new split under the account's next index: the split and its share requests in one write,
+ * then its publish as an Operation, then each tagged share's request to its payer. An open place
+ * is paid at the split's own deposit address, when the account has one ready. A tag with no
+ * account refuses the split before anything is saved.
+ */
+export async function createSplit(session: SplitSession, input: NewSplit): Promise<CreatedSplit> {
+  const store = storeOf(session)
+  const identity = session.identity.get().value
+  if (!identity?.handle || !session.token)
+    throw new WalletError("wallet.notReady", "no name or token yet")
+  const kit = await signerKitOf(session)
+  const info = await (await session.token.ready()).fetchTokenInformation()
+  for (const { payer } of input.shares)
+    if ("tag" in payer && !(await verifyTag(session.page, payer.tag)))
+      throw new WalletError("contact.unregistered", payer.tag, { data: { tag: payer.tag } })
+  const open = input.shares.some(({ payer }) => "open" in payer)
+  const ready =
+    open && session.sipaAddresses
+      ? await bestEffort(
+          "receive.addressUnread",
+          session.sipaAddresses.readyAddress(CODE_ADDRESS_MAX_AGE_MS),
+        )
+      : null
+  const origin = ready ? (await session.sipaDeposits.get(ready.address))?.origin : undefined
+  const payDetails = input.ways.length ? await payDetailsRef(session, input.ways) : undefined
+  const split: Split = {
+    createdAt: Math.floor(session.page.now() / 1000) * 1000,
+    note: input.note.trim(),
+    token: { address: info.address, decimals: info.decimals, symbol: info.symbol },
+    requester: { tag: identity.handle, ...(identity.address && { address: identity.address }) },
+    mineAtomic: input.mineAtomic,
+    shares: input.shares.map(({ payer, amountAtomic }) => ({ payer, amountAtomic, state: "owed" })),
+    ...(payDetails && { payDetails }),
+    ...(ready &&
+      origin && { deposit: { address: ready.address, deployment: sipaDeploymentTag(origin) } }),
+    cancelled: false,
+  }
+  // Refuse a split the record could not hold before anything is saved.
+  encodeSplit(split)
+  const index = await nextIndex(session, kit)
+  const key = await keyAt(session, index)
+  const version = 1
+  const operationId = operationIdOf(index, version)
+  const networkId = kit.wallet.networkId
+  const rows = splitShareRows(split, index, key.seed, networkId)
+  await session.db.write(async (w) => {
+    await store.apply({ type: "saved", index, version, operationId, ...split }, w)
+    for (const row of rows) await session.requests.add(row, w)
+  })
+  publish(session, kit, key, version, split, operationId)
+  const unsent = await announceShares(session, networkId, rows, split.token)
+  return {
+    index,
+    url: shortSplitUrl(session.page.platform.links, key.seed, session.network),
+    unsent,
+  }
+}
+
+const splitOf = ({
+  index: _index,
+  version: _version,
+  operationId: _operationId,
+  ...split
+}: Split & { index?: number; version: number; operationId?: string }): Split => split
+
+/**
+ * Publishes split `index` again as its next version with `change` applied to the newest this
+ * device or the chain holds, one version past both, so readers never keep an older one.
+ */
+async function republish(
+  session: SplitSession,
+  kit: SignerKit,
+  index: number,
+  change: (split: Split) => Split,
+): Promise<LinkKey> {
+  const store = storeOf(session)
+  await store.ready
+  const held = store.view.get().records.find((r) => r.index === index)
+  if (!held) throw new WalletError("unknown", `no split ${index}`)
+  const key = await keyAt(session, index)
+  const found = await readSplit(kit.wallet.node, kit.contractService, key.seed)
+  const split = change(splitOf(found && found.version > held.version ? found : held))
+  const version = Math.max(found?.version ?? 0, held.version) + 1
+  const operationId = operationIdOf(index, version)
+  await store.apply({ type: "saved", index, version, operationId, ...split })
+  publish(session, kit, key, version, split, operationId)
+  return key
+}
+
+/** The requester confirms share `share` of split `index` was paid another way. */
+export async function confirmSharePaid(
+  session: SplitSession,
+  index: number,
+  share: number,
+): Promise<void> {
+  const kit = await signerKitOf(session)
+  const key = await republish(session, kit, index, (split) => ({
+    ...split,
+    shares: split.shares.map((s, i) => (i === share ? { ...s, state: "paidOutside" } : s)),
+  }))
+  await session.requests.markPaidOutside(splitShareRequestId(key.seed, share))
+}
+
+/** The requester stops asking: nobody pays split `index` any more. */
+export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
+  const kit = await signerKitOf(session)
+  const key = await republish(session, kit, index, (split) => ({ ...split, cancelled: true }))
+  const held = storeOf(session)
+    .view.get()
+    .records.find((r) => r.index === index)
+  for (const [share, s] of (held?.shares ?? []).entries())
+    if (s.state === "owed") await session.requests.cancel(splitShareRequestId(key.seed, share))
+}
+
+/** Publishes split `index` again as it stands, for a publish that failed. */
+export async function publishSplitAgain(session: SplitSession, index: number): Promise<void> {
+  await republish(session, await signerKitOf(session), index, (split) => split)
+}
+
+/** Sends tagged share `share` of split `index` to its payer's wallet again. */
+export async function sendShareAgain(
+  session: SplitSession,
+  index: number,
+  share: number,
+): Promise<boolean> {
+  const held = storeOf(session)
+    .view.get()
+    .records.find((r) => r.index === index)
+  if (!held) return false
+  const { seed } = await keyAt(session, index)
+  const row = await session.requests.get(splitShareRequestId(seed, share))
+  if (!row) return false
+  const kit = await signerKitOf(session)
+  const unsent = await announceShares(session, kit.wallet.networkId, [row], held.token)
+  return unsent.length === 0
+}
+
+/** A failed read of the chain tries again after a minute, backing off to an hour. */
+const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
+
+/**
+ * The account's split Tasks. `splitsRebuild` counts the splits up from the chain once per session,
+ * with their share requests: what a new device has never seen. `splitsPublish` publishes a split's
+ * next version whenever a share's request reads paid, or unpaid after a reorg, so payers see it.
+ */
+export function splitTasks(session: SplitSession): Task[] {
+  const store = session.splits
+  if (!store || !session.account) return []
+  const account = session.account
+  const needs = { wallet: session.wallet, contractService: session.contractService, account }
+  const rebuild = task("splitsRebuild", {
+    needs,
+    after: { historyAtHead: true },
+    every: "once",
+    backoff: BACKOFF,
+    run: async ({ wallet, contractService }) => {
+      for (let index = 0; index < MAX_SPLIT_SCAN; index++) {
+        const { seed } = await keyAt(session, index)
+        const found = await readSplit(wallet.node, contractService, seed)
+        if (!found) return
+        const { version, ...split } = found
+        await session.db.write(async (w) => {
+          await store.apply({ type: "found", index, version, ...split }, w)
+          for (const row of splitShareRows(split, index, seed, wallet.networkId))
+            await session.requests.addIfAbsent(row, w)
+        })
+      }
+    },
+  })
+  const sync = task("splitsPublish", {
+    needs,
+    on: { requests: session.requests.view, loaded: session.requests.loaded, held: store.view },
+    every: "once",
+    backoff: BACKOFF,
+    run: async ({ wallet, contractService, account, requests, loaded, held }) => {
+      if (!loaded || !held.loaded) return
+      const kit = { wallet, contractService, account }
+      for (const record of held.records) {
+        if (record.cancelled || !splitWithRequestStates(record, record.index, requests)) continue
+        await republish(
+          session,
+          kit,
+          record.index,
+          (split) => splitWithRequestStates(split, record.index, requests) ?? split,
+        )
+      }
+    },
+  })
+  return [rebuild, sync]
+}
+
+/**
+ * A split by the seed its link carries (0x-hex), read through `node`. A browser with no account has
+ * no contract service; the bundled locator still finds it. Payers see shares turn paid, so it reads
+ * again after a minute.
+ */
+export function splitReads(
+  query: QueryFactory,
+  node: () => Pick<AztecNode, "getPrivateLogsByTags">,
+) {
+  return query<[string], FoundSplit | null>("split", {
+    load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
+    stale: 60_000,
+  })
+}

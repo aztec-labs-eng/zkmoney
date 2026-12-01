@@ -16,7 +16,7 @@ import {
   bytesToBase64Url,
   claimFpcSponsoredFee,
   findLinkPayloads,
-  linkAnnounceInteraction,
+  linkAnnounceInteractions,
   type LinkKey,
   LinkKind,
   type LinkLocatorClasses,
@@ -41,13 +41,14 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
 /**
- * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * Publish payloads signed by a link's key: one sponsored call each, in one tx, no passkey. The FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
-export async function announceCode(
+export async function announceLink(
   deps: AnnounceDeps,
+  kind: LinkKind,
   key: LinkKey,
-  bytes: Uint8Array,
+  payloads: readonly Uint8Array[],
   op: OperationHandle,
 ) {
   const { operationId } = op
@@ -55,14 +56,8 @@ export async function announceCode(
   const user = account.getAddress()
   const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
     await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
-  const announce = await linkAnnounceInteraction(
-    wallet,
-    contractService,
-    LinkKind.Request,
-    key,
-    bytes,
-  )
-  const innerCalls = (await announce.request()).calls
+  const announces = await linkAnnounceInteractions(wallet, contractService, kind, key, payloads)
+  const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap((r) => r.calls)
   // The locator matches the rail's `ByAny` entry: no class witness.
   const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
   const payload = subscribe
@@ -131,7 +126,7 @@ export async function publishCode(
       async (op) => {
         // No screen waits on it, so the bell reports how it ends.
         await operations.apply(operationId, { type: "handedOff", at: session.page.now() })
-        await announceCode(deps, key, bytes, op)
+        await announceLink(deps, LinkKind.Request, key, [bytes], op)
       },
     )
   } catch (e) {

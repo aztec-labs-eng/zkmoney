@@ -55,6 +55,18 @@ export default {
       failed: "Request link not published",
       busy: "Waiting for your request link",
     },
+    "pay-details": {
+      live: "Saving",
+      settled: "Other ways to pay saved",
+      failed: "Other ways to pay not saved",
+      busy: "Waiting for your other ways to pay to save",
+    },
+    "split": {
+      live: "Publishing",
+      settled: "Split ready",
+      failed: "Split not published",
+      busy: "Waiting for your split",
+    },
     "migration": {
       live: "Upgrading",
       failed: "Upgrade failed",
