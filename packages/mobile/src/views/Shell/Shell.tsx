@@ -5,6 +5,7 @@ import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
+  Animated,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +13,8 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -207,11 +210,11 @@ export function Shell({
     )
   }
   const topBar = (
-    scrolled: boolean,
+    scroll: Animated.Value,
     searching: boolean,
     onSearching: (searching: boolean) => void,
   ) => (
-    <TopBar scrolled={scrolled}>
+    <TopBar scroll={scroll}>
       {searching ? null : !account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
@@ -358,7 +361,7 @@ function Page({
   demo: boolean
   onEnd?(): void
   topBar?(
-    scrolled: boolean,
+    scroll: Animated.Value,
     searching: boolean,
     onSearching: (searching: boolean) => void,
   ): ReactNode
@@ -368,7 +371,7 @@ function Page({
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
-  const [scrolled, setScrolled] = useState(false)
+  const scroll = useRef(new Animated.Value(0)).current
   const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
   const fixedScroll = useRef<ScrollViewInstance>(null)
@@ -421,7 +424,7 @@ function Page({
           </ScrollView>
         </KeyboardAvoidingView>
       ) : (
-        <ScrollView
+        <Animated.ScrollView
           {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
           automaticallyAdjustKeyboardInsets
@@ -432,19 +435,22 @@ function Page({
             // A shorter page, such as another page or filter, starts the paging over.
             if (height < endedAt.current) endedAt.current = 0
           }}
-          onScroll={(e) => {
-            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-            setScrolled(contentOffset.y > 8)
-            // Within a screen of the end, once per length: the rows it adds move the end away.
-            const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-            if (!onEnd || !near || endedAt.current === contentSize.height) return
-            endedAt.current = contentSize.height
-            onEnd()
-          }}
+          // The top bar's fill follows the offset on the UI thread.
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+            useNativeDriver: true,
+            listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+              // Within a screen of the end, once per length: the rows it adds move the end away.
+              const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+              if (!onEnd || !near || endedAt.current === contentSize.height) return
+              endedAt.current = contentSize.height
+              onEnd()
+            },
+          })}
           contentContainerStyle={body}
         >
           {content}
-        </ScrollView>
+        </Animated.ScrollView>
       )}
       {searching && (
         <Pressable
@@ -454,7 +460,7 @@ function Page({
           onPress={() => Keyboard.dismiss()}
         />
       )}
-      {topBar?.(scrolled, searching, setSearching)}
+      {topBar?.(scroll, searching, setSearching)}
     </>
   )
 }
