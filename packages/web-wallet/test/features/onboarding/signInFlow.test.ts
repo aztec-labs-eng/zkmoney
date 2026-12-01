@@ -406,7 +406,7 @@ describe("the field", () => {
 
   it("a tag no account holds whose credential list names passkeys: Login asks exactly those", async () => {
     const { flow, io, lastEntry, failures } = await open()
-    io.lookup.mockResolvedValueOnce({ kind: "notFound", listed: ["cred-ledger", "cred-backup"] })
+    io.lookup.mockResolvedValueOnce({ kind: "notFound", listed: ["cred-root", "cred-backup"] })
     await typeTag(flow, "alice")
     expect(flow.state.get().notice).toBeUndefined()
     expect(flow.submitReady()).toBe(true)
@@ -416,7 +416,7 @@ describe("the field", () => {
     await flush()
     expect(lastEntry()).toMatchObject({
       tag: "alice",
-      hints: { credentialIds: ["cred-ledger", "cred-backup"] },
+      hints: { credentialIds: ["cred-root", "cred-backup"] },
     })
   })
 

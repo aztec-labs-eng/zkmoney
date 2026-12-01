@@ -20,6 +20,7 @@ import {
   peekClaimStash,
   probeNameAvailability,
   type RememberedAccount,
+  credentialsListedUnder,
   requireTupleField,
   reservedNameHashes,
   type SignInKey,
@@ -288,13 +289,10 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /** The credential ids the tag's credential list names: the passkeys whose authenticators store nothing. */
-  const credentialsListed = async (tag: string) => {
-    const wallet = valueOf(session.wallet)
-    const contractService = valueOf(session.contractService)
-    if (!wallet || !contractService) throw new WalletError("wallet.notReady")
-    const ensDomain = requireTupleField(await session.page.chain.oxideTuple.read(), "ensDomain")
-    const reads = session.page.recoveryReads(wallet, contractService)
-    return reads.credentials(composeWireNameHash(tag, ensDomain))
+  const credentialsListed = async (tag: string, signal: AbortSignal) => {
+    const tuple = await session.page.chain.oxideTuple.read(signal)
+    const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
+    return credentialsListedUnder(session.page.recoveryLogs, nameHash, signal)
   }
 
   /**
@@ -302,12 +300,12 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
    * listed, and L1 reads nothing.
    */
   const tagReads = session.page.query<[string, boolean], TagRead>("signInTag", {
-    load: async (tag, listed) => {
+    load: async (tag, listed, signal) => {
       if (listed) return { kind: "listed" }
       const found = await io.lookup(tag, {
         page: session.page,
         resolveTag: resolveSignInTag,
-        listed: credentialsListed,
+        listed: (typed) => credentialsListed(typed, signal),
       })
       if (found.kind !== "notFound") return { kind: "read", found, reserved: false }
       const { status } = await io.probeName(session.page, tag)
