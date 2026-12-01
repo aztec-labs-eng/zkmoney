@@ -607,7 +607,12 @@ describe("XmtpInboxReceiverDriver", () => {
       const xmtp = buildFakeXmtp({ conversations: [convA] })
       const receiver = acceptingRequestReceiver()
       const storage = new AccountDb()
-      const driver = buildDriver({ xmtp, requestReceiver: receiver, storage, requestBudgetPerCycle: 2 })
+      const driver = buildDriver({
+        xmtp,
+        requestReceiver: receiver,
+        storage,
+        requestBudgetPerCycle: 2,
+      })
       await driver.pollOnce()
       // History imported below the cursor.
       convA.messages.unshift(requestMsg("r1", 100), requestMsg("r2", 200))
