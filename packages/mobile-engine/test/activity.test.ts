@@ -406,11 +406,11 @@ describe("openActivity", () => {
     untilClaimable: nowSec + 86_400,
     refundableUntil: nowSec + 3_600,
   } as PaylinkRecord
-  const sources = (links: PaylinkRecord[]): FeedSources =>
+  const sources = (links: PaylinkRecord[], operations: never[] = []): FeedSources =>
     ({
       rows: { records: [], loaded: true, failed: false },
       links: { records: links, loaded: true, failed: false },
-      operations: { records: [], loaded: true, failed: false },
+      operations: { records: operations, loaded: true, failed: false },
       requests: [],
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
@@ -424,10 +424,10 @@ describe("openActivity", () => {
       catchingUp: false,
       now: nowSec * 1000,
     } as FeedSources)
-  const opened = (links: PaylinkRecord[]) => {
+  const opened = (links: PaylinkRecord[], operations: never[] = []) => {
     const chainClock = memoryStore<ChainTime | undefined>(undefined)
     const activity = openActivity({
-      feed: memoryStore(sources(links)).readonly,
+      feed: memoryStore(sources(links, operations)).readonly,
       wallet: { networkId: "net" } as never,
       account: { getAddress: () => ({ toString: () => ME }) } as never,
       network: "testnet" as never,
@@ -451,6 +451,34 @@ describe("openActivity", () => {
     expect(before).not.toHaveProperty("cancellable")
     chainClock.set({ seconds: nowSec, lead: undefined })
     expect(linkItem(activity)).toMatchObject({ kind: "paylink", cancellable: true })
+  })
+
+  it("withholds a made link's cancel while one runs, and offers it again once that one failed", () => {
+    const refund = (state: "local" | "sent" | "failed", txHash?: string) =>
+      ({
+        operationId: "op-1",
+        flow: "paylink-reclaim",
+        state,
+        startedAt: nowSec * 1000,
+        ...(txHash && { txHash }),
+        kind: "paylink-refund",
+        payload: {
+          networkId: "net",
+          token: made.token,
+          amountAtomic: "3000000000000000000",
+          flavor: "direct",
+          linkId: made.id,
+        },
+      } as never)
+    const cancellableWith = (link: PaylinkRecord, op: never) => {
+      const { activity, chainClock } = opened([link], [op])
+      chainClock.set({ seconds: nowSec, lead: undefined })
+      return linkItem(activity)
+    }
+    expect(cancellableWith(made, refund("local"))).not.toHaveProperty("cancellable")
+    const sent = { ...made, refundTxHash: "0xr1", refundKind: "cancel" } as PaylinkRecord
+    expect(cancellableWith(sent, refund("sent", "0xr1"))).not.toHaveProperty("cancellable")
+    expect(cancellableWith(sent, refund("failed", "0xr1"))).toMatchObject({ cancellable: true })
   })
 
   it("finds the link a cancel names by its activity id, and no other", () => {
