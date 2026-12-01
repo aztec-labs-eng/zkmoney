@@ -1,9 +1,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { DepositSubsidyAbi, OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { OperationExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import { LegacyOperationExecutorAbi } from "@obsidion/l1-contracts/legacy_operation_executor.js"
-import { readUsdPerEth, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
-  WEI_PER_ETH,
   estimateL1OperationFeeValues,
   quoteL1Operation,
   readOperationExecutorVersion,
@@ -13,6 +11,7 @@ import {
 import type { BroadcastL1Operation } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { decodeFunctionResult, numberToHex, type Address, type Hex, type PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
+import { readTokenUnitsPerEth } from "@obsidion/app-client/price_oracle/price_oracle.js"
 import { RoutedPriceOracle } from "@obsidion/app-client/price_oracle/routed_price_oracle.js"
 import { withTipMargin } from "./tipQuote.js"
 
@@ -91,8 +90,8 @@ export interface BackupSweepQuote {
   baseFeePerGas: bigint
   maxFeePerGas: bigint
   maxPriorityFeePerGas: bigint
-  /** The subsidy's ETH/USD feed answer, 8 decimals. */
-  usdPerEth: bigint
+  /** Payout-token units that one ETH is worth. */
+  tokenWeiPerEth: bigint
 }
 
 export class UnprofitableSweepError extends Error {
@@ -117,7 +116,7 @@ export class RevertingSweepError extends Error {
  * Prices a rotation's deploy-and-sweep as the relayer will: the SIPA is given `funding` of the token
  * by storage override, the operation is simulated once for its payout and once more with that
  * payout as the executor's floor for the gas it covers, and the relayer's floor is that gas at the
- * quote price off the subsidy's own feed.
+ * quote price in the payout token.
  */
 export async function quoteBackupSweep(
   client: QuoteClient & Pick<PublicClient, "getCode">,
@@ -128,7 +127,6 @@ export async function quoteBackupSweep(
     sender: Address
     sipa: Address
     token: Address
-    depositSubsidy: Address
     /** The token the SIPA holds when it is swept. */
     funding: bigint
   },
@@ -139,19 +137,16 @@ export async function quoteBackupSweep(
     calldata: `0x${args.operation.calldata.toString("hex")}` as Hex,
     payoutToken: args.operation.payoutToken.toString() as Address,
   }
-  const [version, balanceOfSlot, feed, quoteBlock] = await Promise.all([
+  const [version, balanceOfSlot, chainId, quoteBlock] = await Promise.all([
     readOperationExecutorVersion(client, executor),
     findBalanceOfSlot(client, args.token),
-    client.readContract({
-      address: args.depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "PRICE_FEED",
-    }) as Promise<Address>,
+    client.getChainId(),
     client.getBlock({ blockTag: "latest" }),
   ])
-  const [feeValues, usdPerEth] = await Promise.all([
+  const priceOracle = new RoutedPriceOracle(client, BigInt(chainId))
+  const [feeValues, tokenWeiPerEth] = await Promise.all([
     estimateL1OperationFeeValues(client, quoteBlock),
-    readUsdPerEth(client, EthAddress.fromString(feed)),
+    readTokenUnitsPerEth(priceOracle, EthAddress.fromString(operation.payoutToken)),
   ])
   const stateOverrides = [
     {
@@ -191,13 +186,7 @@ export async function quoteBackupSweep(
       priced.error,
     )
   }
-  const floor = relayerGasCost(
-    version,
-    priced.gasToCover,
-    quoteBlock,
-    feeValues,
-    weiToUSD(WEI_PER_ETH, usdPerEth),
-  )
+  const floor = relayerGasCost(version, priced.gasToCover, quoteBlock, feeValues, tokenWeiPerEth)
   return {
     payout,
     floor,
@@ -206,7 +195,7 @@ export async function quoteBackupSweep(
     baseFeePerGas: priced.baseFeePerGas,
     maxFeePerGas: feeValues.maxFeePerGas,
     maxPriorityFeePerGas: feeValues.maxPriorityFeePerGas,
-    usdPerEth,
+    tokenWeiPerEth,
   }
 }
 
