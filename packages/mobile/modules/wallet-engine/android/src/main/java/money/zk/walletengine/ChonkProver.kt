@@ -8,6 +8,7 @@ import android.util.Log
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -21,6 +22,12 @@ internal object ZkmProverV6 {
     crsDir: String,
     lowMemory: Boolean,
   ): String?
+
+  /** Adds one step to a streamed proof. Null on success, else the reason, which ends the proof. */
+  @JvmStatic external fun step(stepPath: String, crsDir: String, first: Boolean): String?
+
+  /** Proves a streamed proof's steps into `outDir`. Null on success, else the reason. */
+  @JvmStatic external fun finish(outDir: String): String?
 }
 
 /**
@@ -148,6 +155,74 @@ internal object ChonkProver {
       context.assets.open("${crs.name}/$SEED").use { input ->
         file.outputStream().use { input.copyTo(it) }
       }
+    }
+  }
+
+  /**
+   * A streamed proof's steps and its finish run in order on this thread, with the stack that
+   * barretenberg proves on, while the page makes the next steps.
+   */
+  private val streamThread = Executors.newSingleThreadExecutor { Thread(null, it, "zkm-prover", 8L shl 20) }
+
+  /** The open streamed proof's folder, and when its first step arrived. Only `streamThread` touches them. */
+  private var streamed: File? = null
+  private var streamedSince = 0L
+
+  /** Adds one step, which the page's `serializePrivateExecutionSteps` wrote as a list of one. */
+  suspend fun step(context: Context, step: ByteArray, first: Boolean) = onStream {
+    if (first) {
+      streamed?.deleteRecursively()
+      streamed = File(work(context), UUID.randomUUID().toString()).apply { mkdirs() }
+      streamedSince = SystemClock.elapsedRealtime()
+      seed(context, crs(context).apply { mkdirs() })
+      Log.i(TAG, "streamed proof started")
+    }
+    val run = streamed ?: throw Failed("stream", "no streamed proof is open")
+    val file = File(run, "step.msgpack").apply { writeBytes(step) }
+    try {
+      ZkmProverV6.step(file.path, crs(context).path, first)?.let {
+        streamed = null
+        run.deleteRecursively()
+        Log.w(TAG, "streamed proof failed at a step")
+        throw Failed("stream step", it)
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  /** Proves the streamed steps, after every step sent before this call. */
+  suspend fun finish(context: Context): Proof = onStream {
+    val run = streamed ?: throw Failed("stream", "no streamed proof is open")
+    streamed = null
+    try {
+      val started = SystemClock.elapsedRealtime()
+      val out = File(run, "out")
+      ZkmProverV6.finish(out.path)?.let {
+        Log.w(TAG, "streamed proof failed at finish")
+        throw Failed("framework", it)
+      }
+      val now = SystemClock.elapsedRealtime()
+      Log.i(
+        TAG,
+        String.format(
+          Locale.ROOT,
+          "streamed proof ok, finish took %.2f s, %.2f s since the first step",
+          (now - started) / 1000.0,
+          (now - streamedSince) / 1000.0,
+        ),
+      )
+      Proof(File(out, "proof").readBytes(), File(out, "proof.compressed").readBytes())
+    } finally {
+      run.deleteRecursively()
+    }
+  }
+
+  private suspend fun <T> onStream(body: () -> T): T = suspendCancellableCoroutine { continuation ->
+    streamThread.execute {
+      runCatching(body)
+        .onSuccess { continuation.resume(it) }
+        .onFailure { continuation.resumeWithException(it) }
     }
   }
 

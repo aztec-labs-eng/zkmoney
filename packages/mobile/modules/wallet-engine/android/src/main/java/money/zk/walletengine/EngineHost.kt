@@ -85,7 +85,7 @@ internal class EngineHost(activity: Activity) {
           }),
         })
         const handlers = { $BRIDGE: handler("$BRIDGE") }
-        if ($prover) handlers.${ChonkProver.HANDLER} = handler("${ChonkProver.HANDLER}")
+        if ($prover) handlers.${ChonkProver.HANDLER} = Object.freeze({ ...handler("${ChonkProver.HANDLER}"), streams: true })
         Object.defineProperty(window, "webkit", {
           value: Object.freeze({ messageHandlers: Object.freeze(handlers) }),
         })
@@ -319,25 +319,52 @@ internal class EngineHost(activity: Activity) {
    * keeps running while it proves.
    */
   private fun prove(body: Any?, answer: (Any?, String?) -> Unit) {
+    if (body is JSONObject) return stream(body, answer)
     val steps = (body as? String)?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
       ?: return answer(null, "the steps are not base64")
     val hold = lifecycle.hold()
     scope.launch {
       try {
-        val proof = ChonkProver.prove(activity.applicationContext, activity.intent, steps)
-        val encoder = Base64.getEncoder()
-        answer(
-          JSONObject()
-            .put("proof", encoder.encodeToString(proof.fields))
-            .put("compressed", encoder.encodeToString(proof.compressed)),
-          null,
-        )
+        answer(proofReply(ChonkProver.prove(activity.applicationContext, activity.intent, steps)), null)
       } catch (e: Exception) {
         answer(null, e.message ?: e.toString())
       } finally {
         hold.end()
       }
     }
+  }
+
+  /**
+   * A streamed proof's message: `{ step, first }` adds a step, as base64, and `{ finish: true }`
+   * replies with the proof as `prove` does. The app runs them in the order the page sent them.
+   */
+  private fun stream(body: JSONObject, answer: (Any?, String?) -> Unit) {
+    val finish = body.optBoolean("finish")
+    val step = if (finish) null else body.optString("step").let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
+      ?: return answer(null, "the step is not base64")
+    val context = activity.applicationContext
+    val hold = lifecycle.hold()
+    scope.launch {
+      try {
+        if (step != null) {
+          ChonkProver.step(context, step, body.optBoolean("first"))
+          answer(null, null)
+        } else {
+          answer(proofReply(ChonkProver.finish(context)), null)
+        }
+      } catch (e: Exception) {
+        answer(null, e.message ?: e.toString())
+      } finally {
+        hold.end()
+      }
+    }
+  }
+
+  private fun proofReply(proof: ChonkProver.Proof): JSONObject {
+    val encoder = Base64.getEncoder()
+    return JSONObject()
+      .put("proof", encoder.encodeToString(proof.fields))
+      .put("compressed", encoder.encodeToString(proof.compressed))
   }
 
   /** The page's answer to one of the app's requests. */

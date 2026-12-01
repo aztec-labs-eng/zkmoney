@@ -29,6 +29,21 @@ int @ZKM_PROVE@(const char* inputs_path,
                 char* err,
                 int err_len);
 
+/// Adds one step to a streamed proof, so proving starts while the PXE makes the next steps.
+///
+/// step_path  a file that holds one private execution step, as serializePrivateExecutionSteps
+///            writes a list of one.
+/// crs_dir    as for @ZKM_PROVE@. Only the first step's folder counts.
+/// first      non-zero starts a new streamed proof, and drops one left open.
+///
+/// Returns 0 on success and 1 on failure, with the reason in err. A failure ends the streamed proof.
+/// Streamed proofs take normal memory mode, and take turns with @ZKM_PROVE@.
+int zkm_stream_step(const char* step_path, const char* crs_dir, int first, char* err, int err_len);
+
+/// Proves a streamed proof's steps and writes the proof to out_dir as @ZKM_PROVE@ does. The
+/// streamed proof ends either way.
+int zkm_stream_finish(const char* out_dir, char* err, int err_len);
+
 #ifdef __cplusplus
 }
 #endif
