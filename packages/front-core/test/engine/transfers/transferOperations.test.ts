@@ -322,10 +322,12 @@ describe("the reorg monitor: operations", () => {
     const settle = async (operationId: string, txHash: string, failed?: boolean) => {
       await operations.begin(sendOp({ operationId }))
       await operations.apply(operationId, { type: "sent", txHash })
-      // A flow that saw the chain turn its send down fails it with its own message.
+      // A flow that saw the chain turn its send down fails it with its own code.
       await operations.apply(
         operationId,
-        failed ? { type: "failed", at: now, error: "dropped" } : { type: "settled", at: now },
+        failed
+          ? { type: "failed", at: now, failure: { code: "tx.failed" } }
+          : { type: "settled", at: now },
       )
     }
     await settle("reorged", "0x1")
