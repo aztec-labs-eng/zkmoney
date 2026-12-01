@@ -12,6 +12,8 @@ const lint = migrated({
     "src/core/**/*.ts",
     "src/oxide/**/*.ts",
     "src/storageMigrations/**/*.ts",
+    "src/xmtp/**/*.ts",
+    "src/utils/**/*.ts",
   ],
   // Two polls in core/ keep their own waits until their owners replace them: the migration run's,
   // with ZKM-1625's Task, and the rotation driver's, which ZKM-1944 (#4835) moves into the engine.
@@ -23,6 +25,8 @@ const lint = migrated({
     "src/core/rotation/!(rotationDriver).ts",
     "src/oxide/**/*.ts",
     "src/storageMigrations/**/*.ts",
+    "src/xmtp/**/*.ts",
+    "src/utils/**/*.ts",
   ],
   // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
   // engine's timers.
