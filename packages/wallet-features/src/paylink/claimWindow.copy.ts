@@ -18,8 +18,6 @@ export default {
     expired: "Expired",
     retired: "Retired",
   },
-  notClaimableYetTitle: "Not claimable yet",
-  windowClosedTitle: "Window closed",
   readyAnyMoment: "Ready to claim any moment now",
   readyIn: "Ready to claim in {countdown}",
   readyInAbout: "Ready to claim in about {countdown}",

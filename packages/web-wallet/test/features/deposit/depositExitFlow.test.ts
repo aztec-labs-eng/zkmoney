@@ -15,7 +15,8 @@ import {
   type SipaProcessingState,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
 import {
   openDepositExitFlow,
@@ -61,7 +62,7 @@ let unsubscribe = () => {}
 beforeEach(async () => {
   states.set(new Map())
   reported.length = 0
-  unsubscribe = subscribeErrorModal((payload) => reported.push(payload))
+  unsubscribe = onReported((payload) => reported.push(payload))
   const stateFor = (address: string) => states.get().get(address.toLowerCase())
   await openTestSession({
     wallet: {},
@@ -171,7 +172,10 @@ describe("an exit's run", () => {
     const failing = world({ exits: { recover: () => Promise.reject(new Error("rpc down")) } })
     await failing.flow.run("recover")
     expect(failing.closed).not.toHaveBeenCalled()
-    expect(reported.map((p) => p.context)).toEqual([undefined, "deposit:recovery"])
+    expect(reported.map((p) => [p.context, !!p.showReport])).toEqual([
+      ["deposit:sweep", false],
+      ["deposit:recovery", true],
+    ])
   })
 
   it("runs nothing until the paid address is ready", async () => {

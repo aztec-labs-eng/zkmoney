@@ -50,7 +50,6 @@ import { VerifyPastUserModal } from "../../registration/VerifyPastUserModal/Veri
 import { DepositScreen } from "../../deposit/DepositScreen/DepositScreen"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
-import { showReportableError } from "../../../errors/errorModal"
 import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
@@ -538,7 +537,7 @@ export function ActivationHome() {
       gone: registrationGone(latest()),
       path: () => window.location.pathname,
       now: () => latest().page.wallClock.get(),
-      report: (e) => showReportableError(e, "registration:deposit"),
+      report: (e) => latest().page.platform.errors.report(e, "registration:deposit"),
     }),
   )
   // The page's overlay holds its loader while the re-sign runs.
