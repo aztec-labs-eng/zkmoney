@@ -1,10 +1,5 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import {
-  PAYLINK_TERMS_REFUSAL,
-  type PaylinkNoteView,
-  type PaylinkParams,
-  type PaylinkService,
-} from "@obsidion/sdk"
+import type { PaylinkNoteView, PaylinkParams, PaylinkService } from "@obsidion/sdk"
 
 /**
  * The escrow note behind a paylink — the amount the claim row shows. The link's own amount
@@ -26,12 +21,11 @@ export async function readPaylinkNote(
     service.sync_note(params).then(
       (note) => ({ note }),
       (e: unknown) => {
-        if (!(e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)) throw e
+        if (!(e instanceof WalletError && e.code === "paylink.termsMismatch")) throw e
         return { refused: e }
       },
     ),
   )
-  if (read && "refused" in read)
-    throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: read.refused })
+  if (read && "refused" in read) throw read.refused
   return read?.note
 }

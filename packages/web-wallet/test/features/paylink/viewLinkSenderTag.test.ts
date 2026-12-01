@@ -5,6 +5,7 @@
  * its note.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
 
@@ -50,7 +51,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { viewLink } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
 const { readLinkStatus } = await import("@obsidion/wallet-features/flows/paylink/linkStatus")
 const { fixed } = await import("@obsidion/front-core")
-const { PAYLINK_TERMS_REFUSAL } = await import("@obsidion/sdk")
 const { browserHost } = await import("../../../src/app/browserHost")
 const { currentSession } = await import("../../../src/session/currentSession")
 const page = {
@@ -115,8 +115,9 @@ describe("viewLink's note read", () => {
 
   it("refuses a note on other terms with its code, and logs nothing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    resolved.failure = new Error(PAYLINK_TERMS_REFUSAL)
-    await expect(viewLink(deps, "frag")).rejects.toMatchObject({ code: "paylink.termsMismatch" })
+    const refusal = new WalletError("paylink.termsMismatch")
+    resolved.failure = refusal
+    await expect(viewLink(deps, "frag")).rejects.toBe(refusal)
     expect(warn).not.toHaveBeenCalled()
   })
 
