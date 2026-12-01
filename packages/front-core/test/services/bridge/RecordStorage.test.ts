@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DeferredSetItemAdapter } from "../../__test-helpers__/DeferredSetItemAdapter"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { RecordStorage } from "../../../src/core/services/bridge/RecordStorage"
+import { OldVersionWithdrawalStorage } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 
 type TRec = { id: string; value: number }
 
@@ -166,6 +167,34 @@ describe("RecordStorage", () => {
       expect(getItemSpy).toHaveBeenCalledTimes(2)
       expect(store.isLoaded()).toBe(true)
       expect(store.list().map((r) => r.id).sort()).toEqual(["a", "broken", "c"])
+      warnSpy.mockRestore()
+    })
+
+    it("on the old-version withdrawals, a read that throws leaves nothing loaded and the next load reads the saved record", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const saved = {
+        id: "w1",
+        startTime: 1,
+        to: "0x1",
+        feeUsd: "0",
+        fromBlock: "0",
+        refunds: [],
+        phase: "sending" as const,
+      }
+      await new OldVersionWithdrawalStorage(adapter).put(saved)
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+      vi.spyOn(adapter, "getItem").mockRejectedValueOnce(new Error("locked"))
+      const store = new OldVersionWithdrawalStorage(adapter)
+
+      await store.load()
+
+      expect(store.isLoaded()).toBe(false)
+      expect(store.list()).toEqual([])
+
+      await store.load()
+
+      expect(store.isLoaded()).toBe(true)
+      expect(store.list()).toEqual([saved])
       warnSpy.mockRestore()
     })
   })

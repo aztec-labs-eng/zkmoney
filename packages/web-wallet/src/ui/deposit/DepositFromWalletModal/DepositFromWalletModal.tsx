@@ -89,9 +89,8 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
 
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
-  if ("code" in note) return errorMessage(new WalletError(note.code))
   if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
-  return note.error.message
+  return errorMessage(new WalletError(note.code))
 }
 
 /**
@@ -213,7 +212,7 @@ export function DepositFromWalletModal({
         l1Wallet: page.l1Wallet,
         platform: page.platform,
         walletPrompt: page.walletPrompt,
-        pace: page.pace,
+        seconds: page.seconds,
         now: page.now,
         chainId: config.l1ChainId,
         fundDeposit: session.fundDeposit,

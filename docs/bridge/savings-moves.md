@@ -46,12 +46,12 @@ The executor's terms and its subsidy are immutables: the route read carries them
 
 ## Tips
 
-Both tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. The sdk prices both through the tip seam (`tipQuote.ts`) at one USD per DAI (`SKY_TIP_TOKEN`), which is how the relayer values an L1 operation's payout:
+Both tips are paid in DAI. A move out's release pays its tip after the Sky executor redeems the shares, so sUSDS's vault rate never prices a tip. Both quotes value DAI at one USD:
 
-- `quoteSkyReleaseTip` prices the release's measured gas (`SKY_RELEASE_GAS`; a move out's release adds the redeem and the conversion) at the relayer's quote price, adds the wallet's margin, and nets the source's withdrawal subsidy with `netOfSubsidy`. Each release nets the subsidy of the executor it runs through, read from the executor's `SUBSIDY` (sdk `readExecutorSubsidy`): Main's DAI subsidy on a move in, the Sky executor's own on a move out, which also pays in DAI. The front-core quote takes the netted tip as it is and subtracts no subsidy itself.
-- `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas.
+- `quoteSkyReleaseTip` prices through the tip seam (`tipQuote.ts`) at `SKY_TIP_TOKEN`. It prices the release's measured gas (`SKY_RELEASE_GAS`; a move out's release adds the redeem and the conversion) at the relayer's quote price, adds the wallet's margin, and nets the source's withdrawal subsidy with `netOfSubsidy`. Each release nets the subsidy of the executor it runs through, read from the executor's `SUBSIDY` (sdk `readExecutorSubsidy`): Main's DAI subsidy on a move in, the Sky executor's own on a move out, which also pays in DAI. The front-core quote takes the netted tip as it is and subtracts no subsidy itself.
+- `quoteSkyEscrowTip` simulates the relayer's exact run of the escrow, funded with `escrowFunding`, and prices its gas with `RoutedPriceOracle`.
 
-The ETH/USD price comes from the subsidy's `PRICE_FEED`. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
+The release tip reads the ETH/USD price from the subsidy's `PRICE_FEED`, and the escrow tip from the chain's canonical feed. A stale or non-positive answer fails the quote, and no fixed tip replaces it.
 
 ## Swapping between vaults
 

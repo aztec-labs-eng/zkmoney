@@ -113,7 +113,7 @@ export async function txOutcome(
   node: Pick<OutcomeNode, "getTxReceipt" | "finalizedTimestampMs">,
   txHash: string,
   expiresAtMs: number | undefined,
-  nowMs: number = Date.now(),
+  nowMs: number,
 ): Promise<TxOutcome> {
   try {
     const seen = held(await node.getTxReceipt(txHash))

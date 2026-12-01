@@ -1,4 +1,5 @@
 /** Guards: the backup screens offer only safe actions, publish once, and stop once closed. */
+import { WalletError } from "@obsidion/core/errors"
 import { createPace } from "@obsidion/core/cadence"
 import { StrictMode, act, useState, useSyncExternalStore } from "react"
 import type { Root } from "react-dom/client"
@@ -84,7 +85,6 @@ import { BALANCE_TIP_BLOCKED_COPY } from "../../../src/ui/withdraw/speedChoice"
 import { etaLabel, type WithdrawalSpeed } from "@obsidion/wallet-features/withdraw/withdrawalSpeed"
 import speedCopy from "@obsidion/wallet-features/withdraw/WithdrawalSpeedPicker.copy"
 import { fmt } from "../../../src/lib/fmt"
-import { EmptyDepositError } from "@obsidion/wallet-features/deposit/depositReadErrors"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
@@ -461,7 +461,9 @@ describe("BackupPasskeyScreens", () => {
       NO_POLL,
     )
     await flush(2)
-    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    vi.mocked(held.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
     await click("Recover funds")
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing at the deposit address right now. This updates shortly.")
@@ -481,7 +483,9 @@ describe("BackupPasskeyScreens", () => {
       NO_POLL,
     )
     await flush(2)
-    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    vi.mocked(sentBack.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
     await click("Check the address")
     expect(errorText()).toBe("")
     expect(text()).toContain("Nothing new at the deposit address.")
@@ -505,7 +509,9 @@ describe("BackupPasskeyScreens", () => {
     const pending = { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) }
     const made = await mount(stranded("attempt-1"), { world: pending }, NO_POLL)
     await flush(2)
-    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(new EmptyDepositError())
+    vi.mocked(made.deps.strandedDeposit).mockRejectedValueOnce(
+      new WalletError("recovery.depositEmpty"),
+    )
     await click("Recover funds")
     expect(text()).toContain(recoveryCopy.nothingYet)
     await act(async () => void (await made.store.put(stranded("attempt-2"))))

@@ -100,6 +100,9 @@ import { uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
 import { testDemo } from "./demo"
 import type { Analytics } from "../../src/lib/analytics"
+import { installNodeWebStorage } from "./nodeWebStorage"
+
+installNodeWebStorage()
 
 /** Screening verdicts over `screener`, for a suite that renders under a `ScreeningProvider`. */
 export const testScreenings = (screener: AddressScreener = passThroughScreener) =>
@@ -118,6 +121,7 @@ type Core = {
   sessionLock: SessionLock
   current: CurrentSession
   analytics: Analytics
+  now: () => number
 }
 
 /** `test/setup.ts` reloads its device keys before each test. */
@@ -142,6 +146,7 @@ export function testCore(): Core {
       sessionLock: sessionLock(),
       current: currentSession(),
       analytics: testAnalytics(),
+      now: () => Date.now(),
     }
   }
   return holder[TEST_PAGE]
@@ -214,8 +219,11 @@ export const testPlatform = () => ({
   authErrors: browserAuthErrors,
   now: () => Date.now(),
   l1Wallet: browserL1Wallet(testWagmi),
-  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace(), () => testClock),
 })
+
+/** A page's clock over the test's timers. */
+const testClock = { now: () => Date.now(), seconds: createClock(1000, () => Date.now()) }
 
 /**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
@@ -232,6 +240,7 @@ export function testPage(
   const provers = browserProvers(
     noirWasm,
     browserHost(testCore().current, testCore().analytics).telemetry,
+    () => page,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -281,7 +290,7 @@ export function testPage(
       },
       pageAuth,
       config,
-      { sessionChanged: () => page.platform.errors.sessionChanged() },
+      now,
       { isRejection: isWalletRejection },
     ),
     claims: createClaims(),
@@ -290,7 +299,7 @@ export function testPage(
     prover: createProver({ now: () => Date.now() }),
     walletPrompt: createWalletPrompt(),
     registrationTurn: createTurn(),
-    sponsors: pageSponsors({ sessionChanged: () => page.platform.errors.sessionChanged() }),
+    sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
     readAuthKeys: (account) =>
@@ -314,7 +323,7 @@ export function testPage(
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
       provers,
-      l1: browserL1Exits(config, testWagmi, pace),
+      l1: browserL1Exits(config, testWagmi, pace, () => page),
       generations: sourceGenerations,
       sourceChainOpener: browserSourceChainOpener,
       startProver: startBrowserProver,
@@ -341,6 +350,7 @@ export function testPage(
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet.wallet,
       query,

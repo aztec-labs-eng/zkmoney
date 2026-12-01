@@ -1,5 +1,5 @@
 // @vitest-environment node
-/** The portal's per-operation cap: read with retries, kept per portal, read again after a failure. */
+/** The portal's per-operation cap: kept per portal, retried on a backoff while read, read again after a failure. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toHex, type Address } from "viem"
 import { Network } from "@obsidion/core/constants"
@@ -51,12 +51,17 @@ afterEach(() => {
 })
 
 describe("txAmountCap", () => {
-  it("retries a failed read twice before it answers", async () => {
+  it("retries a failed read on its backoff while a view reads it, until it answers", async () => {
     const { calls } = node(new Error("rpc"), new Error("rpc"), 5n)
-    const cap = txAmountCap(createChainFacts(config, chainDeps()), portal())
+    const cap = createChainFacts(config, chainDeps()).txAmountCap(portal())
+    const start = Date.now()
+    const off = cap.subscribe(() => {})
     await vi.runAllTimersAsync()
-    await expect(cap).resolves.toBe(5n)
+    expect(cap.get()).toMatchObject({ status: "ready", value: 5n })
     expect(calls).toHaveBeenCalledTimes(3)
+    // The backoff waited 1 s, then 2 s.
+    expect(Date.now() - start).toBeGreaterThanOrEqual(3_000)
+    off()
   })
 
   it("reads a portal once, whatever its case", async () => {
@@ -70,9 +75,8 @@ describe("txAmountCap", () => {
     expect(calls).toHaveBeenCalledOnce()
   })
 
-  it("rejects after the third failure and reads again on the next read", async () => {
-    const failure = new Error("rpc")
-    const { calls } = node(failure, failure, failure, 9n)
+  it("rejects a read on its first failure and reads again on the next read", async () => {
+    const { calls } = node(new Error("rpc"), 9n)
     const reads = createChainFacts(config, chainDeps())
     const at = portal()
     const cap = txAmountCap(reads, at)
@@ -82,6 +86,6 @@ describe("txAmountCap", () => {
     const again = txAmountCap(reads, at)
     await vi.runAllTimersAsync()
     await expect(again).resolves.toBe(9n)
-    expect(calls).toHaveBeenCalledTimes(4)
+    expect(calls).toHaveBeenCalledTimes(2)
   })
 })

@@ -61,7 +61,7 @@ export function waitingSince(
  */
 export function isWithdrawalDelayed(
   record: WithdrawalRecord,
-  now: number = Date.now(),
+  now: number,
   thresholdMs: number = WITHDRAWAL_DELAYED_THRESHOLD_MS,
 ): boolean {
   if (!isPostMineNonTerminal(record.phase)) return false
@@ -89,10 +89,7 @@ export function canBuildRelease(
  * L2 side is done (`finalizing_l1`) and only once the wait has been delayed for a while, since a
  * relayer that lands first will make the call revert. A swapped payout is recovered instead.
  */
-export function canSelfFinalizeWithdrawal(
-  record: WithdrawalRecord,
-  now: number = Date.now(),
-): boolean {
+export function canSelfFinalizeWithdrawal(record: WithdrawalRecord, now: number): boolean {
   return (
     !record.stablecoinPayout &&
     canBuildRelease(record) &&
@@ -113,7 +110,7 @@ export function canSelfFinalizeWithdrawal(
  */
 export function canSelfExecuteSwap(
   record: WithdrawalRecord,
-  now: number = Date.now(),
+  now: number,
   thresholdMs: number = SWAP_STUCK_THRESHOLD_MS,
 ): boolean {
   return (
@@ -134,10 +131,7 @@ export function canRecoverSwap(record: WithdrawalRecord): boolean {
  * Whether a swapped payout can be recovered as DAI: proven, unreleased past the delay, with the nonce its recovery
  * salt derives from. `recover` releases the withdrawal itself, so a relayer that lands first makes it revert.
  */
-export function canRecoverStablecoinPayout(
-  record: WithdrawalRecord,
-  now: number = Date.now(),
-): boolean {
+export function canRecoverStablecoinPayout(record: WithdrawalRecord, now: number): boolean {
   return (
     record.stablecoinPayout !== undefined &&
     canBuildRelease(record) &&

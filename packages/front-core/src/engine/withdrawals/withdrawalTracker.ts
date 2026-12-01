@@ -567,14 +567,17 @@ export function withdrawalStepper(
         .get()
         .records.filter(tracked)
         .map((record) =>
-          limit(async () => {
-            await backfillPhaseEnteredAt(record)
-            await step(record)
-          }).catch((err) => {
-            // Fail loud, stay non-terminal, retry next pass. A mined burn is
-            // never failed by a transient read error.
-            logger.warn(`[withdrawalTracker] step failed for ${record.l2TxHash}:`, err)
-          }),
+          // Fail loud, stay non-terminal, retry next pass. A mined burn is
+          // never failed by a transient read error.
+          bestEffort(
+            "withdrawal.stepUnfinished",
+            limit(async () => {
+              await backfillPhaseEnteredAt(record)
+              await step(record)
+            }).catch((err: unknown) => {
+              throw new WalletError("withdrawal.stepUnfinished", record.l2TxHash, { cause: err })
+            }),
+          ),
         ),
     )
   }

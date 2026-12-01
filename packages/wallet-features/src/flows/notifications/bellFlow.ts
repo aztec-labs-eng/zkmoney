@@ -5,6 +5,7 @@
  */
 import {
   bestEffort,
+  clockPasses,
   memoryStore,
   notificationsStamped,
   selectNotifications,
@@ -141,11 +142,11 @@ export function openBellFlow({ session, open, clock }: BellDeps, latest: () => B
         if (beat?.head === head) return
         stopBeat()
         if (!head) return
-        const due = clock.now() + TOAST_MS
-        const stop = clock.seconds.subscribe(() => {
-          if (clock.seconds.get() >= due) dispatch({ type: "shown" })
-        })
-        beat = { head, stop }
+        const toast = new AbortController()
+        void clockPasses(clock.seconds, clock.now() + TOAST_MS, toast.signal).then(
+          (passed) => passed && dispatch({ type: "shown" }),
+        )
+        beat = { head, stop: () => toast.abort() }
       }
       const offs = [
         state.subscribe(arm),

@@ -36,17 +36,6 @@ export function watchForFreeze(
   return stop
 }
 
-/**
- * The manifest could not be read now: a network error that the user can do nothing about. It never
- * shows as an error. The previous state stays, and a later read tries again.
- */
-export class ManifestUnavailableError extends Error {
-  constructor(cause: unknown) {
-    super("The oxide manifest could not be read", { cause })
-    this.name = "ManifestUnavailableError"
-  }
-}
-
 /** Waits `ms`, or until `signal` aborts, which rejects. */
 export function pause(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {

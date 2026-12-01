@@ -74,6 +74,7 @@ const fundingStore = () =>
         txAmountCapAtomic: PLENTY * 10n,
       }),
       policy: { maxHeadAgeMs: Infinity },
+      now: () => Date.now(),
       query: testQuery(),
     },
   )

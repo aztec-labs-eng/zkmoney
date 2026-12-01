@@ -14,6 +14,7 @@ import {
   type RegistrationTerms,
   stashClaimLink,
   TxInFlightError,
+  WalletError,
 } from "@obsidion/front-core"
 import {
   CLAIM_IO,
@@ -300,6 +301,30 @@ describe("Home's claim sheet", () => {
     off()
   })
 
+  it.each([
+    [
+      "a funding refusal",
+      new WalletError("registration.fundingUncovered"),
+      "registration.fundingUncovered",
+    ],
+    [
+      "a window that has not opened",
+      new Error("execution reverted: window not open"),
+      "paylink.windowNotOpen",
+    ],
+  ] as const)("keeps %s's code as the tapped link's reason", async (_, error, code) => {
+    const shown: unknown[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.error))
+    const h = await sheet()
+    await h.reads.answer(fresh())
+    h.flow.claim(false, Promise.resolve())
+    h.claim.end(error)
+    await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
+    expect(h.claims().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
+    expect(shown).toHaveLength(1)
+    off()
+  })
+
   it("stops Home's own claim again when the user closes a tapped claim's prompt", async () => {
     const h = await sheet({ requested: true })
     openTestSession().claims.decline(PAYLINK_FRAGMENT)
@@ -397,6 +422,14 @@ describe("Home's claim sheet", () => {
     await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS - 16_200)
     expect(deciding.flow.state.get().detectExpired).toBe(true)
     expect(decided.flow.state.get().detectExpired).toBe(false)
+  })
+
+  it("never gives up on a sheet that closed before the budget", async () => {
+    vi.useFakeTimers()
+    const h = await sheet({ detecting: true })
+    h.end()
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS + 1_000)
+    expect(h.flow.state.get().detectExpired).toBe(false)
   })
 
   it("decides whether to give up once, at the budget", async () => {

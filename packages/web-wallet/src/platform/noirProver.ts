@@ -41,27 +41,37 @@ function circuitError(circuit: NoirCircuit, err: unknown): unknown {
   if (!payload) return err
   try {
     const message: unknown = abiDecodeError(circuit.abi as never, payload)
-    return typeof message === "string" ? new Error(message, { cause: err }) : err
+    return typeof message === "string"
+      ? new WalletError("prover.assertionFailed", message, { cause: err })
+      : err
   } catch {
     return err
   }
 }
 
+/** `now` times the proof's laps: the page's clock, or a worker's own. */
 export async function proveNoirCircuit(
   circuit: NoirCircuit,
   inputs: Record<string, unknown>,
   label: string,
   {
     wasm,
+    now,
     onLap,
     ios,
     verifierTarget,
-  }: { wasm: NoirWasm; onLap?: OnLap; ios?: IosSettings; verifierTarget?: VerifierTarget },
+  }: {
+    wasm: NoirWasm
+    now: () => number
+    onLap?: OnLap
+    ios?: IosSettings
+    verifierTarget?: VerifierTarget
+  },
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
-  const started = performance.now()
+  const started = now()
   await wasm()
   const lap = (name: NoirProofLap) => {
-    const ms = Math.round(performance.now() - started)
+    const ms = Math.round(now() - started)
     onLap?.(name, ms)
     return ms
   }

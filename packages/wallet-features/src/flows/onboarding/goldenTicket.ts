@@ -90,7 +90,7 @@ export function prewarmGoldenTicket(
   chain: Chain,
   fragment: string,
 ): void {
-  prepared.prover.warm().catch((err) => console.warn("golden ticket prover warm-up failed", err))
+  void bestEffort("prover.unwarmed", prepared.prover.warm())
   void bestEffort("unknown", prepared.read(chain, fragment))
 }
 

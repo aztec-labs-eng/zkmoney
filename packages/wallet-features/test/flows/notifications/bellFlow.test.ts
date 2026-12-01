@@ -55,10 +55,11 @@ async function world(scope?: NotificationScope) {
   const flow = openBellFlow({ session, open: open.readonly, clock }, () => ({ scope }))
   const shown = new AbortController()
   flow.start(shown.signal)
-  /** Moves the page's clock on, ticking its seconds as the page does. */
-  const pass = (ms: number) => {
+  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
+  const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   /** A contact added now, listed and first seen as the bell's writer stamps it. */
   const add = async (address: string) => {
@@ -81,26 +82,26 @@ async function world(scope?: NotificationScope) {
 describe("openBellFlow", () => {
   it("toasts an entry first listed after it starts, until the first tick at or past 8 s", async () => {
     const w = await world()
-    w.pass(500)
+    await w.pass(500)
     const a = await w.add("0x1")
     expect(w.head()).toBe(a)
-    w.pass(7_500)
+    await w.pass(7_500)
     expect(w.head()).toBe(a)
-    w.pass(1_000)
+    await w.pass(1_000)
     expect(w.head()).toBeUndefined()
   })
 
   it("gives the next toast its own 8 s once the head leaves", async () => {
     const w = await world()
     const a = await w.add("0x1")
-    w.pass(3_000)
+    await w.pass(3_000)
     const b = await w.add("0x2")
     expect(w.flow.state.get().queue.map((e) => e.id)).toEqual([a, b])
-    w.pass(5_000)
+    await w.pass(5_000)
     expect(w.head()).toBe(b)
-    w.pass(7_000)
+    await w.pass(7_000)
     expect(w.head()).toBe(b)
-    w.pass(1_000)
+    await w.pass(1_000)
     expect(w.head()).toBeUndefined()
   })
 
@@ -121,7 +122,7 @@ describe("openBellFlow", () => {
     await w.toggle()
     expect(w.unread()).toEqual([])
     const c = await w.add("0x3")
-    w.pass(9_000)
+    await w.pass(9_000)
     expect(w.unread()).toEqual([c])
     await w.toggle()
     expect(w.unread()).toEqual([])
@@ -141,13 +142,13 @@ describe("openBellFlow", () => {
     const a = await w.add("0x1")
     w.shown.abort()
     await w.toggle()
-    w.pass(9_000)
+    await w.pass(9_000)
     expect(w.unread()).toEqual([a])
     expect(w.head()).toBe(a)
     w.flow.start(new AbortController().signal)
-    w.pass(7_000)
+    await w.pass(7_000)
     expect(w.head()).toBe(a)
-    w.pass(1_000)
+    await w.pass(1_000)
     expect(w.head()).toBeUndefined()
   })
 })

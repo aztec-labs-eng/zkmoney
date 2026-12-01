@@ -40,6 +40,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2391: the Passkeys dialog's "Check again" button kept re-rendering, so its click in addBackup timed out after
+  # 60 s, on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e. Remove this entry
+  # once the deflake finds why the dialog re-renders the button.
+  - regex: 'web-wallet e2e/onboarding/backup-recovery\.spec\.ts'
+    error_regex: 'getByRole\(''button'', \{ name: ''Check again'' \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*sirasistant]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
