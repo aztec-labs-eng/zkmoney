@@ -88,6 +88,8 @@ export type ErrorCode =
   | "contact.unregistered"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
+  /** The contact's tag is still on a retired rollup, so nothing reaches them yet; `data.tag` names it. */
+  | "contact.notUpgraded"
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
@@ -111,6 +113,8 @@ export type ErrorCode =
   | "request.unread"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link declares other decimals than its token has; `detail` says both. */
+  | "request.decimalsMismatch"
   /** A request link or code that is malformed, tampered, or of an unknown format. */
   | "request.linkInvalid"
   /** A request link's address could not be checked against the active deployment. */
@@ -135,6 +139,10 @@ export type ErrorCode =
    * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
    */
   | "passkey.cryptoUnavailable"
+  /** The in-app gate before a passkey prompt was cancelled, so no prompt opened. */
+  | "passkey.gateCancelled"
+  /** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
+  | "passkey.setUnread"
   /** The browser holds an earlier passkey request through every retry; a reload clears it. */
   | "passkey.tabWedged"
   /** The browser resolved a passkey request with no credential; `detail` names the request. */
@@ -182,6 +190,12 @@ export type ErrorCode =
   | "migration.subsidyPaused"
   /** The migration subsidy refused a move for another reason. */
   | "migration.subsidyUnavailable"
+  /** The destination lists no migration route for the source's portal yet; `detail` names it. */
+  | "migration.noRoute"
+  /** A run this account saved on this deployment is unfinished, so the upgrade lock stays. */
+  | "migration.runUnfinished"
+  /** An upgrade pass holds the source's lock, so a flow that must not wait stops. */
+  | "migration.sourceBusy"
   | "deposit.broadcastDropped"
   | "deposit.sendHeld"
   | "deposit.holdUnsaved"
@@ -270,6 +284,12 @@ export type ErrorCode =
   | "withdraw.addressBlocked"
   /** An old version's source is not frozen, so its funds don't refund yet. */
   | "withdraw.sourceNotFrozen"
+  /** A withdrawal's token can't be valued against the public limit; `data.limit` is the limit. */
+  | "withdraw.limitUnvalued"
+  /** A withdrawal over the public limit, fees included; `data.limit` is the limit. */
+  | "withdraw.overPublicLimit"
+  /** A withdrawal over the network's maximum per withdrawal. */
+  | "withdraw.overNetworkMax"
   /** The name claim's run on an old version stopped; `detail` is the run's stored error. */
   | "withdraw.oldVersionSetupFailed"
   /** An old-version withdrawal failed, and nothing moved; `detail` names the record. */
@@ -322,6 +342,12 @@ export type ErrorCode =
   | "recovery.passkeyNotInstalled"
   /** A deposit address with no code whose deployment cannot be rebuilt, so nothing recovers it. */
   | "recovery.deployUnknown"
+  /** The deposit address holds none of the token a recovery would move. */
+  | "recovery.depositEmpty"
+  /** A recovery's read of a deposit address failed; its cause says why. */
+  | "recovery.depositUnread"
+  /** A previous version's deposit is looked up only while signed in. */
+  | "recovery.signedOut"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
@@ -363,13 +389,38 @@ export type ErrorCode =
   | "registration.ticketCannotCover"
   | "registration.restartWrongWallet"
   | "registration.earnedSameAddress"
+  /** A link's claim can't fund the registration: the link holds less than it burns. */
+  | "registration.fundingUncovered"
+  /** A link's claim can't fund the registration: its reservation lapsed. */
+  | "registration.fundingExpired"
+  /** A link's claim can't fund the registration at its price. */
+  | "registration.fundingBlocked"
+  /** A link's claim can't fund the registration while its address is being published. */
+  | "registration.fundingUnpublished"
+  /**
+   * A link's claim waited for the registration's address to be published, and the wait timed out; a
+   * later try may find it landed.
+   */
+  | "registration.publishUnsettled"
+  /** A link's claim can't fund the registration for another reason; `detail` names it. */
+  | "registration.fundingRefused"
   | "onboarding.alreadyClaimed"
   | "onboarding.alreadyClaimedOther"
   | "onboarding.tagMismatch"
   | "name.invalid"
   | "name.statusUnread"
+  /** The tag belongs to an account; `data.handle` names it. */
+  | "name.registered"
+  /** Another account's signup holds the tag; `data.handle` names it. */
+  | "name.reserved"
+  /** The tag can't be used; `data.handle` names it. */
+  | "name.blocked"
   | "pastUser.unsigned"
   | "pastUser.unchecked"
+  /** The past user's address already spent its proof. */
+  | "pastUser.alreadyUsed"
+  /** Another account took the tag a past user's grant asked for. */
+  | "pastUser.nameTaken"
   /** The clipboard refused a pasted past-user address, so the field takes it typed. */
   | "pastUser.pasteUnread"
   | "refund.registrationChanged"
@@ -381,6 +432,10 @@ export type ErrorCode =
   | "refund.receiptUnread"
   /** A Savings deposit's event lacks a field its refund needs. */
   | "refund.inputsIncomplete"
+  /** A frozen deposit is refunded only while signed in. */
+  | "refund.signedOut"
+  /** A frozen deposit's refund found nothing left to send. */
+  | "refund.nothingLeft"
   | "paylink.voucherUnread"
   | "paylink.termsMismatch"
   | "paylink.belowWithdrawalFee"
@@ -388,6 +443,26 @@ export type ErrorCode =
   | "paylink.otherVersion"
   /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
   | "paylink.windowClosed"
+  /** The escrow's time gate refused a claim whose window has yet to open. */
+  | "paylink.windowNotOpen"
+  /** The link's note holds another amount than its withdrawal was planned for. */
+  | "paylink.balanceChanged"
+  /** No deployment this wallet knows holds the link's token. */
+  | "paylink.deploymentUnavailable"
+  /** No deployment this wallet knows holds the token a link's take-back refunds in. */
+  | "paylink.refundTokenUnavailable"
+  /** The link's voucher is spent, so it can't pay for the claimer's account. */
+  | "paylink.voucherSpent"
+  /** Only the account that made a link takes it back. */
+  | "paylink.notCreator"
+  /** An email-locked link, which this wallet no longer opens or claims. */
+  | "paylink.emailUnsupported"
+  /** A link's token can't be valued against the public withdrawal limit; `data.limit` is the limit. */
+  | "paylink.limitUnvalued"
+  /** A link holds more than the public withdrawal limit; `data.limit` is the limit. */
+  | "paylink.overPublicLimit"
+  /** A link holds more than the network takes in one withdrawal. */
+  | "paylink.overNetworkMax"
   /** A link's status could not be read from the chain. */
   | "paylink.statusUnread"
   /** A link's escrow note could not be read, so its amount stays unknown; `detail` names the link. */

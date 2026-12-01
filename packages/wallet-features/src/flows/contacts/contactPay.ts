@@ -30,7 +30,6 @@ import {
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
 import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
 
@@ -52,14 +51,6 @@ export interface ContactSendReads {
 
 const READS: ContactSendReads = { trackSubmission }
 
-/** The recipient's tag is still on a retired rollup, so funds sent now would not reach them. */
-export class RecipientNotUpgradedError extends Error {
-  constructor(readonly tag: string) {
-    super(recipientNotUpgradedCopy.title(tag))
-    this.name = "RecipientNotUpgradedError"
-  }
-}
-
 /** A page that reads a tag's Registry resolution through its one Query. */
 export type TagResolutionPage = {
   page: { chain: { tagResolution(tag: string): QueryEntry<RegistryTagResolution> } }
@@ -79,7 +70,9 @@ export async function recipientUpgraded(session: TagResolutionPage, tag: string)
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
-  if (resolved.status === "staleRollup") throw new RecipientNotUpgradedError(tag)
+  // Still on a retired rollup, so funds sent now would not reach them.
+  if (resolved.status === "staleRollup")
+    throw new WalletError("contact.notUpgraded", undefined, { data: { tag } })
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved

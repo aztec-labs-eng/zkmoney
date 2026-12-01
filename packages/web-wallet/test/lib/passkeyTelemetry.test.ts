@@ -162,9 +162,7 @@ describe("the wallet's own errors", () => {
     const { NoPasskeySessionError, SessionChangedError } = await import(
       "../../src/platform/auth/sessionErrors"
     )
-    const { GateCancelledError } = await import(
-      "@obsidion/wallet-features/flows/identity/ceremonyGate"
-    )
+    const { gateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
       [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],
@@ -173,7 +171,7 @@ describe("the wallet's own errors", () => {
       [new PasskeyEnvelopeError("decrypt"), "failed", "backup_envelope"],
       [new NoPasskeySessionError(), "failed", "session_lost"],
       [new SessionChangedError(), "failed", "session_lost"],
-      [new GateCancelledError(), "cancelled", "in_app_cancel"],
+      [gateCancelled(), "cancelled", "in_app_cancel"],
     ]
     const { inner } = await authenticator(passkeyTelemetry.requestHook)
     const ceremony = passkeyTelemetry.wrap(inner)

@@ -12,7 +12,7 @@ import {
   BackupSetConflictError,
   RotationRouteNotLiveError,
 } from "@obsidion/sdk"
-import { DepositReadError } from "../../deposit/depositReadErrors"
+import { errorCatalog, errorCopy } from "../../errorCatalog"
 import { panelCopy } from "../../backupPasskey/backupPasskeyCopy"
 
 /** The store already holds an attempt for the account. The console shows the code, never the message. */
@@ -129,7 +129,7 @@ function holds(test: (error: unknown) => boolean, error: unknown): boolean {
 
 function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
   if (error instanceof LeftoverPasskeyError) return kindOf(error.cause, passkey)
-  if (error instanceof DepositReadError) return "deposit-read"
+  if (error instanceof WalletError && error.code === "recovery.depositUnread") return "deposit-read"
   if (error instanceof RotationRouteNotLiveError) return "route-not-live"
   if (error instanceof BackupCredentialIdLengthError) return "credential-too-long"
   if (passkey.backupRefusal(error)) return "refused"
@@ -218,8 +218,8 @@ export function failureLine(failure: BackupFailure): string {
   // A refusal's and a deposit read's own words are written for the user.
   const line =
     refusal?.words ??
-    (cause instanceof DepositReadError
-      ? cause.message
+    (cause instanceof WalletError && cause.code === "recovery.depositUnread"
+      ? errorCopy(cause.cause) ?? errorCatalog.unknown.words
       : LINES[failure.kind] ?? panelCopy.unverifiable)
   if (!failure.leftover || refusal?.removalAdvice) return line
   return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`

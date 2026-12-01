@@ -1,3 +1,4 @@
+import type { ErrorCode } from "@obsidion/core/errors"
 import {
   isPaylinkWindowNotOpenRevert,
   isPaylinkWindowRevert,
@@ -15,8 +16,8 @@ export interface LinkFunding {
 export interface ClaimsState {
   /** Links with a claim in flight, from any surface: Home offers no prompt for one. */
   running: ReadonlySet<string>
-  /** Why a claim of the link failed on this page: its review says so. */
-  reasons: ReadonlyMap<string, string>
+  /** Why a claim of the link failed on this page, as a code: its review shows the code's words. */
+  reasons: ReadonlyMap<string, ErrorCode>
   /**
    * Links whose automatic claim ended on this page with no failure to keep: the user closed its
    * passkey prompt, or another device claimed the link. Home's own claim of the link stops here:
@@ -59,7 +60,7 @@ export function createClaims() {
       running.delete(fragment)
       set({ running })
     },
-    failed(fragment: string, reason: string) {
+    failed(fragment: string, reason: ErrorCode) {
       set({ reasons: new Map(state.get().reasons).set(fragment, reason) })
     },
     decline(fragment: string) {

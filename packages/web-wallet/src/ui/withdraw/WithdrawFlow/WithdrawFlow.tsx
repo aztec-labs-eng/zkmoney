@@ -455,8 +455,6 @@ export function WithdrawFlow({
     saved,
     outcome,
     handOff,
-    openPicker: l1.openPicker,
-    pickerShown: l1.pickerShown,
     onClose,
   }
 

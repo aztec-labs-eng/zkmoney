@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError, type WalletError } from "@obsidion/core/errors"
+import { TxInFlightError, WalletError } from "@obsidion/core/errors"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
@@ -53,7 +53,6 @@ vi.mock("@obsidion/core/constants", async (original) => ({
   },
 }))
 const contactPay = await import("@obsidion/wallet-features/flows/contacts/contactPay")
-const { RecipientNotUpgradedError } = contactPay
 const { openTestSession } = await import("../../support/session")
 const { assignReads } = await import("../../support/fakeReads")
 
@@ -152,7 +151,7 @@ describe("recipient upgrade check", () => {
         },
         () => {},
       ),
-    ).rejects.toBeInstanceOf(RecipientNotUpgradedError)
+    ).rejects.toMatchObject({ code: "contact.notUpgraded" })
     expect(sendOp()).toBeUndefined()
     expect(h.sendTokenSponsored).not.toHaveBeenCalled()
   })
@@ -436,7 +435,7 @@ describe("approving an unsaved requester", () => {
 
   it("does not approve them when the send is cancelled before proving", async () => {
     vi.clearAllMocks()
-    const cancelled = new Error("Cancelled")
+    const cancelled = new WalletError("aborted", "Cancelled")
     await expect(
       runContactPay(send, (stage) => {
         if (stage === "proving") throw cancelled
@@ -535,7 +534,7 @@ describe("the row a failed send added", () => {
     vi.clearAllMocks()
     await expect(
       runContactPay(send, (stage) => {
-        if (stage === "proving") throw new Error("Cancelled")
+        if (stage === "proving") throw new WalletError("aborted", "Cancelled")
       }),
     ).rejects.toThrow("Cancelled")
     expect(h.removeEntry).toHaveBeenCalledWith({ address: ADDR })
