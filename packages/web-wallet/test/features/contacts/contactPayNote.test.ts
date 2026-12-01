@@ -384,12 +384,16 @@ describe("contact pay note", () => {
 
 describe("an undelivered request", () => {
   it("words it from its code and keeps the transport's text as detail only", async () => {
-    h.announce.mockResolvedValueOnce({
-      status: "failed",
-      failure: { code: "request.undelivered", detail: "closed" },
-    } as never)
+    vi.spyOn(xmtpClient, "sendRequest").mockRejectedValueOnce(new Error("closed"))
     const failure = await runContactPay(
-      { mode: "request", session, tag: "alice", senderTag: "bob", amountDisplay: "5" },
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
       () => {},
     ).catch((e: unknown) => e)
     expect(failure).toMatchObject({ code: "request.undelivered", detail: "closed" })
