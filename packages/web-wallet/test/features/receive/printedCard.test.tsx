@@ -25,7 +25,7 @@ it("tells the person the card wasn't saved when its image can't be made", async 
   const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"))
   let save!: () => Promise<void>
   function Screen() {
-    save = useSaveCard("river", testErrors().report).save
+    save = useSaveCard(testErrors().report, "river").save
     return <PrintedCard tag="river" />
   }
   const host = document.body.appendChild(document.createElement("div"))
@@ -34,6 +34,7 @@ it("tells the person the card wasn't saved when its image can't be made", async 
     act(() => root.render(<Screen />))
     await act(() => save())
     expect(shown.map((payload) => payload.message)).toEqual([catalogCopy["receive.cardUnsaved"]])
+    expect(shown.map((payload) => payload.showReport)).toEqual([true])
   } finally {
     act(() => root.unmount())
     host.remove()

@@ -103,7 +103,7 @@ export function PrintedCard({ tag }: { tag: string }) {
 }
 
 /** Downloads the printed card for `tag` as a PNG. A card it can't make opens the error sheet. */
-export function useSaveCard(tag: string, report: PlatformErrors["report"]) {
+export function useSaveCard(report: PlatformErrors["report"], tag: string) {
   const [saving, setSaving] = useState(false)
   /** The last saved card: its URL lives until the next save replaces it or the screen goes. */
   const [saved, setSaved] = useState<string>()
