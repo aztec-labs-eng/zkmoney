@@ -10,14 +10,15 @@ import {
   credentialListEntries,
   type RecoveryEntry,
 } from "../../../src/services/recovery/recoveryEntries.js"
+import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { classOnlyAddresses } from "../../../src/services/noticeboard/classSiloedTags.js"
+import { bundledNoticeboard } from "../../../src/services/noticeboard/noticeboard.js"
 import {
-  bundledRecoveryLocator,
   MAX_LISTED_CREDENTIAL_IDS,
   readAccountRecord,
   readBackupPointer,
   readCredentialList,
-  recoveryLocatorAddresses,
-} from "../../../src/services/recovery/recoveryLocator.js"
+} from "../../../src/services/recovery/recoveryNotices.js"
 
 const bytes = (length: number, seed: number) =>
   Uint8Array.from({ length }, (_, i) => (i * 7 + seed) % 256)
@@ -36,9 +37,9 @@ const record = (sequence: bigint, keyCount: number): AccountRecord => ({
   })),
 })
 
-/** The node's log index for the locator's bundled address, paged as the node pages it. */
+/** The node's log index for the Noticeboard's bundled address, paged as the node pages it. */
 async function nodeWith(entries: RecoveryEntry[]) {
-  const [address] = await recoveryLocatorAddresses(bundledRecoveryLocator)
+  const [address] = await classOnlyAddresses(bundledNoticeboard, DEFAULT_CONTRACTS.noticeboard)
   const byTag = new Map<string, LogResult[]>()
   for (const [i, entry] of entries.entries()) {
     const siloed = (await computeSiloedPrivateLogFirstField(address!, entry.tag)).toString()
@@ -78,15 +79,13 @@ describe("recovery reads", () => {
     entries.push(torn[0]!)
     entries.push(...(await accountRecordEntries(bytes(32, 2), record(100n, 1))))
     const node = await nodeWith(entries)
-    expect(await readAccountRecord(node, bundledRecoveryLocator, masterSecret)).toEqual(
-      record(12n, 2),
-    )
+    expect(await readAccountRecord(node, bundledNoticeboard, masterSecret)).toEqual(record(12n, 2))
     expect(node.pages()).toBeGreaterThan(1)
   })
 
   it("reads nothing where no record was written", async () => {
     const node = await nodeWith([])
-    expect(await readAccountRecord(node, bundledRecoveryLocator, masterSecret)).toBeUndefined()
+    expect(await readAccountRecord(node, bundledNoticeboard, masterSecret)).toBeUndefined()
   })
 
   it("reads the newest pointer the backup's PRF output opens", async () => {
@@ -95,11 +94,11 @@ describe("recovery reads", () => {
     const older = await backupPointerEntry(prf, { account, envelope: hex(62, 1) })
     const newer = await backupPointerEntry(prf, { account, envelope: hex(62, 2) })
     const node = await nodeWith([older, newer])
-    expect(await readBackupPointer(node, bundledRecoveryLocator, prf)).toEqual({
+    expect(await readBackupPointer(node, bundledNoticeboard, prf)).toEqual({
       account,
       envelope: hex(62, 2),
     })
-    expect(await readBackupPointer(node, bundledRecoveryLocator, bytes(32, 3))).toBeUndefined()
+    expect(await readBackupPointer(node, bundledNoticeboard, bytes(32, 3))).toBeUndefined()
   })
 
   it("lists the oldest credential ids first, deduplicated and capped", async () => {
@@ -111,11 +110,7 @@ describe("recovery reads", () => {
       ...(await credentialListEntries(nameHash, [real, ...junk])),
       ...(await credentialListEntries(hex(32, 5), [hex(16, 99)])),
     ]
-    const listed = await readCredentialList(
-      await nodeWith(entries),
-      bundledRecoveryLocator,
-      nameHash,
-    )
+    const listed = await readCredentialList(await nodeWith(entries), bundledNoticeboard, nameHash)
     expect(listed).toHaveLength(MAX_LISTED_CREDENTIAL_IDS)
     expect(listed[0]).toBe(real)
     expect(listed).toEqual([real, ...junk].slice(0, MAX_LISTED_CREDENTIAL_IDS))

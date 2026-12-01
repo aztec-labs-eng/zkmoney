@@ -1,5 +1,5 @@
 // A wallet's recovery entries: what a cleared browser needs to get back into an account before L1
-// holds it, as fixed-length encrypted private logs from the RecoveryLocator. Each kind is filed
+// holds it, as fixed-length encrypted posts on the Noticeboard. Each kind is filed
 // under a tag derived from one secret, and encrypted under a key derived from the same secret:
 //
 // - the account record, from the master secret: what L1 will hold after the sweep, plus what
@@ -17,6 +17,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { type Address, type Hex, bytesToHex, getAddress, hexToBytes } from "viem"
+import type { NoticeboardPost } from "../noticeboard/noticeboard.js"
 
 export enum RecoveryEntryKind {
   AccountRecord = 1,
@@ -55,11 +56,8 @@ export const MAX_RECORD_CHUNKS = 8
 
 const ENVELOPE_BYTES = 62
 
-/** One log to announce: the unsiloed tag and its payload. */
-export interface RecoveryEntry {
-  tag: Fr
-  payload: Fr[]
-}
+/** One entry, posted as one log. */
+export type RecoveryEntry = NoticeboardPost
 
 /** The tag an entry kind is filed under for one secret, and the key its logs are sealed with. */
 export interface RecoveryKey {
