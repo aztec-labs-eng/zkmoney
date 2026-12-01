@@ -14,9 +14,12 @@ import {
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { getAddress, hexToBytes, type Hex } from "viem"
-import { composeWireNameHash } from "../../src/core/services/wireDomain"
-import { recoverySecret, rotationRecoveryEntries } from "../../src/oxide/accountRecovery"
-import { BACKUP, ENV, MSK, OWNER, R1KEY } from "./oxideRegistrationFakes"
+import { composeWireNameHash } from "../../../src/core/services/wireDomain"
+import {
+  recoverySecret,
+  rotationRecoveryEntries,
+} from "../../../src/engine/recovery/accountRecovery"
+import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFakes"
 
 const PRF = new Uint8Array(32).fill(7)
 const ROOT = { key: R1KEY, metadata: "0x0134" as Hex }

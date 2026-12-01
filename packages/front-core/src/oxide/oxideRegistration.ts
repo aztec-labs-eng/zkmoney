@@ -70,7 +70,7 @@ import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
-import { registrationRecoveryEntries } from "./accountRecovery"
+import { registrationRecoveryEntries } from "../engine/recovery/accountRecovery"
 
 /**
  * The shared L1 reader (`createOxideL1Reader`) — used by registration, the passkey-first enter flow,
