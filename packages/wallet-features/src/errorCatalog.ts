@@ -80,6 +80,7 @@ export const errorCatalog = {
   "request.linkInvalid": {},
   "request.deploymentUnread": {},
   "receive.addressUnread": {},
+  "share.linkUncopied": { words: copy["share.linkUncopied"] },
   "amount.belowUnit": {},
   "messaging.unsupported": { words: copy["messaging.unsupported"] },
   "messaging.failed": { words: copy["messaging.failed"] },

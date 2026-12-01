@@ -71,6 +71,7 @@ export default {
   "request.undelivered": "Request delivery failed: {reason}",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.unread": "We couldn't open this request, so no funds were sent.",
+  "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":

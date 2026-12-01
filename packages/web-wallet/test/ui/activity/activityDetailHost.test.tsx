@@ -2,7 +2,7 @@
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
-import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError } from "@obsidion/core/errors"
 import type { Session } from "@obsidion/front-core"
 import { errorMessage } from "../../../src/errors/catalog"
@@ -79,4 +79,56 @@ it("opens the error sheet with request.undeclined's words when a decline fails",
       errorMessage(new WalletError("request.undeclined")),
     ]),
   )
+})
+
+describe("sharing a link", () => {
+  const LINK = "https://zk.money/r/abc"
+  let copied: string[]
+  /** The browser's share sheet, its clipboard, and the legacy copy, which always refuses here. */
+  const browser = (share: (() => Promise<void>) | undefined, clipboard: "works" | "refuses") => {
+    copied = []
+    if (share) Object.defineProperty(navigator, "share", { configurable: true, value: share })
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          if (clipboard === "refuses") throw new DOMException("refused", "NotAllowedError")
+          copied.push(text)
+        },
+      },
+    })
+    Object.defineProperty(document, "execCommand", { configurable: true, value: () => false })
+  }
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "share")
+    Reflect.deleteProperty(navigator, "clipboard")
+    Reflect.deleteProperty(document, "execCommand")
+  })
+  /** Shares, and lets the share and any copy settle. */
+  const share = async () => {
+    await act(async () => host.shareLink(LINK, "Pay me"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+  }
+
+  it("copies the link when the share sheet refuses it", async () => {
+    browser(() => Promise.reject(new DOMException("refused", "NotAllowedError")), "works")
+    await share()
+    expect(copied).toEqual([LINK])
+    expect(sheets).toEqual([])
+  })
+
+  it("copies nothing when the person closes the share sheet", async () => {
+    browser(() => Promise.reject(new DOMException("closed", "AbortError")), "works")
+    await share()
+    expect(copied).toEqual([])
+    expect(sheets).toEqual([])
+  })
+
+  it("opens the error sheet with share.linkUncopied's words when the link can't be copied", async () => {
+    browser(undefined, "refuses")
+    await share()
+    expect(sheets.map((s) => s.message)).toEqual([
+      errorMessage(new WalletError("share.linkUncopied")),
+    ])
+  })
 })
