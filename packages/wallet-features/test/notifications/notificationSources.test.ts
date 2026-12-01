@@ -77,7 +77,7 @@ describe("the bell's sources", () => {
 
   it.each<[string, RecordSet<BugReport>]>([
     ["unread", { records: [], loaded: false, failed: false }],
-    ["failed", { records: [], loaded: false, failed: true }],
+    ["failed", { records: [], loaded: true, failed: true }],
   ])("are not loaded while the bug reports are %s", async (_, bugReports) => {
     expect((await sourcesOf([], MOVING, false, bugReports)).loaded).toBe(false)
   })
