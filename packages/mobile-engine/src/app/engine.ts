@@ -415,14 +415,26 @@ export function createEngine(deps: EngineDeps): Engine {
   let prepared:
     | { key: string; at: number; made: Promise<Sent>; open(): void; cancel(): void }
     | undefined
+  /**
+   * When each dropped prepared send began, until its flow ends. A drop reaches the flow only at its
+   * gate, so a dropped send's Operation runs on through its sync and simulation.
+   */
+  const draining = new Set<number>()
   /** Drops the prepared send, and waits until its Operation is gone. */
   const dropPrepared = async () => {
     const dropped = prepared
     prepared = undefined
     if (!dropped) return
     dropped.cancel()
+    draining.add(dropped.at)
     await Promise.allSettled([dropped.made])
+    draining.delete(dropped.at)
   }
+  /** The account's running Operations, less the sends of dropped prepares. */
+  const othersRunning = (held: OpenedAccount) =>
+    held.running
+      .get()
+      .some((r) => !(r.flow === "send" && [...draining].some((at) => r.startedAt >= at)))
   /**
    * Runs `send` up to its gate, before the passkey: the entry sync, the simulation and the TEE's
    * attestation. Only while no payment runs.
@@ -468,14 +480,17 @@ export function createEngine(deps: EngineDeps): Engine {
       prepared = undefined
     })
   }
-  /** The prepared send, when `params` are its own; any other drops it. */
-  const takePrepared = async (kind: BusyWork, params: unknown) => {
+  /**
+   * The prepared send, when `params` are its own. Any other drops it and pays at once: the passkey
+   * must not wait for the dropped send to reach its gate.
+   */
+  const takePrepared = (kind: BusyWork, params: unknown) => {
     const ready = prepared
     if (kind === "send" && ready?.key === JSON.stringify(params)) {
       prepared = undefined
       return ready
     }
-    await dropPrepared()
+    void dropPrepared()
     return undefined
   }
   /**
@@ -490,9 +505,8 @@ export function createEngine(deps: EngineDeps): Engine {
     async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
       // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
       void bestEffort("unknown", held.queued.asked())
-      const ready = await takePrepared(kind, params)
-      if (paying || (!ready && held.running.get().length > 0))
-        throw new WalletError("operation.running")
+      const ready = takePrepared(kind, params)
+      if (paying || (!ready && othersRunning(held))) throw new WalletError("operation.running")
       type Paid = { amount: string; tag?: unknown; address?: unknown }
       const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
       const tag = typeof typed === "string" ? normalizeTag(typed) : null

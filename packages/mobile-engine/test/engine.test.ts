@@ -1500,6 +1500,43 @@ describe("engine payments", () => {
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
   })
 
+  it("pays at once when the prepared send was for other params, while it is still on its way to its passkey", async () => {
+    const simulated = gate()
+    const ops = memoryStore<readonly OperationRecord[]>([])
+    let runs = 0
+    const page = (open = running(
+      holding(
+        account({
+          running: ops.readonly,
+          bridged: bridged({
+            send: async (_params, _link, confirm) => {
+              runs++
+              if (!confirm) return SENT
+              // The prepare's Operation runs, and its simulation ignores a drop until it ends.
+              const operation = { operationId: "prepared", flow: "send", startedAt: Date.now() }
+              ops.set([operation as OperationRecord])
+              try {
+                await simulated.passed
+                await confirm
+                return SENT
+              } finally {
+                ops.set([])
+              }
+            },
+          }),
+        }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("prepareSend", JSON.stringify({ send: JSON.parse(PAYMENT) }))
+    await vi.waitFor(() => expect(ops.get()).toHaveLength(1))
+    const reply = page.request("send", JSON.stringify({ amount: "6", tag: "bob" }))
+    await vi.waitFor(() => expect(runs).toBe(2))
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    simulated.pass()
+  })
+
   it("holds background time until the payment's Operation has its transaction", async () => {
     const operations = memoryStore<RecordsView<OperationView>>({
       records: [],
