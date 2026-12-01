@@ -17,7 +17,7 @@ import { sha256 } from "@noble/hashes/sha2"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
-import { type Address, type Hex, bytesToHex, getAddress, hexToBytes } from "viem"
+import { type Address, type Hex, bytesToHex, concat, getAddress, hexToBytes } from "viem"
 import type { NoticeboardPost } from "../noticeboard/noticeboard.js"
 
 export enum RecoveryEntryKind {
@@ -62,7 +62,7 @@ export type RecoveryEntry = NoticeboardPost
 
 /** An entry's tag, then each payload field, as 32-byte words: how it is kept until a transaction writes it. */
 export function recoveryEntryToHex(entry: RecoveryEntry): Hex {
-  return bytesToHex(Buffer.concat([entry.tag, ...entry.payload].map((field) => field.toBuffer())))
+  return concat([entry.tag, ...entry.payload].map((field) => field.toString()))
 }
 
 /** The entry {@link recoveryEntryToHex} wrote. */
