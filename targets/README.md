@@ -38,7 +38,6 @@ The settings of the target's Oxide periphery, which were Oxide's profile for the
 | `allowAccountsAdoption` | Optional. An accounts seed may adopt contracts that an earlier pipeline deployed. |
 | `nightly` | Optional. Oxide's nightly plan for the environment: its `branch` and `features`. No wallet code reads it. |
 | `l1ObserverTokenSymbols` | Optional. The tokens that get the observer's balance alarms, every token when absent. `iac/oxide-periphery/services.tf` reads it. |
-| `l1ObserverScheduleEnabled` | Optional, `true` or `false`. The observer's 5-minute schedule runs; absent or `false`, it stays off. Set it only at the target's switch-over, once Oxide's observer is stopped and its state is copied (`iac/oxide-periphery/services.md`, "Switch the observer on"). `iac/oxide-periphery/services.tf` reads it. |
 | `globalMetricsEnabled` | Optional, `true` or `false`. The target's OTel collector also forwards metrics to the global Aztec collector (`https://otel.aztec-labs.com`); absent or `false`, the target is CloudWatch-only. Set it only once `<ssmPrefix>/oxide-periphery/<target>/secrets/global-otel-api-key` exists, because the collector doesn't start without that token. `iac/oxide-periphery/services.tf` reads it. |
 
 Account-bootstrap identity (`iac/accounts/` itself) is deliberately absent: it mints these

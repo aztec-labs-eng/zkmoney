@@ -12,8 +12,6 @@ locals {
   relayer_allow_unprofitable = lookup(local.target.oxidePeriphery, "allowUnprofitableRelayer", false)
   # The target's oxidePeriphery.l1ObserverTokenSymbols; without them every token gets the alarms.
   l1_observer_token_symbols = lookup(local.target.oxidePeriphery, "l1ObserverTokenSymbols", [])
-  # The target's oxidePeriphery.l1ObserverScheduleEnabled; without it the observer's schedule stays off.
-  l1_observer_schedule_enabled = lookup(local.target.oxidePeriphery, "l1ObserverScheduleEnabled", false)
   # The target's oxidePeriphery.globalMetricsEnabled; without it the collector stays CloudWatch-only.
   global_otel_endpoint = lookup(local.target.oxidePeriphery, "globalMetricsEnabled", false) ? "https://otel.aztec-labs.com" : null
 
@@ -67,10 +65,9 @@ module "oxide_periphery" {
     staging = { reserved_concurrency = 60, provisioned_concurrency = 0, api_rate_limit = 5, api_burst_limit = 10 }
     prod    = { reserved_concurrency = 100, provisioned_concurrency = 14, api_rate_limit = 5, api_burst_limit = 50 }
   }[var.environment]
-  relayer_allow_unprofitable   = local.relayer_allow_unprofitable
-  l1_observer_schedule_enabled = local.l1_observer_schedule_enabled
-  l1_observer_token_symbols    = local.l1_observer_token_symbols
-  global_otel_endpoint         = local.global_otel_endpoint
+  relayer_allow_unprofitable = local.relayer_allow_unprofitable
+  l1_observer_token_symbols  = local.l1_observer_token_symbols
+  global_otel_endpoint       = local.global_otel_endpoint
 
   resolver           = local.releases.resolver
   resolver_bootstrap = var.resolver_bootstrap

@@ -152,7 +152,7 @@ run "dev_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.l1_observer_schedule_enabled == true && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -199,7 +199,7 @@ run "devnext_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -246,7 +246,7 @@ run "staging_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -293,7 +293,7 @@ run "prod_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -323,8 +323,8 @@ run "records_keep_every_service" {
     }
   }
   assert {
-    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" && output.l1_observer.schedule_enabled == true
-    error_message = "The recorded observer release is kept, with dev's schedule on."
+    condition     = local.releases.l1_observer.image_digest == "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    error_message = "The recorded observer release is kept."
   }
   assert {
     condition     = keys(output.relayers) == ["rly-a"] && output.relayers["rly-a"].target == "dev" && output.relayers["rly-a"].environment == "v6-dev" && output.relayers["rly-a"].release_parameter_name == "/obsidion/dev/oxide-periphery/dev/relayer/rly-a/release" && output.relayers["rly-a"].log_group_name == "/zkmoney/relayer/dev/rly-a"
