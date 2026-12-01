@@ -123,6 +123,11 @@ export type ErrorCode =
   | "passkey.unsupportedAlgorithm"
   /** Two assertions do not recover one shared public key; `detail` counts the shared candidates. */
   | "passkey.keyUnrecovered"
+  /**
+   * The phone has no screen lock, which iOS and Android need before they create or use a passkey,
+   * so no passkey sheet opened. The person sets one in Settings; it is no fault to report.
+   */
+  | "passkey.noScreenLock"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
