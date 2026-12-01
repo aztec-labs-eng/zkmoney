@@ -9,7 +9,7 @@ use aztec::macros::aztec;
 pub contract Noticeboard {
     use aztec::{macros::functions::external, protocol::constants::PRIVATE_LOG_CIPHERTEXT_LEN};
 
-    global MAX_POSTS: u32 = 4;
+    global MAX_POSTS: u32 = 8;
 
     /// Emits the first `count` payloads, one log each under its tag, so a transaction posts
     /// everything it carries in one call. Each payload fills its log, so every log is the same
