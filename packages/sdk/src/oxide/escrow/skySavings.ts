@@ -40,6 +40,7 @@ import {
   netOfSubsidy,
   readTipPrices,
   tipQuote,
+  tokenWeiPerEth,
   withTipMargin,
   type TipTokenPrice,
 } from "../tip/tipQuote.js"
@@ -62,8 +63,6 @@ export interface SkyEscrowDeployment {
   operationExecutor: Address
   /** What the escrow holds and pays its tip in: DAI on both routes. */
   dai: Address
-  /** A withdrawal subsidy on the same chain; its `PRICE_FEED` prices the relayer's gas. */
-  withdrawalSubsidy: Address
 }
 
 /** The escrow would hold too little to pay the tip that runs it. */
@@ -78,7 +77,12 @@ export class SkyTipExceedsFundingError extends RangeError {
 export async function quoteSkyEscrowTip(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
+    | "getBlock"
+    | "estimateMaxPriorityFeePerGas"
+    | "simulateBlocks"
+    | "readContract"
+    | "multicall"
+    | "getChainId"
   >,
   deployment: SkyEscrowDeployment,
   args: {
@@ -97,19 +101,10 @@ export async function quoteSkyEscrowTip(
     nonce: SIMULATION_NONCE,
   }
   const escrow = predictSkyEscrowAddressLocally(deployment.skyEscrowFactory, escrowArgs)
-  const [balanceOfSlot, ethUsdFeed] = await Promise.all([
-    findBalanceOfSlot(client, deployment.dai),
-    client.readContract({
-      address: deployment.withdrawalSubsidy,
-      abi: PlainWithdrawalSubsidyAbi,
-      functionName: "PRICE_FEED",
-    }),
-  ])
+  const balanceOfSlot = await findBalanceOfSlot(client, deployment.dai)
   const tip = await quoteL1OperationTip(client, {
     executor: deployment.operationExecutor,
     sender: args.sender,
-    eth: { feed: ethUsdFeed },
-    token: SKY_TIP_TOKEN,
     payout: SIMULATION_TIP,
     operation: {
       target: deployment.skyEscrowFactory,
@@ -204,7 +199,7 @@ export async function quoteSkyReleaseTip(
     minPayout,
     gasUsed,
     maxFeePerGas: feeValues.maxFeePerGas,
-    usdPerEth: prices.usdPerEth,
+    tokenWeiPerEth: tokenWeiPerEth(prices),
     baseFee,
     priorityFee: feeValues.maxPriorityFeePerGas,
     subsidy,

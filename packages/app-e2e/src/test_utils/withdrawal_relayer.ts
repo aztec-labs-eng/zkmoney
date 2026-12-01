@@ -24,7 +24,7 @@ import { FEED_DECIMALS } from './l1/price_feed_stub.js';
 import type { RelayerTransaction } from './l1/relayer_transaction.js';
 import type { Portal } from './portal/portal.js';
 import { type RelayerDecision, RelayerHarness, relayerDeploymentFor } from './relayer_harness.js';
-import type { RollupSetup } from './rollup/rollup_setup.js';
+import type { AppRollupRoot } from './rollup/rollup_setup.js';
 
 export const WITHDRAWAL_RELAYER_POLL_INTERVAL_MS = 5_000;
 
@@ -60,7 +60,7 @@ export interface WithdrawalRelayer {
  * is pinned to that other deployment and finds `portal` as a historical manifest entry.
  */
 export async function startWithdrawalRelayer(
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   portal: Portal,
   broadcaster: BroadcasterContract,
   pinned?: { portal: Portal; broadcaster: BroadcasterContract },
@@ -189,13 +189,13 @@ export async function expectStablecoinWithdrawalSubsidyMetersGas(
 /**
  * The first account deposits `amount` into `portal` and stores the note on L2.
  */
-export async function depositToAlice(rollupSetup: RollupSetup, portal: Portal, amount: bigint): Promise<void> {
+export async function depositToAlice(rollupSetup: AppRollupRoot, portal: Portal, amount: bigint): Promise<void> {
   await depositAndStoreFor(rollupSetup, portal, rollupSetup.context.accounts[0], amount);
 }
 
 /** {@link depositToAlice} for the funded account `owner`. */
 export async function depositAndStoreFor(
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   portal: Portal,
   owner: AztecAddress,
   amount: bigint,
@@ -215,7 +215,7 @@ export async function depositAndStoreFor(
  * to the portal and pays the relayer's gas.
  */
 export async function withdrawWithBroadcast(
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   portal: Portal,
   broadcaster: BroadcasterContract,
   withdrawal: {

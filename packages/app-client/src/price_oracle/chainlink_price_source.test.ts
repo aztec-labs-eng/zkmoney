@@ -1,6 +1,6 @@
 import { MAINNET_CHAIN_ID, MAINNET_WBTC, MAINNET_WETH } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from '@obsidion/app-client/eth_usd_price_feed.js';
-import { addressKey } from '@obsidion/watcher-lib/address-key';
+import { ETH_USD_FEED_DECIMALS, priceFeedForChainId } from '../eth_usd_price_feed.js';
+import { addressKey } from './address_key.js';
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
