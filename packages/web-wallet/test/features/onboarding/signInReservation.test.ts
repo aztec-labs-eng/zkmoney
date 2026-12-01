@@ -14,15 +14,16 @@ const BOOTSTRAP = "0xE0A0000000000000000000000000000000000001"
 
 beforeEach(() => seedDeviceKeys({ storageId: "storage-a" }))
 
-/** The arrival probe recovers a nameless account whose claims hash to `held`. */
+/** The arrival probe recovers a nameless account whose claims hash to `held`; `extra` adds to its result. */
 async function arrive(
   search = "",
   held: Promise<string[]> | string[] = hashes("cris"),
   accountServiceTestMode = false,
+  extra: object = {},
 ) {
   const opened = await open(search, { start: false, accountServiceTestMode })
   const { io, session } = opened
-  io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
+  io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
   if (held instanceof Promise) io.reservedNameHashes.mockReturnValueOnce(held)
   else io.reservedNameHashes.mockResolvedValueOnce(held)
   // The claim cannot be replayed here, so a matched tag ends on the card that resumes its signup.
@@ -81,6 +82,26 @@ describe("the reservation step", () => {
     const { flow, io } = await arrive("", Promise.reject(new Error("unreachable")), true)
     expect(io.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+  })
+})
+
+describe("the tag the account record names", () => {
+  it("names a held claim over the confirm step", async () => {
+    const { flow, io } = await arrive("", hashes("cris", "dana"), false, { recordTag: "dana" })
+    expect(flow.state.get().confirming).toBe(false)
+    expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
+  })
+
+  it("is claimed again once the ledger holds no claim for the key", async () => {
+    const { flow, io } = await arrive("", [], false, { recordTag: "dana" })
+    expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
+    expect(flow.state.get().refusal?.resumeTag).toBe("dana")
+  })
+
+  it("yields to the confirm step when the ledger holds other claims", async () => {
+    const { flow, io } = await arrive("", hashes("cris"), false, { recordTag: "dana" })
+    expect(flow.state.get()).toMatchObject({ confirming: true })
+    expect(io.claimTag).not.toHaveBeenCalled()
   })
 })
 

@@ -15,6 +15,7 @@ import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "..
 import { openTestSession } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
+import { noRecoveryReads } from "../../support/recoveryReads"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
@@ -134,6 +135,7 @@ const page = {
   oxideGenerations: loadOxideGenerations,
   platform: testPlatform(),
   ...l1Reads,
+  recoveryReads: () => noRecoveryReads,
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
@@ -1777,6 +1779,22 @@ describe("lookupPasskeyByTag", () => {
     expect(await lookup("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc down"))
     await expect(lookup("alice")).rejects.toThrow(/rpc down/)
+  })
+
+  it("a tag no account holds yet carries the ids its credential list names; an account's tag reads no list", async () => {
+    const listed = vi.fn(async (tag: string) => (tag === "ledger" ? [id(7)] : []))
+    const withList = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage, listed })
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(await withList("ledger")).toEqual({ kind: "notFound", listed: [id(7)] })
+    expect(await withList("nobody")).toEqual({ kind: "notFound" })
+    listed.mockClear()
+    resolved()
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }],
+      authKeyCount: 1,
+    })
+    expect(await withList("alice")).toMatchObject({ kind: "resolved" })
+    expect(listed).not.toHaveBeenCalled()
   })
 })
 

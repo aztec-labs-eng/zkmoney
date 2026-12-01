@@ -468,15 +468,20 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       throw e
     }
     if (!ours()) return true
-    if (nameHashes.length === 0) return false
+    // The tag the account record names was this key's registration: once the ledger holds no claim
+    // for the key, that tag is claimed again.
+    const { recordTag } = result
+    if (nameHashes.length === 0 && !recordTag) return false
     // The attempt's own tag, the tag this browser remembers, then the name the passkey carries: each
     // names the reservation only where it hashes to one the ledger holds, so a tag that hashes to
     // none still yields to the next rather than burying it.
     const carried = result.userHandle ?? route().named
     const matched =
+      (recordTag && reservedTagMatch(nameHashes, result.ensDomain, recordTag)) ||
       (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
       (result.usertag && reservedTagMatch(nameHashes, result.ensDomain, result.usertag)) ||
       (carried && reservedTagMatch(nameHashes, result.ensDomain, carried)) ||
+      (nameHashes.length === 0 ? recordTag : undefined) ||
       null
     if (matched) {
       await resumeClaim(result, matched, entry)

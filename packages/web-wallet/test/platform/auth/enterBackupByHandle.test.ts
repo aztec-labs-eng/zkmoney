@@ -249,3 +249,74 @@ describe("a sign-in whose passkey's master key names no account reads the accoun
     },
   )
 })
+
+describe("a backup L1 does not hold yet settles through the pointer its broadcast wrote", () => {
+  it("one assertion opens the pointer's envelope, and the account record names the whole set", async () => {
+    const { sealMasterKey } = await import("@obsidion/front-core")
+    const { backupKeyEntry } = await import("@obsidion/sdk")
+    const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
+    const root = await serviceOver(ceremony).createPasskey("@alice")
+    const backup = await serviceOver(ceremony).createPasskey("@alice")
+    const envelope = await sealMasterKey({
+      masterKey: new Uint8Array(root.secretKey.toBuffer()),
+      prfOutput: ceremony.prfFor(backup.credentialId, "first"),
+      slot: "first",
+      account: OXIDE_ACCOUNT,
+      credentialId: backup.credentialId,
+    })
+    const envelopeHex = `0x${Buffer.from(envelope).toString("hex")}` as const
+    const keyOf = (pubkey: string) =>
+      ({ qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` } as const)
+    const backupEntry = backupKeyEntry({
+      pubkey: keyOf(backup.pubkey),
+      credentialId: credentialIdToMetadata(backup.credentialId),
+      envelope: envelopeHex,
+    })
+    const record = {
+      sequence: 1n,
+      rollupVersion: 1n,
+      factory: OXIDE_ACCOUNT,
+      tag: "alice",
+      fee: 0n,
+      keys: [
+        { key: keyOf(root.pubkey), metadata: credentialIdToMetadata(root.credentialId) },
+        backupEntry,
+      ],
+    }
+    nameAlice()
+    const set = [root.pubkey, backup.pubkey]
+    const derive = async (msk: Fr, keys: readonly string[]) =>
+      msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
+    const wallet = { deriveAccountAddress: derive, createObsidionAccount: async () => account }
+    const service = (h.service = serviceOver(ceremony))
+    openTestSession({ auth: service })
+    ceremony.asserts.length = 0
+    ceremony.opts.assertOverride = () => backup.credentialId
+    const recorded = {
+      ...(page as object),
+      recoveryReads: () => ({
+        record: async (msk: Fr) => (msk.equals(root.secretKey) ? record : undefined),
+        pointer: async () => ({
+          account: OXIDE_ACCOUNT,
+          envelope: envelopeHex,
+          key: keyOf(backup.pubkey),
+        }),
+      }),
+    } as never
+    const result = await enterWithPasskey(wallet as never, recorded, undefined, {
+      signIn: signInDeps,
+      contractService: {} as never,
+      gate: gateFor().gate,
+      tiers: masterKeyOnly(root.secretKey),
+      chooser: true,
+      lookup: async () => ({ kind: "notFound" as const }),
+    })
+    expect(result).toMatchObject({ entered: true, address: ADDR })
+    expect(ceremony.asserts).toHaveLength(1)
+    expect(await service.accountRecord(ADDR)).toMatchObject({
+      credentialId: backup.credentialId,
+      passkeySet: set,
+      backup: { account: OXIDE_ACCOUNT, envelope: envelopeHex },
+    })
+  })
+})

@@ -58,6 +58,7 @@ import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import { createRecoveryReads, type RecoveryReads } from "../../oxide/accountRecovery"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
@@ -927,6 +928,8 @@ export interface Page extends PageWallet {
     pubkeyCandidates: readonly string[],
     deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
   ): Promise<InstalledKeyOutcome>
+  /** The recovery entries a sign-in reads under its master key candidates, over `wallet`'s node. */
+  recoveryReads(wallet: ObsidionWallet, contractService: ContractService): RecoveryReads
 }
 
 /**
@@ -993,5 +996,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryReads: createRecoveryReads,
   }
 }

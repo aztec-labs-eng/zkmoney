@@ -8,8 +8,8 @@
  * settled and the anchor named.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import type { AccountRecord, RecoverPasskeyResult } from "@obsidion/sdk"
+import type { AnchorTier, CandidateProbe, Page, RecoveryReads } from "@obsidion/front-core"
 import { PhoneUnreachableError } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
@@ -19,6 +19,7 @@ import { fakeReads } from "../../support/fakeReads"
 import { openTestSession, type SessionValues } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
+import { noRecoveryReads } from "../../support/recoveryReads"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
@@ -131,8 +132,11 @@ const pageFields = {
   readAuthKeys: (account: string) =>
     installedReader.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
   readInstalledPasskeyKey: h.readInstalledPasskeyKey,
+  recoveryReads: () => recovery,
 }
 const page = pageFields as never
+/** The recovery entries the chain holds for this suite's sign-ins. */
+let recovery: RecoveryReads = noRecoveryReads
 
 const anchoring: CandidateProbe = async (_msk, address) =>
   address === ADDR ? "anchored" : "absent"
@@ -306,6 +310,7 @@ beforeEach(() => {
   h.getCode.mockReset().mockResolvedValue(undefined)
   h.readAuthKeys.mockReset().mockResolvedValue([])
   warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  recovery = noRecoveryReads
 })
 
 afterEach(() => {
@@ -546,6 +551,60 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(h.getCode).toHaveBeenCalledTimes(1)
     expect(h.readAuthKeys).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a passkey L1 does not hold yet settles from the account record its broadcast wrote", () => {
+  const recordOf = (keys: readonly string[]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "alice",
+    fee: 0n,
+    keys: keys.map(authKey) as AccountRecord["keys"],
+  })
+  /** The chain holds `record` under the real master key only. */
+  const recorded = (record: AccountRecord): RecoveryReads => ({
+    ...noRecoveryReads,
+    record: async (key) => (key.equals(msk) ? record : undefined),
+  })
+
+  it("one prompt, settled with the recorded key and set, and the result names the recorded tag", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = recorded(recordOf([REAL, OTHER]))
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", recordTag: "alice" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL, OTHER])
+    expect(keysDerivedUnder()).toEqual(new Set([REAL, OTHER]))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("a record naming neither possible key: asked again", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = recorded(recordOf([OTHER]))
+    const { gate, controller } = gateFor()
+    await enter(gate)
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
+  })
+
+  it("a failed record read: asked again, and the warning carries no error text", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = {
+      ...noRecoveryReads,
+      record: async () => Promise.reject(new Error("node down at 10.0.0.1")),
+    }
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("10.0.0.1")
   })
 })
 

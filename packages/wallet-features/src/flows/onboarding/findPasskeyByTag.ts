@@ -31,7 +31,12 @@ export type PasskeyByTagLookup =
     }
   /** The account holds more keys than this read covers, so no sign-in can derive its address. */
   | { kind: "inconclusive"; tag: string; account: Address }
-  | Exclude<PasskeyCredentialsByTag, { kind: "resolved" }>
+  /**
+   * No account holds the tag yet. `listed`: the credential ids its credential list names, the
+   * passkeys whose authenticators store nothing, for a registration that has yet to land.
+   */
+  | { kind: "notFound"; listed?: readonly string[] }
+  | Exclude<PasskeyCredentialsByTag, { kind: "resolved" | "notFound" }>
 
 const readByTag = (page: TagPage, tag: string, resolveTag: typeof resolveSignInTagForCommit) =>
   readPasskeyCredentialsByTag(tag, {
@@ -41,14 +46,23 @@ const readByTag = (page: TagPage, tag: string, resolveTag: typeof resolveSignInT
 
 /**
  * The tag's keys from L1. `resolveTag` defaults to the commit-time resolver (a fresh manifest);
- * a type-ahead caller passes `resolveSignInTag`, which reads over the cached tuple. A read that
- * cannot reach the chain throws.
+ * a type-ahead caller passes `resolveSignInTag`, which reads over the cached tuple. A tag no
+ * account holds yet carries the ids `listed` reads for it, when given. A read that cannot reach
+ * the chain throws.
  */
 export async function lookupPasskeyByTag(
   tag: string,
-  options: { page: TagPage; resolveTag?: typeof resolveSignInTagForCommit },
+  options: {
+    page: TagPage
+    resolveTag?: typeof resolveSignInTagForCommit
+    listed?: (tag: string) => Promise<readonly string[]>
+  },
 ): Promise<PasskeyByTagLookup> {
   const read = await readByTag(options.page, tag, options.resolveTag ?? resolveSignInTagForCommit)
+  if (read.kind === "notFound" && options.listed) {
+    const listed = await options.listed(tag)
+    return listed.length > 0 ? { kind: "notFound", listed } : read
+  }
   if (read.kind !== "resolved") return read
   if (!read.complete) return { kind: "inconclusive", tag, account: read.account }
   return {
