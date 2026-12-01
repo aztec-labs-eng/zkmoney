@@ -137,7 +137,8 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       wallet,
       wallet.node,
       createPublicClient({ transport: http(CORE_L1_RPC_URL.LOCAL) }),
-      { threshold },
+      // The sandbox's L1 starts empty, so no deposit is older than its first block.
+      { threshold, scanFloor: async () => 0n },
     ).refuel({ address: fpc.fpcAddress, artifact: fpc.fpcArtifact })
   }
 

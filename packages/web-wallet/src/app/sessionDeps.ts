@@ -1,5 +1,7 @@
 /** The page's one composition root for sessions: the only place they read config and singletons. */
 import {
+  CHAIN_READS_PREFIX,
+  createFpcRefuelCursors,
   createOxideTeeSignerSource,
   ensAddresses,
   highFees,
@@ -11,6 +13,7 @@ import {
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type FpcRefuelCursors,
   type HighFees,
   createClock,
   memoryStore,
@@ -218,6 +221,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
   fpcRefuel: Service<FpcRefuelService>
+  fpcRefuelCursors: FpcRefuelCursors
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -417,11 +421,19 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: () =>
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
-      threshold: config.fpcRefuelThreshold,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: () =>
+          createPublicClient({
+            chain: l1ChainFor(config.l1ChainId),
+            transport: l1Transport(config),
+          }),
+        threshold: config.fpcRefuelThreshold,
+      },
+      chain,
+    ),
+    fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
