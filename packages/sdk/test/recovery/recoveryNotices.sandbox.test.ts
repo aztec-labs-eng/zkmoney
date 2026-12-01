@@ -77,18 +77,18 @@ describe("recovery entries on the Noticeboard (sandbox)", () => {
         envelope: randomHex(62),
         key: { qx: randomHex(32), qy: randomHex(32) },
       }
-      const ledger = randomHex(64)
+      const nonDiscoverable = randomHex(64)
       const entries = [
         ...(await accountRecordEntries(masterSecret, written)),
         await backupPointerEntry(prf, pointer),
-        ...(await credentialListEntries(nameHash, [ledger])),
+        ...(await credentialListEntries(nameHash, [nonDiscoverable])),
       ]
       expect(entries).toHaveLength(4)
       expect(await post(entries)).toBe(1)
 
       expect(await readAccountRecord(node, contractService, masterSecret)).toEqual(written)
       expect(await readBackupPointer(node, contractService, prf)).toEqual(pointer)
-      expect(await readCredentialList(node, contractService, nameHash)).toEqual([ledger])
+      expect(await readCredentialList(node, contractService, nameHash)).toEqual([nonDiscoverable])
     },
     TIMEOUT,
   )
