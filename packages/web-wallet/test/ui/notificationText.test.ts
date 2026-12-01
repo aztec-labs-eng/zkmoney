@@ -2,7 +2,6 @@
 /** A bell entry names its sender as the activity row does, and quotes its figure in dollars. */
 import {
   INTERRUPTED_ERRORS,
-  paylinkWindowRevert,
   type NotificationEntry,
   type OperationRecord,
   type TokenTransaction,
@@ -11,7 +10,6 @@ import {
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { describe, expect, it } from "vitest"
 import { operationText } from "@obsidion/wallet-features/operations/operationEntries"
-import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { fmt } from "../../src/lib/fmt"
 import copy from "../../src/ui/shell/notifications.copy"
@@ -80,7 +78,7 @@ describe("an operation's entry", () => {
       state: "settled",
       summary: "$3",
     } as OperationRecord
-    const none = { interrupted: () => undefined, named: () => undefined }
+    const none = { interrupted: () => undefined }
     expect(notificationText({ about: { kind: "operation", record } })).toEqual(
       operationText(record, none),
     )
@@ -94,7 +92,6 @@ describe("an operation's entry", () => {
         flow: "send",
         state: "failed",
         summary: "$1",
-        error: "Assertion failed",
         failure: { code },
       } as OperationRecord
       const { description } = notificationText({ about: { kind: "operation", record } })
@@ -111,9 +108,9 @@ describe("an operation's entry", () => {
   })
 
   it("words a claim outside its window as the claim screen does, without its summary", () => {
-    const error = "Assertion failed: window not open"
-    expect(ended({ flow: "paylink-claim", error }).description).toBe(
-      errorCatalog[claimWindowRevertCode(paylinkWindowRevert(error))!].words,
+    const failure = { code: "paylink.windowNotOpen" } as const
+    expect(ended({ flow: "paylink-claim", failure }).description).toBe(
+      errorCatalog["paylink.windowNotOpen"].words,
     )
   })
 })

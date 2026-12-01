@@ -79,6 +79,7 @@ import {
   within,
   type Write,
   type PageChainCore,
+  paylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -115,6 +116,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { runOperation, type OperationHandle } from "../../operations/operations"
+import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
@@ -917,7 +919,10 @@ export async function claimSponsoredLink(
         return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts)
       },
       (txHash) => txHash,
-      { dropRetryable: opts?.dropRetryable },
+      {
+        dropRetryable: opts?.dropRetryable,
+        failureCode: (e) => claimWindowRevertCode(paylinkWindowRevert(e)),
+      },
     )
   } finally {
     release?.()

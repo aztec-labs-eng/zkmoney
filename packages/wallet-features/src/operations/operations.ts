@@ -139,6 +139,11 @@ export interface RunOptions {
    * later try may get past leaves no record, so the retries do not fill the history.
    */
   dropRetryable?: boolean
+  /**
+   * The code of a failure the flow's own domain names from an error that carries none, such as a
+   * claim outside its window. Any other failure records the error's own code.
+   */
+  failureCode?: (err: unknown) => ErrorCode | undefined
 }
 
 /** Runs a begun operation's flow and ends its record by how the flow ended. */
@@ -174,17 +179,15 @@ async function operate<T>(
     return result
   } catch (err) {
     const record = await bestEffort("unknown", operations.get(operationId))
-    const message = err instanceof Error ? err.message : String(err)
     const failed = {
       type: "failed",
-      error: message,
-      failure: { code: failureCodeOf(err) },
+      failure: { code: opts?.failureCode?.(err) ?? failureCodeOf(err) },
       at: page.now(),
     } as const
     if (err instanceof TxInFlightError) {
       await toChain(err.txHash)
     } else if (record?.state === "sent") {
-      // The flow saw the chain turn it down: its message is the specific one.
+      // The flow saw the chain turn it down: its failure is the specific one.
       await apply(failed)
     } else if (record?.state === "local") {
       // Nothing was lost before the proof began (a closed passkey prompt, a failed read): the

@@ -168,7 +168,10 @@ describe("runOperation", () => {
         },
       )
       await expect(failed).rejects.toThrow(refusal)
-      expect(operationRecord("op-h")).toMatchObject({ state: "failed", error: refusal })
+      expect(operationRecord("op-h")).toMatchObject({
+        state: "failed",
+        failure: { code: "unknown" },
+      })
     },
   )
 
@@ -184,25 +187,33 @@ describe("runOperation", () => {
       },
     )
     await expect(failed).rejects.toBe(teeDown)
-    expect(operationRecord("op-f")).toMatchObject({
-      state: "failed",
-      error: teeDown.message,
-      failure: { code: "unknown" },
-    })
+    expect(operationRecord("op-f")).toMatchObject({ state: "failed", failure: { code: "unknown" } })
   })
 
-  it("keeps the code a failure carries, its own or its cause's", async () => {
-    const fail = (operationId: string, err: Error) =>
+  it("keeps the code a failure carries, its own, its cause's or the one its flow names", async () => {
+    const fail = (operationId: string, err: Error, opts?: RunOptions) =>
       expect(
-        runOperation(session, cancelled, { operationId, flow: "send", summary: "$1" }, async () => {
-          await proving(operationId)
-          throw err
-        }),
+        runOperation(
+          session,
+          cancelled,
+          { operationId, flow: "send", summary: "$1" },
+          async () => {
+            await proving(operationId)
+            throw err
+          },
+          undefined,
+          opts,
+        ),
       ).rejects.toBe(err)
     await fail("op-own", new WalletError("registration.ticketRefused"))
     await fail("op-cause", new Error("prepare", { cause: new WalletError("timeout") }))
+    const closed = new Error("Invalid expiration timestamp")
+    await fail("op-named", closed, {
+      failureCode: (e) => (e === closed ? "paylink.windowClosed" : undefined),
+    })
     expect(operationRecord("op-own")?.failure?.code).toBe("registration.ticketRefused")
     expect(operationRecord("op-cause")?.failure?.code).toBe("timeout")
+    expect(operationRecord("op-named")?.failure?.code).toBe("paylink.windowClosed")
   })
 
   it("keeps a transfer that failed before its proof; only an automatic retry drops a retryable one", async () => {
@@ -313,7 +324,10 @@ describe("runOperation", () => {
       },
     )
     await expect(dropped).rejects.toBe(turnedDown)
-    expect(operationRecord("op-d")).toMatchObject({ state: "failed", error: turnedDown.message })
+    expect(operationRecord("op-d")).toMatchObject({
+      state: "failed",
+      failure: { code: "unknown" },
+    })
     expect(operationRecord("op-d")?.cause).toBeUndefined()
   })
 

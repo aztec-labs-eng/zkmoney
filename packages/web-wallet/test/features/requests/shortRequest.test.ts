@@ -297,10 +297,14 @@ describe("publishCode", () => {
 
     it("rejects once the chain fails it", async () => {
       const { done, settled, failed, id } = await inFlight()
-      await session.operations.apply(id, { type: "failed", error: "reverted", at: Date.now() })
+      await session.operations.apply(id, {
+        type: "failed",
+        failure: { code: "timeout" },
+        at: Date.now(),
+      })
       await done
       expect(settled).not.toHaveBeenCalled()
-      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "reverted"))
+      expect(failed).toHaveBeenCalledWith(new WalletError("tx.failed", "timeout"))
     })
   })
 })

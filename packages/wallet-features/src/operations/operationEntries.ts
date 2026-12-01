@@ -14,15 +14,10 @@ export function operationIdOf(entryId: string): string | undefined {
   return entryId.startsWith(PREFIX) ? entryId.slice(PREFIX.length) : undefined
 }
 
-/**
- * The words an ended operation's failure takes from other domains, which each front passes: the
- * activity row's own tab-close text and a refusal the flow's own domain names.
- */
+/** The words an ended operation's failure takes from other domains, which each front passes. */
 export interface FailureWords {
   /** The activity row's tab-close text, for a flow whose row writes one. */
   interrupted(flow: string): string | undefined
-  /** A thrown failure the flow's own domain names, such as a claim outside its window. */
-  named(flow: string, error: string): string | undefined
 }
 
 function failureText(
@@ -30,11 +25,9 @@ function failureText(
   copy: ReturnType<typeof flowCopy>,
   words: FailureWords,
 ): string {
-  if (record.error !== undefined) {
-    const named = copy.describeError?.(record.error) ?? words.named(record.flow, record.error)
-    if (named) return named
-  }
   const code = record.failure?.code
+  const named = record.cause === undefined && copy.describeFailure?.(code)
+  if (named) return named
   if (isSponsorshipRefusal(code)) return `${record.summary}. ${errorCatalog[code].words}`
   const caused =
     record.cause &&
