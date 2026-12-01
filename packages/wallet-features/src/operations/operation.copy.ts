@@ -21,6 +21,12 @@ export default {
       failed: "Move failed",
       busy: "Waiting for your move to finish",
     },
+    // Proposed: a backup add's move send.
+    "backup-move": {
+      live: "Moving",
+      failed: "Move failed",
+      busy: "Waiting for your move to finish",
+    },
     "paylink-create": {
       live: "Creating",
       settled: "Paylink created",
@@ -84,4 +90,9 @@ export default {
   migrationArrival: "Nothing moved. You can try again.",
   /** A transaction button's label while a transaction proves that no flow names. */
   busy: "Another transaction in progress…",
+  /** A backup add's move send as an operation's one line, after its verb ("Moving"). */
+  moves: {
+    // Proposed: a chunk the move sends to the two-key account.
+    toNewAccount: "{amount} to your new account",
+  },
 } as const
