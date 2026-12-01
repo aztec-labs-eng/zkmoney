@@ -89,7 +89,7 @@ The resolver comes up in four runs. Each run's output is `terraform output -json
 
 ### Switch the observer on
 
-The observer's schedule is off for every target. At a target's switch-over, stop oxide's observer, copy its cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Then set the target's `l1_observer_schedule_enabled` to true in `services.tf` and apply.
+The observer's schedule is off until the target's `oxidePeriphery.l1ObserverScheduleEnabled` (`targets/<target>.json`) is true. At a target's switch-over, stop oxide's observer, copy its cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Then set the target's `l1ObserverScheduleEnabled` to true and release the observer again.
 
 ## Check the root offline
 

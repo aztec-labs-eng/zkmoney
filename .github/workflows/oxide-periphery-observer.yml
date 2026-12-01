@@ -1,7 +1,7 @@
 # Releases the L1 observer of a deploy target through iac/oxide-periphery (services.md, "Release one service"): it
 # builds and pushes the observer image when the commit's tag is missing, then applies only the observer with the image
 # digest and the app manifest URL. The observer's schedule stays off until the target's switch-over sets
-# l1_observer_schedule_enabled in iac/oxide-periphery/services.tf. The GitHub environment's required reviewers hold
+# oxidePeriphery.l1ObserverScheduleEnabled in targets/<target>.json. The GitHub environment's required reviewers hold
 # each run until then.
 name: Release Oxide periphery observer
 run-name: Release Oxide periphery observer / ${{ inputs.target }}

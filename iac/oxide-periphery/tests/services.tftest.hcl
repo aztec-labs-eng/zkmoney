@@ -152,7 +152,7 @@ run "dev_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
+    condition     = local.l1_observer_schedule_enabled == true && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode(["TST", "sUSDS"])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -199,7 +199,7 @@ run "devnext_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -246,7 +246,7 @@ run "staging_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
@@ -293,7 +293,7 @@ run "prod_names_match_the_backend" {
     error_message = "The target's facts or SSM path moved."
   }
   assert {
-    condition     = local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
+    condition     = local.l1_observer_schedule_enabled == false && local.relayer_allow_unprofitable == false && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
