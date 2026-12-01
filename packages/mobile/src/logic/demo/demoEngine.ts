@@ -173,6 +173,15 @@ export function createDemoEngineClient(
     },
   }
 
+  /** A demo payment's steps until the node would have it, each on its timer. */
+  const walk = async (about: Omit<EnginePayment, "step" | "since">) => {
+    for (const [running, ms] of STEPS) {
+      step({ ...about, step: running, since: clock.now() })
+      await clock.wait(ms)
+    }
+  }
+  const hashOf = (id: number) => `0x${"de70".repeat(15)}${id.toString(16).padStart(4, "0")}`
+
   /** Runs a payment's steps until the node would have it, and lands it a while after. */
   const pay = async (
     kind: BusyWork,
@@ -191,17 +200,14 @@ export function createDemoEngineClient(
     paying = true
     const id = ++made
     const about = { kind, amount, ...to, ...(link && { url: link(id) }) }
-    for (const [running, ms] of STEPS) {
-      step({ ...about, step: running, since: clock.now() })
-      await clock.wait(ms)
-    }
+    await walk(about)
     if (to.tag === FAILING_TAG) {
       paying = false
       const failure = { code: "tx.failed", detail: `the demo fails every payment to @${to.tag}` }
       step({ ...about, step: "failed", since: clock.now(), during: "sending", failure })
       throw new Refusal(failure)
     }
-    const txHash = `0x${"de70".repeat(15)}${id.toString(16).padStart(4, "0")}`
+    const txHash = hashOf(id)
     const url = kind === "createPaylink" ? demoLink("paylink", id) : undefined
     step({ ...about, ...(url && { url }), step: "sent", since: clock.now(), txHash })
     void clock.wait(SETTLE_MS).then(() => {
@@ -273,6 +279,7 @@ export function createDemoEngineClient(
           created: true,
           label: "Unclaimed",
           url: demoLink("paylink", id),
+          cancellable: true,
           claimableUntil: Math.floor((ts + CLAIMABLE_MS) / 1000),
         }),
         (id) => demoLink("paylink", id),
@@ -351,6 +358,45 @@ export function createDemoEngineClient(
     closeLink: async () => null,
     readLinkAgain: async () => refuse("invariant", "the demo holds no paylink to read"),
     claimPaylink: async () => refuse("invariant", "the demo holds no paylink to claim"),
+    // As the page's, it answers once the cancel is in a block: the money is back in the balance.
+    async cancelPaylink({ id }) {
+      const link = account().activity.items.find((item) => item.id === id)
+      if (link?.kind !== "paylink" || !link.cancellable)
+        refuse("invariant", "the demo lists no paylink to cancel by that id")
+      if (paying) refuse("operation.running", "a demo payment is on its way")
+      paying = true
+      const amount = link.amount.replace(/[^\d.]/g, "")
+      const txHash = hashOf(++made)
+      await walk({ kind: "cancelPaylink", amount })
+      step({ kind: "cancelPaylink", amount, step: "sent", since: clock.now(), txHash })
+      await clock.wait(SETTLE_MS)
+      paying = false
+      // In a block, as the cancel sheet follows it: the demo's cancel never goes back to Preparing.
+      step({
+        kind: "cancelPaylink",
+        amount,
+        step: "settled",
+        since: clock.now(),
+        txHash,
+        inBlock: true,
+      })
+      setAccount((current) => ({
+        ...current,
+        balance: {
+          ...current.balance,
+          atomic: String(BigInt(current.balance.atomic) + (atomicOf(amount) ?? 0n)),
+        },
+        activity: {
+          ...current.activity,
+          items: current.activity.items.map((item) => {
+            if (item.id !== id || item.kind !== "paylink") return item
+            const { url: _url, cancellable: _cancellable, ...rest } = item
+            return { ...rest, label: "Cancelled" }
+          }),
+        },
+      }))
+      return { txHash }
+    },
     async savePrefs(changes) {
       set({
         ...state,

@@ -58,10 +58,11 @@ export type * from "./protocol/withdraw"
  * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
  * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
- * app asks as its sign-up sheet opens. Version 14 adds the bell: the `notifications` Store and
- * `notificationsAction`.
+ * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
+ * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15 adds the
+ * bell: the `notifications` Store and `notificationsAction`.
  */
-export type ProtocolVersion = 14
+export type ProtocolVersion = 15
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -73,6 +74,12 @@ export interface EngineFailure {
   passkeyWritten?: true
   /** A request to the network got no answer: the phone is offline, or the network too slow. */
   unreachable?: true
+  /**
+   * A paylink's cancel that moved nothing, and is no fault to report: `spent` when someone claimed
+   * the link or it was cancelled already, `windowClosed` when the chain's time left its cancel
+   * window first.
+   */
+  linkCancel?: "spent" | "windowClosed"
   /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
    * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.

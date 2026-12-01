@@ -7,6 +7,11 @@
     "tag": "v6.0.0",
     "commit": "0219f11d8133970df3974fe5ae65e006bf8c193a"
   },
+  "crs": {
+    "url": "https://crs.aztec-cdn.foundation/g1_compressed.dat",
+    "points": 262144,
+    "sha256": "5107a7926d504236331b4872b7218a1ca18921b5358d894822576e1aeb684934"
+  },
   "tools": {
     "darwin-arm64": {
       "zig": {

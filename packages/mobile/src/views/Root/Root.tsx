@@ -499,7 +499,7 @@ export function Root({
         onClose={openedLinks.done}
       />
     ) : opened ? (
-      <TxDetailSheet item={opened} onClose={closeDetail} contact={contact} />
+      <TxDetailSheet engine={engine} item={opened} onClose={closeDetail} contact={contact} />
     ) : account && receiving === "whom" ? (
       <ReceiveSheet
         onYourself={() => setReceiving("addFunds")}

@@ -85,6 +85,12 @@ export interface BridgedActions {
    */
   claimPaylink: { params: { id: string }; result: Sent }
   /**
+   * wallet-features' `recoverSponsoredLink`: takes back the money in the paylink this account made
+   * that the activity lists as `id`, to the balance. Offered while the item is `cancellable`. It
+   * asks for one signature.
+   */
+  cancelPaylink: { params: { id: string }; result: Sent }
+  /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
    * oxide's relayer pays on L1, less its fee. It asks for one signature.
    */
