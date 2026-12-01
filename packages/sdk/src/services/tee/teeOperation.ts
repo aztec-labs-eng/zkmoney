@@ -21,6 +21,7 @@ import {
 } from "@oxide/oxide-client/capsules.js"
 import type { Timeouts } from "@oxide/oxide-client/enclave_transport.js"
 import { FleetSigner } from "@oxide/oxide-client/fleet_signer.js"
+import { assertProvenTxCarriesSignOutput } from "@oxide/oxide-client/signed_effects.js"
 import {
   assertRecoveryChunksFitInTx,
   buildRecoveryData,
@@ -280,6 +281,8 @@ export interface SignedTeeBatch {
   publishDa: ContractFunctionInteraction
   /** Gas of `publish_da`'s emissions, the only emission difference from the simulation pass. */
   gasDelta: ReturnType<typeof priceDeclaredEffectDeltas>
+  /** Refuses a proof whose nullifiers and note hashes are not the ones the TEE signed. */
+  verifyProven: NonNullable<FinalizedPayload["verifyProven"]>
   /** Enclave round-trip, for the benchmark TEE leg. */
   enclaveMs: number
 }
@@ -362,6 +365,7 @@ export async function signTeeBatch(args: {
     finalizationData: buildSignedFinalizationData(declared, tokenOperation, signOutput),
     publishDa,
     gasDelta,
+    verifyProven: (provenTx) => assertProvenTxCarriesSignOutput(provenTx.publicInputs, signOutput),
     enclaveMs,
   }
 }
@@ -402,8 +406,9 @@ export function encodeFinalizationRequests(data: WithdrawalFinalizationData[]): 
  *   4. `additionalScopes` for outer-contract-owned notes.
  *   5. No pre-simulation here: the wallet's own kernelless simulation inside
  *      `sendTx` feeds `sendOpts.finalize`. The seed capsule derives note randomness
- *      from the seed, not the tx nonce, so the finalized batch reproduces exactly the
- *      notes that simulation produced and the TEE attested.
+ *      from the seed, not the tx nonce, so the finalized batch reproduces the notes
+ *      that simulation produced and the TEE attested, unless the PXE's notes or
+ *      deposits changed in between. `verifyProven` refuses such a proof before submit.
  *   6. Every withdrawal must broadcast its finalization request, and a plain one is
  *      checked to leave the executor its relayer tip.
  *
@@ -539,6 +544,7 @@ export async function buildTeeOperation(
       payload,
       gasDelta: signed.gasDelta,
       finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+      verifyProven: signed.verifyProven,
     }
   }
 

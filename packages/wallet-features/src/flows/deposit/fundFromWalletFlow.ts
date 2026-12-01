@@ -1,6 +1,5 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
 import type { Address, Hex } from "viem"
-import type { Pace } from "@obsidion/core/cadence"
 import {
   isHoldRefusal,
   memoryStore,
@@ -17,13 +16,19 @@ import {
   type WalletPrompt,
   type WalletPromptToken,
   amountBucket,
+  clockPasses,
   l1TokenBalance,
   lapTimer,
   WalletError,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
-import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
+import {
+  isDesktopRefusal,
+  isFundingRefusal,
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "./fundingPreflight"
 import {
   fundStart,
   fundTransition,
@@ -80,7 +85,8 @@ export interface FundDeps {
   /** Where the sheet reports, and how the wallet's and the helper page's failures read. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "l1" | "l1Wallet">
   walletPrompt: WalletPrompt
-  pace: Pace
+  /** The page's seconds clock, which the chain switch's wait reads. */
+  seconds: ReadonlyStore<number>
   now: () => number
   /** The chain the transfer is sent on. */
   chainId: number
@@ -106,7 +112,7 @@ export interface FundFlow {
 }
 
 export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow {
-  const { l1Wallet, platform, walletPrompt: prompt, pace, now, chainId } = deps
+  const { l1Wallet, platform, walletPrompt: prompt, seconds, now, chainId } = deps
   const { telemetry } = platform
   const report = deps.report ?? platform.errors.report
   const state = memoryStore<FundState>(fundStart(deps.start, deps.fee))
@@ -121,10 +127,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     const quit = () => waiting.abort()
     ended.addEventListener("abort", quit)
     check()
-    const deadline = now() + SWITCH_WAIT_MS
-    while (!waiting.signal.aborted && now() < deadline)
-      // eslint-disable-next-line local/timer-in-view -- ZKM-2312
-      await pace.wait(deadline - now(), waiting.signal)
+    await clockPasses(seconds, now() + SWITCH_WAIT_MS, waiting.signal)
     off()
     ended.removeEventListener("abort", quit)
     return l1Wallet.view.get().chainId === chainId
@@ -233,9 +236,12 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       // Stopped before any transfer: the form shows the new capacity.
       if (isFundingRefusal(e))
         return dispatch({ type: "failed", at: "form", note: { code: e.code } })
-      if (platform.l1.isTransferRefused(e))
-        return dispatch({ type: "failed", at: "form", note: { error: e } })
-      if (platform.l1.isTransferUnresolved(e)) return latest().onSendUnresolved()
+      if (isDesktopRefusal(e))
+        return dispatch({ type: "failed", at: "form", note: { code: e.code } })
+      // An approved send reported no hash: its wallet prompt may still send.
+      if (e instanceof WalletError && e.code === "desktop.sendUnresolved") {
+        return latest().onSendUnresolved()
+      }
       dispatch({ type: "failed", at: "ready" })
       report(e, "deposit:send")
     } finally {

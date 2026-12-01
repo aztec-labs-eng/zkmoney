@@ -317,6 +317,26 @@ describe("startInbox", () => {
     expect(client.closed).toBe(false)
   })
 
+  it("reads stopped, and starts no loop, when the saved cursors don't load", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient()
+    const { input } = inputFor(client, {
+      xmtpCursors: {
+        load: () => Promise.reject(new Error("cursors unreadable")),
+        save: async () => {},
+      },
+    })
+
+    await start(client, input)
+    const started = client.timeline.length
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+
+    expect(states(client)).toEqual(["state:catching-up", "state:stopped"])
+    expect(client.timeline.slice(started)).toEqual([])
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
   it("an abandoned start stops only its own driver, and a later inbox reads its own client", async () => {
     vi.useFakeTimers()
     const first = fakeClient()

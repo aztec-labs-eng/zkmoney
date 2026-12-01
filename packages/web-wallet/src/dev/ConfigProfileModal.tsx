@@ -11,7 +11,7 @@ import {
 } from "@obsidion/config-client"
 import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../session/session"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
 import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
@@ -268,12 +268,10 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
 
   const loadFromUrl = async () => {
     if (loadingUrl) return
-    let url: URL
-    try {
-      url = new URL(sourceUrl.trim(), location.href)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
-    } catch {
+    const input = sourceUrl.trim()
+    const url =
+      input && URL.canParse(input, location.href) ? new URL(input, location.href) : undefined
+    if (!url || !["http:", "https:"].includes(url.protocol)) {
       setUrlError(words.enterUrl)
       return
     }

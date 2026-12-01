@@ -72,6 +72,21 @@ describe("manifestBridges", () => {
     servedV5 = manifest(bridge(5))
     expect((await manifestBridges.read()).map((b) => b.l2Token)).toEqual([1, 5].map(token))
   })
+
+  it("logs another manifest's failed read once, as its Query's", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+    served = manifest(bridge(1))
+    const { manifestBridges } = reads(
+      [{ manifestUrl: V5_URL, pins: [{ portal: portal(5) }] }],
+      portal(2),
+    )
+    await manifestBridges.read()
+    expect(warn.mock.calls.map(([label]) => label)).toEqual([
+      "[query] otherManifestSources failed:",
+    ])
+    warn.mockRestore()
+  })
 })
 
 describe("bridgeOfToken", () => {

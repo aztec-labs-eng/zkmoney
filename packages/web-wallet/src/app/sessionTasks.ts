@@ -33,7 +33,14 @@ export const webPorts = (demo: Pick<DemoMode, "active">): FrontPorts => ({
  * The account's XMTP client over the page's keys, network and settings. Demo mode has no network
  * identity to register, so it runs no messaging and its views show the seeded stores as they are.
  */
-function webMessaging({ auth, config, device, demo }: Page): MessagingPort | undefined {
+function webMessaging({
+  auth,
+  config,
+  device,
+  demo,
+  now,
+  seconds,
+}: Page): MessagingPort | undefined {
   if (demo.active()) return undefined
   return {
     supported: messagingCapability() === "ok",
@@ -41,7 +48,14 @@ function webMessaging({ auth, config, device, demo }: Page): MessagingPort | und
     async createClient(dbEncryptionKey, inbox, signal) {
       const msk = await auth.getSecretKey()
       if (!msk) throw new WalletError("invariant", "no secret key to derive the xmtp identity")
-      return WebXmtpClient.create({ msk, dbEncryptionKey, env: config.xmtpEnv, inbox, signal })
+      return WebXmtpClient.create({
+        msk,
+        dbEncryptionKey,
+        env: config.xmtpEnv,
+        inbox,
+        clock: { now, seconds },
+        signal,
+      })
     },
     // No history server on `local`.
     deviceSync: config.xmtpEnv !== "local",

@@ -34,12 +34,13 @@ function registryTier(
  */
 export function anchorTiers(
   config: ProbeConfig,
+  now: () => number,
   generations: OxideIdentityDeps,
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
 ): AnchorTier[] {
   const tiers = registryTier(generations, addressesFor)
   if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config)] })
+    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
   }
   return tiers
 }
@@ -51,9 +52,11 @@ const RESERVATION_TIMEOUT_MS = 15_000
 export function reservedNameHashes(
   bootstrap: PrivateKeyAccount,
   config: ProbeConfig,
+  now: () => number,
 ): Promise<Hex[]> {
   return new AccountServiceClient(config.accountServiceUrl, {
     bootstrapProvider: bootstrapKeyProvider(bootstrap),
+    now,
   }).claimedNames({ timeoutMs: RESERVATION_TIMEOUT_MS })
 }
 
@@ -65,10 +68,11 @@ export function reservedNameHashes(
  */
 export function reservationCandidateProbe(
   config: ProbeConfig,
+  now: () => number,
   lookup = reservedNameHashes,
 ): CandidateProbe {
   return async (msk) =>
-    (await lookup(deriveBootstrapKey(msk), config)).length > 0 ? "anchored" : "absent"
+    (await lookup(deriveBootstrapKey(msk), config, now)).length > 0 ? "anchored" : "absent"
 }
 
 /** A bound grant names only the bootstrap key that first used it. */
@@ -98,11 +102,12 @@ export function boundGrantCandidateProbe(
 /** A sign-in's outside anchors, with a presented bound grant before the claim ledger. */
 export function enterTiers(
   config: ProbeConfig,
+  now: () => number,
   generations: OxideIdentityDeps,
   grant?: { nameHash: Hex; token: string },
   addressesFor?: (msk: Fr, l2Address: string) => L2AddressOn,
 ): AnchorTier[] {
-  const tiers = anchorTiers(config, generations, addressesFor)
+  const tiers = anchorTiers(config, now, generations, addressesFor)
   if (grant && !config.accountServiceTestMode)
     tiers.splice(1, 0, {
       name: "name-grant",

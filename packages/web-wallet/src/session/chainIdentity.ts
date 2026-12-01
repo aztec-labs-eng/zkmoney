@@ -13,26 +13,20 @@ import {
   type NodeIdentityInfo,
 } from "@obsidion/front-core"
 import { readPortalChainIdentity } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import { assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Hex, PublicClient } from "viem"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
-import { NodeUnreachableError } from "../platform/wallet"
+import { nodeUnreachable } from "../platform/wallet"
 
 /**
- * The config profile's rollup version is not the pinned one. The wallet database is named after the
- * profile's version and the PXE store after the pinned identity, so booting would split wallet state.
+ * Refuses a pinned identity the profile disagrees with, and reports the skew. The wallet database is
+ * named after the profile's version and the PXE store after the pinned identity, so booting would
+ * split wallet state.
  */
-export class ProfileRollupSkewError extends Error {
-  constructor(readonly profile: string, readonly pinned: string) {
-    super(`config profile says rollupVersion ${profile}, the wallet is pinned to ${pinned}`)
-    this.name = "ProfileRollupSkewError"
-  }
-}
-
-/** Refuses a pinned identity the profile disagrees with, and reports the skew. */
 function assertProfileAgrees(
   analytics: Analytics,
   config: WebWalletConfig,
@@ -44,7 +38,11 @@ function assertProfileAgrees(
     profile_version: Number(skew.profile),
     l1_version: Number(skew.l1),
   })
-  throw new ProfileRollupSkewError(skew.profile, skew.l1)
+  throw new WalletError(
+    "config.rollupSkew",
+    `config profile says rollupVersion ${skew.profile}, the wallet is pinned to ${skew.l1}`,
+    { data: { profile: skew.profile, pinned: skew.l1 } },
+  )
 }
 
 function identityFromNode(info: NodeIdentityInfo): ChainIdentity {
@@ -85,7 +83,7 @@ export async function verifiedIdentity(
   const [l1, info] = await reads
   // A wrong-chain RPC is the more specific finding, whatever the node did.
   if (l1.status === "rejected" && l1.reason instanceof PortalIdentityMismatchError) throw l1.reason
-  if (info.status === "rejected") throw new NodeUnreachableError(info.reason)
+  if (info.status === "rejected") throw nodeUnreachable(info.reason)
   if (l1.status === "fulfilled") {
     verifyNodeIdentity({ nodeInfo: info.value, expected: l1.value })
     return assertProfileAgrees(analytics, config, l1.value)

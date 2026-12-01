@@ -243,7 +243,7 @@ const keysOf = (count: number) => ({
 })
 /** The session passkey's record on this device: one that may sync unless `oneDevice`. */
 async function recordPasskey(oneDevice: boolean) {
-  await new WebPasskeyIdentityMap(testCore().database, "localhost").upsert({
+  await new WebPasskeyIdentityMap(testCore().database, "localhost", () => Date.now()).upsert({
     credentialId: "cred",
     l2Address: L2_ADDRESS,
     pubkey: "ab".repeat(64),

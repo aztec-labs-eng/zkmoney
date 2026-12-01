@@ -126,10 +126,10 @@ export const browserSubmission = () => `${BROWSER}${crypto.randomUUID()}`
 export function holdEnds(
   submission: string,
   e: unknown,
-  platform: Pick<WalletPlatform, "l1" | "l1Wallet">,
+  platform: Pick<WalletPlatform, "l1Wallet">,
 ): boolean {
   if (submission.startsWith(BROWSER)) return platform.l1Wallet.isRejection(e)
-  return !platform.l1.isTransferUnresolved(e)
+  return !(e instanceof WalletError && e.code === "desktop.sendUnresolved")
 }
 
 /** What a funding transfer reads and drives: the pinned deployment, L1 and the desktop bridge. */

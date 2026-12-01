@@ -123,6 +123,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
           contractService,
         }),
         db,
+        now: deps.page.now,
         transactionStore: transfers,
         operations,
         tags: createTagForwardResolver(reads.resolveTag),
@@ -148,6 +149,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
       secretKey: reads.secretKey,
       endpointScope: reads.endpointScope,
       linkFor: reads.linkFor,
+      now: deps.page.now,
     }),
     wake,
   )

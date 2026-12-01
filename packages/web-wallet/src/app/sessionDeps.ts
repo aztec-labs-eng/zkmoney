@@ -264,6 +264,7 @@ export function openPage(
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
+    now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -281,18 +282,23 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo test's clock in place of this browser's. */
+    now?: () => number
   } = {},
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
   const host = browserHost(current, analytics)
-  const platform = browserPlatform(config.network, pace, {
-    ...host,
-    provers: browserProvers(noirWasm, host.telemetry),
-    l1Wallet: browserL1Wallet(wagmi),
-    l1: browserL1Exits(config, wagmi, pace),
-  })
+  const platform = {
+    ...browserPlatform(config.network, pace, {
+      ...host,
+      provers: browserProvers(noirWasm, host.telemetry, () => engine),
+      l1Wallet: browserL1Wallet(wagmi),
+      l1: browserL1Exits(config, wagmi, pace, () => engine),
+    }),
+    ...(demoNow && { now: demoNow }),
+  }
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -305,7 +311,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics },
+    { ...core, signing: prover.signing, analytics, now },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -345,7 +351,7 @@ export function openPage(
       },
       auth,
       config,
-      platform.errors,
+      now,
       platform.l1Wallet,
     ),
     claims: createClaims(),
@@ -368,6 +374,7 @@ export function openPage(
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet,
       query,
@@ -408,7 +415,7 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    speedupEstimator: pageSpeedupEstimator(wallet, config),
+    speedupEstimator: pageSpeedupEstimator(wallet, config, now),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
     fpcRefuel: pageFpcRefuel(wallet, {
