@@ -1,6 +1,7 @@
 import { createPace } from "@obsidion/core/cadence"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createClock } from "../../src/engine/store/clock"
+import { memoryStore } from "../../src/engine/store/store"
 import { hardHalt, runMetadataMigration } from "../../src/core/migration/runMetadataMigration"
 import type { MetadataMigrationRecord } from "../../src/core/migration/metadataMigrationFlow"
 import type { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
@@ -62,6 +63,26 @@ describe("authorized migration run", () => {
       [false, undefined],
     ])
     expect(onPrepared).toHaveBeenCalledTimes(1)
+  })
+
+  it("waits out a failed pass's backoff on the page's clock, whatever the timers do", async () => {
+    vi.useFakeTimers()
+    const clock = memoryStore(0)
+    const advance = vi
+      .fn()
+      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
+      .mockResolvedValueOnce({ phase: "done" })
+    const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
+      signal: new AbortController().signal,
+      page: { pace: createPace(), now: clock.get, seconds: clock },
+      pollMs: 10,
+      retry: true,
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(advance).toHaveBeenCalledTimes(1)
+    clock.set(10)
+    expect(await run).toMatchObject({ phase: "done" })
+    expect(advance).toHaveBeenCalledTimes(2)
   })
 
   it("tries a failed prepare-only pass again with no prompt, and returns what it prepared", async () => {
