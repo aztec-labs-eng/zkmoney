@@ -1,4 +1,4 @@
-import { memoryStore, type Page } from "@obsidion/front-core/headless"
+import { clockPasses, memoryStore, type Page } from "@obsidion/front-core/headless"
 
 /** How long the intro covers the form before it opens by itself. */
 export const TICKET_INTRO_MS = 2800
@@ -55,14 +55,9 @@ export function openTicketIntroFlow(
     state: state.readonly,
     start(signal: AbortSignal) {
       if (state.get() !== "shown") return
-      const due = clock.now() + TICKET_INTRO_MS
-      let wait: (() => void) | undefined = clock.seconds.subscribe(() => {
-        if (clock.seconds.get() < due) return
-        wait?.()
-        wait = undefined
-        open()
-      })
-      signal.addEventListener("abort", () => wait?.(), { once: true })
+      void clockPasses(clock.seconds, clock.now() + TICKET_INTRO_MS, signal).then(
+        (passed) => passed && open(),
+      )
     },
     open,
     /** The leaving animation ended, or none ran. */

@@ -47,11 +47,28 @@ describe("noirProver", () => {
 
   it("proves on the page-wide instance and never destroys it", async () => {
     const { initNoirWasm, proveNoirCircuit } = await import("../../src/platform/noirProver")
-    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm })
-    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm })
+    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm, now: () => 0 })
+    await proveNoirCircuit(CIRCUIT, {}, "test", { wasm: initNoirWasm, now: () => 0 })
     expect(h.backends).toEqual([h.api, h.api])
     expect(h.newInstance).not.toHaveBeenCalled()
     expect(h.api.destroy).not.toHaveBeenCalled()
+  })
+
+  it("times each lap on the clock it is given", async () => {
+    const { initNoirWasm, proveNoirCircuit } = await import("../../src/platform/noirProver")
+    const reads = [1_000, 1_250, 1_600, 2_100, 3_000]
+    const laps: [string, number][] = []
+    await proveNoirCircuit(CIRCUIT, {}, "test", {
+      wasm: initNoirWasm,
+      now: () => reads.shift()!,
+      onLap: (name, ms) => laps.push([name, ms]),
+    })
+    expect(laps).toEqual([
+      ["wasm", 250],
+      ["witness", 600],
+      ["backend", 1_100],
+      ["proof", 2_000],
+    ])
   })
 
   it("leaves a proof its own wasm init when the page's warm-up failed", async () => {
@@ -60,7 +77,9 @@ describe("noirProver", () => {
     const { proveNoirCircuit, warmNoirProver } = await import("../../src/platform/noirProver")
     const wasm = (await import("../../src/platform/noirWasmStart")).pageNoirWasm()
     await expect(warmNoirProver(wasm)).rejects.toBe(failed)
-    await expect(proveNoirCircuit(CIRCUIT, {}, "test", { wasm })).resolves.toMatchObject({
+    await expect(
+      proveNoirCircuit(CIRCUIT, {}, "test", { wasm, now: () => 0 }),
+    ).resolves.toMatchObject({
       publicInputs: ["0x1"],
     })
     expect(h.initACVM).toHaveBeenCalledTimes(2)

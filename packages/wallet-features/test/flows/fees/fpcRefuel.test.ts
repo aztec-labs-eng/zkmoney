@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import {
+  createClock,
   createProver,
   fixed,
   memoryBackend,
@@ -16,6 +17,9 @@ import { fpcRefuels, REFUEL_COOLDOWN_MS } from "../../../src/flows/fees/fpcRefue
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 
+/** The tests start half a second past a whole second, so the page's clock ends the cooldown on the next one. */
+const COOLDOWN_ENDS = REFUEL_COOLDOWN_MS + 500
+
 function deferred() {
   let resolve!: () => void
   const promise = new Promise<void>((r) => (resolve = r))
@@ -25,7 +29,10 @@ function deferred() {
 const fpc = (address: string) => ({ address, artifact: {} } as unknown as FpcRefuelTarget)
 
 let runtime: Runtime | undefined
-beforeEach(() => void vi.useFakeTimers())
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(1_000_500)
+})
 afterEach(() => {
   runtime?.stop()
   vi.useRealTimers()
@@ -53,6 +60,7 @@ async function refuels(failing = new Set<string>()) {
     refuel: fixed("fpcRefuel", refuel),
     prover,
     now: () => Date.now(),
+    seconds: createClock(1000, () => Date.now()),
   })
   const started = startRuntime([task], {
     db: openDatabase(memoryBackend()),
@@ -112,7 +120,7 @@ describe("the FPC refuel task", () => {
     await settle()
     expect(log).toEqual(["0xa", "flow", "0xb"])
     // The flow owes 0xa again: its next check waits for the cooldown.
-    await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS)
+    await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS)
     expect(log).toEqual(["0xa", "flow", "0xb", "0xa"])
   })
 
@@ -139,10 +147,25 @@ describe("the FPC refuel task", () => {
     owe()
     await settle()
     owe()
-    await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS - 1)
+    await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS)
+    expect(log).toEqual(["0xa"])
+    await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS - REFUEL_COOLDOWN_MS - 1)
     expect(log).toEqual(["0xa"])
     await vi.advanceTimersByTimeAsync(1)
     expect(log).toEqual(["0xa", "0xa"])
+  })
+
+  it("lets go of the page's clock when the session stops during the cooldown", async () => {
+    const { log, owe, checked, started } = await refuels()
+    checked.resolve()
+    owe()
+    await settle()
+    owe()
+    await settle()
+    started.stop()
+    await settle()
+    expect(vi.getTimerCount()).toBe(0)
+    expect(log).toEqual(["0xa"])
   })
 
   it("keeps a failed check's FPC, and the ones after it, owed for the check the next owe runs", async () => {
@@ -152,7 +175,7 @@ describe("the FPC refuel task", () => {
     owe(fpc("0xb"))
     await settle()
     expect(log).toEqual(["0xa"])
-    await vi.advanceTimersByTimeAsync(REFUEL_COOLDOWN_MS)
+    await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS)
     expect(log).toEqual(["0xa"])
     owe(fpc("0xc"))
     await settle()

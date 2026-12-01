@@ -354,6 +354,7 @@ export function depositMock(
   name: string,
   query: URLSearchParams,
   config: WebWalletConfig,
+  now: () => number,
 ): DemoMock | undefined {
   const def = DEPOSIT_MOCKS[name as DepositMockName]
   if (!def) return undefined
@@ -362,7 +363,7 @@ export function depositMock(
   const onL1 = chainId === config.l1ChainId
   return {
     connected: !!def.connected,
-    bridgeInProvider: mockBridgeIn(config, Date.now),
+    bridgeInProvider: mockBridgeIn(config, now),
     // One-second slots: the arrival is the fixed pickup, sync and proof time.
     loaders: {
       ...originLoaders(config),
