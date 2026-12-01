@@ -79,6 +79,10 @@ export interface World {
   /** The open paylinks the one-key account made. */
   links: string[]
   refundable: Record<string, "now" | "later" | "spending" | "spent">
+  /** Each L2 block's hash by number, as the node holds it. */
+  blocks: Map<number, string>
+  /** The newest L2 block an L1 checkpoint holds. */
+  checkpointed: number
 }
 
 export function harness(over: Partial<World> = {}) {
@@ -96,6 +100,8 @@ export function harness(over: Partial<World> = {}) {
     hashes: 0,
     links: [],
     refundable: {},
+    blocks: new Map(),
+    checkpointed: 0,
     ...over,
   }
   const storage = new Map<string, string>()
@@ -136,7 +142,9 @@ export function harness(over: Partial<World> = {}) {
     node: {
       getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
+      blockHash: vi.fn(async (blockNumber: number) => world.blocks.get(blockNumber)),
     },
+    checkpointedTip: { read: vi.fn(async () => world.checkpointed) },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
       stamp: vi.fn(stamp),

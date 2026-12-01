@@ -62,6 +62,7 @@ import {
   refundRuns,
   registrationBroadcastCalls,
   reportPaylinkClaims,
+  type CheckpointedTip,
   type Database,
   type Page,
   type ReadonlyStore,
@@ -224,6 +225,11 @@ export interface ViewLinkDeps {
   contractService: ContractService
   /** When present, `sync_note` simulates from this account instead of the placeholder. */
   account?: ObsidionAccount
+}
+
+/** What `linkRefundable` reads of the page: the checkpointed tip a spend is final at. */
+export interface CheckpointedTipPage {
+  checkpointedTip: Pick<CheckpointedTip, "read">
 }
 
 /** Where the e2e funding helper parks the deposits a link's create redeems, in the device's keys. */
@@ -1768,14 +1774,14 @@ export async function recoverLinkIntent(
  * link. Read from the chain, as `recoverSponsoredLink` decides the same.
  */
 export async function linkRefundable(
-  deps: ViewLinkDeps,
+  deps: ViewLinkDeps & { session: { page: CheckpointedTipPage } },
   row: Pick<PaylinkRecord, "untilClaimable" | "refundableUntil"> | null,
   fragment: string,
   status: Pick<PaylinkService, "paylinkClaimBlock"> = statusService(deps),
 ): Promise<"now" | "later" | "spending" | "spent"> {
   const spentAt = await status.paylinkClaimBlock(decodePaylinkInline(fragment))
   if (spentAt !== undefined)
-    return spentAt <= (await deps.wallet.node.getBlockNumber("checkpointed")) ? "spent" : "spending"
+    return spentAt <= (await deps.session.page.checkpointedTip.read()) ? "spent" : "spending"
   const now = await latestChainSeconds(deps.wallet.node)
   if (row?.untilClaimable != null && now > row.untilClaimable) return "now"
   return row?.refundableUntil != null && canCancelAt(row.refundableUntil, now) ? "now" : "later"

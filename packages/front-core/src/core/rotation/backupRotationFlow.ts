@@ -26,6 +26,7 @@ import {
   type OperationIndex,
   type Operations,
 } from "../../engine/operations/operations"
+import type { CheckpointedTip } from "../../engine/page/checkpointedTip"
 import { loadRecords } from "../../engine/store/persistentStore"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
@@ -95,6 +96,8 @@ export interface OutcomeNode {
   getTxReceipt(txHash: string): Promise<ReorgTxReceiptLike>
   /** The block timestamp of the node's finalized tip, ms. */
   finalizedTimestampMs(): Promise<number>
+  /** The hash of the block at `blockNumber` on the node's chain; nothing while it holds none there. */
+  blockHash(blockNumber: number): Promise<string | undefined>
 }
 
 /**
@@ -107,7 +110,7 @@ export interface OutcomeNode {
  * that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
-  node: OutcomeNode,
+  node: Pick<OutcomeNode, "getTxReceipt" | "finalizedTimestampMs">,
   txHash: string,
   expiresAtMs: number | undefined,
   nowMs: number = Date.now(),
@@ -260,6 +263,8 @@ export interface RotationFlowDeps {
   route(rotation: PersistedRotation): Promise<"ok" | "route">
   l1: RotationL1
   node: OutcomeNode
+  /** The node's checkpointed tip, which judges a send seen in a block once its hash is gone. */
+  checkpointedTip: Pick<CheckpointedTip, "read">
   tracker: {
     row(localId: string): Promise<FundingRow | undefined>
     /** Stamps the row with its hash at the submit boundary, as the tracker does later. */
@@ -718,7 +723,10 @@ const sendOpen = (send: MoveSend, ops: OperationIndex) => {
 /**
  * What the node shows now of a send's latest try, as the send's event; nothing is read for a send
  * with no try out, and a try saved with no expiry ends by receipt alone. A try whose Operation is
- * gone after its hash is checkpointed, as {@link moveSendState} reads it.
+ * gone after its hash is checkpointed, as {@link moveSendState} reads it. One seen in a block whose
+ * Operation the sweep took has no hash left to read, so its block judges it: checkpointed once the
+ * block at that number still has the saved hash and sits at or below the checkpointed tip, and
+ * nothing is read otherwise.
  */
 async function sendRead(
   deps: RotationFlowDeps,
@@ -731,7 +739,23 @@ async function sendRead(
   const read = { send: at, operationId }
   const state = moveSendState(send, ops)
   if (state === "mined") return { ...read, type: "mined" }
-  const txHash = withOperation(send, ops).op?.txHash
+  const { op } = withOperation(send, ops)
+  if (state === "included" && !op && send.inclusion) {
+    const { blockNumber, blockHash } = send.inclusion
+    const [held, tip] = await Promise.all([
+      deps.node.blockHash(blockNumber),
+      deps.checkpointedTip.read(),
+    ])
+    if (held !== blockHash || blockNumber > tip) return undefined
+    return {
+      ...read,
+      type: "included",
+      inclusion: send.inclusion,
+      reverted: send.effect === "reverted",
+      checkpointed: true,
+    }
+  }
+  const txHash = op?.txHash
   if ((state !== "submitted" && state !== "included") || !txHash) return undefined
   const outcome = await txOutcome(deps.node, txHash, send.expiresAtMs, deps.now())
   switch (outcome.kind) {

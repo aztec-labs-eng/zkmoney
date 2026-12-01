@@ -102,6 +102,7 @@ import {
   recoverLinkIntent,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
+  type CheckpointedTipPage,
   type LinkPage,
   type PaylinkSession,
 } from "../paylink/sponsoredPaylink"
@@ -200,6 +201,7 @@ export type BackupFlowSession = Session &
     page: Page &
       SpeedupPage &
       SponsoredSendPage &
+      CheckpointedTipPage &
       LinkPage & { chain: MoveReads & ExecutorReads & Pick<PageChainCore, "resolveTag"> }
     auth: BackupFlowAuth
     device: ReadonlyStore<{ credentialId?: string | null }>
@@ -718,6 +720,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         isWithdrawalSpent(clientAt(at.number), tuple.portal, withdrawalId as Hex),
     },
     node: walletOutcomeNode(wallet),
+    checkpointedTip: session.page.checkpointedTip,
     tracker: {
       row: async (localId) => {
         await session.withdrawals.ready
