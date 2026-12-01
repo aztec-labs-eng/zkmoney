@@ -1,4 +1,5 @@
 import { ZERO_AAGUID } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 
 /**
  * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then
@@ -49,8 +50,8 @@ export function parseAttestedAaguid(authenticatorData: Uint8Array): string | und
 /** Throws on a buffer too short to carry the flags; callers treat that as "unknown" and fail closed. */
 export function parseAuthenticatorDataFlags(authenticatorData: Uint8Array): AuthenticatorDataFlags {
   if (authenticatorData.length < MIN_LENGTH) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "passkey.responseMalformed",
       `authenticatorData is ${authenticatorData.length} bytes; the flags need at least ${MIN_LENGTH}`,
     )
   }

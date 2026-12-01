@@ -601,6 +601,40 @@ describe("XmtpInboxReceiverDriver", () => {
     })
   })
 
+  describe("history replay", () => {
+    it("reads every conversation again on its next cycle only, under the request budget", async () => {
+      const convA: FakeConversation = { id: "convA", messages: [requestMsg("r3", 300)] }
+      const xmtp = buildFakeXmtp({ conversations: [convA] })
+      const receiver = acceptingRequestReceiver()
+      const storage = new AccountDb()
+      const driver = buildDriver({
+        xmtp,
+        requestReceiver: receiver,
+        storage,
+        requestBudgetPerCycle: 2,
+      })
+      await driver.pollOnce()
+      // History imported below the cursor.
+      convA.messages.unshift(requestMsg("r1", 100), requestMsg("r2", 200))
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3"])
+
+      driver.requestHistoryReplay()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2"])
+      expect(await saved(storage)).toMatchObject({
+        installationId: "install-A",
+        cursors: { convA: 200 },
+        resumeConversationId: "convA",
+      })
+
+      await driver.pollOnce()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2", "r3"])
+      expect((await saved(storage)).cursors.convA).toBe(300)
+    })
+  })
+
   describe("carried cursors", () => {
     it("resumes from an older build's cursor, so nothing replays", async () => {
       const storage = new AccountDb({

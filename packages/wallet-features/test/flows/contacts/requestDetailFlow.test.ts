@@ -55,17 +55,15 @@ describe("the request detail sheet", () => {
     expect(w.closed()).toBe(1)
   })
 
-  it("closes on a failed read, and logs the failure under its code", async () => {
-    const failure = new Error("closed")
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  it("leaves a failed read's code in place of the row, and stays open", async () => {
     const all = async (): Promise<readonly PaymentRequest[]> => {
-      throw failure
+      throw new Error("closed")
     }
-    const w = await opened(world({ all }))
+    const w = world({ all })
+    w.flow.start(w.shown.signal)
+    await vi.waitFor(() => expect(w.flow.state.get().failure).toBe("unknown"))
     expect(w.flow.state.get().row).toBeUndefined()
-    expect(w.closed()).toBe(1)
-    expect(warn).toHaveBeenCalledWith("[unknown]", failure)
-    warn.mockRestore()
+    expect(w.closed()).toBe(0)
   })
 
   it("closes nothing for a row that loads after the sheet went", async () => {

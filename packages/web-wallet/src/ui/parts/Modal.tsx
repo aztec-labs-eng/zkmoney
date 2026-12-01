@@ -198,7 +198,8 @@ function useDialogFocus() {
         opener.current.focus({ preventScroll: true })
     }
   }, [])
-  // Previous passive cleanups (including the menu) restore their opener before this capture.
+  // Earlier cleanups, and the layout effect that starts the menu's close, return focus to their
+  // openers before this capture.
   useDomEffect(() => {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return

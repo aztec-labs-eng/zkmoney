@@ -66,11 +66,6 @@ import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
-import {
-  getRequestBroadcaster,
-  getXmtpUiState,
-  xmtpUnavailableCode,
-} from "../platform/xmtp/xmtpLifecycle"
 import { leavePage } from "../platform/storage/pageExit"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
@@ -85,7 +80,7 @@ import { servesAnotherAccount, stopSession, type CurrentSession } from "../sessi
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletPromptOpenError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
@@ -196,10 +191,6 @@ export function browserHost(
       signingFlow: (flow) => analytics.passkeys.holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
     },
-    messaging: {
-      broadcaster: () => getRequestBroadcaster(),
-      unavailableCode: () => xmtpUnavailableCode(getXmtpUiState()),
-    },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
       get origin() {
@@ -219,7 +210,7 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
     isDisconnect: isWalletDisconnect,
     isRejection: isWalletRejection,
     isWrongNetwork,
-    isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+    isPromptOpen: (error) => error instanceof WalletError && error.code === "wallet.promptOpen",
   }
 }
 

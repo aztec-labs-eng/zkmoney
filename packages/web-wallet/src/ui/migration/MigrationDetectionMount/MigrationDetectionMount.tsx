@@ -101,7 +101,7 @@ import {
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
 import {

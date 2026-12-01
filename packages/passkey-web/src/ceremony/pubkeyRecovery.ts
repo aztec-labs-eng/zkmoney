@@ -1,5 +1,5 @@
 import { p256 } from "@noble/curves/p256"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffortSync } from "@obsidion/core/errors"
 import { bytesToHex, hexToBytes } from "./bytes.js"
 import type { PasskeyAssertResult } from "./passkeyCeremony.js"
 
@@ -56,8 +56,8 @@ export async function recoverPubkeyFromAssertions(
   const b = new Set(await candidatePubkeys(second))
   const shared = a.filter((hex) => b.has(hex))
   if (shared.length !== 1) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "passkey.keyUnrecovered",
       `Public-key recovery is ambiguous (${shared.length} shared candidates); ` +
         "assertions must come from the same credential over different payloads",
     )

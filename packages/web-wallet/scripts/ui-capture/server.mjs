@@ -25,7 +25,25 @@ const VIEWS_HTML = `<!doctype html>
 
 const ENTRIES = ["src/boot.tsx", "src/main.tsx", "src/walletBoot.tsx", "src/dev/seedDemo.ts"]
 
-export async function startCaptureServer(port) {
+/**
+ * Transforms every module the entries reach, through static and dynamic imports, before the server is handed out.
+ * A fresh server otherwise compiles the app during its first page, which on a busy machine outlasts a step's timeout.
+ * It costs more than that first page, so only a suite whose first page has a short timeout asks for it.
+ * WebAssembly is fetched as an asset, never transformed.
+ */
+async function warmModuleGraph(client) {
+  const seen = new Set()
+  const visit = async (url) => {
+    if (seen.has(url) || url.endsWith(".wasm")) return
+    seen.add(url)
+    await client.transformRequest(url)
+    const module = await client.moduleGraph.getModuleByUrl(url)
+    await Promise.all([...(module?.importedModules ?? [])].map((imported) => visit(imported.url)))
+  }
+  await Promise.all(ENTRIES.map((entry) => visit(`/${entry}`)))
+}
+
+export async function startCaptureServer(port, { warm = false } = {}) {
   // The capture process owns its environment. Never inherit network profiles or local .env files.
   for (const key of Object.keys(process.env)) {
     if (key.startsWith("VITE_") || key.startsWith("BASIC_AUTH_")) delete process.env[key]
@@ -90,6 +108,7 @@ export async function startCaptureServer(port) {
   })
   try {
     await server.listen()
+    if (warm) await warmModuleGraph(server.environments.client)
     return { server, origin }
   } catch (error) {
     await server.close()

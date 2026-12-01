@@ -21,7 +21,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
-import { useHoldEndpoints } from "../../../session/endpointsHold"
+import { EndpointsHold } from "../EndpointsHold/EndpointsHold"
 import { useNextRoute } from "../../parts/hooks"
 import {
   useDepositAdmission,
@@ -41,7 +41,7 @@ import { InAppBrowserNotice } from "../../identity/InAppBrowserNotice"
 import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
   boundTicketSignup,
   claimPublishesAddress,
@@ -284,8 +284,6 @@ export function OnboardingScreen({
     flow.enterGo(`/enter?handle=${encodeURIComponent(tag)}&bound=1`)
   const pastUserVerified = useStore(pastUser.state, (p) => p.verified)
   const verifying = useStore(pastUser.state, (p) => p.open)
-  // Embedded, the pill is in the host page's frame, out of reach of a prop.
-  useHoldEndpoints(rendered.page.endpointHolds, s.inviteBusy)
   useStore(rendered.registrations.view)
   const identityView = useStore(rendered.identity)
   const { passkeyMap } = useStore(device)
@@ -1343,11 +1341,15 @@ export function OnboardingScreen({
     </>
   )
 
+  // "Unlock access" holds the endpoints. Embedded, the pill is in the host page's frame, out of
+  // reach of a prop.
+  const hold = s.inviteBusy && <EndpointsHold holds={rendered.page.endpointHolds} />
   if (embedded) {
     return (
       <>
         {invitation}
         {modals}
+        {hold}
       </>
     )
   }
@@ -1356,6 +1358,7 @@ export function OnboardingScreen({
     <InvitationChrome bare={landing} landing={landing} page={rendered.page}>
       {invitation}
       {modals}
+      {hold}
     </InvitationChrome>
   )
 }
