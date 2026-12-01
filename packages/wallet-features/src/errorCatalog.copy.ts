@@ -125,6 +125,8 @@ export default {
   "recovery.otherNetwork":
     "This deposit address is on another network. Switch networks and try again.",
   "recovery.notErc20": "That address is not an ERC-20 token on this network.",
+  "recovery.tokenUnread":
+    "Couldn't read this deposit address, so nothing moved. Check your connection and try again.",
   "recovery.noDepositAnyVersion": "This wallet has no deposit at that address on v6 or v5.",
   "recovery.previousVersionUnreadable":
     "Couldn't read v5. Check the old network node under Endpoints in Settings, then try again.",

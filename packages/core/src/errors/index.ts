@@ -285,6 +285,8 @@ export type ErrorCode =
   | "recovery.addressesUnchecked"
   | "recovery.otherNetwork"
   | "recovery.notErc20"
+  /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
+  | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */

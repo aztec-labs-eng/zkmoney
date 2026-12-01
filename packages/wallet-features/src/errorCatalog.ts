@@ -179,6 +179,7 @@ export const errorCatalog = {
   "recovery.addressesUnchecked": { words: copy["recovery.addressesUnchecked"] },
   "recovery.otherNetwork": { words: copy["recovery.otherNetwork"] },
   "recovery.notErc20": { words: copy["recovery.notErc20"] },
+  "recovery.tokenUnread": { words: copy["recovery.tokenUnread"] },
   "recovery.noDepositAnyVersion": { words: copy["recovery.noDepositAnyVersion"] },
   "recovery.previousVersionUnreadable": { words: copy["recovery.previousVersionUnreadable"] },
   "recovery.passkeyNotInstalled": { words: copy["recovery.passkeyNotInstalled"] },
