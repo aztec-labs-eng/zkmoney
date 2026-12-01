@@ -13,6 +13,10 @@ import {
 } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
+import { useSplits } from "@obsidion/wallet-features/flows/splits/useSplits"
+import { withSplitEntries } from "@obsidion/wallet-features/splits/splitFeed"
+import { useSession } from "../../../session/session"
+import { SplitRow } from "../../splits/SplitRow/SplitRow"
 import styles from "./RequestsScreen.module.css"
 
 type Box = "sent" | "received"
@@ -35,8 +39,9 @@ function Requests() {
   const { feed } = useActivityHost()
   const [box, setBox] = useState<Box>("sent")
   const others = useNonContactInbox().requests.length
+  const splits = useSplits(useSession()).records
   const { sent, received, receivedCount } = selectRequests(feed, others)
-  const visible = box === "received" ? received : sent
+  const visible = withSplitEntries(box === "received" ? received : sent, splits)
   const { hydrated } = feed
 
   const tab = (value: Box, label: string, icon: string) => (
@@ -95,9 +100,13 @@ function Requests() {
         {!hydrated && <ActivityListSkeleton rows={3} />}
         {hydrated && (
           <div className={`${styles.requestsList}${phone ? "" : ` ${styles.requestsListHover}`}`}>
-            {visible.map((item) => (
-              <ActivityRow key={item.id} item={item} compact={phone} />
-            ))}
+            {visible.map((item) =>
+              item.kind === "split" ? (
+                <SplitRow key={item.id} entry={item} />
+              ) : (
+                <ActivityRow key={item.id} item={item} compact={phone} />
+              ),
+            )}
             {box === "received" && <NonContactRequestsEntry title={copy.notInContacts} />}
             {visible.length === 0 && (box === "sent" || others === 0) && (
               <span className={styles.requestsEmpty}>

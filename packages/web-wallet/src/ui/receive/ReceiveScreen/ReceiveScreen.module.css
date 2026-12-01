@@ -1,0 +1,10 @@
+/* Split this amount: a link under the amount, at its left edge. */
+.split {
+  align-self: flex-start;
+  margin-top: -6px;
+}
+.edit {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--blue-400);
+}
