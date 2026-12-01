@@ -1,5 +1,7 @@
 {
+  "extends": "@obsidion/lint-config/tsconfig.strict.json",
   "compilerOptions": {
+    "customConditions": ["source"],
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
@@ -14,6 +16,6 @@
     "jsx": "react-jsx",
     "types": ["node"]
   },
-  "include": ["src", "api", "middleware.ts", "vite.config.ts"],
+  "include": ["src", "api", "aws", "middleware.ts", "vite.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

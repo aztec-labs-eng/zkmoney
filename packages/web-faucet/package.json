@@ -6,17 +6,21 @@
   "scripts": {
     "dev": "vite --port 5173 --strictPort",
     "build": "rm -rf dist && vite build",
+    "zip": "node aws/zip.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@obsidion/service-runtime": "workspace:*",
     "jose": "^5.9.6",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "esbuild": "0.25.12",
     "@types/node": "^20.10.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

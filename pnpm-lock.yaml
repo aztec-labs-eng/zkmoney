@@ -1926,6 +1926,9 @@ importers:
 
   packages/web-faucet:
     dependencies:
+      '@obsidion/service-runtime':
+        specifier: workspace:*
+        version: link:../service-runtime
       jose:
         specifier: ^5.9.6
         version: 5.10.0
@@ -1939,6 +1942,12 @@ importers:
         specifier: ^2.21.0
         version: 2.52.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
     devDependencies:
+      '@obsidion/lint-config':
+        specifier: workspace:*
+        version: link:../lint-config
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
       '@types/node':
         specifier: ^20.10.0
         version: 20.19.42

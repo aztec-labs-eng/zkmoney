@@ -52,8 +52,11 @@ async function reserveViaRedis(
   if (!response.ok) throw new Error(`cooldown store unavailable: HTTP ${response.status}`)
   const data = (await response.json()) as { result?: unknown; error?: string }
   if (data.error) throw new Error(`cooldown store error: ${data.error}`)
-  const remainingMs = Number(data.result)
-  if (!Number.isFinite(remainingMs)) throw new Error("cooldown store returned a malformed result")
+  const sharedRequired = process.env.FAUCET_RUNTIME === "aws"
+  const remainingMs = sharedRequired ? data.result : Number(data.result)
+  if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs) || (sharedRequired && remainingMs < 0)) {
+    throw new Error("cooldown store returned a malformed result")
+  }
   if (remainingMs > 0) throw new CooldownError(Math.ceil(remainingMs / 1000))
 }
 
@@ -79,8 +82,12 @@ export async function reserveCooldown(
   windowSeconds: number,
   now = Date.now(),
 ): Promise<void> {
-  if (windowSeconds <= 0) return
   const redis = redisConfig()
+  const sharedRequired = process.env.FAUCET_RUNTIME === "aws"
+  if (sharedRequired && !redis) throw new Error("Shared cooldown store required")
+  if (sharedRequired && !(windowSeconds > 0 && Number.isFinite(windowSeconds)))
+    throw new Error("Positive cooldown window required")
+  if (windowSeconds <= 0) return
   if (redis) return reserveViaRedis(redis, keys, windowSeconds)
   reserveInMemory(keys, windowSeconds, now)
 }
