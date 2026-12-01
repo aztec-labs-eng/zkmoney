@@ -35,7 +35,6 @@ import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
 import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
-import { NoScreenLockError } from "../src/platform/passkeyCeremony"
 import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
@@ -207,7 +206,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 14, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 15, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1252,7 +1251,7 @@ describe("engine sign-up", () => {
       undefined,
       undefined,
       undefined,
-      sheet(names, [() => Promise.reject(new NoScreenLockError())]),
+      sheet(names, [() => Promise.reject(new WalletError("passkey.noScreenLock"))]),
     ))
     await page.settled()
     expect(await page.request("signUp")).toEqual({

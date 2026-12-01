@@ -7,7 +7,7 @@ import UIKit
 /// The phone has no passcode, which iOS needs to create or use a passkey, so no passkey sheet came
 /// up. The app's JavaScript reads it by its code, and a sign-up answers the page with
 /// `PasskeyCreator.noScreenLock`.
-final class NoScreenLockException: Exception {
+final class NoScreenLockException: Exception, @unchecked Sendable {
   override var code: String { "WalletEngineNoScreenLock" }
   override var reason: String { "This phone has no passcode, which a passkey needs." }
 }

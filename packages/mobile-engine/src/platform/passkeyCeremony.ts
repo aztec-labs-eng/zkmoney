@@ -21,17 +21,6 @@ import type {
 } from "../protocol"
 import type { WebKitScope } from "./host"
 
-/**
- * The app opened no passkey sheet: the phone has no screen lock, which iOS and Android need to
- * create or use a passkey. The person sets one in Settings, so it is no fault to report.
- */
-export class NoScreenLockError extends Error {
-  constructor() {
-    super("the phone has no screen lock")
-    this.name = "NoScreenLockError"
-  }
-}
-
 /** A passkey's answer to an assertion, as passkey-web reads one. */
 export function assertionResult(answer: PasskeyAssertion): PasskeyAssertResult {
   const authenticatorData = hexToBytes(answer.authenticatorData)
@@ -99,7 +88,8 @@ export function nativeCeremony(scope: WebKitScope): PasskeyCeremony | undefined 
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
     const answer = JSON.parse(String(reply)) as T | PasskeyRefused | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
-    if ("refused" in answer) throw new NoScreenLockError()
+    if ("refused" in answer)
+      throw new WalletError("passkey.noScreenLock", "the app opened no sheet: no screen lock")
     return answer
   }
   return {

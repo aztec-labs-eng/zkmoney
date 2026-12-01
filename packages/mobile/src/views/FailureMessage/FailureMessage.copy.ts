@@ -9,9 +9,8 @@ export const copy: FailureCopy = {
     "operation.running": "Another payment is on its way. Wait for it to finish.",
     "passkey.unasked": "Another passkey signed. Use the one you signed in with.",
     "passkey.none": "There's no zk.money passkey on this phone.",
-    // Proposed copy, pending review: a phone with no screen lock, at sign-up and at log-in.
     "passkey.noScreenLock":
-      "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again. No money moved.",
+      "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
     "contact.notUpgraded": "They haven't upgraded yet. You can pay them once they upgrade.",

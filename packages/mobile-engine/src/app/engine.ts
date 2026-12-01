@@ -23,7 +23,7 @@ import {
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
 import type { AccountKeeper } from "../platform/host"
-import { NoScreenLockError, recordedCeremony } from "../platform/passkeyCeremony"
+import { recordedCeremony } from "../platform/passkeyCeremony"
 import { until } from "@obsidion/wallet-features/operations/operations"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import {
@@ -196,7 +196,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 14
+const PROTOCOL: ProtocolVersion = 15
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -235,7 +235,7 @@ function keptAccount(params: unknown): KeptAccount {
 const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
 const failureOf = (e: unknown): EngineFailure => ({
-  ...(e instanceof NoScreenLockError ? { code: "passkey.noScreenLock" } : toFailure(e)),
+  ...toFailure(e),
   ...(e instanceof PasskeyPolicyError && { refusal: { name: e.name, message: e.message } }),
   ...(passkeyWritten(e) && { passkeyWritten: true as const }),
   ...(unreachable(e) && { unreachable: true as const }),
@@ -276,7 +276,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
     if (
       !(e instanceof Error) ||
-      e instanceof NoScreenLockError ||
+      failure.code === "passkey.noScreenLock" ||
       failure.code === "aborted" ||
       failure.refusal ||
       failure.unreachable ||
