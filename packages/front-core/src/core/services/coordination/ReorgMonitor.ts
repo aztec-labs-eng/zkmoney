@@ -59,7 +59,8 @@ export interface ReorgMonitorDeps {
   withdrawalStorage?: ReorgWithdrawalStore
   /**
    * This device's operations: a reorg of one's transaction reopens it, and `resolveSent` then
-   * settles or fails it again. No alert speaks for them: the bell shows the operation.
+   * settles or fails it again. A resumable one is skipped: its owner's Task ends it. No alert
+   * speaks for them: the bell shows the operation.
    */
   operationStorage?: ReorgOperationStore
   concurrency?: number
@@ -165,7 +166,7 @@ export class ReorgMonitor {
         .records.filter(
           (r) =>
             !!r.txHash &&
-            !r.background &&
+            !r.resumable &&
             !r.finalized &&
             (r.state === "settled" || r.state === "failed") &&
             (r.endedAt ?? 0) >= since,
