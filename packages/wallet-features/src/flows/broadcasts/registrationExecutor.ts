@@ -4,7 +4,7 @@
  */
 import {
   BROADCAST_WAIT_MS,
-  BroadcastDeferred,
+  broadcastDeferredError,
   WalletError,
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
@@ -21,10 +21,10 @@ import {
   registrationBroadcastSeen,
   unlockedSessionKeys,
   knownRegistrations,
-  buildRetrySignDeps,
   type Page,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
+import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ContractService, ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import type { DetectionDeps, DetectionStores } from "../registration/registrationDetection"
@@ -92,14 +92,7 @@ async function rebuild(
   keys: NonNullable<Awaited<ReturnType<typeof unlockedSessionKeys>>>,
   session: RegistrationBroadcastStores,
 ): Promise<RegistrationBroadcastPayload> {
-  const signDeps = await buildRetrySignDeps(
-    session.signup.grantToken(record.tag),
-    keys,
-    session.page,
-    networkId,
-    session.sipaDeposits,
-    session.accountRecord,
-  )
+  const signDeps = await retrySignDeps(session, keys, networkId, record)
   const { accountService } = signDeps
   const deps = await front.detectionDeps()
   const result = await rebuildRegistrationBroadcast(deps, record, {
@@ -114,14 +107,14 @@ async function rebuild(
     },
   })
   if (result.kind === "payload") return result.payload
-  if (result.kind === "wait") throw new BroadcastDeferred(session.page.now() + result.ms)
+  if (result.kind === "wait") throw broadcastDeferredError(session.page.now() + result.ms)
   throw new WalletError("deposit.addressRetired", result.kind)
 }
 
 /**
  * What publishes a registration's address, and the unlocked account that sends it: the session's
  * own payload while its claim and terms hold, else one rebuilt and re-signed. Throws
- * `BroadcastDeferred` while the wallet is locked or the rebuild must wait, and `BroadcastAbandoned`
+ * `broadcast.deferred` while the wallet is locked or the rebuild must wait, and `BroadcastAbandoned`
  * when nothing is left to publish.
  */
 export async function registrationBroadcastPayload(
@@ -137,7 +130,8 @@ export async function registrationBroadcastPayload(
   const keys = await unlockedSessionKeys(session, wallet)
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-  if (!keys || !owned) throw new BroadcastDeferred(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+  if (!keys || !owned)
+    throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "unlock")
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
   const cached = session.registrationPayloads.get(record.sipaAddress.toLowerCase())
   const fresh =

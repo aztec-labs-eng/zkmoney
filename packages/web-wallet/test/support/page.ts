@@ -26,10 +26,13 @@ import {
   service,
   type AddressScreener,
   type Database,
+  type Leaving,
   type PrimedReads,
   createSignupStash,
   depositCapacityRegistry,
   l1Balances,
+  openPageTasks,
+  stopPageWallet,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -242,6 +245,7 @@ export function testPage(
   const query = queries({ pace, visible, now })
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
+  const leaving = memoryStore<Leaving>("no")
   const page: Page = {
     ...testCore(),
     config,
@@ -256,9 +260,19 @@ export function testPage(
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving,
+    ...openPageTasks({
+      database: testCore().database,
+      leaving,
+      stopPxe: () => stopPageWallet(wallet),
+      platform: lazy(() => page.platform),
+      visible,
+      pace,
+      now,
+    }),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
+    depositSheet: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(

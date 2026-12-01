@@ -235,34 +235,6 @@ export function selectSavingsEarned(savings: SavingsLine, usdOf = usdAsRead): bi
 export const selectEarnedPending = (savings: SavingsLine): boolean =>
   savings.lines.some(({ ledger }) => holdingEarnedPending(ledger))
 
-const leftOut = (ledger: HoldingLedger) =>
-  ledger.excluded.map((e) => `${e.moveId} (${e.reason})`).join(", ")
-
-/** For the console: each line whose counted moves do not add up to its shares, and why. */
-export function ledgerNote(savings: SavingsLine): string | undefined {
-  const notes = savings.lines.flatMap(({ line, position, ledger }) =>
-    position && (ledger.shares !== position.shares || ledger.excluded.length > 0)
-      ? [
-          `${line.id}: the counted moves add up to ${ledger.shares} shares, ${position.shares} held` +
-            (ledger.excluded.length ? `; left out: ${leftOut(ledger)}` : ""),
-        ]
-      : [],
-  )
-  return notes.length ? notes.join("; ") : undefined
-}
-
-/** For the console: what Earned is worked out from, line by line. */
-export const earnedInputsNote = (savings: SavingsLine): string =>
-  `hydrated=${savings.hydrated}` +
-  savings.lines
-    .map(
-      ({ line, shares, position, ledger }) =>
-        `; ${line.id}: ${shares ?? "unread"} shares, value ${position?.value ?? "none"}, ledger ` +
-        `counted ${ledger.counted}, shares ${ledger.shares}, basis ${ledger.basis}, ` +
-        `excluded [${leftOut(ledger)}]`,
-    )
-    .join("")
-
 /**
  * The rate Savings shows: the rates of the lines with shares or funds arriving, weighted by value
  * plus `arriving` (dollars by holding id), leaving out a line without a price or a rate. None while

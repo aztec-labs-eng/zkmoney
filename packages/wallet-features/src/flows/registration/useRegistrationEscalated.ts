@@ -19,7 +19,7 @@ function useRegistrationReads({
   return registrations
 }
 
-/** Render-level gate for home/deposit tag surfaces; also gates DepositScreen's mount effects. */
+/** Render-level gate for home/deposit tag surfaces. */
 export function useTagPresentationPending(
   session: Pick<Session, "registrations" | "identity">,
 ): boolean {

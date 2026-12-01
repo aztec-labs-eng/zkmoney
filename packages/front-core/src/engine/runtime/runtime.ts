@@ -62,7 +62,16 @@ interface SpecBase<N extends Needs> {
   when?: ReadonlyStore<boolean>
   after?: After
   /** Kept in the runtime's database. */
-  backoff?: Backoff
+  backoff?: TaskBackoff
+}
+
+/**
+ * A task's retries. With `tries`, the failure of the last try ends them: the count is cleared,
+ * `giveUp` gets its error, and the task runs again only on a wake, a change, or its gates opening.
+ */
+export interface TaskBackoff extends Backoff {
+  tries?: number
+  giveUp?(error: unknown): void
 }
 
 /** One clean run per runtime, and one more on each change to a store it runs `on`. */
@@ -285,7 +294,8 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     next: number | undefined,
   ): [number | undefined, boolean] => {
     const { spec, task } = slot
-    if (failed && spec.backoff) {
+    const tries = spec.backoff?.tries
+    if (failed && spec.backoff && (tries === undefined || slot.failures + 1 < tries)) {
       slot.failures++
       const delay = Math.min(spec.backoff.baseMs * 2 ** (slot.failures - 1), spec.backoff.maxMs)
       slot.retryAt = deps.now() + delay
@@ -334,6 +344,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
       ...Object.fromEntries(Object.keys(spec.on ?? {}).map((key, i) => [key, ons[i]])),
     }
     let failed = false
+    let error: unknown
     let next: number | undefined
     const startedAt = deps.sinceLoad()
     try {
@@ -347,6 +358,7 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
       next = result?.nextMs
     } catch (e) {
       failed = !run.signal.aborted
+      error = e
       if (failed) logger.warn(`[runtime] ${task.name} failed:`, e)
     }
     const endedAt = deps.sinceLoad()
@@ -360,6 +372,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     release()
     if (stopped) return
     const [delay, cadence] = run.signal.aborted ? [undefined, false] : settle(slot, failed, next)
+    // A failure that cleared a bounded backoff's count was its last try.
+    if (failed && spec.backoff?.tries !== undefined && slot.failures === 0)
+      spec.backoff.giveUp?.(error)
     // An `on` change during a failed run waits for the backoff, or for the next change.
     const again = slot.rerun || (slot.onChanged && !failed)
     slot.rerun = slot.onChanged = false
