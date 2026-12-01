@@ -76,9 +76,8 @@ export default {
   "passkey.unasked": "The passkey that answered is not the one this browser asked for",
   "passkey.tabWedged":
     "Your browser is still holding an earlier passkey request. Close any open passkey dialog, reload this page, and try again.",
-  // Proposed copy, pending review: a phone with no screen lock.
   "passkey.noScreenLock":
-    "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again. No money moved.",
+    "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
