@@ -259,6 +259,28 @@ const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
 /** How long a failed receipt read of the last send's tx waits before it reads again. */
 const RECEIPT_RETRY_MS = 1_000
 
+/**
+ * The oldest anchor a send keeps instead of syncing. A node keeps state for 64 checkpoints behind
+ * its finalized tip (over an hour at 72 s slots), and a tx stays valid for a day after its anchor.
+ */
+// ponytail: fixed age, tune from device runs
+const ANCHOR_REUSE_MAX_AGE_MS = 5 * 60_000
+
+/**
+ * Whether a send can keep the PXE's anchor rather than sync. Syncing to a newer block wipes the
+ * PXE's per-contract sync cache, so every contract the send touches syncs its notes again. The
+ * anchor must be recent, and must hold the block that included the last send's tx: before it, the
+ * notes that tx spent still read as unspent.
+ */
+export function anchorReusable(
+  anchor: { globalVariables: { blockNumber: number | bigint; timestamp: number | bigint } },
+  minBlock: number,
+  nowMs: number,
+): boolean {
+  const ageMs = nowMs - Number(anchor.globalVariables.timestamp) * 1000
+  return Number(anchor.globalVariables.blockNumber) >= minBlock && ageMs < ANCHOR_REUSE_MAX_AGE_MS
+}
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -865,8 +887,8 @@ export class ObsidionWallet extends BaseWallet {
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
     return this.prover.turn(async (progress) => {
-      await this.lastSendIncluded(progress)
-      return this.sendPinned(executionPayload, opts, progress)
+      const minAnchorBlock = await this.lastSendIncluded(progress)
+      return this.sendPinned(executionPayload, opts, progress, minAnchorBlock)
     })
   }
 
@@ -878,22 +900,26 @@ export class ObsidionWallet extends BaseWallet {
    * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
    * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
    * A failed receipt read is no answer, so it is read again.
+   *
+   * Returns the block that included the last send's tx: 0 when there was none, `Infinity` when the
+   * wait gave no block, so the send syncs.
    */
-  private async lastSendIncluded(progress: SendProgress): Promise<void> {
+  private async lastSendIncluded(progress: SendProgress): Promise<number> {
     const last = this.submitted
-    const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
-    if (last && waitMs > 0) {
-      const deadline = Date.now() + waitMs
-      progress.lastSendWait(true)
-      await waitForTx(
-        { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
-        last.txHash,
-        { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
-        this.pace,
-      ).catch(() => undefined)
-      progress.lastSendWait(false)
-    }
     this.submitted = undefined
+    if (!last) return 0
+    const waitMs = Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS)
+    if (waitMs <= 0) return Infinity
+    const deadline = Date.now() + waitMs
+    progress.lastSendWait(true)
+    const receipt = await waitForTx(
+      { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
+      last.txHash,
+      { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
+      this.pace,
+    ).catch(() => undefined)
+    progress.lastSendWait(false)
+    return receipt?.blockNumber === undefined ? Infinity : Number(receipt.blockNumber)
   }
 
   /** `txHash`'s receipt. A failed read is read again on the page's cadence until `deadline`. */
@@ -914,6 +940,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
     progress: SendProgress,
+    minAnchorBlock: number,
   ): Promise<SendReturn<W>> {
     // Read before the entry sync: the sync is the first timed phase.
     const timingBench = readTimingBenchFlag()
@@ -930,12 +957,19 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
-    // execute at this anchor.
+    // execute at this anchor. A recent anchor is kept, so the contracts the last read synced stay
+    // synced.
     let entrySyncMs = 0
+    let reusedAnchor = false
     try {
       const t_entrySync = timingBench ? benchNow() : 0
-      await this.pxe.sync()
+      reusedAnchor = await this.pxe
+        .getSyncedBlockHeader()
+        .then((anchor) => anchorReusable(anchor, minAnchorBlock, Date.now()))
+        .catch(() => false)
+      if (!reusedAnchor) await this.pxe.sync()
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
+      this.log.info(`sendTx entry anchor: ${reusedAnchor ? "kept" : "synced"}`, { minAnchorBlock })
     } catch (err) {
       releaseAnchorPin()
       throw err
@@ -984,21 +1018,30 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(
-        executionPayload,
-        {
-          from: opts.from,
-          additionalScopes: opts.additionalScopes,
-          sendMessagesAs: opts.sendMessagesAs,
-          skipTxValidation: true,
-          skipFeeEnforcement: true,
-          // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
-          // defaults, which sit an order of magnitude above any real tx.
-          fee: opts.fee,
-        },
-        // Estimation pass: completeFeeOptions loosens gas for the sim.
-        true,
-      )
+      const preSimulate = () =>
+        this.simulateTxAssumingSynced(
+          executionPayload,
+          {
+            from: opts.from,
+            additionalScopes: opts.additionalScopes,
+            sendMessagesAs: opts.sendMessagesAs,
+            skipTxValidation: true,
+            skipFeeEnforcement: true,
+            // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
+            // defaults, which sit an order of magnitude above any real tx.
+            fee: opts.fee,
+          },
+          // Estimation pass: completeFeeOptions loosens gas for the sim.
+          true,
+        )
+      // A kept anchor can miss notes received since, such as the ones a short balance needs, so a
+      // failed pre-simulation syncs and runs once more before it reports.
+      const simResult = await preSimulate().catch(async (err) => {
+        if (!reusedAnchor) throw err
+        this.log.info("sendTx pre-simulation failed at a kept anchor; syncing and retrying", err)
+        await this.pxe.sync()
+        return preSimulate()
+      })
       if (timingBench || proveTxPerfLogs) simulationMs = benchNow() - t_simulation
       if (timingBench) {
         try {
