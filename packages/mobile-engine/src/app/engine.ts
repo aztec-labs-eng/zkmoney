@@ -438,6 +438,7 @@ export function createEngine(deps: EngineDeps): Engine {
     })
     // A drop rejects the gate, which the send may not have reached.
     void Promise.allSettled([gate])
+    const at = deps.now()
     const made = held.bridged
       .prepare()
       .then(() => held.bridged.payments.send.run(send, () => {}, gate))
@@ -448,7 +449,7 @@ export function createEngine(deps: EngineDeps): Engine {
     }, PREPARED_MS)
     prepared = {
       key: JSON.stringify(send),
-      at: deps.now(),
+      at,
       made,
       open: () => {
         clearTimeout(timer)
@@ -502,6 +503,7 @@ export function createEngine(deps: EngineDeps): Engine {
         amount,
         ...(tag && { tag }),
         ...(typeof address === "string" && { address }),
+        ...(ready && { startedAt: ready.at }),
       })
       const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
       const handed = new AbortController()
@@ -514,13 +516,12 @@ export function createEngine(deps: EngineDeps): Engine {
           : held.bridged
               .prepare()
               .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
-        // A prepared send's Operation began when it was prepared.
-        const since = ready?.at ?? startedAt
         const hashed = until(
           held.bridged.stores.operations,
           ({ records }) =>
-            records.some((r) => r.flow === flow && r.startedAt >= since && r.state !== "local") ||
-            undefined,
+            records.some(
+              (r) => r.flow === flow && r.startedAt >= startedAt && r.state !== "local",
+            ) || undefined,
           handed.signal,
         )
         await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
