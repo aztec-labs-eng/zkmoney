@@ -22,6 +22,7 @@ describe("transfer scan: rows and cursor save together", () => {
       blockNumber: 10,
     }
     const scanner = new TransferEventScanner({
+      now: () => Date.now(),
       source: {
         headBlock: async () => 100,
         listIncoming: async () => [event],

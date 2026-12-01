@@ -99,6 +99,7 @@ function pendingPaylinkService(own: LinkSession, steps: ProbeSteps, checkSpent?:
       notifications,
       accountTransactions: rows,
       checkSpent,
+      now: own.page.now,
       ownsStorage: () => platform.session.stillCommitted(own),
     }),
   }

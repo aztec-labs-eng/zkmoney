@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { foundry } from 'viem/chains';
 
+import type { LightAztecNode } from '../../../../sdk/test/lightnode/lightNode.js';
 import { type World, startWorld } from '../../../../sdk/test/lightnode/world.js';
 import { getL1PrivateKey } from '../l1/l1.js';
 import { type AppRollupRoot, type RollupPeriphery, deployRollupPeriphery } from './rollup_setup.js';
@@ -52,6 +53,7 @@ export class LightRollupSetup implements AppRollupRoot {
     /** The passkey test accounts that the node's genesis funds. Every entry is also in `context.accounts`. */
     readonly fundedAccounts: PasskeyTestAccountData[],
     periphery: RollupPeriphery,
+    private readonly lightNode: LightAztecNode,
     private readonly world: World,
     /** The first rollup's root stops the world, and with it the other rollup's node. */
     private readonly ownsWorld: boolean,
@@ -76,7 +78,7 @@ export class LightRollupSetup implements AppRollupRoot {
     const funded = await passkeyTestAccounts(accounts);
     const world = await startWorld({ funded: funded.map(account => account.address) });
     try {
-      return await LightRollupSetup.onNode(world, world.node as unknown as AztecNode, funded, true);
+      return await LightRollupSetup.onNode(world, world.node, funded, true);
     } catch (err) {
       await world.stop();
       throw err;
@@ -90,15 +92,16 @@ export class LightRollupSetup implements AppRollupRoot {
   async otherRollup({ accounts }: Pick<RollupSetupCreateOptions, 'accounts'> = {}): Promise<LightRollupSetup> {
     const funded = await passkeyTestAccounts(accounts);
     const { node } = await this.world.otherRollup({ funded: funded.map(account => account.address) });
-    return await LightRollupSetup.onNode(this.world, node as unknown as AztecNode, funded, false);
+    return await LightRollupSetup.onNode(this.world, node, funded, false);
   }
 
   private static async onNode(
     world: World,
-    aztecNode: AztecNode,
+    lightNode: LightAztecNode,
     funded: PasskeyTestAccountData[],
     ownsWorld: boolean,
   ): Promise<LightRollupSetup> {
+    const aztecNode = lightNode as unknown as AztecNode;
     const pxeDirectory = await mkdtemp(join(tmpdir(), 'app-e2e-light-pxe-'));
     let wallet: TestWallet | undefined;
     try {
@@ -120,7 +123,7 @@ export class LightRollupSetup implements AppRollupRoot {
         cheatCodes: { eth: new EthCheatCodes([world.l1Url], new DateProvider()) },
         config: { l1RpcUrls: [world.l1Url] },
       };
-      return new LightRollupSetup(context, funded, periphery, world, ownsWorld, pxeDirectory);
+      return new LightRollupSetup(context, funded, periphery, lightNode, world, ownsWorld, pxeDirectory);
     } catch (err) {
       await wallet?.stop();
       await rm(pxeDirectory, { recursive: true, force: true });
@@ -147,6 +150,32 @@ export class LightRollupSetup implements AppRollupRoot {
     if (receipt.blockNumber === undefined || proven.block.number < receipt.blockNumber) {
       throw new Error(`Receipt ${receipt.txHash} is not in a proven block`);
     }
+  }
+
+  /**
+   * Removes the light node's world state up to and including `blockNumber`, as a full node with a rolling history
+   * retention does once a later block is final: it builds a later block if there is none, and mines L1 until that
+   * block is final.
+   */
+  async pruneWorldStateHistoryPast(blockNumber: number): Promise<void> {
+    if ((await this.lightNode.getBlockNumber()) <= blockNumber) {
+      await this.lightNode.mineBlock();
+    }
+    const { eth } = this.context.cheatCodes;
+    await retryUntil(
+      async () => {
+        if ((await this.lightNode.getChainTips()).finalized.block.number > blockNumber) {
+          return true;
+        }
+        // L1 finalizes a block two epochs of 32 slots after it.
+        await eth.mine(32);
+        return false;
+      },
+      'a block after the pruned one final on L1',
+      60,
+      0.01,
+    );
+    await this.lightNode.pruneHistoryBefore(blockNumber + 1);
   }
 
   /** The light node has no prover to start. */
