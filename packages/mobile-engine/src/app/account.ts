@@ -228,6 +228,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       contacts: book,
+      chainClock: ctx.page.chainClock,
     })
     const contacts = openContacts({
       book,
@@ -250,6 +251,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         screener: ctx.page.screener,
         decimals,
         book,
+        madeLink: activity.madeLink,
       }),
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>

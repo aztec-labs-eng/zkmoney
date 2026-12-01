@@ -8,6 +8,7 @@ import {
   type Contacts,
   within,
   type OperationRecord,
+  type PaylinkRecord,
   type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
@@ -16,6 +17,7 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   createSponsoredLink,
+  recoverSponsoredLink,
   voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
@@ -36,7 +38,7 @@ export const FEE_READ_MS = 15_000
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
  * names it, before its passkey prompt. `about` says what the payment moves when its params don't:
- * a claim's amount is the link's.
+ * a claim's or a cancel's amount is the link's.
  */
 export interface BridgedPayment<K extends BusyWork> {
   flow: string
@@ -44,7 +46,7 @@ export interface BridgedPayment<K extends BusyWork> {
     params: BridgedActions[K]["params"],
     link: (url: string) => void,
   ): Promise<BridgedActions[K]["result"]>
-  about?(): { amount: string; tag?: string }
+  about?(params: BridgedActions[K]["params"]): { amount: string; tag?: string }
 }
 
 /** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
@@ -86,6 +88,8 @@ export interface BridgedDeps {
   decimals: number
   /** Where a withdrawal's recipient is saved, so the app offers it again. */
   book: Pick<Contacts, "upsertL1WalletContact">
+  /** The paylink this account made that its activity lists as `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
 }
 
 /** An Operation's fields that the app reads. */
@@ -105,11 +109,12 @@ const WORK: Record<string, BusyWork> = {
   "paylink-create": "createPaylink",
   "withdraw": "withdraw",
   "paylink-claim": "claimPaylink",
+  "paylink-reclaim": "cancelPaylink",
 }
 
 /**
- * What an Operation the page's payments recorded pays: a send's transfer and a claim's payout name
- * it, a paylink's link record holds its amount, and a withdrawal's record holds it.
+ * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
@@ -126,7 +131,7 @@ async function paidBy(
       ...(toTag && { tag: toTag }),
     }
   }
-  if (op.kind === "paylink-claim") {
+  if (op.kind === "paylink-claim" || op.kind === "paylink-refund") {
     const { amountAtomic, token } = op.payload
     return { amount: formatUnits(BigInt(amountAtomic), token.decimals) }
   }
@@ -221,6 +226,33 @@ export function bridgedSession(
             voucher: await voucherAvailable(linkDeps),
           })
           return { txHash: made.txHash, url: made.url }
+        },
+      },
+      cancelPaylink: {
+        flow: "paylink-reclaim",
+        async run({ id }) {
+          const url = deps.madeLink(id)?.paylink
+          if (!url?.includes("#"))
+            throw new WalletError(
+              "invariant",
+              "the activity lists no paylink this account made by that id",
+            )
+          const fragment = url.slice(url.indexOf("#") + 1)
+          // The flow decides from the chain's time, as the web's: a cancel inside the link's window, or
+          // a reclaim once it expired.
+          const txHash = await recoverSponsoredLink(
+            { rollupAddress: deps.networkId, session },
+            fragment,
+          )
+          return { txHash }
+        },
+        about({ id }) {
+          const link = deps.madeLink(id)
+          return {
+            amount: link
+              ? formatUnits(link.amountAtomic, link.token?.decimals ?? deps.decimals)
+              : "0",
+          }
         },
       },
       withdraw: {
