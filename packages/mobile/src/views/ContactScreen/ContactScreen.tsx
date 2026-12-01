@@ -111,9 +111,9 @@ export function ContactScreen({
       <ChatHeader
         title={words.title}
         subtitle={words.subtitle}
-        avatar={avatar}
         backLabel={copy.back}
         onBack={onBack}
+        actionsLabel={copy.actions}
         rename={action(copy.rename, startRename)}
         remove={action(copy.remove, confirmRemove)}
       />

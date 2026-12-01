@@ -1,6 +1,8 @@
 /** `{name}` is how the page names the contact, and `{tag}` their tag. */
 export const copy = {
   back: "Back",
+  /** The ⋯ that opens Rename contact and Delete contact, as VoiceOver and TalkBack name it. */
+  actions: "Contact options",
   rename: "Rename contact",
   remove: "Delete contact",
   send: "Send",
