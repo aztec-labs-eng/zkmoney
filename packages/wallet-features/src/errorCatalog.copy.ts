@@ -61,10 +61,13 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
-  "contact.unavailable": "Contact or wallet identity unavailable",
+  "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
   "contact.cannotReceive": "This contact can't receive requests yet",
+  "contact.unsaved": "This contact wasn't saved. Try again.",
+  "contact.changed": "Contact details changed. Check the result and try again.",
+  "contact.unverified": "Couldn't verify this contact. Try adding it again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "Request delivery failed: {reason}",
@@ -221,8 +224,6 @@ export default {
   "paylink.termsMismatch": "This link doesn't match its escrow",
   "paylink.belowWithdrawalFee": "This link holds too little to cover the withdrawal fee.",
   "paylink.otherVersion": "This link was made with another version of the app",
-  "paylink.claimLoading": "The wallet is still loading — try again in a moment",
-  "paylink.recoverLoading": "The wallet is still loading. Try again in a moment.",
   "withdraw.swapFeeUnavailable": "Swap fee unavailable. Withdraw DAI instead.",
   "withdraw.earlierPending":
     "An earlier withdrawal of these funds is still pending. It is back in your activity.",
@@ -240,6 +241,44 @@ export default {
     "This withdrawal's details weren't stored, so this wallet can't act on it.",
   "withdraw.escrowUnstored":
     "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
+  "withdraw.frozenExitRunning": "A withdrawal is already running. Wait for it to finish.",
+  "withdraw.frozenRefundUnconfirmed":
+    "A refund already sent is still unconfirmed. Wait a minute and try again.",
+  "withdraw.frozenRefundReverted":
+    "Refund transaction {hash} reverted, so nothing moved. Try again.",
+  "withdraw.refundRan":
+    "A relayer sent this withdrawal first and the funds have already reached the recipient.",
+  "withdraw.refundUnavailable":
+    "This withdrawal's funds can't be refunded right now. Try again in a little while.",
+  "withdraw.refundReverted":
+    "Transaction {hash} reverted, so nothing moved and the withdrawal can still be sent. Try again in a little while.",
+  "withdraw.oldVersionUnloaded":
+    "Your old version's funds aren't loaded yet. Try again in a little while.",
+  "withdraw.notSubmitted":
+    "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
+  "withdraw.alreadyReleased":
+    "A relayer finalized this withdrawal first and the funds have already reached the recipient. Refresh to see it complete.",
+  "withdraw.notFinalizable": "This withdrawal can't be finalized yet. Try again in a little while.",
+  "withdraw.enclaveUnreachable": "The signing service is unreachable. Try again in a little while.",
+  "withdraw.finalizeReverted":
+    "Finalization transaction {hash} reverted, so nothing moved and the withdrawal is still finalizable. Try again in a little while.",
+  "withdraw.finalizeUnavailable": "Finalizing by hand isn't available on this network.",
+  "withdraw.linkRelayerOnly":
+    "A relayer releases a link's withdrawal. Try again in a little while.",
+  "withdraw.earlierDeployment":
+    "This withdrawal was made on an earlier deployment, so it can't be finalized by hand here.",
+  "withdraw.linkRecoveryUnavailable":
+    "Open this link in a browser with the recipient's wallet to recover the funds.",
+  "withdraw.recoverySignerMismatch":
+    "Connect {signer} — the address this link was claimed to — to sign the recovery.",
+  "withdraw.addressRefused": "{reason}",
+  "withdraw.addressBlocked": "This address can't receive withdrawals",
+  "withdraw.sourceNotFrozen": "This version's funds can't be withdrawn yet",
+  "withdraw.oldVersionSetupFailed": "Your account couldn't be set up on this version. Try again.",
+  "withdraw.oldVersionFailed": "Your withdrawal didn't go through. Nothing moved.",
+  "withdraw.oldVersionPending":
+    "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
+  "withdraw.nothingToSend": "Nothing is left to send. A withdrawal on its way shows in Activity.",
   "escrow.recoveryAccountMismatch":
     "This wallet's account is not the recovery account of this {owner}'s escrow",
   // Proposed copy for the Savings move refusals, pending review.
