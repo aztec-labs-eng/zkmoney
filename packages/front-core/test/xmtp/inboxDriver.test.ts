@@ -1434,6 +1434,40 @@ describe("payment-request dispatch", () => {
     expect(calls).toEqual([{ senderXmtpAddresses: ["0xAuthedPeer"] }])
   })
 
+  it("holds a request whose sender can't be read, and delivers it on a later cycle", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", peerAddress: "0xpeer", messages: [requestMsg("r1", 100)] }],
+    })
+    const readPeers = xmtp.getDmPeerAddresses
+    xmtp.getDmPeerAddresses = vi.fn(readPeers).mockRejectedValueOnce(new Error("offline"))
+    // The binding gate: a request with no sender to bind is ignored, never re-presented.
+    const accepted: string[] = []
+    const requestReceiver: RequestReceiverLike = {
+      process: async (input) => {
+        if (input.senderXmtpAddresses.length === 0)
+          return { status: "ignored", reason: "sender-binding-mismatch" }
+        accepted.push(input.content.requestId)
+        return { status: "accepted", kind: "request" }
+      },
+    }
+    const storage = new AccountDb()
+    const driver = buildDriver({ xmtp, requestReceiver, storage })
+
+    await driver.pollOnce()
+    expect(accepted).toEqual([])
+    expect((await saved(storage)).cursors.convA ?? 0).toBe(0)
+    expect(warn).toHaveBeenCalledWith(
+      "[messaging.failed]",
+      expect.objectContaining({ code: "messaging.failed", detail: "r1" }),
+    )
+
+    await driver.pollOnce()
+    expect(accepted).toEqual(["r1"])
+    expect((await saved(storage)).cursors.convA).toBe(100)
+    warn.mockRestore()
+  })
+
   it("skips kind-less content (old-client kind the schema dropped) and advances the cursor", async () => {
     // The XMTP SDK swallows codec schema errors and returns undefined content — e.g. an
     // old-version peer's `request-fulfilled` message after the kind was removed from the union.
