@@ -34,6 +34,8 @@ const SETTLE_MS = 800
 export interface ReceiveInputs {
   /** The account's contacts: a private payment names its payer from them. */
   contacts: readonly ContactRow[]
+  /** Leaves for Requests, where a contact request that went shows. */
+  openRequests: () => void
 }
 
 /** Dev demo: what stands in for the code of the account's name, and a payment to show. */
@@ -63,10 +65,10 @@ export interface ReceiveFlow {
   /**
    * Requests the typed amount from a contact, then drops the code's amount: the contact's request
    * is the one row, and a code holding the same amount would be a second. Rejects with `aborted`
-   * once the screen goes while the request waits. Resolves to whether the screen still shows once
-   * the request went, so the view leaves for Requests only from Receive.
+   * once the screen goes while the request waits. Once the request went, it leaves for Requests
+   * only while the screen still shows.
    */
-  requestContact(args: ContactRequest): Promise<boolean>
+  requestContact(args: ContactRequest): Promise<void>
   start(signal: AbortSignal): void
 }
 
@@ -168,7 +170,7 @@ export function openReceiveFlow(
       if (!current) throw new WalletError("aborted", "the receive screen has not shown")
       await request(args, current)
       await bestEffort("unknown", clearAmount())
-      return !current.aborted
+      if (!current.aborted) latest().openRequests()
     },
     showCode() {
       dispatch({ type: "receiptSeen" })
