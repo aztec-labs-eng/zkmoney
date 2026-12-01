@@ -84,7 +84,7 @@ test("actual app scanner transitions, payload routes, guards and dev module work
   for (const file of ["src/App.tsx", "src/ui/shell/AppShell/AppShell.tsx", "src/ui/parts/Modal.tsx", "src/ui/shell/shell.css", "src/ui/parts/PhoneIcon.tsx", "src/ui/contacts/ContactsScreen/ContactsScreen.tsx", "src/ui/scan/ScannerModal/ScannerModal.tsx", "scripts/ui-capture/camera.mjs", "scripts/ui-capture/fixtures/scanner.ts", "src/ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx", "src/ui/scan/useScanShare.ts", "src/ui/scan/ScanNavigation.tsx", "src/ui/receive/ReceiveScreen/ReceiveScreen.tsx", "src/ui/scan/ScannerModal/ScannerModal.module.css", "src/platform/scan/decodeQrImage.ts", "vite.config.ts"]) {
     report.sourceHashes[file] = createHash("sha256").update(await readFile(path.join(walletDir, file))).digest("hex")
   }
-  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785))
+  const { server, origin } = await startCaptureServer(Number(process.env.UI_CAPTURE_TEST_PORT ?? 5785), { warm: true })
   const base = new URL(origin)
   let browser
   try {
