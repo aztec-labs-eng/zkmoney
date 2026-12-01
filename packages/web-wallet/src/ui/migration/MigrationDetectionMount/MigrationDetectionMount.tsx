@@ -6,7 +6,8 @@ import {
   backgroundSend,
   runGatedMigrationQueue,
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
-import { reloadPage, walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../parts/Modal"
 /**
@@ -101,7 +102,7 @@ import {
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { upgradeVerdict } from "@obsidion/wallet-features/actionGate"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import { PayWorking } from "../../contacts/PayWorking"
 import { UpgradeIntro, UpgradeKeepOpen } from "../UpgradeIntro"
 import {
@@ -1143,12 +1144,11 @@ export function MigrationDetectionMount({
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    void loadRecords(registrations.view)
-      .then((records) => {
-        if (cancelled) return
-        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
-      })
-      .catch((error) => console.warn("[migration] registration record read failed:", error))
+    void bestEffort("storage.unavailable", loadRecords(registrations.view)).then((records) => {
+      if (cancelled) return
+      if (records) setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
+      else setCheckFailed(true)
+    })
     return () => {
       cancelled = true
     }

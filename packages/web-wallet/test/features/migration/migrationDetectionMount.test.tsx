@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   balance: { main: 0n, known: true },
   savings: { lines: [] as { position: { value: bigint; assetDecimals: number } }[] },
   registrations: [] as { l2Address: string }[],
+  /** This browser's registration records don't read. */
+  registrationsFailed: false,
   demo: false,
   tokenCreate: vi.fn(),
   featureListed: vi.fn(async () => false),
@@ -124,7 +126,11 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
   // Stable, like the session's.
   const registrations = {
     view: {
-      get: () => ({ records: h.registrations, loaded: true, failed: false }),
+      get: () => ({
+        records: h.registrations,
+        loaded: !h.registrationsFailed,
+        failed: h.registrationsFailed,
+      }),
       subscribe: () => () => {},
     },
   }
@@ -391,6 +397,7 @@ beforeEach(() => {
   h.railPending = undefined
   h.railReadFailed = false
   h.registrations = []
+  h.registrationsFailed = false
   h.demo = false
   h.keyFor = undefined
   h.savings = { lines: [] }
@@ -2622,6 +2629,28 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     } finally {
       h.account.obsidionAccount = {}
     }
+  })
+
+  it("fails, rather than keep checking, when this browser's registration records don't read", async () => {
+    h.railPending = true
+    h.registrationsFailed = true
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    probe()
+    await render({ request: false })
+    expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("reads this browser's registration records again on Try again", async () => {
+    h.railPending = true
+    h.registrationsFailed = true
+    enter({ address: "0xabc", handle: "taga", claimedAt: 0 })
+    probe()
+    await render()
+    expect(upgradeStatus().state).toBe("failed")
+    h.registrationsFailed = false
+    h.registrations = [{ l2Address: "0xABC" }]
+    await act(async () => retryButton()!.click())
+    expect(upgradeStatus()).toEqual({ state: "none", registration: false })
   })
 
   it("is nothing to do for an account this browser registered on this version", async () => {

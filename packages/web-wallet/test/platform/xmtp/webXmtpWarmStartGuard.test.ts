@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  createClock,
   createXmtpInbox,
   deriveBootstrapKey,
   memoryBackend,
@@ -113,12 +114,17 @@ function inboxWith(list: ReturnType<typeof installations>) {
   fetchInboxStates.mockResolvedValue([{ inboxId: INBOX_ID, installations: list }])
 }
 
+/** A page clock over the test's timers, an hour behind the system's, so a stamp read off `Date.now` shows. */
+const pageNow = () => Date.now() - 60 * 60_000
+const clock = { now: pageNow, seconds: createClock(1_000, pageNow) }
+
 async function createWith(inbox: XmtpInbox, msk: FieldLike = MSK, signal?: AbortSignal) {
   return WebXmtpClient.create({
     msk,
     dbEncryptionKey: new Uint8Array(32),
     env: "local",
     inbox,
+    clock,
     signal,
   })
 }
@@ -236,7 +242,20 @@ describe("WebXmtpClient warm-start registration guard", () => {
     const storage = await builtInbox("inbox-cached")
     const cached = fakeClient({ inboxId: "inbox-cached" })
     build.mockRejectedValueOnce(new Error("database busy")).mockResolvedValue(cached)
-    const client = await createThroughBackoff(storage)
+    vi.useFakeTimers({ now: 1_700_000_000_500 })
+    let client: WebXmtpClient
+    try {
+      const pending = createWith(storage)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(build).toHaveBeenCalledTimes(1)
+      // The 1 s wait ends on the page clock's first whole second past it.
+      await vi.advanceTimersByTimeAsync(1_499)
+      expect(build).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      client = await pending
+    } finally {
+      vi.useRealTimers()
+    }
     expect(build).toHaveBeenCalledTimes(2)
     expect(constructed[0].close).toHaveBeenCalledTimes(1)
     expect(create).not.toHaveBeenCalled()
@@ -373,7 +392,7 @@ describe("WebXmtpClient installation cap preflight", () => {
   it("does not revoke again within the cooldown", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
-    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() - 60_000) })
+    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() - 60_000) })
     await createWith(storage)
     expect(revokeInstallations).not.toHaveBeenCalled()
     expect(create).toHaveBeenCalledTimes(1)
@@ -382,30 +401,33 @@ describe("WebXmtpClient installation cap preflight", () => {
   it("revokes again once the cooldown has passed", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10, 2))
-    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() - 11 * 60_000) })
+    const storage = memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() - 11 * 60_000) })
     await createWith(storage)
     expect(revokeInstallations.mock.calls[0]![2]).toEqual([Uint8Array.of(2)])
-    expect(await storage.revokedAtMs(INBOX_ID)).toBeGreaterThan(Date.now() - 5_000)
+    const stamp = await storage.revokedAtMs(INBOX_ID)
+    expect(stamp).toBeGreaterThan(pageNow() - 5_000)
+    expect(stamp).toBeLessThanOrEqual(pageNow())
   })
 
   it("ignores a revoke marker that is unreadable or in the future", async () => {
     create.mockResolvedValue(fakeClient())
     inboxWith(installations(10))
     await createWith(memoryInbox({ [REVOKED_AT_KEY]: "Infinity" }))
-    await createWith(memoryInbox({ [REVOKED_AT_KEY]: String(Date.now() + 60 * 60_000) }))
+    await createWith(memoryInbox({ [REVOKED_AT_KEY]: String(pageNow() + 60 * 60_000) }))
     await createWith(memoryInbox({ [REVOKED_AT_KEY]: "not a number" }))
     expect(revokeInstallations).toHaveBeenCalledTimes(3)
   })
 
-  it("backs off before retrying the check", async () => {
+  it("backs off on the page clock before retrying the check", async () => {
     create.mockResolvedValue(fakeClient())
     createBackend.mockRejectedValue(new Error("offline"))
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: 1_700_000_000_000 })
     try {
       const pending = createWith(memoryInbox())
       await vi.advanceTimersByTimeAsync(0)
       expect(createBackend).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(499)
+      // The 500 ms backoff ends on the clock's next whole second.
+      await vi.advanceTimersByTimeAsync(999)
       expect(createBackend).toHaveBeenCalledTimes(1)
       expect(create).not.toHaveBeenCalled()
       await vi.advanceTimersByTimeAsync(1)

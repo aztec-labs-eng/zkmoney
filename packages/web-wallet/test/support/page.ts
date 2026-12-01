@@ -26,10 +26,13 @@ import {
   service,
   type AddressScreener,
   type Database,
+  type Leaving,
   type PrimedReads,
   createSignupStash,
   depositCapacityRegistry,
   l1Balances,
+  openPageTasks,
+  stopPageWallet,
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
@@ -118,6 +121,7 @@ type Core = {
   sessionLock: SessionLock
   current: CurrentSession
   analytics: Analytics
+  now: () => number
 }
 
 /** `test/setup.ts` reloads its device keys before each test. */
@@ -142,6 +146,7 @@ export function testCore(): Core {
       sessionLock: sessionLock(),
       current: currentSession(),
       analytics: testAnalytics(),
+      now: () => Date.now(),
     }
   }
   return holder[TEST_PAGE]
@@ -214,8 +219,11 @@ export const testPlatform = () => ({
   authErrors: browserAuthErrors,
   now: () => Date.now(),
   l1Wallet: browserL1Wallet(testWagmi),
-  l1: browserL1Exits(defaultConfig, testWagmi, createPace()),
+  l1: browserL1Exits(defaultConfig, testWagmi, createPace(), () => testClock),
 })
+
+/** A page's clock over the test's timers. */
+const testClock = { now: () => Date.now(), seconds: createClock(1000, () => Date.now()) }
 
 /**
  * A visible page over the test's wallet database, with `auth` and `config` in place of its own, its
@@ -232,6 +240,7 @@ export function testPage(
   const provers = browserProvers(
     noirWasm,
     browserHost(testCore().current, testCore().analytics).telemetry,
+    () => page,
   )
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
@@ -242,6 +251,7 @@ export function testPage(
   const query = queries({ pace, visible, now })
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
+  const leaving = memoryStore<Leaving>("no")
   const page: Page = {
     ...testCore(),
     config,
@@ -256,9 +266,19 @@ export function testPage(
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving,
+    ...openPageTasks({
+      database: testCore().database,
+      leaving,
+      stopPxe: () => stopPageWallet(wallet),
+      platform: lazy(() => page.platform),
+      visible,
+      pace,
+      now,
+    }),
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
+    depositSheet: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -303,7 +323,7 @@ export function testPage(
       identityMap: browserIdentityMap,
       authErrors: browserAuthErrors,
       provers,
-      l1: browserL1Exits(config, testWagmi, pace),
+      l1: browserL1Exits(config, testWagmi, pace, () => page),
       generations: sourceGenerations,
       sourceChainOpener: browserSourceChainOpener,
       startProver: startBrowserProver,

@@ -13,6 +13,7 @@ export type ErrorCode =
   | "withdrawal.interrupted"
   | "withdrawal.reorged"
   | "withdrawal.dropped"
+  /** The node refused a send because this tab is not the active zk.money tab; `data.state` is its state. */
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
   /** One withdrawal's tracking step failed this pass; `detail` is its L2 hash. */
@@ -23,6 +24,8 @@ export type ErrorCode =
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
   | "sponsorship.unconfirmed"
+  /** A sponsored burn mined, but noting its subscription or its FPC's refuel failed. */
+  | "sponsorship.unnoted"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
@@ -56,10 +59,29 @@ export type ErrorCode =
   | "identity.unverified"
   | "wallet.notReady"
   | "wallet.missing"
+  /** The connected L1 wallet still holds an earlier request, so a new one is refused. */
+  | "wallet.promptOpen"
   | "onboarding.signupUnsaved"
   | "onboarding.linkMissing"
+  /** A payment link's saved signup does not parse, so its account cannot be read. */
+  | "onboarding.signupUnreadable"
+  /** A payment link's passkey creation began and never saved its account. */
+  | "onboarding.passkeyUnfinished"
+  /** A payment link already has a signup, so a second one cannot begin. */
+  | "onboarding.signupExists"
+  /** A signup attempt finished after it was restarted or replaced. */
+  | "onboarding.attemptInactive"
+  /** A signup restart found the attempt already bound to an account. */
+  | "onboarding.signupHasAccount"
+  /** A signup restart found another attempt, begun in another tab. */
+  | "onboarding.attemptRestarted"
   | "registration.ticketRefused"
   | "registration.replaceWaiting"
+  /**
+   * No rail can bill the account yet: `data.pending` is `message`, `import` or `read-error`,
+   * and an `import` carries the hex `data.messageHash` to wait on.
+   */
+  | "registration.pending"
   | "contact.unavailable"
   | "contact.unregistered"
   | "contact.requestMismatch"
@@ -69,10 +91,11 @@ export type ErrorCode =
   | "contact.nameTaken"
   /** The contact book refused to save a contact, so nothing was added. */
   | "contact.unsaved"
-  /**
-   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
-   * whose contact add failed.
-   */
+  /** The Registry moved on since the search showed the tag, so its save added nothing. */
+  | "contact.changed"
+  /** The save's fresh Registry read failed, so nothing was added. */
+  | "contact.unverified"
+  /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
    * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
@@ -80,23 +103,42 @@ export type ErrorCode =
    */
   | "connect.tagMismatch"
   | "request.undelivered"
+  /** A decline failed to read or write the request, so it is still open. */
+  | "request.undeclined"
+  /** A received request could not be read, so it did not open and nothing was sent. */
+  | "request.unread"
   /** A request's amount does not parse to a positive amount. */
   | "request.invalidAmount"
+  /** A request link or code that is malformed, tampered, or of an unknown format. */
+  | "request.linkInvalid"
   /** A request link's address could not be checked against the active deployment. */
   | "request.deploymentUnread"
   /** No ready deposit address could be read for a receive code, so the code has none yet. */
   | "receive.addressUnread"
+  /** Neither the share sheet nor a copy took a link, so nothing was shared. */
+  | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */
   | "amount.belowUnit"
-  | "messaging.anotherTab"
   | "messaging.unsupported"
   | "messaging.failed"
-  | "messaging.starting"
   | "passkey.unasked"
-  /** A passkey's answer lacks a field the account's verifier needs, or has the wrong size. */
+  /**
+   * A passkey's answer does not parse, lacks a field the account's verifier needs, or has the wrong
+   * size.
+   */
   | "passkey.responseMalformed"
-  /** The browser has no `crypto.subtle`, which a backup passkey's envelope needs. */
+  /**
+   * The browser has no `crypto.subtle`, which the PRF salt and a backup passkey's envelope need.
+   */
   | "passkey.cryptoUnavailable"
+  /** The browser holds an earlier passkey request through every retry; a reload clears it. */
+  | "passkey.tabWedged"
+  /** The browser resolved a passkey request with no credential; `detail` names the request. */
+  | "passkey.noCredential"
+  /** A new passkey's key is not P-256; `detail` names the algorithm reported and the provider. */
+  | "passkey.unsupportedAlgorithm"
+  /** Two assertions do not recover one shared public key; `detail` counts the shared candidates. */
+  | "passkey.keyUnrecovered"
   /** The browser's `getClientCapabilities` probe failed, so the phone-reach check reads none. */
   | "passkey.capabilitiesUnread"
   /** Client Hints refused the platform version and architecture, so the UA string answers alone. */
@@ -123,11 +165,18 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
+  /** A broadcast cannot run yet; `data.until` is when to retry (ms) and `data.wait` what for. */
+  | "broadcast.deferred"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
   | "deposit.addressesPublishing"
   | "deposit.belowFee"
+  /**
+   * The L1 wallet holds less than the deposit. `data` holds the balance's `raw` units, `display`,
+   * `symbol` and `decimals`.
+   */
+  | "deposit.insufficientBalance"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
@@ -154,6 +203,60 @@ export type ErrorCode =
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
   | "withdraw.escrowUnstored"
+  /** A withdrawal's update found no stored record; `detail` names the record. */
+  | "withdraw.recordMissing"
+  /** A frozen exit is refused while another runs: a second one would resend its unconfirmed batch. */
+  | "withdraw.frozenExitRunning"
+  /** A frozen exit reached a batch whose refund it sent, while the portal still lists it. */
+  | "withdraw.frozenRefundUnconfirmed"
+  /** A frozen exit's refund reverted; `data.hash` names it. */
+  | "withdraw.frozenRefundReverted"
+  /** A relayer ran an old-version refund before this wallet's own send; `detail` is its L2 hash. */
+  | "withdraw.refundRan"
+  /** The portal no longer lists an old-version refund's funds. */
+  | "withdraw.refundUnavailable"
+  /** An old-version refund this wallet sent reverted, and no relayer ran it; `data.hash` names it. */
+  | "withdraw.refundReverted"
+  /** An old-version refund's version is not published yet; `detail` names its portal. */
+  | "withdraw.oldVersionUnloaded"
+  /** A withdrawal has no burn hash, so nothing finalizes it; `detail` names the record. */
+  | "withdraw.notSubmitted"
+  /** The portal already released a withdrawal this wallet would finalize. */
+  | "withdraw.alreadyReleased"
+  /** A withdrawal's burn has no proven epoch yet, so it can't be finalized. */
+  | "withdraw.notFinalizable"
+  /** The enclave that signs a finalization could not be reached. */
+  | "withdraw.enclaveUnreachable"
+  /** L1 did not answer whether a withdrawal was released. */
+  | "withdraw.releaseUnread"
+  /** A finalization this wallet sent reverted, and no release shows; `data.hash` names it. */
+  | "withdraw.finalizeReverted"
+  /** No portal on this network releases the withdrawal; `detail` names the record. */
+  | "withdraw.finalizeUnavailable"
+  /** A link's burn kept no finalization request, so only a relayer releases it. */
+  | "withdraw.linkRelayerOnly"
+  /** A withdrawal from before executor stamps was burned on another portal; `detail` names it. */
+  | "withdraw.earlierDeployment"
+  /** A visitor's escrow recovery needs the recipient's wallet in a browser, not the helper page. */
+  | "withdraw.linkRecoveryUnavailable"
+  /** The connected wallet is not the address a link was claimed to; `data.signer` names that address. */
+  | "withdraw.recoverySignerMismatch"
+  /** The screener refused a withdrawal's recipient; `data.reason` is its words. */
+  | "withdraw.addressRefused"
+  /** The screener refused a withdrawal's recipient without a reason. */
+  | "withdraw.addressBlocked"
+  /** An old version's source is not frozen, so its funds don't refund yet. */
+  | "withdraw.sourceNotFrozen"
+  /** The name claim's run on an old version stopped; `detail` is the run's stored error. */
+  | "withdraw.oldVersionSetupFailed"
+  /** An old-version withdrawal failed, and nothing moved; `detail` names the record. */
+  | "withdraw.oldVersionFailed"
+  /** An old-version withdrawal's refunds are sent, but Ethereum has not run them yet. */
+  | "withdraw.oldVersionPending"
+  /** Every refund of an old-version withdrawal is on its way or below its tip. */
+  | "withdraw.nothingToSend"
+  /** This browser's old-version withdrawals didn't read, so a run can't tell which refunds are on their way. */
+  | "withdraw.recordsUnread"
   /** The chain reads that time proofs failed, so speed estimates use the fallback latencies. */
   | "withdraw.calibrationUnread"
   /** An old version's refund gas could not be estimated, so the screens show no figure. */
@@ -188,6 +291,8 @@ export type ErrorCode =
   | "recovery.addressesUnchecked"
   | "recovery.otherNetwork"
   | "recovery.notErc20"
+  /** A deposit address's token balance got no answer from the node, as opposed to `recovery.notErc20`. */
+  | "recovery.tokenUnread"
   | "recovery.noDepositAnyVersion"
   | "recovery.previousVersionUnreadable"
   /** The recovery signs with a passkey the recovery account has not installed. */
@@ -226,6 +331,8 @@ export type ErrorCode =
   | "registration.claimConflict"
   | "registration.claimInflight"
   | "registration.claimUnrefreshed"
+  /** A lapsed quote's renewal left no unexpired terms on the record. */
+  | "registration.quoteUnrenewed"
   | "registration.earnedUnconfirmed"
   | "registration.nameLocked"
   | "registration.nameConfirmed"
@@ -256,16 +363,14 @@ export type ErrorCode =
   | "paylink.belowWithdrawalFee"
   /** The link's escrow class is none this wallet's contracts list: another app version made it. */
   | "paylink.otherVersion"
-  /** A link's claim was tapped before the wallet loaded. */
-  | "paylink.claimLoading"
-  /** A link's cancel or reclaim was tapped before the wallet loaded. */
-  | "paylink.recoverLoading"
   /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
   | "paylink.windowClosed"
   /** A link's status could not be read from the chain. */
   | "paylink.statusUnread"
   /** A link's escrow note could not be read, so its amount stays unknown; `detail` names the link. */
   | "paylink.noteUnread"
+  /** A sponsored claim's preparation ran past its budget, so nothing was sent. */
+  | "paylink.claimTimedOut"
   | "backupPasskey.changeMismatch"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
@@ -288,6 +393,8 @@ export type ErrorCode =
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"
+  /** The node returned no L2 block, so chain time cannot be read. */
+  | "node.blockUnread"
   /** The browser's lock query failed, so the boot takes it that no other tab runs the wallet. */
   | "boot.locksUnread"
   /** A holding feature binds no bridge in a role it needs; `detail` names the role. */

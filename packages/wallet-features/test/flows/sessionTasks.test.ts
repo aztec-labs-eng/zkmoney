@@ -46,6 +46,7 @@ const page = {
   prover: { runBackground: unread, progress: memoryStore({ stages: {} }).readonly },
   activeSince: memoryStore(0).readonly,
   now: () => 0,
+  seconds: memoryStore(0).readonly,
 } as unknown as SessionPage
 
 /** A session whose front builds the account's scan and sweep when `signedIn`. */

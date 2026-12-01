@@ -24,12 +24,14 @@ import {
   type Session,
   type SponsorParts,
   RAIL_REGISTERED,
+  RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { recipientNotUpgradedCopy } from "../../migration/upgradeCopy"
+import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -113,7 +115,7 @@ export function sendToContact(
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
@@ -142,7 +144,7 @@ async function sendToContactFlow(
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
   const resolved = await resolveContact(session, args.tag)
@@ -180,7 +182,7 @@ async function sendResolved(
   l2Address: string,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
@@ -248,23 +250,39 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
-  if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
-  else void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
-  return { txHash }
+  if (!args.saveContact) {
+    void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
+    return { txHash }
+  }
+  const saved = await bestEffort(
+    "contact.unsaved",
+    deps.contacts.addEntry(contact).then(() => true),
+  )
+  return saved ? { txHash } : { txHash, contactUnsaved: true }
 }
 
-/** Announce a payment request over XMTP and persist the outgoing row on delivery. */
+/** A payment request to a contact, as its screen typed it. */
+export interface ContactRequest {
+  tag: string
+  requesterTag: string
+  amountDisplay: string
+  note?: string
+}
+
+/**
+ * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
+ * account's services, then its client, until `signal`, the screen's, aborts. The services come
+ * first because waiting for them asks for the wallet, and the client builds only from a built
+ * account.
+ */
 export async function requestFromContact(
   session: ContactSession,
-  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+  args: ContactRequest,
+  signal: AbortSignal,
 ): Promise<void> {
-  const { messaging } = session.page.platform
-  const broadcaster = messaging.broadcaster()
-  if (!broadcaster) {
-    throw new WalletError(messaging.unavailableCode())
-  }
+  const { tokenService, wallet } = await accountKitOf(session, signal)
+  const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
@@ -327,6 +345,8 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
+      /** The screen's: the request stops waiting for its client once it aborts. */
+      signal: AbortSignal
     }
 
 /** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
@@ -334,9 +354,9 @@ export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash?: string }> {
+): Promise<{ txHash?: string; contactUnsaved?: boolean }> {
   if (args.mode === "send") {
-    const { txHash } = await sendToContact(
+    return sendToContact(
       args.session,
       {
         tag: args.tag,
@@ -351,14 +371,17 @@ export async function runContactPay(
       onStage,
       reads,
     )
-    return { txHash }
   }
   onStage("submitting")
-  await requestFromContact(args.session, {
-    tag: args.tag,
-    requesterTag: args.senderTag,
-    amountDisplay: args.amountDisplay,
-    note: args.note,
-  })
+  await requestFromContact(
+    args.session,
+    {
+      tag: args.tag,
+      requesterTag: args.senderTag,
+      amountDisplay: args.amountDisplay,
+      note: args.note,
+    },
+    args.signal,
+  )
   return {}
 }

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { leavePage } from "../../../src/platform/storage/pageExit"
 import {
   closeWalletStore,
   isWalletOpenElsewhere,
-  leavePage,
   openWalletStore,
   readFromOtherDatabases,
   removeFromOtherDatabases,

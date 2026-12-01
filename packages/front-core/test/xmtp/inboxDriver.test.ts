@@ -625,6 +625,40 @@ describe("XmtpInboxReceiverDriver", () => {
     })
   })
 
+  describe("history replay", () => {
+    it("reads every conversation again on its next cycle only, under the request budget", async () => {
+      const convA: FakeConversation = { id: "convA", messages: [requestMsg("r3", 300)] }
+      const xmtp = buildFakeXmtp({ conversations: [convA] })
+      const receiver = acceptingRequestReceiver()
+      const storage = new AccountDb()
+      const driver = buildDriver({
+        xmtp,
+        requestReceiver: receiver,
+        storage,
+        requestBudgetPerCycle: 2,
+      })
+      await driver.pollOnce()
+      // History imported below the cursor.
+      convA.messages.unshift(requestMsg("r1", 100), requestMsg("r2", 200))
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3"])
+
+      driver.requestHistoryReplay()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2"])
+      expect(await saved(storage)).toMatchObject({
+        installationId: "install-A",
+        cursors: { convA: 200 },
+        resumeConversationId: "convA",
+      })
+
+      await driver.pollOnce()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2", "r3"])
+      expect((await saved(storage)).cursors.convA).toBe(300)
+    })
+  })
+
   describe("carried cursors", () => {
     it("resumes from an older build's cursor, so nothing replays", async () => {
       const storage = new AccountDb({
@@ -659,6 +693,31 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("error paths", () => {
+    it("loads the saved cursors once, starts nothing and reads nothing, when that load fails", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      const load = vi.fn(() => Promise.reject(new Error("cursors unreadable")))
+      const driver = new XmtpInboxReceiverDriver({
+        xmtp,
+        requestReceiver: receiver,
+        currentAccount: async () => SAMPLE_ACCOUNT,
+        cursors: { load, save: async () => {} },
+        logger: { log: () => {}, warn: () => {} },
+      })
+
+      expect(await driver.start()).toBe(false)
+      await driver.pollOnce()
+      await driver.probeOnce()
+
+      expect(load).toHaveBeenCalledOnce()
+      expect(receiver.process).not.toHaveBeenCalled()
+      driver.stop()
+      vi.restoreAllMocks()
+    })
+
     it("currentAccount null defers the whole cycle", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],

@@ -579,45 +579,6 @@ async function visitOtherDatabases<T>(
   return results
 }
 
-/** Navigates once every queued write has committed. A lost background write is reported, not fatal. */
-export async function leavePage(url: string, replace = false): Promise<void> {
-  await flushForExit()
-  if (replace) location.replace(url)
-  else location.assign(url)
-}
-
-export async function reloadPage(): Promise<void> {
-  await flushForExit()
-  location.reload()
-}
-
-/**
- * A database that stops answering must not trap the user on the page: an exit gives up once no
- * write has been saved for this long. A queue that keeps saving is waited out however long it is.
- */
-const EXIT_STALL_MS = 5_000
-
-async function flushForExit(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let stall!: () => void
-  const stalled = new Promise<never>((_, reject) => {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    stall = () => reject(new Error(`no write saved for ${EXIT_STALL_MS}ms`))
-  })
-  const arm = () => {
-    clearTimeout(timer)
-    timer = setTimeout(stall, EXIT_STALL_MS)
-  }
-  const off = walletStorage.onCommit(arm)
-  arm()
-  try {
-    await bestEffort("storage.unavailable", Promise.race([walletStorage.flush(), stalled]))
-  } finally {
-    clearTimeout(timer)
-    off()
-  }
-}
-
 /**
  * Browser-test access, compiled into the e2e build (`VITE_E2E_WALLET_HOOK`) and UI capture only.
  * Playwright reads and seeds wallet state through `window.__zkmWalletStorage`, whose `*Other`

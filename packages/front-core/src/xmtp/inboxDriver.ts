@@ -24,7 +24,8 @@
  *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
  *     (backup-restore rotates the installation), all per-conversation
  *     cursors reset; the in-lock txHash idempotency at the store layer
- *     defends against duplicate rows on the reprocess.
+ *     defends against duplicate rows on the reprocess. A history replay
+ *     (history imported after the cursors moved) resets them the same way.
  *   - Cursor advances on accepted | rejected | duplicate. On deferred
  *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
@@ -151,6 +152,7 @@ export class XmtpInboxReceiverDriver {
   private currentRun: Promise<void> | null = null
   private state: XmtpCursorMap = { installationId: null, cursors: {} }
   private loading: Promise<boolean> | null = null
+  private historyReplayPending = false
 
   // ── Stream-driven dirty drain ──
   private readonly dirtyIds = new Set<string>()
@@ -185,10 +187,11 @@ export class XmtpInboxReceiverDriver {
    * Start the polling loop. Idempotent — calling on an already-started
    * driver is a no-op. Fires `pollOnce()` immediately so foreground
    * transitions feel responsive, then re-runs every `pollIntervalMs`.
+   * Answers false, and starts nothing, once the saved cursors fail to load.
    */
-  async start(): Promise<void> {
-    if (this.intervalHandle || this.sweepIntervalHandle) return
-    await this.loadIfNeeded()
+  async start(): Promise<boolean> {
+    if (this.intervalHandle || this.sweepIntervalHandle) return true
+    if (!(await this.loadIfNeeded())) return false
     // Initial full sweep on (re)start — cold start / foreground resume.
     void this.pollOnce()
     // ~5s tick: the cheap probe (syncAllConversations + a local-read sweep).
@@ -199,6 +202,7 @@ export class XmtpInboxReceiverDriver {
     this.sweepIntervalHandle = setInterval(() => {
       void this.pollOnce()
     }, this.fullSweepIntervalMs)
+    return true
   }
 
   /**
@@ -253,6 +257,14 @@ export class XmtpInboxReceiverDriver {
   async pollNow(): Promise<void> {
     if (this.currentRun) await this.currentRun
     await this.pollOnce()
+  }
+
+  /**
+   * Read every conversation again from its start: history imported after the cursors moved sits
+   * below them. The next cycle resets the cursors as an installation change does.
+   */
+  requestHistoryReplay(): void {
+    this.historyReplayPending = true
   }
 
   /**
@@ -497,14 +509,19 @@ export class XmtpInboxReceiverDriver {
     // installationId mismatch resets all cursors. Bound to the live
     // client so a backup-restore (new installationId, same inboxId)
     // triggers a reset rather than silently skipping unread messages.
+    // A history replay resets them the same way.
     const liveInstallationId = this.opts.xmtp.installationId
-    if (liveInstallationId && this.state.installationId !== liveInstallationId) {
-      this.debug("installationId mismatch — resetting cursor map", {
+    const installationChanged =
+      !!liveInstallationId && this.state.installationId !== liveInstallationId
+    if (installationChanged || this.historyReplayPending) {
+      this.debug("resetting cursor map", {
         was: this.state.installationId,
         now: liveInstallationId,
+        historyReplay: this.historyReplayPending,
       })
+      this.historyReplayPending = false
       this.state = {
-        installationId: liveInstallationId,
+        installationId: liveInstallationId || this.state.installationId,
         cursors: {},
       }
     }
@@ -869,19 +886,16 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * False once the saved cursors fail to load. The store never retries its load, so every later
-   * cycle stops here too and the driver receives nothing in this session.
+   * False once the saved cursors fail to load. The store never retries its load, so the driver
+   * keeps that answer: it warns once, and every later cycle stops here and receives nothing in this
+   * session.
    */
   private loadIfNeeded(): Promise<boolean> {
-    return (this.loading ??= this.opts.cursors.load().then(
+    return (this.loading ??= bestEffort("storage.unavailable", this.opts.cursors.load()).then(
       (state) => {
+        if (!state) return false
         this.state = state
         return true
-      },
-      (err: unknown) => {
-        this.warn("loading cursor map failed", err)
-        this.loading = null
-        return false
       },
     ))
   }
