@@ -159,8 +159,6 @@ export interface AccountSyncDeps {
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** A rebuilt link's address. */
   linkFor(params: RecoveredPaylinkParams): string
-  /** Whether a payment looks near, so the scan also syncs the payment's other contracts. */
-  paymentNear?(): boolean
 }
 
 /** The signed-in passkey: its keys pay a sponsored send, and its secret makes a paylink. */
@@ -369,7 +367,6 @@ const mobileFront =
       token,
       balanceStore,
       resolveTag: sync.resolveTag,
-      paymentNear: sync.paymentNear,
       contactsByL2: () => createContactsByL2(contacts),
       transactions: () => transactions,
       endpointScope: () => undefined,

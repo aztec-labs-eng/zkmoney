@@ -37,11 +37,6 @@ export interface AccountReads
   account: NonNullable<SessionCore["account"]>
   token: NonNullable<SessionCore["token"]>
   balanceStore: NonNullable<SessionCore["balanceStore"]>
-  /**
-   * Whether a payment looks near. While it does, each synced scan read also syncs the account
-   * contract and the ClaimFPC, so the payment finds them synced. Without it, a scan syncs only the token.
-   */
-  paymentNear?(): boolean
   /** What a tag names, read from a fresh manifest: the contact cache never vouches for a sender. */
   resolveTag(tag: string): Promise<RegistryTagResolution>
   /** The account's contacts, by the L2 address a sender pays from. */
@@ -125,7 +120,6 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
       // ponytail: a payer's scope and a retired generation's ClaimFPC stay cold.
       let fpc: Promise<AztecAddress | undefined> | undefined
       const warmContracts = async () => {
-        if (!reads.paymentNear?.()) return []
         const address = await (fpc ??= claimSponsorRail(
           { wallet, contractService },
           RAIL_REGISTERED,
