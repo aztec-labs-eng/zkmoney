@@ -12,7 +12,11 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import type { ObsidionWallet, SnapshotOpts } from "../../obsidion/ObsidionWallet.js"
+import type {
+  ContractSyncTarget,
+  ObsidionWallet,
+  SnapshotOpts,
+} from "../../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
@@ -74,6 +78,12 @@ export interface WalletSyncSource extends TransferEventSource {
   ): Promise<WalletSyncSnapshot>
   /** The balances alone, on one sync. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
+  /**
+   * Syncs a payment's other contracts in the background at the anchor the last synced read landed
+   * on, once per anchor, so a send that keeps that anchor skips their syncs. Call it once a pass
+   * ends: the PXE runs one operation at a time, so a warm-up mid-pass delays the pass's own reads.
+   */
+  warm?(): void
 }
 
 export interface TransferEventSource {
@@ -148,20 +158,13 @@ export function createWalletSyncSource(deps: {
   readBalances: () => Promise<WalletBalanceRead>
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
-  /**
-   * The other contracts a payment runs, which a read at a new anchor then syncs there in the
-   * background, so a send that keeps that anchor skips their syncs.
-   */
-  warmContracts?: () => Promise<AztecAddress[]>
+  /** What `warm` syncs: the contracts a payment runs beyond the token the scan syncs, in order. */
+  warmContracts?: () => readonly (() => Promise<ContractSyncTarget | undefined>)[]
 }): WalletSyncSource {
   const scope = AztecAddress.fromStringUnsafe(deps.accountAddress)
+  let syncedAt: number | undefined
   // Once per anchor: at the same anchor the PXE's sync cache already holds them.
   let warmedAt: number | undefined
-  const warm = (anchorBlock: number) => {
-    if (!deps.warmContracts || anchorBlock === warmedAt) return
-    warmedAt = anchorBlock
-    void deps.wallet.warmContractSyncs(deps.warmContracts, scope)
-  }
   return {
     ...createTransferEventSource(deps),
     async readSnapshot(fromBlock, toBlockExclusive, opts) {
@@ -180,7 +183,7 @@ export function createWalletSyncSource(deps: {
         deps.readBalances,
         opts,
       )
-      if (!opts?.assumeSynced) warm(anchorBlock)
+      if (!opts?.assumeSynced) syncedAt = anchorBlock
       return {
         events: await decodeEvents(events, deps.contractService),
         ...projection,
@@ -189,8 +192,13 @@ export function createWalletSyncSource(deps: {
     },
     async readBalanceSnapshot() {
       const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
-      warm(anchorBlock)
+      syncedAt = anchorBlock
       return { ...value, anchorBlock }
+    },
+    warm() {
+      if (!deps.warmContracts || syncedAt === undefined || syncedAt === warmedAt) return
+      warmedAt = syncedAt
+      void deps.wallet.warmContractSyncs(deps.warmContracts())
     },
   }
 }

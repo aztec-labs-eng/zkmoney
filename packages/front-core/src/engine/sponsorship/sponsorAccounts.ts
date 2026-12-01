@@ -22,6 +22,7 @@ import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/
 import type { PlatformErrors } from "../page/page"
 import { createKeyedTurn, type KeyedTurn } from "../store/turns"
 import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"
+import { RAIL_REGISTERED } from "./rails"
 
 /** Who pays a sponsored batch, and the account it acts for. */
 export interface SponsorAccounts {
@@ -203,7 +204,15 @@ export interface PageSponsors {
   context: typeof claimSponsorContext
   /** One rail's ClaimFPC, registered, with no subscribe leg: a batch whose user is no account. */
   rail: typeof claimSponsorRail
+  /**
+   * The ClaimFPC instance and payer that `context` last picked for `acting` on the registered rail
+   * of the current deployment; undefined until it picks one. Batches on that rail ride them.
+   */
+  ridden(acting: AztecAddress): SponsorRide | undefined
 }
+
+/** Where a sponsored batch rides: its ClaimFPC instance, and its payer when another account pays. */
+export type SponsorRide = Pick<ClaimSponsorContext, "fpcAddress" | "payer">
 
 /** The page's sponsors, over the auth service of the session each batch runs in. */
 export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): PageSponsors {
@@ -216,7 +225,25 @@ export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): Pa
         account,
         sponsor,
       ),
-    context: claimSponsorContext,
+    ...rememberRides(claimSponsorContext),
     rail: claimSponsorRail,
+  }
+}
+
+/** `context` that remembers, per account, where it last sent the registered rail's batches. */
+export function rememberRides(
+  context: PageSponsors["context"],
+): Pick<PageSponsors, "context" | "ridden"> {
+  const rides = new Map<string, SponsorRide>()
+  return {
+    async context(deps, railName, opts = {}) {
+      const sponsor = await context(deps, railName, opts)
+      if (railName === RAIL_REGISTERED && !opts.tuple) {
+        const { fpcAddress, payer } = sponsor
+        rides.set(deps.account.getAddress().toString(), { fpcAddress, payer })
+      }
+      return sponsor
+    },
+    ridden: (acting) => rides.get(acting.toString()),
   }
 }

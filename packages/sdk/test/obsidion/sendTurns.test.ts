@@ -170,7 +170,7 @@ function sendsOverFakeChain(expiresInS = 0) {
         fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
       } as never,
     )
-  return { chain, sent, syncs, waits, send, payload }
+  return { chain, sent, syncs, waits, send, payload, wallet, pxe }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -424,5 +424,38 @@ describe("ObsidionWallet staged send", () => {
       finalizer(async () => {}),
     )
     expect(sent).toHaveLength(1)
+  })
+})
+
+describe("ObsidionWallet warm-up during a send", () => {
+  it("syncs nothing while a send holds the anchor, and syncs once the send ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, send } = sendsOverFakeChain()
+    const read: string[] = []
+    let proving = false
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const prove = pxe.proveTx
+    Object.assign(pxe, {
+      getPrivateEvents: async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      },
+      proveTx: async () => {
+        proving = true
+        await held
+        return prove()
+      },
+    })
+    const target = async () => ({ contractAddress: new Fr(1), scopes: [] } as never)
+
+    const sending = send(NO_WAIT)
+    while (!proving) await flush()
+    await wallet.warmContractSyncs([target])
+    expect(read).toEqual([])
+    release()
+    await sending
+    await wallet.warmContractSyncs([target])
+    expect(read).toEqual([new Fr(1).toString()])
   })
 })

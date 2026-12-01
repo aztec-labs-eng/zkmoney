@@ -2,7 +2,8 @@
  * A session's Tasks and parts, built over its core: `openSession` takes them through its deps, so
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
-import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { ContractSyncTarget } from "@obsidion/sdk"
 import {
   WalletSyncCoordinator,
   balanceScope,
@@ -12,6 +13,7 @@ import {
   RAIL_REGISTERED,
   transferScan,
   type RegistryTagResolution,
+  type SponsorRide,
   type SessionCore,
   type SessionFeatures,
   type TransferScan,
@@ -43,6 +45,8 @@ export interface AccountReads
   contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
   /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
   transactions(): WalletSyncCoordinatorOptions["transactions"]
+  /** The ClaimFPC instance and payer an account's sponsored batches last rode, if any yet. */
+  sponsorRide(acting: AztecAddress): SponsorRide | undefined
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -116,22 +120,13 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     endpointScope: reads.endpointScope,
     visible: deps.visible,
     coordinator: ({ wallet, account, token, contractService }, readBalances) => {
-      // The registered rail's ClaimFPC, which a send rides: read once, and again after a failed read.
-      // ponytail: a payer's scope and a retired generation's ClaimFPC stay cold.
-      let fpc: Promise<AztecAddress | undefined> | undefined
-      const warmContracts = async () => {
-        const address = await (fpc ??= claimSponsorRail(
-          { wallet, contractService },
-          RAIL_REGISTERED,
-        ).then(
-          ({ sponsor }) => sponsor.fpcAddress,
-          () => {
-            fpc = undefined
-            return undefined
-          },
-        ))
-        return address ? [account.getAddress(), address] : [account.getAddress()]
-      }
+      const warmContracts = paymentWarmTargets({
+        account: account.getAddress(),
+        token: AztecAddress.fromStringUnsafe(token.metadata.address),
+        ride: () => reads.sponsorRide(account.getAddress()),
+        railFpc: async () =>
+          (await claimSponsorRail({ wallet, contractService }, RAIL_REGISTERED)).sponsor.fpcAddress,
+      })
       return new WalletSyncCoordinator({
         source: createWalletSyncSource({
           readBalances,
@@ -179,5 +174,38 @@ declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
     refreshTransfers: (() => Promise<void>) | null
+  }
+}
+
+/**
+ * What a send syncs beyond the token the scan syncs for the account, in the order a warm-up syncs
+ * it: the account, then the ClaimFPC the account's batches rode last, else the registered rail's
+ * current one. A payer other than the account is a scope of the send beside it, so each contract,
+ * the token too, syncs for both. The current ClaimFPC is read once, and again after a failed read.
+ */
+export function paymentWarmTargets(deps: {
+  account: AztecAddress
+  token: AztecAddress
+  ride: () => SponsorRide | undefined
+  railFpc: () => Promise<AztecAddress>
+}): () => (() => Promise<ContractSyncTarget | undefined>)[] {
+  let current: Promise<AztecAddress | undefined> | undefined
+  const currentFpc = () =>
+    (current ??= deps.railFpc().catch((err: unknown) => {
+      current = undefined
+      console.warn("[warm-up] could not read the registered rail's ClaimFPC", err)
+      return undefined
+    }))
+  return () => {
+    const ride = deps.ride()
+    const scopes =
+      ride?.payer && !ride.payer.equals(deps.account) ? [ride.payer, deps.account] : [deps.account]
+    const at = (contractAddress: AztecAddress | undefined) =>
+      contractAddress && { contractAddress, scopes }
+    return [
+      async () => at(deps.account),
+      async () => at(ride?.fpcAddress ?? (await currentFpc())),
+      async () => (scopes.length > 1 ? at(deps.token) : undefined),
+    ]
   }
 }

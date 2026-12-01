@@ -187,28 +187,44 @@ describe("anchor step", () => {
 })
 
 describe("warmContractSyncs", () => {
-  it("syncs each contract at the current anchor without moving it", async () => {
-    const { wallet, stubPxe } = makeStubWallet()
-    const read: string[] = []
+  const recordReads = (stubPxe: object) => {
+    const read: [string, string[]][] = []
     Object.assign(stubPxe, {
-      getPrivateEvents: vi.fn(async (_sel: unknown, f: { contractAddress: Fr }) => {
-        read.push(f.contractAddress.toString())
+      getPrivateEvents: vi.fn(async (_sel: unknown, f: { contractAddress: Fr; scopes: Fr[] }) => {
+        read.push([f.contractAddress.toString(), f.scopes.map(String)])
         return []
       }),
     })
-    const scope = new Fr(9) as never
-    await wallet.warmContractSyncs(async () => [new Fr(1), new Fr(2)] as never, scope)
-    expect(read).toEqual([new Fr(1).toString(), new Fr(2).toString()])
+    return read
+  }
+  const at =
+    (contract: number, ...scopes: number[]) =>
+    async () =>
+      ({ contractAddress: new Fr(contract), scopes: scopes.map((s) => new Fr(s)) } as never)
+
+  it("syncs each target for its scopes at the current anchor, in order, without moving it", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const read = recordReads(stubPxe)
+    await wallet.warmContractSyncs([at(1, 9), async () => undefined, at(2, 8, 9)])
+    expect(read).toEqual([
+      [new Fr(1).toString(), [new Fr(9).toString()]],
+      [new Fr(2).toString(), [new Fr(8).toString(), new Fr(9).toString()]],
+    ])
     expect(stubPxe.sync).not.toHaveBeenCalled()
   })
 
-  it("resolves when the contracts cannot be read", async () => {
-    const { wallet } = makeStubWallet()
+  it("goes on past a target it cannot resolve or sync", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const read = recordReads(stubPxe)
+    const synced = stubPxe as unknown as { getPrivateEvents: ReturnType<typeof vi.fn> }
+    synced.getPrivateEvents.mockRejectedValueOnce(new Error("node unreachable"))
     await expect(
-      wallet.warmContractSyncs(
+      wallet.warmContractSyncs([
+        at(1, 9),
         () => Promise.reject(new Error("rail unreadable")),
-        new Fr(9) as never,
-      ),
+        at(2, 9),
+      ]),
     ).resolves.toBeUndefined()
+    expect(read).toEqual([[new Fr(2).toString(), [new Fr(9).toString()]]])
   })
 })

@@ -59,6 +59,7 @@ function harness(
       anchorBlock: 100,
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
+    warm: vi.fn(),
   }
   const transactions = memoryStore<RecordSet<Transaction>>({
     records: [],
@@ -418,6 +419,18 @@ describe("WalletSyncCoordinator", () => {
     await h.refreshBalance()
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
     expect(h.writes.at(-1)).toEqual({ scope: "net:me", token: "0xtok", balance: 9n, anchor: 101 })
+    h.stop()
+  })
+
+  it("warms the payment's contracts only after a pass reaches head, and after a balance read", async () => {
+    const h = harness({ balance: () => 5n })
+    await h.start()
+    const order = (fn: { mock: { invocationCallOrder: number[] } }) => fn.mock.invocationCallOrder
+    expect(order(h.source.warm)).toHaveLength(1)
+    expect(order(h.source.warm)[0]).toBeGreaterThan(order(h.source.readSnapshot).at(-1)!)
+    await h.refreshBalance()
+    expect(order(h.source.warm)).toHaveLength(2)
+    expect(order(h.source.warm)[1]).toBeGreaterThan(order(h.source.readBalanceSnapshot).at(-1)!)
     h.stop()
   })
 

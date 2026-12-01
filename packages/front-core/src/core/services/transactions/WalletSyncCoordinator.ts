@@ -75,7 +75,10 @@ export class WalletSyncCoordinator {
         await this.writeBalances(read, anchor)
         options.milestones?.mark("firstBalance")
       },
-      onCaughtUp: () => options.milestones?.mark("historyAtHead"),
+      onCaughtUp: () => {
+        options.milestones?.mark("historyAtHead")
+        options.source.warm?.()
+      },
     })
   }
 
@@ -169,7 +172,9 @@ export class WalletSyncCoordinator {
     for (let attempt = 1; ; attempt++) {
       try {
         const { anchorBlock, ...read } = await this.opts.source.readBalanceSnapshot()
-        return await this.writeBalances(read, anchorBlock)
+        const stored = await this.writeBalances(read, anchorBlock)
+        this.opts.source.warm?.()
+        return stored
       } catch (err) {
         if (attempt >= BALANCE_READ_ATTEMPTS) throw err
       }

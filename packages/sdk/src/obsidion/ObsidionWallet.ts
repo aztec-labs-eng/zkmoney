@@ -297,6 +297,12 @@ export function anchorReusable(
   return Number(anchor.globalVariables.blockNumber) >= minBlock && ageMs < ANCHOR_REUSE_MAX_AGE_MS
 }
 
+/** A contract a send runs, and the accounts it runs for: the PXE syncs it once for each. */
+export interface ContractSyncTarget {
+  contractAddress: AztecAddress
+  scopes: AztecAddress[]
+}
+
 /**
  * How a snapshot syncs first. `assumeSynced` reads at the PXE's current anchor, for a later range
  * of an already-synced pass. `fresh` moves the anchor to the newest block, for a resume or a refresh.
@@ -862,20 +868,24 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Syncs `contracts` for `scope` at the current anchor, with no entry sync, so a send that keeps
+   * Syncs each target at the current anchor, in order and with no entry sync, so a send that keeps
    * this anchor finds them synced. The PXE syncs a contract before any event read; the empty
-   * selector matches no event, so the read itself returns nothing. Never throws. A failed sync
-   * discards its operation, which clears the PXE's whole sync cache, so the next send syncs more.
+   * selector matches no event, so the read itself returns nothing. A target resolves only when its
+   * turn comes; one that fails or resolves to undefined is skipped. Never throws. Stops while a send
+   * is in flight: the send syncs them itself, and a failed sync discards its operation, which clears
+   * the PXE's whole sync cache under the send.
    */
   async warmContractSyncs(
-    contracts: () => Promise<AztecAddress[]>,
-    scope: AztecAddress,
+    targets: readonly (() => Promise<ContractSyncTarget | undefined>)[],
   ): Promise<void> {
-    try {
-      for (const contractAddress of await contracts())
-        await this.pxe.getPrivateEvents(EventSelector.empty(), { contractAddress, scopes: [scope] })
-    } catch (err) {
-      this.log.warn("Contract sync warm-up failed; a send syncs them itself", err)
+    for (const next of targets) {
+      try {
+        const target = await next()
+        if (this.anchorPinDepth > 0) return
+        if (target) await this.pxe.getPrivateEvents(EventSelector.empty(), target)
+      } catch (err) {
+        this.log.warn("Contract sync warm-up failed; a send syncs it itself", err)
+      }
     }
   }
 
