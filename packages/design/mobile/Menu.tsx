@@ -1,5 +1,5 @@
 import { Button, Host, Menu as SystemMenu, RNHostView, type ButtonProps } from "@expo/ui/swift-ui"
-import { accessibilityLabel } from "@expo/ui/swift-ui/modifiers"
+import { accessibilityLabel, glassEffect } from "@expo/ui/swift-ui/modifiers"
 import type { ReactElement } from "react"
 import { View } from "react-native"
 
@@ -19,6 +19,11 @@ export interface MenuProps {
   actions: readonly MenuAction[]
   /** The button's face, which takes no press of its own, such as an `Avatar` without `onPress`. */
   children: ReactElement
+  /**
+   * From iOS 26 the button is a circle of Liquid Glass that answers the touch, and `children` show through it, so
+   * give them no fill of their own there, as `Avatar`'s `glass` does. Earlier iOS and Android draw no glass.
+   */
+  glass?: boolean
 }
 
 /**
@@ -26,7 +31,7 @@ export interface MenuProps {
  * out of its button, and Material's dropdown menu on Android. Picking an action closes it, and so
  * does a tap outside it.
  */
-export function Menu({ label, actions, children }: MenuProps) {
+export function Menu({ label, actions, children, glass }: MenuProps) {
   return (
     <Host matchContents ignoreSafeArea="all">
       <SystemMenu
@@ -41,7 +46,12 @@ export function Menu({ label, actions, children }: MenuProps) {
             </View>
           </RNHostView>
         }
-        modifiers={[accessibilityLabel(label)]}
+        modifiers={[
+          accessibilityLabel(label),
+          ...(glass
+            ? [glassEffect({ glass: { variant: "regular", interactive: true }, shape: "circle" })]
+            : []),
+        ]}
       >
         {actions.map((action) => (
           <Button

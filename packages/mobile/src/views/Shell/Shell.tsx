@@ -231,9 +231,9 @@ export function Shell({
           <BrandTile size={size.iconButton} />
         )
       ) : (
-        <Menu label={copy.openMenu} actions={menuActions}>
+        <Menu label={copy.openMenu} actions={menuActions} glass>
           {face ? (
-            <Avatar name={face} size={size.iconButton} />
+            <Avatar name={face} size={size.iconButton} glass />
           ) : (
             <RoundButton
               big

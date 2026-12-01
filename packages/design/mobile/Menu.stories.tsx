@@ -26,6 +26,10 @@ type Story = StoryObj<typeof meta>
 
 export const Account: Story = {}
 
+export const Glass: Story = {
+  args: { glass: true, children: <Avatar name="maya" size={40} glass /> },
+}
+
 export const Demo: Story = {
   args: {
     actions: [
