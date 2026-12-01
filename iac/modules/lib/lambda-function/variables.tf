@@ -68,6 +68,12 @@ variable "security_group_ids" {
   default = []
 }
 
+variable "publish" {
+  description = "Publish a version when Terraform creates or updates the function."
+  type        = bool
+  default     = false
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30

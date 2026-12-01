@@ -100,6 +100,7 @@ resource "aws_lambda_function" "this" {
   }
 
   reserved_concurrent_executions = var.reserved_concurrency
+  publish                        = var.publish
 
   tracing_config {
     mode = "Active"

@@ -67,6 +67,10 @@ Rollback: point the tier's CNAMEs back at the recorded Vercel target `1390e39e9f
 
 After the importing apply has landed on both tiers, delete the `import` block.
 
+## Faucet hosting
+
+The production faucet uses the existing regional wildcard certificate and API Gateway to serve the frontend and API from the `live` Lambda alias. Apply this root to create the function, alias, and publisher facts before enabling the faucet publishing workflow. The function starts with a stub artifact and drips disabled. The `web_faucet` output gives the regional DNS target for cutover.
+
 ## State migration
 
 This root replaces the `apex` and `static-sites` roots and takes the `auth` CNAME from `accounts/prod`. Do not apply this root or `accounts/prod` until state ownership has been transferred. Before starting:
