@@ -196,12 +196,11 @@ describe("AccountServiceClient HTTP", () => {
   })
 
   it("fails a read whose fetch rejected on its first try, leaving the retry to its reader", async () => {
-    fetchMock
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(json({ status: "available" }))
+    const down = new TypeError("network down")
+    fetchMock.mockRejectedValueOnce(down).mockResolvedValueOnce(json({ status: "available" }))
     const client = new AccountServiceClient("https://acct.test", { readOnly: true })
 
-    await expect(client.availableName(`0x${"cd".repeat(32)}`)).rejects.toThrow("network down")
+    await expect(client.availableName(`0x${"cd".repeat(32)}`)).rejects.toBe(down)
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
