@@ -1,8 +1,13 @@
-/** The phone menu stays mounted through its close animations, and only those end the close. */
-import { act } from "react"
+/**
+ * The phone menu stays mounted through its close animations, and only those end the close. A sheet
+ * opened from it returns focus to the control that opened the menu.
+ */
+import { act, useState } from "react"
 import { createRoot, type Root } from "react-dom/client"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { Modal } from "../../src/ui/parts/Modal"
 import { MobileMenu } from "../../src/ui/shell/MobileMenu/MobileMenu"
+import { uiRoot } from "../support/uiRoot"
 
 /** A promise the test settles, standing in for an animation's `finished`. */
 function deferred() {
@@ -94,5 +99,84 @@ describe("MobileMenu", () => {
     await settle()
     expect(menu()).toBe(dialog)
     expect(dialog.hasAttribute("data-closing")).toBe(false)
+    expect(dialog.open).toBe(true)
+  })
+})
+
+/** A shell's menu whose destinations each close it and open their sheet, as Log out does. */
+function Shell() {
+  const [open, setOpen] = useState(false)
+  const [sheet, setSheet] = useState<string>()
+  const go = (destination: string) => () => {
+    setOpen(false)
+    setSheet(destination)
+  }
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open menu
+      </button>
+      <MobileMenu open={open} onClose={() => setOpen(false)}>
+        <nav>
+          <button type="button" data-autofocus onClick={() => setOpen(false)}>
+            Close menu
+          </button>
+          <button type="button" onClick={go("Log out")}>
+            Log out
+          </button>
+          <button type="button" onClick={go("Theme")}>
+            Theme
+          </button>
+        </nav>
+      </MobileMenu>
+      {sheet && (
+        <Modal title={sheet} onClose={() => setSheet(undefined)}>
+          <p>{sheet}</p>
+        </Modal>
+      )}
+    </>
+  )
+}
+
+describe("a sheet opened from the menu", () => {
+  const button = (name: string) =>
+    [...document.querySelectorAll("button")].find(
+      (node) => node.textContent === name || node.getAttribute("aria-label") === name,
+    )!
+  /** Focuses the button and clicks it, as a browser's click does. */
+  const press = (name: string) =>
+    act(async () => {
+      const node = button(name)
+      node.focus()
+      node.click()
+    })
+
+  it("returns focus to Open menu when it closes, after the menu has gone", async () => {
+    // jsdom lays nothing out; the menu returns focus only to a control on screen.
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([
+      {},
+    ] as unknown as DOMRectList)
+    const container = document.createElement("div")
+    document.body.append(container)
+    const shell = uiRoot(container)
+    try {
+      await act(async () => shell.render(<Shell />))
+      for (const destination of ["Log out", "Theme"]) {
+        await press("Open menu")
+        expect(document.activeElement).toBe(button("Close menu"))
+        await press(destination)
+        await settle()
+        expect(menu()).toBeNull()
+        const sheet = document.querySelector(`dialog[aria-label="${destination}"]`)!
+        expect(sheet.contains(document.activeElement)).toBe(true)
+        await press("Close")
+        expect(document.querySelector(`dialog[aria-label="${destination}"]`)).toBeNull()
+        expect(document.activeElement).toBe(button("Open menu"))
+      }
+    } finally {
+      act(() => shell.unmount())
+      container.remove()
+      vi.restoreAllMocks()
+    }
   })
 })
