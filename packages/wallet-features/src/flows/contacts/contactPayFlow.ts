@@ -147,8 +147,19 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     // A fulfilling send pays the request's tag: it needs no unsaved lookup.
     return found ?? (route.request ? null : await deps.lookUp(route.idOrTag))
   }
-  /** A failed read is logged under its code and finds nobody. */
-  const find = async () => (await bestEffort("contact.unavailable", lookUp())) ?? null
+  /**
+   * A failed read leaves its code in place of the person. A fulfilling send pays the request's tag,
+   * so there a failed read is logged under its code and finds nobody.
+   */
+  const find = async (): Promise<ContactPayEvent> => {
+    if (route.request)
+      return { type: "found", entry: (await bestEffort("contact.unavailable", lookUp())) ?? null }
+    try {
+      return { type: "found", entry: await lookUp() }
+    } catch {
+      return { type: "lookupFailed", code: "contact.unavailable" }
+    }
+  }
 
   /**
    * A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
@@ -165,10 +176,10 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
   const open = async (signal: AbortSignal) => {
     const first = contactPayTarget(s(), route)
     const checking = check(first, signal)
-    if (s().entry === undefined) {
-      const entry = await find()
+    if (s().entry === undefined && !s().lookupFailure) {
+      const found = await find()
       if (signal.aborted) return
-      dispatch({ type: "found", entry })
+      dispatch(found)
     }
     const target = contactPayTarget(s(), route)
     await Promise.all([checking, target === first ? undefined : check(target, signal)])

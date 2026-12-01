@@ -13,6 +13,7 @@ export type ErrorCode =
   | "withdrawal.interrupted"
   | "withdrawal.reorged"
   | "withdrawal.dropped"
+  /** The node refused a send because this tab is not the active zk.money tab; `data.state` is its state. */
   | "withdrawal.inactiveTab"
   | "withdrawal.failed"
   | "operation.running"
@@ -21,6 +22,8 @@ export type ErrorCode =
   | "sponsorship.feesTooHigh"
   | "sponsorship.allowanceExhausted"
   | "sponsorship.unconfirmed"
+  /** A sponsored burn mined, but noting its subscription or its FPC's refuel failed. */
+  | "sponsorship.unnoted"
   | "account.unlockFailed"
   | "account.creationCancelled"
   | "account.replaceUnconfirmed"
@@ -84,10 +87,13 @@ export type ErrorCode =
   /** Another contact holds the address, tag, email or wallet. */
   | "contact.duplicate"
   | "contact.nameTaken"
-  /**
-   * A connect link or code that is malformed, tampered, or of an unknown version or kind, or one
-   * whose contact add failed.
-   */
+  /** The contact book refused to save a scanned contact, so nothing was added. */
+  | "contact.unsaved"
+  /** The Registry moved on since the search showed the tag, so its save added nothing. */
+  | "contact.changed"
+  /** The save's fresh Registry read failed, so nothing was added. */
+  | "contact.unverified"
+  /** A connect link or code that is malformed, tampered, or of an unknown version or kind. */
   | "connect.invalid"
   /**
    * The connect's tag is registered, but its claimed addresses don't match the registry: a spoof. A
@@ -175,6 +181,58 @@ export type ErrorCode =
   | "withdraw.detailsUnstored"
   /** A withdrawal record lacks the escrow its exit runs or recovers; `detail` names the record. */
   | "withdraw.escrowUnstored"
+  /** A withdrawal's update found no stored record; `detail` names the record. */
+  | "withdraw.recordMissing"
+  /** A frozen exit is refused while another runs: a second one would resend its unconfirmed batch. */
+  | "withdraw.frozenExitRunning"
+  /** A frozen exit reached a batch whose refund it sent, while the portal still lists it. */
+  | "withdraw.frozenRefundUnconfirmed"
+  /** A frozen exit's refund reverted; `data.hash` names it. */
+  | "withdraw.frozenRefundReverted"
+  /** A relayer ran an old-version refund before this wallet's own send; `detail` is its L2 hash. */
+  | "withdraw.refundRan"
+  /** The portal no longer lists an old-version refund's funds. */
+  | "withdraw.refundUnavailable"
+  /** An old-version refund this wallet sent reverted, and no relayer ran it; `data.hash` names it. */
+  | "withdraw.refundReverted"
+  /** An old-version refund's version is not published yet; `detail` names its portal. */
+  | "withdraw.oldVersionUnloaded"
+  /** A withdrawal has no burn hash, so nothing finalizes it; `detail` names the record. */
+  | "withdraw.notSubmitted"
+  /** The portal already released a withdrawal this wallet would finalize. */
+  | "withdraw.alreadyReleased"
+  /** A withdrawal's burn has no proven epoch yet, so it can't be finalized. */
+  | "withdraw.notFinalizable"
+  /** The enclave that signs a finalization could not be reached. */
+  | "withdraw.enclaveUnreachable"
+  /** L1 did not answer whether a withdrawal was released. */
+  | "withdraw.releaseUnread"
+  /** A finalization this wallet sent reverted, and no release shows; `data.hash` names it. */
+  | "withdraw.finalizeReverted"
+  /** No portal on this network releases the withdrawal; `detail` names the record. */
+  | "withdraw.finalizeUnavailable"
+  /** A link's burn kept no finalization request, so only a relayer releases it. */
+  | "withdraw.linkRelayerOnly"
+  /** A withdrawal from before executor stamps was burned on another portal; `detail` names it. */
+  | "withdraw.earlierDeployment"
+  /** A visitor's escrow recovery needs the recipient's wallet in a browser, not the helper page. */
+  | "withdraw.linkRecoveryUnavailable"
+  /** The connected wallet is not the address a link was claimed to; `data.signer` names that address. */
+  | "withdraw.recoverySignerMismatch"
+  /** The screener refused a withdrawal's recipient; `data.reason` is its words. */
+  | "withdraw.addressRefused"
+  /** The screener refused a withdrawal's recipient without a reason. */
+  | "withdraw.addressBlocked"
+  /** An old version's source is not frozen, so its funds don't refund yet. */
+  | "withdraw.sourceNotFrozen"
+  /** The name claim's run on an old version stopped; `detail` is the run's stored error. */
+  | "withdraw.oldVersionSetupFailed"
+  /** An old-version withdrawal failed, and nothing moved; `detail` names the record. */
+  | "withdraw.oldVersionFailed"
+  /** An old-version withdrawal's refunds are sent, but Ethereum has not run them yet. */
+  | "withdraw.oldVersionPending"
+  /** Every refund of an old-version withdrawal is on its way or below its tip. */
+  | "withdraw.nothingToSend"
   /** This wallet's account does not open an escrow's recovery commitment; `data.owner` names it. */
   | "escrow.recoveryAccountMismatch"
   | "deposit.overCap"
@@ -269,10 +327,6 @@ export type ErrorCode =
   | "paylink.belowWithdrawalFee"
   /** The link's escrow class is none this wallet's contracts list: another app version made it. */
   | "paylink.otherVersion"
-  /** A link's claim was tapped before the wallet loaded. */
-  | "paylink.claimLoading"
-  /** A link's cancel or reclaim was tapped before the wallet loaded. */
-  | "paylink.recoverLoading"
   /** Chain time has left the window a link's action needs, such as a cancel past its grace. */
   | "paylink.windowClosed"
   /** A link's status could not be read from the chain. */

@@ -81,7 +81,7 @@ export function LinkRecoverModal({
 
   const submit = async () => {
     if (!deps) {
-      showReportableError(new WalletError("paylink.recoverLoading"), ACTION_TAG[action])
+      showReportableError(new WalletError("wallet.notReady"), ACTION_TAG[action])
       return
     }
     setPhase("working")

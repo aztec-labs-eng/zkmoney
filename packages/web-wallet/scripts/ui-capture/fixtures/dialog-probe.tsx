@@ -25,6 +25,8 @@ function Probe() {
 }
 export function mountDialogProbe() {
   const host = document.createElement("div")
+  // Above the shell's fixed header and tab bar: the end of the body lies under a phone's tab bar.
+  host.style.cssText = "position: fixed; inset: 40% 0 auto; z-index: 30"
   document.body.append(host)
   createRoot(host).render(
     <DialogLayersContext.Provider value={createDialogLayers()}><Probe /></DialogLayersContext.Provider>,

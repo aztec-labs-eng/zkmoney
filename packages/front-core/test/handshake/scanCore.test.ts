@@ -381,6 +381,20 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(sendConnectBack).not.toHaveBeenCalled()
   })
 
+  it("error: a failed contact-book write → its own code, not Invalid QR, and no connect-back", async () => {
+    const { deps, sendConnectBack } = makeDeps({
+      addOrMergeContact: async () => {
+        throw new Error("contact book closed")
+      },
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
   it("integration: a /connect# scan does NOT trigger the bare-tag path (exactly one decode/add, no double-fire)", async () => {
     const { deps, decodeInline, addOrMergeContact } = makeDeps()
 
