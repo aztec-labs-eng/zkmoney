@@ -124,7 +124,14 @@ export function signupTransition<P extends CreateTypes>(
     case "inviteSettled":
       return { ...s, inviteBusy: false }
     case "settled":
-      return { ...s, route: e.route, handle: e.handle, chosenTag: e.chosen, pickingName: false }
+      return {
+        ...s,
+        route: e.route,
+        handle: e.handle,
+        chosenTag: e.chosen,
+        pickingName: false,
+        inviteNote: s.inviteNote?.kind === "drawFailed" ? undefined : s.inviteNote,
+      }
     case "picking":
       return { ...s, pickingName: e.open }
     case "creating":

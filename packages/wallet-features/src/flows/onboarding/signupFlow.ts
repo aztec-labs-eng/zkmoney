@@ -670,6 +670,7 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "settled", route: s().route, handle: s().handle })
     } catch (err) {
       io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
+      if (!signal.aborted) dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
     }
   }
 
