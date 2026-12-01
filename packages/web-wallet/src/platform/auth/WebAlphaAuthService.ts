@@ -104,7 +104,6 @@ import {
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
-import { NoPasskeySessionError, SessionChangedError } from "./sessionErrors"
 import { type SigningPasskeys, type SigningSteering, makeWebauthnSignFn } from "./webauthnSigning"
 import { type PasskeyAnswer, WebPasskeyIdentityMap, opensWallet } from "./WebPasskeyIdentityMap"
 
@@ -182,12 +181,21 @@ export const observedOf = (err: unknown): Observation | undefined =>
   typeof err === "object" && err ? (err as { observed?: Observation }).observed : undefined
 
 /** The assertion succeeded, but the hinted key is not one its signature recovers to, or not this browser's record's. */
-export class HintedKeyMismatchError extends Error {
-  constructor() {
-    super("The hinted passkey key does not match the passkey that signed")
-    this.name = "HintedKeyMismatchError"
-  }
-}
+const hintedKeyMismatch = () =>
+  new WalletError(
+    "passkey.hintedKeyMismatch",
+    "The hinted passkey key does not match the passkey that signed",
+  )
+
+/** No passkey session on this device: not a refusal, the screen re-enters through `/enter`. */
+const noPasskeySession = () =>
+  new WalletError(
+    "account.noPasskeySession",
+    "no passkey session on this device — enter with your passkey first",
+  )
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 const randomChallenge = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32)))
 
@@ -924,11 +932,11 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       this.device.get().storageId !== storageId || this.device.get().credentialId !== credentialId
     const provider = await this.getAuthProvider()
     if (!storageId || !credentialId || !(provider instanceof WebAuthnAlphaAuthProvider))
-      throw new NoPasskeySessionError()
+      throw noPasskeySession()
     // The signer read waits out a commit in flight: one that replaced the session prompts no one.
-    if (moved()) throw new SessionChangedError()
+    if (moved()) throw sessionChanged()
     const result = await provider.signChallenge(Buffer.from(challenge.slice(2), "hex"), opts)
-    if (moved()) throw new SessionChangedError()
+    if (moved()) throw sessionChanged()
     const clientDataJSON =
       typeof result.clientDataJSON === "string"
         ? result.clientDataJSON
@@ -1493,7 +1501,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
    * /enter, never to whichever root is newest on the device. No-op when already unlocked, and a
    * cache that proves out now costs no ceremony. A session that changed while the prompt was open
    * (a commit or sign-out here, a logout or account switch elsewhere) keeps the result out:
-   * `SessionChangedError`, and whoever changed it owns the tab. `credentialId` is the key the user
+   * `account.sessionChanged`, and whoever changed it owns the tab. `credentialId` is the key the user
    * chose, the session's or another of its set; this browser must hold its record for the same
    * wallet, and the session moves to it.
    */
@@ -1524,7 +1532,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const sessionId = this.device.get().credentialId
     const epoch = this.epoch
     const session = sessionId ? await this.identityMap.get(sessionId) : undefined
-    if (!storageId || !sessionId || !session?.l2Address) throw new NoPasskeySessionError()
+    if (!storageId || !sessionId || !session?.l2Address) throw noPasskeySession()
     const credentialId = asked ?? sessionId
     const record =
       credentialId === sessionId ? session : await this.sameWalletRecord(session, credentialId)
@@ -1566,7 +1574,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       if (!committed) {
         // A cancel that landed inside the commit is the cancel, not a lost session.
         signal?.throwIfAborted()
-        throw new SessionChangedError()
+        throw sessionChanged()
       }
       // The stored signer follows the session. Already committed: if this write fails, the restore
       // still accepts the stored key as another of the wallet's.
@@ -1818,7 +1826,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const posture = this.posture()
     const { keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
-    if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
+    if (chosen !== undefined && !rawIds.includes(chosen)) throw hintedKeyMismatch()
     const named = chosen !== undefined ? [chosen] : rawIds
     // Steering from this browser's record applies when exactly one credential is named.
     const pinned = named.length === 1 ? named[0] : undefined
@@ -1847,11 +1855,11 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   ): Promise<RecoverResult> {
     const record = await this.openingRecord(assertion.credentialId)
     const answer = answeringKey(keys, assertion.credentialId)
-    if (!answer) throw new HintedKeyMismatchError()
+    if (!answer) throw hintedKeyMismatch()
     const wanted = normalKey(answer.key.pubkeyHex)
-    if (!(await candidatePubkeys(assertion)).includes(wanted)) throw new HintedKeyMismatchError()
+    if (!(await candidatePubkeys(assertion)).includes(wanted)) throw hintedKeyMismatch()
     // This browser's own record for the credential outranks the hint.
-    if (record && !sameHex(record.pubkey, wanted)) throw new HintedKeyMismatchError()
+    if (record && !sameHex(record.pubkey, wanted)) throw hintedKeyMismatch()
     const pubkey = hexBytes(wanted)
     // L1 may list a key twice; the set holds it once.
     const listed = [...new Set(keys.map((k) => normalKey(k.pubkeyHex)))]

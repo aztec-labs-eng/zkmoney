@@ -2,20 +2,8 @@ import { p256 } from "@noble/curves/p256"
 import type { SigningReport } from "@obsidion/front-core"
 import type { SignChallengeOptions, WebAuthnSignResult } from "@obsidion/sdk"
 import { signedDigest, type PasskeyAssertResult, type PasskeyCeremony } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
-
-/**
- * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
- * a sign-in adopted the other candidate of its signature — and nothing signed with it can verify.
- */
-export class SignerKeyMismatchError extends Error {
-  constructor() {
-    super(
-      "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
-    )
-    this.name = "SignerKeyMismatchError"
-  }
-}
 
 /** Whether `result` is `pubkey`'s (64-byte x||y) signature over its own WebAuthn message. */
 export async function signatureMatchesKey(
@@ -98,7 +86,12 @@ export function makeWebauthnSignFn(
           authenticatorData: assertion.authenticatorData,
           clientDataJSON: assertion.clientDataJSON,
         }
-        if (!(await signatureMatchesKey(signed, pubkey))) throw new SignerKeyMismatchError()
+        // The passkey signed, but not with the key this browser holds for it. The recorded key is
+        // wrong (a sign-in adopted the other candidate of its signature) and nothing signed with it
+        // can verify.
+        if (!(await signatureMatchesKey(signed, pubkey))) {
+          throw new WalletError("passkey.signerKeyMismatch")
+        }
         return signed
       })
     } catch (e) {
