@@ -8,6 +8,7 @@
  * `IXmtpSender` implementation.
  */
 
+import type { Failure } from "@obsidion/core/errors"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 /**
@@ -110,4 +111,4 @@ export type BroadcastSkipReason =
 export type BroadcastStatus =
   | { status: "sent"; messageId: string }
   | { status: "skipped"; reason: BroadcastSkipReason }
-  | { status: "failed"; reason: string; cause?: unknown }
+  | { status: "failed"; failure: Failure }

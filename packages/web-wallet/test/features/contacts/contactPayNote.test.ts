@@ -5,7 +5,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
-import { TxInFlightError } from "@obsidion/core/errors"
+import { TxInFlightError, type WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { operationRows, type Session } from "@obsidion/front-core"
 import type { WalletSendOptions } from "../../support/submitBoundary"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -281,6 +283,25 @@ describe("contact pay note", () => {
     expect(h.addOrMergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
     expect(h.addEntry).toHaveBeenCalledWith(contact)
     expect(order).toEqual(["contact, no row", "send, send", "approval"])
+  })
+})
+
+describe("an undelivered request", () => {
+  it("words it from its code and keeps the transport's text as detail only", async () => {
+    h.announce.mockResolvedValueOnce({
+      status: "failed",
+      failure: { code: "request.undelivered", detail: "closed" },
+    } as never)
+    const failure = await runContactPay(
+      { mode: "request", session, tag: "alice", senderTag: "bob", amountDisplay: "5" },
+      () => {},
+    ).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "request.undelivered", detail: "closed" })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["request.undelivered"])
+    expect(words).not.toContain("{")
+    expect(h.requestAdd).not.toHaveBeenCalled()
   })
 })
 

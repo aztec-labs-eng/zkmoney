@@ -53,7 +53,7 @@ export default {
   "contact.unsaved": "This contact wasn't saved. Try again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
-  "request.undelivered": "Request delivery failed: {reason}",
+  "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.invalidAmount": "Enter a valid amount",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
