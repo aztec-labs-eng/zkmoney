@@ -24,7 +24,7 @@ import {
   RotationDriver,
   type RotationDriveSource,
 } from "../../../src/core/rotation/rotationDriver"
-import { RootPasskeyRequiredError } from "../../../src/oxide/accountUserOp"
+import { WalletError } from "../../../src/engine/errors"
 
 const resume = vi.mocked(resumeRotation)
 const retry = vi.mocked(retryMove)
@@ -131,7 +131,7 @@ describe("RotationDriver", () => {
       [{}, "sweep", true],
       [{}, "chunk", true],
       [{}, new Error("rpc down"), true],
-      [{ phase: "installed" }, new RootPasskeyRequiredError(), false],
+      [{ phase: "installed" }, new WalletError("account.firstPasskeyRequired"), false],
       [{ phase: "attention", attention: "stranded", suspended: "funded" }, undefined, true],
       [{ phase: "published" }, "funding", false],
       [{ phase: "rerooted" }, "approval", false],

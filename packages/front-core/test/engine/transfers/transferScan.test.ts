@@ -100,7 +100,18 @@ describe("transferScan task", () => {
     h.tasks.push(scan.task, savingsLookup({ wallet, account: account.service, lookup, scan }))
     ends.push(h.end, scan.dispose)
     const read = () => readBalances()
-    return { h, token, account, events, contexts, shares, lookups, readBalanceCoalesced, read }
+    return {
+      h,
+      scan,
+      token,
+      account,
+      events,
+      contexts,
+      shares,
+      lookups,
+      readBalanceCoalesced,
+      read,
+    }
   }
 
   it("scans once Main's token is ready: every 5 s while visible, paused while hidden", async () => {
@@ -211,6 +222,29 @@ describe("transferScan task", () => {
     await vi.advanceTimersByTimeAsync(50)
     const { readAt = {} } = await pending
     expect(readAt["0xshares"]! - readAt[TOKEN.address]!).toBe(50)
+  })
+
+  it("settles a refresh asked while hidden after a minute with no pass, or with the pass that comes first", async () => {
+    const t = start()
+    t.account.ready(ME)
+    t.h.start()
+    t.token.ready(mainToken())
+    await flush()
+    t.h.hide()
+    let settled = 0
+    void t.scan.refresh().then(() => settled++)
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(settled).toBe(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBe(1)
+
+    void t.scan.refresh().then(() => settled++)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(settled).toBe(1)
+    t.h.show()
+    await flush()
+    expect(settled).toBe(2)
+    expect(t.events.at(-1)).toBe("full")
   })
 })
 

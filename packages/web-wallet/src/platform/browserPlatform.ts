@@ -6,6 +6,7 @@ import type { Pace } from "@obsidion/core/cadence"
 import type {
   AuthErrors,
   IdentityMap,
+  Page,
   PasskeyPolicy,
   PlatformProvers,
   PlatformTelemetry,
@@ -25,6 +26,7 @@ import type { Network } from "@obsidion/sdk"
 import { HintedKeyMismatchError, mismatchVerdictOf, observedOf } from "./auth/WebAlphaAuthService"
 import { SignerKeyMismatchError } from "./auth/webauthnSigning"
 import {
+  accountBackupFor,
   authenticatorFor,
   backupRecordFor,
   hasOpeningBreadcrumb,
@@ -90,7 +92,6 @@ export type BrowserHost = Pick<
   | "storage"
   | "errors"
   | "telemetry"
-  | "messaging"
   | "provers"
   | "links"
   | "l1Wallet"
@@ -106,14 +107,22 @@ export const browserIdentityMap: IdentityMap<AccountKey> = {
   walletKeysFor,
   authenticatorFor,
   backupRecordFor,
+  accountBackupFor,
   hasOpeningBreadcrumb,
   userHandleFor,
   rememberUsertag,
 }
 
-/** The page's circuit provers, over its witness wasm; a proof reports on `telemetry`. */
-export const browserProvers = (wasm: NoirWasm, telemetry: PlatformTelemetry): PlatformProvers => ({
-  goldenTicket: browserGoldenTicketProver(wasm, telemetry),
+/**
+ * The page's circuit provers, over its witness wasm; a proof reports on `telemetry`, timed on the
+ * clock of `page`, read once the page exists.
+ */
+export const browserProvers = (
+  wasm: NoirWasm,
+  telemetry: PlatformTelemetry,
+  page: () => Pick<Page, "now">,
+): PlatformProvers => ({
+  goldenTicket: browserGoldenTicketProver(wasm, telemetry, () => page().now()),
 })
 
 /** What this browser's auth service puts on the errors a sign-in ends in. */
@@ -137,7 +146,8 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,
     pace,
-    now: Date.now,
+    // The page's clock: every other read of the time on the page goes through the Page's `now`.
+    now: () => Date.now(),
     // The gate moves the page's active start once the tab is ready; the demo and the tests keep it.
     startedAt: performance.timeOrigin,
     theme: pageTheme(

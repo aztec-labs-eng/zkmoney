@@ -3,16 +3,14 @@ import type { Hex } from "viem"
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 
+import { WalletError } from "../../src/engine/errors"
 import {
   AccountServiceClient,
-  AccountServiceError,
-  AccountServiceTimeoutError,
   BOOTSTRAP_SIGNATURE_HEADER,
   claimRefusalReason,
   DOMAIN_RESERVATION_PREIMAGE,
   DOMAIN_SIGN_PREIMAGE,
   INVITE_PREIMAGE,
-  ReadOnlyClientError,
   isClaimConflict,
   PAST_USER_PREIMAGE,
   withClaimRetry,
@@ -37,7 +35,9 @@ describe("account-service preimage parity (pinned)", () => {
 
 describe("claim refusal classifiers", () => {
   const refusal = (status: number, reason: string) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason })
+    new WalletError("accountService.refused", "refused", {
+      data: { status: String(status), error: "refused", reason },
+    })
 
   it("names the one 409 no in-window retry can clear", () => {
     expect(claimRefusalReason(refusal(409, "claim_conflict"))).toBe("claim_conflict")
@@ -52,7 +52,14 @@ describe("claim refusal classifiers", () => {
 
 describe("withClaimRetry", () => {
   const refusal = (status: number, reason: string, retryAfterSec?: number) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason }, retryAfterSec)
+    new WalletError("accountService.refused", "refused", {
+      data: {
+        status: String(status),
+        error: "refused",
+        reason,
+        ...(retryAfterSec === undefined ? {} : { retryAfterSec: String(retryAfterSec) }),
+      },
+    })
 
   // A virtual clock: the budget is spent by the naps the retry itself asks for, so a test never
   // waits and the attempt count is exactly what the budget pays for.
@@ -122,7 +129,7 @@ describe("withClaimRetry", () => {
     const onWait = vi.fn()
 
     await expect(withClaimRetry(attempt, { ...virtualClock(), onWait })).rejects.toMatchObject({
-      status: 409,
+      data: { status: "409" },
     })
     expect(attempt).toHaveBeenCalledTimes(1)
     expect(onWait).not.toHaveBeenCalled()
@@ -202,8 +209,8 @@ describe("AccountServiceClient HTTP", () => {
     const client = new AccountServiceClient("https://acct.test", { readOnly: true })
 
     await expect(client.availableName(`0x${"ef".repeat(32)}`)).rejects.toMatchObject({
-      status: 429,
-      retryAfterSec: 600,
+      code: "accountService.refused",
+      data: { status: "429", retryAfterSec: "600" },
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
@@ -222,7 +229,7 @@ describe("AccountServiceClient HTTP", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
-  it("surfaces a 409 as a typed AccountServiceError carrying the status", async () => {
+  it("surfaces a 409 as a refusal carrying the status and the body's error", async () => {
     fetchMock.mockResolvedValueOnce(json({ error: "name already registered" }, 409))
     const client = new AccountServiceClient("https://as.example.com", { testMode: true })
     const err = await client
@@ -232,8 +239,10 @@ describe("AccountServiceClient HTTP", () => {
         userAddress: "0x2222222222222222222222222222222222222222",
       })
       .catch((e) => e)
-    expect(err).toBeInstanceOf(AccountServiceError)
-    expect(err).toMatchObject({ status: 409, name: "AccountServiceError" })
+    expect(err).toMatchObject({
+      code: "accountService.refused",
+      data: { status: "409", error: "name already registered" },
+    })
   })
 
   it("binds a testMode golden ticket to the owner named before the proof", async () => {
@@ -382,13 +391,12 @@ describe("AccountServiceClient.claimedNames", () => {
     expect(await client().claimedNames({ timeoutMs: 15_000 })).toEqual([])
   })
 
-  it.each([401, 404, 429, 503])("throws AccountServiceError on %i", async (status) => {
+  it.each([401, 404, 429, 503])("refuses with the status on %i", async (status) => {
     fetchMock.mockResolvedValueOnce(json({ error: "no" }, status))
     const err = await client()
       .claimedNames({ timeoutMs: 15_000 })
       .catch((e) => e)
-    expect(err).toBeInstanceOf(AccountServiceError)
-    expect(err.status).toBe(status)
+    expect(err).toMatchObject({ code: "accountService.refused", data: { status: String(status) } })
   })
 
   it.each([
@@ -414,7 +422,7 @@ describe("AccountServiceClient.claimedNames", () => {
       const err = await client()
         .claimedNames({ timeoutMs: 20 })
         .catch((e) => e)
-      expect(err).toBeInstanceOf(AccountServiceTimeoutError)
+      expect(err).toMatchObject({ code: "timeout" })
       expect(err.name).not.toBe("AbortError")
       expect(err.name).not.toBe("NotAllowedError")
     },
@@ -429,9 +437,9 @@ describe("AccountServiceClient.claimedNames", () => {
           ),
         ),
     )
-    await expect(client().claimedNames({ timeoutMs: 20 })).rejects.toBeInstanceOf(
-      AccountServiceTimeoutError,
-    )
+    await expect(client().claimedNames({ timeoutMs: 20 })).rejects.toMatchObject({
+      code: "timeout",
+    })
   })
 
   it("sends a request on every call", async () => {
@@ -449,9 +457,9 @@ describe("AccountServiceClient.claimedNames", () => {
 
   it("refuses on a read-only client", async () => {
     const readOnly = new AccountServiceClient("https://as.example.com", { readOnly: true })
-    await expect(readOnly.claimedNames({ timeoutMs: 15_000 })).rejects.toBeInstanceOf(
-      ReadOnlyClientError,
-    )
+    await expect(readOnly.claimedNames({ timeoutMs: 15_000 })).rejects.toMatchObject({
+      code: "invariant",
+    })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

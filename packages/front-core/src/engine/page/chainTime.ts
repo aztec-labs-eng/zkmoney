@@ -1,4 +1,5 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
+import { WalletError } from "../errors"
 import { chainSeconds, type ChainClock } from "./chainClock"
 
 /**
@@ -8,8 +9,7 @@ import { chainSeconds, type ChainClock } from "./chainClock"
  */
 export async function latestChainSeconds(node: AztecNode): Promise<number> {
   const header = (await node.getBlockData("latest"))?.header
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!header) throw new Error("no L2 block — is the node running?")
+  if (!header) throw new WalletError("node.blockUnread", "no L2 block — is the node running?")
   return Number(header.globalVariables.timestamp)
 }
 

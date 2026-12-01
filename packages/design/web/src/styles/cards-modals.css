@@ -290,16 +290,13 @@
 }
 
 .zkm-bg--aurora {
-  background:
-    radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
+  background: radial-gradient(480px at 55% 5%, rgba(153, 7, 255, 0.5), transparent 70%),
     radial-gradient(480px at 50% 30%, rgba(83, 73, 255, 0.4), transparent 70%),
-    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%),
-    var(--surface-dark);
+    radial-gradient(480px at 45% 55%, rgba(3, 150, 255, 0.25), transparent 70%), var(--surface-dark);
 }
 
 .zkm-bg--modal {
-  background:
-    radial-gradient(
+  background: radial-gradient(
       620px at 19% 0%,
       rgba(99, 58, 255, 0.7),
       rgba(99, 58, 255, 0.5) 25%,
@@ -553,32 +550,11 @@
 .zkm-sheet-shell__body > .zkm-sheet-link {
   align-self: center;
 }
-/* Sticks to the host's bottom edge, over its padding, while the sheet scrolls under it. */
+/* After the content, scrolling with it. */
 .zkm-sheet-shell__actions {
-  position: sticky;
-  bottom: calc(-1 * var(--sheet-actions-inset, 0px));
-  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 24px;
-  margin-bottom: calc(-1 * var(--sheet-actions-inset, 0px));
-  padding-bottom: var(--sheet-actions-inset, 0px);
-  background: var(--surface-sheet);
-}
-/* Fades what scrolls under the bar; a press on the fade reaches the content beneath. */
-.zkm-sheet-shell__actions::before {
-  position: absolute;
-  right: 0;
-  bottom: 100%;
-  left: 0;
-  height: 16px;
-  background: linear-gradient(to bottom, transparent, var(--surface-sheet));
-  content: "";
-  pointer-events: none;
-}
-/* A control focus scrolls into view clears the actions: at most a note, the button and Cancel. */
-.zkm-sheet-shell__body * {
-  scroll-margin-bottom: calc(var(--sheet-actions-inset, 0px) + 200px);
 }
 .zkm-sheet-shell__note {
   margin: 0 0 -12px;
@@ -984,6 +960,13 @@
   margin: 2px 0;
   color: var(--text-secondary);
 }
+.zkm-info-box--alert {
+  border-color: color-mix(in srgb, var(--accent-pink) 35%, transparent);
+  background: color-mix(in srgb, var(--accent-pink) 8%, transparent);
+}
+.zkm-info-box--alert .zkm-info-box__icon {
+  color: var(--accent-pink);
+}
 .zkm-info-box__text {
   display: flex;
   flex: 1;
@@ -1181,9 +1164,41 @@
   font-weight: 600;
   color: var(--text-primary);
 }
+.zkm-key-status-row__icon--empty {
+  box-sizing: border-box;
+  border: 1.5px dashed color-mix(in srgb, var(--accent-violet) 60%, transparent);
+  background: none;
+}
 .zkm-key-status-row__detail {
   font-size: 13px;
   color: var(--text-secondary);
+  white-space: pre-line;
+}
+.zkm-key-status-row__action {
+  flex: none;
+  padding: 7px 14px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent-violet) 16%, transparent);
+  color: var(--accent-violet);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 18px;
+  transition: background-color 0.15s;
+}
+.zkm-key-status-row__action:disabled,
+.zkm-key-status-row__icon--empty:disabled {
+  opacity: 0.5;
+}
+.zkm-key-status-row__icon--empty {
+  transition: background-color 0.15s;
+}
+@media (hover: hover) {
+  .zkm-key-status-row__action:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent-violet) 28%, transparent);
+  }
+  button.zkm-key-status-row__icon--empty:not(:disabled):hover {
+    background: color-mix(in srgb, var(--accent-violet) 16%, transparent);
+  }
 }
 .zkm-key-status-row__added {
   display: flex;
@@ -1214,6 +1229,21 @@
 .zkm-protection--excellent {
   border-color: color-mix(in srgb, var(--accent-green) 45%, transparent);
   background: color-mix(in srgb, var(--accent-green) 10%, transparent);
+}
+.zkm-protection--flush {
+  gap: 10px;
+  padding: 0;
+  border-width: 0;
+  border-radius: 0;
+  background: none;
+}
+.zkm-protection--flush .zkm-protection__title {
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--text-secondary);
+}
+.zkm-protection--flush .zkm-protection__text {
+  color: var(--text-secondary);
 }
 .zkm-protection__head {
   display: flex;
@@ -1278,4 +1308,11 @@
 }
 .zkm-protection-level--excellent {
   color: var(--accent-green);
+}
+.zkm-protection-level.zkm-protection-level--pill {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-size: 13px;
+  font-weight: 700;
 }

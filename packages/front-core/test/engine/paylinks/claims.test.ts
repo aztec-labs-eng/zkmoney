@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { PaylinkWindowClosedError } from "../../../src/core/services/paylink/refundRevert"
+import { WalletError } from "../../../src/engine/errors"
 import { paylinkWindowRevert } from "../../../src/engine/paylinks/claims"
 
 describe("paylinkWindowRevert", () => {
@@ -9,7 +9,7 @@ describe("paylinkWindowRevert", () => {
 
   it("names a claim refused once its window closed, from the escrow or the wallet's pre-flight", () => {
     expect(paylinkWindowRevert(new Error("Invalid expiration timestamp"))).toBe("closed")
-    expect(paylinkWindowRevert(new PaylinkWindowClosedError())).toBe("closed")
+    expect(paylinkWindowRevert(new WalletError("paylink.windowClosed"))).toBe("closed")
   })
 
   it("names no gate for any other failure", () => {

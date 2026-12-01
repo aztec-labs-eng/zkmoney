@@ -3,7 +3,13 @@ import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Namespace, NotificationEntry, Session } from "@obsidion/front-core"
+import {
+  memoryStore,
+  type Namespace,
+  type NotificationEntry,
+  type Session,
+} from "@obsidion/front-core"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { switchSession, type PageSessionDeps } from "../../../src/session/session"
 import { NotificationsBell } from "../../../src/ui/shell/NotificationsBell/NotificationsBell"
@@ -36,11 +42,14 @@ afterEach(() => {
   leaveTestPage()
 })
 
-/** Makes the namespace's Session current, booted so that its bell's list is complete. */
-async function current(namespace: Namespace): Promise<Session> {
+/**
+ * Makes the namespace's Session current, booted so that its bell's list is complete. A hand-off
+ * replaces an open Session whose account record failed to open.
+ */
+async function current(namespace: Namespace, handoff?: ObsidionAccount): Promise<Session> {
   let session!: Session
   await act(async () => {
-    session = switchSession(namespace, deps)
+    session = switchSession(namespace, deps, handoff)
     session.milestones.mark("firstBalance")
     session.milestones.mark("depositsReplayed")
     session.milestones.mark("historyAtHead")
@@ -90,6 +99,19 @@ describe("NotificationsBell", () => {
     await show()
     const account = await current(ACCOUNT)
     await add(account, "0xa")
+    expect(toast()).not.toBeNull()
+  })
+
+  it("builds its flow again over a Session that replaces the account's in its namespace", async () => {
+    const account = await current(ACCOUNT)
+    await show()
+    Object.defineProperty(account, "accountRecord", {
+      configurable: true,
+      value: { view: memoryStore({ value: undefined, loaded: true, failed: true }).readonly },
+    })
+    const reopened = await current(ACCOUNT, {} as ObsidionAccount)
+    expect(reopened).not.toBe(account)
+    await add(reopened, "0xa")
     expect(toast()).not.toBeNull()
   })
 })

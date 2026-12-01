@@ -11,6 +11,7 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v6.0.0-nightly.20261014 --newVersion v6.0.0",
     "codegen": "packages/contracts/scripts/codegen.sh",
     "build-contracts": "packages/contracts/scripts/build_contracts.sh",
+    "build:oxide-circuits": "scripts/build-oxide-circuits.sh",
     "bootstrap": "scripts/bootstrap-worktree.sh",
     "bootstrap:mobile:staging": "packages/mobile/scripts/bootstrap.sh staging",
     "metrics:check": "pnpm --filter @obsidion/metrics-policy run check",

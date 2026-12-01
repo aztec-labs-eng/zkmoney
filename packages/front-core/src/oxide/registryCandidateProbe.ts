@@ -1,8 +1,8 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { CandidateProbe } from "../core/services/resolveRecoveredMsk"
+import { WalletError } from "../engine/errors"
 import { deriveBootstrapKey } from "./oxideAccountKeys"
 import {
-  OxideIdentityUnavailableError,
   resolveOxideIdentity,
   type L2AddressOn,
   type OxideIdentityDeps,
@@ -21,8 +21,10 @@ export function registryCandidateProbe(
       retiredAddressFor?.(msk, l2Address),
     )
     if (outcome.kind === "no-generation") {
-      throw new OxideIdentityUnavailableError(
-        "no published generation binds this deployment's name registry on this rollup",
+      throw new WalletError(
+        "identity.unavailable",
+        "this device cannot say which account this passkey owns: no published generation binds " +
+          "this deployment's name registry on this rollup",
       )
     }
     // An inconclusive key reads absent too: the key that does anchor still resolves, and a key

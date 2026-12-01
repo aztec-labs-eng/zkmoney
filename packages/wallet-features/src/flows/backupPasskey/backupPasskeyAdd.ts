@@ -13,7 +13,7 @@ import type { UpgradeStatus } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
-import type { BackupAddChoice } from "./backupScreen"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
 export interface BackupAddDeps {
@@ -81,11 +81,14 @@ export function startBackupAdd(
   }, signal)
 }
 
-async function saveCreated(
-  deps: BackupAddDeps,
+/**
+ * Seals the master key under the new backup passkey's PRF output for `owner`, and returns the
+ * backup's record fields. The PRF output and the master key copy are zeroed either way.
+ */
+export async function sealBackup(
   creation: BackupKeyCreation,
-  signal?: AbortSignal,
-): Promise<BackupRotationRecord> {
+  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal">,
+): Promise<BackupRotationRecord["backup"] & { envelopeHex: string }> {
   const { created } = creation
   let masterKey: Uint8Array | undefined
   let envelope: Uint8Array
@@ -102,21 +105,30 @@ async function saveCreated(
     creation.prfOutput.fill(0)
     masterKey?.fill(0)
   }
+  return {
+    credentialId: created.credentialId,
+    pubkeyHex: toHex(created.pubkey),
+    envelopeHex: toHex(envelope),
+    userHandle: deps.passkey.base64Url(created.userHandle),
+    prfSlot: creation.slot,
+    prfAaguid: created.aaguid,
+    securityKey: creation.securityKey,
+    transports: created.transports,
+  }
+}
+
+async function saveCreated(
+  deps: BackupAddDeps,
+  creation: BackupKeyCreation,
+  signal?: AbortSignal,
+): Promise<BackupRotationRecord> {
+  const backup = await sealBackup(creation, deps)
   const at = deps.now()
   const record: BackupRotationRecord = {
     owner: deps.owner,
     attemptId: deps.attemptId?.() ?? crypto.randomUUID(),
     phase: "created",
-    backup: {
-      credentialId: created.credentialId,
-      pubkeyHex: toHex(created.pubkey),
-      envelopeHex: toHex(envelope),
-      userHandle: deps.passkey.base64Url(created.userHandle),
-      prfSlot: creation.slot,
-      prfAaguid: created.aaguid,
-      securityKey: creation.securityKey,
-      transports: created.transports,
-    },
+    backup,
     fundings: [],
     createdAt: at,
     updatedAt: at,
