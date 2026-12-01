@@ -951,6 +951,35 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.phase).toBe("done")
     })
 
+    it("logs a failed step with its withdrawal's L2 hash", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.apply("w1", {
+        type: "mined",
+        l2TxHash: L2TX_1,
+        blockNumber: 100,
+        rawAmount: "1000000",
+      })
+      await store.apply("w1", {
+        type: "patch",
+        fields: { phase: "finalizing_l1", withdrawalId: WID_1 },
+      })
+      const down = new Error("RPC down")
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader({ isSpent: vi.fn().mockRejectedValue(down) }),
+      })
+
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.phase).toBe("finalizing_l1")
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[withdrawal.stepUnfinished]",
+        expect.objectContaining({ detail: L2TX_1, cause: down }),
+      )
+    })
+
     it("a getTxReceipt throw keeps the record non-terminal and retries", async () => {
       const store = await seedStore()
       await store.create(submittingRecord("w1"))

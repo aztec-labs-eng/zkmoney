@@ -349,6 +349,11 @@ describe("selectFeed", () => {
     expect(feedOf({ oldVersionWithdrawals: [run("done")] }).items[0].pending).toBe(false)
   })
 
+  it("says when this browser's old-version withdrawals didn't read", () => {
+    expect(feedOf({ oldVersionWithdrawalsUnread: true }).oldVersionWithdrawalsUnread).toBe(true)
+    expect(feedOf().oldVersionWithdrawalsUnread).toBe(false)
+  })
+
   describe("bridge-ins", () => {
     const bridged = (status: BridgeInRecord["status"]): BridgeInRecord => ({
       id: `bridge-in:0x${"b1".repeat(32)}`,

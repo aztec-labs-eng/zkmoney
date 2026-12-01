@@ -346,10 +346,12 @@ export function MigrationDetectionMount({
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const check = () =>
-      checkUpgradeLock(session.page, account).catch((error) => {
-        console.warn("[migration] upgrade lock check failed:", error)
+      bestEffort(
+        "storage.unavailable",
+        checkUpgradeLock(session.page, account).then(() => true),
+      ).then((checked) => {
         // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-        if (live) timer = setTimeout(check, LOCK_RETRY_MS)
+        if (!checked && live) timer = setTimeout(check, LOCK_RETRY_MS)
       })
     void check()
     return () => {
@@ -375,16 +377,10 @@ export function MigrationDetectionMount({
     if (answered !== undefined) decide(answered)
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
-    record()
-      .read()
-      .then((state) => {
-        console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
-        decide(state === "other")
-      })
-      .catch((error) => {
-        console.warn("[migration] record check failed:", error)
-        decide(false)
-      })
+    void bestEffort("migration.recordUnread", record().read()).then((state) => {
+      if (state) console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
+      decide(state === "other")
+    })
     return () => {
       live = false
       clearTimeout(wait)
@@ -714,8 +710,9 @@ export function MigrationDetectionMount({
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (!obsidionWallet) return
-    void reconcilePendingPaylinks(session, obsidionWallet, checkSpent).catch((error) =>
-      console.warn("[migration] paylink reconcile failed:", error),
+    void bestEffort(
+      "paylink.statusUnread",
+      reconcilePendingPaylinks(session, obsidionWallet, checkSpent),
     )
   }, [session, obsidionWallet, checkSpent, scanRevision])
 
@@ -789,16 +786,21 @@ export function MigrationDetectionMount({
             unread = true
             continue
           }
-          await balanceStore
-            .write(
-              oldVersionScope(session.page, tuple.portal, obsidionAccount.getAddress().toString()),
-              tuple.l2Token,
-              0n,
-            )
-            .catch((error) => {
-              unread = true
-              console.warn("[migration] holdings write failed:", error)
-            })
+          const written = await bestEffort(
+            "storage.unavailable",
+            balanceStore
+              .write(
+                oldVersionScope(
+                  session.page,
+                  tuple.portal,
+                  obsidionAccount.getAddress().toString(),
+                ),
+                tuple.l2Token,
+                0n,
+              )
+              .then(() => true),
+          )
+          if (!written) unread = true
           continue
         }
         try {
@@ -1101,11 +1103,14 @@ export function MigrationDetectionMount({
       if (!cancelled) setRegistrationAnswer({ ask, needed })
       // Display only: a failed read leaves the sheet without its approvals and never fails the check.
       if (needed)
-        void (async () => {
-          const approvals = await migration.service.consentApprovals()
-          if (!cancelled)
-            setRegistrationAnswer((now) => (now?.ask === ask ? { ...now, approvals } : now))
-        })().catch((error) => console.warn("[migration] approvals read failed:", error))
+        void bestEffort(
+          "migration.recordUnread",
+          (async () => {
+            const approvals = await migration.service.consentApprovals()
+            if (!cancelled)
+              setRegistrationAnswer((now) => (now?.ask === ask ? { ...now, approvals } : now))
+          })(),
+        )
     })().catch((error) => {
       console.warn("[migration] registration check failed:", error)
       if (!cancelled) setRegistrationAnswer({ ask, failed: true })
@@ -1129,12 +1134,11 @@ export function MigrationDetectionMount({
     if (!obsidionAccount || !askRegisteredHere) return
     let cancelled = false
     const address = obsidionAccount.getAddress().toString().toLowerCase()
-    void loadRecords(registrations.view)
-      .then((records) => {
-        if (cancelled) return
-        setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
-      })
-      .catch((error) => console.warn("[migration] registration record read failed:", error))
+    void bestEffort("storage.unavailable", loadRecords(registrations.view)).then((records) => {
+      if (cancelled) return
+      if (records) setRegisteredHere(records.some((r) => r.l2Address.toLowerCase() === address))
+      else setCheckFailed(true)
+    })
     return () => {
       cancelled = true
     }
@@ -1459,10 +1463,12 @@ export function MigrationDetectionMount({
   useEffect(() => {
     if (state !== "none" || !obsidionAccount) return
     let timer: ReturnType<typeof setTimeout> | undefined
-    releaseUpgradeLock(session.page, obsidionAccount.getAddress().toString()).catch((error) => {
-      console.warn("[migration] upgrade lock release failed:", error)
+    void bestEffort(
+      "storage.unavailable",
+      releaseUpgradeLock(session.page, obsidionAccount.getAddress().toString()).then(() => true),
+    ).then((released) => {
       // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-      timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
+      if (!released) timer = setTimeout(() => setReleaseRetries((n) => n + 1), LOCK_RETRY_MS)
     })
     return () => clearTimeout(timer)
   }, [session.page, state, obsidionAccount, releaseRetries])

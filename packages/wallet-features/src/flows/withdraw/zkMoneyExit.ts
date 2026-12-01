@@ -80,9 +80,12 @@ async function register(ws: WithdrawableSource, run: typeof runMetadataMigration
 /** What a run reads: the records' page, and its wall time. */
 export type ZkMoneyExitPage = OldVersionPage & { now: () => number }
 
+/** The refunds on their way. Throws while this browser's records don't read, which may hold some. */
 async function inFlight(page: OldVersionPage) {
   const records = getOldVersionWithdrawalStore(page.platform.storage.account)
   await records.load()
+  if (!records.isLoaded())
+    throw new WalletError("withdraw.recordsUnread", "old-version withdrawals")
   return pendingRefundIds(records.list())
 }
 
@@ -133,9 +136,9 @@ export function zkMoneyExit(
 
     async run(sources, to, onStage, usd) {
       onStage("preparing")
+      const skip = await inFlight(page)
       if (sources[0]) await register(sources[0], run)
       const records = getOldVersionWithdrawalStore(page.platform.storage.account)
-      const skip = await inFlight(page)
       const base: OldVersionWithdrawal = {
         id: crypto.randomUUID(),
         startTime: page.now(),
