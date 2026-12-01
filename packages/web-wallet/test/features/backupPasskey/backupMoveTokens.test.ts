@@ -3,7 +3,7 @@ import type { HoldingPrice } from "@obsidion/front-core"
 import type { SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import copy from "@obsidion/wallet-features/operations/operation.copy"
-import savingsCopy from "@obsidion/wallet-features/savings/moveSummary.copy"
+import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
 import { fmt } from "../../../src/lib/fmt"
 import { fakeReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
@@ -105,7 +105,7 @@ describe("moveSummary", () => {
   it("names a send by its dollars, and names Savings in their place when a share price does not read", () => {
     expect(moveSummary(107n * DAI)).toBe(fmt(copy.moves.toNewAccount, { amount: "$107.00" }))
     expect(moveSummary(undefined, "fromPreviousAccount")).toBe(
-      fmt(copy.moves.fromPreviousAccount, { amount: savingsCopy.savings }),
+      fmt(copy.moves.fromPreviousAccount, { amount: moveCopy.savings }),
     )
   })
 })
