@@ -58,7 +58,7 @@ jobs:
 
   release:
     name: Release the observer
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     needs: preflight
     environment: oxide-periphery-${{ inputs.target }}
     timeout-minutes: 60

@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useState } from "react"
 import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
@@ -11,7 +12,6 @@ import { shortL1Addr, tokenFigure } from "../../parts/format"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
@@ -131,7 +131,9 @@ export function FrozenDepositRefundModal({
           },
         )
       }
-      refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
+      refusal={(e) =>
+        e instanceof WalletError && e.code === "migration.sourceBusy" ? copy.upgradeBusy : undefined
+      }
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
         analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })

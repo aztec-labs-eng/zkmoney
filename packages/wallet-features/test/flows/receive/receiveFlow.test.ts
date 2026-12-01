@@ -18,10 +18,7 @@ import {
   type IdentityView,
   type SipaDepositFields,
 } from "@obsidion/front-core/headless"
-import {
-  RecipientNotUpgradedError,
-  type ContactRequest,
-} from "../../../src/flows/contacts/contactPay"
+import type { ContactRequest } from "../../../src/flows/contacts/contactPay"
 import {
   openReceiveFlow,
   type ReceiveDemo,
@@ -242,7 +239,7 @@ it("leaves a contact not sending when the build fails, with the build's code as 
 it("marks a contact still on a retired rollup as not upgraded, with no failure", async () => {
   const work = receiveWork([at(1)])
   const refusing: RequestContact = async ({ tag }) => {
-    throw new RecipientNotUpgradedError(tag)
+    throw new WalletError("contact.notUpgraded", undefined, { data: { tag } })
   }
   const { flow, shown } = receiveScreen(work, undefined, undefined, refusing)
   await vi.advanceTimersByTimeAsync(0)

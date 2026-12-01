@@ -19,7 +19,6 @@ import {
   type RecoveryMetadata,
 } from "@obsidion/sdk"
 import { discoverFeePayer, feePayerEntry, type FeePayerEntry } from "../../core/rotation/feePayer"
-import type { PlatformErrors } from "../page/page"
 import { createKeyedTurn, type KeyedTurn } from "../store/turns"
 import { claimSponsorContext, claimSponsorRail } from "./claimSponsorship"
 
@@ -46,8 +45,6 @@ export interface SponsorAccountsDeps {
   wallet: ObsidionWallet
   session: SponsorSession
   registering: KeyedTurn
-  /** The front's error for a session that changed on the way. */
-  errors: Pick<PlatformErrors, "sessionChanged">
   /** Whether `account` holds the rail's note on the instance. */
   holdsSubscription(account: ObsidionAccount): Promise<boolean>
 }
@@ -108,11 +105,11 @@ async function payerAccount(
  * The single-key account of `passkey`, registered one at a time per address. `held` takes the
  * account the wallet holds, else registers it with `providerOver`'s signer; `sign` registers it
  * with the session's own signer every time, so a refusing one an earlier session left is replaced.
- * A registration whose session signer changed on the way throws `SessionChangedError`, so it never
- * lands after a newer session's.
+ * A registration whose session signer changed on the way throws `account.sessionChanged`, so it
+ * never lands after a newer session's.
  */
 export async function singleKeyAccount(
-  deps: Pick<SponsorAccountsDeps, "wallet" | "session" | "registering" | "errors">,
+  deps: Pick<SponsorAccountsDeps, "wallet" | "session" | "registering">,
   record: RecoveryMetadata,
   passkey: string,
   mode: "held" | "sign" = "held",
@@ -130,7 +127,10 @@ export async function singleKeyAccount(
       throw new WalletError("invariant", "this session's passkey cannot sign for it")
     const provider = providerOver(deps.session, record, passkey, signs)
     if ((await deps.session.sessionKeys())?.authProvider !== keys.authProvider) {
-      throw deps.errors.sessionChanged()
+      throw new WalletError(
+        "account.sessionChanged",
+        "the session changed while the passkey prompt was open",
+      )
     }
     return deps.wallet.createObsidionAccount(keys.secretKey, provider)
   })
@@ -206,13 +206,13 @@ export interface PageSponsors {
 }
 
 /** The page's sponsors, over the auth service of the session each batch runs in. */
-export function pageSponsors(errors: Pick<PlatformErrors, "sessionChanged">): PageSponsors {
+export function pageSponsors(): PageSponsors {
   const registering = createKeyedTurn()
   return {
     registering,
     accounts: ({ wallet, account, session, holdsSubscription }, sponsor) =>
       sponsorAccounts(
-        { wallet, session: session.auth, registering, errors, holdsSubscription },
+        { wallet, session: session.auth, registering, holdsSubscription },
         account,
         sponsor,
       ),

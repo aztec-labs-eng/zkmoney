@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -287,7 +288,8 @@ vi.mock("../../../../wallet-features/src/flows/migration/createWebMetadataMigrat
         try {
           return await create(params)
         } catch (error) {
-          if ((error as Error).name !== "ManifestUnavailableError" || signal.aborted) throw error
+          if (!(error instanceof WalletError && error.code === "config.unread") || signal.aborted)
+            throw error
           onUnavailable?.()
           await new Promise((resolve) => setTimeout(resolve, 60_000))
         }
@@ -353,9 +355,6 @@ const lockPage = () => ({ config: h.config, platform: { storage: platformStorage
 const { loadRecords, selectEntry } = await import("@obsidion/front-core")
 /** The lock's reads, over the session's rotation marks. */
 const lockSession = () => ({ page: lockPage(), rotationMarks: mockedSession().rotationMarks })
-const { ManifestUnavailableError } = await import(
-  "@obsidion/wallet-features/flows/migration/freezeWatch"
-)
 const { acquireUpgradeLock, upgradeLock } = await import(
   "@obsidion/wallet-features/flows/migration/upgradeLock"
 )
@@ -2479,7 +2478,9 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
   })
 
   it("shows no error when the manifest can't be read at boot, and checks again soon", async () => {
-    h.probe.mockRejectedValueOnce(new ManifestUnavailableError(new Error("fetch failed")))
+    h.probe.mockRejectedValueOnce(
+      new WalletError("config.unread", undefined, { cause: new Error("fetch failed") }),
+    )
     await render({ request: false })
     expect(upgradeStatus().state).toBe("checking")
     expect(runRow()).toBeNull()
@@ -2502,7 +2503,9 @@ describe("MigrationDetectionMount — the dialog opens only on request", () => {
     probe(source, live)
     await render({ request: false })
     expect(upgradeStatus().state).toBe("offered")
-    h.probe.mockRejectedValueOnce(new ManifestUnavailableError(new Error("fetch failed")))
+    h.probe.mockRejectedValueOnce(
+      new WalletError("config.unread", undefined, { cause: new Error("fetch failed") }),
+    )
     await act(async () => freeze.onFrozen())
     expect(upgradeStatus().state).toBe("offered")
     expect(runRow()).toBeNull()
@@ -2924,7 +2927,9 @@ describe("MigrationDetectionMount — old-version holdings", () => {
 
     it("leaves Home up while a later check can't read the manifest", async () => {
       withTokenService()
-      h.metadataSession.mockRejectedValue(new ManifestUnavailableError("down"))
+      h.metadataSession.mockRejectedValue(
+        new WalletError("config.unread", undefined, { cause: "down" }),
+      )
       h.probe.mockResolvedValue(found)
 
       await render({ request: false })

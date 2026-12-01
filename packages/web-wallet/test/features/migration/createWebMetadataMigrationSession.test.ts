@@ -28,9 +28,7 @@ const { createWebMetadataMigration } = await import(
 )
 const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/page")
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
-const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
-const { SourceBusyError } = await import("@obsidion/wallet-features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>
@@ -97,8 +95,12 @@ describe("the browser's migration run", () => {
   it("ends once the account is signed in under another passkey", async () => {
     const run = await compose()
     await seedDeviceKeys({ credentialId: "cred-b" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
-    expect(() => run.passkey.signChallenge("0xaa")).toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
+    expect(() => run.passkey.signChallenge("0xaa")).toThrow(
+      expect.objectContaining({ code: "account.sessionChanged" }),
+    )
     expect(h.sign).not.toHaveBeenCalled()
   })
 
@@ -107,7 +109,9 @@ describe("the browser's migration run", () => {
     const run = await compose()
     let endPass = () => {}
     const pass = run.lock(() => new Promise<void>((resolve) => (endPass = resolve)))
-    await expect(run.lockNow(async () => "ran")).rejects.toThrow(SourceBusyError)
+    await expect(run.lockNow(async () => "ran")).rejects.toMatchObject({
+      code: "migration.sourceBusy",
+    })
     endPass()
     await pass
     await expect(run.lockNow(async () => "ran")).resolves.toBe("ran")
@@ -117,6 +121,8 @@ describe("the browser's migration run", () => {
   it("ends once another account is signed in", async () => {
     const run = await compose()
     await seedDeviceKeys({ storageId: "wallet-2" })
-    await expect(run.storage.setItem("k", "v")).rejects.toThrow(SessionChangedError)
+    await expect(run.storage.setItem("k", "v")).rejects.toMatchObject({
+      code: "account.sessionChanged",
+    })
   })
 })

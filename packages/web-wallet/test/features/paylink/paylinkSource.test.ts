@@ -35,9 +35,9 @@ it("uses the escrow token to select its historical deployment", async () => {
 it("refuses a delisted source instead of substituting active services", async () => {
   readNote.mockResolvedValue({ tokenAddress: { toString: () => historic.l2Token } })
   findHistoric.mockResolvedValue(null)
-  await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toThrow(
-    "deployment is unavailable",
-  )
+  await expect(readPaylinkSource({} as never, "fragment", page)).rejects.toMatchObject({
+    code: "paylink.deploymentUnavailable",
+  })
 })
 it("rejects a preplanned swap from another portal or token", () => {
   expect(() => assertPaylinkSwapSource({ source: active }, historic as never)).toThrow(

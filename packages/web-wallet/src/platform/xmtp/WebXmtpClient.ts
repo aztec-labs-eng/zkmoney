@@ -31,7 +31,7 @@ import {
 } from "@xmtp/browser-sdk"
 import { hexToBytes } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   clockPasses,
   deriveBootstrapKey,
@@ -144,8 +144,7 @@ async function warmStart(
   signal?: AbortSignal,
 ): Promise<NativeClient | undefined> {
   for (let attempt = 0; ; attempt++) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+    if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
     let built: NativeClient | undefined
     try {
       built = await buildClient(identifier, clientOptions)
@@ -154,8 +153,7 @@ async function warmStart(
       return undefined
     } catch {
       if (built) closeQuietly(built)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+      if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
       if (attempt === XMTP_BUILD_RETRY_MS.length) return undefined
       await clockPasses(clock.seconds, clock.now() + XMTP_BUILD_RETRY_MS[attempt], signal)
     }
@@ -185,26 +183,22 @@ async function freeInstallationSlot(
   signal?: AbortSignal,
 ): Promise<void> {
   const backend = await createBackend({ env })
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const inboxId = await getInboxIdForIdentifier(backend, identifier)
   if (!inboxId) return
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const [state] = await Client.fetchInboxStates([inboxId], backend)
   // Above the cap (an inbox from before XMTP enforced it) one revoke would not free a slot.
   if (!state || state.installations.length !== XMTP_INSTALLATION_CAP) return
   const sinceLastRevoke = now() - ((await inbox.revokedAtMs(inboxId)) ?? 0)
   if (sinceLastRevoke >= 0 && sinceLastRevoke < XMTP_REVOKE_COOLDOWN_MS) return
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const oldest = state.installations.reduce((min, i) => (createdAt(i) < createdAt(min) ? i : min))
   // Reserve the window first: a revoke that outlives this tab's lock must still count.
   await inbox.setRevokedAtMs(inboxId, now())
   if (signal?.aborted) {
     await inbox.setRevokedAtMs(inboxId, undefined)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(XMTP_ABANDONED)
+    throw new WalletError("aborted", XMTP_ABANDONED)
   }
   try {
     await Client.revokeInstallations(signer, inboxId, [oldest.bytes], backend)
@@ -226,8 +220,7 @@ async function coldStart(
   signal?: AbortSignal,
 ): Promise<NativeClient> {
   for (let attempt = 1; ; attempt++) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+    if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
     try {
       await freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal)
       break
@@ -241,16 +234,14 @@ async function coldStart(
       await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
     }
   }
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (signal?.aborted) throw new Error(XMTP_ABANDONED)
+  if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const client = (await Client.create(signer, {
     ...clientOptions,
     disableAutoRegister: true,
   })) as NativeClient
   if (signal?.aborted) {
     closeQuietly(client)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(XMTP_ABANDONED)
+    throw new WalletError("aborted", XMTP_ABANDONED)
   }
   try {
     await client.register()
@@ -286,8 +277,10 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
 
   private static async start(options: WebXmtpClientOptions): Promise<WebXmtpClient> {
     if (options.dbEncryptionKey.length !== 32) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("dbEncryptionKey must be the 32-byte derived xmtp-store key")
+      throw new WalletError(
+        "invariant",
+        "dbEncryptionKey must be the 32-byte derived xmtp-store key",
+      )
     }
     const bootstrap = deriveBootstrapKey(options.msk)
     const { signer, identifier } = bootstrapXmtpSigner(bootstrap)
@@ -300,8 +293,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
       loggingLevel: LogLevel.Off,
     } as unknown as ClientOptions
     const built = await options.inbox.built(bootstrap.address)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (options.signal?.aborted) throw new Error(XMTP_ABANDONED)
+    if (options.signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
     const warm = built
       ? await warmStart(identifier, clientOptions, options.clock, options.signal)
       : undefined
@@ -326,8 +318,7 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
     // The installation is registered and cached either way; an abandoned attempt just lets it go.
     if (options.signal?.aborted) {
       closeQuietly(client)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(XMTP_ABANDONED)
+      throw new WalletError("aborted", XMTP_ABANDONED)
     }
     return new WebXmtpClient(client, bootstrap.address, isFirstInstallation)
   }
@@ -491,8 +482,9 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
 
   private nativeOf(conversation: InboxConversation): NativeConversation {
     const native = (conversation as Partial<WrappedConversation>).native
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!native) throw new Error("conversation handle did not originate from WebXmtpClient")
+    if (!native) {
+      throw new WalletError("invariant", "conversation handle did not originate from WebXmtpClient")
+    }
     return native
   }
 

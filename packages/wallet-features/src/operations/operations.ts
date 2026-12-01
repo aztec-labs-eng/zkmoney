@@ -37,9 +37,16 @@ export function failureCodeOf(e: unknown): ErrorCode {
   return e instanceof Error && e.cause !== undefined ? failureCodeOf(e.cause) : "unknown"
 }
 
-/** A failure a later try may get past: a read that timed out or could not answer. */
+/**
+ * A failure a later try may get past: a read that timed out or could not answer, or a registration
+ * publish that had not settled yet.
+ */
 export function retryableFailure(code: ErrorCode | undefined): boolean {
-  return code === "timeout" || code === "paylink.voucherUnread"
+  return (
+    code === "timeout" ||
+    code === "paylink.voucherUnread" ||
+    code === "registration.publishUnsettled"
+  )
 }
 
 export type OperationInput = {

@@ -23,6 +23,7 @@
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
+    "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/migration-lib": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",

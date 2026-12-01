@@ -53,15 +53,7 @@ import {
   sameManagerRefused,
   securityKeyWithoutPrf,
 } from "../platform/auth/backupCreation"
-import { SessionChangedError } from "../platform/auth/sessionErrors"
-import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-  isDesktopL1SubmitActive,
-  submitViaDesktopBridge,
-} from "../platform/desktopBridge"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
@@ -160,7 +152,6 @@ export function browserHost(
           message: logoutCopy.failed,
           ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
         }),
-      sessionChanged: () => new SessionChangedError(),
       passkeyMismatch: () => new PasskeyMismatchError(),
       report: (error, context, options) => showReportableError(error, context, options),
       notice: (notice) => showErrorModal(notice),
@@ -231,10 +222,5 @@ export function browserL1Exits(
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
     helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
-    isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
-    isTransferRefused: (error): error is Error =>
-      error instanceof DesktopRecheckTimeoutError ||
-      error instanceof DesktopBridgeUpdateRequiredError ||
-      error instanceof DesktopSendOpenError,
   }
 }

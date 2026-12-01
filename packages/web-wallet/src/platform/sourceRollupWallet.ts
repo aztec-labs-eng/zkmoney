@@ -9,7 +9,6 @@ import type { WebWalletConfig } from "../config/env"
 import { barretenbergWasm } from "./barretenberg"
 import type { SourceChainKeys } from "@obsidion/front-core"
 import { rootSigner } from "@obsidion/wallet-features/flows/identity/rootSigner"
-import { SESSION_ERRORS } from "./auth/sessionErrors"
 import { createPxeStore } from "@obsidion/front-core/opfs"
 import { beforePageExit } from "./storage/pageExit"
 
@@ -73,7 +72,7 @@ async function signedAs(
   account: ObsidionAccount,
   auth: SourceChainKeys,
 ): Promise<Signed> {
-  const { secretKey, provider } = await rootSigner(account, auth, SESSION_ERRORS)
+  const { secretKey, provider } = await rootSigner(account, auth)
   const source = { wallet, account: await wallet.createObsidionAccount(secretKey, provider) }
   return { source, signer: account.getAuthProvider() }
 }
@@ -84,7 +83,7 @@ async function open(
   { account, wallet: active }: SourceRollupWallet,
   auth: SourceChainKeys,
 ): Promise<Signed> {
-  await rootSigner(account, auth, SESSION_ERRORS)
+  await rootSigner(account, auth)
   const node = createNode(nodeUrl, sourceRollupApiKey)
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), sourceNodeEndpointDigest)
