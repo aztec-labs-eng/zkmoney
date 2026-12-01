@@ -22,8 +22,12 @@ const bridgeKeys = Object.keys(inputs.bridges as Json).sort();
 // The modules that deploy and list the SIPA factory of each SIPA type, which oxide's earlier root did not have. The
 // comparisons leave them out.
 const factoryModules = ['nameCore', 'nameRow', 'forwardingRow'];
+// The fee-pool feature is newer than oxide's earlier root, so the comparisons leave it out too.
+const addedModules = ['feePool'];
 const redesigned = (id: string) =>
-  factoryModules.some(module => new RegExp(`(^|:)module[0-9]+_${module.length}_${module}_`).test(id));
+  [...factoryModules, ...addedModules].some(module =>
+    new RegExp(`(^|:)module[0-9]+_${module.length}_${module}_`).test(id),
+  );
 
 // The logical ID that Etherplan gives a resource of a keyed module instance.
 const resourceId = (module: string, key: string, name: string) =>

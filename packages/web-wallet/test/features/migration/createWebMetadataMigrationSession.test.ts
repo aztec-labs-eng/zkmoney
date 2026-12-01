@@ -30,7 +30,6 @@ const { seedDeviceKeys, testCore, testPlatform } = await import("../../support/p
 const { webStorage } = await import("../../../src/platform/storage/WebStorageAdapter")
 const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
 const { FakeLocks } = await import("../../support/fakeLocks")
-const { SourceBusyError } = await import("@obsidion/wallet-features/migration/migrationErrors")
 
 type Run = {
   lock<T>(fn: () => Promise<T>): Promise<T>
@@ -107,7 +106,9 @@ describe("the browser's migration run", () => {
     const run = await compose()
     let endPass = () => {}
     const pass = run.lock(() => new Promise<void>((resolve) => (endPass = resolve)))
-    await expect(run.lockNow(async () => "ran")).rejects.toThrow(SourceBusyError)
+    await expect(run.lockNow(async () => "ran")).rejects.toMatchObject({
+      code: "migration.sourceBusy",
+    })
     endPass()
     await pass
     await expect(run.lockNow(async () => "ran")).resolves.toBe("ran")

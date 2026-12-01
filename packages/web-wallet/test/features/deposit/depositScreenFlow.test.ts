@@ -86,7 +86,7 @@ const disconnected: L1WalletView = {
   chainId: null,
   walletName: null,
   connecting: false,
-  reopening: false,
+  pickerOpen: false,
 }
 
 /** Derivations the case answers in order, over an empty pool. */
@@ -148,13 +148,11 @@ function world(
       event: (name: string, props?: unknown) => void events.push([name, props]),
     },
   }
-  const picker = { open: false }
   const resumed: unknown[][] = []
   const clearStart = vi.fn()
   const leave = vi.fn()
   const latest = (): DepositScreenInputs => ({
     bridgeMode: false,
-    pickerShown: () => picker.open,
     resume: (...args) => void resumed.push(args),
     clearStart,
     watching: false,
@@ -193,15 +191,25 @@ function world(
       prover: createProver({ now: () => 0 }).state,
       holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
         .readonly,
-      friendlyError: String,
       ...account,
     },
     latest,
   )
   const screen = new AbortController()
   flow.start(screen.signal)
+  // wagmi stores a connection before the picker closes.
   const connect = (account: Hex, accounts = [account]) =>
-    wallet.set({ ...disconnected, account, accounts, chainId: 1, walletName: "Rabby" })
+    wallet.update((s) => ({
+      ...disconnected,
+      pickerOpen: s.pickerOpen,
+      reopen: s.reopen,
+      account,
+      accounts,
+      chainId: 1,
+      walletName: "Rabby",
+    }))
+  /** The connect picker shows or closes, as the page's wallet hears of it. */
+  const picker = (pickerOpen: boolean) => wallet.update((s) => ({ ...s, pickerOpen }))
   /** A pass that read `heldBalance` at the shown address. */
   const read = (heldBalance: bigint, at = 1) => {
     const record = { sipaAddress: SIPA, heldBalance: String(heldBalance), observedFrom: "1" }
@@ -243,7 +251,7 @@ describe("the deposit screen's held wallet steps", () => {
   it("carries a fund step on once the wallet the picker asked for connects", () => {
     const { flow, picker, resumed, connect } = world()
     flow.awaitConnect({ kind: "fund" })
-    picker.open = true
+    picker(true)
     connect(ACCOUNT)
     expect(resumed).toEqual([["fund", undefined]])
     expect(flow.state.get().waits.connect).toBeUndefined()
@@ -252,17 +260,45 @@ describe("the deposit screen's held wallet steps", () => {
   it("drops the step when the picker closed before a wallet connected, so a later connection opens nothing", () => {
     const { flow, picker, resumed, connect } = world()
     flow.awaitConnect({ kind: "bridge" })
-    picker.open = false
+    picker(true)
+    picker(false)
+    expect(flow.state.get().waits.connect).toBeDefined()
     connect(ACCOUNT)
     expect(resumed).toEqual([])
     expect(flow.state.get().waits.connect).toBeUndefined()
   })
 
-  it("lands a wallet `connectAnother` reopens while wagmi has not told RainbowKit yet", () => {
+  it("carries a fund step on when the connect the picker started lands after the picker closed", () => {
+    const { flow, picker, wallet, resumed, connect } = world()
+    flow.awaitConnect({ kind: "fund" })
+    picker(true)
+    wallet.update((s) => ({ ...s, connecting: true }))
+    picker(false)
+    connect(ACCOUNT)
+    expect(resumed).toEqual([["fund", undefined]])
+  })
+
+  it("carries a fund step on when the wallet's next change starts a network switch", () => {
+    const { flow, wallet, resumed, connect } = world()
+    connect(ACCOUNT)
+    // Clicked from a render that had not seen the wallet connect yet.
+    flow.awaitConnect({ kind: "fund" })
+    // The view counts a switch as a connect in progress.
+    wallet.update((s) => ({ ...s, connecting: true }))
+    expect(resumed).toEqual([["fund", undefined]])
+  })
+
+  it("lands a wallet that connects while `connectAnother` still asks for the picker", () => {
     const { flow, wallet, resumed } = world()
     flow.awaitConnect({ kind: "pick" })
-    wallet.set({ ...disconnected, reopening: true })
-    wallet.set({ ...disconnected, reopening: true, account: ACCOUNT, accounts: [ACCOUNT] })
+    wallet.set({ ...disconnected, pickerOpen: true, reopen: 1 })
+    wallet.set({
+      ...disconnected,
+      pickerOpen: true,
+      reopen: 1,
+      account: ACCOUNT,
+      accounts: [ACCOUNT],
+    })
     expect(resumed).toEqual([["pick", undefined]])
   })
 
@@ -279,11 +315,23 @@ describe("the deposit screen's held wallet steps", () => {
     expect(resumed).toHaveLength(1)
   })
 
+  it("drops a saved account's step when the picker closes with no wallet connected", () => {
+    const { flow, picker, wallet, connect } = world()
+    connect(ACCOUNT)
+    flow.awaitAccount({ kind: "bridge", saved: SAVED })
+    // `connectAnother` dropped the wallet and asked for the picker.
+    wallet.set({ ...disconnected, pickerOpen: true, reopen: 1 })
+    picker(true)
+    expect(flow.state.get().waits.account).toBeDefined()
+    picker(false)
+    expect(flow.state.get().waits.account).toBeUndefined()
+  })
+
   it("stops following the wallet once the screen goes", () => {
     const { flow, picker, resumed, connect, screen } = world()
     flow.awaitConnect({ kind: "fund" })
     screen.abort()
-    picker.open = true
+    picker(true)
     connect(ACCOUNT)
     expect(resumed).toEqual([])
   })

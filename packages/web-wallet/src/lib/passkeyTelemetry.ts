@@ -53,9 +53,12 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
         SignerKeyMismatchError: { outcome: "failed", reason: "signer_mismatch" },
         NoPasskeySessionError: SESSION_LOST,
         SessionChangedError: SESSION_LOST,
-        GateCancelledError: { outcome: "cancelled", reason: "in_app_cancel" },
       },
       extraPredicates: [
+        {
+          test: (error) => error instanceof WalletError && error.code === "passkey.gateCancelled",
+          classification: { outcome: "cancelled", reason: "in_app_cancel" },
+        },
         {
           test: (error) => error instanceof WalletError && error.code === "passkey.unasked",
           classification: PASSKEY_MISMATCH,
