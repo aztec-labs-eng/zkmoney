@@ -72,7 +72,11 @@ describe("recovery entries on the Noticeboard (sandbox)", () => {
       const prf = random(32)
       const nameHash = randomHex(32)
       const written = record(1n)
-      const pointer = { account: getAddress(randomHex(20)), envelope: randomHex(62) }
+      const pointer = {
+        account: getAddress(randomHex(20)),
+        envelope: randomHex(62),
+        key: { qx: randomHex(32), qy: randomHex(32) },
+      }
       const ledger = randomHex(64)
       const entries = [
         ...(await accountRecordEntries(masterSecret, written)),
@@ -100,6 +104,7 @@ describe("recovery entries on the Noticeboard (sandbox)", () => {
         await backupPointerEntry(random(32), {
           account: getAddress(randomHex(20)),
           envelope: randomHex(62),
+          key: { qx: randomHex(32), qy: randomHex(32) },
         }),
       ]
       expect(entries).toHaveLength(5)

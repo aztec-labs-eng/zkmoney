@@ -108,6 +108,8 @@ export interface BackupPointer {
   /** The L1 account the envelope is sealed for. */
   account: Address
   envelope: Hex
+  /** The backup passkey's public key, which settles a sign-in's key without a second prompt. */
+  key: AuthKeyEntry["key"]
 }
 
 /**
@@ -350,16 +352,22 @@ export function assembleAccountRecords(chunks: readonly RecordChunk[]): AccountR
   return complete
 }
 
+/**
+ * The pointer's log, sealed under `secret`: the backup passkey's PRF output reduced into the field,
+ * the value a sign-in with that passkey derives as a master key candidate.
+ */
 export async function backupPointerEntry(
-  prfOutput: Uint8Array,
+  secret: Uint8Array,
   pointer: BackupPointer,
 ): Promise<RecoveryEntry> {
-  const key = await recoveryKey(RecoveryEntryKind.BackupPointer, prfOutput)
+  const key = await recoveryKey(RecoveryEntryKind.BackupPointer, secret)
   return seal(
     key,
     new Writer()
       .bytes(exact(pointer.account, 20))
       .bytes(exact(pointer.envelope, ENVELOPE_BYTES))
+      .bytes(exact(pointer.key.qx, 32))
+      .bytes(exact(pointer.key.qy, 32))
       .done(),
   )
 }
@@ -368,6 +376,7 @@ export function decodeBackupPointer(data: Uint8Array): BackupPointer | undefined
   return decode(data, (reader) => ({
     account: getAddress(bytesToHex(reader.bytes(20))),
     envelope: bytesToHex(reader.bytes(ENVELOPE_BYTES)),
+    key: { qx: bytesToHex(reader.bytes(32)), qy: bytesToHex(reader.bytes(32)) },
   }))
 }
 
