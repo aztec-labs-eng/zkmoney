@@ -279,6 +279,16 @@ describe("the deposit screen's held wallet steps", () => {
     expect(resumed).toEqual([["fund", undefined]])
   })
 
+  it("carries a fund step on when the wallet's next change starts a network switch", () => {
+    const { flow, wallet, resumed, connect } = world()
+    connect(ACCOUNT)
+    // Clicked from a render that had not seen the wallet connect yet.
+    flow.awaitConnect({ kind: "fund" })
+    // The view counts a switch as a connect in progress.
+    wallet.update((s) => ({ ...s, connecting: true }))
+    expect(resumed).toEqual([["fund", undefined]])
+  })
+
   it("lands a wallet that connects while `connectAnother` still asks for the picker", () => {
     const { flow, wallet, resumed } = world()
     flow.awaitConnect({ kind: "pick" })

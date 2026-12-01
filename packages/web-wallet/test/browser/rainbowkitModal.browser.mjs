@@ -29,7 +29,9 @@ const polyfills = [
 /** Waits for `locator`'s text to read `text`. */
 const assertText = async (locator, text) => {
   const node = await locator.elementHandle()
-  await locator.page().waitForFunction(([el, expected]) => el.textContent === expected, [node, text])
+  await locator
+    .page()
+    .waitForFunction(([el, expected]) => el.textContent === expected, [node, text])
 }
 
 test(

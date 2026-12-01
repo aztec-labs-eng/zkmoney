@@ -26,7 +26,10 @@ import {
   bridgeInStart,
   bridgeQuoteKey,
 } from "@obsidion/wallet-features/flows/deposit/bridgeInTransition"
-import { bridgeInFees, selectQuote } from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
+import {
+  bridgeInFees,
+  selectQuote,
+} from "@obsidion/wallet-features/flows/deposit/bridgeInQuoteView"
 import { bridgeSize } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { testQuery } from "../../support/query"
 import { testPlatform } from "../../support/page"
