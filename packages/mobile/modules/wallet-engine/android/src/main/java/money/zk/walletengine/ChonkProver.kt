@@ -40,6 +40,9 @@ internal object ChonkProver {
   /** The figure is provisional (docs/mobile/README.md, "Proving"). */
   private const val LOW_MEMORY_FREE_BYTES = 1L shl 30
 
+  /** The CRS file the app ships, named as barretenberg names it in its CRS folder. */
+  private const val SEED = "bn254_g1_compressed.dat"
+
   /** Whether the app was built with the prover: `pnpm prover:sync` copies it in. */
   val available: Boolean by lazy {
     try {
@@ -90,6 +93,7 @@ internal object ChonkProver {
   private fun proveLogged(context: Context, steps: ByteArray, low: Boolean): Proof {
     val mode = if (low) "low" else "normal"
     val crs = crs(context).apply { mkdirs() }
+    seed(context, crs)
     val held = files(crs)
     Log.i(TAG, "proof started, $mode memory mode")
     val started = SystemClock.elapsedRealtime()
@@ -129,6 +133,21 @@ internal object ChonkProver {
       return Proof(File(out, "proof").readBytes(), File(out, "proof.compressed").readBytes())
     } finally {
       run.deleteRecursively()
+    }
+  }
+
+  /**
+   * Copies the app's CRS into the folder, once, so the first proof downloads none. Barretenberg
+   * reads this file before it downloads, and replaces it when a proof needs more points.
+   */
+  private fun seed(context: Context, crs: File) {
+    val file = File(crs, SEED)
+    if (file.exists()) return
+    // A copy cut short holds fewer points, so barretenberg downloads them as it would without one.
+    runCatching {
+      context.assets.open("${crs.name}/$SEED").use { input ->
+        file.outputStream().use { input.copyTo(it) }
+      }
     }
   }
 
