@@ -1,5 +1,9 @@
 import {
+  broadcastJob,
+  dropBroadcast,
+  landBroadcast,
   loadRecords,
+  type BroadcastWrites,
   type Database,
   type OwedBroadcast,
   type Operations,
@@ -44,5 +48,38 @@ export async function oweSentBroadcast(
   } finally {
     // Sent, or never saved: either way this page runs nothing under it.
     operations.release(operationId)
+  }
+}
+
+/** What the broadcast this page sends reads and writes. */
+export type OwnBroadcastStores = OweSentStores & {
+  db: BroadcastWrites["db"]
+  sipaDeposits: BroadcastWrites["store"]
+  operations: BroadcastWrites["operations"]
+}
+
+/**
+ * The broadcast of `address` that this page sends itself. `replace` drops the job the address owes,
+ * `owe` owes this page's own once its hash is known, and `land` lands the job. Each changes a job
+ * and its Operation in one write, so no Operation outlives its job.
+ */
+export function ownBroadcast(
+  session: OwnBroadcastStores,
+  address: string,
+  owed: Omit<OwedBroadcast, "operationId">,
+) {
+  const { db, sipaDeposits: store, operations, page } = session
+  const writes = { db, store, operations, now: () => page.now() }
+  const job = () => broadcastJob(store.view.get().records, address)
+  return {
+    job,
+    async replace(): Promise<void> {
+      if (job()) await dropBroadcast(writes, address)
+    },
+    owe: (txHash: string) => oweSentBroadcast(session, address, owed, txHash),
+    async land(): Promise<void> {
+      const held = job()
+      if (held) await landBroadcast(writes, held)
+    },
   }
 }

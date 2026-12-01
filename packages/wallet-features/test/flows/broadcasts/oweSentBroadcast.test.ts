@@ -8,15 +8,13 @@ import {
   broadcastJob,
   createOperations,
   createSipaDeposits,
-  dropBroadcast,
-  landBroadcast,
   loadRecords,
   memoryBackend,
   openDatabase,
   type OwedBroadcast,
 } from "@obsidion/front-core/headless"
 import { broadcastOperation } from "../../../src/flows/broadcasts/broadcastOperation"
-import { oweSentBroadcast } from "../../../src/flows/broadcasts/oweSentBroadcast"
+import { oweSentBroadcast, ownBroadcast } from "../../../src/flows/broadcasts/oweSentBroadcast"
 
 const ADDRESS = "0x00000000000000000000000000000000000000c3"
 const registration: Omit<OwedBroadcast, "operationId"> = {
@@ -40,15 +38,14 @@ async function open() {
   return {
     backend,
     session,
-    writes: { db, store: sipaDeposits, operations, now },
     job: () => broadcastJob(sipaDeposits.view.get().records, ADDRESS),
     commits: () => commits,
   }
 }
 
-describe("oweSentBroadcast", () => {
+describe("the broadcast this page sends itself", () => {
   it("replaces the earlier job and its Operation, then owes and lands its own in one write each", async () => {
-    const { session, writes, job, commits } = await open()
+    const { session, job, commits } = await open()
     const { sipaDeposits, operations } = session
     await sipaDeposits.oweBroadcast(ADDRESS, { ...registration, operationId: "earlier" })
     await operations.begin({
@@ -57,14 +54,15 @@ describe("oweSentBroadcast", () => {
       resumable: true,
     })
     operations.release("earlier")
+    const own = ownBroadcast(session, ADDRESS, registration)
 
     const before = commits()
-    await dropBroadcast(writes, ADDRESS)
+    await own.replace()
     expect(commits()).toBe(before + 1)
     expect(job()).toBeUndefined()
     expect(await operations.get("earlier")).toBeUndefined()
 
-    await oweSentBroadcast(session, ADDRESS, registration, "0xsent")
+    await own.owe("0xsent")
     expect(commits()).toBe(before + 2)
     const owed = job()
     expect(owed?.state).toBe("sent")
@@ -76,7 +74,7 @@ describe("oweSentBroadcast", () => {
     })
     expect(operations.live.get().size).toBe(0)
 
-    await landBroadcast(writes, owed!)
+    await own.land()
     expect(commits()).toBe(before + 3)
     expect(job()?.state).toBe("landed")
     expect(await operations.get(owed!.operationId!)).toMatchObject({ state: "settled" })
