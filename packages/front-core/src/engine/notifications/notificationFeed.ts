@@ -135,9 +135,15 @@ export interface NotificationSources extends BridgeSources {
   account?: string
   /**
    * Ended operations, dismissed ones included, and the ones still running. An entry another one
-   * covers stays hidden whatever the user did with the cover.
+   * covers stays hidden whatever the user did with the cover. `records` holds every operation,
+   * background ones included. A backup add's step reads its sends there, because a send the version
+   * 2 step carried runs in the background, and a sent withdrawal is not listed as running.
    */
-  operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
+  operations: {
+    ended: readonly OperationRecord[]
+    running: readonly OperationRecord[]
+    records: readonly OperationRecord[]
+  }
   /**
    * Every source above has loaded, so an entry missing from the list is gone, and the history replay
    * is in, so an entry listed later is new. A failed read of the backup adds counts as loaded: the
@@ -260,9 +266,7 @@ const backupAddEnding = (
  */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
-  // A move send that asks for an approval runs only from the user's tap, so it is listed, as is
-  // the pay's withdraw Operation.
-  const ops = operationIndex([...sources.operations.ended, ...sources.operations.running])
+  const ops = operationIndex(sources.operations.records)
   return sources.rotations.map((record) => {
     const id = backupAddId(record)
     const step = rotationStep(record, record.phase, ops)
@@ -713,7 +717,7 @@ export function backupAddEndings(
   events: ReadonlyMap<string, NotificationEvent>,
 ): NotificationEvent[] {
   if (sources.rotations === "unread") return []
-  const ops = operationIndex([...sources.operations.ended, ...sources.operations.running])
+  const ops = operationIndex(sources.operations.records)
   return sources.rotations.flatMap((record) => {
     const id = backupAddId(record)
     const outcome = backupAddEnd(record)

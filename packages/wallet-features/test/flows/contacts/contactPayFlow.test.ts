@@ -14,10 +14,14 @@ import {
   type ContactPayInputs,
 } from "../../../src/flows/contacts/contactPayFlow"
 import {
+  contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
   contactPaySavesPayee,
   contactPayStart,
   contactPayUpgraded,
   type ContactPayRoute,
+  type ContactPayState,
 } from "../../../src/flows/contacts/contactPayTransition"
 
 const ALICE: Contact = { name: "Alice", tag: "alice", address: "0x11", addressKind: "aztec-l2" }
@@ -137,14 +141,25 @@ describe("who the screen pays", () => {
     expect(w.flow.state.get().entry).toEqual(entry)
   })
 
-  it("finds nobody when the book can't be read, and logs the failure under its code", async () => {
+  it("leaves the person unavailable, not unfound, when the book can't be read", async () => {
+    const book = async (): Promise<readonly Contact[]> => {
+      throw new Error("closed")
+    }
+    const w = world({}, { book })
+    w.flow.start(w.shown.signal)
+    await vi.waitFor(() => expect(w.flow.state.get().lookupFailure).toBe("contact.unavailable"))
+    expect(w.flow.state.get().entry).toBeUndefined()
+  })
+
+  it("finds nobody for a request when the book can't be read, and logs the failure under its code", async () => {
     const closed = new Error("closed")
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const book = async (): Promise<readonly Contact[]> => {
       throw closed
     }
-    const w = await opened(world({}, { book }))
+    const w = await opened(world({ request: REQUEST }, { book }))
     expect(w.flow.state.get().entry).toBeNull()
+    expect(w.flow.state.get().lookupFailure).toBeUndefined()
     expect(warn).toHaveBeenCalledWith("[contact.unavailable]", closed)
   })
 
@@ -180,6 +195,76 @@ describe("who the screen pays", () => {
     const full = { mode: "send" as const, idOrTag: "alice", ...route }
     expect(contactPaySavesPayee({ ...contactPayStart(full), entry }, full)).toBe(saves)
   })
+
+  const UPGRADED = new Map([["alice", true]])
+  it.each<{
+    name: string
+    route: Partial<ContactPayRoute>
+    state: Partial<ContactPayState>
+    notFound: boolean
+    checking: boolean
+    blocked: boolean
+  }>([
+    {
+      name: "the book can't be read",
+      route: {},
+      state: { lookupFailure: "contact.unavailable" },
+      notFound: false,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "a request's payee isn't in the book",
+      route: { request: REQUEST },
+      state: { entry: null, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
+      blocked: false,
+    },
+    {
+      name: "nobody has the tag",
+      route: {},
+      state: { entry: null },
+      notFound: true,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "the upgrade is still read",
+      route: {},
+      state: { entry: ALICE },
+      notFound: false,
+      checking: true,
+      blocked: true,
+    },
+    {
+      name: "the send was refused",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED, refused: true },
+      notFound: false,
+      checking: false,
+      blocked: true,
+    },
+    {
+      name: "an upgraded person is found",
+      route: {},
+      state: { entry: ALICE, upgrades: UPGRADED },
+      notFound: false,
+      checking: false,
+      blocked: false,
+    },
+  ])(
+    "reads the form when $name: blocked $blocked",
+    ({ route, state, notFound, checking, blocked }) => {
+      const full = { mode: "send" as const, idOrTag: "alice", ...route }
+      const s = { ...contactPayStart(full), ...state }
+      expect({
+        notFound: contactPayNotFound(s, full),
+        checking: contactPayChecking(s, full),
+        blocked: contactPayBlocked(s, full),
+      }).toEqual({ notFound, checking, blocked })
+    },
+  )
 })
 
 describe("a submit", () => {
@@ -210,6 +295,25 @@ describe("a submit", () => {
     expect(w.reported).toEqual([])
     expect(w.ended).toEqual(["cancelled"])
     expect(w.events.map((e) => e.name)).not.toContain("action_failed")
+  })
+
+  it("stops a request whose client still builds when the screen goes: nothing goes and nothing is reported", async () => {
+    let asked: ContactPayArgs | undefined
+    const pay: ContactPayDeps["pay"] = (args) =>
+      new Promise((_, reject) => {
+        asked = args
+        if (args.mode === "request")
+          args.signal.addEventListener("abort", () => reject(new WalletError("aborted")))
+      })
+    const w = await opened(world({ mode: "request" }, { pay }))
+    void w.flow.submit()
+    await vi.waitFor(() => expect(asked).toBeDefined())
+
+    w.shown.abort()
+
+    await vi.waitFor(() => expect(w.ended).toEqual(["cancelled"]))
+    expect(w.reported).toEqual([])
+    expect(w.events.map((e) => e.name)).not.toContain("request_created")
   })
 
   it("sends a request, holds its success beat, then finishes", async () => {

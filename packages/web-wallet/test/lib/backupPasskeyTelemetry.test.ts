@@ -382,7 +382,7 @@ describe("the backup ceremony", () => {
           observe,
         }),
       ),
-    ).rejects.toThrow("not ES256")
+    ).rejects.toMatchObject({ code: "passkey.unsupportedAlgorithm" })
     expect(rows("backup_passkey_add")).toEqual([
       { outcome: "failed", provider: "icloud_keychain", device_bound: false },
     ])

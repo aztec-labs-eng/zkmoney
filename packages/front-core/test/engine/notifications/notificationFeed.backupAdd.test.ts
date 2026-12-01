@@ -1,19 +1,33 @@
 // @vitest-environment node
 /** A backup add's bell entry: live on the tracker's step, then how the add ended. */
 import { describe, expect, it } from "vitest"
-import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import {
+  createBackupRotations,
+  fundingLocalId,
+  type BackupRotationRecord,
+} from "../../../src/engine/backup/backupRotations"
 import {
   deriveNotifications,
   type NotificationSources,
 } from "../../../src/engine/notifications/notificationFeed"
+import { createOperations } from "../../../src/engine/operations/operations"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
-import { funding, fundingOp, signedRecord } from "../../__test-helpers__/backupRotation"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { encodeRecord, loadRecords } from "../../../src/engine/store/persistentStore"
+import {
+  funding,
+  fundingOp,
+  OWNER,
+  signedRecord,
+  word,
+} from "../../__test-helpers__/backupRotation"
 
 const NOW = 1_800_000_000_000
 
 const sources = (
   rotations: NotificationSources["rotations"],
-  running: OperationRecord[] = [],
+  records: readonly OperationRecord[] = [],
 ): NotificationSources => ({
   rows: [],
   links: [],
@@ -25,13 +39,13 @@ const sources = (
   moves: [],
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running },
+  operations: { ended: [], running: [], records },
   loaded: true,
   rotations,
 })
 
-const entryOf = (record: BackupRotationRecord, running: OperationRecord[] = []) => {
-  const entries = deriveNotifications(sources([record], running), new Map(), NOW)
+const entryOf = (record: BackupRotationRecord, records: readonly OperationRecord[] = []) => {
+  const entries = deriveNotifications(sources([record], records), new Map(), NOW)
   expect(entries).toHaveLength(1)
   return entries[0]!
 }
@@ -105,8 +119,8 @@ describe("a backup add's bell entry", () => {
 })
 
 describe("what a running add waits on", () => {
-  const waiting = (record: BackupRotationRecord, running: OperationRecord[] = []) =>
-    (entryOf(record, running).about as { waiting?: string }).waiting
+  const waiting = (record: BackupRotationRecord, records: OperationRecord[] = []) =>
+    (entryOf(record, records).about as { waiting?: string }).waiting
 
   it("waits on the user at the approval, at the payment, and at a send the pay did not cover", () => {
     expect(waiting(at("created"))).toBe("you")
@@ -137,5 +151,45 @@ describe("what a running add waits on", () => {
       pending: true,
       about: { step: 3, waiting: "delayed" },
     })
+  })
+})
+
+describe("a pay saved while it was in flight, once the version 2 step carried it", () => {
+  /** An add whose pay version 1 saved as `outcome`, opened as a session opens it. */
+  async function carried(phase: BackupRotationRecord["phase"], outcome: "pending" | "reverted") {
+    const pay = {
+      attemptId: "attempt-1",
+      localId: fundingLocalId("attempt-1"),
+      sentAt: NOW - 60_000,
+      session: "life-0",
+      expiresAtMs: NOW + 60_000,
+      outcome,
+      txHash: word(0x64),
+    }
+    const saved = encodeRecord({ ...at(phase), fundings: [pay] })
+    const db = openDatabase(
+      memoryBackend(
+        new Map([
+          ["acct/meta/backupRotations", "1"],
+          [`acct/backupRotations/${OWNER.toLowerCase()}`, saved],
+        ]),
+      ),
+    )
+    const operations = createOperations({ db, now: () => NOW })
+    const rotations = createBackupRotations({ db, after: operations.ready })
+    await rotations.ready
+    return { record: (await rotations.get(OWNER))!, ops: await loadRecords(operations.view) }
+  }
+
+  it("reads a pending pay as sent, on the funding step, and waits on nothing while it is young", async () => {
+    const { record, ops } = await carried("funded", "pending")
+    expect(ops).toMatchObject([{ background: true, state: "sent" }])
+    expect(entryOf(record, ops).about).toEqual({ kind: "backupAdd", step: 3 })
+  })
+
+  it("reads a reverted pay as failed, on the payment step, waiting on the user", async () => {
+    const { record, ops } = await carried("published", "reverted")
+    expect(ops).toMatchObject([{ background: true, state: "failed" }])
+    expect(entryOf(record, ops).about).toEqual({ kind: "backupAdd", step: 2, waiting: "you" })
   })
 })

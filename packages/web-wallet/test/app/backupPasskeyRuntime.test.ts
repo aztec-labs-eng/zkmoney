@@ -47,7 +47,10 @@ import {
   type BackupFlowReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
-import { creatorLinkFor } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import {
+  creatorLinkFor,
+  recoverSponsoredLink,
+} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import {
   backupUserName,
   buildBackupAddDeps,
@@ -523,6 +526,7 @@ describe("the move's paylinks", () => {
       }),
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
+      networkId: "0xnet",
     } as unknown as ObsidionWallet
     const session = sessionWith(undefined, wallet)
     for (const row of links) await session.paylinks.put(row)
@@ -617,6 +621,26 @@ describe("the move's paylinks", () => {
     } finally {
       h.auth.providerFor = providerFor
     }
+  })
+  it.each([
+    ["in the background when the pay's approval covers it", false, false],
+    ["as the user's own when it asks the user", true, true],
+  ])("takes a link back %s", async (_, prompt, listed) => {
+    const { session, deps } = await linkDeps(link(1))
+    fakes.recover.mockImplementationOnce(recoverSponsoredLink as never)
+    const { operations } = session
+    let running: { listed: boolean; tabBound: boolean } | undefined
+    // The claim runs once the refund's Operation began, and its throw stops the refund there.
+    const stop = new Error("stop")
+    const claim = async () => {
+      running = {
+        listed: operations.running.get().some((op) => op.operationId === "op-move"),
+        tabBound: operations.tabBound.get()?.operationId === "op-move",
+      }
+      throw stop
+    }
+    await expect(deps.move.refund(fragment(1), attempt({ prompt, claim }))).rejects.toBe(stop)
+    expect(running).toEqual({ listed, tabBound: listed })
   })
 })
 

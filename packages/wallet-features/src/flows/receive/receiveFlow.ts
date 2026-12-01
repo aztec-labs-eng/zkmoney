@@ -10,13 +10,16 @@ import {
   memoryStore,
   normalizeAmountInput,
   parseRequestAmount,
+  requestAmountBucket,
   type ContactRow,
   type IdentityView,
   type ReadonlyStore,
   type ReceiveCode,
   type Session,
+  type WalletPlatform,
 } from "@obsidion/front-core/headless"
 import { clearCode, openCode, setCodeAmount, type CodeDeps } from "../../receive/receiveCode"
+import { RecipientNotUpgradedError, type ContactRequest } from "../contacts/contactPay"
 import type { CodeWrite } from "./receiveCodeTask"
 import {
   RECEIVE_SCREEN,
@@ -33,6 +36,8 @@ const SETTLE_MS = 800
 export interface ReceiveInputs {
   /** The account's contacts: a private payment names its payer from them. */
   contacts: readonly ContactRow[]
+  /** Leaves for Requests, where a contact request that went shows. */
+  openRequests: () => void
 }
 
 /** Dev demo: what stands in for the code of the account's name, and a payment to show. */
@@ -44,8 +49,9 @@ export type ReceiveSession = Pick<
 > & {
   /** Read while a code's address waits for a payment, so the rail checks it on its watch cadence. */
   sipaPipeline: Pick<NonNullable<Session["sipaPipeline"]>, "observedAt"> | null
-  /** The account's name, whose code the dev demo stands in for. */
+  /** The account's name: the code the dev demo stands in for, and who a contact request is from. */
   identity: ReadonlyStore<IdentityView>
+  page: { platform: { telemetry: Pick<WalletPlatform["telemetry"], "event"> } }
 }
 
 export interface ReceiveView extends ReceiveScreenState {
@@ -57,18 +63,31 @@ export interface ReceiveFlow {
   state: ReadonlyStore<ReceiveView>
   setAmount(value: string): void
   setNote(value: string): void
-  /** Drops the code's amount and note. */
-  clearAmount(): Promise<void>
   /** Leaves the receipt for the next code. */
   showCode(): void
+  /**
+   * Requests the typed amount from a contact, who shows as sending while the request waits for the
+   * wallet, then drops the code's amount: the contact's request is the one row, and a code holding
+   * the same amount would be a second. A request that doesn't go leaves its failure in the state,
+   * `aborted` once the screen goes while it waits. Once the request went, it leaves for Requests
+   * only while the screen still shows.
+   */
+  requestContact(tag: string): Promise<void>
   start(signal: AbortSignal): void
 }
+
+/** Sends a contact a request, waiting for what it needs until `signal` aborts. */
+export type RequestContact = (args: ContactRequest, signal: AbortSignal) => Promise<void>
 
 /** The form's amount: empty is any amount, and null is one that doesn't read. */
 const formAmount = (amount: string) => (amount.trim() ? parseRequestAmount(amount) : 0)
 
 export function openReceiveFlow(
-  { session, demo }: { session: ReceiveSession; demo?: ReceiveDemo },
+  {
+    session,
+    demo,
+    request,
+  }: { session: ReceiveSession; demo?: ReceiveDemo; request: RequestContact },
   latest: () => ReceiveInputs,
 ): ReceiveFlow {
   const work = session.receiveCode
@@ -108,6 +127,12 @@ export function openReceiveFlow(
       () => dispatch({ type: "submitFailed" }),
     )
   }
+  /** Drops the code's amount and note. */
+  const clearAmount = async () => {
+    if (!current) return
+    const deps = await codeDeps(current)
+    if (deps) await work.write(deps, clearCode, current)
+  }
   const paid = (code: ReceiveCode, found: Omit<PaidCode, "hadAddress">) => {
     visits.apply({ type: "paid", visit: visits.visit.get().id, requestId: code.requestId })
     dispatch({ type: "paid", payment: { ...found, hadAddress: !!code.address } })
@@ -145,10 +170,40 @@ export function openReceiveFlow(
     ),
     setAmount: (value) => dispatch({ type: "amount", value: normalizeAmountInput(value) }),
     setNote: (value) => dispatch({ type: "note", value }),
-    async clearAmount() {
-      if (!current) return
-      const deps = await codeDeps(current)
-      if (deps) await work.write(deps, clearCode, current)
+    async requestContact(tag) {
+      const signal = current
+      const { amount, note } = screen.get()
+      const parsed = parseRequestAmount(amount)
+      dispatch({ type: "requesting", tag })
+      try {
+        const requesterTag = session.identity.get().value?.handle
+        if (!requesterTag) throw new WalletError("contact.unavailable", "no requester tag")
+        if (!parsed) throw new WalletError("request.invalidAmount", amount)
+        if (!signal) throw new WalletError("aborted", "the receive screen has not shown")
+        const args = {
+          tag,
+          requesterTag,
+          amountDisplay: String(parsed),
+          note: note.trim() || undefined,
+        }
+        await request(args, signal)
+      } catch (e) {
+        dispatch(
+          e instanceof RecipientNotUpgradedError
+            ? { type: "requestRefused", tag }
+            : {
+                type: "requestFailed",
+                failure: e instanceof WalletError ? { code: e.code, data: e.data } : {},
+              },
+        )
+        return
+      }
+      session.page.platform.telemetry.event("request_created", {
+        source: "contact",
+        amount_bucket: requestAmountBucket(parsed),
+      })
+      await bestEffort("unknown", clearAmount())
+      if (!signal.aborted) latest().openRequests()
     },
     showCode() {
       dispatch({ type: "receiptSeen" })
