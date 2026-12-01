@@ -380,9 +380,12 @@ async function backupFromPointer(
   return undefined
 }
 
-/** `read` within the recovery budget; undefined, with the reason logged, when it does not answer. */
+/**
+ * `read` within the recovery budget, given the signal that budget and `cancels` end; undefined,
+ * with the reason logged, when it does not answer.
+ */
 async function recoveryWithinBudget<T>(
-  read: () => Promise<T | undefined>,
+  read: (stop: AbortSignal) => Promise<T | undefined>,
   source: string,
   cancels: readonly AbortSignal[],
 ): Promise<T | undefined> {
@@ -392,6 +395,27 @@ async function recoveryWithinBudget<T>(
     console.warn(`[oxideOnboarding] ${source}: ${outcome.kind}; asking the passkey again`)
   }
   return undefined
+}
+
+/**
+ * The account record sealed under `msk`, read within the recovery budget and ended by any of
+ * `cancels`. A read that does not answer rejects, so an anchor that cannot answer never reads as
+ * absent.
+ */
+async function recordWithinBudget(
+  logs: RecoveryLogs,
+  msk: Fr,
+  cancels: readonly AbortSignal[],
+): Promise<AccountRecord | undefined> {
+  const outcome = await withinBudget(
+    (stop) => recordUnder(logs, msk, stop),
+    RECOVERY_READ_BUDGET_MS,
+    cancels,
+  )
+  if (outcome.kind === "value") return outcome.value
+  if (outcome.kind === "read-failed") throw outcome.error
+  if (outcome.kind === "cancelled") throw gateCancelled()
+  throw new WalletError("timeout", `account record timed out after ${RECOVERY_READ_BUDGET_MS}ms`)
 }
 
 /**
@@ -699,9 +723,9 @@ async function enterOnce(
   const logs = page.recoveryLogs
   let installedKey: InstalledKey | undefined
   let backupKey: RecoverResult | undefined
+  const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
   if (isUnsettled(begun)) {
     throwIfEnded()
-    const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
     const installed = await installedKeyFor(
       platform.passkey,
       begun,
@@ -716,7 +740,7 @@ async function enterOnce(
     // names its key and the whole set.
     if (installed === "none") {
       installedKey = await recoveryWithinBudget(
-        () => recordedKeyFor(begun, logs, options.signal),
+        (stop) => recordedKeyFor(begun, logs, stop),
         "recorded key",
         cancels,
       )
@@ -734,7 +758,7 @@ async function enterOnce(
     // user handle.
     if (installed === "none" && !installedKey && !backupKey) {
       backupKey = await recoveryWithinBudget(
-        () => backupFromPointer(begun, logs, options.signal),
+        (stop) => backupFromPointer(begun, logs, stop),
         "recovery pointer",
         cancels,
       )
@@ -774,7 +798,7 @@ async function enterOnce(
     tiers:
       options.tiers ??
       enterTiers(config, page.now, generations, grant, addressesFor, (msk) =>
-        recordUnder(logs, msk),
+        recordWithinBudget(logs, msk, cancels),
       ),
     identity: generations,
     retiredAddress: addressesFor,
@@ -894,7 +918,7 @@ async function enterOnce(
     // The tag the account record names, when the registration it was written for never landed.
     const recorded = await bestEffort(
       "recovery.recordUnread",
-      recordUnder(logs, msk, options.signal),
+      recordWithinBudget(logs, msk, cancels),
     )
     return {
       entered: false,

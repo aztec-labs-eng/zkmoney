@@ -13,6 +13,9 @@ const logsOver = (load: (tag: Fr) => Promise<Fr[][]>): RecoveryLogs =>
 export const recoveryLogsHolding = (posts: readonly RecoveryEntry[] = []): RecoveryLogs =>
   logsOver(async (tag) => posts.filter((post) => post.tag.equals(tag)).map((post) => post.payload))
 
+/** The recovery logs of a node that never answers a read. */
+export const stalledRecoveryLogs = (): RecoveryLogs => logsOver(() => new Promise(() => {}))
+
 /** The recovery logs of a node that answers no read. */
 export const unreadRecoveryLogs = (error: Error): RecoveryLogs =>
   logsOver(() => Promise.reject(error))
