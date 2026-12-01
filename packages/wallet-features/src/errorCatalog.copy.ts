@@ -55,6 +55,7 @@ export default {
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.invalidAmount": "Enter a valid amount",
+  "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
   "messaging.anotherTab": "Wallet open in another tab — messaging paused here",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed": "Messaging couldn't start — it will retry when you return to this tab",

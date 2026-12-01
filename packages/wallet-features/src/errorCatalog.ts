@@ -67,6 +67,7 @@ export const errorCatalog = {
   "request.invalidAmount": { words: copy["request.invalidAmount"] },
   "request.deploymentUnread": {},
   "receive.addressUnread": {},
+  "receive.cardUnsaved": { words: copy["receive.cardUnsaved"] },
   "amount.belowUnit": {},
   "messaging.anotherTab": { words: copy["messaging.anotherTab"] },
   "messaging.unsupported": { words: copy["messaging.unsupported"] },
