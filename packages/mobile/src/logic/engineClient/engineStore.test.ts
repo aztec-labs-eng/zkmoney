@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 15,
+  protocol: 16,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -91,7 +91,7 @@ test("follows the page's own Store before any sign-in, and keeps it through one"
   )
 })
 
-test("shows the account with the activity and contacts the page posts for it", () => {
+test("shows the account with the activity, contacts and notifications the page posts for it", () => {
   const { native, asked, post } = fakeNative()
   const client = createEngineClient(native)
   assert.deepEqual(asked, [])
@@ -99,13 +99,21 @@ test("shows the account with the activity and contacts the page posts for it", (
   assert.deepEqual(asked.sort(), [
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"notifications","store":"notifications"}',
   ])
   assert.deepEqual(client.getState()?.account, { address: "0x1", tag: "ana" })
   const activity = { items: [], complete: true }
   const contacts = { all: [], recent: [], complete: true }
-  post("onStores", { values: JSON.stringify({ activity, contacts }) })
+  const notifications = { items: [] }
+  post("onStores", { values: JSON.stringify({ activity, contacts, notifications }) })
   const shown = client.getState()
-  assert.deepEqual(shown?.account, { address: "0x1", tag: "ana", activity, contacts })
+  assert.deepEqual(shown?.account, {
+    address: "0x1",
+    tag: "ana",
+    activity,
+    contacts,
+    notifications,
+  })
   assert.equal(client.getState(), shown)
   post("onState", { state: JSON.stringify(signedIn("0x2")) })
   assert.deepEqual(client.getState()?.account, { address: "0x2", tag: "ana" })
@@ -129,6 +137,7 @@ test("asks again with the next state for a Store whose subscribe failed", async 
   assert.deepEqual(asked.sort(), [
     'storeSubscribe {"id":"activity","store":"activity"}',
     'storeSubscribe {"id":"contacts","store":"contacts"}',
+    'storeSubscribe {"id":"notifications","store":"notifications"}',
   ])
 })
 

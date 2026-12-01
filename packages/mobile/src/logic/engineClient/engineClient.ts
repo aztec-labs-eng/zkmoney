@@ -5,6 +5,7 @@ import type {
   EngineActivity,
   EngineContacts,
   EngineMethod,
+  EngineNotifications,
   EngineReply,
   EngineRequests,
   EngineState,
@@ -19,7 +20,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 15
+export const PROTOCOL: ProtocolVersion = 16
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -27,13 +28,15 @@ export interface WalletAccount extends EngineAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** The bell. Absent until the page lists it. */
+  notifications?: EngineNotifications
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts"]
+const FOLDED: readonly StoreName[] = ["activity", "contacts", "notifications"]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
@@ -313,12 +316,14 @@ export function createEngineClient(native: EngineNative): EngineClient {
     if (!state?.account) return state
     const activity = value("activity")
     const contacts = value("contacts")
+    const notifications = value("notifications")
     return {
       ...state,
       account: {
         ...state.account,
         ...(activity && { activity }),
         ...(contacts && { contacts }),
+        ...(notifications && { notifications }),
       },
     }
   }

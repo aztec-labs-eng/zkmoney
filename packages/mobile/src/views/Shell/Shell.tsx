@@ -1,4 +1,6 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
@@ -35,6 +37,7 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { unreadCount } from "../../logic/notifications/notifications"
 import type { Reports } from "../../logic/report/report"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -42,8 +45,12 @@ import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
-/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+/**
+ * A page with its own head, as Receive, Send, Contacts, Settings and Notifications have, so the top
+ * bar and the tab bar step aside.
+ */
 const bare = (page: Page) =>
+  page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
   page === "send" ||
@@ -82,6 +89,8 @@ interface Props {
   onAction(action: SearchAction): void
   /** Opens the scanner. */
   onScan(): void
+  /** Opens the bell's page. */
+  onNotifications(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -127,6 +136,7 @@ export function Shell({
   onDetail,
   onAction,
   onScan,
+  onNotifications,
   swipeBack,
   onSwipedBack,
   signingOut,
@@ -159,6 +169,7 @@ export function Shell({
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
+  const unread = unreadCount(account?.notifications)
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
@@ -247,6 +258,26 @@ export function Shell({
           onPress={() => {
             Keyboard.dismiss()
             onScan()
+          }}
+        />
+      )}
+      {!searching && (
+        <RoundButton
+          big
+          icon="bell"
+          iconSize={size.menuIcon}
+          label={
+            unread > 0
+              ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                  count: unread,
+                })}`
+              : notificationsCopy.bell.label
+          }
+          disabled={!account}
+          dot={unread > 0}
+          onPress={() => {
+            Keyboard.dismiss()
+            onNotifications()
           }}
         />
       )}
