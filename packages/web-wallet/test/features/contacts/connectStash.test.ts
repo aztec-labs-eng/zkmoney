@@ -252,7 +252,7 @@ describe("confirmConnect", () => {
       }),
     )
     await settle()
-    expect(result).toEqual({ kind: "error", code: "connect.invalid" })
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sent).toEqual([])
   })
 

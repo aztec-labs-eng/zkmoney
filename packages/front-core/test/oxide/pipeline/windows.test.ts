@@ -311,10 +311,15 @@ describe("observation windows", () => {
     expect(await w.cursor()).toBe(w.l1.head)
   })
 
-  it("logs a SIPA whose scan threw with its address", async () => {
+  it("logs a SIPA whose scan threw with its address, and leaves it to re-read from its window", async () => {
     const w = await pipelineWorld()
+    await setCursor(w, w.l1.head - 1n)
     const sipa = await w.derive(salt(1))
-    await w.saved(sipa, { phase: "broadcast", intent: "registration" })
+    await w.saved(sipa, {
+      phase: "broadcast",
+      intent: "registration",
+      observedFrom: (w.l1.head - 1_000n).toString(),
+    })
     w.pay(sipa.address, ONE)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     warn.mockClear()
@@ -326,6 +331,9 @@ describe("observation windows", () => {
     })
 
     expect(result).toMatchObject({ failed: 1 })
+    expect(await w.get(sipa.address)).toMatchObject({
+      rescanFrom: (w.l1.head - 1n - OVERLAP).toString(),
+    })
     const scanned = warn.mock.calls
       .filter(([label]) => label === "[scan.incomplete]")
       .map(([, error]) => (error as WalletError).detail?.toLowerCase())

@@ -12,6 +12,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex } from "viem"
 import type { PrivateKeyAccount } from "viem/accounts"
 import {
+  answeringKey,
   activeWithdrawalFee,
   type AccountPasskeys,
   type AnchorTier,
@@ -31,6 +32,7 @@ import {
   type KeyedSession,
   type PageChainCore,
   type PageIdentityConfig,
+  PasskeyEnvelopeError,
   type RegistrationConfig,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -57,6 +59,7 @@ import {
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { ContractService, ObsidionWallet, ObsidionAccount } from "@obsidion/sdk"
 import type { AskRules } from "../../registration/registrationAsk"
+import { lookupPasskeyByTag, type PasskeyByTagLookup, type TagPage } from "./findPasskeyByTag"
 import type { RegistrationPayloads } from "../broadcasts/registrationExecutor"
 import { GateCancelledError, type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
 import { markMovedAccount, movedAccount, type MovedAccount } from "../identity/movedAccount"
@@ -199,6 +202,9 @@ export class PasskeySetUnreadError extends Error {
 /** How long a sign-in waits for the L1 accounts to name the passkey's key before asking the passkey again. */
 const INSTALLED_KEY_BUDGET_MS = 5_000
 
+/** How long a sign-in waits for the account its passkey's user handle names before asking again. */
+const BACKUP_LOOKUP_BUDGET_MS = 5_000
+
 type BudgetOutcome<T> =
   | { kind: "value"; value: T }
   | { kind: "timeout" }
@@ -236,11 +242,53 @@ async function withinBudget<T>(
 }
 
 /**
+ * The backup key of the account the passkey's user handle names, settled and its envelope opened
+ * from the one assertion. Undefined when the name reads no account that installed this credential
+ * as a backup, the read fails, times out or is cancelled, or that account refuses the assertion (its
+ * envelope does not open, or its key is not the signature's): the sign-in goes on as a root's. A
+ * cancel is reported by the caller's own check, and any other error ends the attempt.
+ */
+async function backupNamedByHandle(
+  authErrors: Pick<WalletPlatform["authErrors"], "isHintedKeyMismatch">,
+  recovered: UnsettledRecovery,
+  userHandle: string,
+  lookup: (tag: string) => Promise<PasskeyByTagLookup>,
+  cancels: readonly AbortSignal[],
+): Promise<RecoverResult | undefined> {
+  const outcome = await withinBudget(() => lookup(userHandle), BACKUP_LOOKUP_BUDGET_MS, cancels)
+  if (outcome.kind === "timeout" || outcome.kind === "read-failed") {
+    console.warn(
+      `[oxideOnboarding] backup by user handle: ${outcome.kind}; asking the passkey again`,
+    )
+  }
+  if (outcome.kind !== "value") return undefined
+  const found = outcome.value
+  if (found.kind !== "resolved") return undefined
+  if (answeringKey(found.keys, recovered.credentialId)?.by !== "hash") return undefined
+  const { account, l2Address, keys } = found
+  try {
+    return await recovered.adopt({ account, l2Address, keys })
+  } catch (err) {
+    const refusal =
+      err instanceof PasskeyEnvelopeError
+        ? "envelope"
+        : authErrors.isHintedKeyMismatch(err)
+        ? "key-mismatch"
+        : undefined
+    if (!refusal) throw err
+    console.warn(
+      `[oxideOnboarding] backup by user handle: ${refusal} refused; asking the passkey again`,
+    )
+    return undefined
+  }
+}
+
+/**
  * The key the L1 accounts of `recovered`'s master keys installed, when they name exactly one of its
- * two possible keys within the budget, with that account's whole key set; `undefined` when none
- * does, or the read times out or fails, and the passkey is asked again. Several holding accounts
- * end the attempt as ambiguous, and a holding account whose set could not be read in full ends it
- * as unread, both before any second prompt. A cancel is reported by the caller's own check.
+ * two possible keys within the budget, with that account's whole key set; `"none"` when none does,
+ * and `"unread"` when the read times out or fails, and the passkey is asked again. Several holding
+ * accounts end the attempt as ambiguous, and a holding account whose set could not be read in full
+ * ends it as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
 async function installedKeyFor(
   passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
@@ -249,7 +297,7 @@ async function installedKeyFor(
   registry: Hex,
   accountFactories: readonly Hex[],
   cancels: readonly AbortSignal[],
-): Promise<InstalledKey | undefined> {
+): Promise<InstalledKey | "none" | "unread"> {
   const masterKeys = [recovered.candidates.first, recovered.candidates.second].filter(
     (msk): msk is Fr => msk !== undefined,
   )
@@ -268,7 +316,7 @@ async function installedKeyFor(
     if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
     if (read.kind === "ambiguous") throw passkey.ambiguousPasskey()
     if (read.kind === "incomplete") throw new PasskeySetUnreadError()
-    return undefined
+    return "none"
   }
   // The error's text can carry the RPC URL, so only its class is logged.
   if (outcome.kind === "timeout") {
@@ -279,7 +327,7 @@ async function installedKeyFor(
       `[oxideOnboarding] installed passkey key: read-failed (${name}); asking the passkey again`,
     )
   }
-  return undefined
+  return "unread"
 }
 
 /**
@@ -435,7 +483,7 @@ type EnterPage = RegistrationPage &
       WalletPlatform,
       "passkey" | "errors" | "authErrors" | "identityMap" | "telemetry"
     >
-  }
+  } & Pick<TagPage, "chain">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -480,6 +528,8 @@ export async function enterWithPasskey(
     restoreCache?: boolean
     /** The attempt this sign-in runs as, so its requests are reported as that attempt's. */
     own?: unknown
+    /** Reads a tag's installed keys; a backup's user handle names its account through it. */
+    lookup?: (tag: string) => Promise<PasskeyByTagLookup>
   },
 ): Promise<EnterResult> {
   // Set once a backup passkey's envelope opened: every end after that is this backup sign-in's.
@@ -533,10 +583,11 @@ async function enterOnce(
   // candidate is derived, because the address depends on it.
   const generations = await generationsRead
   let installedKey: InstalledKey | undefined
+  let backupKey: RecoverResult | undefined
   if (isUnsettled(begun)) {
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
-    installedKey = await installedKeyFor(
+    const installed = await installedKeyFor(
       platform.passkey,
       begun,
       page,
@@ -545,8 +596,18 @@ async function enterOnce(
       cancels,
     )
     throwIfEnded()
+    if (typeof installed === "object") installedKey = installed
+    // A backup's PRF derives no account; the account its handle names may hold it as a backup.
+    // A read that stalled or failed says nothing either way, so the passkey is asked again at once.
+    const { userHandle } = begun
+    if (installed === "none" && userHandle) {
+      const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
+      backupKey = await backupNamedByHandle(platform.authErrors, begun, userHandle, lookup, cancels)
+      throwIfEnded()
+    }
   }
-  const recovered = await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey)
+  const recovered =
+    backupKey ?? (await settleRecovery(begun, options.gate, attemptFrom(attempt), installedKey))
   backup.facts = recovered.backupFacts
   throwIfEnded()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(recovered)))

@@ -11,8 +11,13 @@ export interface SheetAction {
   testId?: string
 }
 
-/** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done. */
-export type SheetHero = "key" | "protected" | "warning" | "error" | "success"
+/**
+ * key = a step of a flow; ready = a step done, the flow going on; protected = an account's
+ * passkeys in place; warning = a wait or a fix; error = a failure; success = done.
+ */
+export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success"
+
+const HERO_BADGE = { key: "key-fill", ready: "check" } as const
 
 export interface SheetShellProps {
   hero: SheetHero
@@ -34,9 +39,10 @@ export interface SheetShellProps {
 function SheetHeroMark({ hero }: { hero: SheetHero }) {
   switch (hero) {
     case "key":
+    case "ready":
       return (
         <span className="zkm-sheet-shell__key" aria-hidden>
-          <Icon name="key-fill" size={32} color="#fff" />
+          <Icon name={HERO_BADGE[hero]} size={32} color="#fff" />
         </span>
       )
     case "protected":

@@ -120,6 +120,32 @@ describe("fundDeposit record", () => {
   })
 })
 
+describe("fundDeposit balance check", () => {
+  it("requests no transfer the balance no longer covers, and carries the balance it read", async () => {
+    const short: L1TokenBalance = {
+      raw: 10n ** 18n,
+      value: 1,
+      display: "1 DAI",
+      symbol: "DAI",
+      decimals: 18,
+    }
+    const params = {
+      target: { address: SIPA, name: "river" },
+      amountDisplay: "2.5",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "DAI",
+      preflight: async () => {},
+    }
+    await expect(
+      fundDeposit(params as unknown as FundDepositParams, { ...deps, balance: async () => short }),
+    ).rejects.toMatchObject({
+      code: "deposit.insufficientBalance",
+      data: { raw: "1000000000000000000", display: short.display, symbol: "DAI", decimals: "18" },
+    })
+    expect(writes).toEqual([])
+  })
+})
+
 describe("fundDeposit hold before the wallet prompt", () => {
   const params = (beforeSend: () => Promise<void>) => ({
     target: { address: SIPA, name: "river" },

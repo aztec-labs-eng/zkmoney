@@ -133,7 +133,7 @@ export const copy = {
     },
     points: {
       providers:
-        "Passkeys are stored in your favorite password manager. iCloud Keychain, Google Password Manager, 1Password or a YubiKey 5 are all supported with more coming.",
+        "Use your favorite password manager or a security key. iCloud Keychain, Google Password Manager and 1Password are supported, and so are YubiKey 5, Trezor and Ledger security keys, with more coming.",
       phishing: "No more spoofing attacks. Your passkey only works on zk.money.",
       noCopy: "zk.money never has access to your passkey by design.",
     },

@@ -36,13 +36,15 @@ export function receivedClaimTerms(
  * A ticket-funded registration keeps its link either way. Renewed terms the link cannot pay, or
  * that price another fee, block it (`ticketRefused`); terms it can pay lift the block; terms that
  * carry no schedule leave it as it was.
+ *
+ * `saved` settles once the terms write does.
  */
 export function rememberReissuedClaim(
   rules: AskRules,
   registrations: TermsWriter,
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "fee" | "terms">,
   claim: Pick<NameClaimResponse, "hold" | "terms">,
-): { ticketRefused: boolean } {
+): { ticketRefused: boolean; saved: Promise<unknown> } {
   const stored = record.terms
   const funded = registrationOffer(stored).funding === "paylink"
   const fundable = stored?.paylinkDeposit
@@ -51,20 +53,22 @@ export function rememberReissuedClaim(
   if (claim.terms && BigInt(claim.terms.fee) !== BigInt(record.fee)) {
     // Terms priced for another fee cannot register this address, so the stored quote stands; a
     // link-funded registration is blocked on them all the same, since its link cannot pay them.
-    if (funded && stored && !stored.paylinkBlocked)
-      void bestEffort(
-        "unknown",
-        updateRegistrationTerms(registrations, record, { paylinkBlocked: true }),
-      )
-    return { ticketRefused: funded }
+    const saved =
+      funded && stored && !stored.paylinkBlocked
+        ? bestEffort(
+            "unknown",
+            updateRegistrationTerms(registrations, record, { paylinkBlocked: true }),
+          )
+        : Promise.resolve()
+    return { ticketRefused: funded, saved }
   }
   // A claim carrying no schedule refreshes the deadline and leaves the stored schedule standing.
-  void bestEffort(
+  const saved = bestEffort(
     "unknown",
     updateRegistrationTerms(registrations, record, {
       ...receivedClaimTerms(rules, claim),
       ...(funded && claim.terms ? { paylinkBlocked: !fundable } : {}),
     }),
   )
-  return { ticketRefused: funded && claim.terms !== undefined && !fundable }
+  return { ticketRefused: funded && claim.terms !== undefined && !fundable, saved }
 }

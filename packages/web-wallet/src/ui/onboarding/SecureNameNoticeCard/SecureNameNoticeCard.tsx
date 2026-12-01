@@ -25,6 +25,7 @@ import {
   type RailStage,
 } from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import styles from "./SecureNameNoticeCard.module.css"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
@@ -136,6 +137,15 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
       }
       onClose={props.onClose}
     />
+  )
+}
+
+/** A banner at work leads with its spinner, where the eye starts reading. */
+function BannerLoader({ testId }: { testId?: string }) {
+  return (
+    <span className={styles.loader} data-testid={testId}>
+      <Spinner size={20} color="#fff" />
+    </span>
   )
 }
 
@@ -264,17 +274,16 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.activateLabel, { tag })}
         onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">{title}</span>
-          <span className="ww-banner__body">{body}</span>
+        <span className={styles.lead}>
+          {submitted && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">{title}</span>
+            <span className="ww-banner__body">{body}</span>
+          </span>
         </span>
         <img src={paylinkCoins} alt="" />
         <span className="ww-banner__chevron">
-          {submitted ? (
-            <Spinner size={12} color="#fff" />
-          ) : (
-            <Icon name="chevron-right" size={12} color="#fff" />
-          )}
+          <Icon name="chevron-right" size={12} color="#fff" />
         </span>
       </button>
     )
@@ -297,28 +306,24 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.recovery.label, { tag: record.tag })}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
-          </span>
-          <span className="ww-banner__body">
-            {needsRefund
-              ? refunded
-                ? copy.recovery.refunded
-                : copy.recovery.recover
-              : fmt(copy.recovery.pending, { tag: record.tag })}
+        <span className={styles.lead}>
+          {!needsRefund && <BannerLoader testId="deposit-detected" />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
+            </span>
+            <span className="ww-banner__body">
+              {needsRefund
+                ? refunded
+                  ? copy.recovery.refunded
+                  : copy.recovery.recover
+                : fmt(copy.recovery.pending, { tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span
-          className="ww-banner__chevron"
-          {...(needsRefund ? {} : { "data-testid": "deposit-detected" })}
-        >
-          {needsRefund ? (
-            <Icon name="chevron-right" size={8.5} color="#fff" />
-          ) : (
-            <Spinner size={12} color="#fff" />
-          )}
+        <span className="ww-banner__chevron">
+          <Icon name="chevron-right" size={8.5} color="#fff" />
         </span>
       </button>
     )
@@ -341,21 +346,25 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
               : navigate(`/claim/${record.tag}`))
           }
         >
-          <span className="ww-banner__text">
-            <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
-            <span className="ww-banner__body">
-              {stuck
-                ? copy.fundsIn.stuck
-                : fmt(copy.fundsIn.stage, {
-                    stage:
-                      rail ?? (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
-                    moment,
-                  })}
+          <span className={styles.lead}>
+            <BannerLoader testId="deposit-detected" />
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
+              <span className="ww-banner__body">
+                {stuck
+                  ? copy.fundsIn.stuck
+                  : fmt(copy.fundsIn.stage, {
+                      stage:
+                        rail ??
+                        (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
+                      moment,
+                    })}
+              </span>
             </span>
           </span>
           <img src={paylinkCoins} alt="" />
-          <span className="ww-banner__chevron" data-testid="deposit-detected">
-            <Spinner size={12} color="#fff" />
+          <span className="ww-banner__chevron">
+            <Icon name="chevron-right" size={12} color="#fff" />
           </span>
         </button>
         {detailOpen && (
@@ -396,24 +405,25 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         disabled={checking}
         onClick={() => session.claims.request(linkFunding.fragment)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
-          </span>
-          <span className="ww-banner__body">
-            {checking
-              ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
-              : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+        <span className={styles.lead}>
+          {checking && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
+            </span>
+            <span className="ww-banner__body">
+              {checking
+                ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
+                : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span className="ww-banner__chevron">
-          {checking ? (
-            <Spinner size={12} color="#fff" />
-          ) : (
+        {!checking && (
+          <span className="ww-banner__chevron">
             <Icon name="chevron-right" size={12} color="#fff" />
-          )}
-        </span>
+          </span>
+        )}
       </button>
     )
   }

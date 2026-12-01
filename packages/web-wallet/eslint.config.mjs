@@ -15,6 +15,8 @@ const lint = migrated({
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
+  pageTime: ["src/platform/**", "src/dev/**"],
+  timerFree: ["src/platform/**", "src/dev/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
@@ -45,7 +47,6 @@ const lint = migrated({
     "src/errors/ErrorModalHost.tsx",
     "src/ui/limits/AboutLimitsSheet.tsx",
     "src/main.tsx",
-    "src/profiling/ProfilePanel.tsx",
     "src/ui/shell/BootErrorScreen.tsx",
     "src/ui/parts/BrandLockup.tsx",
     "src/ui/shell/ConfigNotice.tsx",
@@ -53,7 +54,6 @@ const lint = migrated({
     "src/ui/parts/EndpointsModal.tsx",
     "src/ui/parts/FeedbackModals.tsx",
     "src/ui/parts/L1AddressLabel.tsx",
-    "src/ui/identity/LocalPasskeyHint.tsx",
     "src/ui/parts/LogoutBlockedModal.tsx",
     "src/ui/parts/LogoutModal.tsx",
     "src/ui/parts/OnboardingLayout.tsx",
@@ -183,4 +183,14 @@ export default [
   // viewportSettled waits for the visual viewport to stop resizing, and no event marks that end, so
   // its quiet window and its cap stay timers. The file says why beside them.
   { files: ["src/ui/parts/viewportSettled.ts"], rules: { "local/timer-in-view": "off" } },
+  // The browser platform is where the Page's clock comes from, so it hands `Date.now` to the page.
+  { files: ["src/platform/browserPlatform.ts"], rules: { "local/wall-clock": "off" } },
+  // The past-user proof worker runs in its own realm, with no Page to read the time from.
+  {
+    files: ["src/platform/pastUser/pastUserProof.worker.ts"],
+    rules: { "local/wall-clock": "off" },
+  },
+  // noEventWait waits for what the wallet cannot wait on, such as kv-store's OPFS pool, whose lock
+  // name kv-store keeps private, so its wait stays a timer. Every caller says what it waits for.
+  { files: ["src/platform/noEventWait.ts"], rules: { "local/timer-in-view": "off" } },
 ]

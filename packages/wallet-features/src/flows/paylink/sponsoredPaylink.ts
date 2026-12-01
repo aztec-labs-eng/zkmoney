@@ -165,8 +165,6 @@ const PUBLISH_SETTLE_MS = 60_000
  */
 const CLAIM_PREPARE_TIMEOUT_MS =
   NOTE_READ_TIMEOUT_MS + REGISTRATION_VOUCHER_CHECK_TIMEOUT_MS + PUBLISH_SETTLE_MS
-const CLAIM_PREPARE_TIMEOUT_MESSAGE =
-  "The claim took too long to prepare. Nothing was sent, so you can try again."
 
 /**
  * Whether a ticket claim's own batch carries the registration broadcast its burn pays into. The
@@ -917,7 +915,9 @@ export async function claimSponsoredLink(
         const ends = now() + CLAIM_PREPARE_TIMEOUT_MS
         const prepare: Prepare = (step) =>
           within(step, "claim preparation", { ms: ends - now() }).catch((e: unknown) => {
-            throw now() >= ends ? new Error(CLAIM_PREPARE_TIMEOUT_MESSAGE, { cause: e }) : e
+            throw now() >= ends
+              ? new WalletError("paylink.claimTimedOut", undefined, { cause: e })
+              : e
           })
         return claimSponsoredLinkFlow(op, deps, fragment, prepare, onStage, opts)
       },

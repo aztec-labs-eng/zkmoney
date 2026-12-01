@@ -55,6 +55,8 @@ describe("registrationRecordForSipa", () => {
       tag: "alice",
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: `0x${"cd".repeat(32)}` as Hex,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 11155111,
       sipaAddress: SIPA,
       fee: "1",

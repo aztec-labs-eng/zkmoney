@@ -24,6 +24,9 @@ export function MobileMenu({
   ) : null
 }
 
+const rendered = (element: Element | null): element is HTMLElement =>
+  element instanceof HTMLElement && element.isConnected && element.getClientRects().length > 0
+
 /** The browser contains focus and makes the page inert while the menu is open. */
 function MenuDialog({
   closing,
@@ -37,9 +40,11 @@ function MenuDialog({
   onClosed: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const opener = useRef<Element | null>(null)
+  const released = useRef(false)
   useDomEffect(() => {
     const dialog = ref.current!
-    const opener = document.activeElement
+    opener.current = document.activeElement
     const previousOverflow = document.documentElement.style.overflow
     document.documentElement.style.overflow = "hidden"
     dialog.showModal()
@@ -53,8 +58,8 @@ function MenuDialog({
       dialog.close()
       document.documentElement.style.overflow = previousOverflow
       if (document.activeElement && document.activeElement !== document.body) return
-      if (opener instanceof HTMLElement && opener.isConnected && opener.getClientRects().length) {
-        opener.focus({ preventScroll: true })
+      if (rendered(opener.current)) {
+        opener.current.focus({ preventScroll: true })
       } else {
         document
           .querySelector<HTMLElement>('.ww-sidebar [aria-current="page"]')
@@ -62,9 +67,27 @@ function MenuDialog({
       }
     }
   }, [])
+  // A closing menu stops being modal at once, so its opener takes focus back before a sheet opened
+  // from the menu records where its own focus returns. It slides out as a popover, still above the
+  // page.
   useDomLayoutEffect(() => {
-    if (!closing) return
-    return afterAnimations(ref.current!, () => true, onClosed)
+    const dialog = ref.current!
+    if (closing) {
+      released.current = true
+      if (dialog.open) {
+        if (typeof dialog.showPopover === "function") dialog.popover = "manual"
+        dialog.close()
+        if (dialog.popover) dialog.showPopover()
+      }
+      if (dialog.contains(document.activeElement) && rendered(opener.current))
+        opener.current.focus({ preventScroll: true })
+      return afterAnimations(dialog, () => true, onClosed)
+    }
+    if (!released.current) return
+    released.current = false
+    dialog.removeAttribute("popover")
+    dialog.showModal()
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus()
   }, [closing, onClosed])
 
   return (
