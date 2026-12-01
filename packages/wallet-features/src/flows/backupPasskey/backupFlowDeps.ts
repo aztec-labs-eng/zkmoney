@@ -933,7 +933,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           }),
       )
       if (!result) return
-      noteSponsoredMine(sponsorDeps, sponsor, "funding")
+      noteSponsoredMine(sponsorDeps, sponsor)
     },
     reroot: (record, checkpoint) =>
       rerootToPasskeySet(

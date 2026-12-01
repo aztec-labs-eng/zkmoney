@@ -2,6 +2,7 @@ import { useCallback } from "react"
 import { WalletError, type ReadonlyStore } from "@obsidion/front-core"
 import * as actual from "@obsidion/front-core/react"
 import { DEMO_L2_ADDRESS } from "../../../src/dev/demoFixtures"
+import { useSession } from "../../../src/session/session"
 import { fixtureState } from "./control"
 import { TOKEN_INFO, ROLLUP } from "./data"
 export * from "@obsidion/front-core/react"
@@ -44,11 +45,19 @@ const ready: Record<string, unknown> = {
 const built = Object.fromEntries(
   Object.entries(ready).map(([name, value]) => [name, { status: "ready", value }]),
 )
-// Only explicitly listed UI consumers read these services as built. WalletGate, provider setup,
-// sync loops, and transaction implementations continue to read the real session services.
+// Only explicitly listed UI consumers read these services as built, and the page's rollup as the
+// built wallet's. WalletGate, provider setup, sync loops, and transaction implementations continue
+// to read the real session services.
 export const useStore = ((store: ReadonlyStore<unknown>, select?: (v: unknown) => unknown) => {
+  const { page } = useSession()
   const named = (store as { name?: string }).name
-  const fake = fixtureState() && named !== undefined ? built[named] : undefined
+  const fake = !fixtureState()
+    ? undefined
+    : store === page.networkId
+    ? ROLLUP
+    : named !== undefined
+    ? built[named]
+    : undefined
   const shown = useCallback(
     (value: unknown) => {
       const state = fake ?? value
