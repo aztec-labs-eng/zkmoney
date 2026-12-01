@@ -9,6 +9,7 @@ import {
   runMetadataMigration,
   WalletError,
   type OldVersionWithdrawal,
+  type ReadonlyStore,
   type RefundedMoves,
 } from "@obsidion/front-core/headless"
 import { FrozenMetadataMigrationSource, planFrozenSelfRefunds } from "@obsidion/sdk"
@@ -69,16 +70,24 @@ async function openSource(ws: WithdrawableSource) {
 }
 
 /** Drives this version's registration run to its end: the name record and recurring sponsorship. */
-async function register(ws: WithdrawableSource, run: typeof runMetadataMigration) {
+async function register(
+  ws: WithdrawableSource,
+  run: typeof runMetadataMigration,
+  page: ZkMoneyExitPage,
+  pace: Pick<Pace, "wait">,
+) {
   const { controller } = await ws.registration()
   await controller.load()
-  const record = await run(controller, { signal: new AbortController().signal })
+  const record = await run(controller, {
+    signal: new AbortController().signal,
+    page: { pace, now: page.now, seconds: page.seconds },
+  })
   if (record?.phase !== "done")
     throw new WalletError("withdraw.oldVersionSetupFailed", record?.error)
 }
 
-/** What a run reads: the records' page, and its wall time. */
-export type ZkMoneyExitPage = OldVersionPage & { now: () => number }
+/** What a run reads: the records' page, and its clock. */
+export type ZkMoneyExitPage = OldVersionPage & { now: () => number; seconds: ReadonlyStore<number> }
 
 /** The refunds on their way. Throws while this browser's records don't read, which may hold some. */
 async function inFlight(page: OldVersionPage) {
@@ -137,7 +146,7 @@ export function zkMoneyExit(
     async run(sources, to, onStage, usd) {
       onStage("preparing")
       const skip = await inFlight(page)
-      if (sources[0]) await register(sources[0], run)
+      if (sources[0]) await register(sources[0], run, page, pace)
       const records = getOldVersionWithdrawalStore(page.platform.storage.account)
       const base: OldVersionWithdrawal = {
         id: crypto.randomUUID(),

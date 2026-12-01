@@ -20,6 +20,8 @@ import { sipaRowByPortal, type SipaRow } from "./sipaRows"
 type DirectBatch = Pick<UpgradeBatchItem, "run" | "direct" | "fromBlock" | "amount">
 
 export interface DirectMigrationDepositDeps {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   store: Pick<SipaDeposits, "get" | "apply">
   /** The sent direct batches (`UpgradeActivity.directBatches`). */
   batches(): Promise<readonly DirectBatch[]>
@@ -111,7 +113,7 @@ async function ensure(
     tokenSymbol: row.token.symbol,
     tokenAddress: row.token.address,
     tokenDecimals: row.token.decimals,
-    startTime: Date.now(),
+    startTime: deps.now(),
     direct: { recipientCommitment: commitment, executor: direct.executor, expected: batch.amount },
     fee: "0",
     // The rail reads the commitment's deposits from the batch's block on.

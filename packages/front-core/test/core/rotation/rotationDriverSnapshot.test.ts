@@ -28,6 +28,7 @@ function start(record: BackupRotationRecord) {
     owns: () => true,
     pollMs: 1e9,
     pace: createPace(),
+    now: () => Date.now(),
   })
   return { view, deps }
 }

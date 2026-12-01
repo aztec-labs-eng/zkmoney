@@ -30,6 +30,7 @@ function start(made: Made) {
     owns: () => true,
     pollMs: 0,
     pace: createPace(),
+    now: () => Date.now(),
   })
 }
 
