@@ -41,7 +41,7 @@ const CATALOG: Partial<Record<ContractName, ContractArtifact>> = Object.fromEntr
       "paylinkEmail",
       "obsidionAccountAlpha",
       "linkLocator",
-      "recoveryLocator",
+      "noticeboard",
       "oxideToken",
     ] as const
   ).map((contract) => [contract, tagged(contract)]),
@@ -61,7 +61,7 @@ const CLASS_IDS: Record<string, string> = {
   paylinkEmail: CLASS(8),
   obsidionAccountAlpha: CLASS(9),
   linkLocator: CLASS(11),
-  recoveryLocator: CLASS(12),
+  noticeboard: CLASS(12),
 }
 
 const POLICY_MANIFEST = {
@@ -107,7 +107,7 @@ describe("manifest artifact mapping", () => {
       paylinkEmail: tagged("paylinkEmail"),
       obsidionAccountAlpha: tagged("obsidionAccountAlpha"),
       linkLocator: tagged("linkLocator"),
-      recoveryLocator: tagged("recoveryLocator"),
+      noticeboard: tagged("noticeboard"),
     })
   })
 
@@ -141,7 +141,7 @@ describe("manifest slice", () => {
         paylinkEmail: { classId: CLASS(8) },
         obsidionAccountAlpha: { classId: CLASS(9) },
         linkLocator: { classId: CLASS(11) },
-        recoveryLocator: { classId: CLASS(12) },
+        noticeboard: { classId: CLASS(12) },
       },
     })
   })
@@ -154,7 +154,7 @@ describe("manifest slice", () => {
       "paylinkEmail",
       "obsidionAccountAlpha",
       "linkLocator",
-      "recoveryLocator",
+      "noticeboard",
     ]) {
       expect(contracts[name]).not.toHaveProperty("address")
       expect(contracts[name]).toHaveProperty("classId")

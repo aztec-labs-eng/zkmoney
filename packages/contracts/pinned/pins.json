@@ -160,6 +160,20 @@
       }
     }
   },
+  "noticeboard": {
+    "dir": "packages/contracts/contracts/noticeboard",
+    "source": "2615e1d19629f92ab6ee24942e74057693962489a285691f7154947cb6901360",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "noticeboard-Noticeboard.json": {
+        "sha256": "785a0f3f1d3ad047552b2afa52bfc40b3c1c6614731a22e82a97ed92cd59d7fa",
+        "classId": "0x03c6125c6f65da5e18b7f069eed4596dc8dac884c80a3dbe0ce99310f1ecdffd"
+      }
+    }
+  },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
     "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",
@@ -242,20 +256,6 @@
       "paylink_email-PaylinkEmail.json": {
         "sha256": "0dcbd59f914c219c5625c5db91c94c2f9e31f916f90cc33ab94436241afedfa6",
         "classId": "0x009eadb30bac16703cd1043228f746ed771d483caca544b7a5c825f905addbc6"
-      }
-    }
-  },
-  "recovery_locator": {
-    "dir": "packages/contracts/contracts/recovery_locator",
-    "source": "d823563ccbe462ed3d9156879ba70d963d2c82262c7256c7b515681f3cceedfa",
-    "aztecVersion": "6.0.0",
-    "deps": [
-      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
-    ],
-    "artifacts": {
-      "recovery_locator-RecoveryLocator.json": {
-        "sha256": "b21398bfe3ef47ef422469740090497e651f639e51b9d8acc714f5aed2221ea8",
-        "classId": "0x260c553c9e9288081319982810124c1126bd95a502b2c879fa5b4778d0114979"
       }
     }
   },
