@@ -25,9 +25,15 @@ import type { EcdsaK256AlphaAuthProvider } from "../../../src/obsidion/alpha/aut
 import { TIMEOUT } from "../../utils/index.js"
 import {
   linkAnnounceInteraction,
+  linkAnnounceInteractions,
   LinkKind,
   randomLinkKey,
 } from "../../../src/services/paylink/link/linkLocator.js"
+import {
+  findLinkRecord,
+  linkRecordPayloads,
+  MAX_LINK_RECORD_BYTES,
+} from "../../../src/services/paylink/link/linkRecord.js"
 import {
   type ClaimFPCFixture,
   classWitnessFor,
@@ -225,6 +231,61 @@ describe("ClaimFPC: rail-scoped sponsorship (e2e)", () => {
             sendOptsFor(fresh.account, messageRailAlt, flavor),
           ),
         )
+      },
+      TIMEOUT * 2,
+    )
+
+    it(
+      "onboards a user whose first batch is a split's largest record, all its parts in one tx",
+      async () => {
+        // A split's first publish from an account with no subscription yet: every part of the
+        // record rides the batch, and the gate is the entrypoint's own call, not a batched one.
+        const fresh = await freshFundedUser()
+        const registrant = makeTestRegistrant()
+        const { leafIndex } = await deliverRegistrationMessage(registrant)
+        const key = randomLinkKey()
+        const record = {
+          version: 1,
+          bytes: crypto.getRandomValues(new Uint8Array(MAX_LINK_RECORD_BYTES)),
+        }
+        const parts = linkRecordPayloads(record)
+        const announces = await linkAnnounceInteractions(
+          wallet,
+          contractService,
+          LinkKind.Split,
+          key,
+          parts,
+        )
+        const innerCalls = (await Promise.all(announces.map((a) => a.request()))).flatMap(
+          (r) => r.calls,
+        )
+
+        const payload = await buildClaimSubscribePayload({
+          fpcAddress: fpc.fpcAddress,
+          fpcArtifact: fpc.fpcArtifact,
+          railId: messageRailAlt.railId,
+          policy: messageRailAlt.policy,
+          user: fresh.account.getAddress(),
+          innerCalls,
+          classWitnesses: [],
+          gate: registrationGate(registrant, { leafIndex }),
+        })
+
+        const flavor = `subscribe[registration,${parts
+          .map(() => "link_locator.announce")
+          .join(",")}]`
+        await wallet.sendTx(
+          payload,
+          withClaimFpcGasRecord(
+            flavor,
+            payload,
+            sendOptsFor(fresh.account, messageRailAlt, flavor),
+          ),
+        )
+
+        expect(
+          await findLinkRecord(wallet.node, contractService, LinkKind.Split, key.seed),
+        ).toEqual(record)
       },
       TIMEOUT * 2,
     )
