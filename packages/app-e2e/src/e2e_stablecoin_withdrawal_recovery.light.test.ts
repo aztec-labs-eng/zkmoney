@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { waitForL1 } from './test_utils/l1/l1.js';
 import type { Portal } from './test_utils/portal/portal.js';
 import { PortalFactory } from './test_utils/portal/portal_factory.js';
-import { RollupSetup } from './test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from './test_utils/rollup/light_rollup_setup.js';
 
 const TIMEOUT = 600_000;
 
@@ -29,16 +29,14 @@ const RECOVERY_RECIPIENT = EthAddress.fromString(`0x${'5afe'.padStart(40, '0')}`
 const PAYOUT_RECIPIENT = EthAddress.fromString(`0x${'b0b'.padStart(40, '0')}`);
 
 describe('e2e_stablecoin_withdrawal_recovery', () => {
-  let rollupSetup: RollupSetup;
+  let rollupSetup: LightRollupSetup;
   let portal: Portal;
   let alice: AztecAddress;
 
   vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
   beforeAll(async () => {
-    rollupSetup = await RollupSetup.create({
-      setupOptions: { worldStateHistoryRetention: { type: 'rolling', checkpoints: 1 } },
-    });
+    rollupSetup = await LightRollupSetup.start();
     [alice] = rollupSetup.context.accounts;
     portal = await new PortalFactory(rollupSetup).deployPortal({ mintAmount: AMOUNT });
   }, TIMEOUT);
