@@ -4,7 +4,11 @@
  * it and is reported.
  */
 import { describe, expect, it, vi } from "vitest"
-import { memoryStore, type PendingRegistrationRecord } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type PendingRegistrationRecord,
+  type RegistrationAskFacts,
+} from "@obsidion/front-core/headless"
 import { openActivationHomeFlow } from "../../../src/flows/onboarding/activationHomeFlow"
 import {
   openRegistration,
@@ -69,7 +73,12 @@ describe("registrationGone", () => {
  * The flow over a page whose request starts as `asked`, for a session with no account to sign with
  * whose open registration is `held`. Confirming a tag marks its record.
  */
-function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) {
+function open(
+  asked = true,
+  path = "/",
+  held: PendingRegistrationRecord[] = [],
+  ask = memoryStore<RegistrationAskFacts | null>(null),
+) {
   const request = memoryStore(asked)
   const gone = memoryStore(false)
   const report = vi.fn()
@@ -79,6 +88,7 @@ function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) 
     account: null,
     identity: memoryStore(RIVER).readonly,
     registrations: { view: registrations.readonly },
+    registrationAsk: ask.readonly,
     confirmTag: async (confirmed: PendingRegistrationRecord) =>
       registrations.set({
         ...registrations.get(),
@@ -158,6 +168,20 @@ describe("Home's deposit step", () => {
     const { flow, request, session } = open(false, "/", [chosen])
     flow.start(new AbortController().signal)
     ask(flow, request)
+    await vi.waitFor(() => expect(finalIn(session)).toBe(true))
+  })
+
+  it("leaves the tag open while registrations are paused, and makes it final once they resume", async () => {
+    // A claim signed without a schedule, which the deployment prices: null while it prices none.
+    const unpriced = { ...chosen, terms: { deadline: 3_000 } } as PendingRegistrationRecord
+    const facts = (chainSchedule: RegistrationAskFacts["chainSchedule"]) =>
+      ({ record: unpriced, terms: unpriced.terms, chainSchedule } as RegistrationAskFacts)
+    const ask = memoryStore<RegistrationAskFacts | null>(facts(null))
+    const { flow, session } = open(true, "/", [unpriced], ask)
+    flow.start(new AbortController().signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(finalIn(session)).toBe(false)
+    ask.set(facts({ min: 1n, fee: 1n }))
     await vi.waitFor(() => expect(finalIn(session)).toBe(true))
   })
 

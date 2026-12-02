@@ -6,6 +6,7 @@ import {
   quoteExpired,
   type PendingRegistrationRecord,
   type ReadonlyStore,
+  type RegistrationAskFacts,
   type Service,
   type Store,
 } from "@obsidion/front-core/headless"
@@ -13,6 +14,7 @@ import { retrySignDeps } from "../registration/retrySignDeps"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { openRegistration, registrationTagConfirmed } from "../registration/openRegistration"
 import { renewRegistrationQuote } from "./renewQuote"
+import { signedWithoutSchedule } from "../../registration/registrationAsk"
 import type { SignupFront, SignupSession } from "./signupFlow"
 
 /** Home's deposit step: whether a lapsed quote is being signed again, and how the last one ended. */
@@ -24,11 +26,11 @@ export interface ActivationHomeState {
 /**
  * Home's deposit step, which every way into an unfunded registration opens: Activate, Home's
  * Deposit, a signup or sign-in that hands the sheet over open, and `/claim` with an open record.
- * However the sheet is asked for, its tag is made final and a lapsed quote is signed again before
- * the sheet shows; a name now someone else's closes the registration instead. The request goes with
- * Home's route: leaving it, or a registration Home can no longer show, drops it, so the page's
- * loader never waits over another page or over nothing. A restart on the same route, such as a
- * StrictMode replay, keeps it.
+ * However the sheet is asked for, its tag is made final unless registrations are paused, and a
+ * lapsed quote is signed again before the sheet shows; a name now someone else's closes the
+ * registration instead. The request goes with Home's route: leaving it, or a registration Home can
+ * no longer show, drops it, so the page's loader never waits over another page or over nothing. A
+ * restart on the same route, such as a StrictMode replay, keeps it.
  */
 export function openActivationHomeFlow({
   session,
@@ -42,6 +44,7 @@ export function openActivationHomeFlow({
   session: SignupSession & {
     account: Service<ObsidionAccount> | null
     confirmTag(record: PendingRegistrationRecord): Promise<void>
+    registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   }
   front: Pick<SignupFront, "askRules" | "detectionDeps">
   /** The page's request for Home's deposit sheet. */
@@ -53,10 +56,18 @@ export function openActivationHomeFlow({
   report: (error: unknown) => void
 }) {
   const state = memoryStore<ActivationHomeState>({ renewing: false })
-  /** Opening the deposit sheet makes its tag final, so its address may be broadcast. */
-  const settleTag = (record: PendingRegistrationRecord) => {
-    if (!registrationTagConfirmed(session, record))
-      void bestEffort("unknown", session.confirmTag(record))
+  /**
+   * Opening the deposit sheet makes its tag final, so its address may be broadcast. A claim that
+   * leaves the price to the deployment waits for the deployment's schedule: while it prices nothing,
+   * registrations are paused and the tag stays the user's to change.
+   */
+  const settleTag = () => {
+    const record = openRegistration(session)?.record
+    if (!record || registrationTagConfirmed(session, record)) return
+    const { records } = session.registrations.view.get()
+    const terms = claimRecord(records, record.account, record.tag)?.terms
+    if (signedWithoutSchedule(terms) && !session.registrationAsk.get()?.chainSchedule) return
+    void bestEffort("unknown", session.confirmTag(record))
   }
   /** Re-signs the lapsed quote with the account's own keys. */
   const renew = async (lapsed: PendingRegistrationRecord) => {
@@ -71,7 +82,7 @@ export function openActivationHomeFlow({
   const opened = async () => {
     const record = openRegistration(session)?.record
     if (!record) return
-    settleTag(record)
+    settleTag()
     const { records } = session.registrations.view.get()
     const terms = claimRecord(records, record.account, record.tag)?.terms
     if (!quoteExpired(terms, now()) || state.get().renewing) return
@@ -95,17 +106,26 @@ export function openActivationHomeFlow({
       }
       const off = gone.subscribe(drop)
       drop()
+      // The schedule is followed only while the sheet shows: each read costs L1 calls.
+      let offAsk: (() => void) | undefined
+      const follow = (on: boolean) => {
+        offAsk?.()
+        offAsk = on ? session.registrationAsk.subscribe(settleTag) : undefined
+      }
       let shown = asked.get()
       const offAsked = asked.subscribe(() => {
         const on = asked.get()
+        if (on !== shown) follow(on)
         if (on && !shown) void opened()
         shown = on
       })
       // A signup or a sign-in hands Home its deposit sheet already open, as Activate would have.
+      follow(shown)
       if (shown) void opened()
       signal.addEventListener("abort", () => {
         off()
         offAsked()
+        follow(false)
         if (path() !== at) asked.set(false)
       })
     },
