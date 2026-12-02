@@ -62,6 +62,7 @@ import {
   type WalletPlatform,
   accountServiceFor,
   registrationSessionDeps,
+  restoreRecordedRegistration,
   within,
 } from "@obsidion/front-core/headless"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
@@ -174,6 +175,9 @@ export type EnterResult =
       userHandle?: string
       /** The tag the account record sealed under the master key names: its registration's. */
       recordTag?: string
+      /** The open registration that record names, restored on this browser: the signup picks it up
+       *  at its own pending step, and nothing claims the tag again. */
+      restored?: PendingRegistrationRecord
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
   | {
@@ -975,13 +979,31 @@ async function enterOnce(
           derived,
         )
       : []
+    const adopted = await adopt(async () => {
+      for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
+    })
+    // The registration the record's broadcast published, at the address that broadcast named, for
+    // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
+    const restored = recorded
+      ? await restoreRecordedRegistration(
+          {
+            page,
+            networkId: wallet.networkId,
+            masterSecret: msk,
+            l2Address: adopted.account.getAddress().toString() as Hex,
+            registrations: adopted.session.registrations,
+            sipaDeposits: adopted.session.sipaDeposits,
+          },
+          recorded,
+        )
+      : undefined
+    throwIfEnded()
     return {
       entered: false,
       reason: "unclaimed",
-      ...(await adopt(async () => {
-        for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
-      })),
+      ...adopted,
       ...(recorded ? { recordTag: recorded.tag } : {}),
+      ...(restored ? { restored } : {}),
       bootstrap: deriveBootstrapKey(msk),
       ensDomain,
       ...(remembered ? { usertag: remembered } : {}),

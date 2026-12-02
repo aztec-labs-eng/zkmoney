@@ -390,7 +390,9 @@ export async function runPasskeyCreation(
       }),
       // Read after the gate above, so false is a device-bound passkey the gate exempted.
       backupEligible: evidence.backupEligible === true,
-      ...(isNonDiscoverable(created) && { nonDiscoverable: true as const }),
+      ...(isNonDiscoverable({ ...created, osFamily: options.userAgent?.osFamily }) && {
+        nonDiscoverable: true as const,
+      }),
     }
   } catch (err) {
     forgetCredential(rpId, reported.credentialId)
@@ -603,7 +605,9 @@ export async function runBackupPasskeyCreation(
       prfOutput: read.prfOutput,
       securityKey,
       facts: backupCreationFacts(created),
-      ...(isNonDiscoverable(created) && { nonDiscoverable: true as const }),
+      ...(isNonDiscoverable({ ...created, osFamily: options.userAgent?.osFamily }) && {
+        nonDiscoverable: true as const,
+      }),
     }
   } catch (err) {
     forgetCredential(rpId, created.credentialId)

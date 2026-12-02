@@ -1049,6 +1049,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
+    reported_rk: ["yes", "no", "absent"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],
     prompts: ["0", "1", "2+"],
     attempt: ["1", "2", "3+"],
