@@ -39,7 +39,7 @@ describe("enterTiers", () => {
       enterTiers({ accountServiceTestMode: true } as never, Date.now, GENERATIONS).map(
         (t) => t.name,
       ),
-    ).toEqual(["registry"])
+    ).toEqual(["registry", "reservation"])
     expect(
       enterTiers({ accountServiceTestMode: false } as never, Date.now, GENERATIONS, {
         nameHash: `0x${"ab".repeat(32)}`,
