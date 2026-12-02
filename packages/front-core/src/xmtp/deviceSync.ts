@@ -7,10 +7,11 @@
  *   - `importHistory` on a fresh installation: newest accessible archive first, then a live sync
  *     request as the fallback. A brand-new installation needs an existing device online to share
  *     the archive keys.
- *   - `startArchivePublisher` on every running installation: pushes the inbox's archive on a
- *     cadence so the import lane has something to pick up.
+ *   - `publishArchive` on every running installation: pushes the inbox's archive, which a Task
+ *     runs on a cadence so the import lane has something to pick up.
  *
- *   - `startHistoryImporter` keeps syncing the device sync groups, which brings in late replies.
+ *   - `refreshHistory` syncs the device sync groups, which a Task runs on a cadence to bring in
+ *     late replies.
  *
  * These are best-effort and never throw. The `local` env has no history server.
  */
@@ -27,6 +28,9 @@ export interface DeviceSyncPort {
 
 export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
+/** How often the device sync groups are synced while the inbox runs. */
+export const HISTORY_REFRESH_MS = 5_000
+
 /**
  * Pull history into a fresh installation. Run it before the inbox driver starts: archived messages
  * are older than anything live, so an advanced cursor would skip them. An import that lands after
@@ -37,22 +41,15 @@ export async function importHistory(port: DeviceSyncPort): Promise<void> {
     "messaging.failed",
     port.syncAllDeviceSyncGroups().then(() => port.processSyncArchive()),
   )
-  // This only sends the request. startHistoryImporter handles replies that arrive later.
+  // This only sends the request. refreshHistory brings in replies that arrive later.
   await bestEffort("messaging.failed", port.sendSyncRequest())
 }
 
-/** Push an archive now and every `intervalMs`; returns the stop function. */
-export function startArchivePublisher(
-  port: DeviceSyncPort,
-  intervalMs = ARCHIVE_PUBLISH_INTERVAL_MS,
-): () => void {
+/** Push an archive, pinned with the installation and `now()`, the wall time in ms epoch. */
+export async function publishArchive(port: DeviceSyncPort, now: () => number): Promise<void> {
   // ponytail: full-history archive each time; add a time window if it grows past what the
   // history server tolerates (browser-sdk takes no startNs/endNs yet).
-  const publish = () =>
-    bestEffort("messaging.failed", port.sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`))
-  void publish()
-  const timer = setInterval(publish, intervalMs)
-  return () => clearInterval(timer)
+  await bestEffort("messaging.failed", port.sendSyncArchive(`${archivePinPrefix(port)}${now()}`))
 }
 
 // Each publication's pin names the installation that sent it.
@@ -61,22 +58,11 @@ function archivePinPrefix(port: DeviceSyncPort): string {
 }
 
 /**
- * Sync the device sync groups while the receiver runs, which brings in replies to this
- * installation's sync request that arrive late. No archive listing: the browser SDK's
- * (listAvailableArchives) panics in wasm on every call, as its archive timestamps exceed what a
- * JavaScript number holds (xmtp/libxmtp, bindings/wasm/src/device_sync.rs).
+ * Sync the device sync groups, which brings in replies to this installation's sync request that
+ * arrive late. No archive listing: the browser SDK's (listAvailableArchives) panics in wasm on
+ * every call, as its archive timestamps exceed what a JavaScript number holds (xmtp/libxmtp,
+ * bindings/wasm/src/device_sync.rs).
  */
-export function startHistoryImporter(port: DeviceSyncPort, intervalMs = 5_000): () => void {
-  let stopped = false
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const poll = async (): Promise<void> => {
-    await bestEffort("messaging.failed", port.syncAllDeviceSyncGroups())
-    // Schedule after completion so slow syncs never overlap or build up a queue.
-    if (!stopped) timer = setTimeout(() => void poll(), intervalMs)
-  }
-  void poll()
-  return () => {
-    stopped = true
-    if (timer !== undefined) clearTimeout(timer)
-  }
+export async function refreshHistory(port: DeviceSyncPort): Promise<void> {
+  await bestEffort("messaging.failed", port.syncAllDeviceSyncGroups())
 }
