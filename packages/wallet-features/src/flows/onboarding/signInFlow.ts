@@ -5,6 +5,7 @@ import {
   composeWireNameHash,
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
+  isTicketSignup,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
@@ -18,6 +19,7 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   type PasskeyAttempt,
   peekClaimStash,
+  type PendingRegistrationRecord,
   probeNameAvailability,
   type RememberedAccount,
   reservedNameHashes,
@@ -451,19 +453,28 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   /**
    * The registration the account record restored, entered the way its signup ends: into the wallet,
    * with Home's deposit asked for at the address the record's broadcast published. Nothing is
-   * claimed or broadcast again. A stashed link claims on Home instead, and only Home shows the sheet.
+   * claimed or broadcast again. A ticket signup's link pays its deposit, so Home asks for none, as
+   * its signup's entry does not; a stashed link claims on Home instead, and only Home shows the sheet.
    */
-  const enterRestored = async (result: Unclaimed, tag: string, entry: Entry) => {
+  const enterRestored = async (
+    result: Unclaimed,
+    record: PendingRegistrationRecord,
+    entry: Entry,
+  ) => {
     const ours = () => !entry.op.signal.aborted && result.held()
     const address = result.account.getAddress().toString()
     await platform.session.saveIdentity(
       platform.session.handOff(result.session, result.account).page,
-      { handle: tag, address, claimedAt: session.page.now(), pending: true },
+      { handle: record.tag, address, claimedAt: session.page.now(), pending: true },
       STAGE_NOTHING,
       ours,
     )
     if (!ours()) return
-    if (!peekClaimStash(platform.storage.tabStash) && (route().next ?? "/") === "/")
+    if (
+      !isTicketSignup(record.terms) &&
+      !peekClaimStash(platform.storage.tabStash) &&
+      (route().next ?? "/") === "/"
+    )
       session.page.depositSheet.set(true)
     io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
     intoWallet()
@@ -624,7 +635,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       return dispatch({ type: "confirm" })
     }
     if (result.reason !== "unclaimed") return
-    if (result.restored) return enterRestored(result, result.restored.tag, entry)
+    if (result.restored) return enterRestored(result, result.restored, entry)
     // A bound grant resumes only with the passkey that first used it.
     const { grantToken } = route()
     if (grantToken && !config.accountServiceTestMode) {

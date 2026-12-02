@@ -55,8 +55,10 @@ function recordedBackup(
 /**
  * The account's open registration, restored from `record` when this browser holds none: the deposit
  * address derived from the recorded fee and salt and seeded for the deposit sync, and the keys in the
- * record's order, the sign-up passkey first. A record a rotation wrote names no address, and one
- * whose keys this wallet would not install the same way restores nothing.
+ * record's order, the sign-up passkey first. Its terms are the record's: the hold's end, the signed
+ * schedule at the recorded fee, and the link that funds it, each only where the record kept it, and
+ * none for a record written before terms. A record a rotation wrote names no address, and one whose
+ * keys this wallet would not install the same way restores nothing.
  */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
@@ -94,8 +96,24 @@ export async function restoreRecordedRegistration(
     networkId: deps.networkId,
     now: deps.page.now,
   })(seed)
+  const recorded = record.terms
   const change = await registrations.apply(derivation.sipaAddress, {
     type: "restored",
+    ...(recorded && {
+      terms: {
+        deadline: recorded.deadline,
+        ...(recorded.signed && {
+          fee: record.fee.toString(),
+          minDeposit: recorded.signed.minDeposit.toString(),
+          feeWaived: recorded.signed.reduced,
+        }),
+        ...(recorded.paylink && {
+          paylinkFunded: true,
+          paylinkId: recorded.paylink.id,
+          ...(recorded.paylink.deposit && { paylinkDeposit: true }),
+        }),
+      },
+    }),
     record: {
       account,
       tag: record.tag,

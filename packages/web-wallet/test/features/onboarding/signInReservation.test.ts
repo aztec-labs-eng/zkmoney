@@ -130,6 +130,17 @@ describe("a registration the sign-in restored from the account record", () => {
     expect(session.page.depositSheet.get()).toBe(false)
     expect(navigate).toHaveBeenCalledWith("/settings", { replace: true })
   })
+
+  it("a ticket signup enters Home as its signup does, with no deposit sheet: its link pays", async () => {
+    const ticket = { deadline: 1, paylinkFunded: true, paylinkId: "link-1" }
+    const { navigate, session } = await arrive("", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana", terms: ticket }),
+    })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", address: L2, pending: true })
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate.mock.calls).toEqual([["/", { replace: true }]])
+  })
 })
 
 describe("between attempts", () => {
