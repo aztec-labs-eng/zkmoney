@@ -47,11 +47,11 @@ export function checkBasicAuth(
 
 export const BASIC_AUTH_CHALLENGE = 'Basic realm="zk.money wallet"'
 
-// A shared link lands in a chat as /link#…, /request#… or /pay/<tag>; the crawler behind the card
+// A shared link lands in a chat as /link#…, /request#…, /split#… or /pay/<tag>; the crawler behind the card
 // fetches the path alone and cannot answer a challenge, as does a wallet app fetching the
 // WalletConnect icon. The link pages and both images are public to GET and HEAD, as on the CDN.
 // Exact paths: nothing under them, and /claim stays gated.
-const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request"])
+const LINK_PREVIEW_PATHS = new Set(["/og.png", "/favicon.png", "/link", "/request", "/split"])
 
 // What a phone fetches without the login to add the wallet to its Home Screen.
 const HOME_SCREEN_PATHS = new Set([

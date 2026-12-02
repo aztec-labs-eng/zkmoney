@@ -115,7 +115,7 @@ describe("startupImages", () => {
 
   it("gives every page a launch screen per iOS screen and orientation", async () => {
     const bundle = await buildBundle()
-    const pages = ["index.html", "link.html", "request.html", "pay.html"]
+    const pages = ["index.html", "link.html", "request.html", "split.html", "pay.html"]
     const links = startupLinks(String(bundle.get("index.html")))
     for (const page of pages) expect(startupLinks(String(bundle.get(page)))).toEqual(links)
 

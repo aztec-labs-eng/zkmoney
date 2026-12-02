@@ -64,6 +64,7 @@ describe("socialPreview", () => {
       "link.html",
       "pay.html",
       "request.html",
+      "split.html",
     ])
 
     const image = "https://wallet.example/og.png"
@@ -78,7 +79,7 @@ describe("socialPreview", () => {
       twitterImage: image,
       documentTitle: "zk.money",
     })
-    for (const page of ["link.html", "request.html"]) {
+    for (const page of ["link.html", "request.html", "split.html"]) {
       expect(card(pages.get(page)!)).toEqual({
         title: "zk.money pay link",
         description: "Receive or send crypto privately with pay links.",
@@ -134,6 +135,7 @@ describe("socialPreview", () => {
       expect((await at("/settings")).title).toBe("zk.money")
       expect((await at("/link")).title).toBe(LINK.title)
       expect((await at("/request?x=1")).description).toBe(LINK.description)
+      expect((await at("/split?x=1")).title).toBe(LINK.title)
       expect((await at("/link/")).title).toBe("zk.money")
       expect((await at("/pay/river")).title).toBe(PAY.title)
       expect((await at("/pay")).title).toBe("zk.money")

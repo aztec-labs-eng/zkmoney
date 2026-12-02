@@ -81,7 +81,7 @@ flowchart LR
 | Step | Behavior |
 | --- | --- |
 | Viewer-request function | Applies the basic-auth gate when the KVS key `basic-auth` exists. Rewrites extension-less paths to `index.html`. Stamps `x-obsidion-viewer-ip` on `/svc/*`. |
-| Always public | `POST /svc/usage/events`, `POST /svc/usage/error-reports` on the wallet alias; `GET` of `/link`, `/request`, `/og.png`, `/favicon.png`, and the Home Screen app's `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` |
+| Always public | `POST /svc/usage/events`, `POST /svc/usage/error-reports` on the wallet alias; `GET` of `/link`, `/request`, `/split`, `/og.png`, `/favicon.png`, and the Home Screen app's `/manifest.webmanifest`, `/apple-touch-icon.png`, `/icon-192.png`, `/icon-512.png` and `/startup/<width>x<height>.png` |
 | Static files | S3 through Origin Access Control. Every response gets COOP `same-origin` and COEP `require-corp` (needed for threaded proving) |
 | `/svc/*` | No caching. CloudFront adds its own `x-origin-verify` header; the Lambda rejects requests without it. POST only. |
 | Proxy routes | From SSM `/obsidion/<env>/web-wallet/PROXY_ROUTES`, cached 5 min. Prod: `usage` to `https://api.zk.money/v1/usage`, `predicate` to `https://api.predicate.io` |

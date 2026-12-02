@@ -175,13 +175,14 @@ test("the bucket root is served on the exact wallet alias only", async () => {
   }
 })
 
-test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
+test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, the manifest, the startup images, /link, /request, /split and /pay/<tag> pass without the credential on hosts serving a wallet", async () => {
   const PREVIEW = "wallet-pr-12.staging.zk.money"
   const served = [
     ["/og.png", "/og.png"],
     ["/favicon.png", "/favicon.png"],
     ["/link", "/link.html"],
     ["/request", "/request.html"],
+    ["/split", "/split.html"],
     ["/pay/river", "/pay.html"],
     ["/manifest.webmanifest", "/manifest.webmanifest"],
     ["/apple-touch-icon.png", "/apple-touch-icon.png"],
@@ -245,6 +246,9 @@ test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, t
     "/requests",
     "/request/",
     "/request/x",
+    "/split/",
+    "/split/x",
+    "/split.html",
     "/pay",
     "/pay/",
     "/pay/river/",
@@ -276,8 +280,9 @@ test("link previews and Home Screen files: GET and HEAD of /og.png, the icons, t
   for (const [host, prefix] of [[CANONICAL, ""], [PREVIEW, "/previews/wallet-pr-12"]]) {
     assert.equal((await handler(request(host, "/link", CREDENTIAL))).uri, `${prefix}/link.html`)
     assert.equal((await handler(request(host, "/request", CREDENTIAL))).uri, `${prefix}/request.html`)
+    assert.equal((await handler(request(host, "/split", CREDENTIAL))).uri, `${prefix}/split.html`)
     assert.equal((await handler(request(host, "/pay/river", CREDENTIAL))).uri, `${prefix}/pay.html`)
-    for (const path of ["/link/", "/link/x", "/request/x", "/links", "/pay", "/pay/river/x"]) {
+    for (const path of ["/link/", "/link/x", "/request/x", "/split/x", "/links", "/pay", "/pay/river/x"]) {
       assert.equal((await handler(request(host, path, CREDENTIAL))).uri, `${prefix}/index.html`, `${host}${path}`)
     }
     assert.equal((await handler(request(host, "/link.html", CREDENTIAL))).uri, `${prefix}/link.html`)

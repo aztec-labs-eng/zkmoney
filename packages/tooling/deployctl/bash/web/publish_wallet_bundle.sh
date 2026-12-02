@@ -5,8 +5,8 @@
 #
 # Upload order: hashed assets first (immutable), the unhashed sqlite pair next, the HTML pages last
 # and index.html last of all, so a live page never references a missing asset. The
-# viewer-request function serves /link and /request from link.html and request.html, so a bundle
-# without them is refused. A missing asset must 404, never SPA-fallback: index.html served
+# viewer-request function serves /link, /request and /split from link.html, request.html and
+# split.html, so a bundle without them is refused. A missing asset must 404, never SPA-fallback: index.html served
 # where sqlite3.wasm was expected hangs the PXE boot (iac/docs/web-wallet-hosting.md).
 #
 # With a preview handle the bundle lands under previews/<handle>/ instead of the bucket root and
@@ -32,7 +32,7 @@ case "${3:-}" in
 esac
 DIST="packages/web-wallet/dist"
 # index.html's copies with a link card (packages/web-wallet/socialPreview.ts).
-ROUTE_PAGES=(link.html request.html pay.html)
+ROUTE_PAGES=(link.html request.html split.html pay.html)
 LAMBDA_SRC="iac/modules/app-tier/modules/web-wallet/lambda"
 
 if [ -n "${PREVIEW}" ]; then
@@ -173,7 +173,7 @@ if [ -n "${PREVIEW}" ]; then
   echo "preview publish needs no invalidation"
 else
   aws cloudfront create-invalidation --distribution-id "${DIST_ID}" \
-    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/pay/*" "/pay.html" \
+    --paths "/" "/index.html" "/link" "/link.html" "/request" "/request.html" "/split" "/split.html" "/pay/*" "/pay.html" \
     "/assets/sqlite3.wasm" "/assets/sqlite3-opfs-async-proxy.js" \
     --no-cli-pager >/dev/null
 fi

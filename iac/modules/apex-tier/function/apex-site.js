@@ -5,7 +5,7 @@
 const WALLET = '${wallet_origin}';
 const APEX = '${apex_origin}';
 const WELL_KNOWN = ${well_known};
-const PAGES = { '/p': '/link', '/r': '/request', '/connect': '/connect' };
+const PAGES = { '/p': '/link', '/r': '/request', '/s': '/split', '/connect': '/connect' };
 const PAY_PAGE = /^\/pay\/[A-Za-z0-9_-]+$/;
 
 // utm_* tags ride the redirect so the wallet can attribute the visit; no other parameter does.

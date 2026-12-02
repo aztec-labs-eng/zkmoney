@@ -120,7 +120,7 @@ test("the build wrapper moves the build's source maps out of dist, with their re
 test("a publish refuses a bundle that holds a source map, before it uploads anything", () => {
   for (const map of ["assets/a.js.map", "worker.js.map"]) {
     const root = workspace([
-      ...["index.html", "link.html", "request.html", "pay.html"].map((page) => `${DIST}/${page}`),
+      ...["index.html", "link.html", "request.html", "split.html", "pay.html"].map((page) => `${DIST}/${page}`),
       `${DIST}/assets/sqlite3.wasm`,
       `${DIST}/assets/sqlite3-opfs-async-proxy.js`,
       `${DIST}/${map}`,
