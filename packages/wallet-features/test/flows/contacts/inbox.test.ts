@@ -304,6 +304,23 @@ describe("openMessaging", () => {
     expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
   })
 
+  it("holds a request whose sender can't be read, and the next probe delivers it", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const client = fakeClient({ messages: [aliceRequest] })
+    client.getDmPeerAddresses = vi
+      .fn(client.getDmPeerAddresses)
+      .mockRejectedValueOnce(new Error("offline"))
+    const { catchUp, requests } = messagingFor([async () => client])
+
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(catchUp.get()).toBe("ready")
+    expect(await requests.get("req-1")).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
+  })
+
   it("imports a fresh installation's history before the inbox reads, then publishes its own once ready", async () => {
     vi.useFakeTimers()
     const client = fakeClient({ isFirstInstallation: true })
