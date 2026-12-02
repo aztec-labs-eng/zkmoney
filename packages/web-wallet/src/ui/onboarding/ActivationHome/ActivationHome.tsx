@@ -622,7 +622,7 @@ export function ActivationHome() {
     >
       {asked && !renewing && (depositTokens.tokens || depositTokens.failed) && (
         <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
-          <DepositScreen claimName={claimName} onClose={() => askDeposit(false)} />
+          <DepositScreen onClose={() => askDeposit(false)} />
         </ModalSteps>
       )}
       {verifying && (

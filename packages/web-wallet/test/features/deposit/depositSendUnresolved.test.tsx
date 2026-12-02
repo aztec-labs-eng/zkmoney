@@ -1,13 +1,13 @@
 /** Guards: a hold is saved before approval, or refused; no reused address; no repeat payment. */
 import { act } from "react"
 import type { Root } from "react-dom/client"
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom"
+import { MemoryRouter, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { passThroughScreener } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
 import type { Hex } from "viem"
 import { COPIED_MS } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import { defaultConfig, testScreenings, closeTestSession, pageRoot } from "../../support/page"
+import { testScreenings, closeTestSession, pageRoot } from "../../support/page"
 
 const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 const FIRST = `0x${"a1".repeat(20)}`
@@ -115,8 +115,6 @@ function Navigator() {
   return null
 }
 const { setIdentity } = await import("../../support/identity")
-const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
-const noClaim = () => async () => {}
 import { shortL1Addr } from "../../../src/ui/parts/format"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
@@ -164,7 +162,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
         <MemoryRouter>
           <Navigator />
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -471,48 +469,6 @@ describe("DepositScreen after an unresolved desktop send", () => {
     expect(byTestId("deposit-send-unresolved")).toBeNull()
     await reload()
     expect(byTestId("deposit-send-unresolved")).toBeNull()
-  })
-
-  /** The screen on /deposit, with Home a route away. */
-  const renderRouted = async () => {
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/deposit"]}>
-          <Navigator />
-          <Routes>
-            <Route
-              path="/deposit"
-              element={
-                <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-                  <DepositScreen claimName={noClaim} />
-                </ScreeningProvider>
-              }
-            />
-            <Route path="/" element={<i data-testid="home" />} />
-          </Routes>
-        </MemoryRouter>,
-      )
-    })
-    for (let i = 0; i < 3; i++) await act(async () => {})
-  }
-
-  it("ends the screen when a registration's sent detail closes, so its deposit is not asked again", async () => {
-    await seedRegistration(
-      pendingRecord({
-        tag: "alice",
-        l2Address: L2_ADDRESS,
-        l1ChainId: defaultConfig.l1ChainId,
-        sipaAddress: SECOND,
-      }),
-    )
-    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    await renderRouted()
-    // The registration's landing sends from a wallet straight to its own address.
-    await act(async () => byTestId("deposit-connect-link")!.click())
-    expect(byTestId("fund-sheet")!.dataset.address).toBe(SECOND)
-    await click("sent")
-    await closeTop()
-    expect(byTestId("home")).not.toBeNull()
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

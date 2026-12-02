@@ -46,6 +46,8 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
+import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
@@ -189,18 +191,9 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  // An owed registration that needs no check is deposited on Home's sheet, the one every way into
-  // it opens. One that needs a check goes to the deposit screen, which leads to its fix.
-  const toSheet = useStore(session.owedRegistration, (owed) => owed?.needsCheck === false)
-  /** Where a route that moves money leads while the name waits for its deposit. */
-  const toActivation = useCallback(
-    (replace = false) => {
-      if (!toSheet) return navigate("/deposit", { replace })
-      session.page.depositSheet.set(true)
-      navigate("/", { replace })
-    },
-    [toSheet, navigate, session],
-  )
+  // A route that moves money leads, while the name waits for its deposit, where the deposit does.
+  const depositRoute = useStore(session.owedRegistration, selectDepositRoute)
+  const openDeposit = useOpenDeposit()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -285,11 +278,11 @@ export function SidebarLayout({
   const openReceive = useCallback<ShellAction>(() => {
     setOpen(false)
     setNotificationsOpen(false)
-    if (awaitingActivation) toActivation()
+    if (awaitingActivation) openDeposit()
     // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
     else if (!unlocked) navigate("/receive")
     else guard("receive", () => navigate("/receive"))
-  }, [awaitingActivation, toActivation, navigate, setNotificationsOpen, guard, unlocked])
+  }, [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
     (event) => {
@@ -340,8 +333,8 @@ export function SidebarLayout({
   const go = (path: string, { replace = false } = {}) => {
     setOpen(false)
     if (awaitingActivation && ACTIVATION_GATED.has(path)) {
-      toActivation(replace)
-      return active !== (toSheet ? "/" : "/deposit")
+      openDeposit({ replace })
+      return active !== depositRoute
     }
     const action = NAV_ACTIONS[path]
     if (!action || !unlocked) {

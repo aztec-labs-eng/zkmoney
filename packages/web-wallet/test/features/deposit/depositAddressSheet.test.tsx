@@ -61,7 +61,6 @@ const { DepositAddressSheet } = await import(
   "../../../src/ui/deposit/DepositAddressSheet/DepositAddressSheet"
 )
 const { setIdentity } = await import("../../support/identity")
-const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
@@ -103,7 +102,7 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )

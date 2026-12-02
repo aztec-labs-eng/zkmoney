@@ -11,6 +11,7 @@ import {
   owedRecord,
   owedRegistration,
   selectDepositEntry,
+  selectDepositRoute,
 } from "../../../src/flows/registration/owedRegistration"
 
 const NOW_MS = 1_000_000
@@ -101,5 +102,24 @@ describe("selectDepositEntry", () => {
     expect(selectDepositEntry(null, { ...open, ...over } as PendingRegistrationRecord, false)).toBe(
       false,
     )
+  })
+})
+
+describe("selectDepositRoute", () => {
+  const open = { ...record, tag: "alice", sipaAddress: "0xabc" } as PendingRegistrationRecord
+  it.each([
+    [
+      "Home with its sheet for an owed registration that needs no check",
+      { record: open, needsCheck: false },
+      "/",
+    ],
+    [
+      "the pending step for one that needs a check",
+      { record: open, needsCheck: true },
+      "/claim/alice",
+    ],
+    ["the deposit page with nothing owed", null, "/deposit"],
+  ] as const)("leads to %s", (_, owed, to) => {
+    expect(selectDepositRoute(owed)).toBe(to)
   })
 })

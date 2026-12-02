@@ -57,7 +57,7 @@ export interface DepositScreenInputs {
   watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
-  /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
+  /** Leaves Home's sheet: the registration's funds landed, and Home carries its progress. */
   leave: () => void
 }
 

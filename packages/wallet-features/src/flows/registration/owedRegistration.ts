@@ -73,6 +73,18 @@ export function selectDepositEntry(
   )
 }
 
+/**
+ * Where a way into the deposit leads: Home, with its deposit sheet open, for an owed registration
+ * the sheet asks for; the pending step that resolves one that needs a check; the deposit page with
+ * nothing owed. The deposit page never shows an owed registration.
+ */
+export function selectDepositRoute(
+  owed: OwedRegistration | null,
+): "/" | "/deposit" | `/claim/${string}` {
+  if (!owed) return "/deposit"
+  return selectDepositEntry(owed, owed.record, true) ? "/" : `/claim/${owed.record.tag}`
+}
+
 export type OwedRegistrationReads = OpenRegistrationReads & {
   registrationRecovery: Pick<RegistrationRecovery, "refunded">
   page: Pick<Page, "wallClock" | "platform">
