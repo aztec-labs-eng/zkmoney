@@ -41,8 +41,8 @@ export type BridgeGadgetFields = {
   withdrawalFee: string;
 };
 
-// The subsidy pricing of the bridge. A seed can leave out any field, which is then "0": that subsidy pays nothing. A
-// seed can also carry the deposit policy of a seed from before the split; the deployer does not read it, because the
+// The subsidy pricing of the bridge. A seed can leave out any field, which is then "0": that subsidy pays nothing. A seed
+// that turns the withdrawal subsidy on must give every field. A seed can also carry the deposit policy of a seed from before the split; the deployer does not read it, because the
 // name-core seed gives the config of each row's deposit subsidy.
 export type BridgePolicies = {
   pricing: {

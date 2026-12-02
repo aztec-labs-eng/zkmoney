@@ -151,6 +151,12 @@ test('a missing pricing field is "0", unless the seed turns the withdrawal subsi
     () => parseSeedFile({ ...dai, policies: { ...dai.policies, pricing: incomplete } }),
     /withdrawal subsidy on misses maxSubsidyPerRefund/,
   );
+  // With the subsidy off, a seed that keeps the gadget fields may still leave pricing fields out.
+  const off = { ...dai, deployment: { ...dai.deployment, withdrawalSubsidyEnabled: false } };
+  assert.equal(
+    parseSeedFile({ ...off, policies: { ...dai.policies, pricing: incomplete } }).policies.pricing.maxSubsidyPerRefund,
+    '0',
+  );
 });
 
 test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them', () => {

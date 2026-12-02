@@ -732,7 +732,7 @@ export async function nameCoreInputs(
   };
   const nameRows = Object.fromEntries(
     Object.entries(rows)
-      .map(([key, row]) => [key, row, bridgeGadgetFields(row.document.deployment, key)] as const)
+      .map(([key, row]) => [key, row, bridgeGadgetFields(row.document.deployment, row.bridge)] as const)
       .filter(([, , gadgets]) => gadgets.withdrawalSubsidyEnabled)
       .map(([key, row, gadgets]) => [
         key,
@@ -922,7 +922,7 @@ export async function publishNameCore(input: {
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
   // The deposit subsidy of each row that has one, with the settings that the name-core seed gives.
   const subsidized = Object.entries(resolved.rows).filter(
-    ([key, row]) => bridgeGadgetFields(row.document.deployment, key).withdrawalSubsidyEnabled,
+    ([, row]) => bridgeGadgetFields(row.document.deployment, row.bridge).withdrawalSubsidyEnabled,
   );
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
