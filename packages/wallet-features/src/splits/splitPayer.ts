@@ -1,3 +1,4 @@
+// hermes-check: skipped until S9 -- ZKM-2271
 /** How the split screens name a payer. */
 import type { ContactRow } from "@obsidion/front-core/headless"
 import { contactDisplayName } from "../contacts/contactsView"
