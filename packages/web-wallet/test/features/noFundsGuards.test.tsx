@@ -232,7 +232,7 @@ beforeEach(() => seedOnboarded({ handle: "me", address: "0xme" }, "localhost"))
 describe("ContactPayScreen — paying a request", () => {
   let container: HTMLDivElement
   let root: Root
-  const request = { id: "request", tag: "alice", amount: 5 }
+  const request = { id: "request", tag: "alice", amount: "5" }
   const render = () => (
     <MemoryRouter initialEntries={[{ pathname: "/contacts/alice/send", state: { request } }]}>
       <Routes>
