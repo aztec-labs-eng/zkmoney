@@ -10,7 +10,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.securityKeyRequired",
     {},
-    "Use the same security key you started with, and keep it in place until it finishes.",
+    "Something other than your security key answered. Try again with the key you started with, and keep it in place until it finishes.",
   ],
   [
     "passkey.phoneRequired",
@@ -30,7 +30,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.phoneRequired",
     { variant: "windowsHello", advice: "bitwarden", host: "wallet.test.zk.money" },
-    "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a QR code, or a security key. When you try again and Windows offers to save it with Windows Hello, choose another way to save it, then pick your phone or a security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a QR code, or a security key. When you try again and Windows offers to save it with Windows Hello, choose another way to save it, then pick your phone or a security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
   [
     "passkey.phoneRequired",
@@ -40,27 +40,27 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.phoneRequired",
     { variant: "named", provider: "Bitwarden", advice: "bitwarden", host: "wallet.test.zk.money" },
-    "Bitwarden saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip Bitwarden's offer on this device. If a QR code appears, scan it with your phone. Or use your security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "Bitwarden saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip Bitwarden's offer on this device. If a QR code appears, scan it with your phone. Or use your security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
   [
     "passkey.phoneRequired",
     { variant: "create" },
-    "To sign up on this computer, create your passkey on your phone or a security key. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
+    "To sign up on this computer, your passkey has to be on your phone or a security key, and zk.money couldn't confirm this one is. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
   ],
   [
     "passkey.phoneRequired",
     { variant: "create", advice: "bitwarden", host: "wallet.test.zk.money" },
-    "To sign up on this computer, create your passkey on your phone or a security key. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "To sign up on this computer, your passkey has to be on your phone or a security key, and zk.money couldn't confirm this one is. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
   [
     "passkey.phoneRequired",
     {},
-    "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    "On this computer, your passkey has to come from your phone or a security key, and zk.money couldn't confirm this one did. Try again, then scan the QR code with the phone that holds your passkey, or plug in your security key.",
   ],
   [
     "passkey.localPasskeyRequired",
     {},
-    "Use this phone's own passkey, or a security key you can plug in or tap — not another phone.",
+    "That passkey came from another phone. Try again with this phone's own passkey, or a security key you can plug in or tap.",
   ],
   [
     "passkey.deviceBound",
@@ -130,7 +130,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.securityKeyNoPrf",
     {},
-    "Your security key answered, but this device couldn't get the key material a wallet needs. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
+    "Your security key answered, but this device couldn't get the key a wallet needs from it. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
   ],
   [
     "passkey.creationIncomplete",
@@ -140,7 +140,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.creationIncomplete",
     { kind: "unverified" },
-    "Browser passkey creation unavailable, please use your mobile instead.",
+    "This browser didn't return everything the wallet needs from your new passkey, and it can't finish the sign-up on this computer. Use your phone instead.",
   ],
   [
     "passkey.creationIncomplete",
@@ -150,17 +150,17 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.noPrf",
     { tail: "local", managers: "gpm,1password" },
-    "This passkey provider can't create a wallet key. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
+    "This passkey didn't give the key a wallet needs. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
   ],
   [
     "passkey.noPrf",
     { tail: "phone" },
-    "This passkey provider can't create a wallet key. Use your phone instead.",
+    "This passkey didn't give the key a wallet needs. Use your phone instead.",
   ],
   [
     "passkey.noPrf",
     {},
-    "This passkey provider can't create a wallet key. Try again and pick a different passkey provider in the browser's sheet.",
+    "This passkey didn't give the key a wallet needs. Try again and pick a different passkey manager in the browser's prompt.",
   ],
   [
     "passkey.noPrf",
@@ -175,7 +175,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.noPrf",
     { manager: "windows_hello" },
-    "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the February 2026 update or later. Try again and pick a different passkey provider in the browser's sheet.",
+    "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the February 2026 update or later. Try again and pick a different passkey manager in the browser's prompt.",
   ],
   [
     "passkey.noPrf",
@@ -190,27 +190,27 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.noPrf",
     { manager: "proton" },
-    "Proton Pass didn't give the key a wallet needs on this device. Try again and pick a different passkey provider in the browser's sheet.",
+    "Proton Pass didn't give the key a wallet needs on this device. Try again and pick a different passkey manager in the browser's prompt.",
   ],
   [
     "passkey.noPrf",
     { manager: "gpm", tail: "local", managers: "gpm,1password" },
-    "This passkey provider can't create a wallet key. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
+    "This passkey didn't give the key a wallet needs. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
   ],
   [
     "passkey.noPrf",
     { manager: "gpm", tail: "phone" },
-    "This passkey provider can't create a wallet key. Use your phone instead.",
+    "This passkey didn't give the key a wallet needs. Use your phone instead.",
   ],
   [
     "passkey.noPrf",
     { manager: "gpm" },
-    "This passkey provider can't create a wallet key. Try again and pick a different passkey provider in the browser's sheet.",
+    "This passkey didn't give the key a wallet needs. Try again and pick a different passkey manager in the browser's prompt.",
   ],
   [
     "passkey.noPrf",
     { advice: "signInOnIos" },
-    "This passkey provider can't create a wallet key. Try again and pick a different passkey provider in the browser's sheet. If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone. Sign in on the computer or Android phone that made it.",
+    "This passkey didn't give the key a wallet needs. Try again and pick a different passkey manager in the browser's prompt. If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone. Sign in on the computer or Android phone that made it.",
   ],
   [
     "passkey.providerUnsupported",
@@ -241,7 +241,7 @@ const SHOWN: readonly Shown[] = [
       tail: "local",
       managers: "gpm,proton",
     },
-    "Proton Pass answered, but only the sheet's Proton Pass option can save a wallet passkey there. Try again and choose Google Password Manager (sign in to Chrome first) or Proton Pass (its browser extension, where the sheet offers it), or use your phone instead.",
+    "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there. Try again and choose Google Password Manager (sign in to Chrome first) or Proton Pass (pick its option on this page), or use your phone instead.",
   ],
   [
     "passkey.providerUnsupported",
@@ -272,7 +272,7 @@ const SHOWN: readonly Shown[] = [
       advice: "bitwarden",
       host: "wallet.test.zk.money",
     },
-    "Bitwarden can't protect a wallet yet. Try again with iCloud Keychain, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "Bitwarden can't protect a wallet yet. Try again with iCloud Keychain, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
   [
     "passkey.providerUnsupported",
@@ -284,7 +284,7 @@ const SHOWN: readonly Shown[] = [
       advice: "bitwarden",
       host: "wallet.test.zk.money",
     },
-    "Bitwarden can't protect a wallet yet. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "Bitwarden can't protect a wallet yet. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
   [
     "passkey.providerUnsupported",
@@ -294,17 +294,17 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.singleSalt",
     { tail: "local", managers: "gpm,1password" },
-    "This passkey provider returned only part of the key material the wallet needs. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
+    "This passkey returned only part of the key a wallet needs. Try again and choose Google Password Manager (sign in to Chrome first) or 1Password, or use your phone instead.",
   ],
   [
     "passkey.singleSalt",
     { tail: "phone" },
-    "This passkey provider returned only part of the key material the wallet needs. Use your phone instead.",
+    "This passkey returned only part of the key a wallet needs. Use your phone instead.",
   ],
   [
     "passkey.singleSalt",
     {},
-    "This passkey provider returned only part of the key material the wallet needs. Try again with a different passkey provider.",
+    "This passkey returned only part of the key a wallet needs. Try again with a different passkey manager.",
   ],
   [
     "passkey.backupRefused",
@@ -339,7 +339,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.backupRefused",
     { kind: "no-prf", variant: "noPrf", provider: "Bitwarden" },
-    "Bitwarden can't make a backup key on this device. Try again with a different passkey manager, or a security key.",
+    "Bitwarden can't make a backup passkey on this device. Try again with a different passkey manager, or a security key.",
   ],
   [
     "passkey.backupRefused",
@@ -354,7 +354,7 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.backupRefused",
     { kind: "other-credential", variant: "otherCredential" },
-    "A different passkey answered than the one just made. Try again and pick the new one.",
+    "The passkey that answered isn't the one you just made. Try again and pick the new one.",
   ],
   [
     "passkey.backupRefused",
@@ -385,14 +385,28 @@ const SHOWN: readonly Shown[] = [
   [
     "passkey.relatedOrigin",
     {},
-    "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser, then try again.",
+    "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser.",
   ],
   [
     "passkey.relatedOrigin",
     { bitwarden: "true", advice: "bitwarden", host: "wallet.test.zk.money" },
-    "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser, then try again. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains, then try again.",
+    "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser. To stop Bitwarden popping up here, add wallet.test.zk.money to Bitwarden's excluded domains.",
   ],
-  ["passkey.claimMismatch", {}, "that isn't the passkey this claim was started with"],
+  [
+    "passkey.claimMismatch",
+    {},
+    "That's not the passkey you started with. Try again with the one you signed up with.",
+  ],
+  [
+    "passkey.envelopeUnopened",
+    { reason: "unverified" },
+    "This passkey can't open the wallet on this device. Use another one.",
+  ],
+  [
+    "passkey.storedAddressMismatch",
+    {},
+    "That passkey didn't open your wallet this time. Try again, or open it with your phone or a security key.",
+  ],
 ]
 
 const BACKUP_PARTS: readonly Parts[] = [
@@ -452,7 +466,7 @@ const BACKUP_PARTS: readonly Parts[] = [
   [
     { kind: "no-prf", variant: "noPrf", provider: "Bitwarden" },
     {
-      title: "Bitwarden can't make a backup key on this device",
+      title: "Bitwarden can't make a backup passkey on this device",
       fix: "Try again with a different passkey manager, or a security key.",
       body: "Try again with a different passkey manager, or a security key.",
     },
@@ -478,7 +492,7 @@ const BACKUP_PARTS: readonly Parts[] = [
   [
     { kind: "other-credential", variant: "otherCredential" },
     {
-      title: "A different passkey answered than the one just made",
+      title: "The passkey that answered isn't the one you just made",
       fix: "Try again and pick the new one.",
       body: "Try again and pick the new one.",
     },
@@ -495,7 +509,7 @@ const BACKUP_PARTS: readonly Parts[] = [
   ],
 ]
 
-/** The codes a passkey refusal throws. The envelope and stored-address codes' cards word them. */
+/** The codes a passkey refusal throws. */
 const PASSKEY_CODES = [
   "passkey.securityKeyRequired",
   "passkey.phoneRequired",
@@ -514,6 +528,8 @@ const PASSKEY_CODES = [
   "passkey.ambiguous",
   "passkey.relatedOrigin",
   "passkey.claimMismatch",
+  "passkey.envelopeUnopened",
+  "passkey.storedAddressMismatch",
 ] as const satisfies readonly ErrorCode[]
 
 describe("passkey refusal words", () => {
@@ -533,11 +549,7 @@ describe("passkey refusal words", () => {
     expect(words).not.toMatch(/\{\w+\}/)
   })
 
-  // claimMismatch's words are a fragment with no full stop.
-  it.each(PASSKEY_CODES.filter((code) => code !== "passkey.claimMismatch"))(
-    "%s ends its words with a full stop with no data",
-    (code) => {
-      expect(codeCopy({ code })?.endsWith(".")).toBe(true)
-    },
-  )
+  it.each(PASSKEY_CODES)("%s ends its words with a full stop with no data", (code) => {
+    expect(codeCopy({ code })?.endsWith(".")).toBe(true)
+  })
 })

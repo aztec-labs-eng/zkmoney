@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, PHONE_STEPS_COPY } from "@obsidion/passkey-web"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { errorMessage } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { fmt } from "../../../lib/fmt"
 import { hasOpeningBreadcrumb } from "../../../platform/auth/WebPasskeyIdentityMap"
 import { useSession } from "../../../session/session"
@@ -39,18 +39,13 @@ import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/si
 /** The refusal for a passkey that opens no wallet. */
 const NO_WALLET = "passkey.noWallet"
 
-/** The confirm step's line for why it refused the typed tag. */
-const confirmErrorText = (error: ConfirmError): string =>
-  error.kind === "notReserved"
-    ? fmt(copy.tagNotReserved, { tag: error.tag })
-    : error.kind === "finishFailed"
-    ? copy.finishFailed
-    : fmt(copy.tagUnmatched, {
-        detail:
-          error.error instanceof Error
-            ? fmt(copy.tagUnmatchedDetail, { message: errorMessage(error.error) })
-            : "",
-      })
+/** The confirm step's line for why it refused the typed tag: the error's own words, where it has them. */
+function confirmErrorText(error: ConfirmError): string {
+  if (error.kind === "notReserved") return fmt(copy.tagNotReserved, { tag: error.tag })
+  if (error.kind === "finishFailed") return copy.finishFailed
+  const message = errorCopy(error.error)
+  return message ? fmt(copy.tagUnmatchedDetail, { message }) : copy.tagUnmatched
+}
 
 /**
  * Returning user (/enter). As soon as the wallet is ready an arrival probe tries the ceremony-free

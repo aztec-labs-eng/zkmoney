@@ -408,8 +408,7 @@ const advice = {
   by: "advice",
   cases: {
     // Bitwarden's excluded domains match the exact host, so the line names the page's own.
-    bitwarden:
-      "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains, then try again.",
+    bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
     // Proposed copy, pending review.
     signInOnIos:
@@ -431,7 +430,7 @@ const CREATION_UNFINISHED =
  */
 export const passkey = {
   "passkey.securityKeyRequired":
-    "Use the same security key you started with, and keep it in place until it finishes.",
+    "Something other than your security key answered. Try again with the key you started with, and keep it in place until it finishes.",
   "passkey.phoneRequired": [
     {
       by: "variant",
@@ -443,15 +442,15 @@ export const passkey = {
         named:
           "{provider} saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip {provider}'s offer on this device. If a QR code appears, scan it with your phone. Or use your security key.",
         create:
-          "To sign up on this computer, create your passkey on your phone or a security key. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
+          "To sign up on this computer, your passkey has to be on your phone or a security key, and zk.money couldn't confirm this one is. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
       },
-      else: "Scan the QR code with the phone that holds your passkey, or plug in your security key.",
+      else: "On this computer, your passkey has to come from your phone or a security key, and zk.money couldn't confirm this one did. Try again, then scan the QR code with the phone that holds your passkey, or plug in your security key.",
     },
     { by: "tail", cases: localTails, else: "" },
     advice,
   ],
   "passkey.localPasskeyRequired":
-    "Use this phone's own passkey, or a security key you can plug in or tap — not another phone.",
+    "That passkey came from another phone. Try again with this phone's own passkey, or a security key you can plug in or tap.",
   "passkey.deviceBound": [
     "This passkey can't be backed up, so it can't protect a wallet.",
     {
@@ -480,14 +479,15 @@ export const passkey = {
     { by: "tail", cases: localTails, else: localTails.phone },
   ],
   "passkey.securityKeyNoPrf":
-    "Your security key answered, but this device couldn't get the key material a wallet needs. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
+    "Your security key answered, but this device couldn't get the key a wallet needs from it. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
   "passkey.creationIncomplete": [
     {
       by: "kind",
       cases: {
         "mislabelled":
           "This browser didn't return everything the wallet needs from your phone. Update Safari or use Chrome, then try again.",
-        "unverified": "Browser passkey creation unavailable, please use your mobile instead.",
+        "unverified":
+          "This browser didn't return everything the wallet needs from your new passkey, and it can't finish the sign-up on this computer. Use your phone instead.",
         "other-credential": CREATION_UNFINISHED,
       },
       else: CREATION_UNFINISHED,
@@ -504,12 +504,12 @@ export const passkey = {
         // extension and an Android phone's app.
         proton: "Proton Pass didn't give the key a wallet needs on this device.",
       },
-      else: "This passkey provider can't create a wallet key.",
+      else: "This passkey didn't give the key a wallet needs.",
     },
     {
       by: "tail",
       cases: localTails,
-      else: "Try again and pick a different passkey provider in the browser's sheet.",
+      else: "Try again and pick a different passkey manager in the browser's prompt.",
     },
     advice,
   ],
@@ -524,7 +524,7 @@ export const passkey = {
           "Proton Pass's iPhone app can't protect a wallet: it doesn't return the key a wallet needs.",
         // Proposed copy, pending review. The row names Proton Pass, but another option was picked.
         protonSheet:
-          "Proton Pass answered, but only the sheet's Proton Pass option can save a wallet passkey there.",
+          "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there.",
       },
       else: "{provider} can't protect a wallet yet.",
     },
@@ -542,8 +542,8 @@ export const passkey = {
     advice,
   ],
   "passkey.singleSalt": [
-    "This passkey provider returned only part of the key material the wallet needs.",
-    { by: "tail", cases: localTails, else: "Try again with a different passkey provider." },
+    "This passkey returned only part of the key a wallet needs.",
+    { by: "tail", cases: localTails, else: "Try again with a different passkey manager." },
   ],
   "passkey.noWallet": "Try the passkey you signed up with.",
   "passkey.phoneUnreachable": [
@@ -567,11 +567,15 @@ export const passkey = {
     {
       by: "variant",
       cases: { iosBelowFloor: iosFloor },
-      else: "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser, then try again.",
+      else: "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser.",
     },
     advice,
   ],
-  "passkey.claimMismatch": "that isn't the passkey this claim was started with",
+  "passkey.claimMismatch":
+    "That's not the passkey you started with. Try again with the one you signed up with.",
+  "passkey.envelopeUnopened": "This passkey can't open the wallet on this device. Use another one.",
+  "passkey.storedAddressMismatch":
+    "That passkey didn't open your wallet this time. Try again, or open it with your phone or a security key.",
 } as const
 
 const WINDOWS_CLEANUP =
@@ -608,7 +612,7 @@ export const backupRefusals = {
     cleanup: WINDOWS_CLEANUP,
   },
   noPrf: {
-    title: "{provider} can't make a backup key on this device",
+    title: "{provider} can't make a backup passkey on this device",
     fix: "Try again with a different passkey manager, or a security key.",
   },
   keyNoPrf: {
@@ -622,7 +626,7 @@ export const backupRefusals = {
     fix: "It can't be a backup. Try again and unlock with your face, fingerprint, or PIN when asked.",
   },
   otherCredential: {
-    title: "A different passkey answered than the one just made",
+    title: "The passkey that answered isn't the one you just made",
     fix: "Try again and pick the new one.",
   },
   sameManager: {
@@ -649,7 +653,7 @@ export const managerNames: Readonly<Record<string, string>> = {
   "windows_hello": "Windows Hello",
   "1password": "1Password",
   // Proposed copy, pending review.
-  "proton": "Proton Pass (its browser extension, where the sheet offers it)",
+  "proton": "Proton Pass (pick its option on this page)",
 }
 
 /** A provider that names none, at the start of a sentence. */

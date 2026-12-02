@@ -42,10 +42,7 @@ export default {
     "NotReproducedHereError": { title: "That didn't open your wallet" },
     "DifferentPasskeyError": { title: "This passkey opens a different account" },
     "InconclusiveError": { title: "Couldn't confirm this passkey" },
-    "passkey.envelopeUnopened": {
-      title: "Couldn't open the wallet with this passkey",
-      message: "This passkey can't open the wallet on this device. Use another one.",
-    },
+    "passkey.envelopeUnopened": { title: "Couldn't open the wallet with this passkey" },
     "passkey.setUnread": {
       title: "Sign in with your @tag",
       message:
@@ -54,7 +51,7 @@ export default {
     "GrantedRegistrationError": {
       title: "You're through the queue",
       message:
-        "Your turn came up and your tag is held for you. Pick it back up below to finish signing up — a wallet needs its tag before it can send or deposit.",
+        "Your turn came up and your tag is held for you. Pick it back up below to finish signing up. A wallet needs its tag before it can send or deposit.",
     },
     // No body: the screen writes it, naming the reserved tag.
     "ReservedRegistrationError": { title: "Your signup didn't finish" },
@@ -65,13 +62,9 @@ export default {
     "wrong-key": {
       title: "This computer is returning the wrong key",
       message:
-        "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some macOS versions. Your wallet is fine; choose Show passkeys and, in the browser's prompt, pick your phone (scan the QR code with it) or a security key.",
+        "This computer's copy of your passkey is returning the wrong key, a known Apple bug on some macOS versions. Your wallet is fine. Choose Show passkeys, then in the browser's prompt pick your phone (scan the QR code with it) or a security key.",
     },
-    "not-reproduced": {
-      title: "That didn't open your wallet",
-      message:
-        "That passkey didn't open your wallet this time. Try again, or open it with your phone or a security key.",
-    },
+    "not-reproduced": { title: "That didn't open your wallet" },
   },
   /** The certain wrong key on a Mac, whose card leads with the phone. */
   macWrongKey: {
