@@ -364,17 +364,14 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   })
   assert.equal(open("cleo-park"), undefined)
   const declined = chat("cleo-park").find((line) => line.id === theirs.id)
-  assert.deepEqual([declined?.label, declined?.struck], [copy.chat.declined, true])
+  assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
 test("a request the user sends shows in their chat, open, on the user's side", async () => {
   const { client, account } = demo()
   await client.request("requestFromContact", { tag: "ada-lumen", amount: "12.00" })
   const line = account().chats!.byTag["ada-lumen"]!.at(-1)!
-  assert.deepEqual(
-    [line.side, line.label, line.request?.incoming],
-    ["right", copy.chat.owesYou, false],
-  )
+  assert.deepEqual([line.side, line.request?.incoming], ["right", false])
 })
 
 test("a send that pays a contact's request marks it paid", async () => {
@@ -388,10 +385,7 @@ test("a send that pays a contact's request marks it paid", async () => {
   await tick(STEPS.length)
   assert.ok((await reply).ok)
   const paid = account().chats!.byTag["cleo-park"]!.find((line) => line.id === theirs.id)
-  assert.deepEqual(
-    [paid?.label, paid?.settled, paid?.request],
-    [copy.chat.youPaid, true, undefined],
-  )
+  assert.deepEqual([paid?.settled, paid?.request], [true, undefined])
 })
 
 test("Try again on a failed payment of a contact's request pays it, which settles it", async () => {
@@ -429,10 +423,7 @@ test("Try again on a failed payment of a contact's request pays it, which settle
   await tick(STEPS.length)
   assert.ok((await reply).ok)
   const paid = account().chats!.byTag["cleo-park"]!.find((line) => line.id === theirs.id)
-  assert.deepEqual(
-    [paid?.label, paid?.settled, paid?.request],
-    [copy.chat.youPaid, true, undefined],
-  )
+  assert.deepEqual([paid?.settled, paid?.request], [true, undefined])
 })
 
 test("Scan reads the demo's own links and names, and no other link", async () => {

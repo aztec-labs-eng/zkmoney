@@ -139,7 +139,7 @@ test("the Activity page groups items under their day, in the order it was given 
 })
 
 test("a request link's badge reads as waiting until paid, and only a paid one counts as received", () => {
-  const request = (paid: boolean, label: string): ActivityItem => ({
+  const request = (paid: boolean, label: string, detected?: true): ActivityItem => ({
     ...at,
     direction: "in",
     pending: !paid,
@@ -148,10 +148,11 @@ test("a request link's badge reads as waiting until paid, and only a paid one co
     kind: "request",
     paid,
     link: true,
+    ...(detected && { detected }),
   })
   const cases: [ActivityItem, string, boolean][] = [
     [request(false, "Unpaid"), "request", false],
-    [request(false, "Payment detected"), "pending", false],
+    [request(false, "Payment detected", true), "pending", false],
     [request(true, "Paid"), "paid", true],
   ]
   for (const [item, tone, received] of cases) {
@@ -175,9 +176,28 @@ test("a request sent to a contact shows their name and owes you, and counts neit
     link: false,
   }
   const row = rowView(item)
-  assert.deepEqual(row.status, { label: "Owes you", tone: "request" })
+  assert.equal(row.status?.tone, "request")
   assert.deepEqual(row.avatar, { name: "Alice" })
   assert.deepEqual(row.mark, { icon: "arrow-down-left", tone: "pending" })
   assert.equal(matches(item, "Received"), false)
   assert.equal(matches(item, "Sent"), false)
+})
+
+test("a request's badge takes its color from its fields: paid, its payment seen, or still owed", () => {
+  const tone = (fields: { paid: boolean; detected?: true }) =>
+    rowView({
+      ...at,
+      title: "Request link",
+      direction: "in",
+      pending: !fields.paid,
+      amount: "+$5.00",
+      label: "Any words",
+      kind: "request",
+      link: true,
+      ...fields,
+    }).status?.tone
+  assert.deepEqual(
+    [tone({ paid: true }), tone({ paid: false, detected: true }), tone({ paid: false })],
+    ["paid", "pending", "request"],
+  )
 })

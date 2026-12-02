@@ -73,6 +73,8 @@ export type ActivityItem = {
       paid: boolean
       /** A request link; else a request sent to the contact the title names. */
       link: boolean
+      /** A request link whose payment the page has seen, before it lists as paid. */
+      detected?: true
     }
 )
 

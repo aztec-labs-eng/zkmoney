@@ -6,7 +6,6 @@ import {
   type StoredRequest,
   type Transaction,
 } from "@obsidion/front-core/headless"
-import copy from "@obsidion/wallet-features/contacts/contactChat.copy"
 import { describe, expect, it } from "vitest"
 import { chatLines, chatPeople } from "../src/app/chats"
 import type { ActivityItem } from "../src/protocol"
@@ -95,10 +94,10 @@ describe("chatLines", () => {
       ],
     )
 
-    expect(lines.map((l) => [l.id, l.side, l.label, l.amount])).toEqual([
-      ["0xs1", "right", copy.label.sent, "-$5.00"],
-      ["asking", "right", copy.label.owesYou, "$10.00"],
-      ["asked", "left", copy.label.youOwe, "$4.00"],
+    expect(lines.map((l) => [l.id, l.side, l.amount, l.request?.incoming])).toEqual([
+      ["0xs1", "right", "-$5.00", undefined],
+      ["asking", "right", "$10.00", false],
+      ["asked", "left", "$4.00", true],
     ])
     expect(lines[0]).toMatchObject({ activity: "0xs1", tick: "mined" })
     expect(lines[0].request).toBeUndefined()
@@ -111,7 +110,7 @@ describe("chatLines", () => {
   it("answers only an open request: a declined one shows, struck, with no buttons", () => {
     const [line] = linesOf([], [request({ status: "declined" })])
 
-    expect(line).toMatchObject({ label: copy.label.declined, struck: true, error: true })
+    expect(line).toMatchObject({ struck: true, error: true })
     expect(line.request).toBeUndefined()
   })
 

@@ -58,9 +58,6 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Claimed": "paid",
-  "Unpaid": "request",
-  "Owes you": "request",
-  "Payment detected": "pending",
   "Paid": "paid",
 }
 
@@ -68,6 +65,12 @@ const badge = (label: string | undefined): Badge | undefined => {
   const tone = label === undefined ? undefined : TONES[label]
   return tone && label ? { label, tone } : undefined
 }
+
+/** A request's badge, colored by its fields: paid, its payment seen, or still owed. */
+const requestStatus = ({ label, paid, detected }: Of<"request">): Badge | undefined =>
+  label === undefined
+    ? undefined
+    : { label, tone: paid ? "paid" : detected ? "pending" : "request" }
 
 /** A transfer's word on its row: where its funds stand, from the account's side. */
 function transferStatus({ state, direction }: Of<"transfer">): Badge {
@@ -126,7 +129,7 @@ export function rowView(item: ActivityItem): RowView {
         return {
           counterparty,
           amount,
-          status: badge(item.label),
+          status: requestStatus(item),
           avatar: item.link ? { icon: "link" } : { name: counterparty },
         }
       case "deposit":
@@ -176,7 +179,12 @@ export function sheetHead(item: ActivityItem): SheetHead {
 
 /** A detail sheet's status: a link's or a deposit's own badge, else the transaction's state. */
 export function sheetStatus(item: ActivityItem): Badge {
-  const own = item.kind === "transfer" ? undefined : badge(item.label)
+  const own =
+    item.kind === "transfer"
+      ? undefined
+      : item.kind === "request"
+      ? requestStatus(item)
+      : badge(item.label)
   if (own) return own
   if ((item.kind === "transfer" || item.kind === "paylink") && item.state === "failed")
     return badge(copy.status.failed)!

@@ -277,6 +277,7 @@ export function activityItems(
             kind: "request",
             paid: item.kind === "paidLink",
             link: item.kind === "paidLink" || item.role === "outgoingLink",
+            ...(item.kind === "request" && item.detected && { detected: true as const }),
           },
         ]
       }
