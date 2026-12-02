@@ -32,8 +32,6 @@ export type DetailTarget =
   | { kind: "savings"; id: string }
   | { kind: "requestLink"; id: string }
   | { kind: "cancelLink"; id: string }
-  /** A request link's payment its payer said they made another way, to confirm. */
-  | { kind: "confirmPaid"; id: string }
   | { kind: "cancelRequest"; id: string }
   | { kind: "sentRequest"; id: string }
   | { kind: "incomingRequest"; id: string }

@@ -500,9 +500,9 @@ describe("activity scenario", () => {
         requests.filter((r) => r.status === "pending").map((r) => `${r.direction}:${r.kind}`),
       ),
     ).toEqual(new Set(["incoming:contact", "outgoing:contact", "outgoing:link"]))
-    // Settled requests (fulfilled, declined and a paid split share), which the pending filter
-    // drops from the list.
-    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(3)
+    // Settled requests (fulfilled, declined, a paid split share and a link its payer paid another
+    // way), which the pending filter drops from the list.
+    expect(requests.filter((r) => r.status !== "pending")).toHaveLength(4)
     // The announce carries the token trio and the network with every row, so no row lacks them.
     for (const request of requests) {
       expect(request.networkId).toBe(config.network)

@@ -225,6 +225,7 @@ describe("requestTransition", () => {
     }
     const claimed = requestTransition(share, events[1]!, "pending")!
     expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(resolve([claimed])[REQ]?.status).toBe("pending")
     expect(requestTransition(claimed, { type: "claimPaid", method: 3, at: 10 }, "pending")).toBe(
       undefined,
     )
@@ -239,7 +240,7 @@ describe("requestTransition", () => {
     ).toBeUndefined()
   })
 
-  it("takes a claim and a confirmation on a plain request the feed lists, and a shown address only on a split share", () => {
+  it("reads a plain request the feed lists paid on its payer's claim, and gives a shown address only to a split share", () => {
     const link = request({ kind: "link", contactTag: "" })
     const confirm = { type: "paidOutside" } as const
     const claim = { type: "claimPaid", method: 2, at: 9 } as const
@@ -256,7 +257,13 @@ describe("requestTransition", () => {
       )
     }
     expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
-    expect(requestTransition(link, claim, "pending")?.claimedPaid).toEqual({ method: 2, at: 9 })
+    const claimed = requestTransition(link, claim, "pending")!
+    expect(claimed.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(resolve([claimed])[REQ]).toMatchObject({
+      status: "fulfilled",
+      fulfillmentTxHash: undefined,
+    })
+    expect(requestTransition(claimed, claim, "pending")).toBeUndefined()
     expect(
       requestTransition(link, { type: "depositAddress", sipaAddress: SIPA }, "pending"),
     ).toBeUndefined()

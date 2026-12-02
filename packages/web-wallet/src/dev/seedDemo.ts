@@ -42,6 +42,7 @@ import {
   demoBridgeIns,
   demoClaimFragments,
   demoContacts,
+  demoPayDetails,
   demoRequests,
   demoTransactions,
   demoWithdrawals,
@@ -199,9 +200,11 @@ async function seedContactsAndRequests(
   networkId: string,
   longContacts = false,
 ): Promise<void> {
-  const { contacts, requests } = session
-  if (!contacts) throw new WalletError("wallet.notReady", "the demo seeds an account session")
+  const { contacts, requests, payDetails } = session
+  if (!contacts || !payDetails)
+    throw new WalletError("wallet.notReady", "the demo seeds an account session")
   await contacts.addEntries(longContacts ? longDemoContacts() : demoContacts())
+  await payDetails.apply({ type: "found", ...demoPayDetails() })
   for (const request of demoRequests(now, networkId)) await requests.add(request)
 }
 

@@ -4,9 +4,7 @@ import {
   ConfirmationSheetDetailRow,
   GradientText,
   Icon,
-  IconCircle,
   PrimaryGradientButton,
-  SettingsRow,
   StatusBadge,
 } from "@obsidion/web-ds"
 import { requestAmountLabel, rowTimestamp } from "../parts/format"
@@ -22,36 +20,28 @@ import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requ
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
-import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
-import chips from "./rowAction.module.css"
 
 /**
  * Share step of the request-paylink flow (ULT-671), doubling as the detail sheet for a persisted
- * link row: share/copy or cancel the link while it's unpaid, confirm a payment its payer said they
- * made another way, and see who paid once it's fulfilled.
+ * link row: share/copy or cancel the link while it's unpaid, and see who paid once it's fulfilled.
  */
 export function SharePaylinkModal({
   request,
   requesterTag,
-  payer,
-  claimedMethod,
+  paidBy,
   justCreated = false,
   onCancel,
-  onConfirm,
   onClose,
 }: {
   request: PaymentRequest
   requesterTag: string
-  payer?: { displayName: string }
-  /** The pay method the payer said they paid with, by name, while it is still saved. */
-  claimedMethod?: string
+  /** Who paid a fulfilled link: its zk.money payer, or the way its payer said they paid. */
+  paidBy?: string
   /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
   /** Offers Cancel beside Share on an unpaid link. */
   onCancel?: () => void
-  /** Offers Confirm on an unpaid link whose payer said they paid another way. */
-  onConfirm?: () => void
   onClose: () => void
 }) {
   const session = useSession()
@@ -113,28 +103,6 @@ export function SharePaylinkModal({
           </div>
         </div>
 
-        {status.active && request.claimedPaid && onConfirm && (
-          <SettingsRow
-            leading={<IconCircle name="wallet" />}
-            label={paidCopy.someone}
-            labelSize={15}
-            description={
-              claimedMethod
-                ? fmt(paidCopy.saysPaid, { method: claimedMethod })
-                : paidCopy.saysPaidAnotherWay
-            }
-            trailing={
-              <button
-                type="button"
-                className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral ${chips.rowAction}`}
-                onClick={onConfirm}
-              >
-                {paidCopy.confirm}
-              </button>
-            }
-          />
-        )}
-
         {status.active &&
           (url && onCancel ? (
             <div className="ww-share-modal__buttons">
@@ -187,8 +155,8 @@ export function SharePaylinkModal({
           {status.active && expiry && (
             <ConfirmationSheetDetailRow label={paylinkCopy.linkExpiry} value={expiry} />
           )}
-          {payer && request.status === "fulfilled" && (
-            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={payer.displayName} />
+          {paidBy && request.status === "fulfilled" && (
+            <ConfirmationSheetDetailRow label={paylinkCopy.paidBy} value={paidBy} />
           )}
         </div>
       </div>

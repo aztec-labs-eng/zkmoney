@@ -111,7 +111,8 @@ export class RequestReceiver {
       }
       // A payer with no account sends these from a throwaway identity: a claim from a split's or a
       // request's link, a shown address from a split's. No tag binds the sender: only the link's
-      // holders know its request id, and the requester confirms.
+      // holders know its request id. A claim marks a plain request paid; a split's requester
+      // confirms it.
       case "request-paid-another-way": {
         const { applied } = await this.store.claimPaidAnotherWay(
           content.requestId,

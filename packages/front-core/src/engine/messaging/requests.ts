@@ -64,7 +64,10 @@ export interface StoredRequest {
   shortLink?: string
   /** A share of one of the account's split bills: the split's index, and the share's place in it. */
   split?: { index: number; share: number }
-  /** The requester confirmed it was paid another way: it reads paid, with no payment to show. */
+  /**
+   * Paid another way: its payer said so on a plain request, or its requester confirmed a split
+   * share. It reads paid, with no payment to show.
+   */
   paidOutside?: boolean
   /** Its payer said they paid with the requester's pay method `method`, at `at`. */
   claimedPaid?: { method: number; at: number }
@@ -102,9 +105,12 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
-  /** The requester confirmed an outgoing request was paid another way. */
+  /** The requester confirmed a split share was paid another way. */
   markPaidOutside(id: string): Promise<{ applied: boolean }>
-  /** An outgoing request's payer said they paid with pay method `method`: recorded once. */
+  /**
+   * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
+   * request reads paid at once; a split share waits for its requester to confirm.
+   */
   claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
   /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
   setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
@@ -182,6 +188,8 @@ export type RequestEvent =
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
  * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
  * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
+ * A claim marks a plain request paid, since its requester checks their own bank or app; a split
+ * share only records it until its requester confirms, because its paid state reaches every payer.
  * Only an outgoing split share is given the deposit address its payer was shown.
  */
 export function requestTransition(
@@ -208,10 +216,11 @@ export function requestTransition(
   switch (event.type) {
     case "paidOutside":
       return { ...row, paidOutside: true }
-    case "claimPaid":
-      return row.claimedPaid
-        ? undefined
-        : { ...row, claimedPaid: { method: event.method, at: event.at } }
+    case "claimPaid": {
+      if (row.claimedPaid) return undefined
+      const claimed = { ...row, claimedPaid: { method: event.method, at: event.at } }
+      return row.split ? claimed : { ...claimed, paidOutside: true }
+    }
     case "depositAddress":
       return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
         ? undefined

@@ -44,6 +44,12 @@
   font-weight: 700;
   color: var(--accent-green);
 }
+.rowAction {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
 .owed {
   font-size: 14px;
   color: var(--text-secondary);

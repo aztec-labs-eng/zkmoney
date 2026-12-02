@@ -5,7 +5,7 @@ import {
 } from "@obsidion/web-ds"
 import type { PayMethod } from "@obsidion/front-core"
 import { payWayAccount, payWayInline } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import copy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
+import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import { Modal } from "../../parts/Modal"
 import styles from "./ConfirmShareModal.module.css"

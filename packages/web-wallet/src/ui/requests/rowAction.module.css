@@ -1,8 +1,0 @@
-/* A small action at the end of a row, such as Confirm on a payment made another way. It names the
-   action class too, so it outranks the shared button styles whichever sheet loads first. */
-:global(.zkm-activity-action).rowAction {
-  flex: none;
-  height: 32px;
-  padding: 0 14px;
-  font-size: 13px;
-}

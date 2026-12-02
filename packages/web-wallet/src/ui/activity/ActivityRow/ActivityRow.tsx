@@ -28,7 +28,6 @@ import { useEnsName } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
-import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
@@ -70,10 +69,7 @@ export function exitTitle(exit: WithdrawalExit): string {
   return exit.reason === "stuck" ? copy.action.runSwap : copy.action.recover
 }
 
-/**
- * Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on a link, or
- * Cancel/Confirm on a link whose payer said they paid another way.
- */
+/** Pending request: Decline/Send incoming, Cancel/Remind to a contact, Cancel/Share on a link. */
 function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }) {
   const host = useActivityHost()
   const { request, role, contact } = item
@@ -113,13 +109,7 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
             title: copy.action.cancel,
             onClick: () => host.open({ kind: "cancelLink", id: request.id }),
           },
-          request.claimedPaid
-            ? {
-                title: paidCopy.confirm,
-                actionStyle: gradient,
-                onClick: () => host.open({ kind: "confirmPaid", id: request.id }),
-              }
-            : { title: copy.action.share, actionStyle: gradient, onClick: open },
+          { title: copy.action.share, actionStyle: gradient, onClick: open },
         ]
   const status =
     role === "incoming"

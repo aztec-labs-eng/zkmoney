@@ -14,6 +14,7 @@ import { deriveStealthKey, isSettledSipaPhase, STUCK_SWEEP_MS } from "@obsidion/
 import type {
   BridgeInRecord,
   Contact,
+  FoundPayDetails,
   PaylinkTransaction,
   StoredRequest,
   SipaDeposit,
@@ -694,6 +695,25 @@ export function demoWithdrawals(now: number): WithdrawalRecord[] {
   ]
 }
 
+/** The demo account's other ways to get paid, which a link its payer paid another way names. */
+export function demoPayDetails(): FoundPayDetails {
+  return {
+    version: 1,
+    lastId: 2,
+    methods: [
+      { id: 1, kind: "app", app: "revolut", handle: "@demo" },
+      {
+        id: 2,
+        kind: "bank",
+        country: "GB",
+        name: "Demo Account",
+        format: "gb",
+        fields: { sortCode: "601613", account: "31926819" },
+      },
+    ],
+  }
+}
+
 /**
  * Every request row the wallet draws: contact requests in both directions, requests from people
  * outside the contact book, and a shareable link request. The token trio and `networkId` come with
@@ -745,7 +765,7 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
     },
     {
       ...token,
-      // Its payer said they paid another way, so the row offers Confirm.
+      // Its payer said they paid with Revolut, so it reads paid.
       id: hash("0f"),
       tokenAddress: hash("1b"),
       contactTag: "",
@@ -761,6 +781,7 @@ export function demoRequests(now: number, networkId: string): StoredRequest[] {
       requesterTag: "demo",
       requesterAddress: hash("2c"),
       claimedPaid: { method: 1, at: now - 30 * MINUTE },
+      paidOutside: true,
     },
     {
       ...token,

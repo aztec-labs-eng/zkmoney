@@ -11,9 +11,9 @@ export interface RequestStoreWrites {
   /** The payer turned the request down; `applied: false` = missing row or not pending. */
   decline(requestId: string): Promise<{ applied: boolean }>
   /**
-   * An outgoing request's payer said they paid with pay method `method`; `applied: false` =
-   * missing row, not a pending outgoing request the feed lists, or already claimed. `sentAt` dates
-   * the claim.
+   * An outgoing request's payer said they paid with pay method `method`, which marks a plain
+   * request paid and leaves a split share to its requester; `applied: false` = missing row, not a
+   * pending outgoing request the feed lists, or already claimed. `sentAt` dates the claim.
    */
   claimPaidAnotherWay(
     requestId: string,
