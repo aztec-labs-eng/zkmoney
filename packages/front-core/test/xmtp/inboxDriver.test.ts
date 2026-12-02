@@ -208,7 +208,6 @@ function buildDriver(opts: {
   currentAccount?: () => Promise<CurrentAccountInfo | null>
   storage?: AccountDb
   requestBudgetPerCycle?: number
-  pollIntervalMs?: number
 }) {
   return new XmtpInboxReceiverDriver({
     xmtp: opts.xmtp,
@@ -216,7 +215,6 @@ function buildDriver(opts: {
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
     cursors: (opts.storage ?? new AccountDb()).cursors(),
     requestBudgetPerCycle: opts.requestBudgetPerCycle,
-    pollIntervalMs: opts.pollIntervalMs,
     logger: { log: () => {}, warn: () => {} },
   })
 }
@@ -693,7 +691,7 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("error paths", () => {
-    it("loads the saved cursors once, starts nothing and reads nothing, when that load fails", async () => {
+    it("loads the saved cursors once, and syncs and reads nothing on any run its Tasks make, when that load fails", async () => {
       vi.spyOn(console, "warn").mockImplementation(() => {})
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
@@ -708,13 +706,15 @@ describe("XmtpInboxReceiverDriver", () => {
         logger: { log: () => {}, warn: () => {} },
       })
 
-      expect(await driver.start()).toBe(false)
-      await driver.pollOnce()
+      expect(await driver.loadCursors()).toBe(false)
+      await driver.pollNow()
       await driver.probeOnce()
+      await driver.pollOnce()
 
+      expect(await driver.loadCursors()).toBe(false)
       expect(load).toHaveBeenCalledOnce()
+      expect(xmtp.counts.syncAllConversations).toBe(0)
       expect(receiver.process).not.toHaveBeenCalled()
-      driver.stop()
       vi.restoreAllMocks()
     })
 
@@ -866,24 +866,28 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("lifecycle", () => {
-    it("start() is idempotent — calling twice does not double-schedule", async () => {
+    it("a sweep that hangs past its deadline lets go of the guard, so the next sweep runs", async () => {
       vi.useFakeTimers()
       try {
         const xmtp = buildFakeXmtp({
-          conversations: [{ id: "convA", messages: [] }],
+          conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
         })
+        const list = xmtp.listConversations
+        let hang = true
+        xmtp.listConversations = () => (hang ? new Promise<never>(() => {}) : list())
         const receiver = acceptingRequestReceiver()
-        const driver = buildDriver({ xmtp, requestReceiver: receiver, pollIntervalMs: 5000 })
+        const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
-        await driver.start()
-        await driver.start()
-        // Advance well past one interval; if start double-scheduled,
-        // we'd see two pollOnce timers fire.
-        await vi.advanceTimersByTimeAsync(5500)
-        driver.stop()
-        // No request messages exist, so process never called.
-        // But more importantly, no crash from doubled timers.
-        expect(true).toBe(true)
+        let released = false
+        void driver.pollOnce().then(() => (released = true))
+        await vi.advanceTimersByTimeAsync(5 * 60_000 - 1)
+        expect(released).toBe(false)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(released).toBe(true)
+
+        hang = false
+        await driver.pollOnce()
+        expect(receiver.process).toHaveBeenCalledTimes(1)
       } finally {
         vi.useRealTimers()
       }
@@ -1101,30 +1105,22 @@ describe("dirty-signal drain (Unit 3)", () => {
     expect((driver as any).dirtyIds.size).toBe(5)
   })
 
-  it("coalesces a markDirty burst into one debounced drain", async () => {
-    vi.useFakeTimers()
-    try {
-      const xmtp = buildFakeXmtp({
-        conversations: [
-          { id: "a", messages: [requestMsg("ma", 100)] },
-          { id: "b", messages: [requestMsg("mb", 100)] },
-        ],
-      })
-      const receiver = acceptingRequestReceiver()
-      const driver = buildDriver({ xmtp, requestReceiver: receiver })
+  it("a markDirty burst reads each marked conversation once", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "a", messages: [requestMsg("ma", 100)] },
+        { id: "b", messages: [requestMsg("mb", 100)] },
+      ],
+    })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
 
-      driver.markDirty("a")
-      driver.markDirty("a") // duplicate within the window
-      driver.markDirty("b")
-      expect(receiver.process).not.toHaveBeenCalled() // debounced, not yet
+    driver.markDirty("a")
+    driver.markDirty("a") // a duplicate while the first drain runs
+    driver.markDirty("b")
 
-      await vi.runAllTimersAsync()
-
-      // One drain processed both distinct conversations.
-      expect(receiver.process).toHaveBeenCalledTimes(2)
-    } finally {
-      vi.useRealTimers()
-    }
+    await vi.waitFor(() => expect(receiver.process).toHaveBeenCalledTimes(2))
+    expect(xmtp.counts.messagesAfter).toBe(2)
   })
 
   it("re-runs once after an in-flight drain when a mark arrives mid-drain (trailing edge)", async () => {
@@ -1159,7 +1155,7 @@ describe("dirty-signal drain (Unit 3)", () => {
 
     // A mark arrives mid-drain -> deferred via the trailing-edge flag.
     ;(driver as any).dirtyIds.add("convB")
-    ;(driver as any).requestDrain()
+    ;(driver as any).drainDirty()
     expect((driver as any).pendingDrain).toBe(true)
 
     openGate()
@@ -1352,117 +1348,101 @@ describe("characterization (U3 hoist)", () => {
   })
 
   it("stream fast-path feeds the receiver end to end (message -> dirty -> drain)", async () => {
-    vi.useFakeTimers()
-    try {
-      const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
-      })
-      const receiver = acceptingRequestReceiver()
-      const driver = buildDriver({ xmtp, requestReceiver: receiver })
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+    })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
+    const held = new AbortController()
 
-      await driver.startStream()
-      xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
-      await vi.runAllTimersAsync()
+    const streaming = driver.stream(held.signal)
+    await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
+    xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
 
-      expect(receiver.process).toHaveBeenCalledTimes(1)
-      driver.stopStream()
-    } finally {
-      vi.useRealTimers()
-    }
+    await vi.waitFor(() => expect(receiver.process).toHaveBeenCalledTimes(1))
+    held.abort()
+    await streaming
   })
 })
 
 describe("stream fast-path (Unit 4)", () => {
-  it("marks the right conversation dirty from a streamed message's topic", async () => {
-    vi.useFakeTimers()
-    try {
-      const xmtp = buildFakeXmtp({
-        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
-      })
-      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
+  it("drains only the conversation a streamed message's topic names, and an abort cancels the subscription", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convA", messages: [requestMsg("m1", 100)] },
+        { id: "convB", messages: [requestMsg("m2", 100)] },
+      ],
+    })
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
+    const held = new AbortController()
 
-      await driver.startStream()
-      expect(xmtp.streamActive()).toBe(true)
+    const streaming = driver.stream(held.signal)
+    await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
 
-      // toSdkConversation builds topic `/xmtp/mls/1/g-<id>/proto`.
-      xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
-      expect((driver as any).dirtyIds.has("convA")).toBe(true)
+    // toSdkConversation builds topic `/xmtp/mls/1/g-<id>/proto`.
+    xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
+    await vi.waitFor(() => expect(fedRequestIds(receiver)).toEqual(["m1"]))
 
-      driver.stopStream()
-      expect(xmtp.streamActive()).toBe(false)
-    } finally {
-      vi.useRealTimers()
-    }
+    held.abort()
+    await streaming
+    expect(xmtp.streamActive()).toBe(false)
   })
 
-  it("reconnects with backoff after onClose, and stopStream halts reconnection", async () => {
-    vi.useFakeTimers()
-    try {
-      const xmtp = buildFakeXmtp({ conversations: [] })
-      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
+  it("settles once the stream closes, so the Task that holds it opens another", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [] })
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
-      await driver.startStream()
-      expect(xmtp.streamActive()).toBe(true)
+    const streaming = driver.stream(new AbortController().signal)
+    await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
+    xmtp.closeStream()
 
-      xmtp.closeStream() // fires onClose -> schedules a reconnect
-      expect(xmtp.streamActive()).toBe(false)
-      expect((driver as any).reconnectTimer).not.toBeNull()
+    await expect(streaming).resolves.toBeUndefined()
+  })
 
-      await vi.advanceTimersByTimeAsync(1_000) // RECONNECT_BASE_MS (first attempt)
-      expect(xmtp.streamActive()).toBe(true) // reconnected
-
-      driver.stopStream()
-      xmtp.closeStream() // onClose after stop -> no reconnect (streamWanted false)
-      await vi.advanceTimersByTimeAsync(60_000)
-      expect(xmtp.streamActive()).toBe(false)
-    } finally {
-      vi.useRealTimers()
+  it("rejects when the stream fails to open", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [] })
+    const offline = new Error("offline")
+    xmtp.subscribeAllMessages = async () => {
+      throw offline
     }
+    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
+
+    await expect(driver.stream(new AbortController().signal)).rejects.toMatchObject({
+      code: "messaging.failed",
+      detail: "stream",
+      cause: offline,
+    })
   })
 
   it("drops a streamed message with an unresolved topic without throwing", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
     const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
+    const held = new AbortController()
 
-    await driver.startStream()
+    const streaming = driver.stream(held.signal)
+    await vi.waitFor(() => expect(xmtp.streamActive()).toBe(true))
     xmtp.pushStreamMessage({ id: "x", topic: "/xmtp/mls/1/g-ghost/proto" })
     await new Promise((r) => setTimeout(r, 0)) // let the async miss-refresh settle
 
     expect((driver as any).dirtyIds.size).toBe(0)
-    driver.stopStream()
+    held.abort()
+    await streaming
   })
 
-  it("stop during the startStream await leaves no dangling subscription", async () => {
+  it("an abort while the stream opens cancels the subscription once it opens", async () => {
     const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
     const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
+    const held = new AbortController()
 
-    // Kick off a start but DON'T await it, then synchronously stop before the
-    // async subscribeAllMessages resolves. The post-await guard in startStream
-    // must cancel the just-opened subscription instead of installing one nobody
-    // wants — otherwise a background transition mid-start leaks a live stream.
-    const starting = driver.startStream()
-    driver.stopStream()
-    await starting
+    // Abort before the async subscribeAllMessages resolves: the stream must cancel the
+    // subscription it then opens instead of holding one nobody wants.
+    const streaming = driver.stream(held.signal)
+    held.abort()
+    await streaming
 
-    expect(xmtp.streamActive()).toBe(false)
-    expect((driver as any).streamCancel).toBeNull()
-    expect((driver as any).streamStarting).toBe(false)
-  })
-
-  it("ignores a re-entrant startStream while one is already starting", async () => {
-    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
-    const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
-
-    // Two overlapping starts (e.g. AppState `active` racing the reconnect timer)
-    // must open exactly one subscription — the streamStarting guard drops the
-    // second while the first is mid-await.
-    const a = driver.startStream()
-    const b = driver.startStream()
-    await Promise.all([a, b])
-
-    expect(xmtp.streamActive()).toBe(true)
     expect(xmtp.counts.subscribeAllMessages).toBe(1)
-    driver.stopStream()
+    expect(xmtp.streamActive()).toBe(false)
   })
 })
 
