@@ -28,7 +28,7 @@ const SKIPPED = ["choose-tag-field", "invite-tag-field", "claim-tag-modal", "reg
 const PASSKEY_MAP = "obsidion.obsidion_web_passkey_identity_map"
 
 /** Where this browser's identity map says each passkey lives, by credential. */
-async function whereEachLives(page: Page): Promise<Record<string, unknown>> {
+async function whereEachLives(page: Page): Promise<Record<string, object>> {
   const map = JSON.parse((await readWalletKey(page, PASSKEY_MAP)) ?? "{}") as {
     entries?: Record<
       string,
@@ -99,11 +99,12 @@ for (const passkey of ["backup", "sign-up"] as const) {
     )
     expect([...shown], "the sign-in showed a step of a new sign-up").toEqual([])
 
-    // Where each passkey lives, as the sign-up browser knew it, comes back from the record.
-    const restored = await whereEachLives(page)
-    console.log(`[e2e] where each passkey lives: ${JSON.stringify({ signedUp, restored })}`)
-    expect(restored[answering], "the answering passkey").toEqual(signedUp[answering])
-    if (passkey === "sign-up")
-      expect(restored, "the sign-up passkey and its backup").toEqual(signedUp)
+    // Where each passkey lives, as the sign-up browser knew it, comes back from the record for both
+    // of them, and the answering passkey's assertion adds the backup flag this laptop authenticator
+    // reports.
+    expect(await whereEachLives(page), "the sign-up passkey and its backup").toEqual({
+      ...signedUp,
+      [answering]: { ...signedUp[answering], backupEligible: false },
+    })
   })
 }

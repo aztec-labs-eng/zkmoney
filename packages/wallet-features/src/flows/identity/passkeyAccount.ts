@@ -65,7 +65,7 @@ export interface RecoveryRecord {
   credentialId: string
   l2Address: string
   pubkey: string
-  prfSlot: PrfSlot
+  prfSlot?: PrfSlot
   isMskRoot: boolean
   backup?: { account: string; envelope: string }
   passkeySet: readonly string[]

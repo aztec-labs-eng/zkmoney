@@ -438,9 +438,9 @@ describe("a restored account names where each passkey lives, as its record does"
           ? { prfAaguid: ONEPASSWORD_AAGUID, backupEligible: true }
           : { prfAaguid: LEDGER_NANO_X_AAGUID, securityKey: true, backupEligible: false }
       expect(stored(result, answering.credentialId)).toMatchObject(facts(answering))
-      if (which === "backup") return
       expect(stored(result, other.credentialId)).toMatchObject(facts(other))
-      // Home's rows: the 1Password passkey syncs, the Ledger lives on the key.
+      // Home's rows, the sign-up passkey first: the 1Password passkey syncs, the Ledger lives on
+      // the key.
       if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
       expect(selectAccountPasskeys(result.session.device.get(), "localhost", "alice")).toEqual({
         root: { aaguid: ONEPASSWORD_AAGUID, securityKey: false, deviceBound: false },
