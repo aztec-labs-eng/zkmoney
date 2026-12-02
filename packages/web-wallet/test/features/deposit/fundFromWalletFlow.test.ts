@@ -5,7 +5,6 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { createPace } from "@obsidion/core/cadence"
 import { WalletError } from "@obsidion/core/errors"
 import {
   admitDeposit,
@@ -14,24 +13,26 @@ import {
   memoryStore,
   NOMINAL_USD_VALUATION,
   openDatabase,
+  type DepositTokenOption,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
-import { createWalletPrompt } from "../../../src/session/walletPrompt"
 import {
   SWITCH_WAIT_MS,
   openFundFlow,
   type FundInputs,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletFlow"
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletFlow"
 import {
   fundStart,
   fundTransition,
-} from "../../../src/features/deposit/DepositFromWalletModal/fundFromWalletTransition"
-import { selectFeeChanged, selectShortfall } from "../../../src/features/deposit/fundFromWalletView"
-import { FundingPreflightError } from "../../../src/features/deposit/fundingPreflight"
-import { InsufficientL1BalanceError } from "../../../src/features/deposit/l1DepositTokenBalance"
+} from "@obsidion/wallet-features/flows/deposit/fundFromWalletTransition"
+import {
+  selectFeeChanged,
+  selectShortfall,
+} from "@obsidion/wallet-features/deposit/fundFromWalletView"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
-import type { FundDepositParams } from "../../../src/features/deposit/fundDeposit"
-import type { DepositTokenOption } from "../../../src/features/sipa/loadDepositFacts"
+import type { FundDepositParams } from "@obsidion/wallet-features/flows/deposit/fundDeposit"
+import { createWalletPrompt } from "@obsidion/front-core"
+import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const TOKEN = `0x${"da".repeat(20)}` as Hex
@@ -67,7 +68,6 @@ function world(
     connecting: false,
     reopening: false,
   })
-  const pace = createPace({ signalled: true })
   const switchNetwork = vi.fn(async () => true)
   const report = vi.fn()
   const callbacks = {
@@ -78,7 +78,9 @@ function world(
     onSendUnresolved: vi.fn(),
     onFeeChanged: vi.fn(),
   }
-  let clock = 0
+  // Half a second past a whole second: the page's seconds clock reads the whole second before it.
+  let clock = 1_000_500
+  const seconds = memoryStore(1_000_000)
   const inputs = (): FundInputs => ({
     canSubmit: view.get().chainId === 1,
     wrongChain: view.get().chainId !== 1,
@@ -96,8 +98,9 @@ function world(
   const flow = openFundFlow(
     {
       l1Wallet: { view: view.readonly, switchNetwork },
+      platform: testPlatform(),
       walletPrompt: createWalletPrompt(),
-      pace,
+      seconds: seconds.readonly,
       now: () => clock,
       chainId: 1,
       fundDeposit,
@@ -113,14 +116,13 @@ function world(
     flow,
     contacts,
     view,
-    pace,
     switchNetwork,
     report,
     callbacks,
     sheet,
     tick: (ms: number) => {
       clock += ms
-      pace.wake()
+      seconds.set(Math.floor(clock / 1000) * 1000)
     },
   }
 }
@@ -143,12 +145,29 @@ describe("Send on the wrong chain", () => {
     expect(fundDeposit).toHaveBeenCalledOnce()
   })
 
+  it("stops waiting the moment the wallet reports the chain, long before the deadline", async () => {
+    const fundDeposit = vi.fn(async () => ({}))
+    const { flow, view, tick } = world(fundDeposit, 8453)
+    const sending = flow.send()
+    await settle()
+    tick(5_000)
+    await settle()
+    expect(flow.state.get().phase).toBe("switched")
+
+    view.set({ ...view.get(), chainId: 1 })
+    await sending
+    expect(fundDeposit).toHaveBeenCalledOnce()
+  })
+
   it("says to switch by hand when the wallet never reports the chain", async () => {
     const fundDeposit = vi.fn(async () => ({}))
     const { flow, tick } = world(fundDeposit, 8453)
     const sending = flow.send()
     await settle()
     tick(SWITCH_WAIT_MS)
+    await settle()
+    expect(flow.state.get().phase).toBe("switched")
+    tick(500)
     await sending
     expect(fundDeposit).not.toHaveBeenCalled()
     expect(flow.state.get()).toMatchObject({ phase: "ready", note: { switchFailed: true } })
@@ -185,19 +204,21 @@ describe("a send that stops before any transfer", () => {
   })
 
   it("keeps the wallet's reported balance on the form until a later read", async () => {
-    const short = { ...balance, raw: 10n ** 17n }
+    const short = { raw: 10n ** 17n, value: 0.1, decimals: 18, symbol: "DAI", display: "0.1 DAI" }
     const { flow } = world(async () => {
-      throw new InsufficientL1BalanceError(short)
+      throw new WalletError("deposit.insufficientBalance", undefined, {
+        data: { raw: String(short.raw), display: short.display, symbol: "DAI", decimals: "18" },
+      })
     })
     await flow.send()
     expect(flow.state.get().phase).toBe("form")
-    expect(selectShortfall(flow.state.get(), balance)).toBe(short)
+    expect(selectShortfall(flow.state.get(), balance)).toEqual(short)
     expect(selectShortfall(flow.state.get(), { ...balance })).toBeUndefined()
   })
 
   it("returns to the review with the new fee flagged, and asks the caller to read it again", async () => {
     const { flow, callbacks } = world(async () => {
-      throw new FundingPreflightError("quote-changed", "fee moved")
+      throw new WalletError("deposit.feeChanged")
     })
     await flow.send()
     expect(callbacks.onFeeChanged).toHaveBeenCalledOnce()

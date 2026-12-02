@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { SIPAFactoryAbi } from "@oxide/l1-contracts"
+import { DepositSIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createResolverWindow,
@@ -17,11 +17,12 @@ import {
   SELF_SLOTS,
   selfDeployment,
   type IdentityView,
+  windowKeys,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
-import { createPageChain } from "../../../../src/app/pageChain"
-import { createSipaAddresses } from "../../../../src/features/deposit/sipaAddresses"
-import { windowKeys, type SipaKeys } from "../../../../src/features/deposit/sipaRail"
+import { testPageChain } from "../../../support/pageChain"
+import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
 
@@ -35,7 +36,7 @@ const CHAIN_DAY = 20_400
 const TUPLE = {
   rollupVersion: "7",
   portal: "0x00000000000000000000000000000000000000a0",
-  sipaFactory: FACTORY,
+  depositSIPAFactory: FACTORY,
   forwardingTable: "0x00000000000000000000000000000000000000fb",
   accountFactory: "0x00000000000000000000000000000000000000ac",
   sipaRecoveryProtocol: "account",
@@ -55,9 +56,9 @@ const KEYS = {
 function fakeL1(predicted: Address) {
   const answer = ({ to, data }: { to: Address; data: Hex }): Hex => {
     if (to.toLowerCase() === FACTORY) {
-      const { functionName } = decodeFunctionData({ abi: SIPAFactoryAbi, data })
-      const result = functionName === "implementationFor" ? IMPLEMENTATION : predicted
-      return encodeFunctionResult({ abi: SIPAFactoryAbi, functionName, result } as never)
+      const { functionName } = decodeFunctionData({ abi: DepositSIPAFactoryAbi, data })
+      const result = functionName === "IMPLEMENTATION" ? IMPLEMENTATION : predicted
+      return encodeFunctionResult({ abi: DepositSIPAFactoryAbi, functionName, result } as never)
     }
     const { functionName } = decodeFunctionData({ abi: erc20Abi, data })
     const result = functionName === "symbol" ? "DAI" : 18
@@ -102,7 +103,8 @@ describe("recordShown", () => {
     const addresses = createSipaAddresses({
       page: {
         config: defaultConfig,
-        chain: createPageChain(defaultConfig, testChain(), undefined, { tuple: TUPLE }),
+        chain: testPageChain(defaultConfig, testChain(), { tuple: TUPLE }),
+        now: () => Date.now(),
       },
       store,
       wallet: fixed("wallet", {
@@ -113,7 +115,7 @@ describe("recordShown", () => {
       keys: fixed("keys", KEYS),
       discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })

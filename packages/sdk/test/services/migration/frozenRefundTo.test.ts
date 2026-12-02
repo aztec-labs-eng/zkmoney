@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 
 import { FrozenMetadataMigrationSource } from "../../../src/services/migration/FrozenMetadataMigrationSource.js"
@@ -53,7 +53,11 @@ function fixture(candidates: ReturnType<typeof deposit>[], call = vi.fn(async ()
       refunded: async () => false,
     },
     destinationAsset: addr("01"),
-    destination: { portal: addr("de"), factory: addr("f0"), rollupVersion: 5n },
+    destination: {
+      portal: addr("de"),
+      generation: { depositSIPAFactory: addr("f0") },
+      rollupVersion: 5n,
+    },
     registered: { user: AztecAddress.ZERO, policy: {} },
     client: { call },
     wallet: { sendTx },

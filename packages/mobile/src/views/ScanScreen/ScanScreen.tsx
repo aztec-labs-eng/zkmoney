@@ -1,4 +1,4 @@
-import type { EngineContact } from "@obsidion/mobile-engine/protocol"
+import type { EngineContact, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { CameraView, useCameraPermissions } from "expo-camera"
 import { useEffect, useRef, useState } from "react"
 import {
@@ -20,17 +20,20 @@ import {
   space,
   Text,
   themedStyles,
+  usePageSides,
   Viewfinder,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { afterScan, cameraStep, type Missing } from "../../logic/scan/scan"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ScanScreen.copy"
 
 /** What covers the camera: nothing while it scans, else the code being read or what came of it. */
 type Shown =
   | { kind: "scanning" }
   | { kind: "reading" }
-  | { kind: "problem"; message: string }
+  /** `failure`: the page gave no reading. */
+  | { kind: "problem"; message: string; failure?: EngineFailure }
   | { kind: "missing"; feature: Missing }
 
 /**
@@ -43,15 +46,19 @@ export function ScanScreen({
   onClose,
   onSend,
   onContact,
+  onPaylink,
 }: {
   engine: EngineClient
   contacts: readonly EngineContact[]
   onClose(): void
   onSend(tag: string): void
   onContact(contact: EngineContact): void
+  /** Opens the claim sheet on the paylink the page holds as `id`. */
+  onPaylink(id: string): void
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   const [permission, ask, recheck] = useCameraPermissions()
   const [broken, setBroken] = useState(false)
   const [shown, setShown] = useState<Shown>({ kind: "scanning" })
@@ -80,8 +87,9 @@ export function ScanScreen({
     reading.current = false
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
+    else if (next.kind === "paylink") onPaylink(next.id)
     else if (next.kind === "missing") setShown(next)
-    else setShown({ kind: "problem", message: copy.problem[next.problem] })
+    else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
   }
   const submit = (value: string) => {
     if (value.trim()) void read(value)
@@ -101,6 +109,9 @@ export function ScanScreen({
         <Text align="center" accessibilityRole="alert">
           {shown.message}
         </Text>
+        {shown.failure && (
+          <ReportAction failure={shown.failure} title={shown.message} reports={engine.reports} />
+        )}
         <Button buttonStyle="secondary" title={copy.again} onPress={again} />
       </>
     ) : shown.kind === "missing" ? (
@@ -152,7 +163,12 @@ export function ScanScreen({
         <ScrollView
           contentContainerStyle={[
             styles.body,
-            { paddingTop: insets.top + space[16], paddingBottom: insets.bottom + space[16] },
+            {
+              paddingTop: insets.top + space[16],
+              paddingBottom: insets.bottom + space[16],
+              paddingLeft: sides.left,
+              paddingRight: sides.right,
+            },
           ]}
           keyboardShouldPersistTaps="handled"
         >
@@ -198,6 +214,6 @@ export function ScanScreen({
 
 const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas },
-  body: { flexGrow: 1, gap: space[24], paddingHorizontal: space[16] },
+  body: { flexGrow: 1, gap: space[24] },
   paste: { gap: space[12], marginTop: "auto" },
 }))

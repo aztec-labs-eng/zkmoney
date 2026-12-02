@@ -12,6 +12,7 @@ import { toBufferBE } from "@aztec-labs/foundation/bigint-buffer"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import type { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { WalletError } from "../../../../engine/errors"
 
 const ETH_SIGNED_MESSAGE_PREFIX = Buffer.from("\x19Ethereum Signed Message:\n32", "utf8")
 
@@ -21,7 +22,7 @@ function addressWord(address: EthAddress): Buffer {
 
 function assertNonce(nonce: Buffer) {
   if (nonce.length !== 32) {
-    throw new Error(`recovery nonce must be 32 bytes, got ${nonce.length}`)
+    throw new WalletError("invariant", `recovery nonce must be 32 bytes, got ${nonce.length}`)
   }
 }
 
@@ -72,7 +73,10 @@ export function buildRecoverEthDigest(args: {
  */
 export function signSipaRecovery(innerDigest: Buffer, recoveryPrivateKey: bigint): `0x${string}` {
   if (innerDigest.length !== 32) {
-    throw new Error(`recovery digest must be 32 bytes, got ${innerDigest.length}`)
+    throw new WalletError(
+      "invariant",
+      `recovery digest must be 32 bytes, got ${innerDigest.length}`,
+    )
   }
   const prefixed = keccak256(Buffer.concat([ETH_SIGNED_MESSAGE_PREFIX, innerDigest]))
   // Plain Uint8Arrays: noble type-checks its byte inputs, and a polyfilled

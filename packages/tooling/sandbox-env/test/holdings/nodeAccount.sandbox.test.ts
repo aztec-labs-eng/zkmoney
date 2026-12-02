@@ -14,9 +14,9 @@ import {
   savingsHoldings,
   skyEscrowRoutes,
 } from "@obsidion/front-core/headless"
-import { registerBroadcaster } from "@obsidion/sdk"
+import { readPortalDeposits, registerBroadcaster } from "@obsidion/sdk"
 import { depositThroughPortal } from "@obsidion/sdk/test"
-import { MockSUsdsAbi } from "@oxide/l1-contracts/abis/MockSUsds.js"
+import { MockSUsdsAbi } from "@obsidion/l1-contracts/abis/MockSUsds.js"
 import { createWalletClient, http, parseAbi, type Address, type Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -173,15 +173,18 @@ describe("nodeAccount keeps the MovesAccount contract", () => {
         advance,
       })
       const secret = Fr.fromString(made.messageSecret)
-      const found = await port.findDeposit(
-        await port.read(holding),
-        "in",
-        await port.commitment(secret, address),
-        { from, to: await head() },
+      const commitment = await port.commitment(secret, address)
+      const [found] = await readPortalDeposits(
+        l1,
+        [holding.held.portal as Address],
+        [commitment],
+        from,
+        await head(),
       )
-      const messageKey = found?.deposit.messageKey
-      if (!found || !messageKey) throw new Error("the route does not read the deposit just made")
-      return { ...found.deposit, messageKey, secret }
+      if (!found) throw new Error("the portal shows no deposit just made")
+      const { timestamp } = await l1.getBlock({ blockNumber: found.blockNumber })
+      const at = Number(timestamp) * 1000
+      return { inboxIndex: found.index, amount: found.amount, messageKey: found.key, at, secret }
     },
     withhold: async (_, messageKey) => {
       const land = withheld.withholdMessage(messageKey)

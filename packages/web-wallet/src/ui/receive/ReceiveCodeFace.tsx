@@ -1,0 +1,109 @@
+import {
+  ConfirmationSheetDetailRow,
+  GradientInitialAvatar,
+  Icon,
+  PrimaryGradientButton,
+  avatarColors,
+} from "@obsidion/web-ds"
+import coinLogo from "../../assets/receive/coin.webp"
+import { requestAmountLabel } from "../parts/format"
+import { StyledQr } from "../parts/StyledQr"
+import type { ReceiveCode } from "@obsidion/front-core"
+import type { CodePayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
+import copy from "@obsidion/wallet-features/receive/ReceiveCodeFace/ReceiveCodeFace.copy"
+import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
+import { fmt } from "../../lib/fmt"
+
+export const CODE_LOGO = coinLogo
+
+/** The white pay card full screen shows: "Scan to pay", the amount and note, the code and the tag. */
+export function ReceiveCodeCard({
+  tag,
+  code,
+  url = code?.url,
+  busy = false,
+}: {
+  tag: string
+  code?: ReceiveCode
+  /** What the QR encodes, when not the code's own link. */
+  url?: string
+  /** The code's short link is publishing. */
+  busy?: boolean
+}) {
+  return (
+    <div className="ww-receive__card">
+      <span className="ww-receive__eyebrow">{receiveCodeCopy.scanToPay}</span>
+      {code && code.amount > 0 && (
+        <b className="ww-receive__amount">{requestAmountLabel(code.amount)}</b>
+      )}
+      {code?.note && <span className="ww-receive__muted">{code.note}</span>}
+      <span className="ww-receive__qr">
+        {code && url && (
+          <StyledQr value={url} icon={CODE_LOGO} busy={busy} label={receiveCodeCopy.payCodeLabel} />
+        )}
+      </span>
+      <b className="ww-receive__tag">@{tag}</b>
+    </div>
+  )
+}
+
+/** Frames 5 and 6: what paid the code, the code it moved to, and the way back to it. */
+export function ReceivePaid({
+  payment,
+  next,
+  onShowCode,
+}: {
+  payment: CodePayment
+  next?: ReceiveCode
+  onShowCode: () => void
+}) {
+  const ethereum = payment.via === "ethereum"
+  const payer = payment.payer?.replace(/^@/, "")
+  return (
+    <>
+      <div className="ww-receive__paid" data-testid="receive-paid">
+        <span className={`ww-receive__check${ethereum ? " ww-receive__check--onchain" : ""}`}>
+          <Icon
+            name="check"
+            size={40}
+            color={ethereum ? "var(--accent-gold)" : "var(--accent-green)"}
+            strokeWidth={2.2}
+          />
+        </span>
+        <b className="ww-receive__big">{requestAmountLabel(payment.amount)}</b>
+        {ethereum ? (
+          <>
+            <span className="ww-receive__sub">{copy.onItsWay}</span>
+            <div className="ww-review-card ww-receive__facts">
+              <ConfirmationSheetDetailRow
+                label={copy.sentOnEthereum}
+                value={<b className="ww-receive__ok">{copy.seen}</b>}
+              />
+              <ConfirmationSheetDetailRow label={copy.arrives} value={copy.inAFewMinutes} />
+            </div>
+          </>
+        ) : (
+          <>
+            <span className="ww-receive__sub">
+              {payment.payer ? fmt(copy.receivedFrom, { payer: payment.payer }) : copy.received}
+            </span>
+            {payment.added && payer && (
+              <span className="ww-receive__chip">
+                <GradientInitialAvatar name={payer} colors={avatarColors(payer)} size={28} />
+                {copy.addedToContacts}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+      <div className="ww-receive__mini">
+        {next && <StyledQr value={next.url} size={44} />}
+        <span className="ww-send-option__text">
+          <span>{next ? copy.readyForNext : copy.makingNext}</span>
+          {next && payment.hadAddress && <span>{copy.newAddress}</span>}
+        </span>
+      </div>
+      <PrimaryGradientButton title={copy.showCode} isDisabled={!next} onClick={onShowCode} />
+    </>
+  )
+}

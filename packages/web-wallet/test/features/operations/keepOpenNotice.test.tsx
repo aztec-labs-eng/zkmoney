@@ -4,32 +4,33 @@
  * and the bell.
  */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { WalletError, type OperationEvent } from "@obsidion/front-core"
-import { activeNamespace, closeSession, switchSession } from "../../../src/session/session"
+import { activeNamespace, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
-import { KeepOpenNotice } from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice"
-import copy from "../../../src/features/operations/KeepOpenNotice/KeepOpenNotice.copy"
-import { flowCopy } from "../../../src/features/operations/operationCopy"
+import { KeepOpenNotice } from "../../../src/ui/operations/KeepOpenNotice/KeepOpenNotice"
+import copy from "@obsidion/wallet-features/operations/KeepOpenNotice.copy"
+import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import {
   runOperation,
   SAFE_SHOWN_MS,
   type OperationFlow,
   type OperationHandle,
   type OperationInput,
-} from "../../../src/features/operations/operations"
-import { fundingSummary } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { withdrawingCopy } from "../../../src/features/cutover/cutoverCopy"
-import refundCopy from "../../../src/features/deposit/recovery/FrozenDepositRefundModal.copy"
-import upgradeCopy from "../../../src/features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
-import { migrationSummary } from "../../../src/features/migration/upgradeCopy"
-import { cashOutSummary } from "../../../src/features/paylink/paylinkExit"
-import { requestLinkSummary } from "../../../src/features/requests/shortRequestLink"
-import { moveSummary } from "../../../src/features/savings/moveSummary"
+} from "@obsidion/wallet-features/operations/operations"
+import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
+import { fundingSummary } from "@obsidion/wallet-features/flows/backupPasskey/fundingFigures"
+import { withdrawingCopy } from "@obsidion/wallet-features/cutover/cutoverCopy"
+import refundCopy from "@obsidion/wallet-features/deposit/recovery/FrozenDepositRefundModal.copy"
+import upgradeCopy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
+import { migrationSummary } from "@obsidion/wallet-features/migration/upgradeCopy"
+import { cashOutSummary } from "@obsidion/wallet-features/flows/paylink/paylinkExit"
+import { requestLinkSummary } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import { moveSummary } from "@obsidion/wallet-features/flows/savings/moveSummary"
 import { fmt } from "../../../src/lib/fmt"
-import { tokenFigure, usdBalance } from "../../../src/ui/format"
-import { testCore, testPage } from "../../support/page"
+import { tokenFigure, usdBalance } from "../../../src/ui/parts/format"
+import { testCore, testPage, closeTestSession, pageRoot } from "../../support/page"
 import { testSession } from "../../support/operations"
 
 let container: HTMLDivElement
@@ -42,7 +43,7 @@ beforeEach(async () => {
   switchSession(activeNamespace(testCore().device), pageSessionDeps(testPage()))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
   await act(async () => root.render(<KeepOpenNotice />))
 })
 
@@ -53,7 +54,7 @@ afterEach(async () => {
   flow = undefined
   await act(async () => root.unmount())
   container.remove()
-  closeSession()
+  closeTestSession()
 })
 
 const notice = () => container.querySelector<HTMLElement>("[data-testid=keep-open-notice]")
@@ -66,12 +67,17 @@ async function start(
 ) {
   let op: OperationHandle | undefined
   let end!: (err?: Error) => void
-  const done = runOperation(testSession(), { operationId, ...named }, (h) => {
-    op = h
-    return new Promise<void>((resolve, reject) => {
-      end = (err) => (err ? reject(err) : resolve())
-    })
-  })
+  const done = runOperation(
+    testSession(),
+    flowCancelled(testSession().page.platform),
+    { operationId, ...named },
+    (h) => {
+      op = h
+      return new Promise<void>((resolve, reject) => {
+        end = (err) => (err ? reject(err) : resolve())
+      })
+    },
+  )
   await act(async () => {
     while (!op) await new Promise((r) => setTimeout(r, 0))
   })
@@ -160,7 +166,7 @@ describe("KeepOpenNotice", () => {
       removeEventListener() {},
     }))
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     await act(async () => root.render(<KeepOpenNotice />))
     await start("op-shrink")
     expect(notice()?.hasAttribute("data-shrunk")).toBe(false)

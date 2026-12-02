@@ -87,6 +87,10 @@ test("a lookup's reply says whether the tag can be paid, and which account it na
       { ok: true, value: { tag: "bob", payable: false } },
       { status: "unknown", tag: "bob", typed: "bob" },
     ],
+    [
+      { ok: true, value: { tag: "bob", payable: false, notUpgraded: true } },
+      { status: "notUpgraded", tag: "bob", typed: "bob" },
+    ],
     [{ ok: false, failure: { code: "name.invalid" } }, { status: "invalid" }],
     [
       { ok: false, failure: { code: "wallet.notReady" } },
@@ -107,6 +111,13 @@ test("the form asks the page for a send, a paylink or a request link", () => {
   assert.deepEqual(payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE), {
     method: "createPaylink",
     params: { amount: "3.00" },
+  })
+  // A withdrawal drops the note.
+  const address = `0x${"ab".repeat(20)}`
+  const withdraw = form({ amount: "3", target: "address", address, fee: "50000", note: "rent" })
+  assert.deepEqual(payRequest("send", withdraw, IDLE, BALANCE), {
+    method: "withdraw",
+    params: { amount: "3.00", address },
   })
   // A request leaves the balance alone, and may ask for any amount.
   assert.deepEqual(payRequest("request", form({ amount: "", tag: "bob" }), BOB), {
@@ -141,6 +152,19 @@ test("a form that cannot be sent asks for nothing", () => {
     ["a balance not read yet", ["send", form({ amount: "5", tag: "bob" }), BOB, undefined]],
     ["a paylink over the balance", ["send", form({ amount: "13", target: "link" }), IDLE, BALANCE]],
     ["a request for text that is no amount", ["request", form({ amount: "x" }), IDLE, BALANCE]],
+    [
+      "a withdrawal before its fee is known",
+      ["send", form({ amount: "3", target: "address", address: "0xa" }), IDLE, BALANCE],
+    ],
+    [
+      "a withdrawal no larger than its fee",
+      [
+        "send",
+        form({ amount: "0.05", target: "address", address: "0xa", fee: "50000" }),
+        IDLE,
+        BALANCE,
+      ],
+    ],
   ]
   for (const [name, args] of cases) assert.equal(payRequest(...args), undefined, name)
 })
@@ -152,12 +176,12 @@ test("a reply ends as what was made, a failure, or nothing for a closed passkey 
   const url = "https://wallet.test/link#a"
 
   assert.deepEqual(afterPay(send, { ok: true, value: { txHash: "0x1" } }), {
-    outcome: { kind: "sent", tag: "bob" },
+    outcome: { kind: "sent" },
   })
   assert.deepEqual(afterPay(paylink, { ok: true, value: { txHash: "0x1", url } }), {
     outcome: { kind: "link", url, asks: false },
   })
-  assert.deepEqual(afterPay(asking, { ok: true, value: { url } }), {
+  assert.deepEqual(afterPay(asking, { ok: true, value: { url, id: "request-1" } }), {
     outcome: { kind: "link", url, asks: true },
   })
   assert.deepEqual(afterPay(send, { ok: false, failure: { code: "tx.failed" } }), {

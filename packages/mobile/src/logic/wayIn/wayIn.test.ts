@@ -1,32 +1,32 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineState } from "@obsidion/mobile-engine/protocol"
 import { afterSignIn, asking, IDLE, type SignIn } from "../signIn/signIn.ts"
 import { LONG_SYNC_MS, SLOW_FIND_MS, wayIn, type WayIn } from "./wayIn.ts"
+import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 2,
+  protocol: 16,
   build: "b",
   network: "staging",
   threads: true,
   prover: "native",
-  prefs: { hideBalances: false },
+  prefs: { hideBalances: false, biometricUnlock: true },
 } as const
-const LOADING: EngineState = { ...page, wallet: "loading" }
-const READY: EngineState = { ...page, wallet: "ready" }
-const OFFLINE: EngineState = {
+const LOADING: WalletState = { ...page, wallet: "loading" }
+const READY: WalletState = { ...page, wallet: "ready" }
+const OFFLINE: WalletState = {
   ...page,
   wallet: "failed",
   failure: { code: "unknown", detail: "Load failed", unreachable: true },
 }
-const BROKEN: EngineState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
+const BROKEN: WalletState = { ...page, wallet: "failed", failure: { code: "config.invalid" } }
 const ASKED = asking(NOW - 4_000)
-const step = (state: EngineState, at: NonNullable<EngineState["signIn"]>["step"], ago: number) => ({
+const step = (state: WalletState, at: NonNullable<WalletState["signIn"]>["step"], ago: number) => ({
   ...state,
   signIn: { step: at, since: NOW - ago },
 })
-const opened = (ago: number, balance?: true): EngineState => ({
+const opened = (ago: number, balance?: true): WalletState => ({
   ...READY,
   account: {
     address: "0x1f",
@@ -41,7 +41,7 @@ const NO_WALLET = {
 }
 
 /** The fields each case pins: the rest are the selector's. */
-const cases: [what: string, state: EngineState | undefined, signIn: SignIn, Partial<WayIn>][] = [
+const cases: [what: string, state: WalletState | undefined, signIn: SignIn, Partial<WayIn>][] = [
   [
     "a launch before the page posts",
     undefined,
@@ -101,6 +101,12 @@ const cases: [what: string, state: EngineState | undefined, signIn: SignIn, Part
     step(LOADING, "clearing", 1_000),
     ASKED,
     { stage: "account", boot: "done", account: "clearing" },
+  ],
+  [
+    "asking for the @tag the passkey doesn't carry",
+    { ...READY, signIn: { step: "needsTag", since: NOW - 1_000, wrongTag: "ada" } },
+    ASKED,
+    { stage: "account", account: "needsTag", wrongTag: "ada" },
   ],
   [
     "opening the account",

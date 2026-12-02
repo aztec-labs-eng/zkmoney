@@ -1,48 +1,15 @@
 /**
- * AccountServiceClient — drives Obsidion's account-service (a1 gasless onboarding)
- * routes. Every mutating route is attestation-gated: the client builds a
- * service-namespaced preimage, `sha256`es it, and sends the digest's assertion in
- * `x-app-attest-assertion`. How the assertion is produced is platform-specific
- * (App Attest on iOS), so it is injected via `AssertionProvider`; `testMode`
- * clients (web on sandbox, where the server gate is a pass-through) send none.
- *
- * The `SPONSOR` preimage is a keccak fingerprint the backend keeps un-exported,
- * replicated here byte-for-byte and pinned by a parity test against the server.
+ * AccountServiceClient — drives Obsidion's account-service `/domain` routes. Every mutating route is
+ * bootstrap-key gated: the client builds a service-namespaced preimage, `sha256`es it, and the
+ * wallet's bootstrap key signs the digest into `BOOTSTRAP_SIGNATURE_HEADER`. `testMode` clients
+ * (web on sandbox, where the server gate is a pass-through) send none.
  */
 
 import { sha256 } from "@aztec-labs/foundation/crypto/sha256"
 import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
-import { type Hex, encodeAbiParameters, keccak256, parseAbiParameters } from "viem"
-
-/** Produces the platform attestation assertion over a base64 clientDataHash. */
-export interface AssertionProvider {
-  generateAssertion(keyId: string, clientDataHashB64: string): Promise<string>
-}
-
-/**
- * Signs gated requests with a session credential — the browser path, where no platform attestation
- * exists. `subject` is what the server re-derives from the session and matches against the `keyId`
- * in the body, so it is the value callers must pass as `keyId`.
- */
-export interface SessionCredentialProvider {
-  readonly subject: string
-  /** Headers proving this request: a signature over the raw clientDataHash plus a fresh counter. */
-  authorize(clientDataHash: Uint8Array): Promise<Record<string, string>>
-}
-
-/** ERC-4337 v0.8 PackedUserOperation, JSON wire shape (mirrors the backend `UserOpSchema`). */
-export interface UserOpJson {
-  sender: Hex
-  nonce: string
-  initCode: Hex
-  callData: Hex
-  accountGasLimits: Hex
-  preVerificationGas: string
-  gasFees: Hex
-  paymasterAndData: Hex
-  signature: Hex
-}
+import type { Hex } from "viem"
+import { WalletError } from "../engine/errors"
 
 export interface DomainInfoResponse {
   service: string
@@ -97,36 +64,7 @@ export interface BootstrapKeyProvider {
 
 export { BOOTSTRAP_SIGNATURE_HEADER }
 
-/**
- * The op fields the sponsorship fixed (the sponsor re-prices gas, so all four are
- * server-set) — adopt them into the locally-built op, then sign over the result.
- */
-export interface SponsorResponse {
-  accountGasLimits: Hex
-  preVerificationGas: string
-  gasFees: Hex
-  paymasterAndData: Hex
-  validUntil: string
-  validAfter: string
-}
-
-export interface BundleResponse {
-  userOpHash: Hex
-}
-
-export interface UserOpReceipt {
-  txHash: Hex
-  success: boolean
-}
-
-export interface ReceiptResponse {
-  receipt: UserOpReceipt | null
-}
-
-// ── Attestation preimages (byte-identical to the account-service routers) ─────
-
-export const ATTEST_KEY_PREIMAGE = (keyId: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:ATTEST:${keyId}`
+// ── Request-auth preimages (byte-identical to the account-service routers) ─────
 
 export const DOMAIN_SIGN_PREIMAGE = (nameHash: string, userAddress: string): string =>
   `OBSIDION_ACCT_AUTH_V1:DOMAIN_SIGN:${nameHash.toLowerCase()}:${userAddress.toLowerCase()}`
@@ -154,48 +92,6 @@ export const GOLDEN_TICKET_PREIMAGE = (nullifier: string, owner: string): string
 export const PAST_USER_PREIMAGE = (nullifier: string, owner: string): string =>
   `OBSIDION_ACCT_AUTH_V1:PAST_USER:${nullifier.toLowerCase()}:${owner.toLowerCase()}`
 
-export const PAYMASTER_SPONSOR_PREIMAGE = (fingerprint: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:SPONSOR:${fingerprint.toLowerCase()}`
-
-export const BUNDLER_BUNDLE_PREIMAGE = (userOpHash: string): string =>
-  `OBSIDION_ACCT_AUTH_V1:BUNDLE:${userOpHash.toLowerCase()}`
-
-/**
- * Replica of the backend's un-exported `sponsorRequestFingerprint`: a stable hash
- * over the client-controlled unsigned op fields, excluding the server-set
- * paymasterAndData and the account signature. Pinned by the parity test.
- */
-export function sponsorRequestFingerprint(op: UserOpJson): Hex {
-  return keccak256(
-    encodeAbiParameters(
-      parseAbiParameters("address, uint256, bytes, bytes, bytes32, uint256, bytes32"),
-      [
-        op.sender,
-        BigInt(op.nonce),
-        op.initCode,
-        op.callData,
-        op.accountGasLimits,
-        BigInt(op.preVerificationGas),
-        op.gasFees,
-      ],
-    ),
-  )
-}
-
-/** A typed error carrying the server status so callers can branch (409/502/503). */
-export class AccountServiceError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-    readonly body?: unknown,
-    /** Parsed `Retry-After` seconds (429/503), so callers back off for at least as long as the server asked. */
-    readonly retryAfterSec?: number,
-  ) {
-    super(message)
-    this.name = "AccountServiceError"
-  }
-}
-
 /** How the global name gate sees a tag: blocklisted, held by a live reservation, or free. */
 export type AvailabilityStatus = "available" | "reserved" | "blocked"
 /** A name can be both reserved and blocklisted; status keeps the existing primary result. */
@@ -212,34 +108,27 @@ const READ_BACKOFF_MS = 250
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
-/**
- * A call that did not finish within its caller's deadline. Deliberately not an `AbortError`: web
- * sign-in reads every `AbortError` as a passkey prompt the user closed.
- */
-export class AccountServiceTimeoutError extends Error {
-  constructor(path: string, timeoutMs: number) {
-    super(`account-service ${path} did not answer within ${timeoutMs}ms`)
-    this.name = "AccountServiceTimeoutError"
-  }
-}
-
 const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
 /** A gated route was called on a read-only (detection) client. */
-export class ReadOnlyClientError extends Error {
-  constructor(path: string) {
-    super(`AccountServiceClient is read-only — cannot call gated route ${path}`)
-    this.name = "ReadOnlyClientError"
-  }
+const readOnlyCall = (path: string) =>
+  new WalletError(
+    "invariant",
+    `AccountServiceClient is read-only — cannot call gated route ${path}`,
+  )
+
+/**
+ * An account-service refusal's `data`: its `status`, the body's `error` and `reason`, and the
+ * `Retry-After` seconds as `retryAfterSec`. Undefined for any other error.
+ */
+export function accountServiceRefusal(err: unknown): Readonly<Record<string, string>> | undefined {
+  return err instanceof WalletError && err.code === "accountService.refused" ? err.data : undefined
 }
 
 /** The NameClaim attempts budget for this (device, name) is spent — the only terminal 429. */
 export function isClaimAttemptsExhausted(err: unknown): boolean {
-  return (
-    err instanceof AccountServiceError &&
-    err.status === 429 &&
-    (err.body as { reason?: string } | undefined)?.reason === "claim_attempts_exhausted"
-  )
+  const data = accountServiceRefusal(err)
+  return Number(data?.status) === 429 && data?.reason === "claim_attempts_exhausted"
 }
 
 /**
@@ -250,8 +139,8 @@ export function isClaimAttemptsExhausted(err: unknown): boolean {
  * None of them means "the name is taken".
  */
 export function claimRefusalReason(err: unknown): string | undefined {
-  if (!(err instanceof AccountServiceError) || err.status !== 409) return undefined
-  return (err.body as { reason?: string } | undefined)?.reason
+  const data = accountServiceRefusal(err)
+  return Number(data?.status) === 409 ? data?.reason : undefined
 }
 
 export function isClaimConflict(err: unknown): boolean {
@@ -307,8 +196,8 @@ export async function withClaimRetry<T>(
       const reason = claimRefusalReason(err)
       if (reason === undefined || !SELF_CLEARING_REFUSALS.includes(reason)) throw err
       const backoff = Math.min(CLAIM_RETRY_MAX_GAP_MS, CLAIM_RETRY_BASE_MS * 2 ** tries)
-      const asked = err instanceof AccountServiceError ? err.retryAfterSec : undefined
-      const gap = asked === undefined ? backoff : Math.max(backoff, asked * 1000)
+      const asked = accountServiceRefusal(err)?.retryAfterSec
+      const gap = asked === undefined ? backoff : Math.max(backoff, Number(asked) * 1000)
       if (clock() + gap > deadline) throw err
       if (!waiting) {
         waiting = true
@@ -321,20 +210,14 @@ export async function withClaimRetry<T>(
 
 /** The name-policy 409: the name is reserved by another user (registration-fee.md Campaign). */
 export function isNameReserved(err: unknown): boolean {
-  return (
-    err instanceof AccountServiceError &&
-    err.status === 409 &&
-    (err.body as { reason?: string } | undefined)?.reason === "name_reserved"
-  )
+  const data = accountServiceRefusal(err)
+  return Number(data?.status) === 409 && data?.reason === "name_reserved"
 }
 
 /** The name-policy 403: the name is blocklisted and can never be claimed. */
 export function isNameBlocked(err: unknown): boolean {
-  return (
-    err instanceof AccountServiceError &&
-    err.status === 403 &&
-    (err.body as { reason?: string } | undefined)?.reason === "name_blocked"
-  )
+  const data = accountServiceRefusal(err)
+  return Number(data?.status) === 403 && data?.reason === "name_blocked"
 }
 
 const DEFAULT_TIMEOUT_MS = 120_000
@@ -344,8 +227,6 @@ export class AccountServiceClient {
   private readonly timeoutMs: number
   private readonly testMode: boolean
   private readonly readOnly: boolean
-  private readonly assertionProvider?: AssertionProvider
-  private readonly sessionProvider?: SessionCredentialProvider
   private readonly bootstrapProvider?: BootstrapKeyProvider
   private readonly grantToken?: string
 
@@ -355,49 +236,35 @@ export class AccountServiceClient {
       timeoutMs?: number
       testMode?: boolean
       /**
-       * Detection mode: construction needs no credential provider, open routes (status/receipt)
-       * work, and gated routes throw — even under testMode, so a test can't accidentally mutate
-       * through a client meant only to read.
+       * Detection mode: construction needs no credential provider, open routes work, and gated
+       * routes throw — even under testMode, so a test can't accidentally mutate through a client
+       * meant only to read.
        */
       readOnly?: boolean
-      assertionProvider?: AssertionProvider
-      sessionProvider?: SessionCredentialProvider
       /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
       bootstrapProvider?: BootstrapKeyProvider
       /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
       grantToken?: string
     } = {},
   ) {
-    if (!baseUrl) throw new Error("AccountServiceClient: empty baseUrl")
-    if (
-      !opts.readOnly &&
-      !opts.testMode &&
-      !opts.assertionProvider &&
-      !opts.sessionProvider &&
-      !opts.bootstrapProvider
-    ) {
-      throw new Error(
-        "AccountServiceClient: an assertionProvider, sessionProvider, or bootstrapProvider is required outside testMode",
+    if (!baseUrl) throw new WalletError("invariant", "AccountServiceClient: empty baseUrl")
+    if (!opts.readOnly && !opts.testMode && !opts.bootstrapProvider) {
+      throw new WalletError(
+        "invariant",
+        "AccountServiceClient: a bootstrapProvider is required outside testMode",
       )
     }
     this.baseUrl = baseUrl.replace(/\/$/, "")
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.testMode = opts.testMode ?? false
     this.readOnly = opts.readOnly ?? false
-    this.assertionProvider = opts.assertionProvider
-    this.sessionProvider = opts.sessionProvider
     this.bootstrapProvider = opts.bootstrapProvider
     this.grantToken = opts.grantToken
   }
 
-  /** The subject gated calls must carry as `keyId` (bootstrap-key or session credential). */
+  /** The subject gated calls must carry as `keyId`: the bootstrap key's address. */
   get subject(): string | undefined {
-    return this.bootstrapProvider?.subject ?? this.sessionProvider?.subject
-  }
-
-  /** POST /attest/key — open route; relays the one-time attestation. No assertion header. */
-  async registerKey(req: { keyId: string; attestation: string }): Promise<{ keyId: string }> {
-    return this.post("/attest/key", req)
+    return this.bootstrapProvider?.subject
   }
 
   /**
@@ -416,23 +283,22 @@ export class AccountServiceClient {
     /** Synthetic keyId for testMode without a bootstrap provider; ignored when one is set. */
     keyId?: string
   }): Promise<NameClaimResponse> {
-    if (this.readOnly) throw new ReadOnlyClientError("/domain/sign")
-    const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
+    if (this.readOnly) throw readOnlyCall("/domain/sign")
 
     if (this.bootstrapProvider) {
-      const keyId = this.bootstrapProvider.subject
       const body = {
-        keyId,
+        keyId: this.bootstrapProvider.subject,
         nameHash: req.nameHash,
         userAddress: req.userAddress,
         grantToken: this.grantToken,
       }
-      return this.postBootstrapSigned("/domain/sign", keyId, preimage, body)
+      const preimage = DOMAIN_SIGN_PREIMAGE(req.nameHash, req.userAddress)
+      return this.postBootstrapSigned("/domain/sign", preimage, body)
     }
 
-    // testMode / legacy providers without a bootstrap key: the caller's synthetic id (or a placeholder).
+    // testMode without a bootstrap key: the caller's synthetic id (or a placeholder).
     const keyId = req.keyId ?? "test"
-    return this.postGated("/domain/sign", keyId, preimage, {
+    return this.postGated("/domain/sign", {
       keyId,
       nameHash: req.nameHash,
       userAddress: req.userAddress,
@@ -450,9 +316,13 @@ export class AccountServiceClient {
    * proof is bound to this client's bootstrap subject, which also signs the request.
    */
   async redeemGoldenTicket(req: GoldenTicketRedeemRequest): Promise<GoldenTicketRedeemResponse> {
-    if (this.readOnly) throw new ReadOnlyClientError("/domain/golden-ticket")
+    if (this.readOnly) throw readOnlyCall("/domain/golden-ticket")
     const owner = (this.bootstrapProvider?.subject ?? req.owner)?.toLowerCase()
-    if (!owner) throw new Error("redeemGoldenTicket: no bootstrap subject to bind the ticket to")
+    if (!owner)
+      throw new WalletError(
+        "invariant",
+        "redeemGoldenTicket: no bootstrap subject to bind the ticket to",
+      )
     const body = {
       keyId: owner,
       proof: req.proof,
@@ -463,7 +333,7 @@ export class AccountServiceClient {
       classIds: req.classIds,
     }
     const preimage = GOLDEN_TICKET_PREIMAGE(req.nullifier, owner)
-    return this.postBootstrapSigned("/domain/golden-ticket", owner, preimage, body)
+    return this.postBootstrapSigned("/domain/golden-ticket", preimage, body)
   }
 
   /**
@@ -471,38 +341,36 @@ export class AccountServiceClient {
    * public `owner` is this client's bootstrap subject, which also signs the request.
    */
   async claimPastUser(req: PastUserClaimRequest): Promise<PastUserClaimResponse> {
-    if (this.readOnly) throw new ReadOnlyClientError("/domain/eligibility/claim")
+    if (this.readOnly) throw readOnlyCall("/domain/eligibility/claim")
     const keyId = this.bootstrapProvider?.subject.toLowerCase()
-    if (!keyId) throw new Error("claimPastUser: no bootstrap subject to bind the proof to")
+    if (!keyId)
+      throw new WalletError("invariant", "claimPastUser: no bootstrap subject to bind the proof to")
     const [, , owner, nullifier] = req.publicInputs
     const body = { keyId, proof: req.proof, publicInputs: req.publicInputs }
     return this.postBootstrapSigned(
       "/domain/eligibility/claim",
-      keyId,
       PAST_USER_PREIMAGE(nullifier, owner),
       body,
     )
   }
 
-  private async postBootstrapSigned<T>(
-    path: string,
-    keyId: string,
-    preimage: string,
-    body: unknown,
-  ): Promise<T> {
+  private async postBootstrapSigned<T>(path: string, preimage: string, body: unknown): Promise<T> {
     if (this.bootstrapProvider && !this.testMode) {
       const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
       const signature = await this.bootstrapProvider.signClientDataHash(clientDataHash)
       return this.post(path, body, { [BOOTSTRAP_SIGNATURE_HEADER]: signature })
     }
-    return this.postGated(path, keyId, preimage, body)
+    return this.postGated(path, body)
   }
 
   /** GET /domain/invite — the caller's invite code, created on the first call. */
   async inviteCode(): Promise<string> {
     const { code } = await this.signedInvite<{ code?: unknown }>("/domain/invite", "CODE")
     if (typeof code !== "string" || !code)
-      throw new Error("account-service /domain/invite answered with a malformed body")
+      throw new WalletError(
+        "accountService.malformed",
+        "account-service /domain/invite answered with a malformed body",
+      )
     return code
   }
 
@@ -517,9 +385,9 @@ export class AccountServiceClient {
   }
 
   private async signedInvite<T>(path: string, route: InviteRoute, code?: string): Promise<T> {
-    if (this.readOnly) throw new ReadOnlyClientError(path)
+    if (this.readOnly) throw readOnlyCall(path)
     if (!this.bootstrapProvider)
-      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+      throw new WalletError("invariant", `AccountServiceClient: ${path} needs a bootstrap provider`)
     const keyId = this.bootstrapProvider.subject
     const timestamp = Math.floor(Date.now() / 1000)
     const preimage = INVITE_PREIMAGE(route, keyId, timestamp, code)
@@ -535,9 +403,10 @@ export class AccountServiceClient {
 
   /**
    * POST /domain/reservation — gated, read-only: the name hashes this client's bootstrap key has
-   * claimed. `timeoutMs` bounds the whole exchange, the reply body included, and ends it with
-   * `AccountServiceTimeoutError`. Anything but a well-formed list throws, so no failure can read as
-   * "no claims". Never retried and never sends the grant token, which only `/domain/sign` spends.
+   * claimed. `timeoutMs` bounds the whole exchange, the reply body included, and ends it with a
+   * `timeout` code, never an `AbortError`, which web sign-in reads as a closed passkey prompt.
+   * Anything but a well-formed list throws, so no failure can read as "no claims". Never retried
+   * and never sends the grant token, which only `/domain/sign` spends.
    */
   async claimedNames(req: {
     timeoutMs: number
@@ -545,7 +414,7 @@ export class AccountServiceClient {
     keyId?: string
   }): Promise<Hex[]> {
     const path = "/domain/reservation"
-    if (this.readOnly) throw new ReadOnlyClientError(path)
+    if (this.readOnly) throw readOnlyCall(path)
     const timestamp = Math.floor(Date.now() / 1000)
     let keyId: string
     const headers: Record<string, string> = { "Content-Type": "application/json" }
@@ -560,7 +429,7 @@ export class AccountServiceClient {
     } else if (this.testMode) {
       keyId = req.keyId ?? "test"
     } else {
-      throw new Error(`AccountServiceClient: ${path} needs a bootstrap provider`)
+      throw new WalletError("invariant", `AccountServiceClient: ${path} needs a bootstrap provider`)
     }
 
     const controller = new AbortController()
@@ -582,11 +451,18 @@ export class AccountServiceClient {
         !Array.isArray(nameHashes) ||
         !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
       ) {
-        throw new Error(`account-service ${path} answered with a malformed body`)
+        throw new WalletError(
+          "accountService.malformed",
+          `account-service ${path} answered with a malformed body`,
+        )
       }
       return nameHashes as Hex[]
     } catch (err) {
-      if (timedOut) throw new AccountServiceTimeoutError(path, req.timeoutMs)
+      if (timedOut)
+        throw new WalletError(
+          "timeout",
+          `account-service ${path} did not answer within ${req.timeoutMs}ms`,
+        )
       throw err
     } finally {
       clearTimeout(timer)
@@ -611,7 +487,10 @@ export class AccountServiceClient {
       : await this.get<AvailabilityDetails>(`/domain/available?nameHash=${nameHash}`)
     const { status, blocked, grantValid, grantBound } = details
     if (grantToken && (typeof grantValid !== "boolean" || typeof grantBound !== "boolean")) {
-      throw new Error("account-service /domain/available omitted grant state")
+      throw new WalletError(
+        "accountService.malformed",
+        "account-service /domain/available omitted grant state",
+      )
     }
     return {
       status,
@@ -646,48 +525,10 @@ export class AccountServiceClient {
     return (await this.availableNameDetails(nameHash)).status
   }
 
-  /** POST /paymaster/sponsor — gated; returns the sponsored fields to adopt into the local op. */
-  async sponsor(req: { keyId: string; userOp: UserOpJson }): Promise<SponsorResponse> {
-    const preimage = PAYMASTER_SPONSOR_PREIMAGE(sponsorRequestFingerprint(req.userOp))
-    return this.postGated("/paymaster/sponsor", req.keyId, preimage, req)
-  }
-
-  /** POST /bundler/bundle — gated; async submit. The preimage binds the locally-derived `userOpHash`. */
-  async bundle(req: {
-    keyId: string
-    userOp: UserOpJson
-    userOpHash: Hex
-  }): Promise<BundleResponse> {
-    const preimage = BUNDLER_BUNDLE_PREIMAGE(req.userOpHash)
-    return this.postGated("/bundler/bundle", req.keyId, preimage, {
-      keyId: req.keyId,
-      userOp: req.userOp,
-    })
-  }
-
-  /** POST /bundler/receipt — open read; null while the op is still pending. */
-  async receipt(req: { userOpHash: Hex }): Promise<ReceiptResponse> {
-    return this.post("/bundler/receipt", req)
-  }
-
-  private async postGated<T>(
-    path: string,
-    keyId: string,
-    preimage: string,
-    body: unknown,
-  ): Promise<T> {
-    if (this.readOnly) throw new ReadOnlyClientError(path)
-    if (this.testMode) return this.post(path, body)
-
-    const clientDataHash = sha256(Buffer.from(preimage, "utf-8"))
-    if (this.sessionProvider) {
-      return this.post(path, body, await this.sessionProvider.authorize(clientDataHash))
-    }
-    const assertion = await this.assertionProvider!.generateAssertion(
-      keyId,
-      Buffer.from(clientDataHash).toString("base64"),
-    )
-    return this.post(path, body, { "x-app-attest-assertion": assertion })
+  /** The testMode pass-through: the server's gate takes the declared `keyId` unsigned. */
+  private async postGated<T>(path: string, body: unknown): Promise<T> {
+    if (this.readOnly) throw readOnlyCall(path)
+    return this.post(path, body)
   }
 
   private async post<T>(
@@ -746,17 +587,18 @@ export class AccountServiceClient {
     }
   }
 
+  /** A refusal throws `accountService.refused`; see `accountServiceRefusal` for its `data`. */
   private async parse<T>(res: Response): Promise<T> {
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({} as Record<string, unknown>))
-      const message =
-        typeof errBody === "object" && errBody !== null && "error" in errBody
-          ? String((errBody as { error: unknown }).error)
-          : res.statusText
-      const retryAfterRaw = res.headers.get("Retry-After")
-      const retryAfterSec =
-        retryAfterRaw !== null && /^\d+$/.test(retryAfterRaw) ? Number(retryAfterRaw) : undefined
-      throw new AccountServiceError(res.status, message, errBody, retryAfterSec)
+      const body: Record<string, unknown> =
+        typeof errBody === "object" && errBody !== null ? errBody : {}
+      const data: Record<string, string> = { status: String(res.status) }
+      if ("error" in body) data.error = String(body.error)
+      if (typeof body.reason === "string") data.reason = body.reason
+      const retryAfter = res.headers.get("Retry-After")
+      if (retryAfter !== null && /^\d+$/.test(retryAfter)) data.retryAfterSec = retryAfter
+      throw new WalletError("accountService.refused", data.error ?? res.statusText, { data })
     }
     return res.json() as Promise<T>
   }

@@ -4,8 +4,8 @@
  * address and the Show / Copy / Deposit affordances become reviewable.
  */
 import type { Address } from "viem"
-import type { DepositAddress } from "../features/sipa/depositTarget"
 import { DEMO_HANDLE } from "./demoFixtures"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 /** SIPA-shaped, and deliberately none of the seeded deposits' addresses. */
 const DEMO_DEPOSIT_SIPA = "0x51a0de905170000000000000000000000000d0e5" as Address

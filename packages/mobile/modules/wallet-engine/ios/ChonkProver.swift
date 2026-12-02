@@ -19,19 +19,18 @@ enum ChonkProver {
     let errorDescription: String?
   }
 
-  /// Both figures are provisional (docs/mobile/README.md, "Proving").
-  private static let lowMemoryBelowBytes: UInt64 = 3 << 30
+  /// The figure is provisional (docs/mobile/README.md, "Proving").
   private static let lowMemoryFreeBytes = 1 << 30
 
+  /// Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as
+  /// normal mode, and more time (docs/mobile/native-prover.md, "Parity test").
   private static let lowMemory: Bool = {
     #if DEBUG
-    // A launch argument, `-ZKMProverLowMemory YES` or `NO`, lands in the defaults.
-    let key = "ZKMProverLowMemory"
-    if UserDefaults.standard.object(forKey: key) != nil {
-      return UserDefaults.standard.bool(forKey: key)
-    }
+    // A launch argument, `-ZKMProverLowMemory YES`, lands in the defaults.
+    return UserDefaults.standard.bool(forKey: "ZKMProverLowMemory")
+    #else
+    return false
     #endif
-    return ProcessInfo.processInfo.physicalMemory < lowMemoryBelowBytes
   }()
 
   /// In Release too: each proof's time, mode, outcome and size, and what its CRS cost. Numbers and
@@ -64,6 +63,7 @@ enum ChonkProver {
 
   private static func proveLogged(_ steps: Data) throws -> Proof {
     let mode = lowMemory ? "low" : "normal"
+    seed()
     let started = Date()
     let cached = crsSizes()
     log.notice("proof started, \(mode, privacy: .public) memory mode")
@@ -94,6 +94,19 @@ enum ChonkProver {
         """)
     }
     return try made.get()
+  }
+
+  /// Copies the app's CRS into the folder, once, so the first proof downloads none. Barretenberg
+  /// reads this file before it downloads, and replaces it when a proof needs more points.
+  private static func seed() {
+    let name = "bn254_g1_compressed.dat"
+    let file = crs.appendingPathComponent(name)
+    guard !FileManager.default.fileExists(atPath: file.path),
+      let bundled = Bundle.main.url(
+        forResource: name, withExtension: nil, subdirectory: crs.lastPathComponent)
+    else { return }
+    try? FileManager.default.createDirectory(at: crs, withIntermediateDirectories: true)
+    try? FileManager.default.copyItem(at: bundled, to: file)
   }
 
   /// Each CRS file's size, by name. Sizes alone: a file's dates are an API the App Store asks a

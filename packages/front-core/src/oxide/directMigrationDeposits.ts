@@ -14,6 +14,7 @@ import type { MigrationDirectDeposit } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
 import { directDepositKey, type SipaDeposits } from "../engine/deposits/sipaDeposits"
 import type { UpgradeBatchItem } from "../core/migration/upgradeActivity"
+import { WalletError } from "../engine/errors"
 import { logger } from "../utils/logger"
 import { sipaRowByPortal, type SipaRow } from "./sipaRows"
 
@@ -85,10 +86,14 @@ async function ensure(
   const commitment = direct.recipientCommitment.toLowerCase() as Hex
   const portal = deps.destinationPortal(batch)
   const row = portal && sipaRowByPortal(deps.rows, portal)
-  if (!row) throw new Error(`no rail row for the destination portal ${portal}`)
+  if (!row)
+    throw new WalletError("config.invalid", `no rail row for the destination portal ${portal}`)
   const { recipientCommitment, sharedSecret } = await deps.secret(direct)
   if (recipientCommitment.toLowerCase() !== commitment)
-    throw new Error("the batch's commitment does not derive from its coordinates")
+    throw new WalletError(
+      "migration.batchMismatch",
+      "the batch's commitment does not derive from its coordinates",
+    )
   const from = BigInt(batch.fromBlock ?? 0).toString()
   // An address handed out and not yet paid: the rail's first sight of the deposit fills the rest.
   const key = directDepositKey(commitment)

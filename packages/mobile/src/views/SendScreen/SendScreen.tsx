@@ -1,4 +1,4 @@
-import type { EngineAccount, EngineContact } from "@obsidion/mobile-engine/protocol"
+import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useState } from "react"
 import { Keyboard, StyleSheet, View } from "react-native"
 import {
@@ -17,7 +17,7 @@ import {
   Text,
 } from "@obsidion/mobile-ds"
 import { filterContacts, recentOf, rowWords, typedTag } from "../../logic/contacts/contacts"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 import { copy } from "./SendScreen.copy"
@@ -39,7 +39,7 @@ export function SendScreen({
   initialQuery = "",
 }: {
   engine: EngineClient
-  account: EngineAccount
+  account: WalletAccount
   onBack(): void
   onPaylink(): void
   /** Pays someone by their tag. */
@@ -140,7 +140,9 @@ export function SendScreen({
                 onPress={() => setQuery(contact.tag)}
               />
             ))}
-            {lookup.kind !== "add-offer" && <LookupRow lookup={lookup} onOpen={() => {}} />}
+            {lookup.kind !== "add-offer" && (
+              <LookupRow lookup={lookup} reports={engine.reports} onOpen={() => {}} />
+            )}
           </>
         ) : (
           <View style={styles.people}>

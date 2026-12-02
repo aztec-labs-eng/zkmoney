@@ -27,7 +27,7 @@ Each step names the terminal it runs in:
 
 ## 2. Bring the stack up
 
-1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` and the relayer and resolver runtimes are already built; logs in `/tmp/webwallet-sandbox-logs/`):
+1. [A] Fresh chain (about 2½ min on 8 vCPUs after `pnpm bootstrap`, whether or not `noir-contracts.js` is already built; logs in `/tmp/webwallet-sandbox-logs/`):
    ```shell
    pnpm sandbox:down --wipe && pnpm sandbox:up
    ```
@@ -45,7 +45,7 @@ Each step names the terminal it runs in:
 | 8545 | anvil (P256) | everything L1 |
 | 8080 | Aztec local network (rollup 1) | everything L2 |
 | 8083 | config-service | the profile (`/profiles/sandbox.json`) and the oxide manifest (`/oxide/sandbox.json`) |
-| 5060 | account-service | onboarding, gasless tag claim |
+| 5060 | account-service | onboarding: NameClaim and SignedTerms signer |
 | 5070 | resolver-service | SIPA address resolution and the broadcast that makes a deposit sweepable |
 | 6379 | resolver redis | the resolver's rate limiter; no redis, no resolves |
 | 5071 | mock TEE enclave | TEE-signed sends and withdrawal finalization, for every bridge |
@@ -94,7 +94,7 @@ With `SANDBOX_PUBLIC_ORIGIN` set, the dev server (`packages/web-wallet/serviceMo
 - runs a script before the app that sends each request for a loopback service to the path the dev server always serves it at on its own origin: `/svc/node` (8080), `/svc/l1` (8545), `/svc/config` (8083), `/svc/resolver` (5070), `/svc/account` and `/svc/enclave`;
 - uses the public host as the passkey RP. A local build may name any host outside zk.money; a deployed environment's RP cannot change ([browser passkey RPs](account/web-passkey-rps.md)).
 
-The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the wallet compares some of them as identities: SIPA discovery matches the manifest's resolver gateway URL against the operator record on L1. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
+The profile, the Oxide manifest and the chain keep their `localhost` URLs, because the sandbox writes the manifest's resolver gateway URL into the operator record on L1, and SIPA discovery still matches that URL for a `sandbox.json` written before the manifest named its `resolverOperator`. So only where a request goes changes. Analytics has no mount: point `VITE_ZKMONEY_API_URL` at `/svc/usage` and `ANALYTICS_TARGET` at `http://localhost:5090`.
 
 `sandbox:up --wallet` binds the dev server to 127.0.0.1, which a tunnel or port forwarder on the same machine dials. A plain `pnpm dev` binds vite's default `localhost`, which can be `::1` alone, so start it with `--host 127.0.0.1` behind a tunnel, or `--host` for a proxy in another network namespace such as a container.
 
@@ -295,12 +295,11 @@ Automated:
 - The SDK-level run is `test:e2e:metadata-settlement` in `packages/front-core`, with `METADATA_SOURCE_NODE_URL` set to rollup 1 and `AZTEC_NODE_URL` / `AZTEC_NODE_ADMIN_URL` to rollup 2. CI runs the same modes on two light nodes on one L1 sim, with no sandbox: `METADATA_TWO_ROLLUP=1 packages/front-core/scripts/run_test.sh test/e2e/metadataSettlement.e2e.ts`.
 - `METADATA_V5_SOURCE=1` on the same command migrates from Oxide's v5 release instead. Oxide's v5 source runner starts its own Aztec 5.2.0 rollup on the sandbox's anvil, and the wallet's v5 bundle refunds it in a headless browser. Fetch or build that bundle first ([generation-v5](../packages/generation-v5/README.md)). Only `aztec start --local-network` must run.
 
-## 6d. Email paylink withdrawals
+## 6d. Email paylink contracts
 
-1. [A] `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal, and asserts exact recipient ERC20 deltas.
-2. [A] `pnpm --filter @obsidion/sdk test:sandbox test/paylink/email/l1-claim.sandbox.test.ts` runs a real proof for address A against destination B.
-3. Browser smoke, with a permitted Google account and a client ID the link's registry accepts: create a vouchered email link, open it signed out, enter an Ethereum address, verify with Google and confirm. The withdrawal reaches `done`, and the recipient's ERC20 delta equals the escrow amount less tips. Repeat signed in, and with an unvouchered link.
-4. Also try: wrong email, closing the popup, editing the address after verifying, closing during proving, reopening the link after mining. Nothing is consumed before the final confirmation, and a reopened mined link shows the saved withdrawal. Keep JWTs and proofs out of logs and screenshots.
+The wallet makes and claims no email link; the email contracts stay on chain until a ClaimFPC roll, and the ClaimFPC suite still measures them.
+
+1. [A] `CLAIMFPC_GAS_REPORT=1 pnpm --filter @obsidion/sdk test:sandbox test/fpc/claimFpcPaylinkExit.sandbox.test.ts` covers direct and email voucher creation, account-free email cash-out and registered email withdrawal at the contract level, and asserts exact recipient ERC20 deltas.
 
 ## 7. Tear down
 
@@ -324,7 +323,7 @@ Teardown exits non-zero while a sandbox port still has a listener. It polls for 
 | The wallet refuses to prove a refund (stub circuit) | refund circuits not extracted | §2b step 3 |
 | Blank page, or a `SyntaxError` / "sourcemap points to missing source files" | stale `dist` from another branch or pin | §2b |
 | Nothing on 5070; `servers.log` says `all mode requires OXIDE_RESOLVER_REDIS_URL` | no redis | start Docker; the launcher runs redis from `packages/tooling/sandbox-env/resolver-service/docker-compose.yml` |
-| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the vendored relayer CLI | rename the flag in `run.sh`; see `runtime/yarn-project/oxide-relayer/src/cli/options.ts` |
+| `servers.log` says `error: unknown option '--env-registry'` | `oxide-relayer/run.sh` drifted from the relayer CLI | rename the flag in `run.sh`; see `packages/backend/oxide-relayer/src/cli/options.ts` |
 | `fund:sipa` errors `at/below deposit fee` | amount under the 0.25 DAI fee | raise `--amount`, or pass `--allowBelowFee` |
 | `no wallet is registered as "<tag>.sandbox.oxide"` | tag never claimed, or a different handle | check the handle, or pass `--sipa <address>` |
 | Withdrawal burns, nothing lands on L1; relayer logs `l1_operation_deferred` (`evaluation_error` / `unprofitable`) | stack deployed before the relayer price-feed etch | [A] §2 step 1, or run the escrow by hand (§6) |

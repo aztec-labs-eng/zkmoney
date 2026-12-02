@@ -19,3 +19,19 @@ The features document beside the profile is trusted the same way, including the 
 ## TA-3 The user's device is trusted
 
 The wallet trusts the device it runs on: its operating system, browser, browser extensions and passkey authenticator. A finding that needs malware, a malicious extension or access to the unlocked device is out of scope. Other websites, and any link, paylink or message the user opens, are not trusted.
+
+## TA-4 The Oxide periphery's services and owners
+
+zk.money owns the Oxide periphery: the resolver, the relayers, the SIPAs, the subsidies and the forwarding table. These assumptions came with it from Oxide's [trust model](https://github.com/aztec-labs-eng/oxide/blob/main/engineering-design-docs/trust_model.md), which keeps the assumptions of the bridges.
+
+- Resolver operators are trusted only for the liveness of name resolution. They do not broadcast or announce funded SIPAs. The recipient wallet finds its SIPAs with its own key and broadcasts their sweeps.
+- A depositor accepts the resolver-selected SIPA configuration of an otherwise valid resolution by funding the address. The address commits to the pool, the pinned fee, and the routing. Proof, identity, recovery-key, and address-binding checks in the resolver are not part of that acceptance.
+- Resolver deposits retain a recovery path.
+- A deposit sent to a SIPA address on another EVM chain stays recoverable with the account bootstrap key.
+- Current CCIP deposit addresses are resweepable.
+- Owners are trusted to set subsidy fees and gas ceilings safely.
+- Relayers are untrusted and protect their own profit.
+- Sender RPC nodes can link SIPAs to recipients.
+- The forwarding-table owner cannot change a token and fees that the table already lists.
+- The forwarding-table owner is trusted to choose the values for the tokens and SIPA factories it lists later. Funds that wait at a SIPA address for an unlisted token or SIPA factory get the terms that the owner lists later.
+- The forwarding-table owner can change the fee recipient at any time, also for a SIPA that is funded but not swept yet.

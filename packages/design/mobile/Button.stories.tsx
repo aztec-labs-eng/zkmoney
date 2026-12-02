@@ -26,3 +26,9 @@ export const SecondaryBusy: Story = {
 export const SecondaryOff: Story = {
   args: { buttonStyle: "secondary", title: "Got it", isDisabled: true },
 }
+
+export const Danger: Story = { args: { buttonStyle: "danger", title: "Cancel link" } }
+
+export const DangerOff: Story = {
+  args: { buttonStyle: "danger", title: "Cancel link", isDisabled: true },
+}

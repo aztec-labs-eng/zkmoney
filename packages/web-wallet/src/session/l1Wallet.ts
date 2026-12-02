@@ -9,13 +9,25 @@ import {
   UserRejectedRequestError,
   createWalletClient,
   custom,
-  type Chain,
   type Hex,
-  type WalletClient,
 } from "viem"
 import type { Config } from "wagmi"
-import { L1_PLACEHOLDER_NAME, batch, derived, liveStore, memoryStore } from "@obsidion/front-core"
-import type { Contact, ReadonlyStore } from "@obsidion/front-core"
+import {
+  UNLABELED_L1_NAME,
+  batch,
+  derived,
+  liveStore,
+  memoryStore,
+  permittedAccount,
+} from "@obsidion/front-core"
+import type {
+  ConnectedWallet,
+  Contact,
+  L1Clients,
+  L1Wallet,
+  L1WalletView,
+  ReadonlyStore,
+} from "@obsidion/front-core"
 import {
   disconnect as wagmiDisconnect,
   getAccount,
@@ -24,7 +36,7 @@ import {
 } from "wagmi/actions"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
 import { showReportableError } from "../errors/errorModal"
-import { walletChainFor } from "./walletChains"
+import { walletChainFor } from "@obsidion/wallet-features/flows/walletChains"
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> }
 
@@ -121,11 +133,7 @@ async function requestAccountPermissions(wagmi: Config): Promise<Hex[]> {
   return accounts
 }
 
-export interface L1Clients {
-  walletClient: WalletClient
-  account: Hex
-  chain: Chain
-}
+export type { L1Clients }
 
 /**
  * A signing client over the connected wallet, switching to `chainId` first. Reads belong on the
@@ -160,55 +168,9 @@ export async function getL1Clients(wagmi: Config, chainId: number, from?: Hex): 
   return { walletClient, account, chain }
 }
 
-/** What the page knows of the connected L1 wallet. */
-export interface L1WalletView {
-  /** The account deposits send from: the app's pick, not the wallet's. */
-  account: Hex | null
-  /** Every account the wallet has permitted for this origin. */
-  accounts: Hex[]
-  chainId: number | null
-  /** Connector name for display ("Deposit from Rainbow"). */
-  walletName: string | null
-  connecting: boolean
-  /** A `connectAnother` dropped the wallet and is opening the connect picker. */
-  reopening: boolean
-}
-
-/** The wallet a `connectAnother` connected. */
-export interface ConnectedWallet {
-  account: Hex
-  chainId: number | null
-  walletName: string | null
-}
-
-/** The page's connected L1 wallet: a live Store and the commands that change it. */
-export interface L1Wallet {
-  view: ReadonlyStore<L1WalletView>
-  /**
-   * Drops the connected wallet and awaits `open`, the connect picker's opener. Resolves with the
-   * next wallet that connects while `pickerOpen()` (the latest render's picker, or the connect it
-   * started); undefined when one connects with the picker closed, a later `connectAnother`
-   * replaced this one, or `signal` aborted.
-   */
-  connectAnother(
-    open: () => void | Promise<void>,
-    pickerOpen: () => boolean,
-    signal?: AbortSignal,
-  ): Promise<ConnectedWallet | undefined>
-  /** Drops the wagmi session. The wallet itself stays permitted until the user revokes it. */
-  disconnect(): void
-  /** Switches the wallet to `chainId` (the connector adds it when missing); true once switched. */
-  switchNetwork(chainId: number): Promise<boolean>
-  /** Sends from `account`, held until the wallet switches its active account. */
-  selectAccount(account: Hex): void
-  /**
-   * Re-opens the wallet's permission picker to grant more accounts, then sends from `prefer` when
-   * granted, else from the first permitted account. False when the wallet refused.
-   */
-  switchAccount(prefer?: Hex): Promise<boolean>
-  /** A signing client over the connected wallet: see {@link getL1Clients}. */
-  clients(chainId: number, from?: Hex): Promise<L1Clients>
-}
+/** wagmi's connected account, the first one the wallet lists, as the page's L1 wallet follows it. */
+export const l1Account = (wallet: L1Wallet): ReadonlyStore<Hex | undefined> =>
+  derived([wallet.view], (view) => view.accounts[0])
 
 /** True when the wallet is connected on another chain than `expectedChainId`. */
 export const wrongChain = (view: L1WalletView, expectedChainId: number | undefined): boolean =>
@@ -435,13 +397,6 @@ function until<T, R>(
   })
 }
 
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-
-/** The wallet's spelling of `address`, if the wallet permits it. */
-export function permittedAccount(accounts: readonly Hex[], address: string): Hex | undefined {
-  return accounts.find((a) => sameAddress(a, address))
-}
-
 /**
  * Send from `address`: pinned at once when the wallet permits it, else the wallet's account picker
  * opens and it is pinned once granted. True when pinned at once.
@@ -470,6 +425,6 @@ export function pickAccount(
 export function savedInWallet(entry: Contact, walletName: string | null): boolean {
   const saved = entry.l1Wallet
   const from = saved?.provenance === "deposit-attested" && !saved.userLabeled && saved.walletName
-  if (!from || from === L1_PLACEHOLDER_NAME || !walletName) return true
+  if (!from || from === UNLABELED_L1_NAME || !walletName) return true
   return from.trim().toLowerCase() === walletName.trim().toLowerCase()
 }

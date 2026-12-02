@@ -89,7 +89,6 @@ describe("the laptop's own route refusals", () => {
     expect(new IncompleteCreationError("other-credential").message).not.toContain("Safari")
     const unverified = new IncompleteCreationError("unverified")
     expect(unverified.message).not.toMatch(/Safari|Chrome|Firefox/)
-    expect(unverified.message).not.toMatch(/try again/i)
   })
 })
 

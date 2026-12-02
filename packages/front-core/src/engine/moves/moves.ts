@@ -1,4 +1,5 @@
-import { convertSavingsMoves, type SavedMovesChain } from "../../storageMigrations/savingsMoves"
+import { convertRetiredMoves, type SkyHoldingRef } from "../../storageMigrations/savingsMoves"
+import { flagUnboundMoves } from "../../storageMigrations/unboundMoves"
 export type { SkyHoldingRef } from "../../storageMigrations/savingsMoves"
 import type { Address, Hash } from "viem"
 import type { Database, Write } from "../store/database"
@@ -32,13 +33,17 @@ const VERSION_KEY = "acct/meta/moves"
 /**
  * 2: a move may be a swap (`intoHoldingId`, `quote.out`). Every version 1 record reads as it is,
  * and a build that knows only version 1 refuses the store rather than misread a swap.
+ * 3: a move's run and deposit are bound to its release (`releasedIn`). A version 1 or 2 record
+ * searching L1 searches again from its burn, and one deposited is flagged to `rebind`.
  */
-const VERSION = 2
+const VERSION = 3
 
-/** What the first open needs to convert an older build's Savings moves. */
-export interface SavedMovesSource extends SavedMovesChain {
+/** What the first open needs to convert the retired moves an older build carried. */
+export interface SavedMovesSource {
   /** The withdrawals store's open: the conversion reads each move's burn after its migration. */
   withdrawals: Promise<unknown>
+  /** The Sky holding the moves count in, read only when there are moves to convert. */
+  sky: () => Promise<SkyHoldingRef | undefined>
 }
 
 export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveStore {
@@ -48,7 +53,7 @@ export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveSto
     (async () => {
       await saved.withdrawals
       const [version] = await db.getMany([VERSION_KEY])
-      return version === undefined ? convertSavingsMoves(db, saved) : undefined
+      return version === undefined ? convertRetiredMoves(db, saved.sky) : undefined
     })()
   const store = persistentStore<MoveRecord>(db, {
     prefix: PREFIX,
@@ -57,7 +62,7 @@ export function createMoveStore(db: Database, saved?: SavedMovesSource): MoveSto
     load: "all",
     ...(converted ? { after: converted } : {}),
     async migrate(from, w) {
-      if (from === 1) return
+      if (from === 1 || from === 2) return flagUnboundMoves(db, w, `${PREFIX}/`)
       if (from !== undefined) throw new WalletError("invariant", `moves: unknown version ${from}`)
       for (const record of (await converted)?.records ?? [])
         w.put(`${PREFIX}/${record.id}`, encodeRecord(record))

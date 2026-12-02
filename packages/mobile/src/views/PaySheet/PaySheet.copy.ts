@@ -6,12 +6,23 @@ export const copy = {
     submit: "Send",
     submitAmount: "Send {amount}",
   },
+  /**
+   * Proposed. `{address}` names the wallet: its saved name, else its short address. `{fee}` is
+   * dollars.
+   */
+  address: {
+    title: "Send to {address}",
+    subtitle: "Ethereum wallet",
+    note: "Includes a {fee} network fee.",
+    /** Under the amount, when it does not cover the fee. */
+    belowFee: "Enter more than the {fee} fee",
+  },
   link: {
     title: "Send a paylink",
     subtitle: "Anyone with the link can claim it, no address needed.",
     submit: "Create paylink",
     /** Under the button. */
-    note: "The funds leave your balance now. You can cancel it any time before it's claimed.",
+    note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
   },
   amount: "Amount",
   /**
@@ -29,7 +40,7 @@ export const copy = {
   notePlaceholder: "Add a message (optional)",
   overspent: "Not enough available",
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  /** From the tap until a send's passkey answers, or until the node has a paylink. */
+  /** From the tap until the passkey answers. */
   wait: {
     beat: {
       /** While the page holds the payment until the last one is in a block. */
@@ -39,7 +50,6 @@ export const copy = {
       proving: "Proving privately…",
       sending: "Sending to the network…",
     },
-    creating: "Creating a {amount} paylink",
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
@@ -63,13 +73,24 @@ export const copy = {
     copy: "Copy paylink",
     copied: "Copied!",
     /** Under the buttons. */
-    note: "If it isn't claimed, cancel it from Activity to get your funds back.",
-    /** Asked before leaving a paylink that was never shared. */
-    leave: {
-      title: "Leave without sharing?",
-      body: "The app won't show this paylink again.",
-      stay: "Stay",
-      leave: "Leave",
+    note: "If it isn't claimed, cancel it from Activity to get your money back.",
+    /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
+    pending: "The link can be claimed once the network confirms it.",
+  },
+  /** The demo's words: its payments run on sample funds, and nothing is sent. */
+  demo: {
+    /** Over the title. */
+    pill: "Demo",
+    /** Under the button, in place of the paylink's note. */
+    note: "This is a demo. Nothing is sent, and no money moves.",
+    /** The passkey step, which the demo simulates. */
+    passkey: {
+      title: "Simulated passkey approval",
+      line: "In the real app, your passkey approves this.",
+    },
+    ready: {
+      note: "This is a demo paylink. It opens nothing, and nobody can claim it.",
+      shareText: "A zk.money demo paylink for {amount}. It opens nothing.",
     },
   },
 }

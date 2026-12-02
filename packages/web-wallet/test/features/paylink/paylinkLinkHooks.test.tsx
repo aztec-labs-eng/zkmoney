@@ -1,17 +1,17 @@
 // Guards: a funded link stays reclaimable; no other link's or burn's cash-out; no stale reads.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 const records: { list: unknown[] } = { list: [] }
 const linkVoucherUses = vi.fn()
 
-vi.mock("../../../src/features/withdraw/useWithdrawals", () => ({
+vi.mock("../../../../wallet-features/src/flows/withdraw/useWithdrawals", () => ({
   useWithdrawals: () => ({ records: records.list }),
 }))
-vi.mock("../../../src/features/paylink/paylinkExit", () => ({
+vi.mock("../../../../wallet-features/src/flows/paylink/paylinkExit", () => ({
   linkWithdrawalIdentity: (fragment: string) => ({ id: `hash:${fragment}` }),
-  linkVoucherUses: (...args: unknown[]) => linkVoucherUses(...args),
 }))
 // Stable identities: `useLinkExitDeps` memoises on these, and a fresh object per render would
 // re-run the read effect on every render it caused.
@@ -24,18 +24,26 @@ const CTX = {
 }
 
 const { useLinkVoucher, useLinkWithdrawal } = await import(
-  "../../../src/features/paylink/usePaylinkDeps"
+  "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 )
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
+const { linkVouchers } = await import("@obsidion/front-core/headless")
 
-/** A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. */
+/**
+ * A visitor's session over the wallet and signer `CTX` holds; one left out is not up yet. Its
+ * voucher reads go through `linkVoucherUses`.
+ */
+let session: ReturnType<typeof openTestSession>
 const openSession = () => {
-  closeSession()
-  openTestSession({
+  closeTestSession()
+  session = openTestSession({
     wallet: CTX.wallet,
     contractService: CTX.cs.contractService,
     teeSigner: CTX.teeSigner,
+  })
+  Object.defineProperty(session, "linkVouchers", {
+    configurable: true,
+    value: linkVouchers(session.page.query, (fragment, token) => linkVoucherUses(fragment, token)),
   })
 }
 
@@ -58,7 +66,7 @@ beforeEach(() => {
   linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(() => {
@@ -97,7 +105,7 @@ describe("this browser's own cash-out of a link", () => {
     // `cashOutLink` throws only pre-mine, so a failed record means the escrow still holds the
     // money. Reporting it would say "You withdrew" and take the retry away.
     records.list = [{ paylinkId: "hash:frag-a", phase: "failed", error: "proving failed" }]
-    const h = harness((f) => useLinkWithdrawal(link(f)))
+    const h = harness((f) => useLinkWithdrawal(session, link(f)))
     h.render("frag-a")
 
     expect(h.seen.at(-1)).toBeUndefined()
@@ -105,7 +113,7 @@ describe("this browser's own cash-out of a link", () => {
 
   it("ignores another link's withdrawal", () => {
     records.list = [{ paylinkId: "hash:frag-b", phase: "l2_mined" }]
-    const h = harness((f) => useLinkWithdrawal(link(f)))
+    const h = harness((f) => useLinkWithdrawal(session, link(f)))
     h.render("frag-a")
 
     expect(h.seen.at(-1)).toBeUndefined()
@@ -117,7 +125,7 @@ describe("this browser's own cash-out of a link", () => {
     const burn = { paylinkId: "hash:frag-a", source: "paylink", intent: "registration" }
     for (const phase of ["submitting", "l2_mined", "done"]) {
       records.list = [{ ...burn, phase }]
-      const h = harness((f) => useLinkWithdrawal(link(f)))
+      const h = harness((f) => useLinkWithdrawal(session, link(f)))
       h.render("frag-a")
       expect(h.seen.at(-1)).toBeUndefined()
     }
@@ -126,7 +134,7 @@ describe("this browser's own cash-out of a link", () => {
 
 describe("the voucher uses a link's escrow holds", () => {
   it("drops the previous link's answer when the fragment changes under a mounted route", async () => {
-    const h = harness((f) => useLinkVoucher(link(f)).uses)
+    const h = harness((f) => useLinkVoucher(session, link(f)).uses)
     linkVoucherUses.mockResolvedValue(2)
     await h.renderAsync("frag-a")
     expect(h.seen.at(-1)).toBe(2)
@@ -144,10 +152,35 @@ describe("the voucher uses a link's escrow holds", () => {
 
   it("does not mistake a failed voucher read for an unfunded email link", async () => {
     linkVoucherUses.mockRejectedValue(new Error("RPC unavailable"))
-    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })))
+    const h = harness((f) => useLinkVoucher(session, link(f, { flavor: "email" })))
     await h.renderAsync("frag-a")
     expect(h.seen.at(-1)?.uses).toBeUndefined()
     expect(h.seen.at(-1)?.error).toBeTruthy()
+  })
+
+  it("shows no failure while a retry reads", async () => {
+    linkVoucherUses.mockRejectedValue(new Error("RPC unavailable"))
+    const h = harness((f) => useLinkVoucher(session, link(f)))
+    await h.renderAsync("frag-a")
+    expect(h.seen.at(-1)?.error).toBeTruthy()
+
+    linkVoucherUses.mockReturnValue(new Promise<number>(() => {}))
+    await act(async () => h.seen.at(-1)!.retry())
+    expect(h.seen.at(-1)?.error).toBeUndefined()
+    expect(h.seen.at(-1)?.uses).toBeUndefined()
+  })
+
+  it("keeps the read it began when the page's own read finds the token later", async () => {
+    let answer!: (n: number) => void
+    linkVoucherUses.mockReturnValueOnce(new Promise<number>((resolve) => (answer = resolve)))
+    let tokenAddress: string | undefined
+    const h = harness((f) => useLinkVoucher(session, link(f, { tokenAddress })))
+    await h.renderAsync("frag-a")
+    tokenAddress = "0xtoken"
+    await h.renderAsync("frag-a")
+
+    await act(async () => answer(2))
+    expect(h.seen.at(-1)?.uses).toBe(2)
   })
 
   it("ignores a timed-out answer after a successful retry", async () => {
@@ -158,7 +191,7 @@ describe("the voucher uses a link's escrow holds", () => {
         finishOld = resolve
       }),
     )
-    const h = harness((f) => useLinkVoucher(link(f, { flavor: "email" })))
+    const h = harness((f) => useLinkVoucher(session, link(f, { flavor: "email" })))
     h.render("frag-a")
     await act(async () => void vi.advanceTimersByTime(12_000))
     linkVoucherUses.mockResolvedValue(1)
@@ -180,7 +213,7 @@ describe("the voucher uses a link's escrow holds", () => {
         answer = resolve
       }),
     )
-    const h = harness((f) => useLinkVoucher(link(f), options))
+    const h = harness((f) => useLinkVoucher(session, link(f), options))
     h.render("frag-a")
     await act(async () => void vi.advanceTimersByTime(13_700))
     await act(async () => answer(1))

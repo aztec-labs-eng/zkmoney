@@ -20,8 +20,8 @@ import {
   SwapEscrowFactoryAbi,
   SwapRoute,
   predictSwapEscrowAddressLocally,
-} from "@oxide/l1-contracts"
-import { ETH_USD_MAX_PRICE_AGE_SECONDS, weiToUSD } from "@oxide/oxide-client/eth_usd_price_feed.js"
+} from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { ETH_USD_MAX_PRICE_AGE_SECONDS, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
@@ -29,7 +29,7 @@ import {
   estimateL1OperationFeeValues,
   gasCostAtQuotePrice,
   relayerGasCost,
-} from "@oxide/oxide-client/l1_operation_quote.js"
+} from "@obsidion/app-client/l1_operation_quote.js"
 import { L1_OPERATION_TIP_MARGIN_BPS } from "@obsidion/core/constants"
 import { MULTICALL3_ADDRESS } from "../../../src/services/sipa/sipaClaim.js"
 import {
@@ -38,6 +38,7 @@ import {
   findBalanceOfSlot,
   mappingSlot,
 } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")
@@ -151,7 +152,7 @@ describe("SwapOnWithdrawSimulator", () => {
           case "USDT":
             return USDT
           case "decimals":
-            return address === USDC || address === USDT ? 6 : 18
+            return address === FEED ? 8 : address === USDC || address === USDT ? 6 : 18
           case "latestRoundData":
             return [0n, ETH_USD, 0n, opts.feedUpdatedAt ?? NOW, 0n]
           case "balanceOf": {
@@ -164,7 +165,7 @@ describe("SwapOnWithdrawSimulator", () => {
         }
       },
     )
-    const client = {
+    const client = withMulticall({
       readContract,
       getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
       estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
@@ -191,7 +192,7 @@ describe("SwapOnWithdrawSimulator", () => {
           result: [balance(0n), { success: true, returnData: "0x" }, balance(1n)],
         }),
       })),
-    }
+    })
     return client
   }
 

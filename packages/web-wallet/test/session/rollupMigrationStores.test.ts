@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { getOldVersionWithdrawalStore } from "../../src/features/withdraw/oldVersionWithdrawals"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { writeDeviceKeys } from "../../src/platform/storage/deviceKeys"
+import { webStorage } from "../../src/platform/storage/WebStorageAdapter"
 import {
   closeWalletStore,
   openWalletStore,
   walletStorage,
 } from "../../src/platform/storage/walletStorage"
-import { activeNamespace, closeSession, switchSession } from "../../src/session/session"
+import { activeNamespace, switchSession } from "../../src/session/session"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
-import { reloadDevice, testCore, testPage } from "../support/page"
+import { reloadDevice, testCore, testPage, closeTestSession } from "../support/page"
 
 afterEach(() => {
-  closeSession()
+  closeTestSession()
   vi.restoreAllMocks()
 })
 
@@ -49,10 +50,10 @@ describe("the rollup migration's page-wide stores", () => {
   it("are mirrored once per page: a session adds no listener to the page-wide store", async () => {
     await writeDeviceKeys(testCore().database, { storageId: "account-a" })
     const deps = pageSessionDeps(testPage())
-    const listen = vi.spyOn(getOldVersionWithdrawalStore(), "onListChanged")
+    const listen = vi.spyOn(getOldVersionWithdrawalStore(webStorage), "onListChanged")
     for (let i = 0; i < 2; i++) {
       switchSession(activeNamespace(testCore().device), deps).feedBase.get()
-      closeSession()
+      closeTestSession()
     }
     expect(listen).toHaveBeenCalledOnce()
   })

@@ -7,8 +7,11 @@
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { PortalIdentityCall } from "@obsidion/sdk"
+import type { PublicClient } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BootError } from "../../../src/ui/PxeBoot"
+import { testDemo } from "../../support/demo"
+import { createAnalytics } from "../../../src/lib/analytics"
+import type { BootError } from "../../../src/app/pxeBoot"
 import type { EndpointProvenance } from "../../../src/config/env"
 
 vi.setConfig({ testTimeout: 30_000 })
@@ -16,7 +19,6 @@ vi.setConfig({ testTimeout: 30_000 })
 const h = vi.hoisted(() => ({
   readPortal: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   getNodeInfo: vi.fn<() => Promise<unknown>>(),
-  fireEvent: vi.fn(),
   showReportableError: vi.fn(),
   config: {} as Record<string, unknown>,
 }))
@@ -25,18 +27,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readPortalChainIdentity: (...args: unknown[]) => h.readPortal(...args),
 }))
-vi.mock("../../../src/config/oxideTuple", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/config/oxideTuple")>()),
-  l1PublicClient: () => "l1-client",
-}))
-vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/errors/errorModal")>()),
-  showReportableError: h.showReportableError,
-}))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  fireEvent: h.fireEvent,
-}))
+
+/** The page's analytics, whose sends the checks spy on. */
+const analytics = createAnalytics({} as never, testDemo())
+const fireEvent = vi.spyOn(analytics, "fireEvent")
 
 const NODE_URL = "https://node.default.test"
 const RPC_HOST = "rpc.default.test"
@@ -98,6 +92,8 @@ const customNode = () => {
 }
 
 const node = { getNodeInfo: () => h.getNodeInfo() } as unknown as AztecNode
+/** The page's L1 client; the portal reads it is handed to are the fake above. */
+const l1 = {} as PublicClient
 
 let consoleError: ReturnType<typeof vi.spyOn>
 
@@ -113,9 +109,11 @@ const l1Unavailable = async (call: PortalIdentityCall, cause: unknown) => {
 
 /** Runs the identity check as the gate does: the identity, or the refusal and its description. */
 async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; error?: BootError }> {
-  const { describeBootError, verifiedIdentity } = await import("../../../src/ui/PxeBoot")
+  const { identityReads, verifiedIdentity } = await import("../../../src/session/chainIdentity")
+  const { describeBootError } = await import("../../../src/app/pxeBoot")
   try {
-    return { identity: await verifiedIdentity(h.config as never, node) }
+    const reads = identityReads(h.config as never, l1, node)
+    return { identity: await verifiedIdentity(analytics, h.config as never, reads) }
   } catch (thrown) {
     return { thrown, error: describeBootError(thrown, h.config as never) }
   }
@@ -124,7 +122,7 @@ async function check(): Promise<{ identity?: ChainIdentity; thrown?: unknown; er
 beforeEach(() => {
   h.readPortal.mockReset().mockResolvedValue(L1)
   h.getNodeInfo.mockReset().mockResolvedValue(nodeAnswer())
-  h.fireEvent.mockClear()
+  fireEvent.mockClear()
   h.showReportableError.mockClear()
   h.config = baseConfig()
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -139,9 +137,9 @@ describe("verifiedIdentity", () => {
   it("all agree: the wallet boots on the L1 identity", async () => {
     const { identity } = await check()
     expect(identity).toEqual(L1)
-    expect(h.readPortal).toHaveBeenCalledWith("l1-client", PORTAL, L1.l1ChainId)
-    expect(h.fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
-    expect(h.fireEvent).not.toHaveBeenCalledWith("profile_rollup_skew", expect.anything())
+    expect(h.readPortal).toHaveBeenCalledWith(l1, PORTAL, L1.l1ChainId)
+    expect(fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
+    expect(fireEvent).not.toHaveBeenCalledWith("profile_rollup_skew", expect.anything())
   })
 
   it("a node that disagrees on a field is refused, naming the node", async () => {
@@ -185,7 +183,7 @@ describe("verifiedIdentity", () => {
         rollupAddress: L1.rollupAddress,
         inboxAddress: theirs.inboxAddress,
       })
-      expect(h.fireEvent).toHaveBeenCalledWith("node_identity_unverified", { call: "ROLLUP" })
+      expect(fireEvent).toHaveBeenCalledWith("node_identity_unverified", { call: "ROLLUP" })
       expect(consoleError).toHaveBeenCalledWith(expect.any(String), cause)
     },
   )
@@ -197,7 +195,7 @@ describe("verifiedIdentity", () => {
     expect(error).toMatchObject({ kind: "mismatch", field: "l1ChainId" })
     expect(error?.message).toContain(`this network is chain ${L1.l1ChainId}`)
     expect(error?.message).not.toContain("L1 says")
-    expect(h.fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
+    expect(fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
   })
 
   it("L1 unavailable with a custom node is refused", async () => {
@@ -209,7 +207,7 @@ describe("verifiedIdentity", () => {
     expect(error?.title).not.toContain(RPC_KEY)
     expect(error?.message).toContain("eth_chainId")
     expect(error?.message).toContain(NODE_URL)
-    expect(h.fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
+    expect(fireEvent).not.toHaveBeenCalledWith("node_identity_unverified", expect.anything())
   })
 
   it("a node that does not answer is unreachable", async () => {
@@ -221,10 +219,11 @@ describe("verifiedIdentity", () => {
   it("a node that accepts the connection but never answers is unreachable once the deadline passes", async () => {
     vi.useFakeTimers()
     try {
-      const { verifiedIdentity } = await import("../../../src/ui/PxeBoot")
+      const { identityReads, verifiedIdentity } = await import("../../../src/session/chainIdentity")
       h.getNodeInfo.mockReturnValue(new Promise(() => {}))
       let outcome: string | undefined
-      void verifiedIdentity(h.config as never, node).then(
+      const reads = identityReads(h.config as never, l1, node)
+      void verifiedIdentity(analytics, h.config as never, reads).then(
         () => (outcome = "resolved"),
         (e: Error) => (outcome = e.name),
       )
@@ -243,7 +242,7 @@ describe("verifiedIdentity", () => {
     expect(error).toMatchObject({ kind: "profile-skew", field: "rollupVersion" })
     expect(error?.message).toContain("rollup version 4")
     expect(error?.message).toContain("operator")
-    expect(h.fireEvent).toHaveBeenCalledWith("profile_rollup_skew", {
+    expect(fireEvent).toHaveBeenCalledWith("profile_rollup_skew", {
       profile_version: 4,
       l1_version: Number(L1.rollupVersion),
     })
@@ -270,9 +269,8 @@ describe("assertCustomL1RpcSimulates", () => {
     h.config.endpoints = { node: DEFAULT, l1Rpc: SETTINGS, enclave: DEFAULT }
   }
   async function probe(): Promise<{ thrown?: unknown; error?: BootError }> {
-    const { assertCustomL1RpcSimulates, describeBootError } = await import(
-      "../../../src/ui/PxeBoot"
-    )
+    const { assertCustomL1RpcSimulates } = await import("../../../src/session/chainIdentity")
+    const { describeBootError } = await import("../../../src/app/pxeBoot")
     try {
       await assertCustomL1RpcSimulates(h.config as never)
       return {}
@@ -324,11 +322,12 @@ describe("assertCustomL1RpcSimulates", () => {
 
 describe("reportBootFailure", () => {
   const report = async (e: unknown) => {
-    const { reportBootFailure } = await import("../../../src/ui/PxeBoot")
-    reportBootFailure(e, h.config as never, { bootStartedAt: undefined, attempts: 0 })
+    const { reportBootFailure } = await import("../../../src/app/pxeBoot")
+    const target = { bootStartedAt: undefined, attempts: 0 }
+    reportBootFailure(analytics, e, h.config as never, target, () => Date.now(), h.showReportableError)
   }
   const bootFailedCode = () =>
-    h.fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code
+    fireEvent.mock.calls.find(([event]) => event === "pxe_boot_failed")?.[1]?.code
 
   it("a refusal reports its kind and leaves the explaining to the screen", async () => {
     h.getNodeInfo.mockResolvedValue(nodeAnswer({ l1ChainId: 1 }))
@@ -342,7 +341,7 @@ describe("reportBootFailure", () => {
     h.getNodeInfo.mockRejectedValue(cause)
     await report((await check()).thrown)
     expect(bootFailedCode()).toBe("unreachable")
-    expect(consoleError).toHaveBeenCalledWith(expect.any(String), cause)
+    expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ cause }))
   })
 
   it("any other failure is reportable", async () => {

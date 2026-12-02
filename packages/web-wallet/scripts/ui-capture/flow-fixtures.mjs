@@ -3,54 +3,82 @@ import path from "node:path"
 // These replacements exist only in the server started by pnpm ui:capture.
 export function flowFixturePlugin(walletDir) {
   const fixtures = path.join(walletDir, "scripts/ui-capture/fixtures")
-  const modules = new Map([
-    ["dev/seedDemo.ts", "seed.ts"],
-    ["dev/demoDeposit.ts", "demo-deposit.ts"],
-    ["features/contacts/contactPay.ts", "contact-pay.ts"],
-    ["features/paylink/sponsoredPaylink.ts", "paylinks.ts"],
-    ["features/paylink/paylinkExit.ts", "paylink-exit.ts"],
-    ["features/withdraw/withdrawGateway.ts", "withdraw.ts"],
-    ["features/deposit/fundDeposit.ts", "deposits.ts"],
-    ["features/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
-    ["features/broadcasts/slotExecutor.ts", "slot-executor.ts"],
-    ["session/useL1Wallet.ts", "l1-wallet.ts"],
-    ["features/deposit/l1DepositTokenBalance.ts", "deposit-balance.ts"],
-    ["features/deposit/capacityStore.ts", "capacity.ts"],
-    ["features/deposit/sipaProcessingObserver.ts", "deposit-processing.ts"],
-    ["features/allowance/readAllowance.ts", "allowance.ts"],
-    ["features/withdraw/withdrawQuote.tsx", "withdraw-quote.ts"],
-    ["features/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
-    ["features/withdraw/etherfiCheck.ts", "etherfi-check.ts"],
-    ["features/requests/accountlessRequest.ts", "request-landing.ts"],
-    ["lib/feedback.ts", "feedback.ts"],
-    ["features/registration/webRegistration.ts", "registration.ts"],
-    ["features/sipa/useDepositWatch.ts", "registration-deposit.ts"],
-    ["features/onboarding/oxideOnboarding.ts", "registration-account.ts"],
-    ["features/identity/passkeyAccount.ts", "passkey-account.ts"],
-    ["features/registration/nameAvailability.ts", "name-availability.ts"],
-    ["features/invite/useInvite.ts", "invite.ts"],
-    ["features/backupPasskey/backupScreen.ts", "backup-screen.ts"],
-    ["features/backupPasskey/accountKeys.ts", "account-keys.ts"],
-    ["features/registration/oxideGenerations.ts", "oxide-generations.ts"],
-    ["config/features.ts", "features.ts"],
-    ["features/savings/savingsLine.ts", "savings.ts"],
-  ].map(([source, fixture]) => [path.join(walletDir, "src", source), path.join(fixtures, fixture)]))
-  const contextConsumers = new Set([
-    "features/contacts/ContactPayScreen/ContactPayScreen.tsx",
-    "features/onboarding/OnboardingScreen/OnboardingScreen.tsx",
-    "features/receive/useReceiveCode.ts",
-    "features/paylink/usePaylinkDeps.ts",
-    "features/paylink/LinkViewScreen.tsx",
-    "features/withdraw/WithdrawFlow/WithdrawFlow.tsx",
-    "features/deposit/DepositScreen/DepositScreen.tsx",
-    "features/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
-    "features/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
-    "ui/PasskeysModal.tsx",
-  ].map((file) => path.join(walletDir, "src", file)))
-  const rotationReaders = new Set([
-    "ui/PasskeysModal.tsx",
-    "features/backupPasskey/useBackupNudge.ts",
-  ].map((file) => path.join(walletDir, "src", file)))
+  const modules = new Map(
+    [
+      ["dev/seedDemo.ts", "seed.ts"],
+      ["dev/demoDeposit.ts", "demo-deposit.ts"],
+      ["../../wallet-features/src/flows/contacts/contactPay.ts", "contact-pay.ts"],
+      ["../../wallet-features/src/flows/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/flows/paylink/linkStatus.ts", "link-status.ts"],
+      ["../../wallet-features/src/flows/paylink/useClaimCountdown.ts", "claim-countdown.ts"],
+      ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
+      ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
+      ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
+      ["../../wallet-features/src/flows/deposit/sipaAddresses.ts", "deposit-addresses.ts"],
+      ["../../wallet-features/src/flows/broadcasts/slotExecutor.ts", "slot-executor.ts"],
+      ["session/useL1Wallet.ts", "l1-wallet.ts"],
+      ["../../front-core/src/engine/deposits/l1DepositTokenBalance.ts", "deposit-balance.ts"],
+      ["app/depositProcessing.ts", "deposit-processing.ts"],
+      ["../../front-core/src/engine/sponsorship/readAllowance.ts", "allowance.ts"],
+      ["ui/withdraw/withdrawQuote.tsx", "swap-simulation.ts"],
+      ["../../wallet-features/src/flows/withdraw/useFasterWithdrawal.ts", "faster-withdrawal.ts"],
+      ["../../wallet-features/src/flows/withdraw/useEtherfiAddressVerdict.ts", "etherfi-check.ts"],
+      ["../../wallet-features/src/flows/requests/accountlessRequest.ts", "request-landing.ts"],
+      ["lib/feedback.ts", "feedback.ts"],
+      ["../../wallet-features/src/flows/registration/registrationFront.ts", "registration.ts"],
+      [
+        "../../wallet-features/src/flows/registration/registrationDetection.ts",
+        "registration-detection.ts",
+      ],
+      ["../../wallet-features/src/flows/sipa/useDepositWatch.ts", "registration-deposit.ts"],
+      ["../../wallet-features/src/flows/onboarding/tagClaim.ts", "registration-account.ts"],
+      ["../../wallet-features/src/flows/identity/passkeyAccount.ts", "passkey-account.ts"],
+      ["../../front-core/src/engine/registration/nameAvailability.ts", "name-availability.ts"],
+      ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/useAccountKeys.ts", "use-account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
+      ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
+      ["config/features.ts", "features.ts"],
+      ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
+    ].map(([source, fixture]) => [
+      path.join(walletDir, "src", source),
+      path.join(fixtures, fixture),
+    ]),
+  )
+  const contextConsumers = new Set(
+    [
+      "ui/contacts/ContactPayScreen/ContactPayScreen.tsx",
+      "ui/onboarding/OnboardingScreen/OnboardingScreen.tsx",
+      "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
+      "ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
+      "ui/withdraw/WithdrawFlow/WithdrawFlow.tsx",
+      "ui/deposit/DepositScreen/DepositScreen.tsx",
+      "ui/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
+      "ui/backupPasskey/BackupPasskeyHost/BackupPasskeyHost.tsx",
+      "ui/backupPasskey/PasskeysModal.tsx",
+    ].map((file) => path.join(walletDir, "src", file)),
+  )
+  // The screens and the page read capacity stores and keys through the capacity fixture.
+  const capacityReaders = new Set(
+    [
+      "../../wallet-features/src/flows/pageChain.ts",
+      "../../wallet-features/src/flows/deposit/useTargetCapacity.ts",
+      "../../wallet-features/src/flows/deposit/useFundingCapacity.ts",
+      "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
+    ].map((file) => path.join(walletDir, "src", file)),
+  )
+  const chainClockReaders = new Set(
+    [
+      "ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx",
+      "ui/activity/TxDetailModal/TxDetailModal.tsx",
+    ].map((file) => path.join(walletDir, "src", file)),
+  )
+  const rotationReaders = new Set(
+    ["ui/backupPasskey/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
+  )
   return {
     name: "wallet-ui-flow-fixtures",
     enforce: "pre",
@@ -65,25 +93,56 @@ export function flowFixturePlugin(walletDir) {
         return path.join(fixtures, "contexts.ts")
       }
       // The Passkeys sheet reads its keys through the backup fixture.
-      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/features/backupPasskey/accountKeys.ts")) {
+      if (
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
+      ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session prices a move through the savings fixture.
-      if (source === "@obsidion/front-core" && owner === path.join(walletDir, "src/app/sessionTasks.ts")) {
-        return path.join(fixtures, "savings-quotes.ts")
+      // The session's front prices a move and a swap through the savings fixture, and the bell reads
+      // the backup fixture's saved attempt through the account's rotation records.
+      if (
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
+      ) {
+        return path.join(fixtures, "session-front.ts")
       }
-      // The registration funding panel reads a recorded SIPA's terms from the processing observer's source.
-      if (source === "@obsidion/sdk" && owner === path.join(walletDir, "src/features/deposit/addressCapacity.ts")) {
-        return path.join(fixtures, "sipa-terms.ts")
+      // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
+      // capacity fixture's reads too.
+      if (
+        source === "@obsidion/front-core/headless" &&
+        owner === path.join(walletDir, "../wallet-features/src/flows/pageChain.ts")
+      ) {
+        return path.join(fixtures, "withdraw-quote.ts")
+      }
+      if (/^@obsidion\/front-core(\/headless)?$/.test(source) && capacityReaders.has(owner)) {
+        return path.join(fixtures, "capacity.ts")
       }
       const resolved = await this.resolve(source, importer, { skipSelf: true })
       // The Passkeys sheet and Home's card read the backup fixture's saved attempt.
-      if (rotationReaders.has(owner) && resolved?.id === path.join(walletDir, "src/features/backupPasskey/backupRotations.ts")) {
+      if (
+        rotationReaders.has(owner) &&
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/backupPasskey/useBackupRotations.ts")
+      ) {
         return path.join(fixtures, "backup-rotations.ts")
       }
       // The pay page reads its rollup through the boot's identity check.
-      if (owner === path.join(walletDir, "src/features/requests/RequestLandingScreen.tsx") && resolved?.id === path.join(walletDir, "src/ui/PxeBoot.tsx")) {
+      if (
+        owner ===
+          path.join(walletDir, "src/ui/requests/RequestLandingScreen/RequestLandingScreen.tsx") &&
+        resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
+      ) {
         return path.join(fixtures, "request-identity.ts")
+      }
+      // The claim sheet and a paylink's details read the chain's time through the claim fixture: no
+      // capture node answers the page's clock.
+      if (
+        chainClockReaders.has(owner) &&
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/paylink/usePolledChainSeconds.ts")
+      ) {
+        return path.join(fixtures, "claim-chain-seconds.ts")
       }
       return resolved ? modules.get(resolved.id.split("?")[0]) ?? null : null
     },

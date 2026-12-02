@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
-import { ProverSubsidyAbi } from "@oxide/l1-contracts"
-import { quoteProverTip } from "@oxide/oxide-client/partial_epoch_proof_profit.js"
+import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
+import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
 import type { PublicClient } from "viem"
 
 import { PROVER_TIP_STEP, quoteWithdrawalProverTip } from "../../../src/oxide/tip/proverTipQuote.js"
 import { ethUsdFeedOf } from "../../../src/oxide/tip/tipQuote.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const SUBSIDY = `0x${"22".repeat(20)}` as const
 const NOW = 1_800_000_000n
@@ -18,13 +19,17 @@ function client({
   subsidy = 0n,
 }: { gasPrice?: bigint; answer?: bigint; updatedAt?: bigint; subsidy?: bigint } = {}) {
   const readContract = vi.fn(async ({ functionName }: { functionName: string }) =>
-    functionName === "latestRoundData" ? [1n, answer, 0n, updatedAt, 1n] : subsidy,
+    functionName === "latestRoundData"
+      ? [1n, answer, 0n, updatedAt, 1n]
+      : functionName === "decimals"
+      ? 8
+      : subsidy,
   )
-  return {
+  return withMulticall({
     readContract,
     getGasPrice: vi.fn(async () => gasPrice),
     getBlock: vi.fn(async () => ({ timestamp: NOW })),
-  }
+  })
 }
 
 const quote = (c: ReturnType<typeof client>, proverSubsidy?: `0x${string}`) =>
@@ -121,6 +126,7 @@ describe("quoteWithdrawalProverTip", () => {
     await quote(c)
     expect(c.readContract.mock.calls.map(([call]) => call.functionName)).toEqual([
       "latestRoundData",
+      "decimals",
     ])
   })
 

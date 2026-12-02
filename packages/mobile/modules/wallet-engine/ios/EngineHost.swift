@@ -13,6 +13,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
 
   /// Hears each state the page posts, and nil when the page's process ends.
   var onState: (String?) -> Void = { _ in }
+  /// Hears each batch of Store values the app subscribed to, as JSON text.
+  var onStores: (String) -> Void = { _ in }
   /// The last state the page posted, for an app that starts listening after it.
   private(set) var state: String?
   /// The page has put its entry on `window` since it last loaded: it posts its first state right
@@ -163,6 +165,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       onState(json)
       lifecycle.pagePosted()
       replyHandler(nil, nil)
+    case ("stores", let json?):
+      onStores(json)
+      replyHandler(nil, nil)
     case ("work", "start"):
       lifecycle.pageWorkStarted()
       replyHandler(nil, nil)
@@ -177,9 +182,25 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       answer(replyHandler) { [web, creator] in try await creator.read(ask, in: web.window) }
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
+    case ("app", _):
+      answer(replyHandler) { try AppVersion.bundled.json() }
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
+    case ("keepAccount", let record?):
+      do {
+        try KeptAccount.shared.keep(record)
+        replyHandler(nil, nil)
+      } catch {
+        replyHandler(nil, error.localizedDescription)
+      }
+    case ("forgetAccount", _):
+      do {
+        try KeptAccount.shared.forget()
         replyHandler(nil, nil)
       } catch {
         replyHandler(nil, error.localizedDescription)

@@ -21,8 +21,8 @@ load_config_profile() { # <target>
   # V5 starts the supported profile history.
   ORIGIN_GENERATION=5
   PROFILE_ID="${TARGET_PROFILE_PREFIX}-${GENERATION}"
-  SHARED="$(jq -ec .shared "${TARGET_FILE}")" ||
-    { echo "no shared block in ${TARGET_FILE}" >&2; exit 1; }
+  SHARED="$(jq -ec '{l1ChainId: (.l1ChainId | numbers)} + (.shared | objects)' "${TARGET_FILE}")" ||
+    { echo "no l1ChainId or shared block in ${TARGET_FILE}" >&2; exit 1; }
   STORE_PREFIX="profiles/${GENERATION}"
   CURRENT_KEY="${STORE_PREFIX}/current.json"
   LEGACY_KEY="profiles/${PROFILE_ID}.json"

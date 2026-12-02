@@ -3,12 +3,15 @@ import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
-import { isAllZeroHex } from "@obsidion/core/oxide"
+import { isAllZeroHex, sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
+import { isIntentGeneration } from "@obsidion/sdk"
+import { WalletError } from "../../../engine/errors"
 
 import {
   computeAccountSIPAAddress,
+  computeIntentSIPAAddress,
   computeSIPAAddress,
   computeStealthRecipientHash,
   deriveRecoveryAddress,
@@ -29,8 +32,8 @@ import type { RefundableSipaEvent, RefundableSipaSource } from "./refundableDepo
  *
  * The tuple's `sipaRecoveryProtocol` selects the address preimage: a legacy-eoa deployment commits
  * to the stealth recovery address, an account deployment commits to the recovery commitment of
- * the owner's L1 account, which the caller supplies as `recoveryAccount`, and to its forwarding
- * table.
+ * the owner's L1 account, which the caller supplies as `recoveryAccount`. An intent-factory address
+ * also commits to the rollup version and the forwarding table.
  */
 export async function deriveRefundableSipaSources(args: {
   events: readonly RefundableSipaEvent[]
@@ -39,26 +42,34 @@ export async function deriveRefundableSipaSources(args: {
   tuple: OxideEnvTuple
   recoveryAccount?: string
 }): Promise<RefundableSipaSource[]> {
-  const { sipaFactory, rollupVersion, depositSIPAImplementation } = args.tuple
+  const { rollupVersion, depositSIPAImplementation } = args.tuple
+  const depositFactory = sipaFactoryFor(args.tuple, "deposit")
+  const usesIntentFactory = isIntentGeneration(args.tuple)
   const accountProtocol = args.tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && !args.recoveryAccount) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `oxide tuple for portal ${args.tuple.portal} uses the account recovery protocol; SIPA ` +
         "discovery needs the owner's recovery account",
     )
   }
-  if (!sipaFactory || !/^\d+$/.test(rollupVersion)) {
-    throw new Error("oxide tuple lacks sipaFactory / numeric rollupVersion")
+  if (!depositFactory || (usesIntentFactory && !/^\d+$/.test(rollupVersion))) {
+    throw new WalletError(
+      "config.invalid",
+      "oxide tuple lacks a SIPA factory / numeric rollupVersion",
+    )
   }
   const { forwardingTable } = args.tuple
-  if (accountProtocol && (!forwardingTable || isAllZeroHex(forwardingTable))) {
-    throw new Error(
+  if (accountProtocol && usesIntentFactory && (!forwardingTable || isAllZeroHex(forwardingTable))) {
+    throw new WalletError(
+      "config.invalid",
       `oxide tuple for portal ${args.tuple.portal} publishes no forwardingTable — its SIPA ` +
         "addresses cannot be derived",
     )
   }
   if (!depositSIPAImplementation || isAllZeroHex(depositSIPAImplementation)) {
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide tuple for portal ${args.tuple.portal} publishes no depositSIPAImplementation — its ` +
         "SIPA addresses cannot be derived, and the factory's version pointer names another " +
         "generation's implementation",
@@ -66,11 +77,22 @@ export async function deriveRefundableSipaSources(args: {
   }
 
   const recipient = AztecAddress.fromStringUnsafe(args.recipientL2Address)
-  const depositImplementation = EthAddress.fromString(depositSIPAImplementation)
+  const deposit = {
+    factory: EthAddress.fromString(depositFactory),
+    implementation: EthAddress.fromString(depositSIPAImplementation),
+  }
   // Registration is the other intent the wallet announces to itself.
   const registration = args.tuple.registrationSIPAImplementation
-  const otherImplementations =
-    registration && !isAllZeroHex(registration) ? [EthAddress.fromString(registration)] : []
+  const registrationFactory = sipaFactoryFor(args.tuple, "registration")
+  const otherDerivations =
+    registration && !isAllZeroHex(registration) && registrationFactory
+      ? [
+          {
+            factory: EthAddress.fromString(registrationFactory),
+            implementation: EthAddress.fromString(registration),
+          },
+        ]
+      : []
   const seen = new Set<string>()
   const out: RefundableSipaSource[] = []
   for (const event of args.events) {
@@ -83,37 +105,38 @@ export async function deriveRefundableSipaSources(args: {
       event.intentHash && !isAllZeroHex(event.intentHash)
         ? Buffer.from(event.intentHash.slice(2).padStart(64, "0"), "hex")
         : depositIntentHash
-    const derivations = carried.equals(depositIntentHash)
-      ? [depositImplementation]
-      : otherImplementations
+    const derivations = carried.equals(depositIntentHash) ? [deposit] : otherDerivations
     if (!derivations.length) {
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         `oxide tuple for portal ${args.tuple.portal} publishes no registration SIPA ` +
           "implementation, so a SIPA announced with another intent cannot be derived",
       )
     }
-    for (const implementation of derivations) {
+    for (const { factory, implementation } of derivations) {
       const common = {
-        sipaFactory: EthAddress.fromString(sipaFactory),
+        sipaFactory: factory,
         implementation,
         intentHash: carried,
-        rollupVersion: BigInt(rollupVersion),
         resweepable: event.resweepable,
       }
+      const recoveryCommitment = () =>
+        deriveRecoveryCommitment(secret, EthAddress.fromString(args.recoveryAccount!))
       const sipaAddress = (
-        accountProtocol
-          ? computeAccountSIPAAddress({
+        !accountProtocol
+          ? computeSIPAAddress({
               ...common,
-              recoveryCommitment: deriveRecoveryCommitment(
-                secret,
-                EthAddress.fromString(args.recoveryAccount!),
-              ),
-              forwardingTable: EthAddress.fromString(forwardingTable!),
-            })
-          : computeSIPAAddress({
-              ...common,
+              rollupVersion: BigInt(rollupVersion),
               recoveryAddress: deriveRecoveryAddress(args.stealthPublicKey, secret),
             })
+          : usesIntentFactory
+          ? computeIntentSIPAAddress({
+              ...common,
+              recoveryCommitment: recoveryCommitment(),
+              rollupVersion: BigInt(rollupVersion),
+              forwardingTable: EthAddress.fromString(forwardingTable!),
+            })
+          : computeAccountSIPAAddress({ ...common, recoveryCommitment: recoveryCommitment() })
       ).toString()
       if (seen.has(sipaAddress.toLowerCase())) continue
       seen.add(sipaAddress.toLowerCase())

@@ -24,6 +24,9 @@ internal class PasskeyCreator {
      * was not asked for.
      */
     private const val APPROVAL_LASTS_MS = 120_000L
+
+    /** The page's `PasskeyRefused`: no sheet came up, as the phone has no screen lock. */
+    internal const val NO_SCREEN_LOCK = """{"refused":"noScreenLock"}"""
   }
 
   /**
@@ -47,7 +50,7 @@ internal class PasskeyCreator {
 
   /**
    * A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
-   * JSON, or `null` when the user closed the sheet.
+   * JSON, `null` when the user closed the sheet, or `NO_SCREEN_LOCK` on a phone with no screen lock.
    */
   suspend fun create(ask: String, activity: Activity?, context: Context): String {
     val until = approvedUntil
@@ -66,7 +69,11 @@ internal class PasskeyCreator {
     if (userName.isNullOrEmpty() || userHandle == null || userHandle.size !in 1..64) {
       throw EngineException("WalletEngineRefused", "the page asked for a passkey without a name and handle")
     }
-    val made = PasskeyPrompt(activity).create(userName, userHandle, request) ?: return "null"
+    val made = try {
+      PasskeyPrompt(activity).create(userName, userHandle, request)
+    } catch (_: NoScreenLockException) {
+      return NO_SCREEN_LOCK
+    } ?: return "null"
     created = made.second
     return made.first
   }

@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { pinnedOxideDeployment, sipaGenerationOf, sipaGenerations } from "../../dist/oxide/index.js"
+import {
+  pinnedOxideDeployment,
+  sipaFactoryFor,
+  sipaGenerationOf,
+  sipaGenerations,
+} from "../../dist/oxide/index.js"
 
 const DAI = "0x6B175474E89094C44Da98b954EedeAC495271d0F"
 const SUSDS = "0xa3931d71877C0E7a3148CB7Eb4463524FEc27fbD"
@@ -151,4 +156,44 @@ test("earlier sets are frozen with the tuple", () => {
   const { priorSipaGenerations } = tupleOf(doc)
   assert.ok(Object.isFrozen(priorSipaGenerations))
   assert.ok(Object.isFrozen(priorSipaGenerations[0]))
+})
+
+const typed = {
+  depositSIPAFactory: a("t1"),
+  registrationSIPAFactory: a("t2"),
+  addPasskeySIPAFactory: a("t3"),
+  forwardingTable: a("t4"),
+  depositSIPAImplementation: a("t5"),
+  registrationSIPAImplementation: a("t6"),
+  addPasskeySIPAImplementation: a("t7"),
+}
+
+test("a publish of per-type factories keeps the intent factory's set as the earlier one", () => {
+  const doc = manifest(
+    [
+      {
+        updatedAt: "2026-11-01T00:00:00.000Z",
+        ...set("b"),
+        depositSIPAFactory: null,
+        registrationSIPAFactory: null,
+        addPasskeySIPAFactory: null,
+        addPasskeySIPAImplementation: null,
+      },
+    ],
+    typed,
+  )
+  const [current, prior] = sipaGenerations(tupleOf(doc))
+  assert.equal(sipaFactoryFor(current, "add-passkey"), a("t3"))
+  assert.equal(sipaFactoryFor(prior, "add-passkey"), a("b1"))
+  const origin = { sipaFactory: a("b1"), forwardingTable: a("b2") }
+  assert.deepEqual(sipaGenerationOf(tupleOf(doc), origin), prior)
+  assert.deepEqual(sipaGenerationOf(tupleOf(doc), { sipaFactory: a("t2") }), current)
+})
+
+test("an intent factory's set undone from per-type factories has no per-type factories", () => {
+  const doc = manifest([{ updatedAt: "2026-11-01T00:00:00.000Z", ...set("b") }], typed)
+  const [, prior] = sipaGenerations(tupleOf(doc))
+  assert.equal(prior.sipaFactory, a("b1"))
+  for (const field of ["depositSIPAFactory", "registrationSIPAFactory", "addPasskeySIPAFactory"])
+    assert.equal(field in prior, false, field)
 })

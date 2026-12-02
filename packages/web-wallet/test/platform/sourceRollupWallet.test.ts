@@ -8,6 +8,8 @@ import { sandboxConfig } from "../support/seedBootConfig"
 
 const h = vi.hoisted(() => ({
   sessionKeys: vi.fn(),
+  accountRecord: vi.fn(),
+  providerFor: vi.fn(),
   create: vi.fn(),
   createObsidionAccount: vi.fn(),
   opfs: { createPxeStore: async () => ({ close: async () => {} }) },
@@ -26,14 +28,28 @@ const config = await sandboxConfig()
 const { openSourceRollupWallet } = await import("../../src/platform/sourceRollupWallet")
 const { SessionChangedError } = await import("../../src/platform/auth/sessionErrors")
 
-const session = () => ({ secretKey: {}, authProvider: {} })
-const accountOn = (authProvider: unknown) => ({ getAuthProvider: () => authProvider } as never)
-const auth = { sessionKeys: h.sessionKeys }
+const A = "a1".repeat(64)
+const signerOf = (key: string) => ({
+  getPubkeys: async () => [Buffer.from(key.slice(0, 64), "hex"), Buffer.from(key.slice(64), "hex")],
+})
+const session = (key = A) => ({ secretKey: {}, authProvider: signerOf(key) })
+const accountOn = (authProvider: unknown) =>
+  ({ getAuthProvider: () => authProvider, getAddress: () => "0xtwokey" } as never)
+const auth = {
+  sessionKeys: h.sessionKeys,
+  accountRecord: h.accountRecord,
+  providerFor: h.providerFor,
+} as never
+/** The session's wallet: the source rollup's reads its token immutables from it. */
+const active = { tokenImmutables: {} }
 const open = (node: string, account: never) =>
-  openSourceRollupWallet(config, node, { account } as never, auth)
+  openSourceRollupWallet(config, node, { account, wallet: active } as never, auth)
 
 let nodes = 0
 function setup(keys: ReturnType<typeof session>) {
+  h.accountRecord.mockReset()
+  h.accountRecord.mockResolvedValue(undefined)
+  h.providerFor.mockReset()
   h.sessionKeys.mockReset()
   h.sessionKeys.mockResolvedValue(keys)
   h.createObsidionAccount.mockReset()
@@ -57,6 +73,7 @@ describe("the source rollup wallet", () => {
     expect(resigned.account.getAuthProvider()).toBe(bob.authProvider)
     expect(h.createObsidionAccount).toHaveBeenLastCalledWith(bob.secretKey, bob.authProvider)
     expect(h.create).toHaveBeenCalledTimes(1)
+    expect(h.create.mock.calls[0]![3].tokenImmutables).toBe(active.tokenImmutables)
     expect(await open(node, accountOn(bob.authProvider))).toBe(resigned)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(2)
   })
@@ -66,7 +83,7 @@ describe("the source rollup wallet", () => {
     const node = setup(alice)
     const first = await open(node, accountOn(alice.authProvider))
     h.sessionKeys.mockResolvedValueOnce(undefined)
-    await expect(open(node, accountOn({}))).rejects.toThrow(/Unlock/)
+    await expect(open(node, accountOn({}))).rejects.toMatchObject({ code: "account.locked" })
     expect(await open(node, accountOn(alice.authProvider))).toBe(first)
     expect(h.createObsidionAccount).toHaveBeenCalledTimes(1)
   })

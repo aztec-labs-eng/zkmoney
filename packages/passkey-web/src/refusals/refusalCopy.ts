@@ -1,6 +1,10 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import { type PhoneReach, MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
+import {
+  type PhoneReach,
+  MAC_FIREFOX_FLOOR,
+  MAC_SAFARI_FLOOR,
+} from "../browser/passkeyCapabilities.js"
 import {
   type UserAgentInfo,
   IOS_PASSKEY_FLOOR,
@@ -342,7 +346,7 @@ export const PHONE_HELP_COPY = {
     title: "Sign up on your phone",
     body: "Scan this code with your phone's camera to open zk.money there.",
     inviteKept: "Your invite is kept.",
-    qrLabel: "QR code that opens this page on your phone",
+    qrLabel: "QR code that opens zk.money on your phone",
   },
   question: {
     title: "What happened?",
@@ -407,6 +411,7 @@ export const SIGN_UP_SHEET_COPY = {
   phone: {
     label: "Your phone",
     description: "Scan a QR code to save it on your phone",
+    linkDescription: "Scan a QR code to sign up on your phone",
   },
   key: {
     label: "Security key",
@@ -438,30 +443,37 @@ export const SIGN_UP_SHEET_COPY = {
 
 /** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
 export const BACKUP_ADD_SHEET_COPY = {
-  pickerLabel: "Where to save your backup passkey",
-  /** A backup on the device that holds the other passkey is lost with it. */
+  // Proposed copy, pending review: reworded from "Where to save your backup passkey".
+  pickerLabel: "Where should your backup live?",
+  /** A backup beside the sign-up passkey is lost with it; `{manager}` names where that one lives. */
   pickerLead: {
-    mac: "Pick something other than this Mac. That way, losing one device won't lock you out.",
-    computer:
-      "Pick something other than this computer. That way, losing one device won't lock you out.",
+    named: "Keep it apart from {manager}, where your sign-up passkey is.",
+    unnamed: "Keep it apart from where your sign-up passkey is.",
   },
   recommended: "Recommended",
-  notRecommended: "Not recommended",
   /** In an option's card, to the help page's list of managers; each front supplies the URL. */
   managersLink: {
     label: "Which passkey managers work?",
     anchor: PHONE_STEPS_COPY.local.docs.anchor,
   },
   /** The destination, not the script: on some browsers the extension hands the request back. */
-  onePassword: { description: "Saved in 1Password" },
   proton: { label: "Proton Pass", description: "Saved in Proton Pass" },
-  computer: {
-    macDescription: "Only works if this Mac syncs passkeys to your other devices.",
-    description: "Only works if this computer syncs passkeys to your other devices.",
+  /** This computer's managers and 1Password's extension, under one option. */
+  manager: {
+    label: "Another password manager",
+    named: "Like 1Password. Not {manager}.",
+    /** Where the sign-up passkey is in 1Password itself. */
+    notNamed: "Not {manager}.",
+    unnamed: "Like 1Password.",
   },
-  // Proposed copy, pending review: the phone's helpers.
-  phone: { description: "Scan a QR code and save it on your phone." },
+  // Proposed copy, pending review: reworded from "Scan a QR code to save it."
+  phone: {
+    description:
+      "Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password.",
+  },
+  // Proposed copy, pending review.
   phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },
+  // Proposed copy, pending review: reworded from "YubiKey 5 or newer."
   key: { description: "A YubiKey 5 or newer. Some older keys can't hold a backup." },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {

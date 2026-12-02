@@ -4,7 +4,7 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
 import {
   createPortalCapacityRegistry,
@@ -13,7 +13,7 @@ import {
   type RecordSet,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { createPageChain } from "../../../src/app/pageChain"
+import { testPageChain } from "../../support/pageChain"
 import { createL1RpcHandler, DEMO_L1_TOKEN } from "../../../src/dev/fakeL1Rpc"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
 import { defaultConfig } from "../../support/page"
@@ -24,7 +24,7 @@ const OWN_TERMS_READ_CALLS = 2
 
 /** The page's L1, counting each JSON-RPC request. */
 function countingL1() {
-  const handle = createL1RpcHandler(defaultConfig.l1ChainId)
+  const handle = createL1RpcHandler(defaultConfig.l1ChainId, () => Date.now())
   const calls = { count: 0 }
   vi.stubGlobal(
     "fetch",
@@ -82,10 +82,14 @@ describe("a pending deposit's reason on a cold page", () => {
   it("costs at most one L1 call more than the observer's own terms read", async () => {
     const calls = countingL1()
     const query = testQuery()
-    const chain = createPageChain(defaultConfig, { ...testChain(), query }, undefined, {
-      tuple: DEMO_OXIDE_TUPLE,
-      deployment: DEMO_OXIDE_DEPLOYMENT,
-    })
+    const chain = testPageChain(
+      defaultConfig,
+      { ...testChain(), query },
+      {
+        tuple: DEMO_OXIDE_TUPLE,
+        deployment: DEMO_OXIDE_DEPLOYMENT,
+      },
+    )
     // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),
@@ -110,6 +114,7 @@ describe("a pending deposit's reason on a cold page", () => {
           .sipaPortalTerms(
             {
               forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
+              rowKey: SipaIntent.Deposit,
               intent: SipaIntent.Deposit,
             },
             DEMO_L1_TOKEN,

@@ -14,8 +14,8 @@
  * universal deploy — oxide's skim pool deposits to the pinned address before our config exists).
  *
  * The admin is an initializerless Schnorr account: its address derives from the signing key and it
- * needs no deploy tx. Anything else that must act as this admin (oidc-jwk-cron) derives it the same
- * way — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
+ * needs no deploy tx. Anything else that must act as this admin derives it the same way
+ * — secret from ADMIN_SECRET_KEY, signing key `deriveMasterMessageSigningSecretKey(secret)`,
  * salt 0.
  */
 
@@ -59,13 +59,12 @@ import {
   SANDBOX_CLAIM_FPC_PASSWORD,
   SANDBOX_FPC_PASSWORD,
   TESTNET_V6_NODE_URL,
-  ZKJWT_VKEY_HASH,
 } from "@obsidion/core/constants"
 import { requireManifestFactory, validateFactoryOnChain } from "./accountFactory.js"
 import { createPublicClient, http } from "viem"
 import { publicKeyToAddress } from "viem/accounts"
-import { readDomainOwner } from "@oxide/l1-contracts"
-import type { Address, Hex } from "viem"
+import { readDomainOwner } from "@obsidion/l1-contracts/name_registry.js"
+import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
@@ -94,7 +93,6 @@ import {
 } from "./fpc/bootstrapPasswordFpcForDeploy.js"
 import { derivePasswordFpcInstance } from "./fpc/bootstrapPasswordFpc.js"
 import { assertClaimFpcPin, requireClaimFpcPin } from "./claimFpcPin.js"
-import { ensureFunderBeneficiary } from "./registrationBeneficiary.js"
 import { assertFpcPassword } from "@obsidion/service-runtime/secrets/assertFpcPassword"
 import dotenv from "dotenv"
 dotenv.config()
@@ -328,13 +326,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       "oxide manifest lacks namePortal — ClaimFPC's registration rail would admit no one",
     )
   }
-  // Registrations settle fees only to a listed beneficiary, and only the NameRegistry owner lists
-  // one. An unlisted funder stops the deploy here, before any transaction or envelope write.
-  await ensureFunderBeneficiary({
-    l1RpcUrl: env.l1RpcUrl,
-    nameRegistry: oxideRegistry as Address,
-    fpcFunder: oxideTuple.fpcFunder,
-  })
   const accountFactory = requireManifestFactory(oxideTuple.accountFactory)
   // What a per-call rail's policy names on this network — the product surface it commits entries
   // for (claimFpcConfig.ts). Every deployment resolves it, since the shape is a deploy-time choice.
@@ -471,8 +462,8 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       from: (r) => r.account("admin"),
       ...l1,
     },
-    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and rotation past the
-    // deploy belongs to oidc-jwk-cron.
+    // Seeding is add-only: re-runs skip auds/JWKs that are already allowed, and nothing here
+    // rotates or removes them.
     ...Object.fromEntries(
       auds.map((aud): [string, StepSpec] => [
         `oidc:aud:${aud}`,
@@ -589,7 +580,6 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
                 policyManifest: claimFpcPolicyManifest,
                 retired: retiredClaimFpc,
               },
-              zkJwtVkeyHash: ZKJWT_VKEY_HASH,
             }),
           })
           console.log(`📄 wrote the manifest contracts envelope to ${manifestHandoff.slicePath}`)

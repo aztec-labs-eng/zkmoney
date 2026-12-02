@@ -6,12 +6,22 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const NAME = "ZkmProverV6"
+const CRS = "zkm-prover-v6-crs"
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const built = resolve(app, "../mobile-prover/dist")
 const framework = resolve(built, `${NAME}.xcframework`)
 const target = resolve(app, `modules/wallet-engine/ios/${NAME}.xcframework`)
 const libraries = resolve(built, "android")
 const jniLibs = resolve(app, "modules/wallet-engine/android/src/main/jniLibs")
+const crs = resolve(built, CRS)
+
+/** Ships the prover's CRS beside it, so the app's first proof downloads none. */
+function syncCrs(to) {
+  rmSync(to, { recursive: true, force: true })
+  if (existsSync(crs)) cpSync(crs, to, { recursive: true })
+  else
+    console.warn(`No CRS at ${crs}, so the app's first proof downloads it. Build the prover again.`)
+}
 
 // An Android phone that cannot load the library proves with bb.js, so its API level needs no check.
 if (existsSync(libraries)) {
@@ -37,6 +47,7 @@ if (existsSync(libraries)) {
   }
   rmSync(jniLibs, { recursive: true, force: true })
   cpSync(libraries, jniLibs, { recursive: true })
+  syncCrs(resolve(app, `modules/wallet-engine/android/src/main/assets/${CRS}`))
   console.log(`Copied the native prover's Android libraries to ${jniLibs}`)
 }
 
@@ -89,4 +100,5 @@ for (const [where, minimum] of Object.entries(minimums)) {
 }
 rmSync(target, { recursive: true, force: true })
 cpSync(framework, target, { recursive: true })
+syncCrs(resolve(app, `modules/wallet-engine/ios/${CRS}`))
 console.log(`Copied the native prover to ${target}\nRun pod install in ios/ before the next build.`)

@@ -1,20 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { Network } from "@obsidion/core/constants"
 
 const sdkMocks = vi.hoisted(() => ({
   readSipaResolverOperatorEvents: vi.fn(),
-  selectManifestResolverOperator: vi.fn(),
 }))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   readSipaResolverOperatorEvents: sdkMocks.readSipaResolverOperatorEvents,
-  selectManifestResolverOperator: sdkMocks.selectManifestResolverOperator,
 }))
 
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { deriveSharedSecret, PREFERRED_RESOLVER_OWNER } from "@obsidion/sdk"
+import { deriveSharedSecret } from "@obsidion/sdk"
 import { deriveStealthKey } from "../../src/oxide/oxideAccountKeys"
 import {
   createOxideL1Reader,
@@ -119,6 +116,7 @@ describe("fetchSignupResolverOperator", () => {
   const LIVE_TUPLE = {
     accountMetadataRegistry: "0x0000000000000000000000000000000000000011",
     resolverGatewayUrl: "https://gw.example",
+    resolverOperator: RESOLVER,
     forwardingTable: "0x0000000000000000000000000000000000000012",
     deployedAt: new Date(Number(DEPLOY_BLOCK) * BLOCK_SEC * 1000).toISOString(),
     deployedAtBlock: String(DEPLOY_BLOCK),
@@ -132,32 +130,34 @@ describe("fetchSignupResolverOperator", () => {
   } as never
   const scans = deploymentScans(QUERY, () => client, openDatabase(memoryBackend()))
 
-  it("selects the manifest-matched record (preferring the known operator) and records its owner", async () => {
-    const records = [{ owner: "0xdead", url: "https://gw.example" }]
+  it("records the manifest's operator, past a squatter that copied its table and URL", async () => {
+    const record = (owner: string) => ({
+      owner,
+      l2Address: `0x${"01".repeat(32)}`,
+      url: LIVE_TUPLE.resolverGatewayUrl,
+      forwardingTable: LIVE_TUPLE.forwardingTable,
+      resolverPublicKey: { x: 1n, y: 2n },
+    })
+    const squatter = "0xbadbadbadbadbadbadbadbadbadbadbadbadbad0"
     sdkMocks.readSipaResolverOperatorEvents.mockResolvedValue(
-      records.map((record) => ({ record, blockNumber: DEPLOY_BLOCK, logIndex: 0 })),
+      [record(squatter), record(RESOLVER)].map((record, logIndex) => ({
+        record,
+        blockNumber: DEPLOY_BLOCK,
+        logIndex,
+      })),
     )
-    sdkMocks.selectManifestResolverOperator.mockReturnValue({ owner: RESOLVER })
 
-    const owner = await fetchSignupResolverOperator(scans, LIVE_TUPLE, Network.TESTNET)
-
-    expect(owner).toBe(RESOLVER)
+    expect(await fetchSignupResolverOperator(scans, LIVE_TUPLE)).toBe(RESOLVER)
     expect(sdkMocks.readSipaResolverOperatorEvents).toHaveBeenCalledWith(
       client,
       LIVE_TUPLE.accountMetadataRegistry,
       { fromBlock: DEPLOY_BLOCK, toBlock: HEAD },
     )
-    expect(sdkMocks.selectManifestResolverOperator).toHaveBeenCalledWith(records, {
-      forwardingTable: LIVE_TUPLE.forwardingTable,
-      resolverGatewayUrl: LIVE_TUPLE.resolverGatewayUrl,
-      preferredOwner: PREFERRED_RESOLVER_OWNER,
-      failOnAmbiguousMatch: false,
-    })
   })
 
   it("throws before any read when the manifest lacks the resolver-selection surface", async () => {
     const tuple = { ...LIVE_TUPLE, forwardingTable: undefined } as unknown as OxideEnvTuple
-    await expect(fetchSignupResolverOperator(scans, tuple, Network.TESTNET)).rejects.toThrow(
+    await expect(fetchSignupResolverOperator(scans, tuple)).rejects.toThrow(
       /resolver-selection surface/,
     )
     expect(sdkMocks.readSipaResolverOperatorEvents).not.toHaveBeenCalled()
@@ -165,41 +165,28 @@ describe("fetchSignupResolverOperator", () => {
 })
 
 describe("createOxideL1Reader.readR1InstallGas", () => {
-  const REGISTRY = "0x00000000000000000000000000000000000000f1" as Address
-  const CONTROLLER = "0x00000000000000000000000000000000000000c1" as Address
+  const IMPLEMENTATION = "0x00000000000000000000000000000000000000c1" as Address
   const LIMITS = {
     R1_INSTALL_VERIFICATION_GAS: 50_000n,
     R1_INSTALL_CALL_GAS_BASE: 85_000n,
     R1_INSTALL_CALL_GAS_PER_WORD: 30_000n,
+    R1_INSTALL_BATCH_CALL_GAS: 20_000n,
   }
 
-  function clientNaming(controller: Address | Error) {
+  it("reads the limits off the registration SIPA implementation it is given", async () => {
     const holders: Address[] = []
     const readContract = vi.fn(async (params: { address: Address; functionName: string }) => {
-      if (params.functionName === "registrationController") {
-        if (controller instanceof Error) throw controller
-        return controller
-      }
       holders.push(params.address)
       return LIMITS[params.functionName as keyof typeof LIMITS]
     })
-    return { client: { readContract } as never, holders }
-  }
-
-  const expected = { verification: 50_000n, callBase: 85_000n, callPerWord: 30_000n }
-
-  it("reads the limits off the controller the registry names", async () => {
-    const { client, holders } = clientNaming(CONTROLLER)
-    expect(await createOxideL1Reader(client).readR1InstallGas(REGISTRY)).toEqual(expected)
-    expect(new Set(holders)).toEqual(new Set([CONTROLLER]))
-  })
-
-  it("reads them off the registry itself when it names no controller", async () => {
-    for (const named of [`0x${"00".repeat(20)}` as Address, new Error("execution reverted")]) {
-      const { client, holders } = clientNaming(named)
-      expect(await createOxideL1Reader(client).readR1InstallGas(REGISTRY)).toEqual(expected)
-      expect(new Set(holders)).toEqual(new Set([REGISTRY]))
-    }
+    const reader = createOxideL1Reader({ readContract } as never)
+    expect(await reader.readR1InstallGas(IMPLEMENTATION)).toEqual({
+      verification: 50_000n,
+      callBase: 85_000n,
+      callPerWord: 30_000n,
+      batchCall: 20_000n,
+    })
+    expect(new Set(holders)).toEqual(new Set([IMPLEMENTATION]))
   })
 })
 

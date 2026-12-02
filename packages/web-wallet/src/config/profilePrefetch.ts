@@ -1,4 +1,5 @@
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
+import { bestEffort } from "@obsidion/core/errors"
 
 /**
  * Requests the config profile and its features document as the page starts instead of once the
@@ -20,7 +21,7 @@ export function prefetchProfile(
       headers: { accept: "application/json" },
       signal: controller.signal,
     })
-    response.catch(() => {})
+    void bestEffort("unknown", response)
     prefetched.set(target, { response, controller })
   }
   return (input, init) => {

@@ -1,10 +1,11 @@
-import type { ActivityItem, EngineAccount } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import type { ReactNode } from "react"
-import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View } from "react-native"
 import {
   BalanceSkeleton,
   Button,
   CrossFade,
+  GlyphShimmer,
   Icon,
   opacity,
   size,
@@ -17,17 +18,20 @@ import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { copy } from "./HomeScreen.copy"
+import type { WalletAccount } from "../../logic/engineClient/engineClient"
 
 interface Props {
   /** Absent on the way in: the page draws from a launch's first frame, before the account opens. */
-  account?: EngineAccount
+  account?: WalletAccount
   /** The figure shows as dots, as the web wallet's eye hides it. */
   hidden: boolean
   onHide(hidden: boolean): void
-  /** What the way in or a payment says, under Receive and Send. */
+  /** What the way in, a payment or the account's setup says, under Receive and Send. */
   notice?: ReactNode
   /** Receive opens once the account does. */
   receive: boolean
+  /** No account yet, by the person's choice: the figure is $0, with a line on how to start. */
+  guest?: boolean
   /** Send waits for the balance. */
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
@@ -40,7 +44,11 @@ interface Props {
 
 /**
  * The wallet page: the balance, Receive and Send, and the newest activity. It draws as skeletons
- * until the account opens and reads them, and each skeleton cross-fades into what it stood for.
+ * until the account opens and reads them, and each skeleton cross-fades into what it stood for. A
+ * guest's $0 carries a line on how to start; an account's, until its first money, the setup card in
+ * `notice`.
+ * While a deposit the chain holds may be missing from the balance, its figure shimmers, as the web
+ * wallet's does, hidden or not.
  */
 export function HomeScreen({
   account,
@@ -48,6 +56,7 @@ export function HomeScreen({
   onHide,
   notice,
   receive,
+  guest,
   send,
   payment,
   onReceive,
@@ -57,9 +66,9 @@ export function HomeScreen({
 }: Props) {
   const { color } = usePalette()
   const balance = account?.balance
-  const figure = balance && dollars(balance.atomic, balance.decimals)
+  const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)
-  const incomplete = balance && !balance.complete
+  const incomplete = !!balance && !balance.complete
   return (
     <>
       <View style={styles.balance}>
@@ -86,39 +95,36 @@ export function HomeScreen({
         <View
           style={styles.figureBox}
           accessible
-          accessibilityLabel={[
-            copy.balance,
-            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading,
-            incomplete && copy.incomplete,
-          ]
-            .filter(Boolean)
-            .join(", ")}
+          accessibilityLabel={`${copy.balance}, ${
+            hidden ? copy.hiddenSpoken : figure ?? copy.balanceLoading
+          }`}
           accessibilityState={{ busy: !balance?.complete }}
         >
           {hidden ? (
-            <Text variant="heroFit" numberOfLines={1}>
-              {copy.hidden}
-            </Text>
+            <GlyphShimmer active={incomplete}>
+              <Text variant="heroFit" numberOfLines={1}>
+                {copy.hidden}
+              </Text>
+            </GlyphShimmer>
           ) : (
             <CrossFade ready={!!parts} placeholder={<BalanceSkeleton />}>
               {parts && (
-                <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
-                  {parts.whole}
-                  <Text variant="cents" tone="secondary">
-                    {parts.cents}
+                <GlyphShimmer active={incomplete}>
+                  <Text variant="heroFit" adjustsFontSizeToFit numberOfLines={1}>
+                    {parts.whole}
+                    <Text variant="cents" tone="secondary">
+                      {parts.cents}
+                    </Text>
                   </Text>
-                </Text>
+                </GlyphShimmer>
               )}
             </CrossFade>
           )}
         </View>
-        {incomplete && (
-          <View style={styles.incomplete}>
-            <ActivityIndicator size="small" color={color.textSecondary} />
-            <Text variant="caption" tone="secondary" style={styles.incompleteLabel}>
-              {copy.incomplete}
-            </Text>
-          </View>
+        {guest && (
+          <Text variant="caption" tone="secondary" align="center">
+            {copy.start}
+          </Text>
         )}
       </View>
       <View style={styles.actions}>
@@ -160,8 +166,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  incomplete: { flexDirection: "row", alignItems: "center", gap: space[8] },
-  incompleteLabel: { flexShrink: 1 },
   actions: { flexDirection: "row", gap: space[16] },
   action: { flex: 1 },
 })

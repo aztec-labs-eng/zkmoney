@@ -94,6 +94,7 @@ import {
 } from "./feedRules"
 import type { Loaded } from "../store/recordSource"
 import type { RecordSet } from "../store/persistentStore"
+import { derived, type ReadonlyStore } from "../store/store"
 import { selectMoveState, type MoveState } from "../moves/moveState"
 import { isMoveSettled, landsIn, type MoveRecord } from "../moves/moveTransition"
 import { fulfillingReceive, type PaymentRequest } from "../messaging/requests"
@@ -139,8 +140,23 @@ export interface FeedSources {
   processing: ReadonlyMap<string, SipaProcessingState>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
   rotations: readonly BackupRotationRecord[] | "unread"
+  /** The read of `rotations` failed, on a saved row it cannot read; they stay `unread`. */
+  rotationsFailed?: boolean
   catchingUp: boolean
   now: number
+}
+
+export type FeedBase = Omit<FeedSources, "rows">
+
+/** Several reads as one, each record once: loaded once all are, failed if any is. */
+export function mergedRows<R extends { id: string } = Transaction>(
+  sets: readonly ReadonlyStore<RecordSet<R>>[],
+): ReadonlyStore<RecordSet<R>> {
+  return derived(sets, (...read) => ({
+    records: [...new Map(read.flatMap((set) => set.records.map((row) => [row.id, row]))).values()],
+    loaded: read.every((set) => set.loaded),
+    failed: read.some((set) => set.failed),
+  }))
 }
 
 /** What the feed reads beside the stores. */
@@ -427,8 +443,7 @@ const isPaidLink = (r: PaymentRequest) =>
   r.direction === "outgoing" && r.kind === "link" && r.status === "fulfilled"
 
 // A refund is not a movement of its own: the creator's PAY row carries the round trip.
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const VISIBLE_ACTIONS = new Set<string>([
+const VISIBLE_ACTIONS: ReadonlySet<string> = new Set([
   "send",
   "receive",
   "faucet",

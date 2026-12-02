@@ -20,7 +20,7 @@ import type {
   WithdrawalExecutor,
   WithdrawEventSource,
 } from "@obsidion/sdk"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { erc20Abi, erc4626Abi, getAddress, isAddressEqual } from "viem"
 import type { Address, Hex, PublicClient } from "viem"
 import { WalletError } from "../../../engine/errors"
@@ -28,7 +28,7 @@ import type { MoveDirection, MoveQuote } from "../../../engine/moves/moveTransit
 import { signEscrowRecovery } from "../../../oxide/swapEscrowRecovery"
 import { escrowRecoverCall, escrowRunCall, type SkyLeg } from "../bridge/escrowLeg"
 import { skyEscrow, skyLeg, skyRoute } from "../bridge/skyEscrowLeg"
-import { l1MoveReads, movePortals } from "./moveReads"
+import { depositBefore, l1MoveReads, movePortals } from "./moveReads"
 import { readSkyFactoryPortals } from "./skyFactoryPortals"
 import type { MoveBurn, MoveRoute, MoveRoutes, RouteHolding } from "./types"
 
@@ -74,6 +74,7 @@ export type SkyEscrowL1 = Pick<
   | "getBlock"
   | "getCode"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "call"
   | "simulateBlocks"
@@ -254,17 +255,29 @@ export function skyEscrowRoutes(
       }
     },
 
-    // Only a recovery of the DAI `recover` takes back is the move's.
+    // The escrow's first run or recovery after the release is the move's, and the run's deposit
+    // is its tx's last portal deposit to the move's commitment before the run's log. Only a
+    // recovery of the DAI `recover` takes back is the move's.
     outcome: async (route, move, range, signal) => {
       signal?.throwIfAborted()
       const found = await readSkyEscrowOutcome(l1, {
         escrow: move.escrow.address,
         fromBlock: range.from,
         toBlock: range.to,
+        release: move.release,
+        token: route.base.token,
       })
       signal?.throwIfAborted()
-      if (found?.kind !== "recovered") return found
-      const back = found.recoveries.find((r) => isAddressEqual(r.token, route.base.token))
+      if (found?.kind === "ran") {
+        const { destination } = movePortals(route, move.direction)
+        const made = await depositBefore(l1, destination, move.recipientCommitment, found, signal)
+        const deposit = made?.found
+        // A run always deposits: a node that answers without the log is read again next pass.
+        if (!deposit) throw new WalletError("move.routeUnread", `no deposit in ${found.txHash}`)
+        return { kind: "ran", assets: found.assets, deposit }
+      }
+      if (!found) return undefined
+      const [back] = found.recoveries
       return (
         back && {
           kind: "recovered",

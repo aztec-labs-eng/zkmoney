@@ -1,0 +1,35 @@
+{
+  "name": "@obsidion/l1-deployer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deploys zk.money's Oxide periphery: the Etherplan root of the app's L1 contracts, their records, the app manifest and the resolver operator.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "TARGET_ENVIRONMENT=v6-staging tsx --test 'src/test/test_*.ts'",
+    "deploy": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@aztec-labs/accounts": "v6.0.0",
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/constants": "v6.0.0",
+    "@aztec-labs/ethereum": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/noir-contracts.js": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@aztec-labs/wallets": "v6.0.0",
+    "etherplan": "github:aztec-labs-eng/etherplan#v0.4.0-beta.1",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@types/node": "^22.19.6",
+    "tsx": "^4.7.0",
+    "typescript": "5.7.3"
+  }
+}

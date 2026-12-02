@@ -415,6 +415,24 @@ describe("createRegistrations writes", () => {
     expect(await owed(deposits, OPEN)).toBeUndefined()
   })
 
+  it("starts an address with the rail its closed predecessor spent, and owes it no broadcast", async () => {
+    // The wallet closed the published address itself when it stopped deriving: no session names it.
+    const backend = memoryBackend()
+    seed(backend, [legacyRecord({ sipaAddress: CLOSED, broadcast: true, phase: "replaced" })])
+    const { store, deposits, byAddress } = open(backend)
+    await store.ready
+    const { phase, broadcast, retries, startTime, ...start } = legacyRecord({ route: "invite" })
+    void [phase, broadcast, retries, startTime]
+
+    await store.start({ type: "started", record: start, route: "invite" })
+    expect((await byAddress(OPEN))?.replaced).toEqual({
+      sipaAddress: CLOSED,
+      refunded: false,
+      broadcastSpent: true,
+    })
+    expect(await owed(deposits, OPEN)).toBeUndefined()
+  })
+
   it("keeps a renewal's link binding and committed choices on the same open address", async () => {
     const link = {
       deadline: 1,

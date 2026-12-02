@@ -1,43 +1,36 @@
-// Where the account's payment stands, which the app draws while the page pays and after its sheet
-// has closed (docs/mobile/README.md, "Paying and requesting").
-import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
-import type { BusyWork, EngineFailure, EnginePayment, PaymentRunningStep } from "../protocol"
-
-/**
- * Where a transaction the node took ended up once the page stopped waiting for a block. `reverted`
- * is in a block but changed nothing.
- */
-export type Inclusion = "mined" | "reverted" | "dropped" | "unknown"
-
-/** How a transaction the node took ended: in a block, reverted in one, or dropped. */
-export type Ending = Exclude<Inclusion, "unknown">
+// The payment the page runs, as far as only the page knows it: the app joins it with the account's
+// Operations (docs/mobile/README.md, "Paying and requesting").
+import { derived, memoryStore, type ReadonlyStore, type Store } from "@obsidion/front-core/headless"
+import type { BusyWork, EngineFailure, PaymentRun } from "../protocol"
 
 /** What the page learns about a payment, in the order it runs. */
 export type PaymentEvent =
-  | { kind: "begin"; work: BusyWork; amount: string; tag?: string }
+  | {
+      kind: "begin"
+      work: BusyWork
+      flow: string
+      amount: string
+      tag?: string
+      address?: string
+    }
   /** The page posted the transaction's hash for the passkey to sign. */
   | { kind: "asked" }
   /** The passkey's signature checked out. */
   | { kind: "signed" }
   /** The app's native prover returned the proof. */
   | { kind: "proved" }
-  /** The node has the transaction. */
-  | { kind: "sent"; txHash: string }
   /** The sdk holds the payment for the last send's block, or stops holding it. */
   | { kind: "lastSend"; waiting: boolean }
-  /**
-   * How `txHash` ended, or `unknown` once five minutes passed with no word. The page then goes
-   * on watching it, and hears how it ended.
-   */
-  | { kind: "included"; txHash: string; inclusion: Inclusion }
+  /** A paylink's create named its link. */
+  | { kind: "link"; url: string }
   | { kind: "failed"; failure: EngineFailure }
   /**
    * The person closed the passkey sheet. Before a proof, the payment never ran; once it proves, a
    * further signature it asked for was refused, and it failed.
    */
   | { kind: "aborted"; failure: EngineFailure }
-
-const RUNNING: readonly string[] = ["preparing", "passkey", "proving", "sending"]
+  /** An earlier page's payment, rebuilt from its Operation once the account opened again. */
+  | { kind: "restored"; run: PaymentRun }
 
 /** The step each boundary leaves, and the step it enters. */
 const BOUNDARY = {
@@ -46,102 +39,83 @@ const BOUNDARY = {
   proved: ["proving", "sending"],
 } as const
 
-const UNDONE: Partial<Record<Inclusion, EngineFailure>> = {
-  dropped: { code: "tx.failed", detail: "the node dropped the transaction" },
-  reverted: { code: "tx.failed", detail: "the transaction reverted in its block" },
-}
-
-/** What the payment is, apart from where it stands. */
-const about = ({ kind, amount, tag }: EnginePayment) => ({ kind, amount, ...(tag && { tag }) })
-
 /**
  * The payment after `event` at `at`. It returns `current` itself when the event does not apply: a
- * boundary heard outside its step, such as a proof the page made for no payment, a block for
- * another transaction, or a second payment while one runs.
+ * boundary heard outside its step, such as a proof the page made for no payment, any event once
+ * the payment failed, or a restored payment once this page has one of its own. The page begins a
+ * payment only once the last has ended.
  */
 export function paymentTransition(
-  current: EnginePayment | undefined,
+  current: PaymentRun | undefined,
   event: PaymentEvent,
   at: number,
-): EnginePayment | undefined {
-  const running = current && RUNNING.includes(current.step) ? current : undefined
-  switch (event.kind) {
-    case "begin": {
-      if (running || current?.step === "sent") return current
-      const { work, amount, tag } = event
-      return { kind: work, amount, ...(tag && { tag }), step: "preparing", since: at }
+): PaymentRun | undefined {
+  if (event.kind === "restored") return current ?? event.run
+  if (event.kind === "begin") {
+    const { work, flow, amount, tag, address } = event
+    return {
+      kind: work,
+      flow,
+      amount,
+      ...(tag && { tag }),
+      ...(address && { address }),
+      startedAt: at,
+      step: "preparing",
+      since: at,
     }
+  }
+  if (!current || current.failure) return current
+  const { waitsForLast: _, ...about } = current
+  switch (event.kind) {
     case "asked":
     case "signed":
     case "proved": {
       const [from, to] = BOUNDARY[event.kind]
-      return current?.step === from ? { ...about(current), step: to, since: at } : current
+      return current.step === from ? { ...about, step: to, since: at } : current
     }
-    case "lastSend": {
-      if (current?.step !== "preparing" || !!current.waitsForLast === event.waiting) return current
-      return {
-        ...about(current),
-        step: "preparing",
-        since: at,
-        ...(event.waiting && { waitsForLast: true as const }),
-      }
-    }
-    case "sent":
-      return running
-        ? { ...about(running), step: "sent", since: at, txHash: event.txHash }
-        : current
-    case "included": {
-      // Past five minutes with no word, the page goes on watching the transaction it gave up on.
-      const watched =
-        current?.step === "sent" ||
-        (current?.step === "settled" && !current.inBlock && event.inclusion !== "unknown")
-          ? current
-          : undefined
-      if (!watched || watched.txHash !== event.txHash) return current
-      const { txHash } = watched
-      const failure = UNDONE[event.inclusion]
-      return failure
-        ? { ...about(watched), step: "failed", since: at, during: "sent", failure, txHash }
-        : {
-            ...about(watched),
-            step: "settled",
-            since: at,
-            txHash,
-            inBlock: event.inclusion === "mined",
-          }
-    }
+    case "lastSend":
+      if (current.step !== "preparing" || !!current.waitsForLast === event.waiting) return current
+      return { ...about, since: at, ...(event.waiting && { waitsForLast: true as const }) }
+    case "link":
+      return { ...current, url: event.url }
     case "aborted":
-    case "failed": {
-      if (!running) return current
-      if (event.kind === "aborted" && (running.step === "preparing" || running.step === "passkey"))
-        return undefined
-      return {
-        ...about(running),
-        step: "failed",
-        since: at,
-        during: running.step as PaymentRunningStep,
-        failure: event.failure,
-      }
-    }
+      if (current.step === "preparing" || current.step === "passkey") return undefined
+      return { ...about, failure: event.failure }
+    case "failed":
+      return { ...about, failure: event.failure }
   }
 }
 
 export interface PaymentStage {
-  /** The account's payment, or the last it ran. Absent until the first payment. */
-  payment: ReadonlyStore<EnginePayment | undefined>
+  /** The payment the page runs, or ran last. Absent until the first payment. */
+  run: ReadonlyStore<PaymentRun | undefined>
   /** Moves the payment on, through `paymentTransition` alone. */
   hear(event: PaymentEvent): void
+  /** Set from a payment's request until its transaction is sent, or until the payment ends. */
+  sending: Store<boolean>
+  /**
+   * A payment is sending and waits for no earlier send. The Session's background tasks hold
+   * meanwhile, so the payment's calls into the PXE, from its setup to its proof, queue behind none
+   * of theirs. The wait for an earlier send can last minutes and needs no PXE, so the tasks run.
+   */
+  holdsTasks: ReadonlyStore<boolean>
 }
 
 /** The page's payment, timed by `now`. */
 export function createPaymentStage(now: () => number): PaymentStage {
-  const payment = memoryStore<EnginePayment | undefined>(undefined)
+  const run = memoryStore<PaymentRun | undefined>(undefined)
+  const sending = memoryStore(false)
   return {
-    payment: payment.readonly,
+    run: run.readonly,
+    sending,
+    holdsTasks: derived(
+      [sending.readonly, run.readonly],
+      (on, current) => on && !current?.waitsForLast,
+    ),
     hear(event) {
-      const current = payment.get()
+      const current = run.get()
       const next = paymentTransition(current, event, now())
-      if (next !== current) payment.set(next)
+      if (next !== current) run.set(next)
     },
   }
 }

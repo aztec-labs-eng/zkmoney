@@ -9,8 +9,14 @@ const sameDay = (a: Date, b: Date) =>
 
 const two = (n: number) => String(n).padStart(2, "0")
 
+/** `1st`, `2nd`, `11th`, `21st`: a day of the month. */
+const ordinal = (day: number) => {
+  const last = day % 10
+  return `${day}${copy.suffixes[(day >= 11 && day <= 13) || last > 3 ? 0 : last]}`
+}
+
 /**
- * `Today`, `Yesterday`, else `05 March`, in the phone's time zone, as the web wallet dates a row.
+ * `Today`, `Yesterday`, else `5th March`, in the phone's time zone.
  * A day from another year carries it, so no two days share a label.
  */
 export function dayLabel(ms: number, now: number): string {
@@ -18,7 +24,7 @@ export function dayLabel(ms: number, now: number): string {
   const today = new Date(now)
   if (sameDay(date, today)) return copy.today
   if (sameDay(date, new Date(now - DAY_MS))) return copy.yesterday
-  const day = `${two(date.getDate())} ${copy.months[date.getMonth()]}`
+  const day = `${ordinal(date.getDate())} ${copy.months[date.getMonth()]}`
   return date.getFullYear() === today.getFullYear() ? day : `${day} ${date.getFullYear()}`
 }
 

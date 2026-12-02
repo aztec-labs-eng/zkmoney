@@ -1,45 +1,44 @@
 # Last matching pattern wins, so nested paths below override their parent package.
 
-/iac/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
-/.github/ @randyquaye @michaelelliot @porco-rosso-j @madztheo
+/iac/ @randyquaye @michaelelliot @madztheo
+/.github/ @randyquaye @michaelelliot @madztheo
 
 /.design-sync/ @michaelelliot
-/docs/ @madztheo @porco-rosso-j @Cheetah0x
+/docs/ @madztheo @Cheetah0x
 
 /packages/auth-web/ @madztheo
 
-/packages/backend/account-service/ @porco-rosso-j
-/packages/backend/config-service/ @porco-rosso-j @Cheetah0x
-/packages/backend/oidc-jwk-cron/ @porco-rosso-j @Cheetah0x
-/packages/backend/zkmoney-api/ @madztheo @porco-rosso-j
+/packages/backend/account-service/
+/packages/backend/config-service/ @Cheetah0x
+/packages/backend/zkmoney-api/ @madztheo
 
 /packages/cli/ @Cheetah0x
-/packages/config-client/ @porco-rosso-j
+/packages/config-client/
 
-/packages/contracts/ @porco-rosso-j
+/packages/contracts/
 /packages/contracts/circuits/ @Cheetah0x
-/packages/contracts/contracts/alpha/ @porco-rosso-j
-/packages/contracts/contracts/deposit/ @porco-rosso-j
+/packages/contracts/contracts/alpha/
+/packages/contracts/contracts/deposit/
 /packages/contracts/contracts/fee_paying/ @Thunkar @Cheetah0x
 /packages/contracts/contracts/libs/ @Cheetah0x @Thunkar
-/packages/contracts/contracts/oidc_key_registry/ @porco-rosso-j @Cheetah0x
-/packages/contracts/contracts/paylink/ @Cheetah0x @porco-rosso-j
+/packages/contracts/contracts/oidc_key_registry/ @Cheetah0x
+/packages/contracts/contracts/paylink/ @Cheetah0x
 /packages/contracts/contracts/test_token/ @Thunkar
 
-/packages/core/ @porco-rosso-j @Cheetah0x
+/packages/core/ @Cheetah0x
 /packages/design/web/ @michaelelliot
-/packages/design/mobile/ @madztheo
+/packages/design/mobile/ @madztheo @Cheetah0x
 /packages/desktop-download-web/ @just-mitch
 /packages/e2e-harness/ @randyquaye
-/packages/front-core/ @porco-rosso-j @Cheetah0x
+/packages/front-core/ @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
-/packages/mobile/ @madztheo
-/packages/mobile-engine/ @madztheo
-/packages/passkey-web/ @porco-rosso-j @madztheo
-/packages/sdk/ @porco-rosso-j
-/packages/tooling/ @porco-rosso-j
+/packages/mobile/ @madztheo @Cheetah0x
+/packages/mobile-engine/ @madztheo @Cheetah0x
+/packages/mobile-prover/ @madztheo @Cheetah0x
+/packages/passkey-web/ @madztheo
+/packages/sdk/
+/packages/tooling/
 /packages/tooling/deployctl/ @randyquaye
-/packages/web-bench/ @porco-rosso-j
-/packages/web-faucet/ @michaelelliot @porco-rosso-j
-/packages/web-wallet/ @Thunkar @Cheetah0x @porco-rosso-j @madztheo
-/packages/web-wallet-desktop/ @LeilaWang @porco-rosso-j
+/packages/web-faucet/ @michaelelliot
+/packages/web-wallet/ @Thunkar @Cheetah0x @madztheo
+/packages/web-wallet-desktop/ @LeilaWang

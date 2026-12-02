@@ -10,5 +10,4 @@ load_wallet_target_env() { # <target>
   export VITE_NETWORK="$(jq -r .network "${TARGET_FILE}")"
   export VITE_CONFIG_PROFILE_URL="$(jq -r .configProfileUrl "${TARGET_FILE}")"
   export VITE_CONFIG_EXPECTED_PROFILE_ID="$(jq -r .expectedProfileId "${TARGET_FILE}")"
-  export VITE_ACCOUNT_SERVICE_URL="$(jq -r .accountServiceUrl "${TARGET_FILE}")"
 }

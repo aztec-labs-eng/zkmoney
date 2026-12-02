@@ -1,9 +1,11 @@
 /** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
-import { BroadcastDeferred, memoryBackend, type BroadcastJobOf } from "@obsidion/front-core"
+import { memoryBackend, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
-import { rotationExecutor } from "../../../src/features/broadcasts/rotationBroadcastExecutor"
-import type { ExecutorSession } from "../../../src/session/session"
+import {
+  rotationExecutor,
+  type ExecutorSession,
+} from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
 import { OWNER, SIPA, signedRecord, testRotations } from "../../support/backupAdd"
 
 const job = {
@@ -22,9 +24,10 @@ describe("the rotation executor over records that do not read", () => {
       {} as ObsidionWallet,
       {
         backupRotations: testRotations(backend),
+        page: { now: () => Date.now() },
       } as ExecutorSession,
     )
     const attempt = { onTxHash: async () => {} }
-    await expect(executor.send(job, attempt)).rejects.toBeInstanceOf(BroadcastDeferred)
+    await expect(executor.send(job, attempt)).rejects.toMatchObject({ code: "broadcast.deferred" })
   })
 })

@@ -22,9 +22,9 @@ const MIGRATIONS = "platform/storage/storageMigrations/"
 
 /** Navigates only after the wallet database has every queued write. */
 const NAVIGATION_ALLOWED = new Set([
-  "platform/storage/walletStorage.ts",
+  "platform/storage/pageExit.ts",
   // Runs before boot with no wallet store, and must load even when the store's modules cannot.
-  "ui/ResetScreen.tsx",
+  "ui/shell/ResetScreen.tsx",
   // Reloads when the boot chunk, which loads the wallet store, fails to download.
   "platform/moduleDownload.ts",
 ])

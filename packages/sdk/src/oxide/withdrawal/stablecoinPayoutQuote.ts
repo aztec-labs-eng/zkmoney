@@ -2,11 +2,11 @@
 // its quote, and the quote itself, which oxide-client reads off the executor.
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
-import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@oxide/l1-contracts/deposit_tokens.js"
+import { MAINNET_DAI, MAINNET_USDC, MAINNET_USDT } from "@obsidion/l1-contracts/deposit_tokens.js"
 import {
   quoteStablecoinWithdrawal,
   type StablecoinWithdrawalQuote,
-} from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
+} from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import type { Address, PublicClient } from "viem"
 import { bufferedMinOut } from "../holdings/moveQuote.js"
 

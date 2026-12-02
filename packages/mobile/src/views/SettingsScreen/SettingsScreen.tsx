@@ -10,6 +10,8 @@ import {
 } from "@obsidion/mobile-ds"
 import type { ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
+import type { UnlockMethod } from "../../logic/engineClient/engineClient"
+import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import { copy } from "./SettingsScreen.copy"
 
 /** The web wallet's links, as its Settings names them. */
@@ -19,8 +21,9 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, Hide balance, and what the app and the network are,
- * with the web's links.
+ * Settings: the account's @tag, then the look, Hide balance, the usage data the phone shares and
+ * whether Face ID or a fingerprint opens the wallet, and what the app and the network are, with the
+ * web's links, the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -28,6 +31,11 @@ export function SettingsScreen({
   onLook,
   hidden,
   onHide,
+  sharing,
+  onShare,
+  unlock,
+  unlockOn,
+  onUnlock,
   network,
   app,
   pageBuild,
@@ -41,6 +49,14 @@ export function SettingsScreen({
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
+  /** The phone shares usage data: the web wallet's analytics consent, off until the person turns it on. */
+  sharing: boolean
+  onShare(share: boolean): void
+  /** How the phone checks its owner. Absent on a phone with no such sensor: no switch shows. */
+  unlock?: UnlockMethod
+  /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
+  unlockOn: boolean
+  onUnlock(on: boolean): void
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -82,8 +98,27 @@ export function SettingsScreen({
       </Section>
       <Section label={copy.privacy}>
         <SettingsGroup
-          rows={[{ kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide }]}
+          rows={[
+            { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
+            { kind: "switch", label: copy.usageData, on: sharing, onChange: onShare },
+            ...(unlock
+              ? [
+                  {
+                    kind: "switch",
+                    label: copy.unlock[unlock.kind],
+                    on: unlock.ready && unlockOn,
+                    onChange: onUnlock,
+                    disabled: !unlock.ready,
+                  } as const,
+                ]
+              : []),
+          ]}
         />
+        {unlock && (
+          <Text variant="caption" tone="secondary">
+            {unlock.ready ? copy.unlockNote : copy.unlockSetUp[unlock.kind]}
+          </Text>
+        )}
       </Section>
       <Section label={copy.about}>
         <SettingsGroup
@@ -92,6 +127,12 @@ export function SettingsScreen({
             { kind: "value", label: copy.version, value: copy.versionValue(app, pageBuild) },
             { kind: "link", label: copy.faqs, onPress: () => void Linking.openURL(FAQ_URL) },
             { kind: "link", label: copy.followOnX, onPress: () => void Linking.openURL(X_URL) },
+            { kind: "link", label: copy.terms, onPress: () => void Linking.openURL(TERMS_URL) },
+            {
+              kind: "link",
+              label: copy.privacyPolicy,
+              onPress: () => void Linking.openURL(PRIVACY_URL),
+            },
           ]}
         />
       </Section>

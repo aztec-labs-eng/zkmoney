@@ -1,0 +1,54 @@
+# The row of one token on a forwarding table: a new row with the fees of name-core's SIPA factories, or the factories
+# that a listed row lacks. `previous` orders the rows in a chain, so name-core's repoints can wait for the last one.
+
+variable "table" { type = address }
+variable "portal" { type = address }
+variable "beneficiary" { type = address }
+variable "previous" { type = address }
+variable "config" { type = any }
+
+resource "call" "configure" {
+  signer_role = "nameOwner"
+  target = var.table
+  method = var.config.create ? "addRow" : "addFactories"
+  args = var.config.create ? [var.config.token, var.portal, var.config.factories] : [var.config.token, var.config.factories]
+  after = [var.portal, var.previous]
+  owner_only = true
+}
+resource "check" "configured" {
+  target = calls.configure
+  getter = "$rows"
+  args = [var.config.token]
+  before = var.config.beforePortal
+  equals = var.portal
+}
+
+resource "check" "deposit" {
+  enabled = var.config.checks.deposit.written
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, var.config.checks.deposit.factory]
+  before_revert = var.config.checks.deposit.before
+  equals = [var.portal, var.beneficiary, var.config.checks.deposit.beneficiaryFee, var.config.checks.deposit.sweepTip]
+}
+resource "check" "registration" {
+  enabled = var.config.checks.registration.written
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, var.config.checks.registration.factory]
+  before_revert = var.config.checks.registration.before
+  equals = [var.portal, var.beneficiary, var.config.checks.registration.beneficiaryFee, var.config.checks.registration.sweepTip]
+}
+resource "check" "addPasskey" {
+  enabled = var.config.checks.add_passkey.written
+  target = calls.configure
+  getter = "rowFor"
+  args = [var.config.token, var.config.checks.add_passkey.factory]
+  before_revert = var.config.checks.add_passkey.before
+  equals = [var.portal, var.beneficiary, var.config.checks.add_passkey.beneficiaryFee, var.config.checks.add_passkey.sweepTip]
+}
+
+output "ready" {
+  value = var.table
+  after = [calls.configure]
+}

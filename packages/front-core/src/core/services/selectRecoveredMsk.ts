@@ -1,5 +1,6 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot } from "@obsidion/core/types"
+import { WalletError } from "../../engine/errors"
 import type { RecoveredCandidates } from "./resolveRecoveredMsk"
 
 /** Every candidate derived an address and none was the stored one. */
@@ -43,7 +44,7 @@ export async function selectRecoveredMsk(
       const cand = candidates[slot]
       if (cand) return cand
     }
-    throw new Error("Test recovery returned no MSK candidate")
+    throw new WalletError("invariant", "Test recovery returned no MSK candidate")
   }
 
   // "webauthn" — an address match is mandatory WHENEVER an expected address is
@@ -60,13 +61,12 @@ export async function selectRecoveredMsk(
         const cand = candidates[slot]
         if (cand) return cand
       }
-      throw new Error("Security-key recovery returned no MSK candidate")
+      throw new WalletError(
+        "account.noRecoveryCandidate",
+        "Security-key recovery returned no MSK candidate",
+      )
     }
-    throw new Error(
-      "Cannot verify the recovered wallet: no stored account address (the recovery " +
-        "record has not synced to this device yet). Retry once iCloud sync completes, " +
-        "or recover on the original device.",
-    )
+    throw new WalletError("account.recoveryUnsynced")
   }
   const expected = expectedAddress.toLowerCase()
   for (const slot of order) {

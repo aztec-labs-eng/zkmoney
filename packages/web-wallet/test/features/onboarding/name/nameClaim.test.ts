@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
-import { closeSession } from "../../../../src/session/session"
+import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
 import { openTestSession } from "../../../support/session"
-import {
-  CLAIM_WAIT_NOTICE,
-  requireNameClaim,
-} from "../../../../src/features/registration/nameClaim"
+import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
+import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
+import { askRules } from "../../../../src/app/askRules"
 import {
   earnedTerms,
   nameClaim,
@@ -14,14 +12,22 @@ import {
   seedRegistration,
   storedRegistration,
 } from "../../../support/registrationFixtures"
-import { seedDeviceKeys } from "../../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../../support/page"
 
-const mocks = vi.hoisted(() => ({ signDomain: vi.fn() }))
+const mocks = { signDomain: vi.fn() }
 
-vi.mock("../../../../src/features/registration/registrationDeps", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  accountServiceFor: () => ({ signDomain: mocks.signDomain }),
-}))
+/** The open session's claim stores, asking an account service that answers with `mocks.signDomain`. */
+function claimant() {
+  const { nameClaims, registrations, signup, page } = openTestSession()
+  return {
+    nameClaims,
+    registrations,
+    signup,
+    page,
+    rules: askRules,
+    accountService: () => ({ signDomain: mocks.signDomain }),
+  }
+}
 
 const RECORD = pendingRecord({
   account: "0x00000000000000000000000000000000000000aa",
@@ -51,7 +57,7 @@ beforeEach(async () => {
   openTestSession()
   mocks.signDomain.mockReset()
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("requireNameClaim", () => {
   it("keeps the reservation the screen shows in step with a re-issued claim", async () => {
@@ -64,7 +70,7 @@ describe("requireNameClaim", () => {
     mocks.signDomain.mockResolvedValue(
       nameClaim({ deadline, terms: earnedTerms({ fee: "1", minDeposit: "4" }) }),
     )
-    await requireNameClaim(openTestSession(), record, KEYS)
+    await requireNameClaim(claimant(), record, KEYS)
     await vi.waitFor(async () =>
       expect((await storedRegistration(RECORD.sipaAddress))?.terms).toMatchObject({
         deadline: Number(deadline),
@@ -79,16 +85,16 @@ describe("requireNameClaim", () => {
     const record = { ...RECORD, terms: { deadline: 1, feeWaived: false } }
     await seedRegistration(record)
     mocks.signDomain.mockResolvedValue(nameClaim({ terms: earnedTerms({ fee: "2" }) }))
-    await requireNameClaim(openTestSession(), record, KEYS)
+    await requireNameClaim(claimant(), record, KEYS)
     expect((await storedRegistration(RECORD.sipaAddress))?.terms?.deadline).toBe(1)
   })
 
   it("re-requests past an expired or mismatched cached claim", async () => {
     mocks.signDomain.mockResolvedValue(nameClaim({ signature: "0xbeef" }))
     await openTestSession().nameClaims.put(cachedClaim({ deadline: "1" }))
-    expect((await requireNameClaim(openTestSession(), RECORD, KEYS)).signature).toBe("0xbeef")
+    expect((await requireNameClaim(claimant(), RECORD, KEYS)).signature).toBe("0xbeef")
     await openTestSession().nameClaims.put(cachedClaim({ nameHash: `0x${"88".repeat(32)}` }))
-    expect((await requireNameClaim(openTestSession(), RECORD, KEYS)).signature).toBe("0xbeef")
+    expect((await requireNameClaim(claimant(), RECORD, KEYS)).signature).toBe("0xbeef")
   })
 })
 
@@ -101,7 +107,7 @@ describe("requireNameClaim against a terms-less cache", () => {
   it("sweeps the committed fee off the controller's own fee, with no request", async () => {
     await openTestSession().nameClaims.put(cachedClaim())
 
-    const claim = await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS, {
+    const claim = await requireNameClaim(claimant(), { ...RECORD, fee: "1" }, KEYS, {
       controllerFee: 1n,
     })
 
@@ -113,7 +119,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     await openTestSession().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
-    const claim = await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS, {
+    const claim = await requireNameClaim(claimant(), { ...RECORD, fee: "1" }, KEYS, {
       controllerFee: 9n,
     })
 
@@ -126,7 +132,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     await openTestSession().nameClaims.put(cachedClaim())
     mocks.signDomain.mockResolvedValue(priced("1"))
 
-    expect((await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
+    expect((await requireNameClaim(claimant(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
       "0xbeef",
     )
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
@@ -134,7 +140,7 @@ describe("requireNameClaim against a terms-less cache", () => {
 
   it("serves a cache priced at the record's fee without a request", async () => {
     await openTestSession().nameClaims.put(cachedClaim(withTerms("1")))
-    expect((await requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
+    expect((await requireNameClaim(claimant(), { ...RECORD, fee: "1" }, KEYS)).signature).toBe(
       "0xcafe",
     )
     expect(mocks.signDomain).not.toHaveBeenCalled()
@@ -149,7 +155,7 @@ describe("requireNameClaim against a terms-less cache", () => {
     mocks.signDomain.mockRejectedValue(OFFLINE)
 
     await expect(
-      requireNameClaim(openTestSession(), { ...RECORD, fee: "1" }, KEYS, { controllerFee }),
+      requireNameClaim(claimant(), { ...RECORD, fee: "1" }, KEYS, { controllerFee }),
     ).rejects.toMatchObject({ cause: OFFLINE })
   })
 })
@@ -157,7 +163,9 @@ describe("requireNameClaim against a terms-less cache", () => {
 /** The three 409s the service classes wait-and-retry, against everything else it can refuse with. */
 describe("requireNameClaim refusal handling", () => {
   const refusal = (status: number, reason: string) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason })
+    new WalletError("accountService.refused", "refused", {
+      data: { status: String(status), error: "refused", reason },
+    })
 
   const CLAIM = nameClaim({ signature: "0xbeef" })
 
@@ -170,12 +178,12 @@ describe("requireNameClaim refusal handling", () => {
       .mockResolvedValueOnce(CLAIM)
     const onNotice = vi.fn()
 
-    const pending = requireNameClaim(openTestSession(), RECORD, KEYS, { onNotice })
+    const pending = requireNameClaim(claimant(), RECORD, KEYS, { onNotice })
     await vi.advanceTimersByTimeAsync(1_000)
 
     expect((await pending).signature).toBe("0xbeef")
     expect(mocks.signDomain).toHaveBeenCalledTimes(2)
-    expect(onNotice.mock.calls).toEqual([[CLAIM_WAIT_NOTICE]])
+    expect(onNotice.mock.calls).toEqual([[copy.claimWait]])
     expect((await openTestSession().nameClaims.get(RECORD.l2Address))?.signature).toBe("0xbeef")
   })
 
@@ -183,7 +191,7 @@ describe("requireNameClaim refusal handling", () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "name_reserved"))
     const onNotice = vi.fn()
 
-    await expect(requireNameClaim(openTestSession(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
+    await expect(requireNameClaim(claimant(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
       code: "registration.claimUnrefreshed",
       data: { reason: "refused" },
     })
@@ -194,7 +202,7 @@ describe("requireNameClaim refusal handling", () => {
   it("blames the hold, not the name, once the wait runs out", async () => {
     mocks.signDomain.mockRejectedValue(refusal(409, "claim_conflict"))
 
-    const pending = requireNameClaim(openTestSession(), RECORD, KEYS).then(
+    const pending = requireNameClaim(claimant(), RECORD, KEYS).then(
       () => {
         throw new Error("expected the refusal to outlast the wait")
       },

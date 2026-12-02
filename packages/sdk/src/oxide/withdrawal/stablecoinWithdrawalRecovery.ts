@@ -3,7 +3,7 @@
 import {
   encodeStablecoinWithdrawalRecover,
   stablecoinWithdrawalRecoveryDigest,
-} from "@oxide/l1-contracts/stablecoin_withdrawal/recovery.js"
+} from "@obsidion/l1-contracts/stablecoin_withdrawal/recovery.js"
 import type { WithdrawArgs } from "@oxide/l1-contracts/oxide_portal.js"
 import type { Address, Hex } from "viem"
 

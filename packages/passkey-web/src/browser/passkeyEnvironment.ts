@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "./devicePosture.js"
 import { UNKNOWN, currentUserAgentInfo, type UserAgentInfo } from "./userAgentInfo.js"
@@ -58,26 +59,27 @@ export function buildPasskeyEnvironment(evidence: PasskeyEnvironmentEvidence): P
 /**
  * Replaces the record in `store`. An assertion keeps the creation's fields as long as it does not
  * name a different provider, so a key signing in after an Apple creation does not wear the
- * creation's transports. Never throws: a store that refuses only loses it.
+ * creation's transports. Never throws: a store that refuses only loses it, and the refusal is logged.
  */
 export async function recordPasskeyEnvironment(
   input: Omit<PasskeyEnvironmentEvidence, "userAgent">,
   store: PasskeyEnvironmentStore,
 ): Promise<void> {
-  try {
-    const record = buildPasskeyEnvironment({ ...input, userAgent: await currentUserAgentInfo() })
-    const previous = input.created ? null : store.last()
-    const sameProvider =
-      previous !== null &&
-      (record.aaguid === UNKNOWN ||
-        previous.aaguid === UNKNOWN ||
-        record.aaguid === previous.aaguid)
-    if (previous && sameProvider) {
-      if (previous.attachment !== undefined) record.attachment = previous.attachment
-      if (previous.transports !== undefined) record.transports = previous.transports
-    }
-    await store.save(record)
-  } catch {
-    // Collection is best-effort by design.
-  }
+  await bestEffort(
+    "unknown",
+    (async () => {
+      const record = buildPasskeyEnvironment({ ...input, userAgent: await currentUserAgentInfo() })
+      const previous = input.created ? null : store.last()
+      const sameProvider =
+        previous !== null &&
+        (record.aaguid === UNKNOWN ||
+          previous.aaguid === UNKNOWN ||
+          record.aaguid === previous.aaguid)
+      if (previous && sameProvider) {
+        if (previous.attachment !== undefined) record.attachment = previous.attachment
+        if (previous.transports !== undefined) record.transports = previous.transports
+      }
+      await store.save(record)
+    })(),
+  )
 }

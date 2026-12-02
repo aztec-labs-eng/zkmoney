@@ -1,13 +1,20 @@
-import type { EngineAccount, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
+import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
+  Animated,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -15,11 +22,13 @@ import {
   Avatar,
   Backdrop,
   BrandTile,
+  GradientSpinner,
   layer,
   layout,
-  MenuItem,
+  Menu,
+  type MenuAction,
   PageStack,
-  radius,
+  Pill,
   RoundButton,
   Sheet,
   size,
@@ -28,21 +37,38 @@ import {
   type TabBarItem,
   themedStyles,
   TopBar,
+  usePageSides,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { failureWords } from "../../logic/failure/failure"
+import { unreadCount } from "../../logic/notifications/notifications"
+import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
-import { TagSearch } from "../TagSearch/TagSearch"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import type { PayTo } from "../PaySheet/PaySheet"
+import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
-/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+/**
+ * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
+ * the top bar and the tab bar step aside.
+ */
 const bare = (page: Page) =>
-  page === "request" || page === "send" || page === "contacts" || page === "settings"
+  page === "activity" ||
+  page === "notifications" ||
+  page === "request" ||
+  page === "deposit" ||
+  page === "send" ||
+  page === "withdraw" ||
+  page === "contacts" ||
+  page === "settings"
 
+const NONE: readonly never[] = []
+
+/** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-  { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 interface Props {
@@ -51,16 +77,26 @@ interface Props {
    * Absent on the way in, while Wallet draws before the account opens: the menu's button shows the
    * remembered account's avatar, or the brand tile on a first run, and the search takes no typing.
    */
-  account?: EngineAccount
+  account?: WalletAccount
   /** The open tab's pages, its own page first and the open page last. */
   pages: readonly [BarTab, ...Page[]]
   onTab(tab: Tab): void
   /** Opens someone the top bar's search found. */
   onOpen(person: Person): void
-  /** Opens Contacts. */
-  onContacts(): void
+  /** Opens Send with a tag in its search, for a pasted pay link. */
+  onSend(tag: string): void
+  /** Opens the pay sheet for a send typed into the search. */
+  onPay(to: PayTo): void
+  /** Opens Receive for a request typed into the search. */
+  onRequest(amount: string): void
+  /** Opens an activity item the search found. */
+  onDetail(item: ActivityItem): void
+  /** Opens a page the search found. */
+  onAction(action: SearchAction): void
   /** Opens the scanner. */
   onScan(): void
+  /** Opens the bell's page. */
+  onNotifications(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -69,12 +105,14 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
+  /** The payment a log out would stop, which Log out names and waits for. */
+  logOutStops?: LogOutStops
+  /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  onForget(): void
-  /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
-  menu: boolean
-  onMenu(open: boolean): void
+  /** Present for a guest, who has no account: the account button logs in. */
+  onLogIn?(): void
+  /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
+  onLeaveDemo?(): void
   /**
    * A page: the open tab's pages, and each other tab's own page, which it keeps from the first time it opens. A page
    * stays while the pages opened over it are open.
@@ -84,8 +122,6 @@ interface Props {
   sheet?: ReactNode
   /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
-  /** The open page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
-  toEnd?: boolean
 }
 
 /**
@@ -98,21 +134,25 @@ export function Shell({
   pages,
   onTab,
   onOpen,
-  onContacts,
+  onSend,
+  onPay,
+  onRequest,
+  onDetail,
+  onAction,
   onScan,
+  onNotifications,
   swipeBack,
   onSwipedBack,
   signingOut,
   signOutFailure,
   onSignOut,
+  logOutStops,
   remembered,
-  onForget,
-  menu,
-  onMenu,
+  onLogIn,
+  onLeaveDemo,
   children,
   sheet,
   onEnd,
-  toEnd,
 }: Props) {
   const styles = useStyles()
   const open = pages[0]
@@ -120,63 +160,105 @@ export function Shell({
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
-  const go = (next: Tab) => {
-    onMenu(false)
-    onTab(next)
-  }
-  const openMenu = () => {
-    Keyboard.dismiss()
-    onMenu(true)
-  }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
+  const unread = unreadCount(account?.notifications)
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(copy.logOutConfirm.title, undefined, [
-      { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
-      {
-        text: copy.logOut,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          onSignOut()
+    if (account?.registering) {
+      Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
+        { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    if (logOutStops) {
+      Alert.alert(copy.logOutWait.title, copy.logOutWait.body(logOutStops), [
+        { text: copy.logOutWait.ok, onPress: answered },
+      ])
+      return
+    }
+    Alert.alert(
+      account?.unregistered ? copy.logOutLost.title : copy.logOutConfirm.title,
+      account?.unregistered ? copy.logOutLost.body(account.tag) : undefined,
+      [
+        { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
+        {
+          text: copy.logOut,
+          style: "destructive",
+          onPress: () => {
+            answered()
+            onSignOut()
+          },
         },
-      },
-    ])
+      ],
+    )
   }
-  const topBar = (scrolled: boolean, onSearching: (searching: boolean) => void) => (
-    <TopBar scrolled={scrolled}>
+  // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
+  useEffect(() => {
+    if (signOutFailure) Alert.alert(copy.logOutFailed, failureWords(signOutFailure, failureCopy))
+  }, [signOutFailure])
+  const menuActions: MenuAction[] = [
+    { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },
+    onLeaveDemo
+      ? { icon: "rectangle.portrait.and.arrow.right", label: copy.leaveDemo, onPress: onLeaveDemo }
+      : {
+          icon: "rectangle.portrait.and.arrow.right",
+          label: copy.logOut,
+          destructive: true,
+          onPress: confirmSignOut,
+        },
+  ]
+  const topBar = (scroll: Animated.Value) => (
+    <TopBar scroll={scroll}>
       {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
+        ) : onLogIn ? (
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.logIn}
+            onPress={onLogIn}
+          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
-      ) : face ? (
-        <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
       ) : (
-        <RoundButton
-          big
-          tone="brand"
-          icon="person"
-          iconSize={size.menuIcon}
-          label={copy.openMenu}
-          onPress={openMenu}
-        />
+        <Menu label={copy.openMenu} actions={menuActions} glass>
+          {face ? (
+            <Avatar name={face} size={size.iconButton} glass />
+          ) : (
+            <RoundButton
+              big
+              tone="brand"
+              icon="person"
+              iconSize={size.menuIcon}
+              label={copy.openMenu}
+            />
+          )}
+        </Menu>
       )}
-      <TagSearch
+      <UniversalSearch
         key={account?.tag}
         engine={engine}
-        contacts={account?.contacts?.all ?? []}
+        contacts={account?.contacts?.all ?? NONE}
+        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
+        recent={account?.contacts?.complete ? account.contacts.recent : undefined}
+        activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
         onOpen={onOpen}
-        onAll={onContacts}
-        onFocusChange={onSearching}
+        onSend={onSend}
+        onPay={onPay}
+        onRequest={onRequest}
+        onDetail={onDetail}
+        onAction={onAction}
         disabled={!account}
       />
       <RoundButton
@@ -185,16 +267,41 @@ export function Shell({
         iconSize={size.menuIcon}
         label={copy.scan}
         disabled={!account}
+        glass
         onPress={() => {
           Keyboard.dismiss()
           onScan()
+        }}
+      />
+      <RoundButton
+        big
+        icon="bell"
+        iconSize={size.menuIcon}
+        label={
+          unread > 0
+            ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                count: unread,
+              })}`
+            : notificationsCopy.bell.label
+        }
+        disabled={!account}
+        dot={unread > 0}
+        glass
+        onPress={() => {
+          Keyboard.dismiss()
+          onNotifications()
         }}
       />
     </TopBar>
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={go} hidden={bare(top)}>
+      <TabBar<BarTab>
+        tabs={TABS}
+        activeTab={open}
+        onTabChange={onTab}
+        hidden={TABS.length < 2 || bare(top)}
+      >
         {(holds) =>
           opened.has(holds) && (
             <PageStack
@@ -207,8 +314,9 @@ export function Shell({
                   page: (
                     <Page
                       bare={bare(page)}
+                      fixed={page === "person"}
+                      demo={!!onLeaveDemo}
                       onEnd={on ? onEnd : undefined}
-                      toEnd={on && !!toEnd}
                       topBar={bare(page) ? undefined : topBar}
                     >
                       {children(page)}
@@ -221,92 +329,122 @@ export function Shell({
         }
       </TabBar>
       <Sheet.Presence>{sheet}</Sheet.Presence>
-      {menu && account && (
-        <Menu
-          onSettings={() => go("settings")}
-          signingOut={signingOut}
-          failure={signOutFailure}
-          onSignOut={confirmSignOut}
-          remembered={remembered}
-          onForget={onForget}
-          // Signing out keeps the menu up: nothing else may start while the page wipes the account.
-          onClose={() => !signingOut && onMenu(false)}
-        />
+      {signingOut && account && (
+        // Nothing else may start while the page wipes the account.
+        <View
+          style={styles.leaving}
+          accessible
+          accessibilityLabel={copy.loggingOut}
+          accessibilityViewIsModal
+        >
+          <GradientSpinner />
+        </View>
       )}
     </View>
   )
 }
 
 /**
- * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar. The top
- * bar is the page's own, so it leaves with the page.
+ * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
+ * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
+ * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
+ * rename form over a small phone's keyboard, and then keeps its foot in view.
  */
 function Page({
   bare,
+  fixed,
+  demo,
   onEnd,
-  toEnd,
   topBar,
   children,
 }: {
   bare: boolean
+  fixed: boolean
+  /** The demo runs: the page opens with its pill. */
+  demo: boolean
   onEnd?(): void
-  toEnd: boolean
-  topBar?(scrolled: boolean, onSearching: (searching: boolean) => void): ReactNode
+  topBar?(scroll: Animated.Value): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
+  const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
-  const [scrolled, setScrolled] = useState(false)
-  const [searching, setSearching] = useState(false)
+  const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
-  const scroll = useRef<ScrollViewInstance>(null)
+  const fixedScroll = useRef<ScrollViewInstance>(null)
+  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
+  const body = [
+    styles.pageBody,
+    {
+      paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+      paddingBottom: insets.bottom + space[24],
+      paddingLeft: sides.left,
+      paddingRight: sides.right,
+    },
+  ]
+  const content = (
+    <>
+      {demo && (
+        <View style={styles.demo}>
+          <Pill label={copy.demo} />
+        </View>
+      )}
+      {children}
+    </>
+  )
   return (
     <>
       <Backdrop />
-      <ScrollView
-        ref={scroll}
-        style={[styles.page, { marginBottom: keyboard }]}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        scrollEventThrottle={16}
-        onLayout={() => {
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onContentSizeChange={(_, height) => {
-          // A shorter page, such as another page or filter, starts the paging over.
-          if (height < endedAt.current) endedAt.current = 0
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-          setScrolled(contentOffset.y > 8)
-          // Within a screen of the end, once per length: the rows it adds move the end away.
-          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-          if (!onEnd || !near || endedAt.current === contentSize.height) return
-          endedAt.current = contentSize.height
-          onEnd()
-        }}
-        contentContainerStyle={[
-          styles.pageBody,
-          {
-            paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
-            paddingBottom: insets.bottom + space[24],
-          },
-        ]}
-      >
-        {children}
-      </ScrollView>
-      {searching && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={() => Keyboard.dismiss()}
-        />
+      {fixed ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          // The body's own bottom padding already clears the tab bar the keyboard covers.
+          keyboardVerticalOffset={insets.bottom}
+          style={[styles.page, { marginBottom: keyboard }]}
+        >
+          <ScrollView
+            ref={fixedScroll}
+            style={styles.page}
+            contentContainerStyle={body}
+            alwaysBounceVertical={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={toEnd}
+            onContentSizeChange={toEnd}
+          >
+            {content}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      ) : (
+        <Animated.ScrollView
+          style={[styles.page, { marginBottom: keyboard }]}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          scrollEventThrottle={16}
+          onContentSizeChange={(_, height) => {
+            // A shorter page, such as another page or filter, starts the paging over.
+            if (height < endedAt.current) endedAt.current = 0
+          }}
+          // The top bar's fill follows the offset on the UI thread.
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+            useNativeDriver: true,
+            listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+              // Within a screen of the end, once per length: the rows it adds move the end away.
+              const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+              if (!onEnd || !near || endedAt.current === contentSize.height) return
+              endedAt.current = contentSize.height
+              onEnd()
+            },
+          })}
+          contentContainerStyle={body}
+        >
+          {content}
+        </Animated.ScrollView>
       )}
-      {topBar?.(scrolled, setSearching)}
+      {topBar?.(scroll)}
     </>
   )
 }
@@ -331,77 +469,16 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/** The menu, dropped from its button: Settings, forget the remembered account, and log out. */
-function Menu({
-  onSettings,
-  signingOut,
-  failure,
-  onSignOut,
-  remembered,
-  onForget,
-  onClose,
-}: {
-  onSettings(): void
-  signingOut: boolean
-  failure?: EngineFailure
-  onSignOut(): void
-  remembered?: string
-  onForget(): void
-  onClose(): void
-}) {
-  const styles = useStyles()
-  const insets = useSafeAreaInsets()
-  return (
-    <View style={styles.menuLayer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        accessibilityRole="button"
-        accessibilityLabel={copy.closeMenu}
-        onPress={onClose}
-      />
-      <View
-        style={[
-          styles.menu,
-          { top: insets.top + layout.topBarInset + size.iconButton + space[10] },
-        ]}
-      >
-        <MenuItem
-          icon="settings"
-          label={copy.settings}
-          disabled={signingOut}
-          onPress={onSettings}
-        />
-        {remembered && (
-          <MenuItem
-            icon="user-unfollow"
-            label={copy.forget(remembered)}
-            disabled={signingOut}
-            onPress={onForget}
-          />
-        )}
-        <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-        {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
-      </View>
-    </View>
-  )
-}
-
-const useStyles = themedStyles(({ color, shadow }) => ({
+const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
-  pageBody: { flexGrow: 1, paddingHorizontal: layout.pageSide, gap: space[24] },
-  menuLayer: { ...StyleSheet.absoluteFill, zIndex: layer.overlay },
-  menu: {
-    position: "absolute",
-    left: layout.topBarInset,
-    width: size.menu,
-    gap: space[4],
-    padding: space[8],
-    borderRadius: radius[12],
-    borderWidth: 1,
-    borderColor: color.menuRim,
-    backgroundColor: color.menu,
-    boxShadow: shadow.float,
+  pageBody: { flexGrow: 1, gap: space[24] },
+  demo: { alignItems: "center" },
+  leaving: {
+    ...StyleSheet.absoluteFill,
+    zIndex: layer.overlay,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.overlay,
   },
-  menuFailure: { padding: space[12] },
 }))

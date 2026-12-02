@@ -11,10 +11,20 @@ import {
 } from "@obsidion/passkey-web"
 import {
   classifyCreateFailure,
+  reopenChoiceFor,
   retryChoiceFor,
   type CreateAttempt,
-} from "../../../src/features/onboarding/OnboardingScreen/createFailure"
+  type CreateRefusal,
+} from "@obsidion/wallet-features/flows/onboarding/createFailure"
+import { browserHost } from "../../../src/app/browserHost"
+import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
+import { testAnalytics } from "../../support/analytics"
+
+const platform = {
+  ...browserHost(currentSession(), testAnalytics()),
+  now: () => Date.now(),
+}
 
 const WINDOWS: LaptopCreation = {
   local: true,
@@ -30,7 +40,7 @@ const onComputer: CreateAttempt = {
   creation: WINDOWS,
 }
 const classify = (err: unknown, attempted?: CreateAttempt, fastRefusals = 0) =>
-  classifyCreateFailure(err, { attempted, portable: false, fastRefusals })
+  classifyCreateFailure(platform, err, { attempted, portable: false, fastRefusals })
 const closed = () => new DOMException("closed", "NotAllowedError")
 /** Refused before any prompt could open: another passkey dialog held the request. */
 const refusedAtOnce = () => {
@@ -114,12 +124,38 @@ describe("a refusal card", () => {
       configurable: true,
     })
     const err = new DOMException("not supported", "NotSupportedError")
-    const portable = classifyCreateFailure(err, {
+    const portable = classifyCreateFailure(platform, err, {
       attempted: onComputer,
       portable: true,
       fastRefusals: 0,
     })
     expect(portable.failure).toMatchObject({ kind: "refusal", toCreate: true })
     expect(classify(err, onComputer).failure).toMatchObject({ kind: "error" })
+  })
+})
+
+describe("the picker a refusal opens again", () => {
+  const deviceBound = {
+    name: "DeviceBoundPasskeyError",
+    message: "this computer's manager can't back the passkey up",
+    choice: "computer",
+    route: "this-device",
+    reach: "unknown",
+  } as CreateRefusal
+  it.each([
+    ["1Password, where its extension can answer", { extensionAdvice: "use" }, "1password"],
+    ["the phone, where one can take over this computer's refusal", {}, "phone"],
+    [
+      "the sheet's own pick, where this computer reaches no phone",
+      { reach: "no-hybrid" },
+      undefined,
+    ],
+    [
+      "the sheet's own pick, after the phone's route",
+      { choice: "phone", route: "phone" },
+      undefined,
+    ],
+  ] as const)("is %s", (_, over, choice) => {
+    expect(reopenChoiceFor({ ...deviceBound, ...over })).toBe(choice)
   })
 })

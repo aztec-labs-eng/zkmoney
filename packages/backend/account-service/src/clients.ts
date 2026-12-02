@@ -17,7 +17,7 @@ import {
   zeroHash,
 } from "viem"
 import { foundry, mainnet, sepolia } from "viem/chains"
-import { readNameOf, readUserAddress } from "@oxide/l1-contracts"
+import { readNameOf, readUserAddress } from "@obsidion/l1-contracts/name_registry.js"
 
 /** The supported L1 targets: mainnet, Sepolia, and local anvil (plan Q9). */
 export function chainFor(chainId: bigint): Chain {

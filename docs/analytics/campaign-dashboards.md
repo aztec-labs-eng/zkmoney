@@ -25,7 +25,7 @@ After a tag is reserved, a user reaches the wallet by one of four routes. The da
 
 `campaign_tag_earned` is a durable milestone: `user.tag_earned_at` and `user.tag_earned_camp` (migration 0020) are stamped once, when the entitlement sync first sees the user in a camp, and never move. The migration backfills tags earned before it from the earlier of the past-user claim and the first credited referral.
 
-The campaign cannot see a payment or an activation. The wallet reports those only from browsers that granted its opt-in analytics consent (`packages/web-wallet/src/lib/analytics.ts`; panels in [dashboards.md §1b](./dashboards.md#1b-registration-deposit-deposit-to-skip)), so wallet-side counts are a floor, not every activation.
+The campaign cannot see a payment or an activation. The wallet reports those only from browsers that granted its opt-in analytics consent (`packages/front-core/src/engine/telemetry/usage.ts`; panels in [dashboards.md §1b](./dashboards.md#1b-registration-deposit-deposit-to-skip)), so wallet-side counts are a floor, not every activation.
 
 ## Go/no-go thresholds (launch window)
 

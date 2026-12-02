@@ -1,10 +1,6 @@
 // @vitest-environment node
 /** The error table: each failure's kind, where it shows, and what it had charged. */
-import {
-  RootPasskeyRequiredError,
-  RotationFlowError,
-  type BackupFundingOutcome,
-} from "@obsidion/front-core"
+import { RotationFlowError, type BackupFundingOutcome, WalletError } from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
@@ -21,17 +17,17 @@ import {
 } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
+  LeftoverPasskeyError,
   backupFailure,
   charged,
   failureLine,
   failureScreen,
   stateFailure,
   type BackupStep,
-} from "../../../src/features/backupPasskey/backupFailure"
-import { LeftoverPasskeyError } from "../../../src/features/backupPasskey/backupPasskeyAdd"
-import { panelCopy } from "../../../src/features/backupPasskey/backupPasskeyCopy"
-import { DepositReadError } from "../../../src/features/deposit/depositReadErrors"
-import { sent, signedRecord } from "../../support/backupAdd"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const IPHONE = parseUserAgent({
@@ -42,7 +38,7 @@ const IPHONE = parseUserAgent({
 const paid = (outcome: BackupFundingOutcome = "pending") =>
   signedRecord({ phase: "published", ...sent(5, { outcome }) })
 const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
-  failureScreen(backupFailure(error, step, record))
+  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, record))
 
 describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
@@ -55,24 +51,26 @@ describe("backupFailure", () => {
         "changed",
       ],
       [new BackupSetConflictError("nonce", [], []), "changed"],
-      [new RootPasskeyRequiredError(), "first-passkey"],
+      [new WalletError("account.firstPasskeyRequired"), "first-passkey"],
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
       [new RotationFlowError("funding-open", "open"), "funding-open"],
       [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
       [new DepositReadError("not a token"), "deposit-read"],
       [new Error("rpc"), "unknown"],
     ]
-    for (const [error, kind] of kinds) expect(backupFailure(error, "approve").kind).toBe(kind)
+    for (const [error, kind] of kinds)
+      expect(backupFailure(error, "approve", BACKUP_PASSKEY).kind).toBe(kind)
   })
 
   it("reads the cause of a failure after creation, and marks the passkey it left", () => {
     const failure = backupFailure(
       new LeftoverPasskeyError(new BackupCredentialIdLengthError(9)),
       "add",
+      BACKUP_PASSKEY,
     )
     expect(failure).toMatchObject({ kind: "credential-too-long", leftover: true })
-    expect(backupFailure(markPasskeyWritten(closed()), "add").leftover).toBe(true)
-    expect(backupFailure(closed(), "add").leftover).toBe(false)
+    expect(backupFailure(markPasskeyWritten(closed()), "add", BACKUP_PASSKEY).leftover).toBe(true)
+    expect(backupFailure(closed(), "add", BACKUP_PASSKEY).leftover).toBe(false)
   })
 })
 
@@ -106,8 +104,9 @@ describe("failureScreen", () => {
   it("sends a missing route to the network's sheet and a backup session to the first passkey's", () => {
     expect(screen(new RotationRouteNotLiveError("off"), "approve")).toBe("unavailable")
     expect(screen(new RotationRouteNotLiveError("off"), "resume")).toBe("inline")
-    expect(screen(new RootPasskeyRequiredError(), "resume")).toBe("firstPasskey")
-    expect(screen(new RootPasskeyRequiredError(), "move")).toBe("firstPasskey")
+    const firstPasskey = new WalletError("account.firstPasskeyRequired")
+    expect(screen(firstPasskey, "resume")).toBe("firstPasskey")
+    expect(screen(firstPasskey, "move")).toBe("firstPasskey")
   })
 
   it("raises another device's change over a tap, and leaves the driver's run to retry it", () => {
@@ -132,7 +131,7 @@ describe("failureScreen", () => {
 })
 
 describe("failureLine", () => {
-  const line = (error: unknown) => failureLine(backupFailure(error, "add"))
+  const line = (error: unknown) => failureLine(backupFailure(error, "add", BACKUP_PASSKEY))
 
   it("names a credential id the account cannot store, and shows a deposit read's own words", () => {
     expect(line(new BackupCredentialIdLengthError(129))).toBe(panelCopy.credentialIdTooLong)

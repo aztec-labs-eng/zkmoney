@@ -2,16 +2,23 @@ import React from "react"
 import { createRoot } from "react-dom/client"
 import { missingBrowserFeatures } from "./browserSupport"
 import { prefetchProfile } from "./config/profilePrefetch"
-import { captureInboundInvite } from "./features/invite/inboundInvite"
-import { captureLandingSource } from "./lib/trafficSource"
+import { errorMessage } from "./errors/catalog"
+import { captureInboundInvite } from "@obsidion/wallet-features/flows/invite/inboundInvite"
+import { captureLanding, type Landing } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { importOrReload } from "./platform/moduleDownload"
-import { RESET_PATH, ResetScreen } from "./ui/ResetScreen"
-import { UnsupportedBrowser } from "./ui/UnsupportedBrowser"
-import { FREEZES, isFrozen, reloadAtFreeze, showFreezePage } from "./upgradeFreeze"
+import { deviceStash } from "./platform/storage/rollupStorage"
+import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
+import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
 
-// A separate chunk, so `/reset` still loads when the wallet's own modules fail.
-const WalletBoot = React.lazy(() => importOrReload(() => import("./walletBoot")))
+// A separate chunk, so `/reset` still loads when the wallet's own modules fail. Loading it starts
+// the wallet's boot, once per page.
+const walletBoot = (landing: Landing) =>
+  React.lazy(() =>
+    importOrReload(() => import("./walletBoot")).then(({ startWalletBoot }) => ({
+      default: startWalletBoot(landing),
+    })),
+  )
 // The launcher's settings page, in its own chunk too. Spelled inline so every other build folds the
 // check to false and drops the chunk.
 const DesktopSettings =
@@ -36,8 +43,7 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
       return (
         <div style={{ padding: 24, fontFamily: "monospace", color: "#f66" }}>
           <p>zk.money failed to start:</p>
-          {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-          <pre style={{ whiteSpace: "pre-wrap" }}>{this.state.error.message}</pre>
+          <pre style={{ whiteSpace: "pre-wrap" }}>{errorMessage(this.state.error)}</pre>
         </div>
       )
     }
@@ -47,8 +53,8 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 
 function startWallet() {
   const missing = missingBrowserFeatures()
-  captureLandingSource()
-  captureInboundInvite()
+  const WalletBoot = walletBoot(captureLanding())
+  captureInboundInvite(deviceStash, window.location.href, Date.now())
 
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -71,9 +77,4 @@ function startWallet() {
   )
 }
 
-if (FREEZES && isFrozen()) {
-  void showFreezePage()
-} else {
-  if (FREEZES) reloadAtFreeze()
-  startWallet()
-}
+startWallet()

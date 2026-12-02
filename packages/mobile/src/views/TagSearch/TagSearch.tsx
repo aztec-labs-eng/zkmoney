@@ -1,7 +1,7 @@
 import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { Keyboard, StyleSheet } from "react-native"
-import { Announced, Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
+import { Disc, GradientSpinner, ListRow, SearchField, size } from "@obsidion/mobile-ds"
 import {
   asksRegistry,
   filterContacts,
@@ -10,11 +10,11 @@ import {
   type Person,
 } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
-import { failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { afterFindTag, type TagCheck } from "../../logic/pay/pay"
+import type { Reports } from "../../logic/report/report"
 import { ContactItem } from "../ContactItem/ContactItem"
-import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./TagSearch.copy"
 
 /** A tag is looked up once the user stops typing. */
@@ -28,13 +28,6 @@ interface Props {
   ownTag?: string
   /** Opens someone the search found. */
   onOpen(person: Person): void
-  /** Opens Contacts from a row under what the search found. Contacts' own field has none. */
-  onAll?(): void
-  onFocusChange?(focused: boolean): void
-  /** Contacts' own field: no button beside it. */
-  alone?: boolean
-  /** The field takes no typing, while no account is open to search for. */
-  disabled?: boolean
 }
 
 /** Whoever the registry names for a typed tag the book lacks, asked once the user stops typing. */
@@ -66,23 +59,11 @@ export function useTagLookup(
   return lookupOf(contacts, query, ownTag, looked)
 }
 
-/** The web's @tag search: the contacts it matches, then whoever the registry finds for the tag. */
-export function TagSearch({
-  engine,
-  contacts,
-  ownTag,
-  onOpen,
-  onAll,
-  onFocusChange,
-  alone,
-  disabled,
-}: Props) {
+/** Contacts' @tag search: the contacts it matches, then whoever the registry finds for the tag. */
+export function TagSearch({ engine, contacts, ownTag, onOpen }: Props) {
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
   const lookup = useTagLookup(engine, contacts, query, ownTag)
-
-  useEffect(() => onFocusChange?.(focused), [focused, onFocusChange])
-  useEffect(() => () => onFocusChange?.(false), [onFocusChange])
 
   const leave = () => {
     setQuery("")
@@ -102,9 +83,8 @@ export function TagSearch({
       focused={focused}
       onFocusChange={setFocused}
       label={copy.label}
-      placeholder={alone ? copy.placeholderAlone : copy.placeholder}
-      alone={alone}
-      disabled={disabled}
+      placeholder={copy.placeholder}
+      alone
       results={
         shown && (
           <>
@@ -115,19 +95,7 @@ export function TagSearch({
                 onPress={() => open({ tag: contact.tag })}
               />
             ))}
-            <LookupRow lookup={lookup} onOpen={open} />
-            {onAll && (
-              <ListRow
-                size="large"
-                leading={<Disc icon="person" tone="control" size={size.avatar} />}
-                title={copy.all.title}
-                subtitle={copy.all.subtitle}
-                onPress={() => {
-                  leave()
-                  onAll()
-                }}
-              />
-            )}
+            <LookupRow lookup={lookup} reports={engine.reports} onOpen={open} />
           </>
         )
       }
@@ -135,7 +103,15 @@ export function TagSearch({
   )
 }
 
-export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: Person): void }) {
+export function LookupRow({
+  lookup,
+  reports,
+  onOpen,
+}: {
+  lookup: Lookup
+  reports: Reports
+  onOpen(person: Person): void
+}) {
   switch (lookup.kind) {
     case "none":
       return null
@@ -164,12 +140,20 @@ export function LookupRow({ lookup, onOpen }: { lookup: Lookup; onOpen(person: P
           announce
         />
       )
+    case "not-upgraded":
+      return (
+        <ListRow
+          size="large"
+          leading={<Disc icon="user-unfollow" tone="control" size={size.avatar} />}
+          title={fill(copy.notUpgraded.title, { tag: lookup.tag })}
+          subtitle={copy.notUpgraded.lead}
+          announce
+        />
+      )
     case "failed":
       return (
         <ListRow size="large">
-          <Announced tone="bad" style={styles.failure}>
-            {failureWords(lookup.failure, failureCopy)}
-          </Announced>
+          <FailureMessage failure={lookup.failure} reports={reports} style={styles.failure} />
         </ListRow>
       )
     case "looking-up":

@@ -37,7 +37,6 @@ import {
   createClassArtifactResolver,
   createWithdrawEventSource,
   ContractService,
-  createNode,
   createTransferEventSource,
   discoverFrozenEscrows,
   encodePaylinkInline,
@@ -83,6 +82,7 @@ import {
   type SourceRefundRuntime,
   type SourceSipaScan,
 } from "./protocol"
+import { createSourceNode } from "./node"
 import { encodeSipaDeploy, registrationDeposit, resolverDeposit } from "./sipa"
 import { fresh, memoryStorage, takeTurn } from "./stores"
 
@@ -212,7 +212,7 @@ function holdableNode(node: AztecNode) {
 }
 
 export const open: SourceGenerationModule["open"] = async (params) => {
-  const { node, hold } = holdableNode(createNode(params.nodeUrl, params.nodeApiKey))
+  const { node, hold } = holdableNode(createSourceNode(params.nodeUrl, params.nodeApiKey))
   const { rollupAddress } = await node.getL1ContractAddresses()
   const store = await createPxeStore(rollupAddress.toString(), undefined)
   let wallet: ObsidionWallet

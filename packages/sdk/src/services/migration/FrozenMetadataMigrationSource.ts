@@ -1,12 +1,12 @@
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import type { FunctionCall } from "@aztec-labs/stdlib/abi"
 import { TxHash, TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
-import { broadcastL1Operation } from "@oxide/oxide-client/broadcaster_calls.js"
+import { broadcastL1Operation } from "@obsidion/app-client/broadcaster_calls.js"
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import {
   L1OperationCondition,
   type BroadcastL1Operation,
-} from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import type {
   FrozenMigrationFundingBatch,
   FrozenRefundKind,
@@ -16,6 +16,7 @@ import type {
 } from "@obsidion/core/types"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
+import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
 import type {
   MetadataMigrationSource,
   MetadataMigrationServiceOptions,
@@ -459,7 +460,7 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
           source: o.runtime.identity,
           destination: [
             o.destination.portal,
-            o.destination.factory,
+            sipaFactoryOf(o.destination.generation, OxideSipaIntent.Deposit),
             String(o.destination.rollupVersion),
             o.destinationAsset,
             o.registered.user.toString(),
@@ -824,6 +825,14 @@ export class FrozenMetadataMigrationSource implements MetadataMigrationSource {
     // The subsidy's floor read now: its owner can raise it.
     await o.runtime.minimumMigratedAmount?.({ fresh: true })
     const minimumAmount = await this.batchMinimum()
+    // An unsent batch planned for other deployments is planned again for these.
+    for (let index = 0; ; index++) {
+      const id = `remaining-${index}`
+      const batch = await o.batches.get(id)
+      if (!batch) break
+      if (!batch.abandoned && !batch.broadcastTx && batch.binding !== this.identity)
+        await o.batches.set(id, { ...batch, abandoned: true })
+    }
     // An unsent batch whose selection lost an id, or that is not on the current route, or that is
     // below the subsidy's floor now, is planned again. A sent batch stays: its refund is valid on
     // chain.

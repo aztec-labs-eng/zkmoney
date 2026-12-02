@@ -6,20 +6,21 @@
 # as they arrive, so each kind starts as soon as what it needs is built.
 #
 #   make fast    everything a pull request's CI runs
-#   make full    that, the v5 migration suite and the reader provisioner's suites (the ci-full label, and every push
-#                to main)
+#   make full    that, the v5 migration suite and the app e2e suites (the ci-full label, and every push to main)
 #   make build   every build step, no tests queued
 #
 # The graph. Keep this diagram in step with the targets below whenever you change one:
 #
 #   deps ─┬─ oxide-build ─┬─ web-deps ─┬─ unit-tests (also waits for desktop-deps)
-#         │               │            └─ app-builds
+#         │               │            ├─ app-builds
+#         │               │            └─ v5-deps (its runner fetch imports the workspace packages' dists)
 #         ├─ contracts ───┴─ e2e-runtime ─┬─ chain-tests (also waits for web-deps)
-#         │               │               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
-#         │               │               └─ v5-tests (full only; also waits for web-deps and v5-deps)
-#         │               └─ v5-deps (its runner fetch imports @oxide/migration-lib)
-#         ├─ isolated-tests (full only)
+#         │                               ├─ e2e-world (also waits for web-deps) ── wallet-dist ── e2e-tests
+#         │                               ├─ app-deps ── app-tests (full only; also waits for web-deps and v5-deps)
+#         │                               └─ v5-tests (full only; also waits for web-deps and v5-deps)
 #         └─ desktop-deps
+#
+#   toolchain (beside deps) ── contracts, oxide-build
 #
 # oxide-build (the vendored oxide packages, rebuilt only when the pin moves) and contracts are what e2e-runtime builds
 # from, so it never waits on the workspace's own builds (web-deps).
@@ -27,8 +28,10 @@
 # Each output has one target, and only that target writes it: a later step or a test reads what the targets before it
 # built and never rebuilds or deletes it.
 #
-# The Aztec toolchain is no target: contracts, oxide-build and e2e-runtime install it only to compile what their cache
-# lacks, and v5-deps for the local network its suite starts.
+# The Aztec toolchain is a target on a full run, ahead of every step that runs forge: its installer's foundryup refuses
+# to replace a forge that is running, and fails the step that called it. contracts and oxide-build wait for it, and
+# every other step and test waits for one of them. A fast run skips it; contracts installs it only to compile what its
+# cache lacks.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := fast
@@ -64,7 +67,7 @@ endef
 
 fast: unit-tests chain-tests e2e-tests app-builds
 
-full: fast v5-tests isolated-tests
+full: fast v5-tests app-tests
 
 build: oxide-build web-deps desktop-deps e2e-runtime e2e-world wallet-dist app-builds
 
@@ -80,18 +83,22 @@ deps:
 desktop-deps: deps
 	$(call build,$@,desktop_deps)
 
-contracts: deps
+# The Aztec toolchain, on a full run (v5-deps and app-deps need it), before anything runs forge.
+toolchain:
+	$(call build,$@,toolchain_step)
+
+contracts: deps toolchain
 	$(call build,$@,contracts)
 
 # The web wallet's dependency closure, pnpm build:web-deps.
-oxide-build: deps
+oxide-build: deps toolchain
 	$(call build,$@,oxide_build)
 
 web-deps: contracts oxide-build
 	$(call build,$@,web_deps)
 
-# The other web apps' production builds: auth-web, desktop-download-web, marketing-web, mobile-engine, web-bench
-# and web-faucet.
+# The other web apps' production builds: auth-web, desktop-download-web, marketing-web, mobile-engine and
+# web-faucet.
 app-builds: web-deps
 	$(call build,$@,app_builds)
 
@@ -108,8 +115,13 @@ wallet-dist: e2e-world
 	$(call build,$@,wallet_dist)
 
 # The v5 migration suite's v5 bundle and Oxide's pinned v5 source runner, fetched with the tokens its container lacks.
-v5-deps: oxide-build
+# Its runner fetch runs under plain tsx, which reads @obsidion/migration-lib and @obsidion/l1-contracts from dist.
+v5-deps: web-deps
 	$(call build,$@,v5_deps)
+
+# The app e2e suites' anvil (the Aztec toolchain's) and Oxide's bridge e2e harness, which reads @oxide/noir-contracts.js.
+app-deps: e2e-runtime
+	$(call build,$@,app_deps)
 
 #==============================================================================
 # TESTS
@@ -127,14 +139,15 @@ chain-tests: web-deps e2e-runtime
 e2e-tests: wallet-dist
 	$(call test,$@,e2e)
 
-# The reader provisioner's suites, in a container of their own that installs psql and a server.
-isolated-tests: deps
-	$(call test,$@,isolated)
-
 # The v5 migration suite, on a local network in a container of its own.
 v5-tests: web-deps e2e-runtime v5-deps
 	$(call test,$@,v5)
 
-.PHONY: fast full build deps desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world wallet-dist \
-	v5-deps \
-	unit-tests chain-tests e2e-tests v5-tests isolated-tests
+# The app e2e suites moved from Oxide, each on its own anvil and Aztec node in a container of its own. The inter-rollup
+# migration suite reads Oxide's pinned v5 source runner that v5-deps fetches.
+app-tests: web-deps app-deps v5-deps
+	$(call test,$@,app)
+
+.PHONY: fast full build deps toolchain desktop-deps contracts oxide-build web-deps app-builds e2e-runtime e2e-world \
+	wallet-dist v5-deps app-deps \
+	unit-tests chain-tests e2e-tests v5-tests app-tests

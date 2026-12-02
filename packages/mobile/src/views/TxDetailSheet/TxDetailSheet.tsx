@@ -1,5 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
+import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
@@ -11,52 +12,83 @@ import {
   Icon,
   Sheet,
   SheetHead,
+  shortHash,
   size,
   space,
   StatusBadge,
+  Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import {
-  expiryLabel,
-  figure,
-  rowView,
-  sheetHead,
-  sheetStatus,
-  truncateMiddle,
-} from "../../logic/activity/activity"
+import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logic/activity/activity"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
+import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import { copy } from "./TxDetailSheet.copy"
 
-/** A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status. */
+/**
+ * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
+ * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
+ * place.
+ */
 export function TxDetailSheet({
+  engine,
   item,
   onClose,
   contact,
 }: {
+  engine: EngineClient
   item: ActivityItem
   onClose(): void
-  /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
-  contact?: { tag: string; open(): void }
+  /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
+  contact?: { name: string; open(): void }
 }) {
+  const [cancelling, setCancelling] = useState(false)
+  const run = useCancelLink(engine, item)
+  // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
+  if (cancelling) {
+    return (
+      <Sheet onClose={run.closable ? onClose : undefined}>
+        <CancelLink
+          run={run}
+          item={item}
+          reports={engine.reports}
+          onKeep={() => setCancelling(false)}
+          onClose={onClose}
+        />
+      </Sheet>
+    )
+  }
   const now = Date.now()
   const head = sheetHead(item)
   const status = sheetStatus(item)
   const amount = figure(item)
   const { tx } = item
-  const date = item.pending ? copy.noValue : rowTime(item.ts, now)
+  // A bridge is dated from its L1 transfer or its burn, while it waits on the other side.
+  const dated = !item.pending || item.kind === "withdrawal" || item.kind === "deposit"
+  const date = dated ? rowTime(item.ts, now) : copy.noValue
   const hash: DetailItem = tx
     ? {
         label: copy.row.txHash,
         value: <HashLink hash={tx.hash} onPress={() => void Linking.openURL(tx.url)} />,
-        spoken: truncateMiddle(tx.hash, 12),
+        spoken: shortHash(tx.hash),
       }
     : [copy.row.txHash, copy.noValue]
+  const error = item.kind === "transfer" || item.kind === "paylink" ? item.error : undefined
   const badge: DetailItem = {
     label: copy.row.status,
-    value: <StatusBadge {...status} />,
-    spoken: status.label,
+    value: error ? (
+      <View style={styles.reason}>
+        <StatusBadge {...status} />
+        <Text variant="caption" tone="secondary" align="right">
+          {error}
+        </Text>
+      </View>
+    ) : (
+      <StatusBadge {...status} />
+    ),
+    spoken: error ? `${status.label}, ${error}` : status.label,
   }
   const note: DetailItem[] = item.note ? [[copy.row.note, item.note]] : []
   const rows: DetailItem[] =
@@ -74,6 +106,7 @@ export function TxDetailSheet({
         ]
       : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
+  const cancellable = item.kind === "paylink" && item.cancellable
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
     onClose()
@@ -85,8 +118,9 @@ export function TxDetailSheet({
         subtitle={head.subtitle}
         mark={<Mark item={item} />}
         markAction={
-          contact && "name" in rowView(item).avatar
-            ? { label: fill(copy.openContact, { tag: contact.tag }), onPress: contact.open }
+          // A pending transfer's mark is a clock, not the person.
+          contact && (item.kind !== "transfer" || "name" in rowView(item).avatar)
+            ? { label: fill(copy.openContact, { name: contact.name }), onPress: contact.open }
             : undefined
         }
         onClose={onClose}
@@ -107,6 +141,9 @@ export function TxDetailSheet({
           </View>
         </View>
       )}
+      {cancellable && (
+        <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
+      )}
     </Sheet>
   )
 }
@@ -125,4 +162,5 @@ function Mark({ item }: { item: ActivityItem }) {
 const styles = StyleSheet.create({
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
+  reason: { alignItems: "flex-end", gap: space[4], flexShrink: 1 },
 })

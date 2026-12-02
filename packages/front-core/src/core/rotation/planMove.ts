@@ -103,6 +103,7 @@ export function withNotes(shape: SpendShape, amounts: readonly bigint[]): SpendS
  * remainder is one unproven attempt of the cap.
  */
 export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits): MovePlan {
+  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
   if (cap <= 0n) throw new Error("planMove: the chunk cap must be positive")
   const notes = [...shape.notes].sort(descending)
   const pool = deposits.kind === "exact" ? [...deposits.amounts].sort(ascending) : undefined
@@ -140,6 +141,22 @@ export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits)
     chunks,
     m: chunks.length,
     bound: spentDeposits && chunks.length > 1 ? "upper" : "exact",
+  }
+}
+
+/**
+ * The shape once one transfer of `amount` leaves it, as the token spends: its largest notes first,
+ * then the deposits behind them, the change back as a note.
+ */
+export function spentShape(shape: SpendShape, amount: bigint): SpendShape {
+  const notes = [...shape.notes].sort(descending)
+  const taken = notes.reduce((t, note, i) => (i < MOVE_NOTES_PER_CHUNK ? t + note : t), 0n)
+  const fromDeposits = amount > taken ? min(amount - taken, shape.depositTotal) : 0n
+  spend(notes, undefined, amount - fromDeposits)
+  return {
+    notes,
+    depositTotal: shape.depositTotal - fromDeposits,
+    balance: shape.balance - amount,
   }
 }
 

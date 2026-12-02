@@ -1,6 +1,10 @@
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
-import { encodeRecord, registrationId, type PendingRegistrationRecord } from "@obsidion/front-core"
-import type { Session } from "../../../src/session/session"
+import {
+  encodeRecord,
+  registrationId,
+  type PendingRegistrationRecord,
+  type Session,
+} from "@obsidion/front-core"
 import { DEMO_L2_ADDRESS, DEMO_L1_TOKEN, DEMO_L1_FUNDER } from "../../../src/dev/demoFixtures"
 import { SIPA, field } from "./data"
 
@@ -23,6 +27,8 @@ export async function seedRegistration(session: Session, kind: string) {
     tag: "demo",
     nameHash: field("11") as `0x${string}`,
     l2Address: DEMO_L2_ADDRESS as `0x${string}`,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     l1ChainId: session.page.config.l1ChainId,
     sipaAddress: SIPA,
     fee,

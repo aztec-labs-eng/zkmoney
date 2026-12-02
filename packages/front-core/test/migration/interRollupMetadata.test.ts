@@ -4,13 +4,12 @@ import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { zeroHash, type Address, type Hex } from "viem"
+import { CANONICAL_ENTRY_POINT_V08, computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import {
-  CANONICAL_ENTRY_POINT_V08,
-  computeUserOpHash,
   decodeMetadataUpdateIntentData,
   decodeUserRecordMetadata,
   userRecordStateHash,
-} from "@oxide/l1-contracts"
+} from "@obsidion/l1-contracts/account_metadata_registry.js"
 import {
   MetadataMigrationService,
   type MetadataMigrationServiceOptions,
@@ -25,7 +24,7 @@ import { selfSipaResolverKeys } from "../../src/oxide/oxideAccountKeys"
 import { MetadataMigrationController } from "../../src/core/migration/MetadataMigrationController"
 import { WITHDRAW_RELAYER_TIP as TIP } from "@obsidion/core/constants"
 import type { MigrationFundingBatch } from "@obsidion/core/types"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 
 // Real wallet codecs, bootstrap assembly, source adapter and durable driver. Contract responses
 // and source proofs are synthetic. This does not implement or claim compatibility with Aztec v6.
@@ -70,7 +69,7 @@ function fixture() {
     nameRegistry: addr(1),
     metadataRegistry: addr(2),
     controller: addr(3),
-    factory: addr(4),
+    generation: { depositSIPAFactory: addr(4), addPasskeySIPAFactory: addr(76) },
     forwardingTable: addr(73),
     portal: addr(5),
     implementation: addr(6),
@@ -96,7 +95,16 @@ function fixture() {
     nonce: 0n,
   }
   const readContract = vi.fn(
-    async ({ functionName, args }: { functionName: string; args?: any[] }) => {
+    async ({
+      address,
+      functionName,
+      args,
+    }: {
+      address?: string
+      functionName: string
+      args?: any[]
+    }) => {
+      const addPasskey = address === destination.generation.addPasskeySIPAFactory
       switch (functionName) {
         case "accountMetadataRegistry":
           return state.registry
@@ -110,8 +118,8 @@ function fixture() {
           return state.nonce
         case "getUserOpHash":
           return computeUserOpHash(31337, CANONICAL_ENTRY_POINT_V08, args![0])
-        case "implementationFor":
-          return args?.[0] === 3 ? destination.implementation : addr(8)
+        case "IMPLEMENTATION":
+          return addPasskey ? destination.implementation : addr(8)
         case "nameOf":
           return field(9)
         case "bootstrapOwner":
@@ -119,17 +127,22 @@ function fixture() {
         case "metadataStateHash":
           return state.hash
         case "predictSIPA":
-          return args?.[0] === destination.implementation ? metadataSipa : depositSipa
+          return addPasskey ? metadataSipa : depositSipa
         // The table routes every intent to the destination portal; a metadata update tips more.
         case "rowFor":
-          return [destination.portal, addr(0), 0n, args?.[1] === 3 ? 5n : 2n]
+          return [
+            destination.portal,
+            addr(0),
+            0n,
+            args?.[1] === destination.generation.addPasskeySIPAFactory ? 5n : 2n,
+          ]
         case "TX_AMOUNT_CAP":
           return 10n ** 30n
         // The deposit subsidy deploys and sweeps the SIPA it derives from these.
         case "PORTAL":
           return destination.portal
         case "SIPA_FACTORY":
-          return destination.factory
+          return destination.generation.depositSIPAFactory
         case "ROLLUP_VERSION":
           return destination.rollupVersion
         case "isValidSignature":

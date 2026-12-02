@@ -1,12 +1,14 @@
 // @vitest-environment node
 /** The tag pick sheets' flow, over the real availability probe with the account service stubbed. */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { composeWireNameHash } from "@obsidion/front-core"
+import { composeWireNameHash, createSignupStash } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "../../../src/session/pageChain"
-import type { ProbePage } from "../../../src/features/registration/nameAvailability"
-import { createSignupStash } from "../../../src/features/registration/signupStash"
-import { openTagPickFlow, type TagPickDeps } from "../../../src/features/registration/tagPickFlow"
+import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
+import type { ProbePage } from "@obsidion/front-core"
+import {
+  openTagPickFlow,
+  type TagPickDeps,
+} from "@obsidion/wallet-features/flows/registration/tagPickFlow"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { fakeTabStash } from "../../support/tabStash"
 import { answered, testQuery } from "../../support/query"

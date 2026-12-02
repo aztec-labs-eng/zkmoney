@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { ETH_USD_FEED_DECIMALS } from "@oxide/oxide-client/eth_usd_price_feed.js"
-import { MultiStepExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
-import { decodeMultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { ETH_USD_FEED_DECIMALS } from "@obsidion/app-client/eth_usd_price_feed.js"
+import { MultiStepExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { decodeMultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { ConversionKind, ExecutorHolding } from "@obsidion/core/oxide"
-import { decodeFunctionData, getAddress, hexToBytes, parseGwei } from "viem"
+import { decodeFunctionData, getAddress, hexToBytes, isAddressEqual, parseGwei } from "viem"
 import type { Address, Hex, PublicClient, StateOverride } from "viem"
 import { mappingSlot } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
@@ -11,6 +11,7 @@ import { readHoldingRoute } from "../../../src/oxide/holdings/holdingDeployment.
 import { quoteMove } from "../../../src/oxide/holdings/moveQuote.js"
 import { quoteVaultSwap } from "../../../src/oxide/holdings/vaultSwapQuote.js"
 import { DAI, SKY_CONVERTER_ADAPTER, USDS, vaultHolding } from "./holdingFixtures.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const address = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "0")}`)
 const VAULT_A = address(0x7a0a)
@@ -63,7 +64,7 @@ function fakeChain({ assetB = DAI, capacity = undefined as bigint | undefined } 
       case "latestRoundData":
         return [0n, 3000n * 10n ** ETH_USD_FEED_DECIMALS, 0n, 1_800_000_000n, 0n]
       case "decimals":
-        return 18
+        return isAddressEqual(at, FEED) ? Number(ETH_USD_FEED_DECIMALS) : 18
       case "asset":
         return at === VAULT_A ? DAI : assetB
       case "balanceOf": {
@@ -94,14 +95,14 @@ function fakeChain({ assetB = DAI, capacity = undefined as bigint | undefined } 
       },
     ]
   }
-  return {
+  return withMulticall({
     routes,
     getChainId: async () => 1,
     readContract,
     simulateBlocks,
     getBlock: async () => ({ number: 7n, baseFeePerGas: parseGwei("10"), timestamp: 1n }),
     estimateMaxPriorityFeePerGas: async () => parseGwei("1"),
-  } as unknown as PublicClient & { routes: bigint[] }
+  }) as unknown as PublicClient & { routes: bigint[] }
 }
 
 async function routes(client: PublicClient, b: ConversionKind = "None") {

@@ -11,17 +11,13 @@ import {
   scannedRow,
   type Database,
   type MemoryBackend,
-} from "@obsidion/front-core"
-import {
-  closeSession,
   openSession,
-  openedSession,
-  switchSession,
   type Namespace,
   type Session,
-} from "../../src/session/session"
+} from "@obsidion/front-core"
+import { switchSession } from "../../src/session/session"
 import { pageSessionDeps } from "../../src/app/sessionDeps"
-import { testPage } from "../support/page"
+import { testPage, closeTestSession, openedTestSession } from "../support/page"
 
 // A page serves one account: every test here opens "a" as it.
 const a = { id: "a", prefix: "a." }
@@ -58,13 +54,13 @@ const opened: Session[] = []
 /** The namespace's session over `db`, not current. */
 const sessionOn = (namespace: Namespace, db: Database) => {
   // Assigned, not spread: the deps' getters read config only when the session does.
-  const open = openSession(Object.assign(deps(namespace), { database: db }))
+  const open = openSession(Object.assign(deps.open(namespace), { database: db }))
   opened.push(open)
   return open
 }
 
 /** The database `switchSession` opens sessions over. */
-const pageDb = () => deps(anonymous).database
+const pageDb = () => deps.open(anonymous).database
 
 /** A fresh page's storage. */
 const page = () => {
@@ -73,7 +69,7 @@ const page = () => {
 }
 
 afterEach(() => {
-  closeSession()
+  closeTestSession()
   for (const open of opened.splice(0)) open.close()
   vi.restoreAllMocks()
 })
@@ -89,7 +85,7 @@ describe("switchSession", () => {
   it("returns the open session for the same account", () => {
     const first = switchSession(a, deps)
     expect(switchSession(a, deps)).toBe(first)
-    expect(openedSession.get()).toBe(first)
+    expect(openedTestSession()).toBe(first)
   })
 
   it("never opens another account's session on this page, and says so", () => {
@@ -97,10 +93,10 @@ describe("switchSession", () => {
     const first = switchSession(a, deps)
     expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(first)
     // Signed out in between: the page still served "a".
-    closeSession()
+    closeTestSession()
     const open = switchSession(anonymous, deps)
     expect(switchSession({ id: "b", prefix: "b." }, deps)).toBe(open)
-    expect(openedSession.get()?.namespace.id).toBeNull()
+    expect(openedTestSession()?.namespace.id).toBeNull()
     expect(error).toHaveBeenCalledTimes(2)
   })
 
@@ -109,7 +105,7 @@ describe("switchSession", () => {
     await vi.waitFor(() => expect(before.transfers.view.get().loaded).toBe(true))
     const after = switchSession(a, deps)
     expect(after === before).toBe(false)
-    expect(openedSession.get()).toBe(after)
+    expect(openedTestSession()).toBe(after)
     await commitRow(pageDb(), "", "0xab1e")
     expect(before.transfers.view.get().records).toEqual([])
   })
@@ -144,10 +140,10 @@ describe("switchSession", () => {
     await vi.waitFor(() => expect(open.transfers.view.get().loaded).toBe(true))
     await commitRow(db, "a.", "0xa1")
     expect(open.transfers.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
-    closeSession()
+    closeTestSession()
     await commitRow(db, "a.", "0xa2")
     expect(open.transfers.view.get().records.map((r) => r.id)).toEqual(["0xa1"])
-    expect(openedSession.get()).toBeNull()
+    expect(openedTestSession()).toBeNull()
   })
 
   it("carries an account's registrations with the page's side keys, and refuses a visitor's", async () => {
@@ -158,6 +154,8 @@ describe("switchSession", () => {
       tag: "alice",
       nameHash: "0x11",
       l2Address: "0x22",
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 1,
       sipaAddress: sipa,
       fee: "10",

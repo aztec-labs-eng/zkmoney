@@ -5,7 +5,7 @@
 // Usage: pnpm build:android <pin>
 import { cpSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { ANDROID_SLICES, linkShared, loadPin, pkg, root, sha256 } from "./lib.mjs"
+import { ANDROID_SLICES, bundleCrs, linkShared, loadPin, pkg, root, sha256 } from "./lib.mjs"
 
 const [pinName] = process.argv.slice(2)
 if (!pinName) {
@@ -38,6 +38,8 @@ const built = ANDROID_SLICES.map((slice) => {
   cpSync(library, shipped)
   return { abi, ndk, minApi, check, sha256: sha256(shipped), bytes: statSync(shipped).size }
 })
+
+bundleCrs(pin, dist)
 
 // The record of this build: each library's hash, to compare builds by, and the NDK it linked with.
 writeFileSync(

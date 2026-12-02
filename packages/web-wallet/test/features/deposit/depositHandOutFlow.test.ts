@@ -14,19 +14,18 @@ import {
   openDatabase,
   service,
   type SipaDeposit,
+  type SipaKeys,
 } from "@obsidion/front-core"
 import type { Address } from "viem"
 import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
-import { AddressesPublishingError } from "../../../src/features/deposit/addressesPublishing"
-import { openDepositHandOutFlow } from "../../../src/features/deposit/depositHandOutFlow"
+import { openDepositHandOutFlow } from "@obsidion/wallet-features/flows/deposit/depositHandOutFlow"
 import {
   createSipaAddresses,
   type SipaAddresses,
-} from "../../../src/features/deposit/sipaAddresses"
-import type { SipaKeys } from "../../../src/features/deposit/sipaRail"
-import type { DepositAddress } from "../../../src/features/sipa/depositTarget"
-import { defaultConfig } from "../../support/page"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import { defaultConfig, testPlatform } from "../../support/page"
 import { answered } from "../../support/query"
+import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
 const ACCOUNT = `0x${"a1".repeat(32)}`
 const ADDRESS = "0x00000000000000000000000000000000000000c1" as Address
@@ -43,7 +42,7 @@ function fakeSource() {
   const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
   const source: Source = {
     async depositAddress(_tag, opts) {
-      if (opts?.publishingLimit === 0) throw new AddressesPublishingError()
+      if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
       return new Promise((resolve, reject) => {
         pending.push({ resolve, reject })
         opts?.signal?.addEventListener("abort", () => reject(new WalletError("aborted")))
@@ -72,8 +71,13 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
 
 function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
   const records = memoryStore({ records: held })
-  const live = () => ({ handle: "alice", account: ACCOUNT, addresses: source, sheetOpen })
-  const flow = openDepositHandOutFlow(live, records.readonly, String)
+  const flow = openDepositHandOutFlow(
+    () => ({ sheetOpen }),
+    () => ({ handle: "alice", account: ACCOUNT, addresses: source }),
+    records.readonly,
+    String,
+    testPlatform(),
+  )
   const screen = new AbortController()
   flow.start(screen.signal)
   return { flow, screen, records }
@@ -119,7 +123,7 @@ describe("depositHandOutFlow", () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -142,7 +146,7 @@ describe("depositHandOutFlow", () => {
     let refuse = true
     const source: Source = {
       depositAddress: async () => {
-        if (refuse) throw new AddressesPublishingError()
+        if (refuse) throw new WalletError("deposit.addressesPublishing")
         return { address: ADDRESS, name: "alice", source: "derived" }
       },
     }
@@ -170,7 +174,7 @@ describe("depositHandOutFlow", () => {
       depositAddress: async () => {
         if (!refuse) return { address: ADDRESS, name: "alice", source: "derived" }
         refuse = false
-        throw new AddressesPublishingError()
+        throw new WalletError("deposit.addressesPublishing")
       },
     }
     const { flow } = open(source, [], true)
@@ -218,7 +222,11 @@ describe("the fake address source", () => {
       () => new Promise<never>(() => {}),
     )
     return createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: { oxideTuple: answered(TUPLE) },
+        now: () => Date.now(),
+      } as never,
       store: createSipaDeposits({
         db: openDatabase(memoryBackend()),
         account: true,
@@ -232,7 +240,7 @@ describe("the fake address source", () => {
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })
@@ -244,9 +252,9 @@ describe("the fake address source", () => {
   ] as const) {
     it(`${name}: refuses a pool read on an empty pool`, async () => {
       const source = await make()
-      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toBeInstanceOf(
-        AddressesPublishingError,
-      )
+      await expect(source.depositAddress("alice", { publishingLimit: 0 })).rejects.toMatchObject({
+        code: "deposit.addressesPublishing",
+      })
     })
 
     it(`${name}: a derivation waiting for the keys ends with its signal`, async () => {

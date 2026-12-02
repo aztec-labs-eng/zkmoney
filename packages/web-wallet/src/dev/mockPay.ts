@@ -6,9 +6,9 @@
 import { parseUnits, type Hex } from "viem"
 import type { RequestInlinePacket } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
-import { buildErc20TransferUri } from "../features/requests/eip681"
-import type { AccountlessResolveResult } from "../features/requests/accountlessRequest"
-import { holdPayment } from "../features/requests/unresolvedPayment"
+import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
+import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { holdPayment } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { DEMO_L1_TOKEN } from "./fakeL1Rpc"
 import { chainFor, type DemoMock } from "./demoMock"
 import type { PayMockName } from "../app/devRoutes"
@@ -71,6 +71,7 @@ export function payMock(
   name: string,
   query: URLSearchParams,
   config: WebWalletConfig,
+  now: () => number,
 ): DemoMock | undefined {
   const def = PAY_MOCKS[name as PayMockName]
   if (!def) return undefined
@@ -103,13 +104,13 @@ export function payMock(
     connected: true,
     // Every status read finds the bridge still pending, so nothing reads an origin chain.
     bridgeInProvider: {
-      ...mockBridgeIn(config, Date.now),
+      ...mockBridgeIn(config, now),
       status: async () => ({ status: "pending" }),
     },
     loaders: { ...originLoaders(config), accountlessRequest: async () => resolved },
     async seed(session) {
       const { page } = session
-      if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock")
+      if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock", page.now())
       const status = def.bridge?.status
       const record =
         status &&

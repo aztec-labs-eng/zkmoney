@@ -1,39 +1,84 @@
 // @vitest-environment node
 /**
- * The deposit screen's flow over a wallet Store the test writes: the steps held across the connect
- * picker and the account grant, the sheet the deposit modal shows, and what holds new funding.
+ * The deposit screen's flow over a wallet, the rail's reads and an owed registration the test
+ * writes: the steps held across the connect picker and the account grant, the sheet the deposit
+ * modal shows, the funds the watched address shows, the pool read on open, and what holds new
+ * funding.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { Hex } from "viem"
+import type { Address, Hex } from "viem"
+import { WalletError } from "@obsidion/core/errors"
+import type { SipaIntentName } from "@obsidion/core/oxide"
 import {
+  createProver,
   createUnresolvedSends,
   memoryBackend,
   memoryStore,
   openDatabase,
+  service,
   unresolvedSendState,
+  type DepositDisplayFacts,
+  type DepositTokenOption,
+  type IdentityView,
+  type PendingRegistrationRecord,
+  type RecordSet,
   type SipaDeposit,
+  type UnresolvedSend,
 } from "@obsidion/front-core"
-import type { L1WalletView } from "../../../src/session/l1Wallet"
 import {
   COPIED_MS,
   openDepositScreenFlow,
+  type DepositScreenDeps,
+  type DepositScreenFlow,
   type DepositScreenInputs,
-} from "../../../src/features/deposit/DepositScreen/depositScreenFlow"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
+import type { SipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import {
   depositScreenStart,
   type DepositScreenState,
-} from "../../../src/features/deposit/DepositScreen/depositScreenTransition"
+} from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"
 import {
   selectDepositHold,
   selectEntry,
   selectEntrySheet,
-} from "../../../src/features/deposit/depositScreenView"
-import type { SavedL1Wallet } from "../../../src/session/savedL1Wallets"
-import type { SentDeposit } from "../../../src/features/deposit/DepositFromWalletModal/DepositFromWalletModal"
+  selectQuote,
+} from "@obsidion/wallet-features/flows/deposit/depositScreenView"
+import type {
+  DepositAddress,
+  DepositTarget,
+  ShownAddress,
+} from "@obsidion/wallet-features/sipa/depositTarget"
+import type { SavedL1Wallet } from "@obsidion/front-core"
+import type { SentDeposit } from "@obsidion/wallet-features/deposit/sentDepositRecord"
+import type { L1WalletView } from "@obsidion/front-core"
+import { testPlatform } from "../../support/page"
+import { testQuery } from "../../support/query"
 
 const ACCOUNT = `0x${"a1".repeat(20)}` as Hex
 const OTHER = `0x${"b2".repeat(20)}` as Hex
 const SAVED = { address: OTHER, name: "Savings" } as SavedL1Wallet
+const SIPA = `0x${"5a".repeat(20)}` as Hex
+const SHOWN: ShownAddress = { address: SIPA, name: "alice" }
+const L2 = `0x${"cd".repeat(32)}`
+const coin = (symbol: string, n: number): DepositTokenOption => {
+  const address = `0x${n.toString(16).repeat(40)}` as Address
+  return { address, symbol, decimals: 18, settlesIn: address, swapped: false }
+}
+const DAI = coin("DAI", 0xd)
+const USDC = coin("USDC", 0xc)
+const FACTS: DepositDisplayFacts = {
+  fee: "0.25",
+  token: DAI.settlesIn,
+  sweepFeeAtomic: 25n * 10n ** 16n,
+  txAmountCap: 5_000n * 10n ** 18n,
+}
+
+/** A shown address whose broadcast has not landed: the publishing limit counts it. */
+const publishing = (n: number, state: "queued" | "landed" = "queued") =>
+  ({
+    sipaAddress: `0x${n.toString(16).padStart(40, "0")}`,
+    broadcast: { kind: "deposit", source: { type: "slot" }, state, createdAt: 1, failures: 0 },
+  } as SipaDeposit)
 
 const disconnected: L1WalletView = {
   account: null,
@@ -44,28 +89,112 @@ const disconnected: L1WalletView = {
   reopening: false,
 }
 
+/** Derivations the case answers in order, over an empty pool. */
+function addressSource() {
+  const pending: { resolve(a: DepositAddress): void; reject(e: unknown): void }[] = []
+  const depositAddress = async (_tag: string, opts?: { publishingLimit?: number }) => {
+    if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
+    return new Promise<DepositAddress>((resolve, reject) => pending.push({ resolve, reject }))
+  }
+  return { addresses: { depositAddress }, pending }
+}
+
+const sends = () =>
+  createUnresolvedSends({ page: openDatabase(memoryBackend()), namespace: "test/" })
+
+/** The account's claim of "alice": while it is not confirmed, nothing is handed out for it. */
+const claim = (phase: PendingRegistrationRecord["phase"]) =>
+  ({ tag: "alice", l2Address: L2, phase, startTime: 1 } as PendingRegistrationRecord)
+
+type WorldOptions = Partial<DepositScreenInputs> & {
+  target?: DepositTarget
+  /** A demo page's fixture address for the name: SHOWN unless the case unsets it. */
+  demo?: ShownAddress
+  addresses?: Pick<SipaAddresses, "depositAddress">
+  /** Over a settled name, no user flow and no saved send unless the case says. */
+  account?: Partial<Pick<DepositScreenDeps, "registrations" | "prover" | "holds">>
+}
+
 function world(
   initial: Partial<DepositScreenState> = {},
-  inputs: Partial<DepositScreenInputs> = {},
+  options: WorldOptions = {},
+  owing = false,
 ) {
+  const { target, demo, addresses, account, ...inputs } = { demo: SHOWN, ...options }
+  const shownTarget = memoryStore(target)
   const wallet = memoryStore<L1WalletView>(disconnected)
+  const seconds = memoryStore(0)
+  const records = memoryStore<{ records: readonly SipaDeposit[] }>({ records: [] })
+  const passedAt = memoryStore<number | undefined>(undefined)
+  const owed = memoryStore(owing)
+  /** The quote reads the flow and the screen start, in order, for the case to answer. */
+  const quoteReads: {
+    token: Address
+    intent: SipaIntentName
+    resolve(facts: DepositDisplayFacts): void
+    reject(e: unknown): void
+  }[] = []
+  const quotes = testQuery()<[Address, SipaIntentName], DepositDisplayFacts>("depositQuote", {
+    load: (token, intent) =>
+      new Promise((resolve, reject) => quoteReads.push({ token, intent, resolve, reject })),
+    stale: 0,
+  })
+  const base = testPlatform()
+  const events: [string, unknown][] = []
+  const platform = {
+    ...base,
+    telemetry: {
+      ...base.telemetry,
+      event: (name: string, props?: unknown) => void events.push([name, props]),
+    },
+  }
   const picker = { open: false }
   const resumed: unknown[][] = []
   const clearStart = vi.fn()
+  const leave = vi.fn()
   const latest = (): DepositScreenInputs => ({
     bridgeMode: false,
     pickerShown: () => picker.open,
     resume: (...args) => void resumed.push(args),
     clearStart,
+    watching: false,
+    decimals: { coin: 18, settlement: 18 },
+    leave,
     ...inputs,
   })
   const flow = openDepositScreenFlow(
     {
       l1Wallet: { view: wallet.readonly },
+      platform,
+      clock: { now: () => seconds.get() + 500, seconds: seconds.readonly },
       initial: {
-        ...depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),
+        ...depositScreenStart(undefined, { picking: "closed", token: DAI, now: 0 }),
         ...initial,
       },
+      records: records.readonly,
+      passedAt: passedAt.readonly,
+      owed: owed.readonly,
+      quotes,
+      target: shownTarget.readonly,
+      identity: memoryStore<IdentityView>({
+        value: { handle: "alice", address: L2, claimedAt: 1 },
+        loaded: true,
+        failed: false,
+      }).readonly,
+      registrations: {
+        view: memoryStore<RecordSet<PendingRegistrationRecord>>({
+          records: [claim("confirmed")],
+          loaded: true,
+          failed: false,
+        }).readonly,
+      },
+      sipaAddresses: addresses ?? null,
+      demoDepositAddress: demo && (() => demo),
+      prover: createProver({ now: () => 0 }).state,
+      holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
+        .readonly,
+      friendlyError: String,
+      ...account,
     },
     latest,
   )
@@ -73,8 +202,40 @@ function world(
   flow.start(screen.signal)
   const connect = (account: Hex, accounts = [account]) =>
     wallet.set({ ...disconnected, account, accounts, chainId: 1, walletName: "Rabby" })
-  return { wallet, picker, resumed, clearStart, flow, screen, connect }
+  /** A pass that read `heldBalance` at the shown address. */
+  const read = (heldBalance: bigint, at = 1) => {
+    const record = { sipaAddress: SIPA, heldBalance: String(heldBalance), observedFrom: "1" }
+    records.set({ records: [record as unknown as SipaDeposit] })
+    passedAt.set(at)
+  }
+  return {
+    wallet,
+    seconds,
+    records,
+    shownTarget,
+    passedAt,
+    picker,
+    resumed,
+    clearStart,
+    leave,
+    owed,
+    quoteReads,
+    events,
+    flow,
+    screen,
+    connect,
+    read,
+  }
 }
+
+/** The quote failures the screen reported. */
+const quoteFailures = (events: [string, unknown][]) =>
+  events.filter(
+    ([name, props]) =>
+      name === "action_failed" && (props as { action?: string }).action === "deposit:facts",
+  )
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
+const sent = { address: "0xsipa", txHash: "0x01" } as unknown as SentDeposit
 
 afterEach(() => vi.useRealTimers())
 
@@ -128,22 +289,8 @@ describe("the deposit screen's held wallet steps", () => {
   })
 
   it("opens the deposit modal for each router start until the user acts on it", () => {
-    const inputs: { startKey?: string } = { startKey: "k1" }
-    const clearStart = vi.fn()
-    const flow = openDepositScreenFlow(
-      {
-        l1Wallet: { view: memoryStore(disconnected).readonly },
-        initial: depositScreenStart(undefined, { picking: "closed", symbol: "DAI", now: 0 }),
-      },
-      () => ({
-        ...inputs,
-        bridgeMode: false,
-        pickerShown: () => false,
-        resume: () => {},
-        clearStart,
-      }),
-    )
-    expect(selectEntry(flow.state.get(), inputs.startKey)).toEqual({})
+    const { flow, clearStart } = world({}, { startKey: "k1" })
+    expect(selectEntry(flow.state.get(), "k1")).toEqual({})
     flow.close()
     expect(clearStart).toHaveBeenCalledOnce()
     expect(selectEntry(flow.state.get(), "k1")).toBeUndefined()
@@ -152,9 +299,59 @@ describe("the deposit screen's held wallet steps", () => {
   })
 })
 
-describe("the deposit modal's sheet", () => {
-  const sent = { address: "0xsipa", txHash: "0x01" } as unknown as SentDeposit
+describe("the deposit screen's quote", () => {
+  it("reports each failed read once while the screen shows, and shows a retry as pending", async () => {
+    const { flow, quoteReads, events, screen } = world()
+    expect(quoteReads.map((r) => [r.token, r.intent])).toEqual([[DAI.settlesIn, "deposit"]])
+    quoteReads[0]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(1)
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: false, failed: true })
 
+    flow.quote().refresh()
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: true, failed: false })
+    quoteReads[1]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(2)
+
+    screen.abort()
+    flow.quote().refresh()
+    quoteReads[2]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(2)
+  })
+
+  it("shows a failed read again as failed, not the quote it kept", async () => {
+    const { flow, quoteReads } = world()
+    quoteReads[0]!.resolve(FACTS)
+    await settled()
+    expect(selectQuote(flow.quote().get())).toEqual({ facts: FACTS, pending: false, failed: false })
+    flow.quote().refresh()
+    quoteReads[1]!.reject(new Error("rpc down"))
+    await settled()
+    expect(selectQuote(flow.quote().get())).toEqual({ pending: false, failed: true })
+  })
+
+  it("follows the coin picked and the registration owed, and drops a failure from the coin it left", async () => {
+    const { flow, quoteReads, events, owed } = world()
+    flow.pickToken(USDC)
+    quoteReads[0]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(0)
+
+    owed.set(true)
+    expect(quoteReads.map((r) => [r.token, r.intent])).toEqual([
+      [DAI.settlesIn, "deposit"],
+      [USDC.settlesIn, "deposit"],
+      [USDC.settlesIn, "registration"],
+    ])
+    quoteReads[2]!.reject(new Error("rpc down"))
+    await settled()
+    expect(quoteFailures(events)).toHaveLength(1)
+  })
+})
+
+describe("the deposit modal's sheet", () => {
   it("shows the account switch over the sheet it was asked from, and the sheet once granted", () => {
     const { flow, connect } = world()
     connect(ACCOUNT)
@@ -202,48 +399,432 @@ describe("the deposit modal's sheet", () => {
     ])
   })
 
-  it("waits for funds once the copied note has shown, unless the user went back to the address", () => {
-    vi.useFakeTimers()
-    const { flow } = world()
+  it("waits for funds on the first second after the copied note has shown, unless the user went back to the address", async () => {
+    const { flow, seconds } = world()
     flow.coin("DAI")
     flow.copied()
-    vi.advanceTimersByTime(COPIED_MS)
-    expect(flow.state.get().awaiting).toBe(true)
+    expect(flow.state.get().copied).toBe(true)
+    // Copied half a second into a tick: the note outlasts the tick that ends short of it.
+    seconds.set(COPIED_MS)
+    await settled()
+    expect(flow.state.get()).toMatchObject({ copied: true, awaiting: false })
+    seconds.set(COPIED_MS + 1_000)
+    await settled()
+    expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
 
     flow.showAddress()
     flow.copied()
     flow.shut("address")
-    vi.advanceTimersByTime(COPIED_MS)
+    expect(flow.state.get().copied).toBe(false)
+    seconds.set(10_000)
+    await settled()
     expect(flow.state.get().awaiting).toBe(false)
   })
 
+  it("starts no copied note for a copy that settles after the screen has gone", async () => {
+    const { flow, seconds, screen } = world()
+    flow.coin("DAI")
+    screen.abort()
+    const gone = flow.state.get()
+    flow.copied()
+    seconds.set(COPIED_MS + 1_000)
+    await settled()
+    expect(flow.state.get()).toBe(gone)
+  })
+
+  it("shows the copied note when the address is copied again while the sheet waits", async () => {
+    const { flow, seconds } = world({ sheetCoin: "DAI", awaiting: true })
+    flow.coin("DAI")
+    flow.copied()
+    expect(flow.state.get()).toMatchObject({ copied: true, awaiting: true })
+    seconds.set(COPIED_MS + 1_000)
+    await settled()
+    expect(flow.state.get()).toMatchObject({ copied: false, awaiting: true })
+  })
+
   it("reopens the last coin's sheet where it was; another coin starts at its address", () => {
-    const { flow } = world()
+    const { flow } = world({ lastReadAt: 100, sheetCoin: "DAI", awaiting: true })
     flow.coin("DAI")
-    flow.read(5n, 100)
-    flow.coin("DAI")
-    expect(flow.state.get()).toMatchObject({ balance: 5n, lastReadAt: 100 })
+    expect(flow.state.get()).toMatchObject({ lastReadAt: 100, awaiting: true })
     flow.coin("USDC")
     expect(flow.state.get()).toMatchObject({
-      balance: 0n,
       lastReadAt: undefined,
+      awaiting: false,
       sheetCoin: "USDC",
     })
   })
 
-  it("keeps the first funding seen", () => {
-    const { flow } = world()
-    expect(flow.funded(7n)).toBe(true)
-    expect(flow.funded(9n)).toBe(false)
+  it("closes an address sheet with nothing to show and nothing coming", async () => {
+    const { addresses, pending } = addressSource()
+    const handing = world({}, { demo: undefined, addresses })
+    handing.flow.coin("DAI")
+    expect(handing.flow.state.get().sheet).toEqual({ kind: "address" })
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!.reject(new WalletError("unknown"))
+    await vi.waitFor(() => expect(handing.flow.state.get().sheet).toBeUndefined())
+
+    // No address can be handed out yet, so the sheet that asked for one closes at once.
+    const blocked = world({}, { demo: undefined })
+    blocked.flow.coin("DAI")
+    expect(blocked.flow.state.get().sheet).toBeUndefined()
+
+    // A start that holds the address back keeps its sheet.
+    const held = world(
+      { sheet: { kind: "address" }, start: { address: "creating" } },
+      {
+        demo: undefined,
+      },
+    )
+    expect(held.flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+
+  it("keeps the address sheet open when the publishing limit frees, and hands out its address", async () => {
+    const pending: ((a: DepositAddress) => void)[] = []
+    let refuse = true
+    const depositAddress = async (_tag: string, opts?: { publishingLimit?: number }) => {
+      if (refuse || opts?.publishingLimit === 0)
+        throw new WalletError("deposit.addressesPublishing")
+      return new Promise<DepositAddress>((resolve) => pending.push(resolve))
+    }
+    const { flow, records } = world({}, { demo: undefined, addresses: { depositAddress } })
+    records.set({ records: [publishing(1), publishing(2)] })
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(flow.handOut.state.get().capped).toBe(true))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+
+    refuse = false
+    records.set({ records: [publishing(1, "landed"), publishing(2)] })
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!({ address: SIPA, name: "alice", source: "derived" } as DepositAddress)
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+})
+
+describe("the funds the watched address shows", () => {
+  it("keeps the first funds a pass reads at the watched address, and a read clears a failed check", () => {
+    const { flow, read } = world({}, { watching: true })
+    flow.readFailed()
+    read(0n)
+    expect(flow.state.get()).toMatchObject({ readError: false, funded: undefined })
+    read(7n, 2)
+    read(9n, 3)
     expect(flow.state.get().funded).toBe(7n)
+  })
+
+  it("keeps funds a pass already read once the fund sheet closes over the address", () => {
+    const { flow, read } = world({}, { watching: true })
+    flow.open({ kind: "fund" })
+    read(7n)
+    expect(flow.state.get().funded).toBeUndefined()
+    flow.shut("fund")
+    expect(flow.state.get().funded).toBe(7n)
+  })
+
+  it("keeps a failed check until a pass lands or the watched address changes", () => {
+    const { flow, read } = world({}, { watching: true })
+    read(0n)
+    flow.readFailed()
+    flow.pick("coin")
+    expect(flow.state.get().readError).toBe(true)
+    flow.open({ kind: "fund" })
+    flow.shut("fund")
+    expect(flow.state.get().readError).toBe(false)
+    flow.readFailed()
+    read(0n, 2)
+    expect(flow.state.get().readError).toBe(false)
+  })
+
+  it("reads funds only once a pass of this page has run, and only at the watched address", () => {
+    const unwatched = world()
+    unwatched.read(7n)
+    expect(unwatched.flow.state.get().funded).toBeUndefined()
+
+    // Funds an earlier page saw wait for this page's first pass.
+    const { flow, records, passedAt } = world({}, { watching: true })
+    const saved = { sipaAddress: SIPA, heldBalance: "7", observedFrom: "1" }
+    records.set({ records: [saved as unknown as SipaDeposit] })
+    expect(flow.state.get().funded).toBeUndefined()
+    passedAt.set(1)
+    expect(flow.state.get().funded).toBe(7n)
+  })
+
+  const fee = 5n * 10n ** 17n
+  const target = (floor?: bigint): DepositTarget => ({
+    kind: "registration",
+    address: SHOWN,
+    fee,
+    floor,
+  })
+  it.each([
+    { coin: 18, floor: fee + 1n, short: fee, enough: fee + 1n, funded: fee + 1n },
+    // In a 6-decimal coin the floor rounds up, so a fee-only balance still waits.
+    { coin: 6, floor: fee + 1n, short: fee, enough: fee + 10n ** 12n, funded: 500_001n },
+  ])("waits at a target's address until its floor ($coin decimals)", (c) => {
+    const { flow, read } = world(
+      {},
+      { watching: true, target: target(c.floor), decimals: { coin: c.coin, settlement: 18 } },
+    )
+    read(c.short)
+    expect(flow.state.get().funded).toBeUndefined()
+    read(c.enough, 2)
+    expect(flow.state.get().funded).toBe(c.funded)
+  })
+
+  it("spots nothing at a target whose floor is not known yet", () => {
+    const { flow, read } = world({}, { watching: true, target: target() })
+    read(10n ** 18n)
+    expect(flow.state.get().funded).toBeUndefined()
+  })
+})
+
+describe("the owed registration", () => {
+  it("leaves once the registration's funds land, and never for a screen that owed nothing", () => {
+    const owing = world({}, {}, true)
+    owing.owed.set(false)
+    owing.owed.set(false)
+    expect(owing.leave).toHaveBeenCalledOnce()
+
+    const plain = world()
+    plain.owed.set(true)
+    expect(plain.leave).not.toHaveBeenCalled()
+    plain.owed.set(false)
+    expect(plain.leave).toHaveBeenCalledOnce()
+  })
+})
+
+describe("the pool read on open", () => {
+  /**
+   * The account's addresses in the real order, each step waiting for the case. An ask reads the
+   * pool: `pooled` hands an address out, `empty` finds none. With none, limit 0 is refused, and a
+   * higher limit waits for the wallet, then derives.
+   */
+  function askedSource(wallet?: { ready(signal?: AbortSignal): Promise<unknown> }) {
+    type Ask = { limit?: number; pooled(a: DepositAddress): void; empty(): void }
+    type Derive = { resolve(a: DepositAddress): void; reject(e: unknown): void }
+    const asks: Ask[] = []
+    const derives: Derive[] = []
+    const depositAddress = async (
+      _tag: string,
+      opts?: { publishingLimit?: number; signal?: AbortSignal },
+    ) => {
+      const pooled = await new Promise<DepositAddress | undefined>((resolve) =>
+        asks.push({
+          limit: opts?.publishingLimit,
+          pooled: resolve,
+          empty: () => resolve(undefined),
+        }),
+      )
+      if (pooled) return pooled
+      if (opts?.publishingLimit === 0) throw new WalletError("deposit.addressesPublishing")
+      await wallet?.ready(opts?.signal)
+      return new Promise<DepositAddress>((resolve, reject) => derives.push({ resolve, reject }))
+    }
+    return { addresses: { depositAddress }, asks, derives }
+  }
+  /** The most the hand-out in flight may derive: 0 while the pool is read. */
+  const reading = (flow: DepositScreenFlow) => flow.handOut.state.get().running?.limit
+  /** A service the case builds, and builds again on `retry()`. */
+  function laterService(name: string) {
+    const builds: (() => void)[] = []
+    const later = service(
+      name,
+      { from: [], retry: "manual" },
+      () => new Promise<object>((resolve) => builds.push(() => resolve({}))),
+    )
+    return { service: later, build: () => builds.at(-1)?.() }
+  }
+
+  it("reads the pool once on open, and the coin row asked meanwhile takes the address it holds", async () => {
+    const { addresses, asks } = askedSource()
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+    flow.coin("DAI")
+    asks[0]!.pooled({ address: SIPA, name: "alice", source: "pool" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(asks).toHaveLength(1)
+  })
+
+  it("reads an empty pool once: changes under the same account and source read nothing again", async () => {
+    const { addresses, asks } = askedSource()
+    const { flow, records, passedAt } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    records.set({ records: [] })
+    passedAt.set(1)
+    flow.pick("coin")
+    expect(reading(flow)).toBeUndefined()
+  })
+
+  type World = ReturnType<typeof world>
+  interface Hold {
+    holds: string
+    initial?: Partial<DepositScreenState>
+    /** The world the hold opens over, and what lifts it. */
+    open(): Promise<{ options: WorldOptions; lift(w: World): unknown }>
+  }
+  it.each<Hold>([
+    {
+      holds: "a user flow runs",
+      async open() {
+        const prover = createProver({ now: () => 0 })
+        let end = () => {}
+        void prover.runUserFlow(() => new Promise<void>((resolve) => (end = resolve)))
+        return { options: { account: { prover: prover.state } }, lift: () => end() }
+      },
+    },
+    {
+      holds: "a saved send may still land",
+      async open() {
+        const holds = sends()
+        await holds.apply({ type: "held", send: { address: "0xsipa", at: 1 } })
+        return {
+          options: { account: { holds: holds.view } },
+          lift: () => holds.apply({ type: "cleared" }),
+        }
+      },
+    },
+    {
+      holds: "the saved sends are still loading",
+      async open() {
+        const holds = memoryStore<RecordSet<UnresolvedSend>>({
+          records: [],
+          loaded: false,
+          failed: false,
+        })
+        return {
+          options: { account: { holds: holds.readonly } },
+          lift: () => holds.set({ ...holds.get(), loaded: true }),
+        }
+      },
+    },
+    {
+      holds: "the registration's address shows",
+      async open() {
+        const target: DepositTarget = { kind: "registration", address: SHOWN }
+        return { options: { target }, lift: (w) => w.shownTarget.set(undefined) }
+      },
+    },
+    {
+      holds: "a sent deposit's detail is open",
+      initial: { sheet: { kind: "sent", deposit: sent } },
+      async open() {
+        return { options: {}, lift: (w) => w.flow.shut("sent") }
+      },
+    },
+  ])("reads nothing while $holds, and reads once it lifts", async (c) => {
+    const { addresses } = askedSource()
+    const { options, lift } = await c.open()
+    const w = world(c.initial, { demo: undefined, addresses, ...options })
+    await settled()
+    expect(reading(w.flow)).toBeUndefined()
+    await lift(w)
+    await vi.waitFor(() => expect(reading(w.flow)).toBe(0))
+  })
+
+  it("reads once the name's claim is confirmed", async () => {
+    const { addresses } = askedSource()
+    const view = memoryStore<RecordSet<PendingRegistrationRecord>>({
+      records: [claim("awaiting_deposit")],
+      loaded: true,
+      failed: false,
+    })
+    const account = { registrations: { view: view.readonly } }
+    const { flow } = world({}, { demo: undefined, addresses, account })
+    await settled()
+    expect(reading(flow)).toBeUndefined()
+    view.set({ ...view.get(), records: [claim("confirmed")] })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+  })
+
+  it("shows a pooled address on open while the wallet builds, publishing until its proof lands", async () => {
+    const wallet = laterService("wallet")
+    const { addresses, asks, derives } = askedSource(wallet.service)
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+    let land = () => {}
+    const publish = () => new Promise<void>((resolve) => (land = resolve))
+    asks[0]!.pooled({ address: SIPA, name: "alice", source: "filling", publish })
+    await vi.waitFor(() =>
+      expect(flow.handOut.state.get().address).toMatchObject({ address: SIPA, publishing: true }),
+    )
+    expect(derives).toHaveLength(0)
+    land()
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.publishing).toBe(false))
+  })
+
+  it("reads the pool on open while the wallet's build has failed, and a press reports the failure", async () => {
+    const wallet = service("wallet", { from: [], retry: "manual" }, async () => {
+      throw new WalletError("unknown")
+    })
+    const { addresses, asks } = askedSource(wallet)
+    const { flow, events } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    asks[1]!.empty()
+    await vi.waitFor(() => expect(flow.handOut.state.get().failed).toBe(true))
+    expect(events.map(([name]) => name)).toContain("address_resolve_failed")
+  })
+
+  it("waits for the wallet on a press with an empty pool while it builds, instead of refusing", async () => {
+    const wallet = laterService("wallet")
+    const { addresses, asks, derives } = askedSource(wallet.service)
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    expect(asks[1]!.limit).toBeGreaterThan(0)
+    asks[1]!.empty()
+    await settled()
+    expect(derives).toHaveLength(0)
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    wallet.build()
+    await vi.waitFor(() => expect(derives).toHaveLength(1))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+
+  it("shows a pooled address on a press at once while the wallet builds", async () => {
+    const wallet = laterService("wallet")
+    const { addresses, asks, derives } = askedSource(wallet.service)
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(reading(flow)).toBeUndefined())
+    flow.coin("DAI")
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    asks[1]!.pooled({ address: SIPA, name: "alice", source: "pool" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(derives).toHaveLength(0)
+  })
+
+  it("keeps a coin's address sheet open when the open's read finds an empty pool, and hands out", async () => {
+    const { addresses, asks, derives } = askedSource()
+    const { flow } = world({}, { demo: undefined, addresses })
+    await vi.waitFor(() => expect(reading(flow)).toBe(0))
+    flow.coin("DAI")
+    asks[0]!.empty()
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    asks[1]!.empty()
+    await vi.waitFor(() => expect(derives).toHaveLength(1))
+    derives[0]!.resolve({ address: SIPA, name: "alice", source: "derived" })
+    await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
   })
 })
 
 describe("what holds new funding", () => {
   const record = (sipaAddress: string, phase: SipaDeposit["phase"]) =>
     ({ sipaAddress, phase, heldBalance: "1" } as unknown as SipaDeposit)
-  const sends = () =>
-    createUnresolvedSends({ page: openDatabase(memoryBackend()), namespace: "test/" })
 
   it("holds on a saved send until funds reach its address, and shows that deposit until closed", async () => {
     const holds = sends()

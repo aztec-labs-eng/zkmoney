@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
@@ -11,29 +12,6 @@ export function isFailedSubmission(
   receipt: Pick<ReorgTxReceiptLike, "status" | "executionResult">,
 ): boolean {
   return receipt.status === TxStatus.DROPPED || isRevertedInclusion(receipt)
-}
-
-/**
- * The transaction reached the node but its outcome is unknown. Flows throw this in place of the
- * transport error so callers report the row as pending and let the chain settle it; reporting a
- * failure here is what invites a second payment.
- */
-export class TxInFlightError extends Error {
-  constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
-    this.name = "TxInFlightError"
-  }
-}
-
-/**
- * A node refused the transaction because one it holds already spends the same notes, and it
- * refuses every retry until that one lands or expires.
- */
-export class PendingTxConflictError extends Error {
-  constructor(readonly txHash: Hex, message: string, cause: unknown) {
-    super(message, { cause })
-    this.name = "PendingTxConflictError"
-  }
 }
 
 /** The pending transaction a node named when it refused one spending the same notes. */
@@ -86,12 +64,9 @@ export function trackSubmission(
     },
     async survived(node) {
       if (!txHash) return null
-      try {
-        if (isFailedSubmission(await node.getTxReceipt(TxHash.fromString(txHash)))) return null
-      } catch {
-        // No receipt is not evidence of failure.
-      }
-      return txHash
+      // No receipt is not evidence of failure.
+      const receipt = await bestEffort("unknown", node.getTxReceipt(TxHash.fromString(txHash)))
+      return receipt && isFailedSubmission(receipt) ? null : txHash
     },
     stop: off,
   }

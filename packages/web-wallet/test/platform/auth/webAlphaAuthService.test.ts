@@ -34,7 +34,8 @@ import {
   type UserAgentInfo,
   parseUserAgent,
 } from "@obsidion/passkey-web"
-import { backupNudge } from "../../../src/features/backupPasskey/backupReminder"
+import { recordProtection } from "@obsidion/wallet-features/backupPasskey/protection"
+import { protectionLevel } from "@obsidion/wallet-features/identity/protectionLevel"
 import type { BackupCreationDriver } from "../../../src/platform/auth/backupCreation"
 import { statusForAttempt } from "../../../src/platform/auth/passkeyAttemptScope"
 import { WebAlphaAuthService, isUnsettled } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -52,14 +53,16 @@ import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
 import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
-import { adoptRecoveredAccount } from "../../../src/features/identity/passkeyAccount"
+import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
+import { commitSecret, handOffAccount } from "../../../src/session/session"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 
 const deviceDb = testPage().database
 
 const h = vi.hoisted(() => ({ noteBackupSignIn: vi.fn() }))
-vi.mock("../../../src/features/identity/backupSignIn", () => ({
+vi.mock("../../../src/telemetry/backupSignIn", () => ({
   noteBackupSignIn: h.noteBackupSignIn,
 }))
 
@@ -120,6 +123,21 @@ const deriveFor =
       : "0xother"
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+/** Holds the next assertion at the ceremony: `reached` settles once it is asked for. */
+const holdNextAssert = (ceremony: FakePasskeyCeremony) => {
+  let release!: () => void
+  const held = new Promise<void>((resolve) => (release = resolve))
+  let reach!: () => void
+  const reached = new Promise<void>((resolve) => (reach = resolve))
+  const assert = ceremony.assert.bind(ceremony)
+  vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
+    reach()
+    await held
+    return assert(request)
+  })
+  return { reached, release }
+}
 
 type Passkey = Awaited<ReturnType<WebAlphaAuthService["createPasskey"]>>
 /** The L1 account a tag read names; the envelopes below are bound to it. */
@@ -274,7 +292,7 @@ describe("WebAlphaAuthService user handle", () => {
     const created = await service.createPasskey("alice")
     await record(service, created, "0xabc")
     const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
-    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
     expect((await map.get(created.credentialId))?.userHandle).toBe(handle)
   })
 
@@ -282,14 +300,16 @@ describe("WebAlphaAuthService user handle", () => {
     const { service, storage } = laptop(KEY)
     const created = await service.createPasskey("alice")
     await record(service, created, "0xabc")
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry?.securityKey).toBe(true)
     expect(entry?.authenticatorType).toBeUndefined()
 
     const synced = phone()
     const other = await synced.service.createPasskey("alice")
     await record(synced.service, other, "0xabc")
-    const map = new WebPasskeyIdentityMap(synced.storage, "localhost")
+    const map = new WebPasskeyIdentityMap(synced.storage, "localhost", () => Date.now())
     expect((await map.get(other.credentialId))?.securityKey).toBeUndefined()
   })
 })
@@ -613,13 +633,13 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
       userAgent: on(userAgent),
     })
 
-  it("records the backup flag unset, so Home reminds it to add a backup", async () => {
+  it("records the backup flag unset, so the account reads as poorly protected", async () => {
     const { storage, created } = await signUp()
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry?.backupEligible).toBe(false)
-    expect(
-      backupNudge({ enabled: true, record: entry, noAddSaved: true, backupOnChain: false }),
-    ).toBe("oneDevice")
+    expect(entry && protectionLevel(recordProtection(entry))).toBe("poor")
   })
 
   it("signs back in with the same secret on Windows: on its record, by tag, and with no record", async () => {
@@ -703,8 +723,8 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
       posture: () => "laptop",
       userAgent: on(userAgent),
     })
-  const reminded = (record: BackupRecord | undefined) =>
-    backupNudge({ enabled: true, record, noAddSaved: true, backupOnChain: false }) === "oneDevice"
+  const poor = (record: BackupRecord | undefined) =>
+    record !== undefined && protectionLevel(recordProtection(record)) === "poor"
   /** The record a sign-in writes, as the app does: no provider id of its own. */
   const signedIn = (recovered: { credentialId: string; pubkey: string }) =>
     ({
@@ -720,9 +740,11 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
   it("sends the pick to the kept wrapper, steered to this device, and records a synced passkey", async () => {
     const { ceremony, storage, created } = await signUp()
     expect(ceremony.creates[0]).toMatchObject({ extensionAllowed: true, hints: ["client-device"] })
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("signs back in with the same secret, and the record it rewrites keeps the provider id", async () => {
@@ -733,9 +755,11 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const adopted = await service.adoptAccountPasskey(accountOf(rootKey(created)))
     expect(adopted.candidates.second?.toString()).toBe(created.secretKey.toString())
     await service.recordRecoveryMetadata(signedIn(recovered))
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ prfAaguid: PROTON_PASS_AAGUID, backupEligible: true })
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("opens on a fresh browser, whose record carries no provider id", async () => {
@@ -745,10 +769,12 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const recovered = await fresh.recoverPasskey({})
     expect(recovered.candidates.second?.toString()).toBe(created.secretKey.toString())
     await fresh.recordRecoveryMetadata(signedIn(recovered))
-    const entry = await new WebPasskeyIdentityMap(storage, "localhost").get(created.credentialId)
+    const entry = await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).get(
+      created.credentialId,
+    )
     expect(entry).toMatchObject({ backupEligible: true })
     expect(entry?.prfAaguid).toBeUndefined()
-    expect(reminded(entry)).toBe(false)
+    expect(poor(entry)).toBe(false)
   })
 
   it("refuses its answer to any other pick, which sends no kept wrapper", async () => {
@@ -1834,18 +1860,13 @@ describe("WebAlphaAuthService.unlock", () => {
       await record(service, a, "0xa")
       await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
       service.clear()
-      const assert = ceremony.assert.bind(ceremony)
-      let release!: () => void
-      vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
-        await new Promise<void>((resolve) => (release = resolve))
-        return assert(request)
-      })
+      const prompt = holdNextAssert(ceremony)
       const pending = service.unlock(deriveFor(a, "0xa"), {})
-      await flush()
+      await prompt.reached
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
       await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-      release()
+      prompt.release()
       await expect(pending).rejects.toMatchObject({ name: "SessionChangedError" })
       expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(b.credentialId)
@@ -1905,7 +1926,10 @@ describe("WebAlphaAuthService.unlock", () => {
 describe("WebAlphaAuthService key/session management", () => {
   it("getDerivedKey: unknown domain throws pre-unlock; known domain derives 32 bytes post-commit", async () => {
     const { service } = laptop()
-    await expect(service.getDerivedKey("nope")).rejects.toThrow(/Unknown derived-key domain/)
+    await expect(service.getDerivedKey("nope")).rejects.toMatchObject({
+      code: "invariant",
+      detail: expect.stringMatching(/Unknown derived-key domain/),
+    })
     await expect(service.getDerivedKey("pending-store")).rejects.toThrow(/MSK is not available/)
     const created = await service.createPasskey("@alice")
     await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
@@ -2019,7 +2043,7 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     const { WebPasskeyIdentityMap } = await import(
       "../../../src/platform/auth/WebPasskeyIdentityMap"
     )
-    await new WebPasskeyIdentityMap(storage, "localhost").setInferredTransports(
+    await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).setInferredTransports(
       created.credentialId,
       ["usb"],
     )
@@ -2209,7 +2233,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       reason: "unverified",
       observed: { credentialId: backup.credentialId, attachment: "platform" },
     })
-    expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+    expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
       backupEligible: true,
       route: "enter",
     })
@@ -2371,7 +2395,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       ceremony.opts.backupEligible = false
       await service.unlock(derive, {})
       expect(service.isUnlocked()).toBe(true)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
         backupEligible: false,
         route: "unlock",
       })
@@ -2386,7 +2410,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       })
       expect(service.isUnlocked()).toBe(false)
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2446,7 +2470,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         name: "AbortError",
       })
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2457,7 +2481,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
       ).rejects.toBeInstanceOf(StoredAddressMismatchError)
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("failed", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2507,7 +2531,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         service.unlock(deriveFor(root, ADDR, passkeys), { signal: cancel.signal }),
       ).rejects.toMatchObject({ name: "AbortError" })
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         backupEligible: true,
         route: "unlock",
       })
@@ -2551,7 +2575,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       expect(service.isUnlocked()).toBe(true)
       expect(ceremony.asserts).toEqual([[backup.credentialId]])
       expect(derive).toHaveBeenCalledWith(root.secretKey, passkeys)
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("succeeded", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "succeeded", {
         backupEligible: true,
         aaguid: GPM_AAGUID,
         route: "unlock",
@@ -2563,7 +2587,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
         throw new DOMException("Dismissed", "NotAllowedError")
       }
       await expect(service.unlock(derive, {})).rejects.toBeDefined()
-      expect(h.noteBackupSignIn).toHaveBeenCalledWith("cancelled", {
+      expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "cancelled", {
         aaguid: GPM_AAGUID,
         route: "unlock",
       })
@@ -2823,7 +2847,7 @@ describe("WebAlphaAuthService a chosen key", () => {
       const { service, storage } = phone()
       const created = await service.createPasskey("@alice")
       await record(service, created, ADDR)
-      const map = new WebPasskeyIdentityMap(storage, "localhost")
+      const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
       const usedAt = async () =>
         ((await map.get(created.credentialId)) as { usedAt?: number }).usedAt
       expect(
@@ -2954,12 +2978,15 @@ describe("WebAlphaAuthService cached key restore", () => {
         }),
       } as never
       // What the catch-up hands the adoption: the session's record under the chain's two keys.
+      const signIn: WebSignIn = {
+        session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
+        accounts,
+        commit: commitSecret,
+        handOff: handOffAccount,
+      }
       await adoptRecoveredAccount(
         wallet,
-        {
-          session: { auth: service, device: pageOver(storage).device, page: sessionPage(service) },
-          accounts,
-        },
+        signIn,
         {
           credentialId: created.credentialId,
           pubkey: created.pubkey,
@@ -3075,10 +3102,10 @@ describe("WebAlphaAuthService cached key restore", () => {
         const { WebPasskeyIdentityMap } = await import(
           "../../../src/platform/auth/WebPasskeyIdentityMap"
         )
-        const map = new WebPasskeyIdentityMap(storage, "localhost")
+        const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
         if (shape === "missing") await map.clear()
         if (shape === "wrong-rp") {
-          await new WebPasskeyIdentityMap(storage, "auth.zk.money").upsert({
+          await new WebPasskeyIdentityMap(storage, "auth.zk.money", () => Date.now()).upsert({
             credentialId: created.credentialId,
             l2Address: ADDR,
             pubkey: created.pubkey,
@@ -3999,9 +4026,9 @@ describe("WebAlphaAuthService laptop recovery", () => {
     })
     expect(recovered.expectedAddress).toBeUndefined()
     expect(recovered.authenticatorType).toBe("platform")
-    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toThrow(
-      /no stored account address/,
-    )
+    await expect(selectRecoveredMsk(recovered, async () => "0xabc")).rejects.toMatchObject({
+      code: "account.recoveryUnsynced",
+    })
   })
 })
 
@@ -4112,21 +4139,16 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       })
       service.clear()
 
-      const assert = ceremony.assert.bind(ceremony)
-      let releaseA!: () => void
-      vi.spyOn(ceremony, "assert").mockImplementationOnce(async (request) => {
-        await new Promise<void>((resolve) => (releaseA = resolve))
-        return assert(request)
-      })
+      const promptA = holdNextAssert(ceremony)
       const ctrlA = new AbortController()
       const a = service
         .unlock(deriveFor(created, "0xacct"), { signal: ctrlA.signal })
         .catch((e) => e)
-      await flush()
+      await promptA.reached
       ctrlA.abort()
       await service.unlock(deriveFor(created, "0xacct"))
       expect(service.isUnlocked()).toBe(true)
-      releaseA()
+      promptA.release()
       expect(await a).toBeInstanceOf(Error)
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
     } finally {
@@ -4361,7 +4383,7 @@ describe("WebAlphaAuthService.createBackupPasskey", () => {
       backup: { account: ACCOUNT, envelope: "00".repeat(62) },
     })
     const handle = bytesToBase64Url(ceremony.creds.get(creation.created.credentialId)!.handle)
-    const map = new WebPasskeyIdentityMap(storage, "localhost")
+    const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
     expect((await map.get(creation.created.credentialId))?.userHandle).toBe(handle)
   })
 

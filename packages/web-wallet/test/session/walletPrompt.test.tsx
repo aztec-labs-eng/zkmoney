@@ -1,46 +1,47 @@
-// @vitest-environment node
-/** How the page's one wallet request refuses a second while the wallet holds the first. */
-import { beforeEach, describe, expect, it } from "vitest"
-import {
-  createWalletPrompt,
-  WalletPromptOpenError,
-  type WalletPrompt,
-} from "../../src/session/walletPrompt"
+/** The wallet prompt's stall: each wait on a mounted sheet counts its own 30 s on the page's clock. */
+import { act } from "react"
+import type { Root } from "react-dom/client"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { closeTestSession, pageRoot } from "../support/page"
+import { openTestSession } from "../support/session"
+import { useWalletPromptStall } from "../../src/session/walletPrompt"
 
-describe("the page's wallet request", () => {
-  let prompt: WalletPrompt
-  beforeEach(() => void (prompt = createWalletPrompt()))
-  const open = () => prompt.request.get() !== undefined
+function Probe({ waiting }: { waiting: boolean }) {
+  return <span data-stalled={useWalletPromptStall(waiting)} />
+}
 
-  it("refuses a second request while the first is open, and allows one once it settles", () => {
-    const first = prompt.begin()
-    expect(open()).toBe(true)
-    expect(() => prompt.begin()).toThrow(WalletPromptOpenError)
-    prompt.settle(first)
-    expect(open()).toBe(false)
-    prompt.begin()
-    expect(open()).toBe(true)
-  })
+let container: HTMLDivElement
+let root: Root
 
-  it("marks a cancelled request abandoned until the wallet answers, and refuses a new one", () => {
-    const token = prompt.begin()
-    expect(prompt.cancelled(token)).toBe(false)
-    expect(prompt.openElsewhere()).toBeUndefined()
-    prompt.cancel()
-    expect(prompt.cancelled(token)).toBe(true)
-    expect(open()).toBe(true)
-    expect(prompt.openElsewhere()).toBeDefined()
-    expect(() => prompt.begin()).toThrow(WalletPromptOpenError)
-    prompt.settle(token)
-    expect(open()).toBe(false)
-    expect(prompt.openElsewhere()).toBeUndefined()
-    expect(prompt.cancelled(token)).toBe(false)
-  })
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+  openTestSession()
+  container = document.createElement("div")
+  document.body.appendChild(container)
+  root = pageRoot(container)
+})
 
-  it("ignores a settle for a request it never issued", () => {
-    const token = prompt.begin()
-    prompt.settle(token + 1)
-    prompt.settle(undefined)
-    expect(open()).toBe(true)
-  })
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  closeTestSession()
+  vi.useRealTimers()
+})
+
+const wait = (waiting: boolean) => act(async () => root.render(<Probe waiting={waiting} />))
+const pass = (ms: number) => act(async () => vi.advanceTimersByTime(ms))
+const stalled = () => container.querySelector("span")!.dataset.stalled
+
+it("starts a second wait's 30 s over, after the first wait stalled", async () => {
+  await wait(true)
+  await pass(31_000)
+  expect(stalled()).toBe("true")
+  await wait(false)
+  expect(stalled()).toBe("false")
+  await wait(true)
+  expect(stalled()).toBe("false")
+  await pass(30_000)
+  expect(stalled()).toBe("false")
+  await pass(1_000)
+  expect(stalled()).toBe("true")
 })

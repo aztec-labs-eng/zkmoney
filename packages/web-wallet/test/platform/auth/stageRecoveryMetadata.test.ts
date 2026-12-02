@@ -25,7 +25,7 @@ describe("stageRecoveryMetadata", () => {
       ]),
     )
 
-    const map = new WebPasskeyIdentityMap(testCore().database, "localhost")
+    const map = new WebPasskeyIdentityMap(testCore().database, "localhost", () => Date.now())
     const handle = bytesToBase64Url(ceremony.creds.get(created.credentialId)!.handle)
     expect(await map.get(created.credentialId)).toMatchObject({
       userHandle: handle,

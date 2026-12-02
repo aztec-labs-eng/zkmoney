@@ -1,22 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import {
-  ERR_INVALID,
-  ERR_TAG_MISMATCH,
-  decodeInline,
-  encodeInline,
-  type Contact,
-} from "@obsidion/front-core"
+import { decodeInline, encodeInline, type Contact } from "@obsidion/front-core"
 import {
   CONNECT_STASH_KEY,
   captureConnectStash,
-  confirmConnect,
   hasConnectStash,
-  previewConnect,
   stashInboundConnect,
-  stashToPayload,
   takeConnectStash,
   type ConnectStash,
-} from "../../../src/features/contacts/connectReceive"
+} from "@obsidion/wallet-features/connectStash"
+import {
+  confirmConnect,
+  previewConnect,
+  stashToPayload,
+} from "@obsidion/wallet-features/flows/contacts/connectReceive"
 import { tabStash } from "../../../src/platform/storage/tabStash"
 import { fakeTabStash } from "../../support/tabStash"
 
@@ -102,14 +98,14 @@ describe("stashInboundConnect", () => {
 
   it("stashes the tab's /connect fragment and drops it from the URL, keeping the query", () => {
     history.replaceState(null, "", `/connect?ref=qr#${packet()}`)
-    stashInboundConnect()
+    stashInboundConnect(location, history, tabStash)
     expect(location.pathname + location.search + location.hash).toBe("/connect?ref=qr")
     expect(takeConnectStash(tabStash)).toEqual({ hash: `#${packet()}` })
   })
 
   it("leaves any other URL and the stash alone", () => {
     history.replaceState(null, "", "/contacts#section")
-    stashInboundConnect()
+    stashInboundConnect(location, history, tabStash)
     expect(location.hash).toBe("#section")
     expect(hasConnectStash(tabStash)).toBe(false)
   })
@@ -133,7 +129,7 @@ describe("previewConnect", () => {
       ...previewDeps(),
       verifyTag: async () => ({ l2Address: "0x" + "9".repeat(64) }),
     })
-    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(result).toEqual({ kind: "error", code: "connect.tagMismatch" })
   })
 
   it("an unregistered tag proceeds unverified", async () => {
@@ -172,11 +168,11 @@ describe("previewConnect", () => {
   it("maps garbage payloads and packets to the invalid error", async () => {
     expect(await previewConnect("https://example.com/nope", previewDeps())).toEqual({
       kind: "error",
-      message: ERR_INVALID,
+      code: "connect.invalid",
     })
     expect(await previewConnect(stashToPayload({ hash: "#AAAA" }), previewDeps())).toEqual({
       kind: "error",
-      message: ERR_INVALID,
+      code: "connect.invalid",
     })
   })
 
@@ -256,7 +252,7 @@ describe("confirmConnect", () => {
       }),
     )
     await settle()
-    expect(result).toEqual({ kind: "error", message: ERR_INVALID })
+    expect(result).toEqual({ kind: "error", code: "contact.unsaved" })
     expect(sent).toEqual([])
   })
 

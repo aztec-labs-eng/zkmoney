@@ -6,13 +6,14 @@
  * lands, and an `unknown` the glue can tell apart. Plus the lookup glue over the L1 reader.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { AnchorTier, CandidateProbe } from "@obsidion/front-core"
+import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WebSignIn } from "../../../src/app/signInDeps"
 import { fakeReads } from "../../support/fakeReads"
-import { testPage, pageOver, testCore } from "../../support/page"
+import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { closeSession } from "../../../src/session/session"
+import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
@@ -21,7 +22,7 @@ import {
   rememberUsertag,
 } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
-import { isGateCancelled } from "../../../src/features/identity/ceremonyGate"
+import { isGateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { SessionChangedError } from "../../../src/platform/auth/sessionErrors"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 
@@ -29,7 +30,6 @@ const h = vi.hoisted(() => ({
   service: undefined as unknown,
   addWebauthnAccount: vi.fn(),
   readNameOf: vi.fn(),
-  readAuthKeys: vi.fn(),
   readAuthKeysCounted: vi.fn(),
   getCode: vi.fn(),
   resolveSignInTagForCommit: vi.fn(),
@@ -54,28 +54,18 @@ const identityReader = {
   readNamePortalRegistry: async () => `0x${"22".repeat(20)}`,
   readFactoryImplementation: async () => getContractAddress({ from: FACTORY, nonce: 1n }),
 }
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: vi.fn(async () => ({
-    reader: identityReader,
-    registry: `0x${"22".repeat(20)}`,
-    rollupVersion: "1",
-    catalog: [
-      {
-        fpcAddress: `0x${"0b".repeat(32)}`,
-        accountFactory: FACTORY,
-        namePortal: `0x${"11".repeat(19)}ee`,
-        rollupVersion: "1",
-      },
-    ],
-  })),
-  generationFactories: () => [FACTORY],
-}))
-vi.mock("../../../src/config/oxideTuple", () => ({
-  requireTupleField: (tuple: Record<string, string>, key: string) => tuple[key],
-  l1PublicClient: () => ({}),
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveSignInTagForCommit: h.resolveSignInTagForCommit,
+const loadOxideGenerations = vi.fn(async () => ({
+  reader: identityReader,
+  registry: `0x${"22".repeat(20)}`,
+  rollupVersion: "1",
+  catalog: [
+    {
+      fpcAddress: `0x${"0b".repeat(32)}`,
+      accountFactory: FACTORY,
+      namePortal: `0x${"11".repeat(19)}ee`,
+      rollupVersion: "1",
+    },
+  ],
 }))
 vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) => {
   const original = await importOriginal<
@@ -84,43 +74,68 @@ vi.mock("../../../src/platform/storage/activeStorage", async (importOriginal) =>
   h.storageIdFromSecret.mockImplementation(original.storageIdFromSecret)
   return { ...original, storageIdFromSecret: h.storageIdFromSecret }
 })
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  createOxideL1Reader: () => ({
-    readNameOf: h.readNameOf,
-    readAuthKeys: h.readAuthKeys,
-    readAuthKeysCounted: h.readAuthKeysCounted,
-    getCode: h.getCode,
-  }),
-}))
 
-const { enterWithPasskey } = await import("../../../src/features/onboarding/oxideOnboarding")
-const { loadOxideGenerations } = await import("../../../src/features/registration/oxideGenerations")
-const { isCommittedFailure, PasskeyMismatchError } = await import(
-  "../../../src/features/identity/passkeyAccount"
+const { enterWithPasskey } = await import(
+  "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
+const { isCommittedFailure } = await import(
+  "@obsidion/wallet-features/flows/identity/passkeyAccount"
+)
+const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
-const byTag = await import("../../../src/features/onboarding/findPasskeyByTag")
+const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
-const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: { config: {} } as never })
-const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, { config: {} } as never)
 const {
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,
   deriveBootstrapKey,
+  MAX_PASSKEY_CANDIDATES,
   parseKeyMetadata,
+  readInstalledPasskeyKey,
   sealMasterKey,
 } = await import("@obsidion/front-core")
-const { predictAccountAddressLocally } = await import("@oxide/l1-contracts")
+/** The page's L1 reads: an account's installed keys, and the installed-key read over them. */
+const l1Reads = {
+  readAuthKeys: (account: string) => h.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
+  readInstalledPasskeyKey: (
+    ...[masterKeys, pubkeyCandidates, deps]: Parameters<Page["readInstalledPasskeyKey"]>
+  ) =>
+    readInstalledPasskeyKey(masterKeys, pubkeyCandidates, {
+      ...deps,
+      reader: {
+        readNameOf: h.readNameOf,
+        readAuthKeysCounted: h.readAuthKeysCounted,
+        getCode: h.getCode,
+      },
+    }),
+}
+/** A page whose Registry answers with the suite's sign-in resolution. */
+const registryPage = {
+  config: {},
+  chain: { resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag) },
+  ...l1Reads,
+} as never
+const lookup = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage })
+const miss = (e: object, t: string) => byTag.diagnoseMiss(e as never, t, registryPage)
+const { predictAccountAddressLocally } = await import("@obsidion/l1-contracts/account.js")
 
 const ADDR = `0x${"aa".repeat(32)}`
 const OTHER = `0x${"bb".repeat(32)}`
 const ELSEWHERE = `0x${"cc".repeat(32)}`
 const REGISTRY = `0x${"22".repeat(20)}`
 const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney.eth" }
-const chain = fakeReads({ oxideTuple: async () => tuple })
-const page = { config: { rpId: "localhost" }, chain } as never
+const chain = {
+  ...fakeReads({ oxideTuple: async () => tuple }),
+  resolveTag: (tag: string) => h.resolveSignInTagForCommit(tag),
+}
+const page = {
+  config: { rpId: "localhost" },
+  chain,
+  oxideGenerations: loadOxideGenerations,
+  platform: testPlatform(),
+  ...l1Reads,
+} as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
   getCompleteAddress: () => ({ toString: () => `${ADDR}:complete` }),
@@ -185,7 +200,7 @@ function phone() {
   })
   h.service = service
   openTestSession({ auth: h.service })
-  const map = new WebPasskeyIdentityMap(storage, "localhost")
+  const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
   return { service, ceremony, storage, map }
 }
 
@@ -208,7 +223,7 @@ function laptop(over: { divergent?: boolean; assertAttachment?: "cross-platform"
   })
   h.service = service
   openTestSession({ auth: h.service })
-  const map = new WebPasskeyIdentityMap(storage, "localhost")
+  const map = new WebPasskeyIdentityMap(storage, "localhost", () => Date.now())
   return { service, ceremony, storage, map }
 }
 
@@ -278,12 +293,14 @@ const nothingAdopted = (wallet: { createObsidionAccount: ReturnType<typeof vi.fn
 
 const accounts = recordingAccounts((state) => h.addWebauthnAccount(state))
 /** What a sign-in reads beside its request: the account records and the session it starts in. */
-const signInDeps = {
+const signInDeps: WebSignIn = {
   accounts,
   get session() {
     const { device, page } = openTestSession()
     return { auth: h.service as never, device, page }
   },
+  commit: commitSecret,
+  handOff: handOffAccount,
 }
 
 beforeEach(() => {
@@ -294,6 +311,12 @@ beforeEach(() => {
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
   })
+  const tab = new Map<string, string>()
+  vi.stubGlobal("sessionStorage", {
+    getItem: (k: string) => tab.get(k) ?? null,
+    setItem: (k: string, v: string) => void tab.set(k, v),
+    removeItem: (k: string) => void tab.delete(k),
+  })
   h.readNameOf.mockResolvedValue(nameOf("alice"))
   // No L1 account for an unhinted sign-in's installed-key read.
   h.getCode.mockResolvedValue(undefined)
@@ -303,7 +326,7 @@ afterEach(() => {
   // A test that wraps a prototype method calls the one it found there: a spy left from an earlier test would call itself.
   vi.restoreAllMocks()
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("enterWithPasskey under a credential hint", () => {
   it("one assertion pinned to the hinted credential, then the anchors, then the same adoption", async () => {
@@ -497,7 +520,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: anchorsOther,
         hints: hint(a),
       }),
-    ).rejects.toMatchObject({ name: "UnverifiedOxideIdentityError" })
+    ).rejects.toMatchObject({ code: "identity.unverified" })
     nothingAdopted(wallet)
   })
 
@@ -505,7 +528,7 @@ describe("enterWithPasskey under a credential hint", () => {
     const { service, storage } = phone()
     const a = await service.createPasskey("@alice")
     // The record holds a different key than the one the passkey signs with.
-    await new WebPasskeyIdentityMap(storage, "localhost").upsert({
+    await new WebPasskeyIdentityMap(storage, "localhost", () => Date.now()).upsert({
       credentialId: a.credentialId,
       l2Address: ADDR,
       pubkey: "ab".repeat(64),
@@ -1286,13 +1309,15 @@ describe("enterWithPasskey under a credential hint", () => {
     const b = await service.createPasskey("@bob")
     await service.commitSecret({ secretKey: a.secretKey, authProvider: a.authProvider })
     const own = { ...account, getAuthProvider: () => a.authProvider } as never
-    const keys = await collectOnboardingKeys({ auth: service }, own)
+    const session = {
+      auth: service,
+      page: { platform: { errors: { sessionChanged: () => new SessionChangedError() } } },
+    }
+    const keys = await collectOnboardingKeys(session, own)
     expect(keys.authProvider).toBe(a.authProvider)
     expect(keys.secretKey.equals(a.secretKey)).toBe(true)
     await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
-    await expect(collectOnboardingKeys({ auth: service }, own)).rejects.toBeInstanceOf(
-      SessionChangedError,
-    )
+    await expect(collectOnboardingKeys(session, own)).rejects.toBeInstanceOf(SessionChangedError)
   })
 
   it("a laptop sign-in another device answered (a cross-platform attachment) enters", async () => {
@@ -1332,6 +1357,8 @@ describe("enterWithPasskey under a credential hint", () => {
   it("a plain enter's unknown carries the answering credential and its evidence, no verdict", async () => {
     const { service } = phone()
     const a = await service.createPasskey("@alice")
+    // The name the passkey carries reads no account.
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     const result = await enterWithPasskey(walletFor(a.secretKey), page, undefined, {
       signIn: signInDeps,
@@ -1629,7 +1656,7 @@ describe("the backup sign-in event, once the envelope opened", () => {
       hints,
       signal,
     })
-  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([outcome]) => outcome)
+  const outcomes = () => h.reportBackupPasskeySignIn.mock.calls.map(([, outcome]) => outcome)
 
   it("a session change after the commit leaves the one success standing", async () => {
     const { service, a, hints } = await backupAnswers()

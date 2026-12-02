@@ -11,13 +11,12 @@ import {
   type Hex,
 } from "viem"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { defaultConfig, testPage } from "../../support/page"
 import {
-  InsufficientL1BalanceError,
   amountExceedsBalance,
   readL1DepositTokenBalance,
   type L1TokenBalance,
-} from "../../../src/features/deposit/l1DepositTokenBalance"
-import { defaultConfig, testPage } from "../../support/page"
+} from "@obsidion/front-core"
 
 const ACCOUNT = getAddress(`0x${"a1".repeat(20)}`)
 const MANIFEST_TOKEN = getAddress(`0x${"da".repeat(20)}`)
@@ -157,14 +156,5 @@ describe("amountExceedsBalance", () => {
 
   it("is false for an amount that does not parse", () => {
     expect(amountExceedsBalance("ten", BALANCE)).toBe(false)
-  })
-})
-
-describe("InsufficientL1BalanceError", () => {
-  it("carries the balance it fell short of", () => {
-    const error = new InsufficientL1BalanceError(BALANCE)
-    expect(error).toBeInstanceOf(Error)
-    expect(error.name).toBe("InsufficientL1BalanceError")
-    expect(error.balance).toBe(BALANCE)
   })
 })

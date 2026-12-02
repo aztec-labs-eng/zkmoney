@@ -68,26 +68,32 @@ export function lockNativePasskeyApi(
 ): NativeLockRecord {
   const record: NativeLockRecord = {}
   const kept: Record<string, unknown> = Object.create(null)
+  const calls = ["create", "get"]
+  const probes = [
+    "isUserVerifyingPlatformAuthenticatorAvailable",
+    "isConditionalMediationAvailable",
+    "getClientCapabilities",
+  ]
   try {
     const credentials = scope.navigator && scope.navigator.credentials
     // The instance never owns create or get, so an own value there is a script's. The constructor
     // owns its probes, and its parent Credential carries some of the same names.
     const targets: [object | undefined, string[], boolean][] = [
-      [credentials, ["create", "get"], false],
-      [
-        scope.PublicKeyCredential,
-        [
-          "isUserVerifyingPlatformAuthenticatorAvailable",
-          "isConditionalMediationAvailable",
-          "getClientCapabilities",
-        ],
-        true,
-      ],
+      [credentials, calls, false],
+      [scope.PublicKeyCredential, probes, true],
     ]
     const supported = !!credentials && !!scope.PublicKeyCredential
     const native = (name: string, value: unknown) =>
       typeof value === "function" &&
       new RegExp(pattern.replace("NAME", name)).test(Function.prototype.toString.call(value).trim())
+    // A value whose source can't be read is no wrapper the lock recognizes.
+    const wrapperSource = (fn: unknown): string | null => {
+      try {
+        return Function.prototype.toString.call(fn)
+      } catch {
+        return null
+      }
+    }
     for (const target of targets) {
       const container = target[0]
       const ownIsTheirs = target[2]
@@ -128,19 +134,10 @@ export function lockNativePasskeyApi(
                 enumerable: inherited.enumerable,
               })
               record[name] = "restored"
-              // Reading the source is best effort: a value that cannot be read is simply not kept.
-              try {
-                const marker = markers[name]
-                if (
-                  marker &&
-                  new RegExp("\\b" + marker + "\\b").test(
-                    Function.prototype.toString.call(own.value),
-                  )
-                )
-                  kept[name] = own.value
-              } catch (_error) {
-                // Not kept.
-              }
+              const marker = markers[name]
+              const source = marker ? wrapperSource(own.value) : null
+              if (source !== null && new RegExp("\\b" + marker + "\\b").test(source))
+                kept[name] = own.value
             } else {
               record[name] = "lost_race"
             }
@@ -158,35 +155,30 @@ export function lockNativePasskeyApi(
             enumerable: desc.enumerable,
           })
           record[name] = "applied"
-        } catch (_error) {
+        } catch {
           record[name] = "lost_race"
         }
       }
     }
-  } catch (_error) {
-    // The lock never breaks page load.
+  } catch {
+    // The lock never breaks page load: a name it did not reach is recorded as lost.
+    for (const name of calls.concat(probes)) if (!record[name]) record[name] = "lost_race"
   }
   // Each slot is published on its own: one refused definition never costs the other.
-  try {
-    Object.defineProperty(scope, key, {
-      value: Object.freeze(record),
-      writable: false,
-      configurable: false,
-      enumerable: false,
-    })
-  } catch (_error) {
-    // Nothing to record it on.
-  }
-  try {
-    Object.defineProperty(scope, keptKey, {
-      value: Object.freeze(kept),
-      writable: false,
-      configurable: false,
-      enumerable: false,
-    })
-  } catch (_error) {
-    // Nothing kept.
-  }
+  // False needs no handling: nothing can log yet, and whoever reads the slot sees who holds it.
+  Reflect.defineProperty(scope, key, {
+    value: Object.freeze(record),
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  })
+  // False needs no handling: nothing can log yet, and whoever reads the slot sees who holds it.
+  Reflect.defineProperty(scope, keptKey, {
+    value: Object.freeze(kept),
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  })
   return record
 }
 

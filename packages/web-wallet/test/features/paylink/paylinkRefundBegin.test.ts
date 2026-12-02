@@ -12,9 +12,9 @@ import {
   withOperation,
   type PaylinkTransaction,
 } from "@obsidion/front-core"
-import { recoverSponsoredLink } from "../../../src/features/paylink/sponsoredPaylink"
-import { closeSession } from "../../../src/session/session"
+import { recoverSponsoredLink } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { openTestSession } from "../../support/session"
+import { closeTestSession } from "../../support/page"
 
 const NOW = 1_800_000_000
 const params: PaylinkParams = {
@@ -28,7 +28,7 @@ const params: PaylinkParams = {
 }
 const fragment = encodePaylinkInline(params)
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 it("reads the link as refunding from the tap, before any chain read", async () => {
   let tip!: (block: unknown) => void

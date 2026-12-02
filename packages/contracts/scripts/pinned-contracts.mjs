@@ -255,11 +255,24 @@ async function pin(names) {
       },
     })
   }
+  const outputs = new Map()
   for (const name of compiled) {
     const files = readdirSync(path.join(TARGET, name))
       .filter((f) => f.endsWith(".json"))
       .sort()
     if (!files.length) throw new Error(`${name}: the compile produced no artifact`)
+    // A pin can hold a file the compile does not write, such as the resolver circuit's EVM vk.
+    const missing = Object.keys(pins[name]?.artifacts ?? {}).filter((f) => !files.includes(f))
+    if (missing.length) {
+      const which = missing.join(", ")
+      throw new Error(
+        `${name}: the compile produced no ${which}, which its pin holds; see docs/conventions/pinned-contracts.md`,
+      )
+    }
+    outputs.set(name, files)
+  }
+  for (const name of compiled) {
+    const files = outputs.get(name)
     rmSync(path.join(PIN_DIR, name), { recursive: true, force: true })
     mkdirSync(path.join(PIN_DIR, name), { recursive: true })
     const dir = dirs.get(name)

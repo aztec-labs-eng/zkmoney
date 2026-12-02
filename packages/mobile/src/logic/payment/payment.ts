@@ -1,13 +1,21 @@
 import type {
+  BusyWork,
+  EngineAccount,
   EngineActivity,
-  EnginePayment,
+  EngineFailure,
+  EngineL1Wallet,
+  OperationView,
+  PaymentRun,
   PaymentRunningStep,
+  RecordsView,
 } from "@obsidion/mobile-engine/protocol"
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
+import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
+import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 
 /** How long Wallet says a send went before the notice goes. */
@@ -15,6 +23,156 @@ export const SENT_NOTE_MS = 4_000
 
 /** How long Preparing runs before its sheet says so. */
 export const SLOW_PREPARING_MS = 20_000
+
+/** How long after the node has a payment Wallet stops waiting for its block, and says so. */
+export const INCLUDED_WAIT_MS = 5 * 60_000
+
+/**
+ * The payment the account runs, or the last it ran, from its request until its transaction is in a
+ * block (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
+ * leaves no payment.
+ */
+export type EnginePayment = {
+  /** The request that pays: a send to a name, a withdrawal, or a paylink. */
+  kind: BusyWork
+  /** Decimal text in whole tokens, as the request gave it. */
+  amount: string
+  /** Whom a send pays, in its registered form without the @. */
+  tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
+  /** A paylink's address, once its flow names it. */
+  url?: string
+  /** When the step began, in ms since the epoch, by the phone's clock. */
+  since: number
+  /** Its Operation, once it began. The feed lists it by this id until it holds the hash. */
+  operationId?: string
+} & (
+  | {
+      step: PaymentRunningStep
+      /**
+       * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a
+       * block, for up to five minutes.
+       */
+      waitsForLast?: true
+    }
+  /** The Operation holds the transaction's hash. It is not in a block yet. */
+  | { step: "sent"; txHash: string }
+  /**
+   * `inBlock` when the transaction is in a block. False once five minutes passed with its Operation
+   * still open: the page still takes no payment until the Operation ends.
+   */
+  | { step: "settled"; txHash: string; inBlock: boolean }
+  /** `during` is the step it failed in: a transaction the node dropped fails during `sent`. */
+  | {
+      step: "failed"
+      during: PaymentRunningStep | "sent"
+      failure: EngineFailure
+      txHash?: string
+    }
+)
+
+/**
+ * The page's run's Operation: the newest of the run's flow that began with it. The page runs one
+ * payment at a time, so no other of that flow can begin in between.
+ */
+const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =>
+  operations
+    .filter((r) => r.flow === run.flow && r.startedAt >= run.startedAt)
+    .sort((a, b) => b.startedAt - a.startedAt)[0]
+
+/**
+ * The payment from the page's run and its Operation: the run's steps until the Operation holds the
+ * transaction, then the Operation's. `sentAt` is when the app first saw the Operation sent.
+ */
+export function paymentOf(
+  run: PaymentRun | undefined,
+  operation: OperationView | undefined,
+  sentAt: number,
+  now: number,
+): EnginePayment | undefined {
+  if (!run) return undefined
+  const about = {
+    kind: run.kind,
+    amount: run.amount,
+    ...(run.tag && { tag: run.tag }),
+    ...(run.address && { address: run.address }),
+    ...(run.url && { url: run.url }),
+    ...(operation && { operationId: operation.operationId }),
+  }
+  const txHash = operation?.txHash
+  if (operation && operation.state !== "local" && txHash) {
+    const since = operation.endedAt ?? sentAt
+    if (operation.state === "settled")
+      return { ...about, step: "settled", since, txHash, inBlock: true }
+    if (operation.state === "failed")
+      return {
+        ...about,
+        step: "failed",
+        since,
+        during: "sent",
+        failure: { code: operation.failure?.code ?? "tx.failed" },
+        txHash,
+      }
+    return now - sentAt >= INCLUDED_WAIT_MS
+      ? { ...about, step: "settled", since: sentAt + INCLUDED_WAIT_MS, txHash, inBlock: false }
+      : { ...about, step: "sent", since: sentAt, txHash }
+  }
+  if (run.failure)
+    return { ...about, step: "failed", since: run.since, during: run.step, failure: run.failure }
+  return {
+    ...about,
+    step: run.step,
+    since: run.since,
+    ...(run.waitsForLast && { waitsForLast: true }),
+  }
+}
+
+/**
+ * The payment as a Store, from the page's `paymentRun` and `operations`. It moves on by itself once
+ * five minutes pass with no block.
+ */
+export function followPayment(
+  run: EngineStore<PaymentRun | undefined>,
+  operations: EngineStore<RecordsView<OperationView>>,
+  now: () => number = Date.now,
+): EngineStore<EnginePayment> {
+  let current: EnginePayment | undefined
+  let seen: { operationId: string; at: number } | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const listeners = new Set<() => void>()
+  let stops: (() => void)[] = []
+  const update = () => {
+    const r = run.get()
+    const operation = r && operationOfRun(r, operations.get()?.records ?? [])
+    // An earlier page's payment waits from its proof, the nearest its Operation tells to the node's.
+    if (operation && operation.state !== "local" && seen?.operationId !== operation.operationId)
+      seen = { operationId: operation.operationId, at: r.restored ? r.since : now() }
+    const next = paymentOf(r, operation, seen?.at ?? now(), now())
+    clearTimeout(timer)
+    if (next?.step === "sent") timer = setTimeout(update, next.since + INCLUDED_WAIT_MS - now())
+    // The same object while nothing changed, for useSyncExternalStore.
+    if (JSON.stringify(next) === JSON.stringify(current)) return
+    current = next
+    for (const listener of listeners) listener()
+  }
+  return {
+    get: () => current,
+    subscribe(listener) {
+      listeners.add(listener)
+      if (listeners.size === 1) {
+        stops = [run.subscribe(update), operations.subscribe(update)]
+        update()
+      }
+      return () => {
+        listeners.delete(listener)
+        if (listeners.size > 0) return
+        for (const stop of stops) stop()
+        clearTimeout(timer)
+      }
+    },
+  }
+}
 
 /** A pay sheet's beat: the payment's step, or `landing` while the page holds it for the last one. */
 export type SheetBeat = PaymentRunningStep | "landing"
@@ -42,14 +200,20 @@ const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
- * Wallet carries the payment, and its sheet has closed: a send once the passkey has answered, and
- * a paylink once the node has it, since its sheet holds the link until then.
+ * Wallet carries the payment once the passkey has answered: a send's sheet closes then, and a
+ * paylink's sheet shows its link and leaves the rest to Wallet once it closes.
  */
 export function onWallet(payment: EnginePayment): boolean {
   const step = reached(payment)
-  if (payment.kind === "createPaylink") return step === "sent" || step === "settled"
   return step !== "preparing" && step !== "passkey"
 }
+
+/**
+ * The link a paylink's sheet shows, from when the passkey has answered, as the web wallet does. The
+ * create named it before the passkey asked, and it stays the same link once the node has it.
+ */
+export const shownLink = (payment: EnginePayment | undefined) =>
+  payment?.kind === "createPaylink" && onWallet(payment) ? payment.url : undefined
 
 /**
  * The page takes no payment until the last one's transaction is in a block, or the payment failed.
@@ -58,15 +222,20 @@ export function onWallet(payment: EnginePayment): boolean {
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
+/** A paylink's claim and its cancel bring money in, and their own sheets follow them. */
+const bringsIn = (payment: EnginePayment) =>
+  payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
+
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
- * one, since the balance moves only once that payment is in a block.
+ * one, since the balance moves only once that payment is in a block. A paylink's claim or cancel
+ * takes nothing from it.
  */
 export function spendable(
   balance: Balance | undefined,
   last: EnginePayment | undefined,
 ): Balance | undefined {
-  if (!balance || !last || !holdsNext(last)) return balance
+  if (!balance || !last || bringsIn(last) || !holdsNext(last)) return balance
   const [whole = "0", fraction = ""] = last.amount.split(".")
   const paid = BigInt(
     `${whole}${fraction.padEnd(balance.decimals, "0").slice(0, balance.decimals)}`,
@@ -128,19 +297,54 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
-/** The page lists the payment's transaction in its activity. */
+/** Where a paylink stands once its sheet shows the link. */
+export type LinkConfirmation = "pending" | "confirmed" | "failed"
+
+/**
+ * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
+ * also past the five minutes after which the page still watches it, and failed once its Operation
+ * failed. Nothing for a payment that is no paylink.
+ */
+export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
+  if (payment?.kind !== "createPaylink") return undefined
+  if (payment.step === "failed") return "failed"
+  return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
+}
+
+/** The page lists the payment in its activity: its Operation's row, or its transaction's. */
 const listed = (payment: EnginePayment, activity: EngineActivity | undefined) =>
-  "txHash" in payment &&
-  !!payment.txHash &&
-  !!activity?.items.some((item) => item.tx?.hash === payment.txHash)
+  !!activity?.items.some(
+    (item) =>
+      (payment.operationId !== undefined && item.id === payment.operationId) ||
+      ("txHash" in payment && !!payment.txHash && item.tx?.hash === payment.txHash),
+  )
 
 /** Who and what a payment's words name. */
 export interface PaymentAbout {
   /** `$25.00`. */
   amount: string
-  /** The payee's tag, without its @. Absent for a paylink. */
+  /** The payee's tag, without its @. Absent for a withdrawal and a paylink. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
 }
+
+type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
+
+/**
+ * How the words name whom a payment pays: `@tag`, a saved wallet's name else a short address, or
+ * nothing for a paylink.
+ */
+export const payeeOf = (
+  { tag, address }: Pick<Payee, "tag" | "address">,
+  l1Wallets?: readonly EngineL1Wallet[],
+) => (tag ? `@${tag}` : address && (l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)))
+
+const aboutOf = (payment: Payee): PaymentAbout => ({
+  amount: shownAmount(payment.amount),
+  ...(payment.tag && { tag: payment.tag }),
+  ...(payment.address && { address: payment.address }),
+})
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
 export type PaymentNotice = PaymentAbout &
@@ -152,11 +356,13 @@ export type PaymentNotice = PaymentAbout &
     | { kind: "unconfirmed" }
     /** It failed once Wallet carried it. Its funds stayed where they were. */
     | { kind: "failed" }
+    /** The person queued it, and a restart of the page or the app dropped it before it went. */
+    | { kind: "dropped" }
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none before the payment reaches
- * Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim or cancel,
+ * which its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
  * background time while the payment ran.
  */
 export function paymentNotice(
@@ -165,15 +371,15 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || !onWallet(payment)) return undefined
-  const about = { amount: shownAmount(payment.amount), ...(payment.tag && { tag: payment.tag }) }
+  if (!payment || bringsIn(payment) || !onWallet(payment)) return undefined
+  const about = aboutOf(payment)
   switch (payment.step) {
     case "proving":
     case "sending":
       return { ...about, kind: "running", beat: payment.step, paused }
     case "sent":
       // A paylink's sheet said it was ready.
-      return payment.kind === "send" && now - payment.since < SENT_NOTE_MS
+      return payment.kind !== "createPaylink" && now - payment.since < SENT_NOTE_MS
         ? { ...about, kind: "sent" }
         : undefined
     case "settled":
@@ -185,6 +391,23 @@ export function paymentNotice(
     default:
       return undefined
   }
+}
+
+/** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
+export const retryOf = ({ amount, tag, address }: Payee) =>
+  tag
+    ? ({ kind: "tag", tag, amount } as const)
+    : address
+    ? ({ kind: "address", address, amount } as const)
+    : ({ kind: "link", amount } as const)
+
+/**
+ * Wallet's notice on a payment the person queued behind the last one, which a restart of the page
+ * or the app dropped before it went, as the web wallet drops one on a reload.
+ */
+export function droppedNotice(dropped: EngineAccount["dropped"]): PaymentNotice | undefined {
+  if (!dropped) return undefined
+  return { ...aboutOf(dropped), kind: "dropped" }
 }
 
 /** The payment's row as Wallet's activity draws it. */

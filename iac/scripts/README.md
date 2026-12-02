@@ -10,8 +10,7 @@ Operator scripts for the jobs Terraform does not do: running Terraform per tier,
 | [`seed-secrets.sh`](#seed-secretssh) | Writes SSM secrets from the manifest | Bring-up, adding or rotating a secret | `aws`, `jq`, `openssl`, `cast` |
 | [`validate-secrets.sh`](#validate-secretssh) | Fails if a required secret is missing | Before a deploy (CI runs it too) | `aws`, `jq` |
 | [`rds-bootstrap.sh`](#rds-bootstrapsh) | Creates per-service databases and logins, writes `DATABASE_URL` | Bring-up, adding a DB-backed service | Runs on the bastion |
-| [`cloud-console-reader-secret.sh`](#cloud-console-reader-secretsh) | Deprecated. Creates or rotates the console's read-only login and stores it | Enabling or rotating the cloud-console reader | `aws`, `jq`, `openssl`, `psql`, `python3` |
-| `cloud-console-reader.sh` | Deprecated. Creates the read-only login in one transaction | Called by the script above | `psql` |
+| `cloud-console-reader.sh` | Deprecated. Creates the error-report reader login in one transaction | Never by an operator: zkmoney-api's read-contract tests provision their reader with its SQL | `psql`, `python3` |
 | [`kms-eoa-address.mjs`](#kms-eoa-addressmjs) | Prints the Ethereum address of a KMS key | After creating a signing key | `node`, `aws` |
 | [`kms-eoa-send.mjs`](#kms-eoa-sendmjs) | Sends Sepolia ETH from a KMS key, as a signing test | Proving a key can sign | `node`, `aws` |
 | `kms-eth.mjs` | Library: a viem account backed by KMS | Imported by other scripts | |
@@ -45,7 +44,7 @@ iac/scripts/lock-providers.sh            # re-record checksums, keep the pinned 
 iac/scripts/lock-providers.sh --upgrade  # move to the newest versions the constraints allow
 ```
 
-Rewrites the `.terraform.lock.hcl` of all five roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
+Rewrites the `.terraform.lock.hcl` of all configured roots. Needs the registry, not AWS credentials. Commit what it writes. CI's `tf-check.sh` inits every root against its lock, so a missing or stale lock fails the PR.
 
 Locks record `linux_amd64` and `darwin_arm64`. The `zh:` checksums already cover every platform; `darwin_arm64` is there so an operator's own `init` does not rewrite the tracked file.
 
@@ -96,16 +95,6 @@ Inputs: `TIER`, `AWS_REGION`, `RDS_MASTER_SECRET_ARN`, `RDS_ENDPOINT`, `RDS_PORT
 - Idempotent. Passwords are generated only when a login is first created; re-runs never rotate.
 - To add a service, append `"<service-name>:<db_name>"` to `SERVICES` and re-run.
 - Not tracked as state: if someone drops a role by hand, you find out when the service cannot connect.
-
-## cloud-console-reader-secret.sh
-
-```text
-iac/scripts/cloud-console-reader-secret.sh [--rotate]
-```
-
-Generates a password, runs `cloud-console-reader.sh`, and writes the credential to SSM encrypted with the reader key, under a rotation lock. Inputs, rotation and stale-lock recovery: [cloud-console-reader module](../modules/app-tier/modules/cloud-console-reader/README.md#write-or-rotate-the-credential).
-
-`cloud-console-reader.sh` exits `0` when committed, `3` when it refused before starting `psql`, and `4` or anything else when the outcome is unknown.
 
 ## kms-eoa-address.mjs
 

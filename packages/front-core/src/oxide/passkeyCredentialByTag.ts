@@ -8,12 +8,10 @@
  */
 
 import type { Address, Hex } from "viem"
-import type { AuthKeyEntry } from "@oxide/l1-contracts"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 
-import {
-  TagValidationError,
-  type RegistryTagResolution,
-} from "../core/services/RegistryTagResolver"
+import type { RegistryTagResolution } from "../core/services/RegistryTagResolver"
+import { WalletError } from "../engine/errors"
 import type { BoundedAuthKeys } from "./oxideRegistration"
 import { metadataToCredentialId } from "./oxideWebAuthn"
 import { matchKind, parseKeyMetadata, type ParsedKeyMetadata } from "./passkeyEnvelope"
@@ -112,8 +110,8 @@ export function installedCredentials(keys: readonly InstalledPasskey[]): Install
 }
 
 /**
- * Tag → the account's installed keys. A `TagValidationError` is `notFound`; transport failures
- * from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
+ * Tag → the account's installed keys. An invalid tag (`name.invalid`) is `notFound`; transport
+ * failures from either read propagate. Lists the first {@link MAX_PASSKEY_CANDIDATES} entries that carry a
  * 64-byte key; `unreadable` when none of them has a metadata kind a sign-in can answer for.
  */
 export async function readPasskeyCredentialsByTag(
@@ -124,7 +122,7 @@ export async function readPasskeyCredentialsByTag(
   try {
     resolution = await deps.resolveTag(tag)
   } catch (err) {
-    if (err instanceof TagValidationError) return { kind: "notFound" }
+    if (err instanceof WalletError && err.code === "name.invalid") return { kind: "notFound" }
     throw err
   }
   if (resolution.status === "notFound") return { kind: "notFound" }

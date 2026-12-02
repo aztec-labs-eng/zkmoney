@@ -1,0 +1,16 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Centered under the title, as the card it stands in for would be. */
+.note {
+  text-align: center;
+}
+
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

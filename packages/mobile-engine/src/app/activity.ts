@@ -1,209 +1,98 @@
-// The account's activity: the transfers and links the chain gives back and the deposits the page
-// replays, merged by the web wallet's feed and put in the words the app lists.
-import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
+// The account's activity: the Session's feed, in the web wallet's words for each row.
+import type { Network } from "@obsidion/core/constants"
 import {
-  checkSpentViaPaylinkService,
-  createCatchUp,
-  createClock,
-  createContactsByL2,
-  createPaylinks,
-  createTagForwardResolver,
-  createTransferEventSource,
-  createTransfers,
-  depositAmounts,
-  depositPhaseCopy,
+  chainSeconds,
   derived,
-  FUNDING_STATUS,
-  isNativeEth,
+  fulfillingReceive,
   isZeroAddress,
+  l1TxUrl,
+  isUserLabel,
   l2ExplorerTxEffectsBase,
-  memoryStore,
   normalizeTag,
-  rebuildPaylinks,
+  payerForPaidLink,
   selectContactDirectory,
   selectFeed,
-  sweepLinks,
-  TransferEventScanner,
   validateAddress,
+  type ChainClock,
+  type ContactRow,
   type Contacts,
-  type Database,
   type FeedItem,
   type FeedSources,
-  type OperationRecord,
+  type PaylinkRecord,
   type ReadonlyStore,
-  type RecordSet,
-  type RegistryTagResolution,
-  type SipaDeposits,
   type TokenTransaction,
   type Transaction,
-  type TransferScanPass,
 } from "@obsidion/front-core/headless"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { usdFigure } from "@obsidion/wallet-features/format"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
-  PaylinkService,
-  type ContractService,
-  type ObsidionAccount,
-  type ObsidionWallet,
-  type RecoveredPaylinkParams,
-  type TokenService,
-} from "@obsidion/sdk"
-import type { Fr } from "@aztec-labs/foundation/curves/bn254"
+  depositRow,
+  linkRow,
+  requestRow,
+  txRow,
+} from "@obsidion/wallet-features/flows/activity/activityRows"
 import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
-
-/** Link statuses turn on wall time, such as a claim window's end. */
-const CLOCK_MS = 60_000
-
-/** The sources the page has none of: it keeps no operations, requests, withdrawals or moves. */
-const none = (): Omit<FeedSources, "rows" | "links" | "deposits" | "catchingUp" | "now"> => ({
-  operations: { records: [], loaded: true, failed: false },
-  requests: [],
-  requestsLoaded: true,
-  withdrawals: { records: [], hydrated: true },
-  bridgeIns: { records: [], hydrated: true },
-  upgrades: { items: [], recipients: new Set(), loaded: true },
-  moves: { records: [], loaded: true, failed: false },
-  movesReplayed: true,
-  oldVersionWithdrawals: [],
-  processing: new Map(),
-  rotations: [],
-})
+import { recordDecimals } from "./deposits"
 
 export interface ActivityDeps {
-  /** The account's own part of the wallet store. */
-  db: Database
-  now: () => number
+  /** The Session's feed: its rows, links, requests, deposits and operations. */
+  feed: ReadonlyStore<FeedSources>
   wallet: ObsidionWallet
   account: ObsidionAccount
-  /** Main's token. */
-  token: TokenService
-  info: { address: string; symbol: string; decimals: number }
-  contracts: ContractService
-  deposits: Pick<SipaDeposits, "view">
-  /** Re-derives each link's creator-only refund material. */
-  masterSecret: Fr
   tag?: string
   network: Network
   nodeUrl: string
-  /** A fresh registry read of a name, for the names a transfer carries. */
-  resolveTag(tag: string): Promise<RegistryTagResolution>
-  /** The account's contact book, which names a transfer's other side and files a new sender. */
+  /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
-  linkFor(params: RecoveredPaylinkParams): string
+  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
+  chainClock: ChainClock
 }
 
 export interface AccountActivity {
-  /** One pass of the transfer scan. False when a part of it could not complete. */
-  scan(pass: TransferScanPass): Promise<boolean>
-  /** Rebuilds the links the account made and settles the claimed ones. False when a link waits. */
-  links(signal: AbortSignal): Promise<boolean>
   list: ReadonlyStore<EngineActivity>
-  /** The account's transfers, newest first. */
-  transactions: ReadonlyStore<RecordSet<Transaction>>
+  /** The paylink this account made that `list` names `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
 }
 
+/** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
-  const { wallet, account, token, contracts, info } = deps
+  const { wallet, account } = deps
   const accountAddress = account.getAddress().toString()
-  const transfers = createTransfers({ db: deps.db, now: deps.now })
-  const links = createPaylinks({ db: deps.db, transfers })
-  const catchUp = createCatchUp()
-  const source = createTransferEventSource({
-    wallet,
-    tokenAddress: info.address,
-    accountAddress,
-    contractService: contracts,
-  })
-  const scanner = new TransferEventScanner({
-    source,
-    db: deps.db,
-    transactionStore: transfers,
-    tags: createTagForwardResolver(deps.resolveTag),
-    contacts: createContactsByL2(deps.contacts),
-    token: info,
-    catchUp,
-  })
-  const paylinks = new PaylinkService(wallet, account, token, contracts)
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const empty = none()
-  const noOperations = {
-    view: memoryStore<RecordSet<OperationRecord>>(empty.operations).readonly,
-  }
-
-  const transactions = transfers.where("time", { reverse: true })
-  const sources = derived(
-    [
-      transactions,
-      links.view,
-      deps.deposits.view,
-      catchUp.status,
-      createClock(CLOCK_MS, deps.now),
-    ] as const,
-    (rows, links, deposits, catchingUp, now): FeedSources => ({
-      ...empty,
-      rows,
-      links,
-      deposits,
-      catchingUp,
-      now,
-    }),
-  )
-  const list = derived(
-    [sources, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
+  // Each poll reads a new time, and only a new block's moves the seconds.
+  const chainNowSec = derived([deps.chainClock], chainSeconds)
+  const read = derived(
+    [deps.feed, deps.contacts.view, chainNowSec] as const,
+    (sources, book, nowSec) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
         registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
+        ...(nowSec !== undefined && { chainNowSec: nowSec }),
       })
-      return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`),
-        complete: feed.hydrated,
-      }
+      return { feed, rows: sources.rows.records, contacts }
     },
+  )
+  const list = derived(
+    [read],
+    ({ feed, rows, contacts }): EngineActivity => ({
+      items: activityItems(feed.items, (hash) => `${explorer}${hash}`, { rows, contacts }),
+      complete: feed.hydrated,
+    }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
 
   return {
-    scan: (pass) =>
-      scanner.pass(
-        {
-          accountAddress,
-          accountTag: deps.tag ?? accountAddress,
-          networkId: wallet.networkId,
-        },
-        pass,
-      ),
-    async links(signal) {
-      const { complete } = await rebuildPaylinks({
-        source,
-        db: deps.db,
-        accountAddress,
-        masterSecret: deps.masterSecret,
-        networkId: wallet.networkId,
-        signal,
-        paylinkService: paylinks,
-        linkFor: deps.linkFor,
-        store: transfers,
-        links,
-        token: info,
-        now: deps.now,
-      })
-      if (signal.aborted) return complete
-      await sweepLinks(
-        {
-          checkSpent: checkSpentViaPaylinkService(paylinks),
-          links,
-          operations: noOperations,
-          transfers,
-        },
-        wallet.networkId,
-        signal,
-      )
-      return complete
-    },
     list,
-    transactions,
+    madeLink(id) {
+      const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
+      return item?.kind === "link" ? item.link : undefined
+    },
   }
 }
 
@@ -213,7 +102,7 @@ const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? und
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   const tx = item.tx as TokenTransaction
   const other = item.direction === "out" ? tx.to : tx.from
-  if (item.direction === "in" && isZeroAddress(other)) return { faucet: true }
+  if (item.direction === "in" && isZeroAddress(other)) return {}
   const address =
     (item.direction === "out" ? tx.recipientL2Address : tx.senderL2Address) ??
     (other && validateAddress(other) ? other : undefined)
@@ -224,83 +113,145 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
-/** The feed's items the page has sources for, as the app lists them. */
+/** The feed's items the page has sources for, as the app lists them, newest first. */
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
+  /**
+   * The rows that hold the receive that paid a request link, and the contacts that name its payer
+   * and a withdrawal's wallet.
+   */
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+    rows: [],
+    contacts: [],
+  },
 ): ActivityItem[] {
-  return items.flatMap((item): ActivityItem[] => {
+  const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
-    const amount = (atomic: bigint, decimals: number) => ({
-      amount: { atomic: atomic.toString(), decimals },
-    })
+    const labeled = (label: string | undefined) => (label ? { label } : {})
+    const failed = (error: string | undefined) => (error ? { error } : {})
     switch (item.kind) {
       case "tx": {
-        const { tx } = item
+        const row = txRow(item)
         const shared = {
           ...base,
-          ...amount(item.amount.atomic, item.amount.decimals),
-          ...onChain(tx.txHash || undefined),
-          ...noted((tx as TokenTransaction).memo),
-          state: tx.status,
+          title: row.counterparty,
+          amount: row.amount,
+          ...labeled(row.statusLabel),
+          ...onChain(row.txHash),
+          ...noted(row.note),
+          ...failed(row.error),
+          state: row.status,
         }
-        if (item.link) {
-          return [
-            {
-              ...shared,
-              kind: "paylink",
-              created: false,
-              title: item.link.title,
-              ...(item.link.statusLabel && { label: item.link.statusLabel }),
-            },
-          ]
-        }
+        if (item.link) return [{ ...shared, kind: "paylink", created: false }]
         return [{ ...shared, kind: "transfer", counterparty: counterpartyOf(item) }]
       }
       case "link": {
-        const { link, view } = item
+        const row = linkRow(item)
         return [
           {
             ...base,
-            ...amount(item.amount.atomic, item.amount.decimals),
-            ...onChain(link.txHash || undefined),
-            ...noted(link.memo),
+            title: row.counterparty,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
+            ...onChain(row.txHash),
+            ...noted(row.note),
+            ...failed(row.error),
             kind: "paylink",
-            state: FUNDING_STATUS[item.funding],
+            state: row.status,
             created: true,
-            title: view.title,
-            ...(view.statusLabel && { label: view.statusLabel }),
-            ...(view.canShare && link.paylink && { url: link.paylink }),
-            ...(link.untilClaimable !== undefined && { claimableUntil: link.untilClaimable }),
+            ...(row.canShare && row.paylink && { url: row.paylink }),
+            ...(item.link.untilClaimable !== undefined && {
+              claimableUntil: item.link.untilClaimable,
+            }),
+            ...(item.creatorAction === "cancel" && { cancellable: true as const }),
           },
         ]
       }
       case "deposit": {
         const { record } = item
-        const label = depositPhaseCopy(record).pill
-        // A record that swaps into its row token holds that token's amounts; a past payment its own.
-        const decimals = record.rowToken
-          ? DEFAULT_DECIMALS
-          : record.tokenDecimals ?? DEFAULT_DECIMALS
-        const { grossAtomic, netAtomic, feeKnown } = depositAmounts(record, decimals)
-        // Only a net that the balance gains credits it; else the row shows what reached the address.
-        const credited = (feeKnown || record.netAmount != null) && netAtomic > 0n
-        const figure = isNativeEth(record.tokenAddress)
-          ? {}
-          : credited
-          ? amount(netAtomic, decimals)
-          : grossAtomic > 0n
-          ? amount(grossAtomic, decimals)
-          : {}
+        const row = depositRow(item, recordDecimals(record))
+        const hash = record.fundingTxHash
+        const url = hash && l1TxUrl(record.l1ChainId, hash)
         return [
           {
             ...base,
-            ...figure,
+            title: copy.counterparty.deposit,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
+            ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
-            ...(label && { label }),
-            ...(!credited && "amount" in figure && { gross: true as const }),
+            // As the web's chat: a resolved address was never funded.
+            ...(record.walletAddress &&
+              record.phase !== "resolved" && { from: record.walletAddress }),
+          },
+        ]
+      }
+      case "withdrawal": {
+        // The page sends only plain withdrawals. The web's other burns list there.
+        if (item.intent) return []
+        const { record } = item
+        const to = record.recipient.toLowerCase()
+        const saved = paidBy.contacts.find(
+          (c) =>
+            c.addressKind === "ethereum-l1" &&
+            c.address.toLowerCase() === to &&
+            isUserLabel(c.name),
+        )
+        return [
+          {
+            ...base,
+            // When it was sent, then when its burn was mined, not when the release lands.
+            ts: record.minedAt ?? record.startTime,
+            title: saved?.name ?? record.recipientAlias ?? shortenAddressSm(record.recipient),
+            amount: `-${usdFigure(record.amount)}`,
+            ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
+            ...onChain(record.l2TxHash),
+            kind: "withdrawal",
+            state:
+              record.phase === "done"
+                ? "success"
+                : record.phase === "failed" || record.phase === "recovered"
+                ? "failed"
+                : "pending",
+            address: record.recipient,
+          },
+        ]
+      }
+      case "request":
+      case "paidLink": {
+        // The page makes only request links: it neither sends nor receives a request to a contact.
+        if (item.kind === "request" && item.role !== "outgoingLink") return []
+        // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
+        const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
+        if (receive) {
+          const payer = payerForPaidLink(item.request, paidBy.rows, paidBy.contacts)
+          return activityItems(
+            [
+              {
+                ...base,
+                ts: receive.timestamp,
+                kind: "tx",
+                tx: receive,
+                amount: item.amount,
+                ...(payer?.contact && { contact: payer.contact }),
+              },
+            ],
+            txUrl,
+          )
+        }
+        const row = requestRow(item)
+        return [
+          {
+            ...base,
+            title: row.counterparty,
+            amount: row.amount,
+            label: row.statusLabel,
+            ...noted(item.request.note),
+            kind: "request",
+            paid: item.kind === "paidLink",
           },
         ]
       }
@@ -308,4 +259,5 @@ export function activityItems(
         return []
     }
   })
+  return listed.sort((a, b) => b.ts - a.ts)
 }
