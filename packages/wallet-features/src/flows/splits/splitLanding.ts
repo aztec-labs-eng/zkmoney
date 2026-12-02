@@ -8,7 +8,6 @@ import type {
   SplitPayer,
 } from "@obsidion/front-core/headless"
 import { fmt } from "../../fmt"
-import { toCents } from "../../format"
 import copy from "../../splits/SplitLandingScreen/SplitLandingScreen.copy"
 import { payAmount, type PayAsk } from "../requests/payMethods"
 
@@ -137,12 +136,12 @@ export function settledAmount(split: Pick<Split, "token" | "shares">): {
   amount: string
   cents: string
 } {
-  const total = split.shares.reduce((sum, s) => sum + s.amountAtomic, 0n)
-  const cents = toCents(total, split.token.decimals, true)
-  return {
-    amount: `$${(cents / 100n).toLocaleString("en-US")}`,
-    cents: `.${String(cents % 100n).padStart(2, "0")}`,
-  }
+  const total = shareAmount(
+    split,
+    split.shares.reduce((sum, s) => sum + s.amountAtomic, 0n),
+  )
+  const dot = total.lastIndexOf(".")
+  return { amount: total.slice(0, dot), cents: total.slice(dot) }
 }
 
 /** The share's amount as a send screen takes it, in whole tokens. */

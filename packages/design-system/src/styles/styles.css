@@ -1657,7 +1657,7 @@
   flex: none;
   filter: drop-shadow(0 6px 8px rgba(29, 30, 33, 0.25));
 }
-/* The words keep their line, and the blurred amount gives way on a narrow card. */
+/* The words keep their line, and the blurred amount gives way on a narrow card, fading out. */
 .zkm-private-payment__who {
   display: flex;
   flex: 1 0 auto;
@@ -1701,6 +1701,8 @@
   font-weight: 700;
   line-height: 24px;
   filter: blur(4px);
+  -webkit-mask-image: linear-gradient(to right, #000 55%, transparent);
+  mask-image: linear-gradient(to right, #000 55%, transparent);
 }
 .zkm-private-payment__note {
   display: flex;
@@ -1740,6 +1742,8 @@
   .zkm-private-payment__amount {
     font-size: 22px;
     line-height: 28px;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
   .zkm-private-payment__note {
     font-size: 14px;

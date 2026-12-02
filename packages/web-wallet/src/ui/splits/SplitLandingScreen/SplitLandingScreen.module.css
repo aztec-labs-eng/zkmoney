@@ -33,6 +33,7 @@
   line-height: 44px;
   letter-spacing: -0.045em;
   text-align: center;
+  text-wrap: balance;
 }
 .lead,
 .foot {
