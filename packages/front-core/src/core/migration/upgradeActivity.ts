@@ -1,7 +1,11 @@
 import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
-import { directDepositKey, isSettledSipaPhase, type SipaDeposit } from "../../engine/deposits/sipaDeposits"
+import {
+  directDepositKey,
+  isSettledSipaPhase,
+  type SipaDeposit,
+} from "../../engine/deposits/sipaDeposits"
 import { logger } from "../../utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */
@@ -79,7 +83,7 @@ export class UpgradeActivity {
   private cachedRecipients: ReadonlySet<string> = new Set()
   private loads = 0
   private read = false
-  private registering = Promise.resolve()
+  private registering: Promise<unknown> = Promise.resolve()
 
   // eslint-disable-next-line local/legacy-store -- ZKM-1625
   static get(storage: Pick<IStorageAdapter, "getItem" | "setItem">): UpgradeActivity {
@@ -106,7 +110,7 @@ export class UpgradeActivity {
       const runs = await this.runs(storage)
       if (!runs.includes(key)) await storage.setItem(RUNS_KEY, JSON.stringify([...runs, key]))
     })
-    this.registering = register.catch(() => {})
+    this.registering = Promise.allSettled([register])
     return register
   }
 

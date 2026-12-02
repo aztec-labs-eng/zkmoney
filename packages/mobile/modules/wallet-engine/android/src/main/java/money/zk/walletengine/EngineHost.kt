@@ -7,7 +7,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val TAG = "WalletEngine"
@@ -29,6 +31,8 @@ internal class EngineHost(
 
   /** Hears each state the engine posts. */
   var onState: (String?) -> Unit = {}
+  /** Hears each batch of Store values the app subscribed to, as JSON text. */
+  var onStores: (String) -> Unit = {}
   /** The last state the engine posted, for an app that starts listening after it. */
   var state: String? = null
     private set
@@ -40,6 +44,7 @@ internal class EngineHost(
   val creator = PasskeyCreator()
   private val app = context.applicationContext
   private val storeKey = StoreKey(app)
+  private val kept = KeptAccount.shared(app)
   /** The app's requests the engine has not answered yet, by id. */
   private val replies = mutableMapOf<String, CompletableDeferred<String>>()
   /** Tells the engine about the app's lifecycle, and keeps its work running while the app is away. */
@@ -109,13 +114,18 @@ internal class EngineHost(
         signer.credential = null
         lifecycle.pageReplaced()
       }
+      kind == "stores" && body != null -> onStores(body)
       kind == "work" && body == "start" -> lifecycle.pageWorkStarted()
       kind == "work" && body == "end" -> lifecycle.pageWorkEnded()
       kind == "sign" && body != null -> return signer.sign(body, activity, app)
       kind == "create" && body != null -> return creator.create(body, activity(), app)
       kind == "read" && body != null -> return creator.read(body, activity(), app)
       kind == "storeKey" -> return storeKey.read()
+      kind == "app" -> return AppVersion.of(app).json()
       kind == "forgetStoreKey" -> storeKey.forget()
+      // The Keystore may sit in StrongBox, whose calls are slow for the main thread.
+      kind == "keepAccount" && body != null -> withContext(Dispatchers.IO) { kept.keep(body) }
+      kind == "forgetAccount" -> withContext(Dispatchers.IO) { kept.forget() }
       else -> throw EngineException("WalletEngineRefused", "unknown message")
     }
     return null

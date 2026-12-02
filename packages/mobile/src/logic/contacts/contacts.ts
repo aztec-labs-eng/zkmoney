@@ -79,6 +79,7 @@ export type Lookup =
   | { kind: "looking-up" }
   | { kind: "add-offer"; tag: string; address: string }
   | { kind: "not-found" }
+  | { kind: "not-upgraded"; tag: string }
   | { kind: "failed"; failure: EngineFailure }
 
 export function lookupOf(
@@ -96,6 +97,8 @@ export function lookupOf(
         : { kind: "looking-up" }
     case "unknown":
       return current ? { kind: "not-found" } : { kind: "looking-up" }
+    case "notUpgraded":
+      return current ? { kind: "not-upgraded", tag: looked.tag } : { kind: "looking-up" }
     case "invalid":
       return { kind: "not-found" }
     case "failed":
@@ -124,10 +127,12 @@ export function personOf(contacts: EngineContacts | undefined, person: Person) {
 }
 
 type Transfer = Extract<ActivityItem, { kind: "transfer" }>
+/** A payment a chat shows: a transfer with a person, or a withdrawal to or deposit from a wallet. */
+type ChatItem = Extract<ActivityItem, { kind: "transfer" | "withdrawal" | "deposit" }>
 
-/** A transfer as a contact's chat shows it. */
+/** A payment as a chat shows it. */
 export interface ChatLine {
-  item: Transfer
+  item: ChatItem
   /** The label over the day's bubbles. */
   day: string
   side: "left" | "right"
@@ -145,11 +150,16 @@ export function chatOf(items: readonly ActivityItem[], person: Person, now: numb
     item.kind === "transfer" &&
     (item.counterparty.tag === person.tag ||
       (!!address && item.counterparty.address?.toLowerCase() === address))
-  return items
-    .filter(withThem)
+  return chatLines(items.filter(withThem), now)
+}
+
+/** Payments as chat bubbles, oldest first. */
+export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
+  return [...items]
     .sort((a, b) => a.ts - b.ts)
     .map((item) => {
-      const state = item.state === "failed" ? "failed" : item.pending ? "pending" : "done"
+      const failed = "state" in item && item.state === "failed"
+      const state = failed ? "failed" : item.pending ? "pending" : "done"
       const side = item.direction === "out" ? "right" : "left"
       const done = side === "right" ? copy.chat.sent : copy.chat.received
       return {
@@ -158,7 +168,7 @@ export function chatOf(items: readonly ActivityItem[], person: Person, now: numb
         side,
         state,
         label: state === "done" ? done : copy.chat[state],
-        amount: rowView(item).amount,
+        amount: item.amount,
         time: state === "done" ? clock(item.ts) : copy.chat[state],
         ...(item.note && { memo: item.note }),
       }

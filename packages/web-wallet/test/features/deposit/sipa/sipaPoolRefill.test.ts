@@ -15,7 +15,7 @@ import {
 import {
   createSipaAddresses,
   sipaPoolDeployment,
-} from "../../../../src/features/deposit/sipaAddresses"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 
@@ -68,7 +68,11 @@ describe("sipaPool", () => {
     // The fill's first L2 read: it shows the refill started, and holds it there.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: { oxideTuple: answered(TUPLE) },
+        now: () => Date.now(),
+      } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock }, networkId: "0xnet" } as never),
       keys: fixed("keys", { recipient: { toString: () => ACCOUNT } } as never),
@@ -78,7 +82,7 @@ describe("sipaPool", () => {
         loaded: true,
         failed: false,
       }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},
       wake: (task) => runtime.wake(task),
     })

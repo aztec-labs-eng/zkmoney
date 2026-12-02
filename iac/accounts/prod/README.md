@@ -16,11 +16,36 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
-| `github-actions-admin-prod` | AdministratorAccess | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
+| `github-actions-admin-prod` | AdministratorAccess limited by the deployment boundary | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
 | `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
 | `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
+| `github-actions-oxide-periphery-prod` | AdministratorAccess limited by the periphery boundary, 2 h sessions | `environment:oxide-periphery-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-prod` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
+
+## Deployment boundary
+
+The production release uses one role for every layer. Its boundary in app_deploy_boundary.tf permits existing ECS rollouts and migrations, image and wallet publication, contract deployment, and app DNS changes. PassRole is limited to the existing ECS task/execution roles, wallet proxy Lambda role, and bastion EC2 role, each for its own service.
+
+IAM mutations and KMS key administration require operator preparation before a release that needs them. App A/AAAA records and ACM-shaped validation CNAMEs remain writable in the existing zone; registrar, DNSSEC, delegation, account, and Identity Center administration are excluded. DNS destinations are not constrained.
+
+S3 access covers the app's hosting buckets, the exact app Terraform state and lock keys, and the two mainnet contract-resume objects. Hosting buckets permit normal Terraform configuration and content changes, including deletion and updates to older generations. State buckets retain deletion, version-history, lifecycle, encryption, policy, ACL, and replication protections. The Terraform lock remains deletable; the current state and contract-resume objects do not.
+
+The release session can read current SSM parameters and write infrastructure facts. Direct service/deploy-secret writes, alternate role sessions, interactive commands, direct KMS signing, and destructive key operations are blocked. Existing workload code retains its runtime permissions, including account-service signing and the bastion's database/parameter access.
+
+This boundary intentionally leaves broad control over app hosting and other deployment services, including SNS, Firehose, CloudTrail, and log management. It does not protect hosting history or policies from the release role. Review a production plan for identity, key, or state-bucket changes that need an operator before applying.
+
+## Periphery deployment boundary
+
+The Oxide periphery role has its own boundary, in oxide_periphery_deploy_boundary.tf, because its pipeline creates what the app boundary forbids: IAM roles, KMS keys and grants, Secrets Manager secrets it reads back, and an SSM command on the resolver's bootstrap host. The boundary stays at the service level. Only three services are scoped:
+
+- IAM writes, PassRole included, cover the roles, instance profiles and policies named `zkmoney-*` and the OTel collector's `oxide-otel-collector-*` roles, plus service-linked roles.
+- Secrets Manager covers secrets named `zkmoney*`. Of the RDS-managed `rds!*` secrets it can only create, tag and describe, so it can't read the app database's master password.
+- Route 53 changes stay in the `zk.money` zone and to A, AAAA and CNAME records, so delegations, DNSSEC and mail records are out of reach.
+
+Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level.
+
+The production account-service domainOwner key has a separate key-policy deny for this deploy role and its mutable `zkmoney-*` and `oxide-otel-collector-*` role namespaces. Those principals cannot sign with that key, change its policy, or create grants on it. The existing account-service task and operator permissions remain unchanged, as do permissions on Oxide's own keys. The restriction is applied in place through the production app root, which owns the key policy; no key or alias is replaced. It governs KMS calls by these principals, not code executing as the account-service task.
 
 ## Records in `dns.tf`
 
@@ -67,6 +92,7 @@ For the marketing-role handoff, apply the import here, then the state removal in
 | `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
 | `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-production` |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
+| `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-prod` |
 
 ## Delegate a subzone
 

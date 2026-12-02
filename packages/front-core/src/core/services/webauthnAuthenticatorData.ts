@@ -1,3 +1,5 @@
+import { WalletError } from "../../engine/errors"
+
 /**
  * The flags byte of a WebAuthn `authenticatorData` buffer (Level 3 §6.1: 32-byte rpIdHash, then
  * flags, then a 4-byte counter). Backup-eligible is the wallet's credential class: unset means a
@@ -36,7 +38,8 @@ export function parseAaguid(authenticatorData: Uint8Array): string | undefined {
 /** Throws on a buffer too short to carry the flags; callers treat that as "unknown" and fail closed. */
 export function parseAuthenticatorDataFlags(authenticatorData: Uint8Array): AuthenticatorDataFlags {
   if (authenticatorData.length < MIN_LENGTH) {
-    throw new Error(
+    throw new WalletError(
+      "passkey.responseMalformed",
       `authenticatorData is ${authenticatorData.length} bytes; the flags need at least ${MIN_LENGTH}`,
     )
   }

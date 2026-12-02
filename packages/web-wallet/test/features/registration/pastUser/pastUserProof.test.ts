@@ -14,7 +14,7 @@ import {
   isPastUserAddress,
   NotPastUserError,
   pastUserInputs,
-} from "../../../../src/features/registration/pastUserProof"
+} from "../../../../src/platform/pastUser/pastUserProof"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
@@ -51,6 +51,7 @@ describe("past-user proof", () => {
     const laps: [string, number][] = []
     const { proof, publicInputs } = await proveNoirCircuit(circuit, inputs, "past-user", {
       wasm: initNoirWasm,
+      now: () => performance.now(),
       onLap: (lap, ms) => laps.push([lap, ms]),
     })
     expect(laps.map(([lap]) => lap)).toEqual(["wasm", "witness", "backend", "proof"])

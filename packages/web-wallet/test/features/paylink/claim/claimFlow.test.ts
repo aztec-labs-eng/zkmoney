@@ -5,20 +5,28 @@
  * records with the link's reads and the claim standing in.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadRecords, TxInFlightError, type RegistrationTerms } from "@obsidion/front-core"
+import { closeTestSession } from "../../../support/page"
+import {
+  createClock,
+  linkStatuses,
+  loadRecords,
+  peekClaimStash,
+  type RegistrationTerms,
+  stashClaimLink,
+  TxInFlightError,
+} from "@obsidion/front-core"
 import {
   CLAIM_IO,
   DETECT_BUDGET_MS,
   openClaimFlow,
   reviewQuote,
   type ClaimInputs,
-} from "../../../../src/features/paylink/ClaimLinkSheet/claimFlow"
-import { peekClaimStash, stashClaimLink } from "../../../../src/features/paylink/claimStash"
+} from "@obsidion/wallet-features/flows/paylink/claimFlow"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
-import { linkIdentity } from "../../../../src/features/paylink/linkIdentity"
-import type { PaymentLink } from "../../../../src/features/paylink/types"
+import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
+import type { LinkStatus } from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { subscribeErrorModal } from "../../../../src/errors/errorModal"
-import { closeSession } from "../../../../src/session/session"
 import { openTestSession } from "../../../support/session"
 import {
   L2_ADDRESS,
@@ -26,7 +34,7 @@ import {
   pendingRecord,
   seedRegistration,
 } from "../../../support/registrationFixtures"
-import { PAYLINK_FRAGMENT } from "../../../fixtures/scanPayloads"
+import { PAYLINK_FRAGMENT } from "../../../../../wallet-features/test/fixtures/scanPayloads"
 
 const fresh = (over: Partial<PaymentLink> = {}): PaymentLink => ({
   url: "u",
@@ -85,16 +93,20 @@ const ticket = (over: Partial<RegistrationTerms> = {}): RegistrationTerms => ({
 })
 
 const ends: AbortController[] = []
-beforeEach(() => {
-  tab.clear()
-  vi.spyOn(console, "error").mockImplementation(() => {})
+/** The session the sheets open in, whose **Page** clocks run on the timers current when it opens. */
+const openSession = () => {
   const account = { getAddress: () => ({ toString: () => L2_ADDRESS }) }
   const wallet = { networkId: "0xroll", node: {} }
   openTestSession({ wallet, account, contractService: {}, token: {}, teeSigner: {} })
+}
+beforeEach(() => {
+  tab.clear()
+  vi.spyOn(console, "error").mockImplementation(() => {})
+  openSession()
 })
 afterEach(() => {
   for (const end of ends.splice(0)) end.abort()
-  closeSession()
+  closeTestSession()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -115,18 +127,42 @@ const burn = (phase: "submitting" | "done" | "failed") =>
 
 const noTick = () => {}
 
+/** Lets what a settled read starts run, on whichever timers the test runs. */
+const flush = () =>
+  vi.isFakeTimers()
+    ? vi.advanceTimersByTimeAsync(0)
+    : new Promise<void>((resolve) => setTimeout(resolve, 0))
+
 /** The flow over the test session, with the reads and the claim held by the test. */
 async function sheet(over: Partial<ClaimInputs> = {}, registration?: RegistrationTerms) {
   stashClaimLink(tabStash, PAYLINK_FRAGMENT)
   if (registration) await seedRegistration(pendingRecord({ terms: registration }))
   await openTestSession().withdrawals.ready
   await loadRecords(openTestSession().registrations.view)
-  const reads: {
-    answer: (link: PaymentLink) => void
-    settle: (noteRead: boolean) => void
-    tick: (seconds: number) => void
-    watches: number
-  } = { answer: () => {}, settle: () => {}, tick: noTick, watches: 0 }
+  /** Each read of the link the session's `linkStatus` started, held by the test. */
+  const pending: { resolve: (s: LinkStatus) => void; reject: (e: unknown) => void }[] = []
+  const reads = {
+    /** The last read finds `link`; `missed`: without its note, so the reads go on. */
+    answer: async (link: PaymentLink, missed = false) => {
+      pending.at(-1)!.resolve({ link, missed })
+      await flush()
+    },
+    /** The last read fails with `error`. */
+    fail: async (error: unknown) => {
+      pending.at(-1)!.reject(error)
+      await flush()
+    },
+    tick: noTick as (seconds: number) => void,
+    started: () => pending.length,
+  }
+  const session = openTestSession()
+  Object.defineProperty(session, "linkStatus", {
+    configurable: true,
+    value: linkStatuses<LinkStatus>(
+      session.page.query,
+      () => new Promise((resolve, reject) => void pending.push({ resolve, reject })),
+    ),
+  })
   const claim: { end: (e?: unknown) => void; calls: number } = { end: () => {}, calls: 0 }
   const released: string[] = []
   const inputs: ClaimInputs = {
@@ -138,14 +174,8 @@ async function sheet(over: Partial<ClaimInputs> = {}, registration?: Registratio
     funding: null,
     ...over,
   }
-  const flow = openClaimFlow(openTestSession(), PAYLINK_FRAGMENT, () => inputs, {
+  const flow = openClaimFlow(session, PAYLINK_FRAGMENT, () => inputs, {
     ...CLAIM_IO,
-    watch: (_deps, _fragment, onLink, _onError, onSettled) => {
-      reads.watches++
-      reads.answer = onLink
-      reads.settle = (noteRead) => onSettled?.(noteRead)
-      return () => {}
-    },
     claim: () =>
       new Promise<string>((resolve, reject) => {
         claim.calls++
@@ -169,7 +199,7 @@ describe("Home's claim sheet", () => {
   it("offers the claim once a read here answers, then hands off as the claim succeeds", async () => {
     const h = await sheet()
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     expect(h.flow.claim(false, Promise.resolve())).toBe(true)
     h.claim.end()
     await vi.waitFor(() => expect(h.inputs.onDone).toHaveBeenCalledOnce())
@@ -178,22 +208,31 @@ describe("Home's claim sheet", () => {
   })
 
   it("offers nothing off this tab's earlier read alone, nor once the reads missed the note", async () => {
+    vi.useFakeTimers()
     readEarlier()
     const h = await sheet()
     expect(h.flow.state.get().seedOnly).toBe(true)
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
-    h.reads.answer(fresh())
-    h.reads.settle(false)
+    // The first read and the 12 more the budget allows all miss the note.
+    for (let read = 0; read < 13; read++) {
+      await h.reads.answer(fresh(), true)
+      await vi.advanceTimersByTimeAsync(5_000)
+    }
+    expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
     h.flow.retryRead()
-    expect(h.reads.watches).toBe(2)
-    h.reads.answer(fresh())
+    expect(h.reads.started()).toBe(14)
+    await h.reads.answer(fresh())
     expect(h.flow.claim(false, Promise.resolve())).toBe(true)
   })
 
   it("settles a read that never answers as missed, but not while a claim of the link runs", async () => {
     vi.useFakeTimers()
+    closeTestSession()
+    openSession()
     const h = await sheet()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(h.flow.state.get().readSettled).toBe(false)
     openTestSession().claims.start(PAYLINK_FRAGMENT)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(h.flow.state.get().readSettled).toBe(false)
@@ -202,11 +241,56 @@ describe("Home's claim sheet", () => {
     expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
   })
 
+  it("settles an unanswered first read a budget after the sheet opens, as the first to read the page's clocks", async () => {
+    vi.useFakeTimers()
+    closeTestSession()
+    openSession()
+    const { page } = openTestSession()
+    for (const [clock, periodMs] of [
+      ["seconds", 1_000],
+      ["wallClock", 30_000],
+    ] as const)
+      Object.defineProperty(page, clock, { value: createClock(periodMs, () => Date.now()) })
+    await vi.advanceTimersByTimeAsync(45_000)
+    const h = await sheet()
+    expect(h.flow.state.get().readSettled).toBe(false)
+    await vi.advanceTimersByTimeAsync(59_000)
+    expect(h.flow.state.get().readSettled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(h.flow.state.get()).toMatchObject({ readSettled: true, noteMissed: true })
+  })
+
+  it("reports a retried read that fails with the same error as the read before it", async () => {
+    const shown: string[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.message))
+    const h = await sheet()
+    const down = new Error("wallet down")
+    await h.reads.fail(down)
+    expect(h.flow.state.get().readSettled).toBe(true)
+    h.flow.retryRead()
+    await h.reads.fail(down)
+    expect(h.flow.state.get().readSettled).toBe(true)
+    expect(shown).toHaveLength(2)
+    off()
+  })
+
+  it("counts the reads' budget from the last read that answered", async () => {
+    vi.useFakeTimers()
+    closeTestSession()
+    openSession()
+    const h = await sheet()
+    for (let read = 0; read < 3; read++) {
+      await vi.advanceTimersByTimeAsync(45_000)
+      await h.reads.answer(fresh(), true)
+    }
+    expect(h.flow.state.get().readSettled).toBe(false)
+  })
+
   it("records why a claim failed and reopens the prompt behind the error sheet", async () => {
     const shown: string[] = []
     const off = subscribeErrorModal((p) => void shown.push(p.message))
     const h = await sheet()
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new Error("refused"))
     await vi.waitFor(() => expect(h.flow.state.get().claiming).toBe(false))
@@ -219,7 +303,7 @@ describe("Home's claim sheet", () => {
   it("stops Home's own claim again when the user closes a tapped claim's prompt", async () => {
     const h = await sheet({ requested: true })
     openTestSession().claims.decline(PAYLINK_FRAGMENT)
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     expect(h.claims().declined.has(PAYLINK_FRAGMENT)).toBe(false)
     h.claim.end(Object.assign(new Error("closed"), { name: "NotAllowedError" }))
@@ -230,7 +314,7 @@ describe("Home's claim sheet", () => {
 
   it("hands a claim the node already has off with no failure", async () => {
     const h = await sheet()
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     h.claim.end(new TxInFlightError("0xclaim", new Error("lost")))
     await vi.waitFor(() => expect(h.inputs.onDone).toHaveBeenCalledOnce())
@@ -239,7 +323,7 @@ describe("Home's claim sheet", () => {
 
   it("reports a failure after the hand-off only on the review", async () => {
     const h = await sheet()
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     h.flow.handOff()
     h.claim.end(new Error("refused"))
@@ -249,9 +333,28 @@ describe("Home's claim sheet", () => {
 
   it("starts no second claim of a link at work", async () => {
     const h = await sheet()
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     h.flow.claim(false, Promise.resolve())
     expect(h.flow.claim(false, Promise.resolve())).toBe(false)
+  })
+
+  it("reports a claim tapped before the wallet is ready under its code, and starts none", async () => {
+    const shown: unknown[] = []
+    const off = subscribeErrorModal((p) => void shown.push(p.error))
+    const h = await sheet({ claimDeps: undefined })
+    await h.reads.answer(fresh())
+    expect(h.flow.claim(false, Promise.resolve())).toBe(false)
+    expect(shown).toEqual([expect.objectContaining({ code: "wallet.notReady" })])
+    expect(h.claim.calls).toBe(0)
+    off()
+  })
+
+  it("refuses a claim to Ethereum before the wallet is ready under its code", async () => {
+    const h = await sheet({ claimDeps: undefined })
+    await h.reads.answer(fresh())
+    await expect(h.flow.claimToL1({} as never, () => {})).rejects.toMatchObject({
+      code: "wallet.notReady",
+    })
   })
 
   it("shows nothing for a link already claiming, unless its review was asked for", async () => {
@@ -295,12 +398,29 @@ describe("Home's claim sheet", () => {
     expect(deciding.flow.state.get().detectExpired).toBe(true)
     expect(decided.flow.state.get().detectExpired).toBe(false)
   })
+
+  it("never gives up on a sheet that closed before the budget", async () => {
+    vi.useFakeTimers()
+    const h = await sheet({ detecting: true })
+    h.end()
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS + 1_000)
+    expect(h.flow.state.get().detectExpired).toBe(false)
+  })
+
+  it("decides whether to give up once, at the budget", async () => {
+    vi.useFakeTimers()
+    const h = await sheet({ detecting: false })
+    await vi.advanceTimersByTimeAsync(DETECT_BUDGET_MS + 1_000)
+    h.inputs.detecting = true
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(h.flow.state.get().detectExpired).toBe(false)
+  })
 })
 
 describe("the claim sheet of a ticket signup's link", () => {
   it("re-reads the signup at the tap: terms that lapsed claim nothing", async () => {
     const h = await sheet({}, ticket())
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     expect(h.flow.claim(true, Promise.resolve())).toBe(true)
     openTestSession().claims.end(PAYLINK_FRAGMENT)
     await seedRegistration(pendingRecord({ terms: ticket({ deadline: 1 }) }))
@@ -311,17 +431,20 @@ describe("the claim sheet of a ticket signup's link", () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
     expect(h.released).toEqual([])
-    h.reads.answer(fresh({ status: "claimed" }))
-    h.reads.answer(fresh({ status: "claimed" }))
+    await h.reads.answer(fresh({ status: "claimed" }))
+    await vi.waitFor(() => expect(h.reads.tick).not.toBe(noTick))
+    h.reads.tick(1_100)
     expect(h.released).toEqual([SIPA])
   })
 
   it("hands back the deposit of a link read closed while a claim ran, once that claim fails", async () => {
+    vi.useFakeTimers()
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh(), true)
     expect(h.flow.claim(false, Promise.resolve(), false)).toBe(true)
-    h.reads.answer(fresh({ status: "claimed" }))
+    await vi.advanceTimersByTimeAsync(5_000)
+    await h.reads.answer(fresh({ status: "claimed" }))
     expect(h.released).toEqual([])
     h.claim.end(new Error("refused"))
     await vi.waitFor(() => expect(h.released).toEqual([SIPA]))
@@ -330,7 +453,7 @@ describe("the claim sheet of a ticket signup's link", () => {
   it("hands back the deposit of a link whose window closes on a chain tick", async () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
-    h.reads.answer(fresh({ claimableUntil: 2_000 }))
+    await h.reads.answer(fresh({ claimableUntil: 2_000 }))
     await vi.waitFor(() => expect(h.reads.tick).not.toBe(noTick))
     h.reads.tick(1_500)
     expect(h.released).toEqual([])
@@ -342,7 +465,7 @@ describe("the claim sheet of a ticket signup's link", () => {
     readEarlier()
     const h = await sheet({}, ticket({ paylinkDeposit: true }))
     await burn("submitting")
-    h.reads.answer(fresh({ status: "claimed" }))
+    await h.reads.answer(fresh({ status: "claimed" }))
     expect(h.released).toEqual([])
   })
 
@@ -358,7 +481,7 @@ describe("the claim sheet of a ticket signup's link", () => {
     openTestSession().claims.start(PAYLINK_FRAGMENT)
     openTestSession().claims.end(PAYLINK_FRAGMENT)
     const h = await sheet({}, ticket())
-    h.reads.answer(fresh())
+    await h.reads.answer(fresh())
     expect(h.flow.claim(true, Promise.resolve())).toBe(true)
     expect(h.inputs.onDone).not.toHaveBeenCalled()
   })

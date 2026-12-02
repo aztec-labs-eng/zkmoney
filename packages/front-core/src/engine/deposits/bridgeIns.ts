@@ -169,6 +169,18 @@ export const bridgeInDelivers = (record: Pick<BridgeInRecord, "status">) =>
 export const bridgeInPaying = (records: readonly BridgeInRecord[], address: string) =>
   records.find((r) => !r.pays && bridgeInDelivers(r) && lower(r.recipient) === lower(address))
 
+/**
+ * The newest bridge-in from this wallet that may be paying, or has paid, the deposit address
+ * `payee`. Its record is saved before the wallet prompt, so it holds the pay sheet from then on.
+ */
+export const bridgePaymentHold = (
+  records: readonly BridgeInRecord[],
+  payee: string,
+): string | undefined =>
+  records.find(
+    (r) => !!r.pays && bridgeInDelivers(r) && r.recipient.toLowerCase() === payee.toLowerCase(),
+  )?.id
+
 export function createBridgeIns({
   db,
   newId = () => crypto.randomUUID(),

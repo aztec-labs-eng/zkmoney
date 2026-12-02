@@ -4,12 +4,12 @@
  * withdrawal executor swaps the gas share; the ETH route's escrow takes none.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { assignReads } from "../../../support/fakeReads"
-import { testPage, testCore } from "../../../support/page"
+import { assignReads, fakeExecutors } from "../../../support/fakeReads"
+import { testPage, testCore, closeTestSession } from "../../../support/page"
 import { openTestSession } from "../../../support/session"
-import type { AccountKit } from "../../../../src/session/session"
+import type { AccountKit } from "@obsidion/front-core"
 import { formatUnits, getAddress, parseUnits, type Address, type Hex } from "viem"
-import { SwapRoute } from "@oxide/l1-contracts"
+import { SwapRoute } from "@obsidion/l1-contracts/swap_on_withdraw.js"
 import { stablecoinPayoutMinOut } from "@obsidion/sdk"
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
 
@@ -17,14 +17,16 @@ const BURN_TX = `0x${"0b".repeat(32)}` as Hex
 const TX_AMOUNT_CAP = 5166n * 10n ** 18n
 const RECIPIENT = getAddress(`0x${"dd".repeat(20)}`) as Address
 const ACCOUNT = getAddress(`0x${"ac".repeat(20)}`)
+const PORTAL = `0x${"70".repeat(20)}`
+// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
+const EXECUTORS = fakeExecutors(PORTAL)
 const SWAP_TUPLE = {
   swapEscrowFactoryV2: `0x${"fa".repeat(20)}`,
   accountFactory: `0x${"af".repeat(20)}`,
-  portal: `0x${"70".repeat(20)}`,
+  portal: PORTAL,
   token: `0x${"da".repeat(20)}`,
   l2Broadcaster: `0x${"1b".repeat(32)}`,
-  plainWithdrawalExecutor: `0x${"e8".repeat(20)}`,
-  stablecoinWithdrawalExecutor: `0x${"e7".repeat(20)}`,
+  ...EXECUTORS.tuple,
   l2Token: `0x${"2a".repeat(32)}`,
 }
 
@@ -47,14 +49,6 @@ const INPUT = {
   quote: QUOTE,
 }
 
-// The executor's withdrawal fee is priced in its own suites; here it costs nothing.
-vi.mock("../../../../src/features/withdraw/withdrawalFee", () => ({
-  withdrawalExecutorFee: async () => 0n,
-  activeWithdrawalFee: async () => 0n,
-  activeWithdrawalExecutor: async () => ({ fee: 0n }),
-  withdrawalExecutor: async () => ({ fee: 0n }),
-  useActiveWithdrawalFee: () => 0n,
-}))
 vi.mock("../../../../src/config/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../src/config/env")>()),
   l1Transport: () => ({}),
@@ -68,30 +62,25 @@ vi.mock("../../../../src/config/oxideTuple", async (importOriginal) => ({
   l1PublicClient: () => ({ readContract, getCode }),
 }))
 const claimSponsorContext = vi.fn(async () => ({ fpcAddress: {}, policy: {} }))
-vi.mock("../../../../src/features/registration/claimSponsorship", () => ({
-  claimSponsorContext: (...args: unknown[]) => claimSponsorContext(...(args as [])),
-  noteSubscribed: vi.fn(),
-}))
 const MASTER_SECRET = { toString: () => `0x${"11".repeat(32)}` }
 const mockSecretKey = vi.fn(async () => MASTER_SECRET as never)
 const fakeAuth = () => ({ getSecretKey: mockSecretKey })
 
 const { submitFreshAddressWithdrawal } = await import(
-  "../../../../src/features/withdraw/freshAddressGateway"
+  "@obsidion/wallet-features/flows/withdraw/freshAddressGateway"
 )
-const { activeNamespace, closeSession, switchSession } = await import(
-  "../../../../src/session/session"
-)
+const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 beforeEach(() => {
   const page = testPage(fakeAuth())
   assignReads(page.chain, {
     oxideTuple: async () => ({ ...SWAP_TUPLE }),
     currentTxAmountCap: async () => TX_AMOUNT_CAP,
+    withdrawalExecutorAt: EXECUTORS.withdrawalExecutorAt,
   })
   void switchSession(activeNamespace(testCore().device), pageSessionDeps(page))
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 const withdrawals = () => openTestSession().withdrawals
 
 type ExitOpts = {
@@ -122,7 +111,11 @@ const deps = ({ screen = async () => ({ compliant: true }) }: Given = {}) => {
       exitToL1PrivateSponsored: exitMock(),
     },
   }
-  const session = openTestSession({ ...kit, token: kit.tokenService })
+  const session = openTestSession({
+    ...kit,
+    token: kit.tokenService,
+    sponsors: { context: claimSponsorContext as never },
+  })
   return {
     ...kit,
     screener: { screen: vi.fn(screen) },
@@ -245,14 +238,18 @@ describe("submitFreshAddressWithdrawal", () => {
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
-  it.each<[string, Given & { locked?: boolean }, RegExp]>([
-    ["the screener blocks the address", { screen: blocked }, /Sanctioned/],
-    ["the screener throws", { screen: () => Promise.reject(new Error("screener 503")) }, /503/],
-    ["the wallet is locked", { locked: true }, /Unlock/],
+  it.each<[string, Given & { locked?: boolean }, object]>([
+    ["the screener blocks the address", { screen: blocked }, { code: "withdraw.addressRefused" }],
+    [
+      "the screener throws",
+      { screen: () => Promise.reject(new Error("screener 503")) },
+      { message: "screener 503" },
+    ],
+    ["the wallet is locked", { locked: true }, { code: "account.unlockWithPasskey" }],
   ])("aborts before the passkey opens or any record exists when %s", async (_, given, error) => {
     if (given.locked) mockSecretKey.mockResolvedValueOnce(undefined as never)
     const d = deps(given)
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(error)
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject(error)
     expect(exitCalls(d)).toHaveLength(0)
     expect(withdrawals().list.get().records).toHaveLength(0)
   })

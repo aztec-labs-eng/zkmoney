@@ -5,12 +5,12 @@
  * (Savings' shares). The UI renders from that store; nothing else in the app syncs PXE to read a
  * balance. The `transferScan` runtime task runs the passes.
  *
- * Every "refresh now" in the app wakes that task: pull-to-refresh and `loadAssets` through the
- * static `refresh()`, a send or withdrawal terminalising through the store watches below. The
- * watches diff terminal keys so pending-row progress writes never trigger a sync, and skip receive
- * rows because those are written by the pass itself. A write that moves the balance but no
- * `Transfer` event (a claimed deposit) uses `refreshBalance()` instead, which never waits behind a
- * scan pass.
+ * Every "refresh now" in the app wakes that task: a caller through the session's transfer scan
+ * (`engine/transferScan.ts`), a send or withdrawal terminalising through the store watches below.
+ * The watches diff terminal keys so pending-row progress writes never trigger a sync, and skip
+ * receive rows because those are written by the pass itself. A write that moves the balance but no
+ * `Transfer` event (a claimed deposit) reads the balance alone instead (`readBalanceCoalesced`),
+ * which never waits behind a scan pass.
  *
  * Its first published balance reaches `firstBalance`; its first pass to reach head, `historyAtHead`.
  */
@@ -33,8 +33,6 @@ import {
 
 /** Collapses a burst of refresh requests (e.g. several terminal writes) into one refresh. */
 const REFRESH_DEBOUNCE_MS = 500
-/** Longest a `refresh()` issued with no running task waits for a pass. */
-const REFRESH_WAIT_MS = 60_000
 /** Balance-only reads before falling back to a full pass; a concurrent sync can move the anchor. */
 const BALANCE_READ_ATTEMPTS = 3
 
@@ -61,66 +59,9 @@ export interface WalletSyncCoordinatorOptions
 export interface SyncLink {
   /** Runs a full pass; settles once a pass begun after the call ends. */
   wake(): Promise<void>
-  /** Passes may run now: the page is visible. */
-  canRun(): boolean
 }
 
 export class WalletSyncCoordinator {
-  // ponytail: one session per process (one wallet at a time); key by account if that changes
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  private static session: { coordinator: WalletSyncCoordinator; link: SyncLink } | null = null
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-  private static pending: { promise: Promise<void>; settle: () => void } | null = null
-
-  private static runningSession(): { coordinator: WalletSyncCoordinator; link: SyncLink } | null {
-    const session = WalletSyncCoordinator.session
-    return session?.link.canRun() ? session : null
-  }
-
-  /**
-   * Sync now through the running task. With none running (cold start, its task still building, the
-   * page hidden) the promise settles after the next pass, or after `REFRESH_WAIT_MS` so a caller's
-   * spinner can never hang on a pass that never comes.
-   */
-  static refresh(): Promise<void> {
-    const live = WalletSyncCoordinator.runningSession()
-    if (live) return live.link.wake()
-    WalletSyncCoordinator.pending ??= WalletSyncCoordinator.request()
-    return WalletSyncCoordinator.pending.promise
-  }
-
-  /** A waiting `refresh()`: a pass that takes it settles it, and so does its own cap. */
-  private static request(): { promise: Promise<void>; settle: () => void } {
-    let resolve!: () => void
-    const promise = new Promise<void>((r) => (resolve = r))
-    const request = {
-      promise,
-      settle: () => {
-        clearTimeout(timer)
-        if (WalletSyncCoordinator.pending === request) WalletSyncCoordinator.pending = null
-        resolve()
-      },
-    }
-    const timer = setTimeout(request.settle, REFRESH_WAIT_MS)
-    return request
-  }
-
-  /** The balance alone at a fresh anchor; without a running task, same as `refresh()`. */
-  static refreshBalance(): Promise<void> {
-    const live = WalletSyncCoordinator.runningSession()
-    if (!live) return WalletSyncCoordinator.refresh()
-    return live.coordinator.readBalanceCoalesced().then(
-      () => {},
-      () => live.link.wake(),
-    )
-  }
-
-  private static takePending(): { settle: () => void } | null {
-    const pending = WalletSyncCoordinator.pending
-    WalletSyncCoordinator.pending = null
-    return pending
-  }
-
   private readonly opts: WalletSyncCoordinatorOptions
   private readonly scanner: TransferEventScanner
   private balanceRead: Promise<boolean> | null = null
@@ -138,26 +79,12 @@ export class WalletSyncCoordinator {
     })
   }
 
-  /**
-   * One scan pass. A `refresh()` that found no running task settles once it ends, or at once when
-   * the pass aborts.
-   */
-  async pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
-    const waiting = WalletSyncCoordinator.takePending()
-    const release = () => waiting?.settle()
-    opts.signal?.addEventListener("abort", release)
-    try {
-      return await this.scanner.pass(context, opts)
-    } finally {
-      opts.signal?.removeEventListener("abort", release)
-      release()
-    }
+  /** One scan pass. */
+  pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
+    return this.scanner.pass(context, opts)
   }
 
-  /**
-   * Routes the static refreshes through `link`, and wakes it, debounced, on a new terminal send or
-   * a withdrawal leaving `submitting`. Returns the detach.
-   */
+  /** Wakes `link`, debounced, on a new terminal send or a withdrawal leaving `submitting`. Returns the detach. */
   attach(link: SyncLink): () => void {
     let debounce: ReturnType<typeof setTimeout> | undefined
     const wake = () => {
@@ -187,12 +114,9 @@ export class WalletSyncCoordinator {
       off.push(withdrawals.subscribe(check))
       check()
     }
-    const session = { coordinator: this, link }
-    WalletSyncCoordinator.session = session
     return () => {
       for (const stop of off) stop()
       clearTimeout(debounce)
-      if (WalletSyncCoordinator.session === session) WalletSyncCoordinator.session = null
     }
   }
 

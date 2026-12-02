@@ -52,7 +52,7 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
 - **Mainnet manifest pointer** — `https://d9eqr2iob6msp.cloudfront.net/prod.v4.json` plus the
   prod deployment's `portal` (`OXIDE_PORTAL` for the deploy, `oxide.portal` in the profile), filled only once oxide has
   published the populated prod entry. The wallet refuses any other document shape at boot.
-- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**, an http(s) `resolverGatewayUrl`, and **non-zero** `registry`, `plainWithdrawalExecutor`, `l2Broadcaster`, and `token`/`portal`/`l2Token` (`assertProdOxideTuple`), so a broken/partial manifest fails closed at boot rather than mid-flow. `swapEscrowFactory` is optional, but a published one must be non-zero. `entryPoint`/`ensDomain` are zero/empty **by design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the gate does not check them, while every factory consumer demands the field non-zero and fails loudly meanwhile. Other entries on the pinned rollup count as migration sources only when they carry a `plainWithdrawalExecutor`. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves, and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
+- **`prod.v4.json` entry coverage** — once published, the pinned entry must carry a **numeric `rollupVersion`**, an http(s) `resolverGatewayUrl`, a **non-zero** `resolverOperator` when it names a `forwardingTable`, and **non-zero** `registry`, `plainWithdrawalExecutor`, `l2Broadcaster`, and `token`/`portal`/`l2Token` (`assertProdOxideTuple`), so a broken/partial manifest fails closed at boot rather than mid-flow. `swapEscrowFactory` is optional, but a published one must be non-zero. `entryPoint`/`ensDomain` are zero/empty **by design**: the app hardcodes `entryPoint` (the canonical ERC-4337 singleton) + `ensDomain` (`zk.money`), and `accountFactory` is a zero placeholder until oxide's ERC-4337 stack lands on mainnet — the gate does not check them, while every factory consumer demands the field non-zero and fails loudly meanwhile. Other entries on the pinned rollup count as migration sources only when they carry a `plainWithdrawalExecutor`. `resolverProofVerifier` is parsed but has no live consumer. The deposit fee is NOT a manifest field: it is an immutable on the intent implementation the `sipaFactory` serves, and the live `prod.json` publishes no `sipaFactory` — a mainnet manifest without one has no priceable SIPA rail, which the deposit reads report where they run rather than at the gate.
 - **OxideAccountFactory** — ONE gate: **oxide ships the manifest `accountFactory`** (their ERC-4337
   stack on mainnet, PRs #526/#550/#551). Oxide owns the factory on every network; the deploy and
   the wallets read it off the manifest tuple, and every consumer refuses the placeholder until it
@@ -66,9 +66,6 @@ publishes it, there is no mainnet entry to pin and every value-fetch below waits
      manifest value going live — ClaimFPC binds the factory immutably at `configure`.
   3. **Standing watch-item:** an oxide factory roll between obsidion deploys silently breaks
      sponsored onboarding until the next deploy run fails loudly on the divergence.
-- **Mainnet resolver preferred owner (optional)** — the first mainnet build ships with **none** and
-  fails closed on more than one resolver candidate (anti-squatter). If oxide designates a canonical
-  mainnet resolver owner, provide it and thread it through the mainnet resolver-selection policy.
 
 **Gate:** every value question above has a recorded answer or a named owner before the cutover
 change is attempted.
@@ -89,11 +86,11 @@ Per-service template: `packages/backend/account-service/.env.mainnet.example`.
   consumes no factory),
   `OXIDE_ACCOUNT_L1_RPC_URL` (the keyed-endpoint override), the domainOwner KMS ARN,
   and `OXIDE_ACCOUNT_PIMLICO_API_KEY` / `OXIDE_ACCOUNT_PIMLICO_SPONSORSHIP_POLICY_ID`
-- oidc-jwk-cron: `AZTEC_NODE_URL_MAINNET` — mainnet fails closed rather than falling back to
-  localhost
-- **Withdrawal-finalization relayer is oxide-hosted** (not wallet-operated). There is no in-tree
-  mainnet relayer; the only wallet-side item is the cutover check below. See
-  `packages/tooling/sandbox-env/oxide-relayer/.env.mainnet.example` (a note, not config).
+- **The wallet's Oxide periphery owns, runs and funds the relayers, mainnet included**
+  (`iac/modules/oxide-periphery/relayer`, released by
+  `.github/workflows/oxide-periphery-relayer.yml`). It runs them for dev, devnext and staging
+  today; prod has none yet (`iac/oxide-periphery/services.tf`), so standing it up is the cutover
+  item below. The in-tree `packages/tooling/sandbox-env/oxide-relayer` runner is sandbox-only.
 
 ### 2b. Runtime-fetched / data op — no rebuild
 
@@ -111,12 +108,14 @@ These mainnet L2 contract slots come only from the mainnet L2 deployment, all em
 | `passwordFPC`     | mainnet L2 contract deployment (oxide/deploy) |
 | `adminAccount`    | mainnet L2 contract deployment (oxide/deploy) |
 
-`initFPC()` skips `sponsorFPC` with a warning when it is absent, so its absence does not block
+The wallet never reads `sponsorFPC` at boot, so its absence does not block
 boot. (The manifest `accountFactory` is a separate onboarding blocker — oxide must ship it in
 their mainnet manifest, or onboarding fails closed; see the §1 gate.)
 
-- **Oxide-hosted mainnet relayer live + funded** — owner: **oxide**. Cutover check only; no
-  wallet-side arm.
+- **Mainnet relayer stood up + funded in the Oxide periphery** — owner: **wallet**. Add prod as a
+  relayer target (`iac/oxide-periphery/services.tf` and
+  `.github/workflows/oxide-periphery-relayer.yml` run none for prod today), release a relayer for
+  the mainnet Portal, and fund its signer.
 
 ---
 

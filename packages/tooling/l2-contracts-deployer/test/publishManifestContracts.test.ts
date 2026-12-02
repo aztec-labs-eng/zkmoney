@@ -88,7 +88,6 @@ const envelope = (overrides: Record<string, unknown> = {}) => ({
     },
     paylinkDirect: { classId: "0x" + "2c".repeat(32) },
   },
-  vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) },
   ...overrides,
 })
 
@@ -160,7 +159,7 @@ const serveStaging = (
       label: "v12",
       updatedAt: TIMESTAMP,
       rollupVersion: STAGING.shared.rollupVersion,
-      chainId: String(STAGING.shared.l1ChainId),
+      chainId: String(STAGING.l1ChainId),
     },
     [bridge("dai", PORTAL, DAI), bridge("susds", SKY_PORTAL, SUSDS)],
     features,
@@ -198,10 +197,6 @@ describe("contracts publish: the envelope must have contracts in it", () => {
     ["contracts absent", (({ contracts: _, ...rest }) => rest)(envelope())],
     ["contracts a string", envelope({ contracts: "0xdeadbeef" })],
     ["contracts empty", envelope({ contracts: {} })],
-    ["vkeys absent", (({ vkeys: _, ...rest }) => rest)(envelope())],
-    ["vkeys empty", envelope({ vkeys: {} })],
-    ["vkeys a string", envelope({ vkeys: "0x" + "2e".repeat(32) })],
-    ["a vkey hash that is not 32 bytes", envelope({ vkeys: { zkJwtVkeyHash: "0xdeadbeef" } })],
     ["oxide.timestamp absent", envelope({ oxide: { manifestUrl: MANIFEST_URL, portal: PORTAL } })],
     [
       "oxide.gitSha not a full sha",
@@ -298,14 +293,15 @@ describe("contracts publish: the envelope must describe this deployment", () => 
 })
 
 describe("contracts publish: composition", () => {
-  it("takes contracts and vkeys from the envelope and pins the entry the deploy read", () => {
-    write(envelope())
+  it("takes contracts from the envelope and pins the entry the deploy read", () => {
+    // An older deploy's envelope still carries the zkJWT vkey hash; no profile version takes it.
+    write(envelope({ vkeys: { zkJwtVkeyHash: "0x" + "2e".repeat(32) } }))
     const { status, stderr } = runPublish()
     expect(status, stderr).toBe(0)
 
     const version = composed().versions["0.1.0"]
     expect(version.contracts).toEqual(envelope().contracts)
-    expect(version.vkeys).toEqual(envelope().vkeys)
+    expect(version).not.toHaveProperty("vkeys")
     expect(version.oxide).toEqual({ manifestUrl: MANIFEST_URL, portal: PORTAL })
   })
 
@@ -362,7 +358,6 @@ describe("contracts publish: composition", () => {
       "holdingCopy",
       "oxide",
       "schemaVersion",
-      "vkeys",
     ])
   })
 })
@@ -576,7 +571,6 @@ describe("publish: the store accepts only what the validator accepts", () => {
             claimFpc: envelope().contracts.claimFpc,
             paylinkDirect: envelope().contracts.paylinkDirect,
           },
-          vkeys: envelope().vkeys,
         },
       },
     })

@@ -15,7 +15,7 @@ import {
   type Transaction,
 } from "../../../types/transactions"
 import { logger } from "../../../utils/logger"
-import { bestEffort } from "../../../engine/errors"
+import { bestEffort, WalletError } from "../../../engine/errors"
 import { notElsewhere } from "../../../types/networkStamp"
 import type { Notifications } from "../../../engine/notifications/notifications"
 import type {
@@ -55,15 +55,9 @@ const storeWork = new WeakMap<PendingPaylinkMigrationStore, Promise<unknown>>()
 
 function exclusive<T>(store: PendingPaylinkMigrationStore, work: () => Promise<T>): Promise<T> {
   const run = (storeWork.get(store) ?? Promise.resolve()).then(work, work)
-  storeWork.set(
-    store,
-    run.catch(() => {}),
-  )
+  storeWork.set(store, Promise.allSettled([run]))
   return run
 }
-
-/** Ends a job whose account no longer owns the stores. */
-class AccountChanged extends Error {}
 
 export class PendingPaylinkMigrationService {
   private readonly now: () => number
@@ -134,14 +128,14 @@ export class PendingPaylinkMigrationService {
         this.assertOwner()
         return await work()
       } catch (err) {
-        if (err instanceof AccountChanged) return dropped
+        if (err instanceof WalletError && err.code === "account.changed") return dropped
         throw err
       }
     })
   }
 
   private assertOwner(): void {
-    if (this.deps.ownsStorage?.() === false) throw new AccountChanged()
+    if (this.deps.ownsStorage?.() === false) throw new WalletError("account.changed")
   }
 
   private async rederive(

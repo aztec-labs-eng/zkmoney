@@ -34,7 +34,7 @@ export const host = `${process.platform}-${process.arch}`
 // Refused on load, before a script downloads anything.
 if (host !== "darwin-arm64" && host !== "linux-x64")
   throw new Error(
-    "The native prover builds and tests on an Apple silicon Mac with Xcode, or for Android on Linux x86_64",
+    "The native prover builds on an Apple silicon Mac with Xcode, or for Android also on Linux x86_64",
   )
 
 if (process.env.OBSIDION_BUILD_CACHE === "off")
@@ -115,21 +115,53 @@ export function loadPin(name) {
     // money.zk.walletengine.ZkmProverV<major>.prove.
     library: `zkm_prover_v${major}`,
     jni: `Java_money_zk_walletengine_${framework}_prove`,
+    // The app's CRS folder, which the prover reads before it downloads what it lacks.
+    crsFolder: `zkm-prover-v${major}-crs`,
   }
+}
+
+/**
+ * Downloads a pinned file to `file`, unless its sha256 differs from the pin's. A file already there
+ * is kept only when its sha256 matches, since phones read the bundled CRS unchecked.
+ */
+function fetchPinned(url, expected, file, curlArgs = []) {
+  if (existsSync(file) && sha256(file) === expected) return file
+  mkdirSync(path.dirname(file), { recursive: true })
+  const download = `${file}.download`
+  run("curl", ["-fsSL", "--retry", "3", ...curlArgs, "-o", download, url])
+  const actual = sha256(download)
+  if (actual !== expected) {
+    rmSync(download)
+    throw new Error(`${url} has sha256 ${actual}, the pin says ${expected}`)
+  }
+  renameSync(download, file)
+  return file
+}
+
+/**
+ * Writes the pin's first BN254 CRS points to dist/<crsFolder>/bn254_g1_compressed.dat, the file
+ * barretenberg reads before it downloads, so the app's first proof downloads none.
+ */
+export function bundleCrs(pin, dist) {
+  const { url, points, sha256: expected } = pin.crs
+  const bytes = points * 32
+  // A server that ignores the range sends the whole 3 GB file, which --max-filesize refuses.
+  const file = fetchPinned(
+    url,
+    expected,
+    path.join(cache, "crs-seed", `${expected.slice(0, 16)}.dat`),
+    ["-r", `0-${bytes - 1}`, "--max-filesize", `${bytes}`],
+  )
+  const shipped = path.join(dist, pin.crsFolder, "bn254_g1_compressed.dat")
+  mkdirSync(path.dirname(shipped), { recursive: true })
+  cpSync(file, shipped)
 }
 
 /** Downloads a pinned archive once and unpacks it, unless its sha256 differs from the pin's. */
 export function unpackPinned({ url, sha256: expected }, kind) {
   const dir = path.join(cache, kind, expected.slice(0, 16))
   if (existsSync(dir)) return dir
-  mkdirSync(path.dirname(dir), { recursive: true })
-  const archive = `${dir}.download`
-  run("curl", ["-fsSL", "--retry", "3", "-o", archive, url])
-  const actual = sha256(archive)
-  if (actual !== expected) {
-    rmSync(archive)
-    throw new Error(`${url} has sha256 ${actual}, the pin says ${expected}`)
-  }
+  const archive = fetchPinned(url, expected, `${dir}.archive`)
   // The folder appears only once it is whole, so an interrupted run leaves nothing to trust.
   const tmp = `${dir}.tmp`
   rmSync(tmp, { recursive: true, force: true })

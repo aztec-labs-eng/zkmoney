@@ -1,10 +1,8 @@
 import { isZeroAddress } from "../../utils/validate"
-import { shortenAddressSm } from "../../utils/shortenAddr"
 import { logger } from "../../utils/logger"
 import { migrateContacts, legacyBook, CONTACT_STORAGE_KEY } from "../../storageMigrations/contacts"
-import type { ContactsByL2 } from "../../xmtp/receiverTypes"
 import type { Database } from "../store/database"
-import { bestEffort, WalletError } from "../errors"
+import { WalletError } from "../errors"
 import {
   decodeRecord,
   loadRecords,
@@ -130,7 +128,7 @@ export interface UpdateL1WalletContactInput {
   /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name falls back to "External Wallet". */
+  /** New values. An empty/placeholder name falls back to `UNLABELED_L1_NAME`. */
   name: string
   address: string
 }
@@ -154,16 +152,18 @@ const GENERIC_L1_PROVIDERS: ReadonlySet<string> = new Set(["", UNKNOWN_PROVIDER_
 const isGenericProvider = (provider: string | undefined): boolean =>
   !provider || GENERIC_L1_PROVIDERS.has(provider)
 
-/** Display-name placeholder written for an L1 wallet with no user label / known wallet name. */
-export const L1_PLACEHOLDER_NAME = "External Wallet"
+/**
+ * The name an L1 wallet's record stores when it has no user label or known wallet name. It is a
+ * stored value, not a word: every build's records carry it, so it never changes, and read paths
+ * compare against it. A view shows its own word in its place (wallet-features' `shownContactName`).
+ */
+export const UNLABELED_L1_NAME = "External Wallet"
 /**
  * Whether an L1 wallet name is a real user label — non-empty (after trimming) and
- * not the "External Wallet" placeholder. The source of truth for the "show
- * the label, else the address" rule; the DS `ContactRow` mirrors this exact
- * rule (kept in lockstep by hand — it can't import front-core).
+ * not `UNLABELED_L1_NAME`.
  */
 export const isUserLabel = (name: string | null | undefined): boolean =>
-  !!name && name.trim().length > 0 && name.trim() !== L1_PLACEHOLDER_NAME
+  !!name && name.trim().length > 0 && name.trim() !== UNLABELED_L1_NAME
 
 /**
  * Whether two L1 provider slugs identify the same wallet for the same address.
@@ -203,7 +203,7 @@ const isDeletedL1 = (contact: Contact): boolean => contact.l1Wallet?.deletedAt !
 /**
  * Merge rule for the display name of two same-address L1 contacts. A user-given
  * label outranks an auto-derived deposit/provider name; among the same rank a
- * real label beats the "External Wallet" placeholder; the incoming (newer) side
+ * real label beats `UNLABELED_L1_NAME`; the incoming (newer) side
  * wins ties so a rename takes effect.
  */
 const mergeL1Name = (existing: Contact, incoming: Contact): string => {
@@ -654,7 +654,7 @@ export function updateL1WalletContact(
   id: () => string,
 ): Changed<Contact> {
   const trimmedName = input.name.trim()
-  const name = isUserLabel(trimmedName) ? trimmedName : L1_PLACEHOLDER_NAME
+  const name = isUserLabel(trimmedName) ? trimmedName : UNLABELED_L1_NAME
   const userLabeled = isUserLabel(trimmedName) ? true : undefined
   const addressChanged = normalizeAddress(input.originalAddress) !== normalizeAddress(input.address)
 
@@ -752,9 +752,9 @@ function absorbDeletedL1Collisions(
  * name collision, it returns the existing entry unchanged when a row collides by address, tag or
  * normalized name, and otherwise adds the entry. It returns `entry` itself when it added it.
  *
- * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would surface
- * as "Invalid QR code" with no add, or, on the receiver side, defer the connect-back so the driver
- * presents it again every poll. A collision is a no-op so the handshake loop ends.
+ * A QR/link handshake hands over an identity the scanner chose to scan. A throw here would fail
+ * the scan as `contact.unsaved` with no add, or, on the receiver side, defer the connect-back so
+ * the driver presents it again every poll. A collision is a no-op so the handshake loop ends.
  *
  * A pending handshake row upgrades to a real L2 row when a later scan or connect-back brings the
  * address. An entry without `autoAdded` approves an `autoAdded` row with the same address and tag;
@@ -855,6 +855,12 @@ export interface Contacts {
   removeEntry(target: ContactIdentity): Promise<void>
 }
 
+/** The account's contact book, for flows only an account reaches. */
+export function accountContacts(open: { contacts: Contacts | null }): Contacts {
+  if (!open.contacts) throw new WalletError("wallet.notReady", "no account session")
+  return open.contacts
+}
+
 const PREFIX = "acct/contacts"
 
 export function createContacts({
@@ -934,17 +940,20 @@ export function storedContacts(db: {
   return book ?? []
 }
 
-export interface ContactRow {
+interface ContactRowFields {
   id: string
   name: string
-  tag: string
   address: string
-  addressKind: "aztec-l2" | "ethereum-l1"
   provider?: string
   provenance?: "deposit-attested" | "saved-recipient"
   /** See `Contact.autoAdded`. */
   autoAdded?: boolean
 }
+
+/** A payment directory row: a tagged zk.money contact, or an L1 wallet, which has no tag. */
+export type ContactRow =
+  | (ContactRowFields & { addressKind: "aztec-l2"; tag: string })
+  | (ContactRowFields & { addressKind: "ethereum-l1"; tag?: undefined })
 
 /** Whether a contact shows in the payment directory: L1 wallets and tagged L2 contacts. */
 export function isPaymentContactEntry(entry: Contact): boolean {
@@ -958,22 +967,23 @@ export function isPaymentContactEntry(entry: Contact): boolean {
 }
 
 export function contactRowFromEntry(entry: Contact): ContactRow {
-  const isL1 = (entry.addressKind ?? "aztec-l2") === "ethereum-l1"
-  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
-  const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
-  const tag = isL1 ? shortenAddressSm(entry.address) : entry.tag!
-  const provider = entry.l1Wallet?.provider ?? "unknown"
-
-  return {
-    id: isL1 ? `l1:${provider}:${entry.address.toLowerCase()}` : entry.tag!,
+  const fields = {
     name: entry.name,
-    tag,
     address: entry.address,
-    addressKind,
     provider: entry.l1Wallet?.provider,
     provenance: entry.l1Wallet?.provenance,
     ...(entry.autoAdded && { autoAdded: true }),
   }
+  if ((entry.addressKind ?? "aztec-l2") === "ethereum-l1") {
+    const provider = entry.l1Wallet?.provider ?? "unknown"
+    return {
+      id: `l1:${provider}:${entry.address.toLowerCase()}`,
+      ...fields,
+      addressKind: "ethereum-l1",
+    }
+  }
+  // `isPaymentContactEntry` gates this map, so a non-L1 entry is a tagged L2 contact.
+  return { id: entry.tag!, ...fields, tag: entry.tag!, addressKind: "aztec-l2" }
 }
 
 /** The payment directory over the book. `hydrated`: a read landed; `failed`: the last one failed. */
@@ -988,55 +998,5 @@ export function selectContactDirectory(book: RecordSet<Contact>): ContactDirecto
     contacts: book.records.filter(isPaymentContactEntry).map(contactRowFromEntry),
     hydrated: book.loaded,
     failed: book.failed,
-  }
-}
-
-/**
- * Contact lookup + auto-add for transfer attribution. `registerL2`: a first-time
- * verified sender (tag registry-resolved and proven against the on-chain event) is added to the
- * contact book via the idempotent `addOrMergeContact` — an existing colliding row wins unchanged,
- * EXCEPT a `pending-handshake` row, which that method replaces outright. This path skips those, so
- * an unsolicited transfer can never finish a handshake the user is still waiting on. The row is
- * `autoAdded`: a transfer does not make the sender a contact who may send requests.
- */
-export function createContactsByL2(
-  contacts: { all(): Promise<readonly Contact[]> } & Pick<Contacts, "addOrMergeContact">,
-): Required<ContactsByL2> {
-  return {
-    async findByL2Address(addr: string): Promise<{ tag: string } | null> {
-      try {
-        const needle = addr.toLowerCase()
-        const match = (await contacts.all()).find(
-          (e) =>
-            e.tag &&
-            (e.addressKind ?? "aztec-l2") === "aztec-l2" &&
-            e.address.toLowerCase() === needle,
-        )
-        return match?.tag ? { tag: match.tag } : null
-      } catch {
-        return null
-      }
-    },
-    async registerL2({ tag, l2Address }: { tag: string; l2Address: string }): Promise<void> {
-      // A stranger who claims a tag the user is mid-handshake with could otherwise take over that
-      // contact by sending dust: the merge REPLACES a pending row on a tag/name collision.
-      const needle = tag.toLowerCase()
-      const entries: readonly Contact[] = (await bestEffort("unknown", contacts.all())) ?? []
-      const collidesWithPending = entries.some(
-        (e) =>
-          (e.addressKind as string | undefined) === "pending-handshake" &&
-          ((e.tag ?? "").toLowerCase() === needle || (e.name ?? "").toLowerCase() === needle),
-      )
-      if (collidesWithPending) return
-
-      await contacts.addOrMergeContact({
-        name: tag,
-        address: l2Address,
-        addressKind: "aztec-l2",
-        tag,
-        verified: true,
-        autoAdded: true,
-      })
-    },
   }
 }

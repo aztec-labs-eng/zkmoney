@@ -1,8 +1,15 @@
-import { type PasskeyReportEnv, isWedgedTabError, passkeyReportEnvFor } from "@obsidion/passkey-web"
-import { passkeyTelemetry } from "../lib/passkeyTelemetry"
-import { sponsorshipErrorCopy } from "../features/allowance/sponsorshipError"
-import { reloadPage } from "../platform/storage/walletStorage"
-import { errorCopy } from "./catalog"
+import {
+  type PasskeyReportEnv,
+  type PasskeyTelemetry,
+  isWedgedTabError,
+  passkeyReportEnvFor,
+} from "@obsidion/passkey-web"
+import { bestEffortSync } from "@obsidion/core/errors"
+import { LIMITS_DOCS_URL } from "../lib/links"
+import { errorMessage } from "./catalog"
+import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
+import { reloadPage } from "../platform/storage/pageExit"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /**
  * Module-level emitter for the global error/info modal, callable from any
@@ -40,19 +47,15 @@ let listener: ((payload: ErrorModalPayload) => void) | null = null
 let pending: ErrorModalPayload[] = []
 const MAX_PENDING = 3
 
+/** The host adds the device and passkey provider as it receives the payload. */
 export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
-  const payload = { ...raised, env: reportEnv() }
-  if (listener) listener(payload)
-  else if (pending.length < MAX_PENDING) pending.push(payload)
+  if (listener) listener(raised)
+  else if (pending.length < MAX_PENDING) pending.push(raised)
 }
 
 /** The device and passkey provider a report sends; undefined when they can't be described. */
-export function reportEnv(): PasskeyReportEnv | undefined {
-  try {
-    return passkeyReportEnvFor(passkeyTelemetry.snapshot())
-  } catch {
-    return undefined
-  }
+export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
+  return bestEffortSync("invariant", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
 }
 
 const OUT_OF_MEMORY = {
@@ -85,13 +88,14 @@ export function showReportableError(
   }
   const sponsorship = sponsorshipErrorCopy(raw, context)
   if (sponsorship) {
-    showErrorModal({ ...sponsorship, context })
+    const { link, ...words } = sponsorship
+    showErrorModal({ ...words, ...(link && { link: { ...link, href: LIMITS_DOCS_URL } }), context })
     return
   }
   if (isWedgedTabError(raw)) {
     showErrorModal({
       title: "Passkey request still open",
-      message: (raw as Error).message,
+      message: errorMessage(raw),
       context,
       retry: { label: "Reload page", run: () => void reloadPage() },
     })

@@ -11,11 +11,12 @@ import {
   resolveWalletProfileDocument,
   type FeaturesDocument,
 } from "@obsidion/config-client"
-import { useLeavingLosesTransaction } from "../features/operations/operations"
-import { reloadPage } from "../platform/storage/walletStorage"
-import { Modal, PageModal, PageModalPanel } from "../ui/Modal"
+import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useOpenSession } from "../session/session"
+import { reloadPage } from "../platform/storage/pageExit"
+import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
 import { WalletError } from "@obsidion/core/errors"
 import { fmt } from "../lib/fmt"
 import copy from "./ConfigProfileModal.copy"
@@ -167,7 +168,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
   const [savedDraft] = useState(
     () => !!PROFILE_URL && configDraft(spec.kind, PROFILE_URL) !== undefined,
   )
-  const losesTransaction = useLeavingLosesTransaction()
+  const losesTransaction = useLeavingLosesTransaction(useOpenSession())
 
   const selectText = () => {
     userSelectedText.current = true
@@ -212,7 +213,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
         }
       })
       .catch((error: Error) => {
-        // eslint-disable-next-line local/message-in-state -- ZKM-1895
         if (!controller.signal.aborted && !userSelectedText.current) setLoadError(error.message)
       })
       .finally(() => {
@@ -226,7 +226,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     try {
       return { value: spec.validate(text) }
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       return { error: (error as Error).message }
     }
   }, [spec, text])
@@ -244,7 +243,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       saveConfigDraft(spec.kind, PROFILE_URL, text)
       void reloadPage()
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       setSaveError((error as Error).message)
     }
   }
@@ -254,7 +252,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       clearConfigDraft(spec.kind)
       void reloadPage()
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       setSaveError((error as Error).message)
     }
   }
@@ -275,6 +272,7 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
     let url: URL
     try {
       url = new URL(sourceUrl.trim(), location.href)
+      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
       if (!sourceUrl.trim() || !["http:", "https:"].includes(url.protocol)) throw new Error()
     } catch {
       setUrlError(words.enterUrl)
@@ -296,7 +294,6 @@ function ConfigDocumentModal({ spec, onClose }: { spec: DocumentSpec; onClose: (
       setText(candidate)
       setSaveError(undefined)
     } catch (error) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       if (!controller.signal.aborted) setUrlError((error as Error).message)
     } finally {
       if (!controller.signal.aborted) setLoadingUrl(false)

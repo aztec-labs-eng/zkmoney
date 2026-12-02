@@ -5,15 +5,15 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bridgeOfTuple, type ExecutorHolding, type OxideBridge } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { MULTICALL3_ADDRESS, readVaultMove, type WithdrawArgs } from "@obsidion/sdk"
-import { SkyEscrowFactoryAbi, SkyRoute } from "@oxide/experiments/sky/sky_savings.js"
+import { SkyEscrowFactoryAbi, SkyRoute } from "@obsidion/app-client/sky/sky_savings.js"
 import {
   EscrowBaseAbi,
   MultiStepExecutorAbi,
   PlainWithdrawalSubsidyAbi,
-} from "@oxide/l1-contracts/artifacts.js"
-import { escrowERC20RecoveryDigest } from "@oxide/l1-contracts/escrow.js"
-import { multiStepRecoveryDigest } from "@oxide/l1-contracts/multi_step/index.js"
-import { L1OperationCondition } from "@oxide/oxide-lib/l1_operation_calldata.js"
+} from "@obsidion/l1-contracts/artifacts.js"
+import { escrowERC20RecoveryDigest } from "@obsidion/l1-contracts/escrow.js"
+import { multiStepRecoveryDigest } from "@obsidion/l1-contracts/multi_step/index.js"
+import { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 import {
   decodeFunctionData,
   encodeFunctionResult,
@@ -25,6 +25,7 @@ import {
 } from "viem"
 import type { Address, Hash, Hex, PublicClient, StateOverride } from "viem"
 import type {
+  L1Log,
   MoveDeposit,
   MoveDirection,
   MoveQuote,
@@ -83,6 +84,13 @@ export const SKY_CONVERTER_ADAPTER = "0x0000000000000000000000000000000000000ad3
 /** The escrow tip the fake prices each way. */
 export const ESCROW_TIPS: Record<MoveDirection, bigint> = { in: 1n, out: 3n }
 const WAD = 10n ** 18n
+/** Each fake portal's underlying token, by lowercase address. */
+const UNDERLYING = new Map<string, Address>([
+  [DAI_PORTAL.toLowerCase(), DAI],
+  [SUSDS_PORTAL.toLowerCase(), SUSDS],
+  [VAULT_PORTAL.toLowerCase(), VAULT],
+  [VAULT_B_PORTAL.toLowerCase(), VAULT_B],
+])
 const BLOCK_MS = 12_000
 
 /** A stub of `bytes` bytes, distinct per `tag` and `n`. */
@@ -184,6 +192,13 @@ interface Recovery {
   token: Address
 }
 
+/** Where an escrow's run deposits: `amount`, what its run took in unless given. */
+export interface RunDeposit {
+  portal: Address
+  recipientCommitment: Hex
+  amount?: bigint
+}
+
 /**
  * An L1 a test drives through `MoveL1`, which the fake ports read: blocks, portal deposits, spent
  * withdrawals, escrows' DAI, escrow runs and recoveries, plus the L2 node's index of tx effects. A
@@ -201,18 +216,19 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     logIndex?: number
   })[] = []
   const vaultEvents: VaultEvent[] = []
+  const transfers: TokenTransfer[] = []
   const commitments = new Map<string, Hex>()
   const commitmentKey = (secret: Fr, recipient: AztecAddress) =>
     `${secret.toString()}:${recipient.toString()}`
-  const spent: (L1Tx & { portal: Address; withdrawalId: Hex })[] = []
-  const runs: (L1Tx & { escrow: Address; assets: bigint })[] = []
+  const spent: (L1Log & { portal: Address; withdrawalId: Hex })[] = []
+  const runs: (L1Log & { escrow: Address; assets: bigint })[] = []
   const recoveries: (Recovery & L1Tx)[] = []
-  const executorRecoveries: (ExecutorRecovery & L1Tx)[] = []
+  const executorRecoveries: (ExecutorRecovery & L1Log)[] = []
   /** What a release paid each escrow, by lowercase address. */
   const funds = new Map<string, bigint>()
   const built = new Map<Hex, Recovery>()
-  /** The escrow each run call a fake port built empties. */
-  const builtRuns = new Map<Hex, Address>()
+  /** The escrow each run call a fake port built empties, and where that run deposits. */
+  const builtRuns = new Map<Hex, { escrow: Address; to: RunDeposit }>()
   const escrows = new Map<Hex, Address>()
   const head = () => blocks[blocks.length - 1] ?? start
   /** A block mined, or one before the fake's first at the same pace. */
@@ -228,6 +244,34 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     return { txHash: stub(0xee, ++txs, 32) as Hash, blockNumber: head().number }
   }
   const within = (block: bigint, range: BlockRange) => block >= range.from && block <= range.to
+  /** A portal's deposit of `amount` to `recipientCommitment` in `tx`, at `logIndex` in it. */
+  const logDeposit = (
+    tx: L1Tx,
+    portal: Address,
+    recipientCommitment: Hex,
+    amount: bigint,
+    logIndex?: number,
+  ) => {
+    const deposit = {
+      inboxIndex: BigInt(deposits.length),
+      amount,
+      messageKey: stub(0x4d, deposits.length, 32),
+      at: head().timeMs,
+    } satisfies MoveDeposit
+    const logged = logIndex === undefined ? {} : { logIndex }
+    deposits.push({ ...tx, deposit, portal, recipientCommitment, ...logged })
+    return deposit
+  }
+  /**
+   * A portal's release pays the multi-step executor `value` of the portal's token at `logIndex` in
+   * `tx`, before it calls it. Returns the token.
+   */
+  const paysExecutor = (tx: L1Tx, portal: Address, logIndex: number, value = 0n) => {
+    const token = UNDERLYING.get(portal.toLowerCase())
+    if (!token) throw new Error(`the fake L1 has no portal ${portal}`)
+    transfers.push({ ...tx, token, from: portal, to: MULTI_STEP_EXECUTOR, value, logIndex })
+    return token
+  }
   const deployed = (escrow: Address) =>
     runs.some((r) => isAddressEqual(r.escrow, escrow)) ||
     recoveries.some((r) => isAddressEqual(r.escrow, escrow))
@@ -265,18 +309,38 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
   }
   const spentOn = (portal: Address, withdrawalId: Hex) =>
     spent.some((s) => isAddressEqual(s.portal, portal) && s.withdrawalId === withdrawalId)
-  /** A portal release; it reverts once the withdrawal is spent. */
-  const releaseTx = (portal: Address, withdrawalId: Hex) => {
+  /**
+   * A portal release; it reverts once the withdrawal is spent. The portal logs it after the
+   * executor ran, so the logs the executor made in its tx come first: `logIndex` is the release's.
+   */
+  const releaseTx = (portal: Address, withdrawalId: Hex, logIndex = 0) => {
     if (spentOn(portal, withdrawalId)) throw new Error("WithdrawalAlreadyClaimed")
     const tx = mined()
-    spent.push({ ...tx, portal, withdrawalId })
+    spent.push({ ...tx, portal, withdrawalId, logIndex })
     return tx
   }
   /**
+   * An escrow's run of `assets`: in one tx, its deposit of `to.amount` (`assets` unless given)
+   * into `to.portal`, then its `SkyEscrowExecuted`.
+   */
+  const escrowRun = (escrow: Address, assets: bigint, to: RunDeposit) => {
+    const tx = mined()
+    const deposit = logDeposit(tx, to.portal, to.recipientCommitment, to.amount ?? assets, 0)
+    runs.push({ escrow, ...tx, assets, logIndex: 1 })
+    funds.delete(escrow.toLowerCase())
+    return { ...tx, assets, deposit }
+  }
+  /** Where a Sky route's run deposits: the portal its route ends in, under its commitment. */
+  const runDeposit = (route: number, recipientCommitment: Hex): RunDeposit => ({
+    portal: route === SkyRoute.Stake ? l1.factoryPortals.sUsds : l1.factoryPortals.dai,
+    recipientCommitment,
+  })
+  /**
    * `MultiStepExecutor.recover`: it takes the recovery account's signature over its digest, before
    * the deadline, releases the withdrawal and pays all of it but the prover tip to the recipient.
+   * `ahead`: another account submits it in a tx of its own that first deposits to a commitment.
    */
-  function executorRecovery(call: L1Call) {
+  function executorRecovery(call: L1Call, ahead?: Required<RunDeposit>) {
     const { functionName, args } = decodeFunctionData({
       abi: MultiStepExecutorAbi,
       data: call.data,
@@ -294,9 +358,14 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     if (!isAddressEqual(account, RECOVERY_ACCOUNT)) throw new Error("not the recovery account")
     if (signed !== signature(digest)) throw new Error("the executor refuses the signature")
     if (deadline * 1000n < BigInt(head().timeMs)) throw new Error("the signature has expired")
-    const tx = releaseTx(portal, withdrawalId)
+    const lead = ahead ? 1 : 0
+    const tx = releaseTx(portal, withdrawalId, lead + 2)
+    if (ahead) logDeposit(tx, ahead.portal, ahead.recipientCommitment, ahead.amount, 0)
     const amount = content.amount - content.proverTip
-    executorRecoveries.push({ ...tx, withdrawalId, recipient, amount })
+    const token = paysExecutor(tx, portal, lead, amount)
+    const payout = { token, from: MULTI_STEP_EXECUTOR, to: recipient, value: amount }
+    transfers.push({ ...tx, ...payout, logIndex: lead + 1 })
+    executorRecoveries.push({ ...tx, withdrawalId, recipient, amount, logIndex: lead + 3 })
     return tx
   }
 
@@ -318,6 +387,10 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     runGas: 300_000n,
     /** Gas a simulated executor route uses, its tx's intrinsic gas included. */
     routeGas: 400_000n,
+    /** How many of the next portal deposit reads leave their logs out, as a lagging node can. */
+    shortDepositReads: 0,
+    /** How many of the next withdrawal reads answer unspent, as a lagging node can. */
+    unspentReads: 0,
     tokens: new Map<string, { symbol: string; decimals: number }>([
       [DAI.toLowerCase(), { symbol: "DAI", decimals: 18 }],
       [SUSDS.toLowerCase(), { symbol: "sUSDS", decimals: 18 }],
@@ -332,27 +405,43 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
     },
     deposit: async (portal: Address, recipientCommitment: Hex, amount: bigint) => {
       const tx = mined()
-      const deposit = {
-        inboxIndex: BigInt(deposits.length),
-        amount,
-        messageKey: stub(0x4d, deposits.length, 32),
-        at: head().timeMs,
-      } satisfies MoveDeposit
-      deposits.push({ ...tx, deposit, portal, recipientCommitment })
-      return { ...tx, deposit }
+      return { ...tx, deposit: logDeposit(tx, portal, recipientCommitment, amount) }
+    },
+    /** A reorg drops `txHash`: its logs are gone, and a withdrawal it released can be again. */
+    reorg: (txHash: Hash) => {
+      const logged: { txHash: Hash }[][] = [
+        deposits,
+        vaultEvents,
+        transfers,
+        spent,
+        runs,
+        recoveries,
+        executorRecoveries,
+      ]
+      for (const logs of logged) {
+        logs.splice(0, logs.length, ...logs.filter((log) => log.txHash !== txHash))
+      }
     },
     release: async (portal: Address, withdrawalId: Hex) => releaseTx(portal, withdrawalId),
-    /** `assets` stands in for the vault's figure on the run's receipt. */
-    run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n) => {
-      const tx = mined()
-      runs.push({ escrow: burn.escrow.address, ...tx, assets })
-      funds.delete(burn.escrow.address.toLowerCase())
-      return { ...tx, assets }
+    /**
+     * Anyone runs the burn's escrow, which deposits into the portal its route ends in, or `to`.
+     * `assets` stands in for the vault's figure on the run's receipt.
+     */
+    run: async (burn: BuiltBurn<"skyEscrow">, assets = 1n, to?: RunDeposit) => {
+      const memo = burn.withdrawal.escrow?.memo
+      const sky = memo && "sky" in memo ? memo.sky : undefined
+      const deposit = to ?? (sky && runDeposit(sky.route, sky.recipientCommitment as Hex))
+      if (!deposit) throw new Error("the burn names no Sky route to deposit through")
+      return escrowRun(burn.escrow.address, assets, deposit)
     },
     /**
      * The executor runs a vault move's route in one tx: the release of `release`'s withdrawal when
      * given, the vault's events, each of `assets`, then the destination portal's deposit of
-     * `deposited`, then the vault events `trailing` names.
+     * `deposited`, then the vault events `trailing` names; the release first pays the executor.
+     * `ahead`: another account submits the release in a tx of its own, which logs a vault event and
+     * a deposit to the commitment, each of `ahead`, before the portal's call; `forged`: that tx
+     * then calls the executor's `recover` with a portal of its own, which logs `Recovered` of the
+     * withdrawal to `forged`; `behind`: it then deposits `behind` to the commitment.
      */
     executorRun: async (
       direction: MoveDirection,
@@ -362,33 +451,52 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         deposited,
         trailing = [],
         release,
+        ahead,
+        forged,
+        behind,
       }: {
         assets: bigint[]
         deposited: bigint
         trailing?: bigint[]
         release?: { portal: Address; withdrawalId: Hex }
+        ahead?: bigint
+        forged?: Address
+        behind?: bigint
       },
     ) => {
-      const tx = release ? releaseTx(release.portal, release.withdrawalId) : mined()
+      const call = ahead === undefined ? 0 : 2
+      const lead = release ? call + 1 : call
+      const logged = lead + assets.length + 1 + trailing.length
+      const tx = release ? releaseTx(release.portal, release.withdrawalId, logged) : mined()
+      if (release) paysExecutor(tx, release.portal, call)
       const eventName = direction === "in" ? "Deposit" : "Withdraw"
       const vaultEvent = (amount: bigint, logIndex: number) =>
         vaultEvents.push({ ...tx, vault: VAULT, eventName, assets: amount, logIndex })
-      assets.forEach((amount, i) => vaultEvent(amount, i))
-      const deposit = {
-        inboxIndex: BigInt(deposits.length),
-        amount: deposited,
-        messageKey: stub(0x4d, deposits.length, 32),
-        at: head().timeMs,
-      } satisfies MoveDeposit
       const portal = direction === "in" ? VAULT_PORTAL : DAI_PORTAL
-      deposits.push({ ...tx, deposit, portal, recipientCommitment, logIndex: assets.length })
-      trailing.forEach((amount, i) => vaultEvent(amount, assets.length + 1 + i))
+      if (ahead !== undefined) {
+        vaultEvent(ahead, 0)
+        logDeposit(tx, portal, recipientCommitment, ahead, 1)
+      }
+      assets.forEach((amount, i) => vaultEvent(amount, lead + i))
+      const deposit = logDeposit(tx, portal, recipientCommitment, deposited, lead + assets.length)
+      trailing.forEach((amount, i) => vaultEvent(amount, lead + assets.length + 1 + i))
+      if (forged && release) {
+        const { withdrawalId } = release
+        const recovered = { withdrawalId, recipient: forged, amount: deposited }
+        executorRecoveries.push({ ...tx, ...recovered, logIndex: logged + 1 })
+      }
+      if (behind !== undefined) logDeposit(tx, portal, recipientCommitment, behind, logged + 2)
       return { ...tx, deposit }
     },
+    /** `call`, an executor recovery, which another account submits after a deposit of its own. */
+    recoverAhead: async (call: L1Call, ahead: Required<RunDeposit>) =>
+      executorRecovery(call, ahead),
     /**
      * The executor runs a swap's route in one tx: the release of `release`'s withdrawal, the
      * source vault's redeem paying `redeemed`, the destination vault's deposit taking `took` in,
      * then its portal's deposit of `deposited`. `VAULT` into `VAULT_B` unless `from` and `to` say.
+     * `forged`: another account submits the release, then calls the executor's `recover` with a
+     * portal of its own, which logs `Recovered` of the withdrawal to `forged`.
      */
     executorVaultSwap: async (
       recipientCommitment: Hex,
@@ -399,6 +507,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         release,
         from = VAULT,
         to = { vault: VAULT_B, portal: VAULT_B_PORTAL },
+        forged,
       }: {
         redeemed: bigint
         took: bigint
@@ -406,24 +515,28 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         release: { portal: Address; withdrawalId: Hex }
         from?: Address
         to?: { vault: Address; portal: Address }
+        forged?: Address
       },
     ) => {
-      const tx = releaseTx(release.portal, release.withdrawalId)
+      const tx = releaseTx(release.portal, release.withdrawalId, 4)
+      paysExecutor(tx, release.portal, 0)
       vaultEvents.push({
         ...tx,
         vault: from,
         eventName: "Withdraw",
         assets: redeemed,
-        logIndex: 0,
+        logIndex: 1,
       })
-      vaultEvents.push({ ...tx, vault: to.vault, eventName: "Deposit", assets: took, logIndex: 1 })
-      const deposit = {
-        inboxIndex: BigInt(deposits.length),
-        amount: deposited,
-        messageKey: stub(0x4d, deposits.length, 32),
-        at: head().timeMs,
-      } satisfies MoveDeposit
-      deposits.push({ ...tx, deposit, portal: to.portal, recipientCommitment, logIndex: 2 })
+      vaultEvents.push({ ...tx, vault: to.vault, eventName: "Deposit", assets: took, logIndex: 2 })
+      const deposit = logDeposit(tx, to.portal, recipientCommitment, deposited, 3)
+      if (forged) {
+        const recovered = {
+          withdrawalId: release.withdrawalId,
+          recipient: forged,
+          amount: deposited,
+        }
+        executorRecoveries.push({ ...tx, ...recovered, logIndex: 5 })
+      }
       return { ...tx, deposit }
     },
     fund: async (escrow: Address, amount: bigint) => {
@@ -435,7 +548,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       if (isAddressEqual(call.to, MULTI_STEP_EXECUTOR)) return executorRecovery(call)
       const portRun = builtRuns.get(call.data)
       if (portRun || isAddressEqual(call.to, SKY_FACTORY)) {
-        const escrow = portRun ?? named
+        const escrow = portRun?.escrow ?? named
         const run = portRun
           ? undefined
           : decodeFunctionData({ abi: SkyEscrowFactoryAbi, data: call.data })
@@ -444,10 +557,11 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
         if (!escrow) throw new Error("the run names no escrow")
         const assets = funds.get(escrow.toLowerCase()) ?? 0n
         if (assets === 0n) throw new Error("the escrow holds no DAI")
-        funds.delete(escrow.toLowerCase())
-        const tx = mined()
-        runs.push({ escrow, ...tx, assets })
-        return tx
+        const [args] = run?.args ?? []
+        const to = portRun?.to ?? (args && runDeposit(args.route, args.recipientCommitment))
+        if (!to) throw new Error("the run names no deposit")
+        const { txHash, blockNumber } = escrowRun(escrow, assets, to)
+        return { txHash, blockNumber }
       }
       const recovery = built.get(call.data) ?? escrowRecovery(call)
       if (!isAddressEqual(call.to, recovery.escrow) && !isAddressEqual(call.to, MULTICALL3_ADDRESS))
@@ -503,22 +617,39 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
           s.withdrawalId === withdrawalId &&
           within(s.blockNumber, range),
       )
-      return found && { txHash: found.txHash, at: blockOf(found.blockNumber).timeMs }
+      if (!found) return undefined
+      const { txHash, blockNumber, logIndex } = found
+      return { txHash, blockNumber, logIndex, at: blockOf(blockNumber).timeMs }
     },
+    /**
+     * The first run of `escrow`, or recovery of `token` from it, in `range` logged after
+     * `release`; a run with the deposit it made.
+     */
     escrowOutcome: (
       escrow: Address,
       token: Address,
       range: BlockRange,
+      release: L1Log,
     ): MoveOutcome | undefined => {
-      const ran = runs.find((r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range))
-      if (ran) return { kind: "ran", assets: ran.assets }
+      const paid = (log: Pick<L1Log, "blockNumber" | "logIndex">) =>
+        log.blockNumber > release.blockNumber ||
+        (log.blockNumber === release.blockNumber && log.logIndex > release.logIndex)
+      const ran = runs.find(
+        (r) => isAddressEqual(r.escrow, escrow) && within(r.blockNumber, range) && paid(r),
+      )
       const back = recoveries.find(
         (r) =>
           isAddressEqual(r.escrow, escrow) &&
           isAddressEqual(r.token, token) &&
-          within(r.blockNumber, range),
+          within(r.blockNumber, range) &&
+          paid({ ...r, logIndex: 0 }),
       )
-      return back && { kind: "recovered", ...back }
+      if (back && (!ran || back.blockNumber < ran.blockNumber))
+        return { kind: "recovered", ...back }
+      const made = ran && deposits.find((d) => d.txHash === ran.txHash)
+      if (!ran || !made) return undefined
+      const { deposit, txHash, blockNumber } = made
+      return { kind: "ran", assets: ran.assets, deposit: { deposit, txHash, blockNumber } }
     },
     fundsOf: (escrow: Address) => funds.get(escrow.toLowerCase()) ?? 0n,
     /** The escrow a move of `nonce` pays, one stub per nonce. */
@@ -529,10 +660,10 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       escrows.set(nonce, escrow)
       return escrow
     },
-    /** A call that, sent, runs `escrow`. */
-    runCall: (escrow: Address): L1Call => {
+    /** A call that, sent, runs `escrow`, which deposits as `to` says. */
+    runCall: (escrow: Address, to: RunDeposit): L1Call => {
       const data = stub(0x52, builtRuns.size + 1, 36)
-      builtRuns.set(data, escrow)
+      builtRuns.set(data, { escrow, to })
       return { to: escrow, data }
     },
     /** A call that, sent, recovers `recovery.escrow`'s token to `recovery.to`. */
@@ -549,6 +680,7 @@ export function fakeL1(start = { number: 7n, timeMs: 1_700_000_000_000 }) {
       blockOf,
       deposits,
       vaultEvents,
+      transfers,
       spent,
       runs,
       recoveries,
@@ -571,6 +703,14 @@ interface ExecutorRecovery {
   amount: bigint
 }
 
+/** A token's `Transfer` of a release: from its portal to the executor, or the executor's payout. */
+interface TokenTransfer extends L1Log {
+  token: Address
+  from: Address
+  to: Address
+  value: bigint
+}
+
 /** An ERC-4626 event of a vault's. */
 interface VaultEvent extends L1Tx {
   vault: Address
@@ -588,10 +728,11 @@ interface FakeChain {
     logIndex?: number
   })[]
   vaultEvents: readonly VaultEvent[]
-  spent: readonly (L1Tx & { portal: Address; withdrawalId: Hex })[]
-  runs: readonly (L1Tx & { escrow: Address; assets: bigint })[]
+  transfers: readonly TokenTransfer[]
+  spent: readonly (L1Log & { portal: Address; withdrawalId: Hex })[]
+  runs: readonly (L1Log & { escrow: Address; assets: bigint })[]
   recoveries: readonly (Recovery & L1Tx)[]
-  executorRecoveries: readonly (ExecutorRecovery & L1Tx)[]
+  executorRecoveries: readonly (ExecutorRecovery & L1Log)[]
   funds: ReadonlyMap<string, bigint>
 }
 
@@ -604,8 +745,17 @@ interface FakeContracts {
   factoryPortals: { dai: Address; sUsds: Address }
   runGas: bigint
   routeGas: bigint
+  shortDepositReads: number
+  unspentReads: number
   tokens: Map<string, { symbol: string; decimals: number }>
   spentOn(portal: Address, withdrawalId: Hex): boolean
+}
+
+/** Whether a read finds `withdrawalId` spent on `portal`; a lagging node's read finds it unspent. */
+function readSpent(l1: FakeContracts, portal: Address, withdrawalId: Hex): boolean {
+  if (l1.unspentReads === 0) return l1.spentOn(portal, withdrawalId)
+  l1.unspentReads--
+  return false
 }
 
 interface Read {
@@ -630,6 +780,7 @@ type FakeClientMethod =
   | "estimateMaxPriorityFeePerGas"
   | "getCode"
   | "readContract"
+  | "multicall"
   | "getContractEvents"
   | "call"
   | "simulateBlocks"
@@ -698,6 +849,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         if (same(address, FEED))
           return [1n, 3000n * 10n ** 8n, 0n, block(chain.head()).timestamp, 1n]
         break
+      case "getCurrentBlockTimestamp":
+        return block(chain.head()).timestamp
       case "DAI":
       case "USDS":
         if (same(address, SKY_CONVERTER_ADAPTER)) return functionName === "DAI" ? DAI : USDS
@@ -714,9 +867,10 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
       case "previewDeposit":
         return ((args[0] as bigint) * l1.price.shares) / l1.price.assets
       case "$isWithdrawalSpent":
-        return l1.spentOn(address, args[0] as Hex)
+        return readSpent(l1, address, args[0] as Hex)
       case "symbol":
       case "decimals":
+        if (functionName === "decimals" && same(address, FEED)) return 8
         return l1.tokens.get(address.toLowerCase())?.[functionName]
       case "balanceOf": {
         const funded = stateOverride?.find((o) => same(o.address, address))?.stateDiff?.[0]
@@ -737,6 +891,10 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
     switch (eventName) {
       case "Deposit": {
         if (args.recipientCommitment === undefined) return vaultLogs("Deposit")
+        if (l1.shortDepositReads > 0) {
+          l1.shortDepositReads--
+          return []
+        }
         const wanted = [args.recipientCommitment as Hex | Hex[]].flat().map((c) => c.toLowerCase())
         return chain.deposits
           .filter((d) => listed(d.portal) && wanted.includes(d.recipientCommitment) && within(d))
@@ -760,31 +918,36 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         return chain.spent
           .filter((s) => listed(s.portal) && s.withdrawalId === args.nullifier && within(s))
           .map((s) =>
-            log(s, s.portal, {
-              flow: 0,
-              nullifier: s.withdrawalId,
-              executor: zeroAddress,
-              executionAmount: 0n,
-            }),
+            log(
+              s,
+              s.portal,
+              { flow: 0, nullifier: s.withdrawalId, executor: zeroAddress, executionAmount: 0n },
+              s.logIndex,
+            ),
           )
       case "SkyEscrowExecuted":
         return chain.runs
           .filter((r) => listed(r.escrow) && within(r))
           .map((r) =>
-            log(r, r.escrow, {
-              route: 0,
-              tipRecipient: zeroAddress,
-              daiAmount: r.assets,
-              deposited: r.assets,
-            }),
+            log(
+              r,
+              r.escrow,
+              { route: 0, tipRecipient: zeroAddress, daiAmount: r.assets, deposited: r.assets },
+              r.logIndex,
+            ),
           )
       case "Recovered":
         return chain.executorRecoveries
           .filter((r) => listed(MULTI_STEP_EXECUTOR) && r.withdrawalId === args.withdrawalId)
           .filter(within)
-          .map(({ withdrawalId, recipient, amount, ...tx }) =>
-            log(tx, MULTI_STEP_EXECUTOR, { withdrawalId, recipient, amount }),
+          .map(({ withdrawalId, recipient, amount, logIndex, ...tx }) =>
+            log(tx, MULTI_STEP_EXECUTOR, { withdrawalId, recipient, amount }, logIndex),
           )
+      case "Transfer":
+        return chain.transfers
+          .filter((t) => listed(t.token) && [args.from].flat().some((f) => same(t.from, String(f))))
+          .filter(within)
+          .map((t) => log(t, t.token, { from: t.from, to: t.to, value: t.value }, t.logIndex))
       case "EscrowRecovered":
         return chain.recoveries
           .filter((r) => listed(r.escrow) && within(r))
@@ -838,6 +1001,8 @@ function fakeClient(l1: FakeContracts, chain: FakeChain): Pick<PublicClient, Fak
         ? "0x60"
         : undefined,
     readContract: (async (request: Read) => read(request)) as PublicClient["readContract"],
+    multicall: (async ({ contracts }: { contracts: readonly Read[] }) =>
+      contracts.map(read)) as unknown as PublicClient["multicall"],
     getContractEvents: (async (query: EventQuery) =>
       events(query)) as unknown as PublicClient["getContractEvents"],
     call: (async ({ to }: { to: Address }) => ({ data: subsidyQuote(to) })) as PublicClient["call"],
@@ -918,17 +1083,14 @@ export function fakeEscrowRoutes(
       }
     },
     commitment: async (secret, recipient) => l1.commitment(secret, recipient),
-    findDeposit: async (route, direction, recipientCommitment, range, signal) => {
-      signal?.throwIfAborted()
-      return l1.depositIn(sides(route, direction).destination.portal, recipientCommitment, range)
-    },
     withdrawalSpent: async (route, direction, withdrawalId) =>
-      l1.spentOn(sides(route, direction).source.portal, withdrawalId),
+      readSpent(l1, sides(route, direction).source.portal, withdrawalId),
     release: async (route, direction, withdrawalId, range) =>
       l1.releaseIn(sides(route, direction).source.portal, withdrawalId, range),
     outcome: async (route, move, range, signal) => {
       signal?.throwIfAborted()
-      return l1.escrowOutcome(move.escrow.address, sides(route, move.direction).source.token, range)
+      const { source } = sides(route, move.direction)
+      return l1.escrowOutcome(move.escrow.address, source.token, range, move.release)
     },
     owns: (route, burn): burn is MoveBurn<"skyEscrow"> =>
       burn.rail === "skyEscrow" && isAddressEqual(burn.escrow.factory, route.factory),
@@ -937,9 +1099,13 @@ export function fakeEscrowRoutes(
       if (l1.fundsOf(escrow) === 0n) throw new WalletError("move.escrowEmpty", move.id)
       return l1.recoveryCall({ escrow, to, token: sides(route, move.direction).source.token })
     },
-    run: async (_route, move) => {
+    run: async (route, move) => {
       if (l1.fundsOf(move.escrow.address) === 0n) throw new WalletError("move.escrowRan", move.id)
-      return l1.runCall(move.escrow.address)
+      const { portal } = sides(route, move.direction).destination
+      return l1.runCall(move.escrow.address, {
+        portal,
+        recipientCommitment: move.recipientCommitment,
+      })
     },
     assetsOf: async (_route, amount) => (amount * l1.price.assets) / l1.price.shares,
     token: async (address) => {

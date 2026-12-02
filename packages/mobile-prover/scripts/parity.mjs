@@ -268,8 +268,8 @@ for (const flow of flows) {
         ? {
             seconds: measured(/^([\d.]+) real$/m),
             cpuSeconds: measured(/^([\d.]+) cpu$/m),
-            // Anonymous pages are what low memory mode moves out. Resident size also counts the
-            // pages of its mapped files, and the disk the files take.
+            // Anonymous pages are Linux's nearest number to iOS's footprint. Resident size also
+            // counts the pages of mapped files, and the disk the files take.
             anonymousMb: fromKb(/^(\d+) peak anonymous kB$/m),
             residentMb: fromKb(/^(\d+) peak resident kB$/m),
             diskMb: fromKb(/^(\d+) peak disk kB$/m),

@@ -150,7 +150,6 @@ export function holdingPrices(
         }
       }),
     poll: HOLDING_PRICE_EVERY_MS,
-    stale: HOLDING_PRICE_EVERY_MS,
   })
   return (holding) => price(holding.held.underlying)
 }

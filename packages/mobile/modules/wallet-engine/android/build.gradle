@@ -19,6 +19,8 @@ dependencies {
   implementation "androidx.credentials:credentials:1.6.0"
   implementation "androidx.credentials:credentials-play-services-auth:1.6.0"
   implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+  // The fingerprint or face sheet that opens the kept account's key.
+  implementation "androidx.biometric:biometric:1.1.0"
   // When the app leaves and returns to the foreground. The version the app already resolves.
   implementation "androidx.lifecycle:lifecycle-process:2.6.2"
   // The launch screen, held until the app's first content, on Android 12's splash screen and before it.

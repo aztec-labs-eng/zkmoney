@@ -1,34 +1,26 @@
 import { WalletError } from "@obsidion/core/errors"
+import type { ReadonlyStore, Store } from "@obsidion/front-core"
 
 /**
  * Whether this page is the active tab: the one tab of the origin that runs the wallet. `pending`
  * until the tab has opened its databases. `revoked` once another tab takes over or the boot fails:
  * only a reload, which drops all its state, starts the page over. A revoked page never becomes
- * active again.
+ * active again. The page holds it.
  */
-type TabState = "pending" | "active" | "revoked"
+export type TabState = "pending" | "active" | "revoked"
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-let state: TabState = "pending"
-
-export class InactiveTabError extends Error {
-  constructor(state: TabState) {
-    super(`This tab is not the active zk.money tab: it is ${state}`)
-    this.name = "InactiveTabError"
-  }
+export function isActiveTab(tab: ReadonlyStore<TabState>): boolean {
+  return tab.get() === "active"
 }
 
-export function isActiveTab(): boolean {
-  return state === "active"
+export function activateTab(tab: Store<TabState>): void {
+  if (tab.get() === "revoked")
+    throw new WalletError("invariant", "activateTab called on a revoked tab")
+  tab.set("active")
 }
 
-export function activateTab(): void {
-  if (state === "revoked") throw new WalletError("invariant", "activateTab called on a revoked tab")
-  state = "active"
-}
-
-export function revokeTab(): void {
-  state = "revoked"
+export function revokeTab(tab: Store<TabState>): void {
+  tab.set("revoked")
 }
 
 /**
@@ -36,7 +28,7 @@ export function revokeTab(): void {
  * longer record what it sends, so the new active tab would end a transaction it sent as
  * interrupted.
  */
-export function sendOnlyWhileActive<T extends object>(node: T): T {
+export function sendOnlyWhileActive<T extends object>(node: T, tab: ReadonlyStore<TabState>): T {
   return new Proxy(node, {
     get(target, property) {
       const value: unknown = Reflect.get(target, property)
@@ -45,7 +37,13 @@ export function sendOnlyWhileActive<T extends object>(node: T): T {
       const method = value.bind(target) as (...args: unknown[]) => unknown
       if (property !== "sendTx") return method
       return async (...args: unknown[]) => {
-        if (state !== "active") throw new InactiveTabError(state)
+        const state = tab.get()
+        if (state !== "active")
+          throw new WalletError(
+            "withdrawal.inactiveTab",
+            `This tab is not the active zk.money tab: it is ${state}`,
+            { data: { state } },
+          )
         return method(...args)
       }
     },

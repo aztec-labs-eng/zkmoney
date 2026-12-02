@@ -1,22 +1,18 @@
 import { bestEffort, bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import {
-  createCatchUp,
-  createMilestones,
   derived,
-  liveStore,
+  isPaylinkAlreadySpentRevert,
+  isPaylinkWindowRevert,
   memoryStore,
   normalizeTag,
   service,
   serviceStatus,
-  startRuntime,
-  task,
-  transferScanTask,
   valueOf,
-  within,
   type Backoff,
-  type QueryFactory,
+  type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
-  type RuntimeDeps,
+  type Usage,
 } from "@obsidion/front-core/headless"
 import {
   PasskeyPolicyError,
@@ -26,69 +22,131 @@ import {
   type PasskeyCeremony,
   type PasskeyCreation,
 } from "@obsidion/passkey-web"
+import type { AccountKeeper } from "../platform/host"
 import { recordedCeremony } from "../platform/passkeyCeremony"
+import { until } from "@obsidion/wallet-features/operations/operations"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
+import {
+  isRegistrationStage,
+  type SignupStage,
+} from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import type {
   AppEvent,
+  BridgedActions,
+  BridgedMethod,
   BusyWork,
+  EngineBalance,
   EngineFailure,
   EngineMethod,
   EnginePrefs,
   EngineRequests,
   EngineSignIn,
+  EngineSignUp,
   EngineState,
+  KeptAccount,
   PasskeyAssertion,
   ProtocolVersion,
+  QueuedPayment,
+  SignedInAccount,
   SignInStep,
+  SignUpStep,
+  WithdrawQuote,
+  WithdrawTo,
 } from "../protocol"
 import type { AccountActivity } from "./activity"
 import type { AccountContacts } from "./contacts"
+import type { AccountDeposits } from "./deposits"
 import type { Lifecycle } from "./lifecycle"
 import { heldPasskey } from "./passkeyCreation"
+import type { BridgedPayment, BridgedSession } from "./bridged"
+import { openLinkClaims, type ClaimAccount } from "./linkClaim"
+import { createLinkInbox } from "./links"
 import type { PaymentStage } from "./paymentStage"
-import type { Paid, Payments } from "./payments"
+import type { Payments } from "./payments"
+import { queuedOf, type QueuedPayments } from "./queued"
 import { unreachable } from "./reach"
-
-/** How a pass over an account's deposits ended. */
-export type DepositPass =
-  /** The PXE holds every deposit the chain holds for the account. */
-  | "stored"
-  /** A swept deposit has not reached L2, so a later pass stores it. */
-  | "settling"
-  /** A part of the pass failed or gave up. */
-  | "short"
-
-export interface AccountBalance {
-  atomic: bigint
-  symbol: string
-  decimals: number
-}
+import type { PageScanReading } from "./scan"
+import type { MobilePage } from "./session"
+import type { AccountNotifications } from "./notifications"
+import { storeBridge, type Bridged } from "./storeBridge"
 
 /** A signed-in account, registered in the PXE. */
 export interface OpenedAccount extends Payments {
   address: string
   tag?: string
+  /** Main's balance as the Session's scan last read it, from this launch or an earlier one. */
+  balance: ReadonlyStore<EngineBalance | undefined>
+  /** The account's @tag is still registering: until it has, only a phone that holds the account's data finds it. */
+  registering: ReadonlyStore<boolean>
   /**
-   * Stores in the PXE the deposits the chain holds for the account, which a PXE that never held
-   * them lacks. It awaits `reread` once a deposit is stored, before it records the deposit.
+   * The account's @tag never registered and nothing holds Log out any more: each of its
+   * registrations stopped, after its retries or its 48 hours, or failed. Logging out loses it.
    */
-  replayDeposits(signal: AbortSignal, reread: () => Promise<void>): Promise<DepositPass>
-  balance(): Promise<AccountBalance>
+  unregistered: ReadonlyStore<boolean>
+  /**
+   * Reads the balance again and wakes the link sweep; settles once the read lands, or at once while
+   * the page is hidden, when the scan reads it once the page shows.
+   */
+  refresh(): Promise<void>
   activity: AccountActivity
+  notifications: AccountNotifications
   contacts: AccountContacts
+  deposits: AccountDeposits
+  /** Reads a scanned or pasted text against the account and its contacts. */
+  readScan(text: string): Promise<PageScanReading>
+  /** What a paylink's claim reads of the account: its Session, which the claim pays to. */
+  claim: ClaimAccount
+  /** The account's Operations still running, this page's or an earlier page's. */
+  running: ReadonlyStore<readonly OperationRecord[]>
+  /** The Session's Stores and payments that the app reaches by name. */
+  bridged: BridgedSession
+  /** What opens it again without its passkey, which the app keeps on the phone. */
+  kept: KeptAccount
+  /** Whether network fees are above what the ClaimFPC pays, read every minute while subscribed. */
+  feesTooHigh: ReadonlyStore<QueryState<boolean>>
+  /** What a withdrawal to an address costs, and whether the account sent there before. */
+  quoteWithdrawal(to: WithdrawTo): Promise<WithdrawQuote>
+  /** The payment the app queues behind the last one, kept so a restart that drops it says so. */
+  queued: QueuedPayments
+  /**
+   * Claims the account's @tag over the grant its draw gave, telling `onStage` each stage it reaches.
+   * A tag that needs a deposit is held for the account, whose first deposit registers it.
+   */
+  claimTag(grantToken: string, onStage: (stage: SignupStage) => void): Promise<void>
+  /** Stops the account's Session: its Tasks write no more. */
+  close(): void
 }
 
-/** The account a passkey's answer opens, before it joins the PXE. */
+/** A drawn @tag, and the grant its claim spends. */
+export interface DrawnTag {
+  tag: string
+  grantToken: string
+}
+
+/** The account a passkey's answer, or the key the app kept, opens, before it joins the PXE. */
 export interface FoundAccount {
   /** The PXE holds another account's data, which this account must not join. */
   stale: boolean
-  /** Registers the account in the PXE. */
-  open(): Promise<OpenedAccount>
+  /** The account's tag, when the passkey carries it. */
+  tag?: string
+  /** The bare form of `typed` when it is the account's tag, undefined when it is not. */
+  name(typed: string): string | undefined
+  /** Registers the account in the PXE, named `tag`. */
+  open(tag: string): Promise<OpenedAccount>
 }
 
 /** What the engine needs of the wallet once it has booted. */
 export interface BootedWallet extends Required<Pick<EngineState, "rollupAddress" | "identity">> {
+  /** front-core's page over the wallet, which reads a paylink before any account signs in. */
+  page: MobilePage
   blockNumber(): Promise<number>
   find(assertion: PasskeyAssertion): Promise<FoundAccount>
+  /** The account `kept` opens. It refuses a key that derives another account (`account.unlockFailed`). */
+  reopen(kept: KeptAccount): Promise<FoundAccount>
+  /** A @tag account-service draws for a new account. */
+  drawTag(): Promise<DrawnTag>
+  /** The new account a sign-up's passkey makes. */
+  created(creation: PasskeyCreation): Promise<FoundAccount>
   /** Closes the PXE's store and the wallet's. A second call does nothing. */
   stop(): Promise<void>
 }
@@ -97,15 +155,15 @@ export interface EngineDeps {
   build: string
   network: string
   boot(): Promise<BootedWallet>
-  query: QueryFactory
-  /** The app's lifecycle. Its `visible` is the one `query` and `runtime` pause on. */
   lifecycle: Lifecycle
-  runtime: Omit<RuntimeDeps, "milestones">
+  now: () => number
   /**
    * Deletes what the page keeps on disk, and the key it was encrypted with. It rejects while a
    * store is open.
    */
   removeData(): Promise<void>
+  /** Posts a batch of Store values the app subscribed to. A plain browser has no app. */
+  postStores?(values: string): void
   /** Reloads the page, once the reply to the request in flight is out. */
   reload(): void
   /** The app's passkey sheet, when the engine has one. */
@@ -114,8 +172,14 @@ export interface EngineDeps {
   createPasskey(ceremony: PasskeyCeremony, name: string): Promise<PasskeyCreation>
   /** The phone's settings, kept apart from the data a sign-out deletes. */
   prefs: { read(): EnginePrefs; write(prefs: EnginePrefs): void }
+  /** Where the app keeps the account's key, for a launch without its passkey. A plain browser has none. */
+  keeper?: AccountKeeper
   /** Where the account's payment stands. The account's signer moves it too. */
   payment: PaymentStage
+  /** Where the page's usage data, its sign-up funnel and the reports the person sends go. */
+  usage: Pick<Usage, "bindConsent" | "report" | "signupEvent">
+  /** The page's own origin, whose scripts' frames a report keeps. */
+  origin: string
 }
 
 /** The page's wallet, as the app sees it. */
@@ -131,23 +195,15 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 2
+const PROTOCOL: ProtocolVersion = 16
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
-/** A deposit takes minutes to settle on L2, so a pass a minute finds it soon enough. */
-const DEPOSITS_MS = 60_000
-/** While a swept deposit is on its way to L2, which takes a few blocks. */
-const SETTLING_MS = 15_000
-const DEPOSITS_BACKOFF: Backoff = { baseMs: 12_000, maxMs: 300_000 }
-const BALANCE_MS = 15_000
-const BALANCE_RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
-/** A link's claim is someone else's transaction, which only a pass over the links finds. */
-const LINKS_MS = 60_000
-const LINKS_BACKOFF: Backoff = { baseMs: 15_000, maxMs: 300_000 }
 
 type Handlers = {
-  [M in EngineMethod]: (params: EngineRequests[M]["params"]) => Promise<EngineRequests[M]["result"]>
+  [M in Exclude<EngineMethod, BridgedMethod>]: (
+    params: EngineRequests[M]["params"],
+  ) => Promise<EngineRequests[M]["result"]>
 }
 
 function parse(params: string): unknown {
@@ -157,6 +213,25 @@ function parse(params: string): unknown {
     throw new WalletError("invariant", "the request's params are not JSON", { cause })
   }
 }
+
+const text = (value: unknown) => typeof value === "string" && value.length > 0
+
+/** `params` as an account the app kept. One this page cannot read opens nothing. */
+function keptAccount(params: unknown): KeptAccount {
+  const kept = params as Partial<KeptAccount> | null
+  const read =
+    kept?.version === 1 &&
+    /^0x[0-9a-f]{64}$/i.test(String(kept.msk)) &&
+    [kept.address, kept.pubkeyHex, kept.tag, kept.credentialId].every(text) &&
+    Array.isArray(kept.passkeys) &&
+    kept.passkeys.every(text)
+  if (!read)
+    throw new WalletError("account.unlockFailed", "the app kept no account this page reads")
+  return kept as KeptAccount
+}
+
+// The scan rewrites an equal balance each pass, which the app need not hear again.
+const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
 
 const failureOf = (e: unknown): EngineFailure => ({
   ...toFailure(e),
@@ -171,8 +246,12 @@ const failureOf = (e: unknown): EngineFailure => ({
   ...(unreachable(e) && { unreachable: true as const }),
 })
 
-// A balance poll republishes an equal value, which the app need not hear again.
-const sameState = (a: EngineState, b: EngineState) => JSON.stringify(a) === JSON.stringify(b)
+/** Why a paylink's cancel moved nothing, as wallet-features' recovery reverts say it. */
+const cancelRefusal = (e: unknown): EngineFailure["linkCancel"] =>
+  isPaylinkAlreadySpentRevert(e) ? "spent" : isPaylinkWindowRevert(e) ? "windowClosed" : undefined
+
+/** How many failures the page holds for the app to report: the newest ones. */
+const HELD_REPORTS = 20
 
 export function createEngine(deps: EngineDeps): Engine {
   const wallet = service<[], BootedWallet>(
@@ -185,80 +264,62 @@ export function createEngine(deps: EngineDeps): Engine {
   const openedAt = memoryStore<number | undefined>(undefined)
   /** The sign-in that runs, from its request until its account opens. */
   const signingIn = memoryStore<EngineSignIn | undefined>(undefined)
+  /** The sign-up that runs, from its request until its account opens. */
+  const signingUp = memoryStore<EngineSignUp | undefined>(undefined)
   const prefs = memoryStore(deps.prefs.read())
-  const account = service(
-    "account",
-    { from: [wallet], when: derived([opened], (held) => held !== undefined), retry: "manual" },
-    async () => signedIn(),
-  )
-  /** The last pass stored every deposit, and the balance was read since the last one stored. */
-  const replayed = memoryStore(false)
-  const balance = deps.query<[], AccountBalance>("balance", {
-    load: async (signal) => (await account.ready(signal)).balance(),
-    poll: BALANCE_MS,
-    stale: BALANCE_MS,
-    retry: BALANCE_RETRY,
+  // Off until the person says yes, as the web wallet's consent is.
+  deps.usage.bindConsent(() => prefs.get().analyticsConsent === true)
+  /** The failures a reply named for `sendReport`, by their id, oldest first. */
+  const reportable = new Map<string, { error: Error; context: string }>()
+  const reportIds = new WeakMap<Error, string>()
+  /**
+   * A failure as the app hears it. One that is a fault carries the id the app reports it by, which
+   * the same error keeps however often the app hears it.
+   */
+  const failed = (e: unknown, context: string): EngineFailure => {
+    const linkCancel = context === "cancelPaylink" ? cancelRefusal(e) : undefined
+    const failure = { ...failureOf(e), ...(linkCancel && { linkCancel }) }
+    if (
+      !(e instanceof Error) ||
+      failure.code === "passkey.noScreenLock" ||
+      failure.code === "aborted" ||
+      failure.refusal ||
+      failure.unreachable ||
+      failure.linkCancel
+    )
+      return failure
+    let id = reportIds.get(e)
+    if (!id) {
+      id = crypto.randomUUID()
+      reportIds.set(e, id)
+      reportable.set(id, { error: e, context })
+      if (reportable.size > HELD_REPORTS) reportable.delete(reportable.keys().next().value!)
+    }
+    return { ...failure, report: id }
+  }
+  /** The open account's balance. The way in reads it with the account, so it is in the state. */
+  const balance = memoryStore<EngineBalance | undefined>(undefined)
+  /** The open account's queued payment that a restart dropped, as `balance` follows its own. */
+  const dropped = memoryStore<QueuedPayment | undefined>(undefined)
+  /** The open account's fee read, which it polls while the page follows it. */
+  const fees = memoryStore<QueryState<boolean> | undefined>(undefined)
+  /** The open account's @tag is still registering, as `balance` follows its own. */
+  const registering = memoryStore(false)
+  /** The open account's @tag never registered and nothing holds Log out, as `registering` follows its own. */
+  const unregistered = memoryStore(false)
+  /** When this page began: an Operation begun before it is an earlier page's. */
+  const pageStart = deps.now()
+  /** The links the app handed the page, which hold a paylink's fragment for the page's life. */
+  const inbox = createLinkInbox()
+  const links = openLinkClaims({
+    shown: inbox.shown,
+    page: derived([wallet], (booted) =>
+      booted.status === "ready" ? booted.value.page : undefined,
+    ),
+    account: derived([opened], (held) => held?.claim),
+    now: deps.now,
+    failed: (e) => failed(e, "claimPaylink"),
   })
-  const deposits = task("deposits", {
-    needs: { account },
-    every: DEPOSITS_MS,
-    backoff: DEPOSITS_BACKOFF,
-    async run({ account: held, signal }) {
-      const reread = async () => {
-        // The figure shown predates the deposit just stored, until this read lands.
-        replayed.set(false)
-        balance().refresh()
-        await within(balance().read(signal), "balance", { signal })
-      }
-      let pass: DepositPass = "short"
-      try {
-        pass = await within(held.replayDeposits(signal, reread), "deposits", { signal })
-      } finally {
-        replayed.set(pass === "stored")
-      }
-      if (pass === "short") throw new WalletError("scan.incomplete")
-      if (pass === "settling") return { nextMs: SETTLING_MS }
-    },
-  })
-  const transfers = transferScanTask({ account }, (pass, { account: held }) =>
-    held.activity.scan(pass),
-  )
-  const links = task("paylinks", {
-    needs: { account },
-    every: LINKS_MS,
-    backoff: LINKS_BACKOFF,
-    async run({ account: held, signal }) {
-      await within(held.activity.links(signal), "paylinks", { signal })
-    },
-  })
-  const milestones = createMilestones({
-    catchUp: createCatchUp(),
-    sinceLoad: deps.runtime.sinceLoad,
-  })
-  const runtime = startRuntime([deposits, transfers, links], { ...deps.runtime, milestones })
-
-  /** A list of the signed-in account's, from its sign-in on. */
-  const listOf = <T>(pick: (held: OpenedAccount) => ReadonlyStore<T>) =>
-    liveStore<T | undefined>(undefined, {
-      whileSubscribed(set) {
-        let follows = () => {}
-        const follow = () => {
-          follows()
-          const held = opened.get()
-          const list = held && pick(held)
-          follows = list?.subscribe(() => set(list.get())) ?? (() => {})
-          set(list?.get())
-        }
-        const stop = opened.subscribe(follow)
-        follow()
-        return () => {
-          stop()
-          follows()
-        }
-      },
-    })
-  const activity = listOf((held) => held.activity.list)
-  const contacts = listOf((held) => held.contacts.list)
 
   const state = derived(
     [
@@ -266,42 +327,50 @@ export function createEngine(deps: EngineDeps): Engine {
       opened,
       openedAt,
       signingIn,
-      balance(),
-      replayed,
-      activity,
-      contacts,
+      signingUp,
+      balance,
+      dropped,
+      registering,
+      unregistered,
       deps.lifecycle.busy,
       prefs,
-      deps.payment.payment,
+      fees,
     ],
-    (booted, held, at, entering, read, complete, list, people, busy, set, paid): EngineState => ({
+    (
+      booted,
+      held,
+      at,
+      entering,
+      joining,
+      figure,
+      lost,
+      owes,
+      lapsed,
+      busy,
+      set,
+      fee,
+    ): EngineState => ({
       protocol: PROTOCOL,
       build: deps.build,
       network: deps.network,
       wallet: serviceStatus(booted),
-      ...(booted.status === "failed" && { failure: failureOf(booted.error) }),
+      ...(booted.status === "failed" && { failure: failed(booted.error, "boot") }),
       ...(booted.status === "ready" && {
         rollupAddress: booted.value.rollupAddress,
         identity: booted.value.identity,
       }),
       ...(entering && { signIn: entering }),
+      ...(joining && { signUp: joining }),
       ...(held && {
         account: {
           address: held.address,
           ...(held.tag && { tag: held.tag }),
           ...(at !== undefined && { openedAt: at }),
-          ...(read.status === "ready" && {
-            balance: {
-              atomic: read.value.atomic.toString(),
-              decimals: read.value.decimals,
-              symbol: read.value.symbol,
-              // A figure whose last read failed may predate a stored deposit.
-              complete: complete && read.error === undefined,
-            },
-          }),
-          ...(list && { activity: list }),
-          ...(people && { contacts: people }),
-          ...(paid && { payment: paid }),
+          ...(figure && { balance: figure }),
+          ...(fee?.status === "ready" && fee.value && { feesTooHigh: true as const }),
+          ...(lost && { dropped: lost }),
+          ...(owes && { registering: true as const }),
+          ...(lapsed && { unregistered: true as const }),
         },
       }),
       ...(busy && { busy }),
@@ -316,7 +385,15 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A page opens one account: a second would share its PXE, and sign-out reloads the page. */
   let entered = false
-  /** Fails at once with no account, where `account.ready()` would wait for a sign-in. */
+  /** The sign-in at `needsTag`: how its account names a typed tag, and the way on from there. */
+  let naming:
+    | {
+        name: FoundAccount["name"]
+        named(tag: string): void
+        cancelled(e: WalletError): void
+      }
+    | undefined
+  /** Fails at once when no account is signed in. */
   const signedIn = (): OpenedAccount => {
     const held = opened.get()
     if (!held) throw new WalletError("invariant", "no account is signed in")
@@ -331,95 +408,331 @@ export function createEngine(deps: EngineDeps): Engine {
     created.hold(await deps.createPasskey(ceremony, name))
     return null
   }
-  /**
-   * From a payment's request until its transaction is in a block, reverted in one or dropped, also
-   * past the five minutes after which the page tells the app no block has it yet. The sdk holds a
-   * send until the one before it is in a block, and the app allows a signature for two minutes
-   * from its request (docs/mobile/README.md, "Signing a payment"), so the next payment waits here.
-   */
+  /** A payment runs, from its request until its flow ends. */
   let paying = false
   /**
-   * The app holds background time while the payment proves and the node takes it: once the node
-   * has it, the chain needs nothing more of the page. The payment's stage follows it to its block.
+   * Runs one of the Session's payments. One at a time: the sdk holds a send until the one before it
+   * is in a block, and the app allows a signature for two minutes from its request
+   * (docs/mobile/README.md, "Signing a payment"). The Operations hold an earlier page's payment too.
+   * The app holds background time until the payment's Operation holds the hash: from there the chain
+   * decides.
    */
-  const pay = async <T extends { txHash: string }>(
-    reason: BusyWork,
-    { amount, tag }: { amount: string; tag?: string },
-    run: (held: OpenedAccount) => Promise<Paid<T>>,
-  ): Promise<T> => {
-    const held = signedIn()
-    if (paying) throw new WalletError("operation.running")
-    const payee = typeof tag === "string" ? normalizeTag(tag) : null
-    paying = true
-    deps.payment.hear({ kind: "begin", work: reason, amount, ...(payee && { tag: payee }) })
-    try {
-      const { included, ...made } = await deps.lifecycle.backgroundWork(reason, () => run(held))
-      deps.payment.hear({ kind: "sent", txHash: made.txHash })
-      void included.then(async (first) => {
-        // Past five minutes, Wallet says no block has it yet, and the page watches it until it ends.
-        if (first === "unknown")
-          deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion: first })
-        const inclusion = first === "unknown" ? await held.watch(made.txHash) : first
-        // The figure and the activity move only now. The app hears the block with the figure
-        // after it, or without it once that read fails or runs past a poll.
-        balance().refresh()
-        void runtime.wake(transfers)
-        void runtime.wake(links)
-        await bestEffort("balance.unread", within(balance().read(), "balance", { ms: BALANCE_MS }))
-        paying = false
-        deps.payment.hear({ kind: "included", txHash: made.txHash, inclusion })
+  const payment =
+    <K extends BusyWork>(held: OpenedAccount, kind: K, { flow, run, about }: BridgedPayment<K>) =>
+    async (params: BridgedActions[K]["params"]): Promise<BridgedActions[K]["result"]> => {
+      // The app asks for the payment it queued, so the page no longer keeps it, whatever comes of it.
+      void bestEffort("unknown", held.queued.asked())
+      if (paying || held.running.get().length > 0) throw new WalletError("operation.running")
+      type Paid = { amount: string; tag?: unknown; address?: unknown }
+      const { amount, tag: typed, address }: Paid = about?.(params) ?? (params as Paid)
+      const tag = typeof typed === "string" ? normalizeTag(typed) : null
+      deps.payment.hear({
+        kind: "begin",
+        work: kind,
+        flow,
+        amount,
+        ...(tag && { tag }),
+        ...(typeof address === "string" && { address }),
       })
-      return made as unknown as T
+      const startedAt = deps.payment.run.get()?.startedAt ?? deps.now()
+      const handed = new AbortController()
+      // Set just before the `try`, whose `finally` alone clears it: a throw in between would leave it set.
+      paying = true
+      deps.payment.sending.set(true)
+      try {
+        const made = held.bridged
+          .prepare()
+          .then(() => run(params, (url) => deps.payment.hear({ kind: "link", url })))
+        const hashed = until(
+          held.bridged.stores.operations,
+          ({ records }) =>
+            records.some(
+              (r) => r.flow === flow && r.startedAt >= startedAt && r.state !== "local",
+            ) || undefined,
+          handed.signal,
+        )
+        const sent = () => deps.payment.sending.set(false)
+        void hashed.then(sent, sent)
+        await deps.lifecycle.backgroundWork(kind, () => Promise.race([made, hashed]))
+        return await made
+      } catch (e) {
+        const failure = failed(e, kind)
+        deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
+        throw e
+      } finally {
+        handed.abort()
+        paying = false
+        deps.payment.sending.set(false)
+      }
+    }
+  const bridge = storeBridge(
+    (): Bridged | undefined => {
+      const held = opened.get()
+      return (
+        held && {
+          stores: {
+            ...held.bridged.stores,
+            paymentRun: deps.payment.run,
+            activity: held.activity.list,
+            notifications: held.notifications.list,
+            contacts: held.contacts.list,
+            deposits: held.deposits.list,
+          },
+          actions: {
+            send: payment(held, "send", held.bridged.payments.send),
+            createPaylink: payment(held, "createPaylink", held.bridged.payments.createPaylink),
+            claimPaylink: payment(held, "claimPaylink", {
+              flow: "paylink-claim",
+              run: ({ id }) => links.claim(id),
+              about: links.about,
+            }),
+            cancelPaylink: payment(held, "cancelPaylink", held.bridged.payments.cancelPaylink),
+            withdraw: payment(held, "withdraw", held.bridged.payments.withdraw),
+          },
+        }
+      )
+    },
+    (values) => deps.postStores?.(values),
+    { linkClaim: links.view },
+  )
+  /** When an Operation ends, the figure and the activity move. */
+  const followEndings = (held: OpenedAccount) => {
+    let running = new Set(held.running.get().map((r) => r.operationId))
+    return held.running.subscribe(() => {
+      const next = new Set(held.running.get().map((r) => r.operationId))
+      if ([...running].some((id) => !next.has(id)))
+        void bestEffort("balance.unread", held.refresh())
+      running = next
+    })
+  }
+  let stopEndings = () => {}
+  let stopBalance = () => {}
+  let stopDropped = () => {}
+  let stopFees = () => {}
+  let stopRegistering = () => {}
+  let stopUnregistered = () => {}
+  /**
+   * The app keeps the signed-in account's key for Face ID or a fingerprint unless the person
+   * turned that off. A phone with neither set up keeps none, and the account stays open either way.
+   */
+  const keepFor = async (held: OpenedAccount | undefined) => {
+    const { keeper } = deps
+    if (!keeper) return
+    if (!prefs.get().biometricUnlock) await bestEffort("unknown", keeper.forget())
+    else if (held) await bestEffort("unknown", keeper.keep(held.kept))
+  }
+  /** Shows the app the account a sign-in or a sign-up opened. */
+  const publish = async (held: OpenedAccount): Promise<SignedInAccount> => {
+    // The app's payment Stores show the payment an earlier page left, as this page's own.
+    const left = await bestEffort("unknown", held.bridged.lastPayment(pageStart))
+    if (left) deps.payment.hear({ kind: "restored", run: left })
+    openedAt.set(deps.now())
+    balance.set(held.balance.get())
+    stopBalance = held.balance.subscribe(() => balance.set(held.balance.get()))
+    dropped.set(held.queued.dropped.get())
+    stopDropped = held.queued.dropped.subscribe(() => dropped.set(held.queued.dropped.get()))
+    registering.set(held.registering.get())
+    stopRegistering = held.registering.subscribe(() => registering.set(held.registering.get()))
+    unregistered.set(held.unregistered.get())
+    stopUnregistered = held.unregistered.subscribe(() => unregistered.set(held.unregistered.get()))
+    fees.set(held.feesTooHigh.get())
+    stopFees = held.feesTooHigh.subscribe(() => fees.set(held.feesTooHigh.get()))
+    opened.set(held)
+    stopEndings = followEndings(held)
+    await keepFor(held)
+    return { address: held.address, ...(held.tag && { tag: held.tag }) }
+  }
+  /**
+   * Opens the account `find` gives: a passkey's, `finding` it on L1 first, or the one the app
+   * `kept`, which goes straight to `opening`. A page opens one account.
+   */
+  const enter = async (
+    find: (booted: BootedWallet) => Promise<FoundAccount>,
+    kept = false,
+  ): Promise<SignedInAccount> => {
+    if (entered) throw new WalletError("invariant", "an account has signed in on this page")
+    entered = true
+    const first: SignInStep = kept ? "opening" : "finding"
+    /** The app draws each step, timed from when it began. */
+    const step = (next: SignInStep) => {
+      if (signingIn.get()?.step !== next)
+        signingIn.set({ step: next, since: deps.now(), ...(kept && { kept: true as const }) })
+    }
+    try {
+      // The app may ask while the wallet boots, and its answer waits here.
+      step(valueOf(wallet) ? first : "waiting")
+      const booted = await wallet.ready()
+      step(first)
+      let found = await find(booted)
+      const { name } = found
+      // Only the tag's hash is on chain, so a passkey that carries none of it waits for the
+      // person, before anything deletes another account's data.
+      const tag =
+        found.tag ??
+        (await new Promise<string>((named, cancelled) => {
+          naming = { name, named, cancelled }
+          step("needsTag")
+        }))
+      if (found.stale) {
+        step("clearing")
+        try {
+          await wipe()
+        } finally {
+          // Also after a failed wipe, whose wallet has stopped.
+          wallet.retry()
+        }
+        found = await find(await wallet.ready())
+        if (found.stale)
+          throw new WalletError("invariant", "the emptied PXE still holds another account")
+      }
+      step("opening")
+      return await publish(await found.open(tag))
     } catch (e) {
-      paying = false
-      const failure = failureOf(e)
-      deps.payment.hear({ kind: failure.code === "aborted" ? "aborted" : "failed", failure })
+      entered = false
       throw e
+    } finally {
+      naming = undefined
+      signingIn.set(undefined)
     }
   }
-  const handlers: Handlers = {
-    blockNumber: async () => (await wallet.ready()).blockNumber(),
-    async signIn(assertion) {
-      if (entered) throw new WalletError("invariant", "an account has signed in on this page")
-      entered = true
-      /** The app draws each step, timed from when it began. */
-      const step = (next: SignInStep) => {
-        if (signingIn.get()?.step !== next) signingIn.set({ step: next, since: deps.runtime.now() })
+  /**
+   * The sign-up that failed, kept from its last step: its drawn tag, its passkey, and its account
+   * once open, which waits for its tag before the app sees it.
+   */
+  let joined: { drawn?: DrawnTag; creation?: PasskeyCreation; held?: OpenedAccount } = {}
+  /** When the app first offered this page's sign-up, which the sign-up funnel times it from. */
+  let offeredAt: number | undefined
+  /** The sign-up's tries on this page. */
+  let tries = 0
+  /**
+   * Creates an account and opens it: draws its tag, has the app create its passkey, opens the
+   * account and claims the tag. A failed step keeps what the steps before it made, so trying
+   * again goes on from there. A page opens one account.
+   */
+  const signUp = async (ceremony: PasskeyCeremony | undefined): Promise<SignedInAccount> => {
+    if (!ceremony) throw new WalletError("invariant", "no app to ask for a passkey")
+    if (signingUp.get()) throw new WalletError("operation.running", "a sign-up is running")
+    // An account the sign-up opened is this page's one.
+    if (entered && !joined.held)
+      throw new WalletError("invariant", "an account has signed in on this page")
+    entered = true
+    const startedAt = (offeredAt ??= deps.now())
+    deps.usage.signupEvent("onboarding_create_attempted", { attempt: ++tries === 1 ? "1" : "2+" })
+    const step = (next: SignUpStep, tag?: string) =>
+      signingUp.set({ step: next, since: deps.now(), ...(tag && { tag }) })
+    try {
+      step(valueOf(wallet) ? "drawing" : "waiting")
+      let booted = await wallet.ready()
+      if (!joined.drawn) {
+        step("drawing")
+        joined.drawn = await booted.drawTag()
+        deps.usage.signupEvent("onboarding_tag_drawn")
       }
-      try {
-        // The app may ask for the passkey while the wallet boots, and its answer waits here.
-        step(valueOf(wallet) ? "finding" : "waiting")
-        const booted = await wallet.ready()
-        step("finding")
-        let found = await booted.find(assertion)
+      const { tag, grantToken } = joined.drawn
+      const accountFrom = deps.now()
+      if (!joined.creation) {
+        step("creating", tag)
+        joined.creation = await deps.createPasskey(ceremony, tag)
+      }
+      if (!joined.held) {
+        step("opening", tag)
+        let found = await booted.created(joined.creation)
         if (found.stale) {
-          step("clearing")
           try {
             await wipe()
           } finally {
             // Also after a failed wipe, whose wallet has stopped.
             wallet.retry()
           }
-          found = await (await wallet.ready()).find(assertion)
+          booted = await wallet.ready()
+          found = await booted.created(joined.creation)
           if (found.stale)
             throw new WalletError("invariant", "the emptied PXE still holds another account")
         }
-        step("opening")
-        const held = await found.open()
-        openedAt.set(deps.runtime.now())
-        opened.set(held)
-        return { address: held.address, ...(held.tag && { tag: held.tag }) }
+        joined.held = await found.open(tag)
+        deps.usage.signupEvent("onboarding_account_created", {
+          mode: "create",
+          route: "random",
+          duration_ms: deps.now() - accountFrom,
+        })
+      }
+      step("claiming", tag)
+      let lap = deps.now()
+      await joined.held.claimTag(grantToken, (stage) => {
+        if (!isRegistrationStage(stage)) return
+        const at = deps.now()
+        deps.usage.signupEvent("onboarding_oxide_stage", { stage, prev_stage_ms: at - lap })
+        lap = at
+      })
+      const signedUp = await publish(joined.held)
+      joined = {}
+      deps.usage.signupEvent("onboarding_completed", {
+        total_duration_ms: deps.now() - startedAt,
+        named: true,
+        resumed: false,
+      })
+      deps.usage.signupEvent("wallet_entered", { entry: "direct" })
+      return signedUp
+    } catch (e) {
+      // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
+      const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
+      const code = failureCode(e)
+      if (toFailure(e).code !== "aborted" && !(at === "account" && code.startsWith("passkey_")))
+        deps.usage.signupEvent("onboarding_failed", { step: at, code })
+      if (!joined.held) entered = false
+      throw e
+    } finally {
+      signingUp.set(undefined)
+    }
+  }
+  const handlers: Handlers = {
+    storeSubscribe: async (params) => bridge.subscribe(params),
+    storeUnsubscribe: async (params) => bridge.unsubscribe(params),
+    blockNumber: async () => (await wallet.ready()).blockNumber(),
+    signIn: (assertion) => enter((booted) => booted.find(assertion)),
+    async reopen(params) {
+      try {
+        // A key the switch turned off opens nothing, even when the phone failed to delete it.
+        if (!prefs.get().biometricUnlock)
+          throw new WalletError("account.unlockFailed", "unlock with Face ID is off")
+        const kept = keptAccount(params)
+        return await enter((booted) => booted.reopen(kept), true)
       } catch (e) {
-        entered = false
+        // A key that opens no account here opens none at a later launch either.
+        if (e instanceof WalletError && e.code === "account.unlockFailed")
+          await bestEffort("unknown", deps.keeper?.forget() ?? Promise.resolve())
         throw e
-      } finally {
-        signingIn.set(undefined)
       }
     },
+    async signInAction(params) {
+      const waiting = naming
+      if (!waiting) throw new WalletError("invariant", "no sign-in waits for a tag")
+      if (params.action === "cancel") {
+        naming = undefined
+        waiting.cancelled(new WalletError("aborted", "the sign-in was cancelled at its tag"))
+        return null
+      }
+      const tag = waiting.name(params.tag)
+      if (!tag) {
+        const at = signingIn.get()
+        if (at) signingIn.set({ ...at, wrongTag: params.tag })
+        return null
+      }
+      naming = undefined
+      waiting.named(tag)
+      return null
+    },
     async signOut() {
-      runtime.stop()
+      opened.get()?.close()
       try {
+        // The kept key goes first: it would open the account again at the next launch. The data
+        // goes even if the key stayed, and the reply says so.
+        const kept = await deps.keeper?.forget().then(
+          () => undefined,
+          (e: unknown) => ({ e }),
+        )
         await wipe()
+        if (kept) throw kept.e
       } finally {
         // Also after a failed wipe: its wallet has stopped, and the reply says the data stayed.
         deps.reload()
@@ -427,6 +740,14 @@ export function createEngine(deps: EngineDeps): Engine {
       return null
     },
     createPasskey: ({ name }) => createPasskey(deps.ceremony, name),
+    signUp: () => signUp(deps.ceremony),
+    async signUpOffered() {
+      if (offeredAt === undefined) {
+        offeredAt = deps.now()
+        deps.usage.signupEvent("onboarding_started", { entry: "direct" })
+      }
+      return null
+    },
     async createPasskeyFromRecord(record) {
       const name = decodeUserHandle(hexToBytes(record.userHandle))
       if (!name) throw new WalletError("invariant", "the recorded passkey carries no name")
@@ -436,37 +757,89 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
-    send: (payment) => pay("send", payment, (held) => held.send(payment)),
-    createPaylink: (payment) =>
-      pay("createPaylink", payment, (held) => held.createPaylink(payment)),
+    renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    async savePrefs(changes) {
-      const next = { ...prefs.get(), ...changes }
-      prefs.set(next)
-      bestEffortSync(() => deps.prefs.write(next), undefined)
+    quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
+    notificationsAction: async (params) => signedIn().notifications.action(params),
+    async queueAction(params) {
+      const { queued } = signedIn()
+      if (params.action === "forget") {
+        await queued.forget()
+        return null
+      }
+      const payment = queuedOf(params)
+      if (!payment) throw new WalletError("invariant", "the queued payment is not one")
+      await queued.hold(payment)
       return null
     },
-    // A stand-in until the shared scan reader lands: the page reads no code yet (MOB-78).
-    readScan: async () => ({ kind: "error", reason: "unsupported" }),
+    async savePrefs(changes) {
+      const before = prefs.get()
+      const next = { ...before, ...changes }
+      prefs.set(next)
+      bestEffortSync("storage.unavailable", () => deps.prefs.write(next), undefined)
+      if (next.biometricUnlock !== before.biometricUnlock) await keepFor(opened.get())
+      return null
+    },
+    async readScan({ text }) {
+      const reading = await signedIn().readScan(text)
+      // A paylink's fragment stays here, as a link the phone opened does.
+      return reading.kind === "paylink"
+        ? { kind: "paylink", id: inbox.hold(reading.fragment) }
+        : reading
+    },
+    openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    async closeLink({ id }) {
+      inbox.close(id)
+      return null
+    },
+    async readLinkAgain({ id }) {
+      links.readAgain(id)
+      return null
+    },
+    async sendReport({ failure, title }) {
+      const held = reportable.get(failure)
+      if (!held)
+        throw new WalletError("invariant", "the page no longer holds the failure to report")
+      const { error, context } = held
+      return deps.usage.report({
+        title,
+        message: toFailure(error).code,
+        error,
+        context,
+        origin: deps.origin,
+      })
+    },
+    depositTokens: async () => signedIn().deposits.tokens(),
+    depositAddress: async ({ token }) => signedIn().deposits.address(token),
   }
   return {
     state,
     async request(method, params) {
       try {
-        if (!Object.hasOwn(handlers, method)) {
-          throw new WalletError("invariant", `no request named ${method}`)
-        }
-        const value = await handlers[method as EngineMethod](parse(params) as never)
+        const run = Object.hasOwn(handlers, method)
+          ? handlers[method as keyof Handlers]
+          : bridge.action(method)
+        if (!run) throw new WalletError("invariant", `no request named ${method}`)
+        const value = await run(parse(params) as never)
         return JSON.stringify({ ok: true, value })
       } catch (e) {
-        return JSON.stringify({ ok: false, failure: failureOf(e) })
+        // A sign-out reloads the page, which then holds no failure the app could report.
+        const failure = method === "signOut" ? failureOf(e) : failed(e, method)
+        return JSON.stringify({ ok: false, failure })
       }
     },
     lifecycle: deps.lifecycle.hear,
     close() {
-      runtime.stop()
-      milestones.stop()
-      account.close()
+      bridge.close()
+      links.close()
+      stopEndings()
+      stopBalance()
+      stopDropped()
+      stopFees()
+      stopRegistering()
+      stopUnregistered()
+      opened.get()?.close()
+      joined.held?.close()
       wallet.close()
     },
   }

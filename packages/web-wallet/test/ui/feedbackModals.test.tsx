@@ -1,6 +1,6 @@
 /** The bug report and feedback forms offer Settings' usage data switch while sharing is off. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -8,10 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
 import { saveSetting } from "../../src/platform/storage/deviceKeys"
-import { closeSession, type Session } from "../../src/session/session"
-import { SettingsScreen } from "../../src/ui/screens/SettingsScreen"
-import usageDataCopy from "../../src/ui/usageData.copy"
+import type { Session } from "@obsidion/front-core"
+import { SettingsScreen } from "../../src/ui/settings/SettingsScreen"
+import usageDataCopy from "../../src/ui/parts/usageData.copy"
 import { openTestSession } from "../support/session"
+import { closeTestSession, pageRoot } from "../support/page"
 
 let host: HTMLDivElement
 let root: Root
@@ -68,7 +69,7 @@ beforeEach(async () => {
     }),
   )
   host = document.body.appendChild(document.createElement("div"))
-  root = createRoot(host)
+  root = pageRoot(host)
   session = openTestSession()
   await session.registrations.ready
   await act(async () =>
@@ -82,7 +83,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount())
   host.remove()
-  closeSession()
+  closeTestSession()
   vi.unstubAllGlobals()
 })
 

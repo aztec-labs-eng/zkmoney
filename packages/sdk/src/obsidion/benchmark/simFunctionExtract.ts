@@ -45,12 +45,11 @@ export const ALLOWLISTED_NAMES: ReadonlySet<string> = new Set([
   ...["ObsidionAccountAlpha", "ObsidionAccountAlphaSimulated", "ObsidionAccountAlphaTest"].flatMap(
     (c) => [`${c}:entrypoint`, `${c}:entrypoint_with_intent`],
   ),
-  // Paylink contracts
-  ...["PaylinkDirect", "PaylinkEmail"].flatMap((c) => [
-    `${c}:claim`,
-    `${c}:refund`,
-    `${c}:deposit`,
-  ]),
+  // Paylink contracts. An email link is only refunded now.
+  "PaylinkDirect:claim",
+  "PaylinkDirect:refund",
+  "PaylinkDirect:deposit",
+  "PaylinkEmail:refund",
   // Fee-paying contracts
   "SponsorFPC:fee_entrypoint_private",
   "SponsorFPC:fee_entrypoint_public",

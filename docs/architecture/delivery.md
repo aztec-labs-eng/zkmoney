@@ -24,6 +24,7 @@ flowchart LR
   merge --> rel["Release Prod<br/>dispatch on main"]
   rel -->|"creates v tag"| tag["Deploy Production Release"]
   tag --> prodapp["Deploy zkMoney<br/>target prod"]
+  prodapp -->|"success; desktop enabled; non-bootstrap"| desktop["Release Web Wallet Desktop"]
 ```
 
 ## Pull request checks
@@ -45,6 +46,14 @@ A merge to `main` that changes the wallet's sources or the svc proxy Lambda code
 | Workflow | Name | Dispatch selection | Does |
 | --- | --- | --- | --- |
 | `deploy-infra.yml` | CD — App Tier IAC | Select `staging_app`; optionally `plan_only` | Terraform apply or plan of `zkmoney-app` as staging |
+
+## Static-site publishing
+
+**Deploy Static Sites** (`deploy-static-sites.yml`) uses one job to build and publish all hosted sites for a tier from a `main` commit. The job's `sites-production` or `sites-staging` environment requires human approval before any steps run. `sites-dev` is reserved and dormant; dev is not a dispatch target. Infrastructure remains one locally applied `iac/static-sites` root per environment; this workflow never runs Terraform.
+
+The job passes package paths directly to the build and publish scripts, starting with `packages/auth-web`. It builds each declared dependency closure, then requests AWS credentials using the dedicated environment's `AWS_ROLE_ARN` variable and publishes the built `dist/` in the same workspace. The publisher reads existing hosting facts, validates the index and association JSON, preserves hashed assets, removes obsolete non-asset files, writes the index last, and invalidates the distribution. Auth is production-only and currently the only hosted site.
+
+Runs are serialized per tier. The dedicated publisher roles are defined in the account roots, trust only their matching sites environment, and are applied locally. Before first dispatch, configure required reviewers, a main-only branch rule, and the role variable in each environment. See [Static sites](../../iac/static-sites/README.md#environment-setup) for setup and the one-time DNS cutover.
 
 ## Deploy zkMoney
 
@@ -111,7 +120,7 @@ sequenceDiagram
 
 - Image tags are `<service>-<full 40-char git sha>`. The repo is immutable, so a tag is never overwritten.
 - A failed deploy rolls back by itself: every ECS service has a deployment circuit breaker.
-- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The retired `oidc-jwk-cron` has no image or schedule.
+- Backend images cover `account-service` and `zkmoney-api`. Their Docker build uses their declared dependency closure and needs no wallet SDK build or compiled Noir artifacts. The OIDC JWK cron was deleted with the email paylink removal.
 - Terraform reads the running image back (`*_track_deployed_image = true`), so a later apply does not revert a roll.
 
 ## Production release
@@ -119,10 +128,9 @@ sequenceDiagram
 1. Dispatch **Release Prod** (`release-prod.yml`) from `main` with a `version` (and optionally a `commit` on `main`). Select `bootstrap` for the first deploy of a profile generation.
 2. The `validate` job checks the version and commit. The `release` job waits for a `release-production` reviewer, then pushes an annotated `v<version>` tag, or `v<version>-bootstrap` when `bootstrap` is selected. No branch moves.
 3. The tag starts **Deploy Production Release** (`deploy-prod-release.yml`), which runs `Deploy zkMoney` with `target: prod`. Regular tags deploy all layers. Bootstrap tags select `bootstrap_generation`, deploy infra, contracts, and backend, and skip the web wallet so the generation's profile exists before a wallet build needs it. The production guard rejects bootstrap tags unless `bootstrap_generation: true` and `web_wallet: false`.
+4. After `Deploy zkMoney` succeeds, a regular tag calls **Release Web Wallet Desktop** (`release-web-wallet-desktop.yml`) with `target: prod` when the repository variable `WEB_WALLET_DESKTOP_RELEASE_ENABLED` is `true`. Its `needs: zkmoney` dependency keeps it in the same workflow run and waits for profile promotion before the desktop build reads production configuration. Bootstrap tags skip desktop. Installers use the same tagged commit and the version after `v`, and are attached to a draft GitHub release for that tag; publishing the draft remains manual.
 
 Tag pushes start only workflows whose tag filters match. The bootstrap suffix matches the production deployment's explicit second pattern; workflows that match only `v<semver>` do not start. After the bootstrap succeeds, a regular release or a wallet-only dispatch from `main` can deploy the web wallet against the published profile.
-
-`Release Staging` creates an `rc-<version>` marker tag on `main`. Nothing deploys from it.
 
 ## PR previews
 
@@ -169,6 +177,8 @@ CI uses GitHub OIDC to assume AWS roles. No long-lived AWS keys are stored in Gi
 | `github-actions-preview-staging` | staging | Publish and clean up wallet and marketing previews (`previews/*`), read hosting facts, invalidate staging distributions | `environment:preview-deployments` | var `AWS_PREVIEW_ROLE_ARN` in `preview-deployments` |
 | `github-actions-marketing-web-staging` | staging | Publish the canonical apex site, read two apex facts, invalidate staging distributions (defined in `iac/accounts/staging`) | `environment:marketing-staging` | var `AWS_MARKETING_ROLE_ARN` in `marketing-staging` |
 | `github-actions-marketing-web-prod` | prod | Publish the apex site, invalidate prod distributions, read apex facts (defined in `iac/accounts/prod`) | `environment:marketing-production` | var `AWS_MARKETING_ROLE_ARN` in `marketing-production` |
+| `github-actions-static-sites-prod` | prod | Publish auth objects, read static-site facts, invalidate account distributions | `environment:sites-production` | var `AWS_ROLE_ARN` in `sites-production` |
+| `github-actions-static-sites-staging` | staging | Publish auth objects, read static-site facts, invalidate account distributions | `environment:sites-staging` | var `AWS_ROLE_ARN` in `sites-staging` |
 | `github-actions-maintenance-staging` | staging | Swap wallet pages, read two hosting facts, invalidate staging distributions | `environment:maintenance-staging` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-staging` |
 | `github-actions-maintenance-prod` | prod | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | var `AWS_MAINTENANCE_ROLE_ARN` in `maintenance-production` |
 | `github-actions-feature-config-dev` | dev | Publish v6 feature config, read two store facts, invalidate dev distributions | `environment:cdn-dev` | secret `AWS_ROLE_ARN` in `cdn-dev` |
@@ -192,6 +202,7 @@ Preview-role provisioning and legacy-role retirement follow the [shared preview 
 | --- | --- | --- |
 | Deploy zkMoney | `target`, layer toggles, `services`, `bootstrap_*` | Deploy dev or staging end to end or one layer at a time, or production code layers from `main` |
 | CD — App Tier IAC | `staging_app`, `plan_only` | Re-run or preview the staging app apply |
+| Deploy Static Sites | `target` | Approve the whole job, then build and publish all hosted sites |
 | Release Prod | `version`, `commit`, `bootstrap` | Cut a production release or bootstrap a profile generation |
 | Web Wallet Maintenance | `target`, `mode`, `page`, `until` | Show a static notice or restore the wallet; shares the target wallet deploy lock |
 | Cleanup Expired Previews | none | Run the preview sweep now |

@@ -8,6 +8,8 @@ import UIKit
 final class EngineHost {
   /// Hears each state the engine posts, and nil when the engine is replaced.
   var onState: (String?) -> Void = { _ in }
+  /// Hears each batch of Store values the app subscribed to, as JSON text.
+  var onStores: (String) -> Void = { _ in }
   /// The last state the engine posted, for an app that starts listening after it.
   private(set) var state: String?
   /// The engine has posted since it last started: it takes requests.
@@ -75,6 +77,8 @@ final class EngineHost {
       loaded = false
       signer.credential = nil
       lifecycle.pageReplaced()
+    case ("stores", let json?):
+      onStores(json)
     case ("work", "start"):
       lifecycle.pageWorkStarted()
     case ("work", "end"):
@@ -87,8 +91,14 @@ final class EngineHost {
       return try await creator.read(ask, in: Self.keyWindow())
     case ("storeKey", _):
       return try await StoreKey.read()
+    case ("app", _):
+      return try AppVersion.bundled.json()
     case ("forgetStoreKey", _):
       try StoreKey.forget()
+    case ("keepAccount", let record?):
+      try KeptAccount.shared.keep(record)
+    case ("forgetAccount", _):
+      try KeptAccount.shared.forget()
     default:
       throw Exception(name: "WalletEngineRefused", description: "unknown message")
     }

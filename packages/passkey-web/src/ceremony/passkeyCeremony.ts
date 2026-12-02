@@ -5,6 +5,8 @@
  * fake and Playwright exercises the real one.
  */
 
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import type { BackupKeyCreation } from "@obsidion/core/types"
 import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
@@ -71,9 +73,7 @@ export type PasskeyCreateRequest = {
   onWritten?: (credentialId: string) => void
 }
 
-export type PasskeyCreateResult = {
-  credentialId: string // base64url
-  pubkey: Uint8Array // 64 bytes, x||y
+export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfFirst?: Uint8Array
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
@@ -81,21 +81,10 @@ export type PasskeyCreateResult = {
   backupEligible?: boolean
   /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
-  /** The provider's self-reported id (hyphenated uuid); undefined when absent or all zeros. */
-  aaguid?: string
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string
-  /**
-   * The transports the client believes this authenticator supports, as it reported them. Undefined
-   * when the browser offers no answer; the policy layer decides what a given list means. Always
-   * present as a key, so a result that carries no transports at all (an assertion) is a type error
-   * where the class is decided.
-   */
-  transports: readonly string[] | undefined
   /** Whether the authenticator stored the passkey (`credProps.rk`); undefined when the browser did not say. */
   discoverable?: boolean
-  /** The `user.id` the passkey was created under; the one key that can relabel it later. */
-  userHandle: Uint8Array
 }
 
 export type PasskeyAssertRequest = {
@@ -307,29 +296,21 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 }
 
 function announce(slot: TabSlot, active: boolean, kept = false): void {
-  for (const listener of slot.listeners ?? []) {
-    try {
-      listener(active, kept)
-    } catch {
-      // A listener never fails a ceremony.
-    }
-  }
+  // A listener never fails a ceremony.
+  for (const listener of slot.listeners ?? [])
+    bestEffortSync("unknown", () => listener(active, kept), undefined)
 }
 
 const PENDING_REQUEST_RE = /request is already pending/i
 
-/** Shown when the browser will not let go of an earlier request; only a reload clears that. */
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
-
-const EVICTED_MESSAGE = "evicted a wedged passkey request"
-const NO_CREATED_CREDENTIAL_MESSAGE = "Passkey creation returned no credential"
-const NO_ASSERTED_CREDENTIAL_MESSAGE = "Passkey assertion returned no credential"
+/**
+ * Marks the abort a later ceremony evicts a wedged holder with. A non-enumerable symbol, since the
+ * reason stays a `DOMException` that every cancel check reads by name. From the registry, because
+ * the evicting ceremony can be a second bundled copy of this file sharing the tab slot.
+ */
+const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
-const NOT_ES256_PREFIX = "Passkey was created with algorithm "
-const NOT_ES256_SUFFIX = ", not ES256; the account contract requires P-256"
 
 /** A thrown value's `name` and `message`, each only when it is a string. */
 function describeError(error: unknown): { name?: string; message?: string } {
@@ -346,25 +327,19 @@ function describeError(error: unknown): { name?: string; message?: string } {
 
 /** The tab's earlier request never let go, through every re-issue. */
 export const isWedgedTabError = (error: unknown): boolean =>
-  describeError(error).message === WEDGED_TAB_MESSAGE
+  error instanceof WalletError && error.code === "passkey.tabWedged"
 
 /** A request aborted by a later ceremony that found it wedged. */
-export function isEvictedRequestError(error: unknown): boolean {
-  const { name, message } = describeError(error)
-  return name === "AbortError" && message === EVICTED_MESSAGE
-}
+export const isEvictedRequestError = (error: unknown): boolean =>
+  typeof error === "object" && error !== null && Object.hasOwn(error, EVICTED)
 
 /** The browser resolved a request with no credential. */
-export function isNoCredentialError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return message === NO_CREATED_CREDENTIAL_MESSAGE || message === NO_ASSERTED_CREDENTIAL_MESSAGE
-}
+export const isNoCredentialError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.noCredential"
 
 /** A creation answered with a key other than P-256. */
-export function isUnsupportedAlgorithmError(error: unknown): boolean {
-  const { message } = describeError(error)
-  return Boolean(message?.startsWith(NOT_ES256_PREFIX) && message.endsWith(NOT_ES256_SUFFIX))
-}
+export const isUnsupportedAlgorithmError = (error: unknown): boolean =>
+  error instanceof WalletError && error.code === "passkey.unsupportedAlgorithm"
 
 function isRpRefusal(error: unknown): boolean {
   const { name, message } = describeError(error)
@@ -494,7 +469,8 @@ async function issueWithRetries<T>(
       // DOMException is not `instanceof Error` in every realm — match on the message.
       if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
         throw err
-      if (attempt >= delaysMs.length) throw new Error(WEDGED_TAB_MESSAGE, { cause: err })
+      if (attempt >= delaysMs.length)
+        throw new WalletError("passkey.tabWedged", undefined, { cause: err })
       await sleep(delaysMs[attempt]!)
       signal.throwIfAborted()
     }
@@ -523,7 +499,14 @@ async function withTabSlot<T>(
     await awaitWithDeadline(
       turn,
       timing.handoffWaitMs,
-      () => slot.active?.controller.abort(new DOMException(EVICTED_MESSAGE, "AbortError")),
+      () =>
+        slot.active?.controller.abort(
+          Object.defineProperty(
+            new DOMException("evicted a wedged passkey request", "AbortError"),
+            EVICTED,
+            { value: true },
+          ),
+        ),
       timing.teardownWaitMs,
       controller.signal,
     )
@@ -688,20 +671,20 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
 /** Hands a signal to the hook. Nothing the hook or the evidence read does reaches the ceremony. */
 function notify(hook: PasskeyRequestHook | undefined, signal: () => PasskeyRequestSignal): void {
   if (!hook) return
-  try {
-    void Promise.resolve(hook(signal())).catch(() => {})
-  } catch {
-    // Telemetry never fails a ceremony.
-  }
+  // The hook runs at once: the async wrapper only turns its throw into a logged rejection.
+  void bestEffort("unknown", (async () => hook(signal()))())
 }
 
-/** How long the browser held each rejected request, keyed by the error the ceremony threw for it. */
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const heldFor = new WeakMap<object, number>()
+/**
+ * How long the browser held the rejected request an error came from: a non-enumerable symbol
+ * property of the error the ceremony threw, which may be the browser's own.
+ */
+const HELD_MS = Symbol("requestHeldMs")
 
 /** Records how long the browser held the request `error` came from; a non-object records nothing. */
 export function recordRequestHeld(error: unknown, heldMs: number): void {
-  if (typeof error === "object" && error !== null) heldFor.set(error, heldMs)
+  if (typeof error === "object" && error !== null)
+    Reflect.defineProperty(error, HELD_MS, { value: heldMs, configurable: true })
 }
 
 /**
@@ -709,7 +692,9 @@ export function recordRequestHeld(error: unknown, heldMs: number): void {
  * error no request threw. Waits before the issue, for the tab or for focus, are not counted.
  */
 export function requestHeldMs(error: unknown): number | undefined {
-  return typeof error === "object" && error !== null ? heldFor.get(error) : undefined
+  return typeof error === "object" && error !== null
+    ? (Reflect.getOwnPropertyDescriptor(error, HELD_MS)?.value as number | undefined)
+    : undefined
 }
 
 /** A refusal held shorter than this came back before any prompt could have opened. */
@@ -834,7 +819,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    if (!credential) throw new Error(NO_CREATED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey creation returned no credential")
     // The authenticator has saved the passkey: anything thrown from here leaves it behind.
     try {
       request.onWritten?.(credential.id)
@@ -863,7 +849,11 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
         // it says which of those it was.
         const alg = readAlgorithm(response)
         const provider = readAaguid(authData) ?? "unknown provider"
-        throw new Error(`${NOT_ES256_PREFIX}${String(alg)} by ${provider}${NOT_ES256_SUFFIX}`)
+        throw new WalletError(
+          "passkey.unsupportedAlgorithm",
+          `Passkey was created with algorithm ${String(alg)} by ${provider}, ` +
+            "not ES256; the account contract requires P-256",
+        )
       }
 
       const extensions = credential.getClientExtensionResults() as {
@@ -924,7 +914,8 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
-    if (!credential) throw new Error(NO_ASSERTED_CREDENTIAL_MESSAGE)
+    if (!credential)
+      throw new WalletError("passkey.noCredential", "Passkey assertion returned no credential")
     notify(this.onRequest, () => ({
       phase: "answered",
       kind: "assert",

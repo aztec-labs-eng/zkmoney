@@ -6,24 +6,24 @@ import { describe, expect, it } from "vitest"
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { L1_SETTLED_DEPTH, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
+import { DepositSubsidyAbi, ForwardingTableAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
-  DepositSubsidyAbi,
-  ForwardingTableAbi,
-  SipaIntent,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
-  encodeR1UserOpSignature,
-  packU128LimbsToBytes32,
   type AddPasskeyIntent,
+} from "@obsidion/l1-contracts/add_passkey_intent.js"
+import {
+  encodeR1UserOpSignature,
   type AuthKeyEntry,
   type R1PublicKeyArg,
-  type UserRecordArg,
-} from "@oxide/l1-contracts"
-import { MAX_ADD_PASSKEY_CALL_GAS } from "@oxide/oxide-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
+} from "@obsidion/l1-contracts/account.js"
+import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
+import type { UserRecordArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
+import { MAX_ADD_PASSKEY_CALL_GAS } from "@obsidion/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
 import { computeRecipientCommitment } from "@oxide/oxide-lib/recipient_commitment.js"
-import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
-import { deriveRecoveryCommitment } from "@oxide/oxide-lib/sipa_recovery.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import {
   ContractFunctionRevertedError,
   decodeFunctionData,
@@ -64,7 +64,7 @@ import {
   RevertingSweepError,
   UnprofitableSweepError,
 } from "../../src/oxide/tip/l1OperationQuote.js"
-import { SupersededImplementationError } from "../../src/services/sipa/sipaIntents.js"
+import { sameAddress } from "../../src/oxide/address.js"
 import { SoftwareWebauthnKey } from "../utils/wallet/softwareWebauthn.js"
 import { r1Key, signUserOpHash, webAuthnAuthArg } from "../utils/wallet/userOpSignature.js"
 
@@ -84,7 +84,6 @@ const IMPL = addr("1491")
 const OTHER_IMPL = addr("1492")
 const OPERATOR = addr("09")
 const BENEFICIARY = addr("be")
-const ZERO = addr("")
 const ROLLUP_VERSION = 7n
 const CHAIN_ID = 11_155_111
 const TIP = 5n * 10n ** 17n
@@ -116,7 +115,7 @@ const ADD = {
 const TUPLE: BackupRotationTuple = {
   rollupVersion: ROLLUP_VERSION,
   metadataRegistry: REGISTRY,
-  factory: FACTORY,
+  generation: { addPasskeySIPAFactory: FACTORY },
   forwardingTable: TABLE,
   namePortal: NAME_PORTAL,
   portal: PORTAL,
@@ -153,8 +152,8 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
     onRead: undefined as ((functionName: string) => void) | undefined,
     /** The first block the account, registry and entry point have code at. */
     deployedAt: 0,
-    implementationFor: IMPL as Address,
-    blessed: new Map<string, SipaIntent>([[IMPL.toLowerCase(), SipaIntent.AddPasskey]]),
+    implementation: IMPL as Address,
+    listed: true,
     config: [TIP, 10_000n * ONE_ETH, ONE_ETH] as [bigint, bigint, bigint],
     subsidyBalance: 1000n * ONE_ETH,
     subsidyPortal: PORTAL as Address,
@@ -206,10 +205,8 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
         case "getUserRecord":
           if (!snapshot.record) throw new Error("no record")
           return snapshot.record
-        case "implementationFor":
-          return Number(args[0]) === SipaIntent.AddPasskey ? state.implementationFor : ZERO
-        case "intentOf":
-          return state.blessed.get(String(args[0]).toLowerCase()) ?? SipaIntent.None
+        case "IMPLEMENTATION":
+          return state.implementation
         case "NAME_REGISTRY":
           return NAME_REGISTRY
         case "NAME_PORTAL":
@@ -217,29 +214,22 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
         case "accountMetadataRegistry":
           return REGISTRY
         case "predictSIPA": {
-          const [
-            implementation,
-            intentHash,
-            recoveryCommitment,
-            rollupVersion,
-            resweepable,
-            table,
-          ] = args as [Address, Hex, Hex, bigint, boolean, Address]
+          const [intentHash, recoveryCommitment, resweepable] = args as [Hex, Hex, boolean]
           return computeSIPAAddress({
             sipaFactory: EthAddress.fromString(FACTORY),
-            implementation: EthAddress.fromString(implementation),
+            implementation: EthAddress.fromString(state.implementation),
             intentHash: Buffer.from(hexToBytes(intentHash)),
             recoveryCommitment: Fr.fromHexString(recoveryCommitment),
-            rollupVersion,
             resweepable,
-            forwardingTable: EthAddress.fromString(table),
           }).toString()
         }
+        case "$sweepGasCeilings":
+          return [state.listed && sameAddress(String(args[0]), FACTORY), 278_000n]
         case "$depositConfig":
           return state.config
         case "rowFor":
-          if (Number(args[1]) !== SipaIntent.AddPasskey) {
-            throw new Error(`rowFor asked for intent ${String(args[1])}`)
+          if (!sameAddress(String(args[1]), FACTORY)) {
+            throw new Error(`rowFor asked for row key ${String(args[1])}`)
           }
           if (!state.row) {
             throw new ContractFunctionRevertedError({
@@ -252,10 +242,6 @@ function fakeChain(initial: Partial<Snapshot> = {}) {
           return state.subsidyBalance
         case "PORTAL":
           return state.subsidyPortal
-        case "SIPA_FACTORY":
-          return FACTORY
-        case "ROLLUP_VERSION":
-          return ROLLUP_VERSION
         case "FEE":
           return state.withdrawalFee
         default:
@@ -377,8 +363,9 @@ describe("prepareBackupRotation", () => {
 
   it("refuses a factory with no add-passkey implementation", async () => {
     const chain = fakeChain()
-    chain.state.implementationFor = ZERO
-    await expect(prepareBackupRotation(chain.client, PREPARE)).rejects.toThrow(/add-passkey/)
+    await expect(
+      prepareBackupRotation(chain.client, { ...PREPARE, tuple: { ...TUPLE, generation: {} } }),
+    ).rejects.toThrow(/add-passkey/)
   })
 
   it("carries a credential id up to the cap, and refuses one outside 16..cap before any intent", async () => {
@@ -457,9 +444,10 @@ describe("readRotationFundability", () => {
     await expect(readRotationFundability(chain.client, prepared)).rejects.toThrow(/nonce is 4/)
   })
 
-  it("is superseded once the factory clones another implementation, until the operation ran", async () => {
-    const { chain, prepared } = await preparedAndSigned()
-    chain.state.implementationFor = OTHER_IMPL
+  it("is superseded on the intent factory, until the operation ran", async () => {
+    const { chain, prepared: typed } = await preparedAndSigned()
+    const deployArgs = { ...typed.rotation.deployArgs, rollupVersion: 7n, forwardingTable: TABLE }
+    const prepared = { ...typed, rotation: { ...typed.rotation, deployArgs } }
     expect(await readRotationFundability(chain.client, prepared)).toBe("superseded")
 
     chain.advance(applied(prepared))
@@ -643,14 +631,6 @@ describe("verifyPersistedRotation", () => {
     expect(stale).toEqual({ verdict: "corrupt", reason: "the signature's key index" })
   })
 
-  it("accepts an implementation the factory blessed after this one", async () => {
-    const { chain, record } = await preparedAndSigned()
-    chain.state.blessed.set(OTHER_IMPL.toLowerCase(), SipaIntent.AddPasskey)
-    chain.state.implementationFor = OTHER_IMPL
-    const verdict = await verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)
-    expect(verdict.verdict).toBe("verified")
-  })
-
   it("verifies a rotation over the account's own resolver operator and keeps it", async () => {
     const { chain, record } = await preparedAndSigned(
       fakeChain({ record: { ...RECORD, resolverOperator: BENEFICIARY } }),
@@ -711,7 +691,7 @@ describe("verifyPersistedRotation", () => {
       "the record's shape",
     )
     expect(await corrupt({ implementation: OTHER_IMPL })).toBe(
-      "the implementation is not a blessed add-passkey clone",
+      "the implementation is not the add-passkey factory's",
     )
     expect(await corrupt({}, { ...TUPLE, rollupVersion: 8n })).toBe(
       "the record built over names another rollup version",
@@ -740,8 +720,8 @@ describe("verifyPersistedRotation", () => {
     expect(await corrupt({ deployArgs: { ...deployArgs, implementation: OTHER_IMPL } })).toBe(
       "the deploy args' implementation",
     )
-    // Another blessed clone named as the implementation: caught before any deployment read.
-    chain.state.blessed.set(OTHER_IMPL.toLowerCase(), SipaIntent.AddPasskey)
+    // The factory's implementation named over another's deploy args: caught before any address read.
+    chain.state.implementation = OTHER_IMPL
     expect(await corrupt({ implementation: OTHER_IMPL })).toBe("the deploy args' implementation")
     expect(
       await corrupt({
@@ -749,7 +729,7 @@ describe("verifyPersistedRotation", () => {
         deployArgs: { ...deployArgs, implementation: OTHER_IMPL },
       }),
     ).toBe("the SIPA address")
-    chain.state.blessed.delete(OTHER_IMPL.toLowerCase())
+    chain.state.implementation = IMPL
     expect(
       await corrupt({ deployArgs: { ...deployArgs, intentHash: `0x${"05".repeat(32)}` } }),
     ).toBe("the intent hash")
@@ -765,7 +745,7 @@ describe("verifyPersistedRotation", () => {
       expect(await corrupt({ intent: { ...intent, ...change } })).toBe("the intent hash")
     }
     expect(await corrupt({ deployArgs: { ...deployArgs, resweepable: true } })).toBe(
-      "the deploy args' plumbing",
+      "the deploy args are resweepable",
     )
     const sipaOf = (args: typeof deployArgs) =>
       computeSIPAAddress({
@@ -773,15 +753,10 @@ describe("verifyPersistedRotation", () => {
         implementation: EthAddress.fromString(args.implementation),
         intentHash: Buffer.from(hexToBytes(args.intentHash)),
         recoveryCommitment: Fr.fromHexString(args.recoveryCommitment),
-        rollupVersion: args.rollupVersion,
         resweepable: args.resweepable,
-        forwardingTable: EthAddress.fromString(args.forwardingTable),
       }).toString() as Address
-    // Another forwarding table with the SIPA recomputed over it: the tuple names the one table.
-    const onOtherTable = { ...deployArgs, forwardingTable: OTHER_IMPL }
-    expect(await corrupt({ deployArgs: onOtherTable, sipa: sipaOf(onOtherTable) })).toBe(
-      "the deploy args' plumbing",
-    )
+    const intentArgs = { ...deployArgs, rollupVersion: ROLLUP_VERSION, forwardingTable: TABLE }
+    expect(await corrupt({ deployArgs: intentArgs })).toBe("the record is of the intent factory")
     expect(await corrupt({ sipa: OTHER_IMPL })).toBe("the SIPA address")
     // The intent changed with its hash and the SIPA recomputed over it, the stored signature kept:
     // the field checks name the field.
@@ -897,9 +872,9 @@ describe("verifyPersistedRotation", () => {
     expect((refusal as Error).cause).toBeInstanceOf(Error)
 
     chain.state.failing.clear()
-    chain.state.failing.add("intentOf")
+    chain.state.failing.add("IMPLEMENTATION")
     await expect(verifyPersistedRotation(chain.client, record, TUPLE, TRUTH)).rejects.toThrow(
-      /the factory's blessing/,
+      /the factory's implementation/,
     )
   })
 })
@@ -1008,10 +983,13 @@ describe("buildBackupSweep", () => {
     )
     const call = decodeFunctionData({ abi: DepositSubsidyAbi, data: toHex(operation.calldata) })
     expect(call.functionName).toBe("deployAndSweepForSubsidy")
-    const [table, intent, recovery, resweepable, token, relayer, intentData, proofs] =
-      call.args as readonly unknown[] as [Address, number, Hex, boolean, Address, Address, Hex, Hex]
-    expect([table, token, relayer].map((a) => a.toLowerCase())).toEqual([TABLE, TOKEN, EXECUTOR])
-    expect(intent).toBe(SipaIntent.AddPasskey)
+    const [factory, recovery, resweepable, token, relayer, intentData, proofs] =
+      call.args as readonly unknown[] as [Address, Hex, boolean, Address, Address, Hex, Hex]
+    expect([factory, token, relayer].map((a) => a.toLowerCase())).toEqual([
+      FACTORY,
+      TOKEN,
+      EXECUTOR,
+    ])
     expect(recovery).toBe(prepared.rotation.deployArgs.recoveryCommitment)
     expect(resweepable).toBe(false)
     expect(intentData).toBe(encodeAddPasskeyIntentData(prepared.rotation.intent))
@@ -1028,14 +1006,14 @@ describe("buildBackupSweep", () => {
     expect(backupSweepRefused(refusal)).toBe(false)
   })
 
-  it("refuses a change the factory superseded as the chain's refusal", async () => {
+  it("refuses a subsidy that does not list the factory, as a fault", async () => {
     const { chain, prepared, signature } = await preparedAndSigned()
-    chain.state.implementationFor = OTHER_IMPL
+    chain.state.listed = false
     const refusal = await buildBackupSweep(chain.client, prepared.rotation, signature, TUPLE).catch(
       (e: unknown) => e,
     )
-    expect(refusal).toBeInstanceOf(SupersededImplementationError)
-    expect(backupSweepRefused(refusal)).toBe(true)
+    expect(String(refusal)).toMatch(/does not list factory/)
+    expect(backupSweepRefused(refusal)).toBe(false)
   })
 })
 

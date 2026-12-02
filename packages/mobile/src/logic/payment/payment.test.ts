@@ -1,22 +1,39 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
-import type { ActivityItem, EngineActivity, EnginePayment } from "@obsidion/mobile-engine/protocol"
+import { mock, test } from "node:test"
+import type {
+  ActivityItem,
+  EngineActivity,
+  OperationView,
+  PaymentRun,
+  RecordsView,
+} from "@obsidion/mobile-engine/protocol"
+import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 import {
+  droppedNotice,
+  followPayment,
   holdsNext,
+  INCLUDED_WAIT_MS,
+  linkConfirmation,
   onWallet,
   paymentFigure,
   paymentNotice,
+  paymentOf,
+  payeeOf,
   paymentRow,
   paymentSince,
   queuePayment,
+  retryOf,
   SENT_NOTE_MS,
+  shownLink,
   sheetBeat,
   SLOW_PREPARING_MS,
   slowFor,
   spendable,
+  type EnginePayment,
 } from "./payment.ts"
 
 const NOW = 1_800_000_000_000
@@ -36,7 +53,8 @@ const transfer: ActivityItem = {
   ts: NOW,
   direction: "out",
   pending: false,
-  amount: { atomic: "25000000", decimals: 6 },
+  title: "@leo",
+  amount: "-$25.00",
   tx: { hash: HASH, url: "https://explorer.test/tx" },
   kind: "transfer",
   state: "success",
@@ -57,7 +75,7 @@ test("the sheet follows only a payment that began after it asked for one", () =>
   assert.equal(paymentSince(ours, NOW), ours)
 })
 
-test("Wallet carries a send once the passkey answered, and a paylink once the node has it", () => {
+test("Wallet carries a payment once the passkey answered", () => {
   const cases: [EnginePayment, boolean][] = [
     [at("preparing"), false],
     [at("passkey"), false],
@@ -70,10 +88,12 @@ test("Wallet carries a send once the passkey answered, and a paylink once the no
     [failed("passkey"), false],
     [failed("proving"), true],
     [failed("sent"), true],
-    [at("proving", {}, LINK), false],
-    [at("sending", {}, LINK), false],
+    [at("passkey", {}, LINK), false],
+    [at("proving", {}, LINK), true],
+    [at("sending", {}, LINK), true],
     [at("sent", { txHash: HASH }, LINK), true],
-    [failed("proving", LINK), false],
+    [failed("passkey", LINK), false],
+    [failed("proving", LINK), true],
     [failed("sent", LINK), true],
   ]
   for (const [payment, carried] of cases)
@@ -97,7 +117,9 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
   const balance = { atomic: "100000000", decimals: 6 }
   for (const last of [at("proving"), SENT])
     assert.equal(spendable(balance, last)?.atomic, "75000000")
-  for (const last of [MINED, failed("sent"), undefined])
+  const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
+  const cancel = at("proving", {}, { kind: "cancelPaylink", amount: "25", since: NOW })
+  for (const last of [MINED, failed("sent"), claim, cancel, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -234,6 +256,36 @@ test("the sheet's beat is the payment's step, and stays on Sending once the node
   assert.equal(sheetBeat(failed("passkey")), "passkey")
 })
 
+test("a paylink's sheet reads it pending until its block, and failed once the node drops it", () => {
+  // The reply with the link can come before the page posts that the node has it.
+  assert.equal(linkConfirmation(at("sending", {}, LINK)), "pending")
+  assert.equal(linkConfirmation(at("sent", { txHash: HASH }, LINK)), "pending")
+  // Past five minutes with no block, the page still watches it.
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: false }, LINK)), "pending")
+  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: true }, LINK)), "confirmed")
+  assert.equal(linkConfirmation(failed("sent", LINK)), "failed")
+  assert.equal(linkConfirmation(MINED), undefined)
+  assert.equal(linkConfirmation(undefined), undefined)
+})
+
+test("a paylink's sheet shows its link once the passkey answered, until it lands or fails", () => {
+  const URL = "https://wallet.test/link#p1"
+  const named = { ...LINK, url: URL }
+  for (const step of ["preparing", "passkey"] as const)
+    assert.equal(shownLink(at(step, {}, named)), undefined, step)
+  for (const step of ["proving", "sending"] as const)
+    assert.equal(shownLink(at(step, {}, named)), URL)
+  assert.equal(shownLink(at("sent", { txHash: HASH }, named)), URL)
+  assert.equal(shownLink(at("settled", { txHash: HASH, inBlock: true }, named)), URL)
+  // A failure after the passkey answered is the link's, which the sheet says didn't go through.
+  assert.equal(shownLink(failed("proving", named)), URL)
+  assert.equal(shownLink(failed("passkey", named)), undefined)
+  // A page that names no link early leaves the sheet waiting for its reply.
+  assert.equal(shownLink(at("proving", {}, LINK)), undefined)
+  assert.equal(shownLink(at("proving", { url: URL })), undefined)
+  assert.equal(shownLink(undefined), undefined)
+})
+
 test("a slow Preparing says how long it has run, from 20 s on", () => {
   const since = NOW - SLOW_PREPARING_MS
   assert.equal(slowFor("preparing", since + 1, NOW), undefined)
@@ -259,6 +311,14 @@ test("Wallet's notice names the beat while the page proves and sends", () => {
   })
   assert.equal(paymentNotice(at("passkey"), NOTHING, false, NOW), undefined)
   assert.equal(paymentNotice(undefined, NOTHING, false, NOW), undefined)
+  // A paylink's sheet can close once its link shows, and Wallet carries it from there, payee-less.
+  assert.deepEqual(paymentNotice(at("proving", {}, LINK), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+  })
+  assert.equal(paymentNotice(at("passkey", {}, LINK), NOTHING, false, NOW), undefined)
   // As the sheet showed it, with its thousands.
   const large = at("proving", {}, { ...SEND, amount: "1234.50" })
   assert.equal(paymentNotice(large, NOTHING, false, NOW)?.amount, "$1,234.50")
@@ -280,10 +340,45 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
+test("Wallet's notice leaves a paylink's claim and its cancel to their own sheets", () => {
+  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
+    const ran = { kind, amount: "25", since: NOW - 1_000 }
+    assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined, kind)
+    assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined, kind)
+  }
+})
+
 test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
+})
+
+test("Wallet's notice says a queued payment a restart dropped, a send's or a paylink's", () => {
+  assert.equal(droppedNotice(undefined), undefined)
+  assert.deepEqual(droppedNotice({ kind: "send", amount: "5", tag: "bob" }), {
+    amount: "$5.00",
+    tag: "bob",
+    kind: "dropped",
+  })
+  assert.deepEqual(droppedNotice({ kind: "createPaylink", amount: "12.5" }), {
+    amount: "$12.50",
+    kind: "dropped",
+  })
+})
+
+test("Try again opens the pay sheet to the same payee with the same amount", () => {
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+  })
+  assert.deepEqual(retryOf({ amount: "12.5" }), {
+    kind: "link",
+    amount: "12.5",
+  })
+  const address = `0x${"ab".repeat(20)}`
+  assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })
 
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {
@@ -299,8 +394,11 @@ test("a send's row leads Wallet's activity from its proof until the page lists i
     tone: "pending",
   })
   assert.equal(paymentRow(at("passkey"), NOTHING, NOW), undefined)
-  // No second row once the page lists the transfer.
+  // No second row once the page lists the transfer, or the Operation's row before its hash.
   assert.equal(paymentRow(SENT, LISTED, NOW), undefined)
+  const proving = at("proving", { operationId: "send-1" })
+  const operationRow = { ...transfer, id: "send-1", pending: true, state: "pending" } as const
+  assert.equal(paymentRow(proving, { items: [operationRow], complete: true }, NOW), undefined)
   assert.equal(paymentRow(at("sent", { txHash: HASH }, LINK), NOTHING, NOW), undefined)
 })
 
@@ -316,4 +414,205 @@ test("a send's row reads as the transfer's once it is in a block, and Failed whe
   assert.deepEqual(unconfirmed?.status, { label: activityCopy.status.pending, tone: "pending" })
   // The page stopped waiting, so the row no longer says Now.
   assert.equal(unconfirmed?.timestamp, rowTime(GAVE_UP.since, NOW))
+})
+
+const RUN: PaymentRun = {
+  kind: "send",
+  flow: "send",
+  amount: "25.00",
+  tag: "leo",
+  startedAt: NOW - 9_000,
+  step: "proving",
+  since: NOW - 2_000,
+}
+const op = (state: OperationView["state"], more: Partial<OperationView> = {}): OperationView => ({
+  operationId: "send-1",
+  flow: "send",
+  state,
+  startedAt: NOW - 8_000,
+  ...(state !== "local" && { txHash: HASH }),
+  ...more,
+})
+
+test("a payment follows the page's run until its Operation holds the transaction, then the Operation", () => {
+  const sentAt = NOW - 1_000
+  assert.equal(paymentOf(undefined, undefined, sentAt, NOW), undefined)
+  assert.deepEqual(paymentOf(RUN, op("local"), sentAt, NOW), {
+    ...SEND,
+    operationId: "send-1",
+    step: "proving",
+    since: RUN.since,
+  })
+  assert.deepEqual(paymentOf(RUN, op("sent"), sentAt, NOW), {
+    ...SEND,
+    operationId: "send-1",
+    step: "sent",
+    since: sentAt,
+    txHash: HASH,
+  })
+  assert.deepEqual(paymentOf(RUN, op("settled", { endedAt: NOW }), sentAt, NOW), {
+    ...SEND,
+    operationId: "send-1",
+    step: "settled",
+    since: NOW,
+    txHash: HASH,
+    inBlock: true,
+  })
+  assert.deepEqual(
+    paymentOf(RUN, op("failed", { endedAt: NOW, failure: { code: "tx.dropped" } }), sentAt, NOW),
+    {
+      ...SEND,
+      operationId: "send-1",
+      step: "failed",
+      since: NOW,
+      during: "sent",
+      failure: { code: "tx.dropped" },
+      txHash: HASH,
+    },
+  )
+})
+
+test("a payment gives up on its block five minutes after the node has it, and keeps its link", () => {
+  const sentAt = NOW - INCLUDED_WAIT_MS
+  const link = {
+    ...RUN,
+    kind: "createPaylink",
+    flow: "paylink-create",
+    tag: undefined,
+    url: "https://w/link#a",
+  } as const
+  assert.deepEqual(paymentOf(link, op("sent", { flow: "paylink-create" }), sentAt, NOW), {
+    ...LINK,
+    operationId: "send-1",
+    url: link.url,
+    step: "settled",
+    since: NOW,
+    txHash: HASH,
+    inBlock: false,
+  })
+})
+
+test("a payment that failed before its transaction names the step it failed in", () => {
+  const failure = { code: "aborted" }
+  assert.deepEqual(paymentOf({ ...RUN, failure }, undefined, NOW, NOW), {
+    ...SEND,
+    step: "failed",
+    since: RUN.since,
+    during: "proving",
+    failure,
+  })
+})
+
+/** A Store the test sets, as the client's are. */
+function held<T>(value: T) {
+  const listeners = new Set<() => void>()
+  const store: EngineStore<T> & { set(next: T): void } = {
+    get: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    set(next) {
+      value = next
+      for (const listener of listeners) listener()
+    },
+  }
+  return store
+}
+
+test("the payment Store joins the run with its own Operation alone, and moves on with the clock", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
+  try {
+    const run = held<PaymentRun | undefined>(undefined)
+    const operations = held<RecordsView<OperationView>>({
+      records: [],
+      loaded: true,
+      failed: false,
+    })
+    const payment = followPayment(run, operations)
+    const seen: (EnginePayment | undefined)[] = []
+    const stop = payment.subscribe(() => seen.push(payment.get()))
+    run.set(RUN)
+    // Another flow's Operation and one from before the run are not this payment's.
+    operations.set({
+      records: [
+        op("sent", { flow: "paylink-create" }),
+        op("sent", { startedAt: RUN.startedAt - 1 }),
+      ],
+      loaded: true,
+      failed: false,
+    })
+    assert.equal(payment.get()?.step, "proving")
+    operations.set({ records: [op("sent")], loaded: true, failed: false })
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "sent",
+      since: NOW,
+      txHash: HASH,
+    })
+    mock.timers.tick(INCLUDED_WAIT_MS)
+    assert.deepEqual(
+      seen.map((p) => p && [p.step, "inBlock" in p && p.inBlock]),
+      [
+        ["proving", false],
+        ["sent", false],
+        ["settled", false],
+      ],
+    )
+    stop()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test("a payment an earlier page left holds the next one and the balance, and gives up five minutes after its proof", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
+  try {
+    const proved = NOW - 60_000
+    const left = held<PaymentRun | undefined>({
+      ...RUN,
+      step: "sending",
+      since: proved,
+      restored: true,
+    })
+    const operations = held<RecordsView<OperationView>>({
+      records: [op("sent", { startedAt: RUN.startedAt })],
+      loaded: true,
+      failed: false,
+    })
+    const payment = followPayment(left, operations)
+    const stop = payment.subscribe(() => {})
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "sent",
+      since: proved,
+      txHash: HASH,
+    })
+    assert.equal(holdsNext(payment.get()), true)
+    const balance = { atomic: "100000000", decimals: 6, symbol: "USD" }
+    assert.equal(spendable(balance, payment.get())?.atomic, "75000000")
+    mock.timers.tick(INCLUDED_WAIT_MS - 60_000)
+    assert.deepEqual(payment.get(), {
+      ...SEND,
+      operationId: "send-1",
+      step: "settled",
+      since: proved + INCLUDED_WAIT_MS,
+      txHash: HASH,
+      inBlock: false,
+    })
+    stop()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test("a payment names its payee by @tag, a saved wallet's name, else the short address", () => {
+  const address = "0x2823b9e3b8e5a1c6c0f4d1f6f0b7a9e2d4c552CE"
+  const l1Wallets = [{ address: address.toLowerCase(), name: "Meta Test" }]
+  assert.equal(payeeOf({ tag: "ada" }, l1Wallets), "@ada")
+  assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
+  assert.equal(payeeOf({ address }), shortAddress(address))
+  assert.equal(payeeOf({}), undefined)
 })

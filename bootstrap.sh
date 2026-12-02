@@ -6,7 +6,7 @@
 #
 #   ./bootstrap.sh init        bring ci3 to its pinned commit; run before anything sources ci3
 #   ./bootstrap.sh             install the workspace and build what the tests need (make build)
-#   ./bootstrap.sh test_cmds   every test as a CI3 test command, a hash prefix then the command (--kind unit|chain|e2e)
+#   ./bootstrap.sh test_cmds   every test as a CI3 test command, a hash prefix then the command (--kind unit|chain|e2e|app)
 #   ./bootstrap.sh test        build, then run every test through CI3's parallelize
 #   ./bootstrap.sh ci-fast     as CI runs it: the build and the test engine at once (ci-full is the same for now)
 #
@@ -96,19 +96,19 @@ function web_deps_patterns {
   for d in $(web_deps_dirs); do echo "^$d/"; done
   printf '%s\n' "${not_inputs[@]}" "${not_built[@]}"
 }
-# What packages/oxide-build builds the vendored oxide packages from: the pin, its own script and the export manifest.
+# What packages/oxide-build builds the vendored oxide packages from: the pin and its own script.
 function oxide_build_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' '^EXPORT-MANIFEST\.json$' "${not_inputs[@]}"
+  printf '%s\n' "${roots[@]}" '^packages/oxide-build/' "${not_inputs[@]}"
 }
 # The E2E world reads every package but the web wallet's own (generate.ts runs the sandbox's services and deploys).
 function e2e_world_patterns {
   printf '%s\n' "${roots[@]}" '^packages/' '!^packages/web-wallet(-desktop)?/' "${not_inputs[@]}"
 }
-# What e2e-runtime builds from (scripts/e2e-world/prepare.sh): the vendored oxide tree, the contract artifacts, and the
-# resolver's and relayer's own build scripts. A change elsewhere in packages/ reuses it.
+# What e2e-runtime builds from (scripts/e2e-world/prepare.sh): the vendored oxide tree and the contract artifacts. A
+# change elsewhere in packages/ reuses it.
 function e2e_runtime_patterns {
   printf '%s\n' "${roots[@]}" '^packages/contracts/' '^packages/oxide-build/' \
-    '^packages/tooling/sandbox-env/(package\.json|scripts/e2e-world/prepare\.sh|resolver-service/|oxide-relayer/)' \
+    '^packages/tooling/sandbox-env/(package\.json|scripts/e2e-world/prepare\.sh)' \
     "${not_inputs[@]}" "${not_built[@]}"
 }
 # The wallet build reads the world (its placeholder profile is baked in) and the web wallet's sources.
@@ -140,12 +140,16 @@ function export_build_hashes {
 function init_oxide {
   [ "$(git submodule status vendor/oxide | cut -c1)" = " " ] && return
   if [ -n "${OXIDE_PAT:-}" ]; then
-    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, never in a URL or a log.
-    local auth
-    auth=$(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')
-    git -c "url.https://github.com/aztec-labs-eng/.insteadOf=git@github.com:aztec-labs-eng/" \
-      -c "http.https://github.com/aztec-labs-eng/.extraheader=AUTHORIZATION: basic $auth" \
-      submodule update --init --recursive vendor/oxide
+    # As .github/scripts/init-oxide-submodule.sh: HTTPS with the token as a header, passed in git's environment, never
+    # in a URL or an argument (CI's process log records every command's arguments).
+    (
+      export GIT_CONFIG_COUNT=2 \
+        GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf \
+        GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/ \
+        GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/.extraheader \
+        GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')"
+      git submodule update --init --recursive vendor/oxide
+    )
   else
     git submodule update --init --recursive vendor/oxide
   fi
@@ -188,8 +192,8 @@ function desktop_deps {
   cached desktop-deps "${DESKTOP_DEPS_HASH:-$(hash_of desktop_deps_patterns)}" build_desktop_deps desktop_deps_outputs
 }
 
-# The Aztec toolchain: for a contract the pins lack (contracts) and the v5 suite's local network (v5-deps). Under a
-# lock, as those steps run side by side.
+# The Aztec toolchain: for a contract the pins lack (contracts), the v5 suite's local network (v5-deps) and the app e2e
+# suites' anvil (app-deps). Under a lock, as those steps run side by side.
 function toolchain {
   (
     flock 9
@@ -197,6 +201,12 @@ function toolchain {
     # Without NARGO_HOME: the installer's noirup step installs under it, then runs noirup from ~/.nargo.
     env -u NARGO_HOME VERSION=$AZTEC_VERSION bash -i <(curl -sL "https://install.aztec.network/$AZTEC_VERSION")
   ) 9> /tmp/obsidion-aztec-install.lock
+}
+# The Makefile's toolchain target: on a full run, before contracts and oxide-build, so no forge runs while the
+# installer's foundryup replaces it. A fast run (CI_FULL=0) needs no toolchain.
+function toolchain_step {
+  [ "${CI_FULL:-}" = 0 ] && return
+  toolchain
 }
 
 # The compiled contracts. Each Noir package has its own key (.github/scripts/noir-cache.mjs); the store of every
@@ -219,16 +229,17 @@ function contracts {
 # Each vendored oxide package's dest, as build-oxide-tee.mjs compiles it.
 function oxide_dests {
   local d
-  for d in oxide-lib-tee oxide-lib resolver-lib tee-enclave l1-contracts refund-proof oxide-client experiments \
-    migration-lib; do
+  for d in oxide-lib-tee oxide-lib tee-enclave l1-contracts refund-proof oxide-client telemetry; do
     echo "vendor/oxide/yarn-project/$d/dest"
   done
 }
-# The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts and their ABIs, each
+# The vendored oxide packages the workspace imports (packages/oxide-build): the L1 contracts, their ABIs and the pinned
+# Solidity repositories they compile against (.deps, which the forge suites read with no network), each
 # package's dest, and the frozen-source refund circuits. They change only with the pin, so most runs restore them.
 function oxide_build_outputs {
   local d
   echo vendor/oxide/l1-contracts/node_modules vendor/oxide/dist/l1_contracts
+  echo vendor/oxide/l1-contracts/.deps
   echo vendor/oxide/yarn-project/l1-contracts/src/abis
   oxide_dests
   for d in frozen_notes_refund frozen_deposits_refund unprocessed_deposit_refund; do
@@ -242,7 +253,7 @@ function build_oxide_build {
 function oxide_build {
   cached oxide-build "${OXIDE_BUILD_HASH:-$(hash_of oxide_build_patterns)}" build_oxide_build oxide_build_outputs
   # A restored dest keeps its build's mtimes, older than this checkout's sources. build-oxide-tee.mjs, which the E2E
-  # world's deploy runs again, compares the two, and would emit every dest once more under the tests that read it.
+  # world's deploy runs again, compares the two, and would compile every dest once more beside the tests.
   find $(oxide_dests) -type f -exec touch {} +
 }
 
@@ -250,6 +261,8 @@ function oxide_build {
 function web_deps_outputs {
   local d
   for d in $(web_deps_dirs); do [ -d "$d/dist" ] && echo "$d/dist"; done
+  # The ABIs that @obsidion/l1-contracts' build generates from its forge output: consumers typecheck its source.
+  echo packages/l1-contracts/src/abis
 }
 function build_web_deps {
   pnpm $(web_deps_filters) --filter '!@obsidion/oxide-build' -r --if-present run build
@@ -258,18 +271,17 @@ function web_deps {
   cached web-deps "${WEB_DEPS_HASH:-$(hash_of web_deps_patterns)}" build_web_deps web_deps_outputs
 }
 
-# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the two oxide test contracts it
-# extracts from Oxide's pins, and the resolver's and relayer's runtime copies (scripts/e2e-world/prepare.sh).
+# What the E2E world and its tests run: the vendored @oxide/noir-contracts.js and the oxide test contract it extracts
+# from Oxide's pins (scripts/e2e-world/prepare.sh).
 function e2e_runtime_outputs {
   local njs=vendor/oxide/yarn-project/noir-contracts.js
   # Everything its codegen writes: the artifacts dest imports, the generated sources and the cache, not just dest.
   echo $njs/dest $njs/artifacts $njs/src $njs/codegenCache.json
   echo vendor/oxide/yarn-project/node_modules/@aztec-labs/builder
   local p
-  for p in passkey_test_account_contract name_notification_test_contract oxide_token_contract broadcaster_contract; do
+  for p in passkey_test_account_contract oxide_token_contract broadcaster_contract; do
     echo "vendor/oxide/noir-projects/$p/target"
   done
-  echo packages/tooling/sandbox-env/resolver-service/runtime packages/tooling/sandbox-env/oxide-relayer/runtime
 }
 function build_e2e_runtime {
   packages/tooling/sandbox-env/scripts/e2e-world/prepare.sh
@@ -278,11 +290,15 @@ function e2e_runtime {
   cached e2e-runtime "${E2E_RUNTIME_HASH:-$(hash_of e2e_runtime_patterns)}" build_e2e_runtime e2e_runtime_outputs
 }
 
+# The packages of the E2E world's resolver that web-deps does not build. The world runs the resolver from its source,
+# which reads them from their dist.
+e2e_world_packages=(packages/resolver-lib packages/resolver-proof)
 # The E2E world snapshot every E2E test restores (scripts/e2e-world/generate.ts).
 function build_e2e_world {
-  local state
+  local state p
   state=$(mktemp -d)
   rm -rf "$E2E_WORLD_SNAPSHOT"
+  for p in "${e2e_world_packages[@]}"; do (cd "$p" && pnpm run build); done
   # The deploys' own generated files (.env.sandbox, manifest, deployer state), apart from a developer's sandbox.
   (cd packages/tooling/sandbox-env &&
     SANDBOX_STATE_ROOT=$state pnpm exec tsx scripts/e2e-world/generate.ts "$E2E_WORLD_SNAPSHOT")
@@ -290,6 +306,7 @@ function build_e2e_world {
 }
 function e2e_world_outputs {
   echo .test-all/e2e-world
+  printf '%s/dist\n' "${e2e_world_packages[@]}"
 }
 function e2e_world {
   cached e2e-world "${E2E_HASH:-$(hash_of e2e_world_patterns)}" build_e2e_world e2e_world_outputs
@@ -297,7 +314,7 @@ function e2e_world {
 
 # The other web apps' production builds. Nothing here reads them; a bundle that does not build fails here, not in its
 # deploy.
-app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/mobile-engine packages/web-bench
+app_dirs=(packages/auth-web packages/desktop-download-web packages/marketing-web packages/mobile-engine
   packages/web-faucet)
 function app_builds_patterns {
   web_deps_patterns
@@ -319,7 +336,8 @@ function app_builds {
 # v5 bundle (generation-v5's dist, with the workflow's GITHUB_TOKEN or a developer's GH_TOKEN), and Oxide's pinned v5
 # source runner (with OXIDE_PAT). The suite also starts a local network, so it needs the toolchain on any run.
 function v5_deps_patterns {
-  printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$'
+  printf '%s\n' "${roots[@]}" '^packages/generation-v5/' '^packages/core/src/types/sourceGeneration\.ts$' \
+    '^packages/migration-lib/migration/sources\.json$'
 }
 # A push that changes the bundle inputs starts ci-generation-v5 beside this run, and it publishes the new bundle about
 # 12 minutes in. So a push run (no PR_NUMBER) waits, up to 30 minutes, while that commit's ci-generation-v5 run is
@@ -360,6 +378,13 @@ function v5_deps_outputs {
 function v5_deps {
   toolchain
   cached v5-deps "${V5_DEPS_HASH:-$(hash_of v5_deps_patterns)}" build_v5_deps v5_deps_outputs
+}
+
+# The app e2e suites' anvil, from the Aztec toolchain, and Oxide's bridge e2e harness. The harness reads the generated
+# @oxide/noir-contracts.js, so it builds after e2e-runtime.
+function app_deps {
+  toolchain
+  pnpm --filter @obsidion/oxide-build run build:e2e-harness
 }
 
 # The web wallet built against the world's placeholder profile, which the build bakes in, so one build serves every

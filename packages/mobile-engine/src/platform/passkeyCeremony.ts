@@ -13,7 +13,12 @@ import {
   type PasskeyCeremony,
   type PasskeyCreateResult,
 } from "@obsidion/passkey-web"
-import type { PasskeyAssertion, PasskeyRegistration, RecordedCreation } from "../protocol"
+import type {
+  PasskeyAssertion,
+  PasskeyRefused,
+  PasskeyRegistration,
+  RecordedCreation,
+} from "../protocol"
 import type { AppChannel } from "./host"
 
 /** A passkey's answer to an assertion, as passkey-web reads one. */
@@ -70,15 +75,17 @@ export function registrationResult(
  * only the passkey it has just created.
  */
 export function nativeCeremony(app: AppChannel): PasskeyCeremony {
-  const ask = async <T>(kind: "create" | "read", body: unknown): Promise<T> => {
+  const ask = async <T extends object>(kind: "create" | "read", body: unknown): Promise<T> => {
     const reply = await app({ kind, body: JSON.stringify(body) }).catch((cause: unknown) => {
       // The app's own words for why it did not ask, such as no sign-up the user confirmed.
       const why = cause instanceof Error ? cause.message : String(cause)
       throw new WalletError("invariant", `the app did not ask for a passkey: ${why}`, { cause })
     })
     // The app replies with JSON text, as it takes the page's: `null` for a closed sheet.
-    const answer = JSON.parse(String(reply)) as T | null
+    const answer = JSON.parse(String(reply)) as T | PasskeyRefused | null
     if (!answer) throw new WalletError("aborted", "the passkey sheet was closed")
+    if ("refused" in answer)
+      throw new WalletError("passkey.noScreenLock", "the app opened no sheet: no screen lock")
     return answer
   }
   return {

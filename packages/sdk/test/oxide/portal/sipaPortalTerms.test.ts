@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from "vitest"
 import { ContractFunctionRevertedError, type PublicClient } from "viem"
-import { SipaIntent } from "@oxide/l1-contracts"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
 import { readSipaPortalTerms } from "../../../src/oxide/portal/sipaPortalTerms.js"
 
 const forwardingTable = `0x${"aa".repeat(20)}` as const
 const portal = `0x${"11".repeat(20)}` as const
 const token = `0x${"22".repeat(20)}` as const
-const route = { forwardingTable, token, intent: SipaIntent.Deposit }
+const depositFactory = `0x${"d1".repeat(20)}` as const
+const route = { forwardingTable, token, rowKey: depositFactory }
 
 function client(values: Record<string, unknown>) {
   const readContract = vi.fn(
@@ -35,7 +36,26 @@ describe("readSipaPortalTerms", () => {
       txAmountCap: 9n,
     })
     const row = readContract.mock.calls.find(([call]) => call.functionName === "rowFor")
-    expect((row?.[0] as unknown as { args: unknown[] }).args).toEqual([token, SipaIntent.Deposit])
+    expect((row?.[0] as unknown as { args: unknown[] }).args).toEqual([token, depositFactory])
+  })
+
+  it("keys an intent-factory table's row by the intent", async () => {
+    const readContract = async (call: {
+      address: string
+      functionName: string
+      args?: unknown[]
+    }) => {
+      if (call.functionName === "TX_AMOUNT_CAP" && call.address === portal) return 9n
+      const [rowToken, rowKey] = call.args ?? []
+      if (call.functionName === "rowFor" && rowToken === token && rowKey === SipaIntent.Deposit) {
+        return [portal, `0x${"33".repeat(20)}`, 2n, 5n]
+      }
+      throw new ContractFunctionRevertedError({ abi: [], functionName: call.functionName })
+    }
+    const c = { readContract } as unknown as PublicClient
+    await expect(
+      readSipaPortalTerms(c, { forwardingTable, token, rowKey: SipaIntent.Deposit }),
+    ).resolves.toEqual({ portal, token, depositFee: 7n, txAmountCap: 9n })
   })
 
   it("refuses a token or intent the table does not route", async () => {

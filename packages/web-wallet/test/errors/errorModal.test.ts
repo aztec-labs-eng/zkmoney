@@ -1,16 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { passkeyTelemetry } from "../../src/lib/passkeyTelemetry"
+import { LIMITS_DOCS_URL } from "../../src/lib/links"
 import {
   type ErrorModalPayload,
   outOfMemoryCopy,
+  reportEnv,
   showErrorModal,
   showReportableError,
   subscribeErrorModal,
 } from "../../src/errors/errorModal"
-
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
+import { WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { testAnalytics } from "../support/analytics"
 
 const oom = () => Object.assign(new Error("Out of memory"), { name: "RangeError" })
 
@@ -26,12 +26,18 @@ function shown(error: unknown): ErrorModalPayload {
 describe("showReportableError", () => {
   afterEach(() => vi.unstubAllGlobals())
 
+  it("links a batch priced above the sponsor's fee cap to the docs on sponsored fees", () => {
+    const overCap = new Error("Assertion failed: Gas settings exceed whitelist max_fee")
+    expect(shown(overCap).link?.href).toBe(LIMITS_DOCS_URL)
+  })
+
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reload = vi.fn()
     vi.stubGlobal("location", { reload })
-    const payload = shown(new Error(WEDGED_TAB_MESSAGE))
+    const wedged = new WalletError("passkey.tabWedged")
+    const payload = shown(wedged)
 
-    expect(payload).toMatchObject({ message: WEDGED_TAB_MESSAGE, context: "paylink:create" })
+    expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
     expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe("Reload page")
@@ -143,13 +149,15 @@ describe("showErrorModal", () => {
   afterEach(() => vi.restoreAllMocks())
 
   it("shows the error without a device description when the device cannot be described", () => {
-    vi.spyOn(passkeyTelemetry, "snapshot").mockImplementation(() => {
+    const { tracker } = testAnalytics().passkeys
+    vi.spyOn(tracker, "snapshot").mockImplementation(() => {
       throw new Error("no device")
     })
     const seen: ErrorModalPayload[] = []
     const unsub = subscribeErrorModal((p) => seen.push(p))
     showErrorModal({ title: "t", message: "m" })
     unsub()
-    expect(seen).toEqual([expect.objectContaining({ title: "t", env: undefined })])
+    expect(seen).toEqual([expect.objectContaining({ title: "t" })])
+    expect(reportEnv(tracker)).toBeUndefined()
   })
 })

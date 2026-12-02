@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { FeedItem, HoldingPrice, MoveDeposit, MoveRecord } from "@obsidion/front-core"
-import { oldVersionLeftovers } from "../../../../src/features/migration/oldVersionLeftovers"
+import { oldVersionLeftovers } from "@obsidion/wallet-features/flows/migration/oldVersionLeftovers"
 import { moveRecord } from "../../../support/moves"
 
 const ONE = 10n ** 18n

@@ -3,7 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { memoryStore } from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import type { PageChain } from "../../../src/session/pageChain"
+import type { PageChain } from "@obsidion/wallet-features/flows/pageChain"
 import {
   drawTag,
   nameCheck,
@@ -13,7 +13,7 @@ import {
   type NameKey,
   type ProbePage,
   type TagField,
-} from "../../../src/features/registration/nameAvailability"
+} from "@obsidion/front-core"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { answered, testQuery } from "../../support/query"
 
@@ -83,6 +83,19 @@ describe("probeNameAvailability", () => {
     const probe = probeNameAvailability(page, "satoshi")
     await vi.advanceTimersByTimeAsync(2000)
     expect((await probe).status).toBe("unknown")
+  })
+
+  it("answers unknown as soon as its reader leaves, without waiting out the timeout", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("fetch", () => new Promise<Response>(() => {}))
+    const reader = new AbortController()
+    let status: string | undefined
+    void probeNameAvailability(page, "satoshi", undefined, reader.signal).then(
+      (probe) => (status = probe.status),
+    )
+    reader.abort()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(status).toBe("unknown")
   })
 })
 

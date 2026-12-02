@@ -13,8 +13,9 @@
 
 import { p256 } from "@noble/curves/p256"
 import { type Hex, bytesToHex } from "viem"
-import type { R1PublicKeyArg, WebAuthnAuthArg } from "@oxide/l1-contracts"
+import type { R1PublicKeyArg, WebAuthnAuthArg } from "@obsidion/l1-contracts/account.js"
 
+import { WalletError } from "../engine/errors"
 import { bytes32 } from "./oxideAccountKeys"
 
 /** The subset of a passkey sign result an oxide r1 UserOp signature consumes. */
@@ -35,11 +36,17 @@ function lowS(s: bigint): bigint {
   return s > n / 2n ? n - s : s
 }
 
+/** The passkey's public key as the `0x`-prefixed 64-byte (x‖y) hex the claim steps send. */
+export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
+  return `0x${Buffer.concat([x, y]).toString("hex")}`
+}
+
 /** Split the stored `x ‖ y` passkey public key (0x + 128 hex) into oxide `R1PublicKeyArg{qx,qy}`. */
 export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
   const raw = pubkeyHex.startsWith("0x") ? pubkeyHex.slice(2) : pubkeyHex
   if (raw.length !== 128) {
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `pubkeyToR1KeyArg: expected a 64-byte (x‖y) passkey key, got ${raw.length / 2} bytes`,
     )
   }
@@ -50,7 +57,8 @@ export function pubkeyToR1KeyArg(pubkeyHex: string): R1PublicKeyArg {
 export function toWebAuthnAuthArg(result: PasskeySignResult): WebAuthnAuthArg {
   const raw = result.signature.startsWith("0x") ? result.signature.slice(2) : result.signature
   if (raw.length !== 128) {
-    throw new Error(
+    throw new WalletError(
+      "passkey.responseMalformed",
       `toWebAuthnAuthArg: expected a 64-byte (r‖s) signature, got ${raw.length / 2} bytes`,
     )
   }
@@ -75,7 +83,7 @@ export function credentialIdToMetadata(credentialId: string): Hex {
   // silently drop stray characters. (Normalize to "base64" first — some Buffer polyfills lack
   // "base64url"; the same idiom the handshake/paymentRequest codecs use.)
   if (credentialId.length === 0 || !/^[A-Za-z0-9_-]+$/.test(credentialId)) {
-    throw new Error("credentialIdToMetadata: not a base64url string")
+    throw new WalletError("invariant", "credentialIdToMetadata: not a base64url string")
   }
   let b64 = credentialId.replace(/-/g, "+").replace(/_/g, "/")
   while (b64.length % 4) b64 += "="
@@ -89,7 +97,7 @@ export function credentialIdToMetadata(credentialId: string): Hex {
 export function metadataToCredentialId(metadata: Hex): string {
   const raw = metadata.startsWith("0x") ? metadata.slice(2) : undefined
   if (!raw || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
-    throw new Error("metadataToCredentialId: not a non-empty 0x-hex byte string")
+    throw new WalletError("invariant", "metadataToCredentialId: not a non-empty 0x-hex byte string")
   }
   // Some Buffer polyfills lack the "base64url" encoding, so go through "base64" and swap.
   return Buffer.from(raw, "hex")

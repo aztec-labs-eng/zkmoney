@@ -12,6 +12,7 @@
 // checks their underlying asset and uses each source's own enclave.
 
 import { MAINNET_ENS_DOMAIN, MAINNET_ENTRY_POINT, Network } from "../constants/index.js"
+import { WalletError } from "../errors/index.js"
 import type {
   FetchFunction,
   OxideEnvProfile,
@@ -41,7 +42,7 @@ export { OxideManifestValidationError } from "./validation.js"
 export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
-export { sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
+export { sipaFactoryFor, sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -141,6 +142,10 @@ export function assertProdOxideTuple(
     requireNonZeroL1Address(tuple.plainWithdrawalExecutor, "plainWithdrawalExecutor")
     requireNonZeroL2Address(tuple.l2Broadcaster, "l2Broadcaster")
     requireHttpUrl(tuple.resolverGatewayUrl, "resolverGatewayUrl")
+    // A deployment that serves a forwarding table names the operator whose record serves it.
+    if (tuple.forwardingTable !== undefined) {
+      requireNonZeroL1Address(tuple.resolverOperator, "resolverOperator")
+    }
     requireNonZeroL1Address(tuple.token, "token")
     requireNonZeroL1Address(tuple.portal, "portal")
     requireNonZeroL2Address(tuple.l2Token, "l2Token")
@@ -305,12 +310,17 @@ export function parseDeployment(entry: Record<string, unknown>): {
     entryPoint: optionalString(entry.entryPoint),
     ensDomain: optionalString(entry.ensDomain),
     sipaFactory: optionalString(entry.sipaFactory),
+    depositSIPAFactory: optionalString(entry.depositSIPAFactory),
+    registrationSIPAFactory: optionalString(entry.registrationSIPAFactory),
+    addPasskeySIPAFactory: optionalString(entry.addPasskeySIPAFactory),
     sipaRecoveryProtocol: sipaRecoveryProtocol(entry.sipaRecoveryProtocol),
     sipaResolver: optionalString(entry.sipaResolver),
     resolverProofVerifier: optionalString(entry.resolverProofVerifier),
     resolverGatewayUrl: optionalString(entry.resolverGatewayUrl),
+    resolverOperator: optionalString(entry.resolverOperator),
     depositSIPAImplementation: optionalString(entry.depositSIPAImplementation),
     registrationSIPAImplementation: optionalString(entry.registrationSIPAImplementation),
+    addPasskeySIPAImplementation: optionalString(entry.addPasskeySIPAImplementation),
     forwardingTable: optionalString(entry.forwardingTable),
     feeToken: optionalString(entry.feeToken),
     depositSubsidy: optionalString(entry.depositSubsidy),
@@ -457,7 +467,12 @@ function parseFeatures(value: unknown): readonly OxideFeature[] | undefined {
  * features names the factory on the bridge itself. Two such features for one bridge fail the entry: the escrow address
  * derives from the factory, so a guess could send a withdrawal to an escrow that no factory deploys.
  */
-function featureFactory(features: unknown, bridgeId: unknown, project: string, contract: string): string | undefined {
+function featureFactory(
+  features: unknown,
+  bridgeId: unknown,
+  project: string,
+  contract: string,
+): string | undefined {
   if (typeof bridgeId !== "string") return undefined
   const matches = (parseFeatures(features) ?? []).filter(
     (feature) => feature.project === project && Object.values(feature.bridges).includes(bridgeId),
@@ -658,7 +673,10 @@ export interface LoadOxideManifestOpts {
 export async function loadOxideManifestTuple(opts: LoadOxideManifestOpts): Promise<OxideEnvTuple> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const { tuple } = extractPinnedOxideEnvTuple(await response.json(), opts, pinnedEntryPolicy(opts))
   if (opts.network === Network.MAINNET) {
@@ -680,7 +698,10 @@ export async function loadOxideDeployment(
     ? load(opts.manifestUrl, { cache: opts.cache })
     : load(opts.manifestUrl))
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const pinned = pinnedOxideDeployment(await response.json(), opts, pinnedEntryPolicy(opts))
   if (opts.network !== Network.MAINNET) return pinned
@@ -703,9 +724,44 @@ export async function loadRetiredRollupSources(
 ): Promise<OxideEnvTuple[]> {
   const response = await (opts.fetchImpl ?? fetch)(opts.manifestUrl)
   if (!response.ok) {
-    throw new Error(`oxide manifest HTTP ${response.status} (${opts.manifestUrl})`)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${opts.manifestUrl})`,
+    )
   }
   const manifest = await response.json()
   const { tuple: pinned } = extractPinnedOxideEnvTuple(manifest, opts, pinnedEntryPolicy(opts))
   return retiredRollupSources(manifest, pinned)
+}
+
+async function fetchManifest(manifestUrl: string): Promise<unknown> {
+  const response = await fetch(manifestUrl)
+  if (!response.ok)
+    throw new WalletError(
+      "config.unread",
+      `oxide manifest HTTP ${response.status} (${manifestUrl})`,
+    )
+  return response.json()
+}
+
+/** Every bridge `manifestUrl` lists. A malformed entry is skipped. */
+export async function loadManifestBridges(manifestUrl: string): Promise<OxideEnvTuple[]> {
+  return oxideManifestEntries(await fetchManifest(manifestUrl)).flatMap((entry) => {
+    try {
+      return [parseDeployment(entry).tuple]
+    } catch {
+      return []
+    }
+  })
+}
+
+/** Every deployment the profile's manifest lists. On mainnet one that fails the mainnet gate is left out. */
+export async function loadManifestDeployments(config: {
+  oxideProfile: Pick<OxideEnvProfile, "manifestUrl">
+  network: Network
+}): Promise<OxideDeployment[]> {
+  return oxideManifestDeployments(
+    await fetchManifest(config.oxideProfile.manifestUrl),
+    pinnedEntryPolicy({ network: config.network }),
+  )
 }

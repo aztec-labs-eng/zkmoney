@@ -7,11 +7,16 @@ import {
   backupFailure,
   stateFailure,
   type BackupFailure,
-} from "../../../src/features/backupPasskey/backupFailure"
-import type { BackupScreen } from "../../../src/features/backupPasskey/backupScreen"
-import { failedSheet } from "../../../src/features/backupPasskey/screens/FailedScreen/failedSheet"
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
+import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
+import {
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../../../src/platform/auth/backupCreation"
 import { SignerKeyMismatchError } from "../../../src/platform/auth/webauthnSigning"
-import { signedRecord } from "../../support/backupAdd"
+import { browserAuthErrors } from "../../../src/platform/browserPlatform"
+import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const PLACE: BackupAddOptions = {
@@ -23,38 +28,66 @@ const PLACE: BackupAddOptions = {
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
+/** The browser's reads of the failures a sheet answers its own way, as the page's host binds them. */
+const ERRORS = {
+  passkey: { securityKeyWithoutPrf, sameManagerRefused },
+  authErrors: browserAuthErrors,
+}
+
 const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?: boolean } = {}) =>
-  failedSheet({ id: "failed", failure, canCancel: false, busy: false, checking: false, ...over })
+  failedSheet(
+    { id: "failed", failure, canCancel: false, busy: false, checking: false, ...over },
+    ERRORS,
+  )
 
 describe("failedSheet", () => {
   it("retries a closed prompt, back to the picker before an attempt is saved, else dropping it", () => {
-    expect(sheet(backupFailure(closed(), "add"), { under: OVER_PLACE })).toEqual({
+    expect(sheet(backupFailure(closed(), "add", BACKUP_PASSKEY), { under: OVER_PLACE })).toEqual({
       kind: "closed",
       primary: "retry",
       secondary: "back",
     })
-    expect(sheet(backupFailure(closed(), "fund"), { canCancel: true }).secondary).toBe("cancel")
+    expect(
+      sheet(backupFailure(closed(), "fund", BACKUP_PASSKEY), { canCancel: true }).secondary,
+    ).toBe("cancel")
   })
 
   it("sends a security key's refusal to the phone only where the picker offers it", () => {
-    const key = backupFailure(new BackupPasskeyRefusedError("key-no-prf"), "add")
+    const key = backupFailure(new BackupPasskeyRefusedError("key-no-prf"), "add", BACKUP_PASSKEY)
     expect(sheet(key, { under: OVER_PLACE }).primary).toBe("phone")
     expect(sheet(key).primary).toBe("retry")
     const onPhone = { ...OVER_PLACE, place: { ...PLACE, selected: "phone" as const } }
     expect(sheet(key, { under: onPhone }).primary).toBe("retry")
-    const unverified = backupFailure(new BackupPasskeyRefusedError("unverified"), "add")
+    const unverified = backupFailure(
+      new BackupPasskeyRefusedError("unverified"),
+      "add",
+      BACKUP_PASSKEY,
+    )
     expect(sheet(unverified, { under: OVER_PLACE }).primary).toBe("retry")
   })
 
+  it("returns a backup beside the sign-up passkey to the picker, with no retry", () => {
+    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add", BACKUP_PASSKEY)
+    expect(sheet(same, { under: OVER_PLACE })).toEqual({
+      kind: "refused",
+      primary: "back",
+      secondary: "close",
+    })
+    // With no picker under it, the only way on leaves the flow.
+    expect(sheet(same)).toEqual({ kind: "refused", secondary: "close" })
+  })
+
   it("offers no retry for a credential id the account cannot store, only dropping the attempt", () => {
-    const tooLong = backupFailure(new BackupCredentialIdLengthError(129), "approve")
+    const tooLong = backupFailure(new BackupCredentialIdLengthError(129), "approve", BACKUP_PASSKEY)
     expect(sheet(tooLong, { canCancel: true })).toEqual({ kind: "refused", primary: "cancel" })
   })
 
   it("always offers to read the keys again after another device's change", () => {
     const conflict = new BackupSetConflictError("keys", [], [])
-    expect(sheet(backupFailure(conflict, "add")).primary).toBe("keys")
-    expect(sheet(backupFailure(conflict, "approve"), { canCancel: true }).primary).toBe("keys")
+    expect(sheet(backupFailure(conflict, "add", BACKUP_PASSKEY)).primary).toBe("keys")
+    expect(
+      sheet(backupFailure(conflict, "approve", BACKUP_PASSKEY), { canCancel: true }).primary,
+    ).toBe("keys")
     expect(sheet(stateFailure("changed", signedRecord())).primary).toBe("keys")
   })
 
@@ -64,7 +97,7 @@ describe("failedSheet", () => {
       primary: "check",
       secondary: "cancel",
     })
-    expect(sheet(backupFailure(new Error("rpc"), "approve"))).toEqual({
+    expect(sheet(backupFailure(new Error("rpc"), "approve", BACKUP_PASSKEY))).toEqual({
       kind: "failed",
       primary: "retry",
       secondary: "report",
@@ -72,7 +105,7 @@ describe("failedSheet", () => {
   })
 
   it("offers no retry for a session key this browser recorded wrong", () => {
-    const mismatch = backupFailure(new SignerKeyMismatchError(), "approve")
+    const mismatch = backupFailure(new SignerKeyMismatchError(), "approve", BACKUP_PASSKEY)
     expect(sheet(mismatch, { canCancel: true })).toEqual({
       kind: "mismatch",
       primary: "cancel",

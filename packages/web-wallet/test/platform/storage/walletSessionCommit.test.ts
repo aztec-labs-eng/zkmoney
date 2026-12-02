@@ -1,14 +1,16 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { committed, pageOver, testCore, testPage } from "../../support/page"
-import { afterEach, describe, expect, it } from "vitest"
-import { signOut } from "../../../src/features/identity/signOut"
-import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
-  closeSession,
-  followSavedSession,
-  switchSession,
-  openedSession,
-} from "../../../src/session/session"
+  committed,
+  pageOver,
+  testCore,
+  testPage,
+  closeTestSession,
+  openedTestSession,
+} from "../../support/page"
+import { afterEach, describe, expect, it } from "vitest"
+import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
+import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
+import { followSavedSession, switchSession } from "../../../src/session/session"
 import { pageSessionDeps } from "../../../src/app/sessionDeps"
 import { cachedMsk } from "../../../src/platform/storage/activeStorage"
 
@@ -29,7 +31,7 @@ const saved = () => {
   }
 }
 
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 function gate() {
   let open!: () => void
@@ -166,7 +168,7 @@ describe("session commit against the wallet database", () => {
     )
     const anonymous = switchSession({ id: null, prefix: "" }, pageSessionDeps(testPage()))
     await service.commitSecret(input)
-    const open = openedSession.get()
+    const open = openedTestSession()
     expect(open).not.toBe(anonymous)
     expect(open?.registrations.view.get().loaded).toBe(true)
   })
@@ -185,7 +187,7 @@ describe("session commit against the wallet database", () => {
     expect(await commit).toBe(false)
     expect(await service.getSecretKey()).toBeUndefined()
     expect(saved()).toEqual({ storageId: null, credentialId: null, cache: null })
-    expect(openedSession.get()).toBe(anonymous)
+    expect(openedTestSession()).toBe(anonymous)
   })
 
   it("puts back the session a cancelled switch replaced", async () => {

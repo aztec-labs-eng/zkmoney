@@ -3,7 +3,6 @@
  * The boot path: `VITE_CONFIG_PROFILE_URL` names the profile that supplies the endpoints and the
  * contract snapshot.
  */
-import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   endpointDigest,
@@ -53,15 +52,14 @@ const MAINNET_ENV = {
   VITE_PREDICATE_CHAIN: "ethereum",
 }
 
-/** Answers the profile URL with `document`, and its features URL with none. */
-function serve(document: unknown, status = 200) {
+/** Answers the profile URL with `document`, and its features URL with `features`, else none. */
+function serve(document: unknown, status = 200, features?: unknown) {
   return vi.fn(async (input: RequestInfo | URL) => {
-    const features = String(input).includes("/features/")
-    return {
-      ok: !features && status < 400,
-      status: features ? 404 : status,
-      json: async () => document,
-    }
+    if (!String(input).includes("/features/"))
+      return { ok: status < 400, status, json: async () => document }
+    return features
+      ? { ok: true, status: 200, json: async () => features }
+      : { ok: false, status: 404, json: async () => document }
   }) as unknown as typeof fetch
 }
 
@@ -180,7 +178,6 @@ describe("profile mode", () => {
         ...PROFILE_ENV,
         VITE_NODE_URL: "http://env-node.test",
         VITE_L1_RPC_URL: "http://env-l1.test",
-        VITE_ACCOUNT_SERVICE_URL: "http://env-account.test",
         VITE_XMTP_ENV: "production",
       },
       serve(sandboxProfile()),
@@ -195,12 +192,12 @@ describe("profile mode", () => {
   it("routes only the browser-restricted local account-service port through the proxy", async () => {
     const profile = sandboxProfile()
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:5060"
-    const env = { ...PROFILE_ENV, VITE_ACCOUNT_SERVICE_URL: "http://env-account.test" }
-
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe("/svc/account")
 
     profile.versions["0.0.1"].accountServiceUrl = "http://localhost:8060"
-    expect((await boot(env, serve(profile))).config.accountServiceUrl).toBe("http://localhost:8060")
+    expect((await boot(PROFILE_ENV, serve(profile))).config.accountServiceUrl).toBe(
+      "http://localhost:8060",
+    )
   })
 
   it("leaves the analytics endpoint alone", async () => {
@@ -347,7 +344,6 @@ describe("a deployed bundle's empty-string env", () => {
     ...PROFILE_ENV,
     VITE_NODE_URL: "",
     VITE_L1_RPC_URL: "",
-    VITE_ACCOUNT_SERVICE_URL: "",
   }
 
   it("takes the profile's endpoints, not the empty strings", async () => {
@@ -718,19 +714,6 @@ describe("degradations", () => {
 
     await expect(boot(PROFILE_ENV, serve(profile))).rejects.toThrow(/is for network "testnet"/)
   })
-
-  it("vkey skew is reported and boot proceeds", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    const profile = sandboxProfile()
-    profile.versions["0.0.1"].vkeys.zkJwtVkeyHash = F32(7)
-
-    const result = await boot(PROFILE_ENV, serve(profile))
-
-    expect(result.zkJwtVkeySkew).toBe(true)
-    expect(result.config.nodeUrl).toBe("http://profile-node.test")
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(F32(7)))
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(ZKJWT_VKEY_HASH))
-  })
 })
 
 /**
@@ -995,6 +978,29 @@ describe("the v5 archive node", () => {
     ])
     expect(config.sourceRollupNodes?.get(PORTAL.toLowerCase())).toBe("https://archive.example")
   })
+
+  it.each([
+    ["names an archive node", { VITE_V5_ARCHIVE_NODE_URL: "https://archive.example" }],
+    ["names none", {}],
+  ])(
+    "reads the retired rollup through the v5Snapshot node, with no key, when the build %s",
+    async (_, archiveEnv) => {
+      const features = {
+        schemaVersion: "1",
+        profileId: "sandbox",
+        network: "sandbox",
+        features: { v5Snapshot: { nodeUrl: "https://snapshot.example" } },
+      }
+      const { config } = await boot(
+        { ...PROFILE_ENV, ...archiveEnv, VITE_NODE_API_KEY: "active-key" },
+        serve(withRetiredRollup(), 200, features),
+      )
+      expect(config.sourceRollups?.map((rollup) => rollup.nodeUrl)).toEqual([
+        "https://snapshot.example",
+      ])
+      expect(config.sourceRollupApiKey).toBeUndefined()
+    },
+  )
 
   it("keeps the retired rollup's own node when the build names none", async () => {
     const { config } = await boot(PROFILE_ENV, serve(withRetiredRollup()))

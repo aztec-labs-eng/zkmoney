@@ -27,7 +27,7 @@ operator-run path, where the funded key never leaves the operator's machine.)
 contracts shells out to `yarn install` + `forge build`.
 
 ```sh
-git clone --recurse-submodules -b main <repo-url> && cd obsidion-wallet   # the launch ships from main
+git clone --recurse-submodules -b main <repo-url> && cd zkmoney   # the launch ships from main
 pnpm i                            # installs deps AND inits the vendor/oxide submodule (prepare hook)
 node packages/oxide-build/scripts/build-oxide-tee.mjs  # builds @oxide/l1-contracts (yarn + forge under the hood; ~1 min cold)
 ```
@@ -130,7 +130,7 @@ oxide's env-registry manifest at runtime.
 
 - **`sponsorFPC` deploys but stays unfunded on mainnet** — it is an ungated (drainable) FPC, and
   no wallet pays through it, so mainnet bridges no float into it.
-- **`passwordFPC`** pays for the deploy itself and funds the oidc-jwk-cron JWK sync. It is
+- **`passwordFPC`** pays for the deploy itself. It is
   bootstrapped before the step graph rather than deployed by it. Its bridge record
   (`.deploy-state/<network>/passwordFpcBootstrap.json`, round-tripped through S3) is a marker
   before the L1 send and the claim once it mines: a run that finds a marker refuses rather than
@@ -160,8 +160,7 @@ those endpoints.
 There is no factory step in this runbook. Oxide owns the `OxideAccountFactory` on every network
 and publishes its address in their env-registry manifest; the deploy reads it from the manifest
 tuple, and wallets resolve the same field at runtime. Sponsorship and bundling are Pimlico-hosted,
-so no obsidion-owned L1 contract exists on mainnet at all — the self-mode `OxidePaymaster` that
-`deploy-and-fund.local.ts` deploys serves the anvil/sandbox dev stack only.
+so no obsidion-owned L1 contract exists on mainnet at all.
 
 Two failure modes stop a deploy by design:
 
@@ -177,12 +176,6 @@ Two failure modes stop a deploy by design:
   the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
   is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
   ClaimFPC instance. There is no adoption input and no tiebreaker.
-
-Before the steps run, the deploy reads `NameRegistry.registrationController()` and checks
-`isBeneficiary(fpcFunder)` for the pinned oxide tuple's funder. Only the NameRegistry owner adds a
-beneficiary, and oxide's name-core deploy registers its funder; the wallet deploy only verifies. A
-missing funder fails the deploy, which prints the owner and the `cast send … addBeneficiary` call
-for it. A manifest without a funder skips the check.
 
 ---
 

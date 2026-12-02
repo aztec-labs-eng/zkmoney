@@ -128,8 +128,7 @@ const BEFORE_SWEEP: ReadonlySet<SIPADepositPhase> = new Set([
   "broadcast",
 ])
 
-// eslint-disable-next-line no-restricted-syntax -- ZKM-1778
-const CREATIONS = new Set<SipaDepositEvent["type"]>([
+const CREATIONS: ReadonlySet<SipaDepositEvent["type"]> = new Set([
   "derived",
   "seeded",
   "rotationSeeded",
@@ -595,4 +594,9 @@ export function isUnfundedSipaDeposit(record: SipaDeposit): boolean {
     !record.sweepTxHash &&
     !record.inboxIndex
   )
+}
+
+/** The phase a deposit shows: an address nobody has sent to yet awaits funds, whatever its phase. */
+export function shownSipaPhase(record: SipaDeposit): SIPADepositPhase {
+  return isUnfundedSipaDeposit(record) ? "resolved" : record.phase
 }

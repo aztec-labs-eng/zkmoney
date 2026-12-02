@@ -28,21 +28,46 @@ export interface EngineBalance {
 
 /**
  * Where a sign-in the page has taken stands: `waiting` for the wallet to boot, `finding` the
- * account on L1, `clearing` another account's data from the PXE, then `opening` the account in it.
+ * account on L1, `needsTag` while the person types the account's @tag, which the passkey does not
+ * carry, `clearing` another account's data from the PXE, then `opening` the account in it.
  */
-export type SignInStep = "waiting" | "finding" | "clearing" | "opening"
+export type SignInStep = "waiting" | "finding" | "needsTag" | "clearing" | "opening"
 
 /** The sign-in the page runs, from the passkey's answer until the account opens or it fails. */
 export interface EngineSignIn {
   step: SignInStep
   /** When the step began, in ms since the epoch, by the phone's clock. */
   since: number
+  /** At `needsTag`, the last tag typed, which is not the account's. */
+  wrongTag?: string
+  /** The key the app kept opens the account: no passkey answered. */
+  kept?: true
+}
+
+/**
+ * What opens the account a passkey signed in without the passkey, its master key among it. The
+ * page hands it to the app, which keeps it on the phone while the phone has a screen lock, and the
+ * app hands it back on a later launch (docs/mobile/README.md, "Where keys rest"). It never reaches
+ * the app's JavaScript.
+ */
+export interface KeptAccount {
+  version: 1
+  /** The account's master key, 0x-prefixed hex. */
+  msk: string
+  address: string
+  /** The key of the passkey that signed in, 64 bytes x‖y hex. */
+  pubkeyHex: string
+  /** Every key the account lists. */
+  passkeys: readonly string[]
+  tag: string
+  /** The passkey that signed in, base64url: it signs the account's payments. */
+  credentialId: string
 }
 
 /** The account a sign-in opened. */
 export interface SignedInAccount {
   address: string
-  /** Its name, when the passkey carries the one the account registered. */
+  /** Its name: the one the passkey carries, else the one the person typed at `needsTag`. */
   tag?: string
 }
 
@@ -51,6 +76,19 @@ export interface AccountRequests {
   blockNumber: { params: null; result: number }
   /** Finds the account the passkey opens and registers it in the PXE. It sends nothing. */
   signIn: { params: PasskeyAssertion; result: SignedInAccount }
+  /**
+   * Opens the account the app kept, without its passkey. The app hands the key to the page itself,
+   * so its JavaScript never sends this. A key that opens no account here is deleted.
+   */
+  reopen: { params: KeptAccount; result: SignedInAccount }
   /** Deletes the PXE's data and reloads the page. A failed delete still reloads it. */
   signOut: { params: null; result: null }
+  /**
+   * Answers a sign-in at `needsTag`. `confirmTag` opens the account when `tag` is its own, and
+   * sets `wrongTag` when it is not. `cancel` ends the sign-in with `aborted`.
+   */
+  signInAction: {
+    params: { action: "confirmTag"; tag: string } | { action: "cancel" }
+    result: null
+  }
 }

@@ -2,8 +2,8 @@
  * The reader runs against a real viem client over an in-memory `eth_getLogs`, so the event filter
  * is encoded to topics and the portal's `WithdrawalOrRefund` logs are decoded exactly as on L1.
  */
-import { OxidePortalAbi } from "@oxide/l1-contracts"
-import { StablecoinWithdrawalExecutorAbi } from "@oxide/l1-contracts/artifacts.js"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { StablecoinWithdrawalExecutorAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   type Hex,
   type PublicClient,
@@ -16,7 +16,7 @@ import {
 } from "viem"
 import { describe, expect, it, vi } from "vitest"
 
-import { MAINNET_WETH } from "@oxide/oxide-client/executors/stablecoin_withdrawal_quote.js"
+import { MAINNET_WETH } from "@obsidion/app-client/executors/stablecoin_withdrawal_quote.js"
 import { L1WithdrawalFinalizationReader } from "../../../src/oxide/withdrawal/withdrawalFinalization.js"
 import { getLogs, type HeldLog, type LogFilter } from "../../utils/memoryLogs.js"
 

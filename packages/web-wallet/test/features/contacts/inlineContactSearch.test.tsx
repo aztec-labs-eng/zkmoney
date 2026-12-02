@@ -1,23 +1,21 @@
 // Guards: no save of a changed or cancelled verification; a stale lookup never wins.
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { setIdentity } from "../../support/identity"
+import { assignReads } from "../../support/fakeReads"
 import type { RegistryTagResolution } from "@obsidion/front-core"
 
-const mocks = vi.hoisted(() => ({
-  resolve: vi.fn(),
-  fresh: vi.fn(),
-  probe: vi.fn(),
-}))
-vi.mock("../../../src/features/registration/nameAvailability", () => ({
-  probeNameAvailability: mocks.probe,
-}))
-vi.mock("../../../src/features/contacts/registryResolution", () => ({
-  resolveTagViaRegistry: mocks.resolve,
-  resolveTagForCommit: mocks.fresh,
-}))
-import { useInlineContactSearch } from "../../../src/features/contacts/useInlineContactSearch"
+import { useSession } from "../../../src/session/session"
+import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
+import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import { closeTestSession, pageRoot } from "../../support/page"
+
+const mocks = { resolve: vi.fn(), fresh: vi.fn() }
 
 const hit = (address = "0xalice"): RegistryTagResolution => ({
   status: "resolved",
@@ -37,9 +35,15 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 let current: ReturnType<typeof useInlineContactSearch>
+let seen: string[] = []
 const rows: [] = []
 function Probe({ query }: { query: string }) {
-  current = useInlineContactSearch(rows, query)
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  current = useInlineContactSearch(session, search, rows, query)
+  seen.push(`${query}:${current.panel.kind}`)
   return (
     <p>
       {current.panel.kind} {current.isSaving ? "busy" : "ready"} {current.saveError}
@@ -49,15 +53,17 @@ function Probe({ query }: { query: string }) {
 
 const { openTestSession } = await import("../../support/session")
 const { testContacts } = await import("../../support/contacts")
-const { closeSession } = await import("../../../src/session/session")
 let add: MockInstance
 beforeEach(async () => {
   const contacts = testContacts()
   add = vi.spyOn(contacts, "addEntry")
-  openTestSession({ contacts })
+  assignReads(openTestSession({ contacts }).page.chain, {
+    resolveTag: (tag: string, { fresh }: { fresh: boolean }) =>
+      (fresh ? mocks.fresh : mocks.resolve)(tag),
+  })
   await setIdentity({ handle: "me" })
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 describe("shared inline contact verification", () => {
   let root: Root
@@ -74,13 +80,13 @@ describe("shared inline contact verification", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    seen = []
     mocks.resolve.mockResolvedValue(hit())
     mocks.fresh.mockResolvedValue(hit())
     add.mockResolvedValue(undefined)
-    mocks.probe.mockResolvedValue({ status: "unknown", grantValid: false, grantBound: false })
     container = document.createElement("div")
     document.body.append(container)
-    root = createRoot(container)
+    root = pageRoot(container)
   })
   afterEach(() => {
     act(() => root.unmount())
@@ -119,6 +125,19 @@ describe("shared inline contact verification", () => {
       expect(add).not.toHaveBeenCalled()
     },
   )
+
+  it("keeps showing a typed-back tag's answer while it is read again", async () => {
+    await resolveQuery("alice")
+    const reread = deferred<RegistryTagResolution>()
+    mocks.resolve.mockReturnValue(reread.promise)
+    await resolveQuery("alicex")
+    seen = []
+    await resolveQuery("alice")
+    expect(mocks.resolve.mock.calls.map(([tag]) => tag)).toEqual(["alice", "alicex", "alice"])
+    await act(async () => reread.resolve(hit()))
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.filter((s) => s !== "alice:add-offer")).toEqual([])
+  })
 
   it("keeps the latest result across repeated edits with an earlier lookup in flight", async () => {
     const earlier = deferred<RegistryTagResolution>()

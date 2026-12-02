@@ -19,6 +19,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { logger } from "../../../utils/logger"
+import { WalletError } from "../../../engine/errors"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -74,11 +75,10 @@ export class RecordStorage<TRecord> {
   /**
    * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
    * tick's applyJobStatus) can't interleave their
-   * JSON.stringify → setItem round trips. Each mutation chains onto the
-   * previous one via this promise; failures are caught inside `persist()`
-   * so one bad write doesn't poison the chain.
+   * JSON.stringify → setItem round trips. Each mutation waits for the
+   * previous one to settle, so one bad write doesn't poison the chain.
    */
-  private persistChain: Promise<void> = Promise.resolve()
+  private persistChain: Promise<unknown> = Promise.resolve()
 
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
@@ -121,7 +121,7 @@ export class RecordStorage<TRecord> {
         if (raw !== null) {
           const parsed: unknown = JSON.parse(raw)
           if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-            throw new Error("not a record map")
+            throw new WalletError("storage.unavailable", "not a record map")
           // Every saved row is checked before any reaches memory: a rejected load leaves nothing
           // behind for the retry to mistake for a newer write.
           const loaded = new Map<string, TRecord>()
@@ -155,8 +155,8 @@ export class RecordStorage<TRecord> {
       this.committed = new Map(this.records)
       // `normalize` rewrites memory only. Without this write-back the stale at-rest copy — the keys
       // a normalizer exists to drop — survives until some unrelated mutation happens to rewrite it.
-      // Best-effort: a store that cannot persist here still serves the normalized records.
-      if (rewritten) await this.persist().catch(() => {})
+      // Never strict: a store that cannot persist here still serves the normalized records.
+      if (rewritten) await this.persist(false)
     })()
 
     await this.loadPromise
@@ -186,8 +186,8 @@ export class RecordStorage<TRecord> {
    * interleave setItem calls (which would last-write-win against each other).
    */
   private persist(strict: boolean = this.strict): Promise<void> {
-    const next = this.persistChain.catch(() => {}).then(() => this.doPersist(strict))
-    this.persistChain = next
+    const next = this.persistChain.then(() => this.doPersist(strict))
+    this.persistChain = Promise.allSettled([next])
     return next
   }
 

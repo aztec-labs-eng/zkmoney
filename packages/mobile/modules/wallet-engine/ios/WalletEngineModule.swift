@@ -9,12 +9,13 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onEngineRequest", "onEngineLifecycle")
+    Events("onState", "onStores", "onEngineRequest", "onEngineLifecycle")
 
     /// Resolves with the engine's last state, as JSON, or nil before its first.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
       let host = Self.host(self)
       host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
+      host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
       return host.state
     }
 
@@ -37,8 +38,9 @@ public final class WalletEngineModule: Module {
 
     AsyncFunction("request") {
       @MainActor (method: String, params: String) async throws -> String in
-      // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
-      // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+      // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+      // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+      // passkey's answer or the key the phone kept.
       #if !DEBUG
       if Self.recorded.contains(method) {
         throw Exception(
@@ -86,9 +88,17 @@ public final class WalletEngineModule: Module {
       let (reply, created) = try await host.creator.approving {
         try await host.request(method: method, params: params)
       }
+      // A sign-up that failed after its passkey tries again with that passkey, which the page
+      // doesn't create again.
+      let signingUp = method == "signUp"
+      let credential = created ?? (signingUp ? Self.signUpPasskey : nil)
+      if signingUp { Self.signUpPasskey = Self.accepted(reply) ? nil : credential }
       // The page creates a passkey only while no account is signed in, and the account that
-      // follows opens with it.
-      if Self.accepted(reply), let created { host.signer.credential = created }
+      // follows opens with it. A sign-up's account is the one the phone remembers.
+      if Self.accepted(reply), let credential {
+        host.signer.credential = credential
+        if signingUp { Self.remember(reply, credential.base64url, signingUp: true) }
+      }
       return reply
     }
 
@@ -97,14 +107,61 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
-    /// The account the phone remembers, `{ tag, credentialId }` in JSON, or nil. Read at once, so
-    /// the app can greet it on its first frame.
-    Function("rememberedAccount") { () -> String? in
-      RememberedAccount.read()?.json
+    /// The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
+    /// used first. Read at once, so the app can offer them on its first frame.
+    Function("rememberedAccounts") { () -> String in
+      RememberedAccount.json(RememberedAccount.read()) ?? "[]"
     }
 
-    Function("forgetRememberedAccount") {
-      RememberedAccount.write(nil)
+    /// Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
+    /// account's, so it goes with that account.
+    Function("forgetRememberedAccount") { (credentialId: String) in
+      let remembered = RememberedAccount.read()
+      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
+    }
+
+    /// The account `tag` has registered its @tag, so the way in lists it with the others.
+    Function("rememberRegistered") { (tag: String) in
+      RememberedAccount.write(RememberedAccount.registered(tag, in: RememberedAccount.read()))
+    }
+
+    /// Whether the phone keeps an account that opens with Face ID or Touch ID. Read at once, so the
+    /// launch knows whether to show the passkey sheet.
+    Function("keepsAccount") { () -> Bool in
+      KeptAccount.shared.keeps()
+    }
+
+    /// How this phone checks its owner, `{ kind, ready }`, or nil without Face ID or Touch ID.
+    Function("unlockMethod") { () -> [String: Any]? in
+      UnlockMethod.current()
+    }
+
+    /// Asks for Face ID or Touch ID once the app is in front, then hands the account the phone kept
+    /// to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+    /// its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+    /// `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keychain to the
+    /// page, never to JavaScript.
+    AsyncFunction("openKeptAccount") { @MainActor () async throws -> [String: String] in
+      let host = try Self.started()
+      await Self.untilActive()
+      let record: String
+      switch try await KeptAccount.shared.open() {
+      case .record(let opened): record = opened
+      case .none: return ["outcome": "none"]
+      case .cancelled: return ["outcome": "cancelled"]
+      case .fallback: return ["outcome": "fallback"]
+      case .invalidated: return ["outcome": "invalidated"]
+      }
+      try await host.untilLoaded()
+      let reply = try await host.request(method: "reopen", params: record)
+      if Self.accepted(reply), let id = KeptAccount.credential(in: record),
+        let credential = Data(base64url: id)
+      {
+        host.signer.credential = credential
+        Self.remember(reply, id)
+      }
+      return ["outcome": "opened", "reply": reply]
     }
 
     /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
@@ -123,11 +180,7 @@ public final class WalletEngineModule: Module {
 
     /// The app's version and build number, from its bundle.
     Function("appVersion") { () -> [String: String] in
-      let info = Bundle.main.infoDictionary ?? [:]
-      return [
-        "version": info["CFBundleShortVersionString"] as? String ?? "",
-        "build": info["CFBundleVersion"] as? String ?? "",
-      ]
+      AppVersion.bundled.fields
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
@@ -166,25 +219,29 @@ public final class WalletEngineModule: Module {
   }
 
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
-  private static let creating: Set<String> = ["createPasskey"]
-  /// The page's requests that take a recorded passkey answer, which a release build refuses.
-  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord"]
+  private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The passkey a sign-up created whose account the page has not opened yet.
+  @MainActor private static var signUpPasskey: Data?
+  /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+  /// release build refuses from JavaScript.
+  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]
 
-  /// Remembers the account a sign-in by `credential` opened, as its reply says.
-  private static func remember(_ reply: String, _ credential: String) {
+  /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.
+  private static func remember(_ reply: String, _ credential: String, signingUp: Bool = false) {
     RememberedAccount.write(
       RememberedAccount.after(
-        reply: reply, credentialId: credential, remembered: RememberedAccount.read()))
+        reply: reply, credentialId: credential, signingUp: signingUp,
+        remembered: RememberedAccount.read()))
   }
 
   /// Whether the page's reply, an `EngineReply`, says the request went through.
-  private static func accepted(_ reply: String) -> Bool {
+  static func accepted(_ reply: String) -> Bool {
     let fields = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
     return fields?["ok"] as? Bool == true
   }
 
   @MainActor
-  private static func started() throws -> EngineHost {
+  static func started() throws -> EngineHost {
     guard let host else {
       throw Exception(
         name: "WalletEngineNotStarted", description: "The wallet engine has not started.")
@@ -199,6 +256,16 @@ public final class WalletEngineModule: Module {
     let host = EngineHost(send: { [weak module] name, body in module?.sendEvent(name, body) })
     Self.host = host
     return host
+  }
+
+  /// Returns once the app is in front: Face ID asks nothing of an app in the background, as when
+  /// iOS replaced the page while the app was away.
+  @MainActor
+  private static func untilActive() async {
+    let active = NotificationCenter.default.notifications(
+      named: UIApplication.didBecomeActiveNotification)
+    guard UIApplication.shared.applicationState != .active else { return }
+    for await _ in active { return }
   }
 
   @MainActor

@@ -4,6 +4,7 @@
  * the user was doing and how it ended. Nothing here throws into, waits on, or changes a ceremony.
  */
 
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type {
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
@@ -147,7 +148,7 @@ export type PasskeyAttemptHandle = {
 }
 
 export type PasskeyTelemetryOptions = {
-  /** The front's transport. Called synchronously; whatever it throws or rejects is ignored. */
+  /** The front's transport. Called synchronously; whatever it throws or rejects is logged. */
   send: (props: PasskeyCeremonyProps) => void
   /** The front's own error names and tests, tried after the policy's. */
   extraNames?: Readonly<Record<string, PasskeyClassification>>
@@ -245,12 +246,9 @@ const UNKNOWN_ENVIRONMENT: PasskeyTelemetryEnvironment = {
 const listed = <T extends string>(values: readonly T[], value: unknown): value is T =>
   (values as readonly unknown[]).includes(value)
 
+/** Tracker work never reaches a ceremony: a throw is logged and yields nothing. */
 function quiet<T>(action: () => T): T | undefined {
-  try {
-    return action()
-  } catch {
-    return undefined
-  }
+  return bestEffortSync("unknown", action, undefined)
 }
 
 const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())
@@ -281,11 +279,11 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   const pageHideTarget = options.pageHideTarget ?? defaultPageHideTarget()
 
   let environment: PasskeyTelemetryEnvironment | undefined
-  quiet(() =>
-    Promise.resolve((options.environment ?? defaultEnvironment)()).then(
-      (value) => void (environment = value ?? environment),
-      () => {},
-    ),
+  void bestEffort(
+    "unknown",
+    (async () => {
+      environment = (await (options.environment ?? defaultEnvironment)()) ?? environment
+    })(),
   )
 
   const calls = new WeakMap<object, Call>()
@@ -304,13 +302,12 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
 
   let platformAuthenticator: PasskeyPlatformAuthenticator | undefined
   if (quiet(syncEnvironment)?.posture === "phone") {
-    quiet(() =>
-      Promise.resolve((options.platformAuthenticator ?? currentPlatformAuthenticator)()).then(
-        (value) => {
-          if (listed(PASSKEY_PLATFORM_AUTHENTICATORS, value)) platformAuthenticator = value
-        },
-        () => {},
-      ),
+    void bestEffort(
+      "unknown",
+      (async () => {
+        const value = await (options.platformAuthenticator ?? currentPlatformAuthenticator)()
+        if (listed(PASSKEY_PLATFORM_AUTHENTICATORS, value)) platformAuthenticator = value
+      })(),
     )
   }
 
@@ -450,7 +447,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       ...(listed(PASSKEY_NATIVE_LOCKS, lockGet) ? { native_lock_get: lockGet } : {}),
       ...passkeyEnvironmentPropsFor(env),
     }
-    quiet(() => Promise.resolve(options.send(props)).catch(() => {}))
+    void bestEffort("unknown", (async () => options.send(props))())
   }
 
   /** An assertion naming exactly one credential this tracker knows; anything else is unknown. */

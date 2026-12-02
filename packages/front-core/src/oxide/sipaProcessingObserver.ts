@@ -7,6 +7,7 @@
  * It also remembers, per deposit, the last confirmed reason a manual sweep cannot land (`SipaSweepBlocker`), and keeps
  * it until a later read shows it is gone. The memory lives for the session.
  */
+import { bestEffort } from "@obsidion/core/errors"
 import { parseUnits, type Address } from "viem"
 import type { SipaPortalTerms } from "@obsidion/sdk"
 import type { RecordSet } from "../engine/store/persistentStore"
@@ -328,7 +329,7 @@ export function createSipaProcessingObserver(
     const entry = termsOf(record)
     if (entry) {
       const before = entry.get()
-      await entry.read().catch(() => undefined)
+      await bestEffort("unknown", entry.read())
       if (entry.get() !== before) lookups += 1
       const portal = portalOf(record)
       if (typeof portal === "object" && isAwaitingSweep(record)) {

@@ -4,14 +4,17 @@
  * rather than keeping them for the life of a deposit.
  */
 import type { Address, PublicClient } from "viem"
-import { OxidePortalAbi, readForwardingTableRow, type SipaIntent } from "@oxide/l1-contracts"
+import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
+import { readForwardingTableRow } from "@obsidion/l1-contracts/forwarding_table.js"
+import type { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 
 /** The forwarding-table row a sweep routes through. */
 export interface SipaRoute {
   forwardingTable: Address
   /** The token the sweep settles in: the row's key. */
   token: Address
-  intent: SipaIntent
+  /** What the table keys the SIPA's rows by: its factory, or its intent on the intent factory's table. */
+  rowKey: Address | SipaIntent
 }
 
 export interface SipaPortalTerms {
@@ -33,7 +36,7 @@ export async function readSipaPortalTerms(
     client as never,
     route.forwardingTable,
     route.token,
-    route.intent,
+    route.rowKey,
   )
   if (!row) {
     throw new Error(

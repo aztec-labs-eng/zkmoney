@@ -2,12 +2,37 @@ import { isAddress, type Address } from "viem"
 
 import { isZeroAddress } from "../../utils/validate"
 
-import { L1_PLACEHOLDER_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
+import { UNLABELED_L1_NAME, isUserLabel, type Contact, type Contacts } from "./contacts"
 import type { EnsNames } from "../../core/services/ens"
 import { bestEffort, WalletError } from "../errors"
 import { task, type Task } from "../runtime/runtime"
+import type { RecordSet } from "../store/persistentStore"
 
 const UNKNOWN_PROVIDER = "unknown"
+
+/** Provider slug of the saved ether.fi Cash address; a real slug, so it never collapses into a manual row. */
+export const ETHERFI_PROVIDER = "etherfi"
+
+export const isEtherfiContact = (entry: Contact) =>
+  entry.addressKind === "ethereum-l1" && entry.l1Wallet?.provider === ETHERFI_PROVIDER
+
+/** The most recently used live ether.fi Cash address of `book`; undefined while it reads. */
+export function savedEtherfiAddress({
+  records,
+  loaded,
+  failed,
+}: RecordSet<Contact>): Address | null | undefined {
+  if (failed) return null
+  if (!loaded) return undefined
+  // A removed row is a tombstone that a later save revives.
+  const [row] = records
+    .filter((e) => {
+      const w = e.l1Wallet
+      return isEtherfiContact(e) && !!w && (!w.deletedAt || (w.lastUsedAt ?? 0) > w.deletedAt)
+    })
+    .sort((a, b) => (b.l1Wallet!.lastUsedAt ?? 0) - (a.l1Wallet!.lastUsedAt ?? 0))
+  return row ? (row.address as Address) : null
+}
 
 export interface UpsertDepositL1WalletContactParams {
   address: string
@@ -36,7 +61,7 @@ export async function upsertDepositL1WalletContact(
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const provider = walletProvider?.trim() || UNKNOWN_PROVIDER
-  const displayName = walletName?.trim() || L1_PLACEHOLDER_NAME
+  const displayName = walletName?.trim() || UNLABELED_L1_NAME
   const imageUrl = walletImageUrl ?? undefined
 
   await bestEffort(
@@ -71,7 +96,7 @@ export async function upsertSavedL1WalletContact(
   if (!isAddress(address) || isZeroAddress(address)) return
 
   const labeled = isUserLabel(name)
-  const displayName = labeled ? name!.trim() : L1_PLACEHOLDER_NAME
+  const displayName = labeled ? name!.trim() : UNLABELED_L1_NAME
 
   await bestEffort(
     "unknown",
@@ -121,7 +146,7 @@ export interface UpdateSavedL1WalletContactParams {
   /** Identity of the row being edited. */
   originalAddress: string
   provider: string
-  /** New values. An empty/placeholder name clears back to "External Wallet". */
+  /** New values. An empty/placeholder name clears back to `UNLABELED_L1_NAME`. */
   address: string
   name?: string | null
 }

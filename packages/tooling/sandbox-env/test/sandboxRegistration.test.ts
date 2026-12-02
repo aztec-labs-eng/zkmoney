@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { REGISTRATION_SWEEP_FEE } from "@oxide/l1-contracts"
+import { REGISTRATION_SWEEP_FEE } from "@obsidion/l1-contracts/deploy/index.js"
 import { REGISTRATION_ASK_DEPOSIT_TOTAL } from "@obsidion/core/constants"
 import {
   assertSandboxRegistrationPricing,

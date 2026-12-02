@@ -22,6 +22,8 @@ export interface FoundTag {
   payable: boolean
   /** The account it names, when it is payable. */
   address?: string
+  /** It names an account still on a retired rollup, which a payment would not reach. */
+  notUpgraded?: true
 }
 
 export interface Payment {
@@ -31,12 +33,12 @@ export interface Payment {
   note?: string
 }
 
-/** A transaction the node has taken. It is not in a block yet. */
+/** A transaction its Operation holds the hash of. It is not in a block yet. */
 export interface Sent {
   txHash: string
 }
 
-/** The steps before the node has a payment's transaction. */
+/** The steps before a payment's Operation holds its transaction's hash. */
 export type PaymentRunningStep =
   /** The page reads the payee, the fee and the token's co-signer, and builds the transaction. */
   | "preparing"
@@ -47,58 +49,75 @@ export type PaymentRunningStep =
   /** The app's native prover returned the proof, and the page sends the transaction. */
   | "sending"
 
-export type PaymentStep = PaymentRunningStep | "sent" | "settled" | "failed"
+/**
+ * The payment the page runs, or ran last, as far as only the page knows it: its steps before its
+ * Operation holds the transaction's hash, a paylink's address, and a failure its Operation never
+ * recorded. The app joins it with the account's Operations, which say how the transaction ended
+ * (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and leaves
+ * no payment.
+ */
+export interface PaymentRun {
+  /** The request that pays: a send to a name, a paylink, a paylink's claim, or a withdrawal. */
+  kind: BusyWork
+  /** The `flow` of the Operation the payment records. */
+  flow: string
+  /** Decimal text in whole tokens, as the request gave it. */
+  amount: string
+  /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
+  tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
+  /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
+  startedAt: number
+  /** The last step the page heard, and when it began. */
+  step: PaymentRunningStep
+  since: number
+  /**
+   * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a block,
+   * for up to five minutes.
+   */
+  waitsForLast?: true
+  /** A paylink's address, from when the create names it, before its passkey prompt. */
+  url?: string
+  /** Why it failed, in `step`. Its Operation, when it has one, may say so too. */
+  failure?: EngineFailure
+  /**
+   * An earlier page ran it, and this page rebuilt it from its Operation after the page or the app
+   * restarted. `since` is then when its proof began, the nearest the Operation tells to when the
+   * node took it.
+   */
+  restored?: true
+}
 
 /**
- * The payment the account runs, or the last it ran, from its request until its transaction is in a
- * block (docs/mobile/README.md, "Paying and requesting"). A closed passkey sheet sends nothing and
- * leaves no payment.
+ * A payment the person confirmed while the last one waited for its block. The app asks the page
+ * for it once that one lands (docs/mobile/README.md, "Paying and requesting").
  */
-export type EnginePayment = {
-  /** The request that pays: a send to a name, or a paylink. */
+export interface QueuedPayment {
   kind: BusyWork
-  /** Decimal text in whole tokens, as the request gave it. */
+  /** Decimal text in whole tokens, as the person typed it. */
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
-  /** When the step began, in ms since the epoch, by the phone's clock. */
-  since: number
-} & (
-  | {
-      step: PaymentRunningStep
-      /**
-       * Only in `preparing`: the sdk holds the payment until the last one's transaction is in a
-       * block, for up to five minutes.
-       */
-      waitsForLast?: true
-    }
-  /** The node has the transaction. It is not in a block yet. */
-  | { step: "sent"; txHash: string }
-  /**
-   * `inBlock` when the transaction is in a block, and the page takes the next payment. False once
-   * five minutes passed with the transaction neither in a block nor dropped: the page still watches
-   * it and takes no payment, until it is in one, settled again, or reverted or dropped, failed.
-   */
-  | { step: "settled"; txHash: string; inBlock: boolean }
-  /** `during` is the step it failed in: a transaction the node dropped fails during `sent`. */
-  | {
-      step: "failed"
-      during: PaymentRunningStep | "sent"
-      failure: EngineFailure
-      txHash?: string
-    }
-)
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
+}
 
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
   /**
-   * Sends the amount to the account `tag` names, and adds them to the contact book. It asks the
-   * app for one signature.
+   * A link that asks for the amount, or for any amount when it is blank. It sends nothing. `id` is
+   * its Activity item's.
    */
-  send: { params: Payment & TagQuery; result: Sent }
-  /** Puts the amount in a link that whoever holds it can claim. It asks for one signature. */
-  createPaylink: { params: Payment; result: Sent & { url: string } }
-  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
-  createRequestLink: { params: Payment; result: { url: string } }
+  createRequestLink: { params: Payment; result: { url: string; id: string } }
+  /**
+   * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
+   * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it
+   * out, for a queued payment the person cancelled. It sends nothing.
+   */
+  queueAction: {
+    params: ({ action: "hold" } & QueuedPayment) | { action: "forget" }
+    result: null
+  }
 }

@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { profiler } from "../../src/profiling"
+import { Profiler } from "../../src/profiling"
 import { installFetchInterceptor } from "../../src/profiling/interceptors"
+
+/** The suite's profiler, as the panel builds one for its page. */
+const profiler = new Profiler()
 
 /** One recording, so a test asserts on the spans its own body produced. */
 async function record(run: () => Promise<void> | void) {

@@ -1,4 +1,4 @@
-/** `{amount}` is dollars and `{tag}` a tag with its @. */
+/** `{amount}` is dollars and `{tag}` a tag with its @, or a withdrawal's short address. */
 export const copy = {
   beat: { proving: "Proving privately…", sending: "Sending…" },
   sent: "Sent to {tag}",
@@ -8,6 +8,10 @@ export const copy = {
   unconfirmedLink: "Your paylink is not confirmed yet. New payments wait until it does.",
   failed: "The payment didn't go through.",
   failedLink: "The paylink didn't go through.",
-  failedBody: "Your funds stay where they are.",
+  failedBody: "Your money stays where it is.",
+  /** A payment the person queued, which a restart of the page or the app dropped before it went. */
+  dropped: "Your {amount} payment to {tag} wasn't sent.",
+  droppedLink: "Your {amount} paylink wasn't created.",
+  droppedBody: "zk.money restarted before it could complete. Your money stays on your account.",
   tryAgain: "Try again",
 }

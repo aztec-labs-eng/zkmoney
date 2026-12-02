@@ -13,6 +13,8 @@ const glyphs = {
   "arrow-up-right-bold": redesignIcons["arrow-up-right-bold"],
   "chevron-right": redesignIcons["caret-right"],
   "chevron-left": redesignIcons["caret-left"],
+  "chevron-down": icons["chevron-down"],
+  "chevron-up": icons["chevron-up"],
   "close": redesignIcons.x,
   "x-bold": redesignIcons["x-bold"],
   "circle-notch": redesignIcons["circle-notch-bold"],
@@ -30,6 +32,7 @@ const glyphs = {
   "settings": phoneIcons.settings,
   "eye-off": icons["eye-off"],
   "person": redesignIcons.user,
+  "users": redesignIcons.users,
   "check": redesignIcons["check-bold"],
   "clock": icons.clock,
   "clock-outline": icons["clock-outline"],
@@ -40,6 +43,7 @@ const glyphs = {
   "reply-slash": icons["reply-slash"],
   "double-check": icons["double-check"],
   "pencil": icons.pencil,
+  "chat-bubble": icons["chat-bubble"],
   "trash": icons.trash,
   "user-follow": icons["user-follow"],
   "user-unfollow": icons["user-unfollow"],
@@ -49,6 +53,7 @@ const glyphs = {
   "fingerprint": icons.fingerprint,
   "hourglass": icons.hourglass,
   "scan": icons.scan,
+  "bell": phoneIcons.bell,
 } satisfies Record<string, IconGlyph>
 
 export type IconName = keyof typeof glyphs

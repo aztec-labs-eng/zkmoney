@@ -1,13 +1,10 @@
 /** Guards: /claim resumes a funded registration, starting the token only for a link-funded one. */
 import { act, Component, type ReactNode } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
-
-const h = vi.hoisted(() => ({
-  fireEvent: vi.fn(),
-}))
+import { closeTestSession, pageRoot } from "../../support/page"
 
 async function reactMock(
   importOriginal: () => Promise<typeof import("@obsidion/front-core/react")>,
@@ -29,16 +26,9 @@ vi.mock("../../../src/session/l1Wallet", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/session/l1Wallet")>()),
   getL1Clients: vi.fn(),
 }))
-vi.mock("../../../src/ui/screening", () => ({
+vi.mock("../../../src/ui/parts/screening", () => ({
   ScreeningNotice: () => null,
   useScreenedAddress: () => ({ verdict: null, cleared: true, rescreen: vi.fn() }),
-}))
-vi.mock("../../../src/lib/analytics", () => ({
-  fireEvent: h.fireEvent,
-  fireOnboardingEvent: h.fireEvent,
-  reportLanding: vi.fn(),
-  lapTimer: () => () => 0,
-  failureCode: () => "err",
 }))
 // The DS drags in liquid-glass optics jsdom can't render; these tests are about what mounts.
 vi.mock("@obsidion/web-ds", () => ({
@@ -77,7 +67,7 @@ vi.mock("@obsidion/web-ds", () => ({
   NumberedStepRow: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 
-const { ClaimRoute } = await import("../../../src/features/paylink/PaylinkOnboardingScreen")
+const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
@@ -90,6 +80,8 @@ async function seedPending(funding: "paylink" | "external") {
     tag: "taga",
     nameHash: `0x${"77".repeat(32)}`,
     l2Address: L2_ADDRESS,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     l1ChainId: 11155111,
     sipaAddress: "0x00000000000000000000000000000000000000c3",
     fee: "500000000000000000",
@@ -127,7 +119,6 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
 let container: HTMLDivElement
 let root: Root
 
-const { closeSession } = await import("../../../src/session/session")
 const { openTestSession } = await import("../../support/session")
 /** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
@@ -137,7 +128,7 @@ beforeEach(async () => {
   started = () => session.assetsWanted.get()
   await session.registrations.ready
 })
-afterEach(closeSession)
+afterEach(closeTestSession)
 
 beforeEach(async () => {
   vi.clearAllMocks()
@@ -146,7 +137,7 @@ beforeEach(async () => {
   sessionStorage.clear()
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 
 afterEach(async () => {

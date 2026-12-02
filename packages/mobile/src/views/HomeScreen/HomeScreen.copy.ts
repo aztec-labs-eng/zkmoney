@@ -11,8 +11,11 @@ export const copy = {
   hiddenSpoken: "Hidden",
   hide: "Hide balance",
   show: "Show balance",
-  /** While a deposit the chain holds may be missing from the figure. */
-  incomplete: "Checking for deposits…",
   receive: "Receive",
+  /**
+   * Under a guest's $0: Paper's O1. Paper says
+   * "saving and getting paid"; the app has no Savings, and the Content System's word is receiving.
+   */
+  start: "Add money to start sending and receiving, privately.",
   send: "Send",
 }

@@ -2,6 +2,7 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { readOxideTokenImmutables, type OxideTokenImmutables } from "@obsidion/sdk"
 import type { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
+import { WalletError } from "../engine/errors"
 
 /**
  * The immutables of the token `portal` binds. A bridge's published ones stand once the portal
@@ -20,8 +21,10 @@ export async function portalTokenImmutables(
     teeRegistry.toString().toLowerCase() !== published.teeRegistry.toLowerCase() ||
     maxNoteAmount !== BigInt(published.maxNoteAmount)
   ) {
-    const detail = `Published L2 token immutables disagree with portal ${portal.address}`
-    throw new Error(detail) // debt-check-ignore: moved from web-wallet, which keeps its failure
+    throw new WalletError(
+      "config.invalid",
+      `Published L2 token immutables disagree with portal ${portal.address}`,
+    )
   }
   return {
     ...published,

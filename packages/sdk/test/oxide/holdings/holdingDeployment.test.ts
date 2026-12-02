@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { adapters, withdrawalRoute } from "@oxide/l1-contracts/multi_step/index.js"
-import type { MultiStepPayload } from "@oxide/l1-contracts/multi_step/index.js"
+import { adapters, withdrawalRoute } from "@obsidion/l1-contracts/multi_step/index.js"
+import type { MultiStepPayload } from "@obsidion/l1-contracts/multi_step/index.js"
 import type { Address, Hex } from "viem"
 import { HOLDING_ADAPTERS } from "../../../src/oxide/holdings/adapters.js"
 import {

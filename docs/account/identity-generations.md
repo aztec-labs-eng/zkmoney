@@ -44,7 +44,7 @@ The outcome is one of four:
 | `no-generation` | no published generation was admitted | refuses; the evidence is missing, not absent |
 | `none` | admitted generations hold no name for this key | a real new user, who signs up |
 
-Two distinct **named** accounts raise `AmbiguousOxideIdentityError`, whatever the catalog order. The wallet never chooses one.
+Two distinct **named** accounts throw `identity.ambiguous`, whatever the catalog order. The wallet never chooses one.
 
 Several generations that bind one account are normal, and are not an ambiguity.
 

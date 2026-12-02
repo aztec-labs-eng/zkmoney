@@ -5,6 +5,7 @@ import "./hermesGlobals"
 import { prfSalts, selectWebPasskeyRpId } from "@obsidion/passkey-web"
 import { Platform } from "react-native"
 import WalletEngine from "../../modules/wallet-engine"
+import type { Engine } from "../../../mobile-engine/src/app/engine"
 import { openEngine } from "../../../mobile-engine/src/app/open"
 import { watch } from "../../../mobile-engine/src/app/serve"
 import { nativeHost, type AppChannel } from "../../../mobile-engine/src/platform/host"
@@ -17,6 +18,11 @@ const env = {
   VITE_L1_RPC_URL: process.env.EXPO_PUBLIC_L1_RPC_URL,
   VITE_NODE_API_KEY: process.env.EXPO_PUBLIC_NODE_API_KEY,
   VITE_LINK_ORIGIN: process.env.EXPO_PUBLIC_LINK_ORIGIN,
+  VITE_PREDICATE_VERIFICATION_HASH: process.env.EXPO_PUBLIC_PREDICATE_VERIFICATION_HASH,
+  VITE_PREDICATE_CHAIN: process.env.EXPO_PUBLIC_PREDICATE_CHAIN,
+  VITE_PREDICATE_API_KEY: process.env.EXPO_PUBLIC_PREDICATE_API_KEY,
+  VITE_PREDICATE_BASE_URL: process.env.EXPO_PUBLIC_PREDICATE_BASE_URL,
+  VITE_ZKMONEY_API_URL: process.env.EXPO_PUBLIC_ZKMONEY_API_URL,
 }
 const rpId = selectWebPasskeyRpId({
   VITE_PASSKEY_ENVIRONMENT: process.env.EXPO_PUBLIC_PASSKEY_ENVIRONMENT,
@@ -31,7 +37,7 @@ const memoryStorage = {
   setItem: (key: string, value: string) => void prefs.set(key, value),
 } as Storage
 
-let engine: ReturnType<typeof openEngine>
+let engine: Promise<Engine>
 let stopServing = () => {}
 
 function open() {
@@ -42,6 +48,8 @@ function open() {
     build: "hermes",
     rpId,
     userAgent: Platform.OS === "ios" ? "zk.money iOS" : "zk.money Android",
+    // Hermes's stack frames name the bundle, under no origin: a report keeps none of them.
+    origin: "hermes",
     prefs: memoryStorage,
     reload: () =>
       setTimeout(() => {
@@ -49,7 +57,9 @@ function open() {
         open()
       }),
   })
-  stopServing = watch(engine, nativeHost(app))
+  void engine.then((opened) => {
+    stopServing = watch(opened, nativeHost(app))
+  })
 }
 
 export async function startHermesEngine() {
@@ -59,12 +69,14 @@ export async function startHermesEngine() {
     JSON.stringify(signedRequests),
   )
   WalletEngine.addListener("onEngineRequest", ({ id, method, params }) => {
-    engine.request(method, params).then(
+    engine.then((opened) => opened.request(method, params)).then(
       (reply) => WalletEngine.engineReply(id, reply, null),
       (e: unknown) =>
         WalletEngine.engineReply(id, null, e instanceof Error ? e.message : String(e)),
     )
   })
-  WalletEngine.addListener("onEngineLifecycle", ({ event }) => engine.lifecycle(event as never))
+  WalletEngine.addListener("onEngineLifecycle", ({ event }) => {
+    void engine.then((opened) => opened.lifecycle(event as never))
+  })
   open()
 }

@@ -2,13 +2,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { fakeReads } from "../../support/fakeReads"
 
-const { loadClaimFpcPolicy, loadClaimFpcPolicyAt, registerSponsorFpc, hasClaimFpcSubscription } =
-  vi.hoisted(() => ({
-    loadClaimFpcPolicy: vi.fn(),
-    loadClaimFpcPolicyAt: vi.fn(),
-    registerSponsorFpc: vi.fn(),
-    hasClaimFpcSubscription: vi.fn(),
-  }))
+const {
+  loadClaimFpcPolicy,
+  loadClaimFpcPolicyAt,
+  registerSponsorFpc,
+  hasClaimFpcSubscription,
+  readClaimFpcIdentityCatalog,
+  findRegistrationMessage,
+} = vi.hoisted(() => ({
+  loadClaimFpcPolicy: vi.fn(),
+  loadClaimFpcPolicyAt: vi.fn(),
+  registerSponsorFpc: vi.fn(),
+  hasClaimFpcSubscription: vi.fn(),
+  readClaimFpcIdentityCatalog: vi.fn(),
+  findRegistrationMessage: vi.fn(),
+}))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   claimFpcPolicySponsorsAnyCall: () => true,
@@ -16,63 +24,50 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   loadClaimFpcPolicyAt,
   registerSponsorFpc,
   hasClaimFpcSubscription,
-}))
-const { registrationGateWitness } = vi.hoisted(() => ({ registrationGateWitness: vi.fn() }))
-vi.mock("../../../src/features/registration/registrationRail", () => ({ registrationGateWitness }))
-const { collectOnboardingKeys, buildClaimSubscribeWitness } = vi.hoisted(() => ({
-  collectOnboardingKeys: vi.fn(),
-  buildClaimSubscribeWitness: vi.fn(),
-}))
-vi.mock("../../../src/session/account", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/session/account")>()),
-  collectOnboardingKeys,
-}))
-vi.mock("../../../src/features/registration/registrationDeps", () => ({
-  buildClaimSubscribeWitness,
-}))
-vi.mock("@obsidion/front-core", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/front-core")>()),
-  deriveBootstrapKey: () => ({ address: "0x" + "11".repeat(20) }),
-  resolveOxideIdentity: async () =>
-    unverifiedAccounts
-      ? { kind: "unverified", accounts: unverifiedAccounts }
-      : {
-          kind: "verified",
-          identity: {
-            account: "0x" + "22".repeat(20),
-            nameHash: "0x" + "33".repeat(32),
-            generations: [
-              currentFpc,
-              "0x00000000000000000000000000000000000000000000000000000000000001f4",
-            ].map((fpcAddress) => ({ fpcAddress, namePortal: "0x" + "44".repeat(20) })),
-          },
-        },
-}))
-
-vi.mock("../../../src/features/registration/oxideGenerations", () => ({
-  loadOxideGenerations: async () => ({}),
+  readClaimFpcIdentityCatalog,
+  readPortalChainIdentity: async () => ({ inboxAddress: INBOX }),
+  registrationInbox: () => ({ kind: "inbox-source" }),
+  findRegistrationMessage,
 }))
 let currentFpc = ""
-/** The L1 accounts the name's record names instead of the session's; the identity verifies without them. */
-let unverifiedAccounts: string[] | undefined
+/** The L2 address the name's L1 record names: the acting account's, unless a case moves it. */
+let recordNames = ""
 
 import { WalletError } from "@obsidion/core/errors"
 import type { OxideEnvTuple } from "@obsidion/core/types"
-import { UnverifiedOxideIdentityError } from "@obsidion/front-core"
-import { railByName } from "@obsidion/sdk"
-import { errorMessage } from "../../../src/errors/catalog"
-import { claimSponsorContext } from "../../../src/features/registration/claimSponsorship"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { getContractAddress, type Address } from "viem"
 import {
   RAIL_REGISTRATION_BROADCAST,
   RAIL_REGISTERED,
-} from "../../../src/features/registration/rails"
-import { closeSession } from "../../../src/session/session"
+  buildClaimSubscribeWitness,
+  deriveBootstrapKey,
+  registrationKeyProof,
+  claimSponsorContext,
+} from "@obsidion/front-core"
+import { railByName } from "@obsidion/sdk"
+import { errorMessage } from "../../../src/errors/catalog"
 import { openTestSession } from "../../support/session"
-import { seedDeviceKeys } from "../../support/page"
+import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { selfPayingSession } from "../../support/sponsors"
+import { answered } from "../../support/query"
+
+const REGISTRY = `0x${"12".repeat(20)}` as Address
+const METADATA_REGISTRY = `0x${"13".repeat(20)}` as Address
+const ACCOUNT_FACTORY = `0x${"14".repeat(20)}` as Address
+const NAME_PORTAL = `0x${"44".repeat(20)}` as Address
+const INBOX = `0x${"2a".repeat(20)}`
+const NAME_HASH = `0x${"33".repeat(32)}` as const
+const ROLLUP_VERSION = 3
 
 const tuple = (version: string, fpcBeneficiary: string) =>
-  ({ version, fpcBeneficiary, l2Token: "0x" + "01".repeat(32) } as unknown as OxideEnvTuple)
+  ({
+    version,
+    fpcBeneficiary,
+    l2Token: "0x" + "01".repeat(32),
+    registry: REGISTRY,
+    ensDomain: "zk.money",
+  } as unknown as OxideEnvTuple)
 const CURRENT_TUPLE = tuple("v7", `0x${"a2".repeat(32)}`)
 const HISTORIC_TUPLE = tuple("v6", `0x${"a1".repeat(32)}`)
 const POLICY = { root: "0xpolicy" }
@@ -149,38 +144,78 @@ const DEPLOYED_RAILS = [
   { railId: 1, name: RAIL_REGISTERED, gate: "registration", policy: POLICY },
 ]
 
-const NAME_CLAIM = { nameHash: new Uint8Array(32) }
-const REGISTRATION_GATE = { kind: "registration", keyWitness: "0x1", leafIndex: "0x9" }
+/** The session's unlocked keys: every account here signs with their provider. */
+const SECRET = new Fr(0x5eedn)
+const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+const sessionKeys = vi.fn(async () => ({ secretKey: SECRET, authProvider }))
+const CLAIM = { signature: `0x${"11".repeat(65)}`, nonce: "1", deadline: "2", nameHash: NAME_HASH }
 
-afterEach(closeSession)
+/**
+ * The L1 the identity is read on: every published generation binds the registry through one
+ * factory, the key's account holds `NAME_HASH`, and its record names `recordNames` on this rollup.
+ */
+const l1 = {
+  getBlockNumber: async () => 9_000n,
+  readContract: async ({ address, functionName }: { address: Address; functionName: string }) => {
+    if (functionName === "NAME_REGISTRY") return REGISTRY
+    if (functionName === "implementation") return getContractAddress({ from: address, nonce: 1n })
+    if (functionName === "nameOf") return NAME_HASH
+    if (functionName === "accountMetadataRegistry") return METADATA_REGISTRY
+    if (functionName === "hasUserRecord") return true
+    if (functionName === "getUserRecord")
+      return { l2Address: recordNames, rollupVersion: BigInt(ROLLUP_VERSION) }
+    throw new Error(`unexpected L1 read ${functionName}`)
+  },
+}
+
+const signer = (at: string) => ({
+  getAddress: () => address(at),
+  getAuthProvider: () => authProvider,
+})
+
+afterEach(closeTestSession)
 
 async function manifestDeps(fpc: string, account: string) {
   vi.clearAllMocks()
   currentFpc = fpc
-  unverifiedAccounts = undefined
+  recordNames = account
   loadClaimFpcPolicy.mockImplementation(async (_service: unknown, name: string) => ({
     rail: railByName(DEPLOYED_RAILS as never, name),
     fpcAddress: address(fpc),
   }))
   registerSponsorFpc.mockResolvedValue(REGISTERED)
   hasClaimFpcSubscription.mockResolvedValue(false)
-  await seedDeviceKeys({ storageId: "a1" })
-  const session = openTestSession({ primed: { tuple: CURRENT_TUPLE } })
-  await session.nameClaims.put({
-    address: account,
-    handle: "taga",
-    signature: "0xsig",
-    nonce: "1",
-    deadline: "2",
-    nameHash: "0xnode",
+  readClaimFpcIdentityCatalog.mockResolvedValue(
+    [fpc, "0x00000000000000000000000000000000000000000000000000000000000001f4"].map(
+      (fpcAddress) => ({ fpcAddress, accountFactory: ACCOUNT_FACTORY, namePortal: NAME_PORTAL }),
+    ),
+  )
+  findRegistrationMessage.mockResolvedValue({
+    leafIndex: 9n,
+    messageHash: new Fr(1n),
+    status: "ready",
   })
-  collectOnboardingKeys.mockResolvedValue({ secretKey: "0xmsk", pubkeyHex: "0xpub" })
-  buildClaimSubscribeWitness.mockResolvedValue(NAME_CLAIM)
-  registrationGateWitness.mockResolvedValue({ gate: REGISTRATION_GATE })
+  await seedDeviceKeys({ storageId: "a1" })
+  const own = openTestSession({ primed: { tuple: CURRENT_TUPLE } })
+  await own.nameClaims.put({ address: account, handle: "taga", ...CLAIM })
+  const chain = {
+    ...own.page.chain,
+    l1Client: () => l1,
+    retiredRollupSources: answered([]),
+    manifestDeployments: answered([]),
+  }
+  const session = Object.assign(Object.create(own), {
+    auth: { sessionKeys, accountRecord: async () => undefined },
+    page: { ...own.page, chain },
+  })
   return {
     session,
-    wallet: { pxe: {}, node: {} },
-    account: { getAddress: () => address(account) },
+    wallet: {
+      pxe: {},
+      node: {},
+      getNodeIdentity: async () => ({ l1ChainId: 31337, rollupVersion: ROLLUP_VERSION }),
+    },
+    account: signer(account),
     contractService: {
       getArtifactForContract: vi.fn().mockResolvedValue(BUNDLED),
       getContractRecord: vi.fn().mockResolvedValue({ address: address(fpc), meta: undefined }),
@@ -201,8 +236,15 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     expect(sponsor.railId).toBe(0)
     expect(sponsor.policy).toBe(STRICT_POLICY)
     // The subscribe leg is the gate witness alone: the batch carries no account call.
-    expect(sponsor.subscribe).toEqual({ gate: { kind: "nameClaim", ...NAME_CLAIM } })
-    expect(registrationGateWitness).not.toHaveBeenCalled()
+    const claim = await buildClaimSubscribeWitness(
+      "taga",
+      { account: signer("0xacc4") as never, secretKey: SECRET },
+      CLAIM as never,
+      { chain: { oxideTuple: answered(CURRENT_TUPLE) } } as never,
+      NAME_HASH as never,
+    )
+    expect(sponsor.subscribe).toEqual({ gate: { kind: "nameClaim", ...claim } })
+    expect(findRegistrationMessage).not.toHaveBeenCalled()
   })
 
   it("builds the registration witness for the acting account, not the session's", async () => {
@@ -210,13 +252,23 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
     )) as Record<string, unknown>
-    const acting = { getAddress: () => address("0xacc9") }
+    const acting = signer("0xacc9")
+    // The session's own account signs with another key, so only the acting account's keys mint.
+    const payer = { getAddress: () => address("0xacc8"), getAuthProvider: () => ({}) }
     const own = deps.session as { page: { sponsors: object } }
-    const payers = { ...own.page.sponsors, accounts: async () => ({ payer: deps.account, acting }) }
+    const payers = { ...own.page.sponsors, accounts: async () => ({ payer, acting }) }
     const session = Object.assign(Object.create(own), { page: { ...own.page, sponsors: payers } })
-    const sponsor = await claimSponsorContext({ ...deps, session } as never, RAIL_REGISTERED)
-    expect(sponsor.subscribe).toEqual({ gate: REGISTRATION_GATE })
-    expect(collectOnboardingKeys).toHaveBeenCalledWith(session, acting)
+    const sponsor = await claimSponsorContext(
+      { ...deps, account: payer, session } as never,
+      RAIL_REGISTERED,
+    )
+    expect(sponsor.subscribe).toEqual({
+      gate: {
+        kind: "registration",
+        ...registrationKeyProof(SECRET, NAME_HASH),
+        leafIndex: new Fr(9n),
+      },
+    })
   })
 
   it("fails on the sponsored rail when the subscription read fails, before the identity check", async () => {
@@ -228,8 +280,8 @@ describe("the rail a flow declares decides what its subscribe leg carries", () =
     await expect(claimSponsorContext(deps, RAIL_REGISTERED)).rejects.toMatchObject({
       code: "sponsorship.unconfirmed",
     })
-    expect(collectOnboardingKeys).not.toHaveBeenCalled()
-    expect(registrationGateWitness).not.toHaveBeenCalled()
+    expect(sessionKeys).not.toHaveBeenCalled()
+    expect(findRegistrationMessage).not.toHaveBeenCalled()
   })
 })
 
@@ -239,7 +291,7 @@ describe("an account the name's record has moved past", () => {
       "0x00000000000000000000000000000000000000000000000000000000000001fb",
       "0xacc8",
     )
-    unverifiedAccounts = [`0x${"55".repeat(20)}`]
+    recordNames = `0x${"55".repeat(32)}`
 
     const failed = await claimSponsorContext(deps, RAIL_REGISTERED).then(
       () => undefined,
@@ -248,7 +300,7 @@ describe("an account the name's record has moved past", () => {
 
     expect(failed).toBeInstanceOf(WalletError)
     expect(failed).toMatchObject({ code: "account.outdated" })
-    expect((failed as WalletError).cause).toBeInstanceOf(UnverifiedOxideIdentityError)
+    expect((failed as WalletError).cause).toMatchObject({ code: "identity.unverified" })
     expect(errorMessage(failed)).toBe(
       "This page is running an outdated account for your wallet. Refresh the page to continue.",
     )
@@ -272,7 +324,7 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
     expect(sponsor.fpcAddress.toString()).toBe(
       "0x00000000000000000000000000000000000000000000000000000000000001f4",
     )
-    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe(
+    expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(
       sponsor.fpcAddress.toString(),
     )
   })
@@ -287,7 +339,10 @@ describe("the deployment generation a flow names decides which ClaimFPC it rides
     )
 
     expect(loadClaimFpcPolicyAt).not.toHaveBeenCalled()
-    expect(registrationGateWitness.mock.calls[0][0].generation.fpcAddress).toBe(currentFpc)
+    expect(findRegistrationMessage.mock.calls[0][2].fpc.toString()).toBe(currentFpc)
+    expect(findRegistrationMessage.mock.calls[0][2].bootstrap.toString()).toBe(
+      deriveBootstrapKey(SECRET).address.toLowerCase(),
+    )
   })
 
   it("refuses a generation whose manifest entry names no ClaimFPC", async () => {

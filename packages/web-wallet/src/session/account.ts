@@ -1,10 +1,15 @@
-import type { Fr } from "@aztec-labs/aztec.js/fields"
-import { stageIdentity, type IdentityView, type WalletIdentity } from "@obsidion/front-core"
-import type { AlphaAuthProvider, ObsidionAccount } from "@obsidion/sdk"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
-import { SessionChangedError } from "../platform/auth/sessionErrors"
+import {
+  stageIdentity,
+  type IdentityView,
+  type WalletIdentity,
+  type Session,
+  type Write,
+} from "@obsidion/front-core"
+import { bestEffort } from "@obsidion/core/errors"
 import { hasOpeningBreadcrumb, rememberUsertag } from "../platform/auth/WebPasskeyIdentityMap"
-import { activeNamespace, type Session } from "./session"
+import { activeNamespace } from "./session"
+
+export { collectOnboardingKeys, sessionOwnsAccount } from "@obsidion/front-core"
 
 /** Where the page's identity writes go: the committed account's namespace. */
 type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
@@ -15,17 +20,21 @@ type IdentityPage = Pick<Session["page"], "database" | "device" | "config">
  * identity could not be saved, and saves none once a sign-out left no committed account. Settled
  * tags only reach the hint: a pending claim can still lose the name race, and a nameless save must
  * not disturb a hint from an earlier claim. `stillOwns` reaches the hint's write: a sign-in that
- * ended while the map write waited leaves it unwritten.
+ * ended while the map write waited leaves it unwritten. `stage` writes in the identity's
+ * transaction, on the committed namespace's database, so both commit or neither does.
  */
 export async function saveIdentity(
   page: IdentityPage,
   identity: WalletIdentity,
+  stage: (w: Write) => Promise<void>,
   stillOwns?: () => boolean,
 ): Promise<void> {
   const { database, device, config } = page
   await database.write(async (w) => {
     const committed = activeNamespace(device)
-    if (committed.id !== null) stageIdentity(w, committed.prefix, identity)
+    if (committed.id === null) return
+    stageIdentity(w, committed.prefix, identity)
+    await stage(w.scoped(committed.prefix))
   })
   const { credentialId } = device.get()
   const handle = identity.handle
@@ -51,55 +60,4 @@ export function enteredIdentity(
 ): WalletIdentity | null | undefined {
   if (!hasOpeningBreadcrumb(passkeyMap, rpId)) return null
   return identity.loaded && !identity.failed ? identity.value : undefined
-}
-
-/**
- * Key material the L1 claim + FPC subscribe steps need, gathered after
- * `createAccount` (or a recovery flow in `oxideOnboarding`) has committed the MSK.
- */
-export interface OnboardingKeys {
-  account: ObsidionAccount
-  secretKey: Fr
-  authProvider: AlphaAuthProvider
-  /** 0x-prefixed 64-byte (x‖y) passkey R1 pubkey. */
-  pubkeyHex: string
-}
-
-export function pubkeyHexFrom(x: Buffer, y: Buffer): string {
-  return `0x${Buffer.concat([x, y]).toString("hex")}`
-}
-
-type SessionAuth = { auth: Pick<Session["auth"], "sessionKeys"> }
-
-const signsFor = (keys: { authProvider: AlphaAuthProvider }, account: ObsidionAccount) =>
-  account.getAuthProvider() === keys.authProvider
-
-/**
- * Whether the session's keys sign for `account`: false while the session is locked, and for an
- * account built for another session (a rotated wallet's previous account).
- */
-export async function sessionOwnsAccount(
-  session: SessionAuth,
-  account: ObsidionAccount,
-): Promise<boolean> {
-  const keys = await session.auth.sessionKeys()
-  return keys !== undefined && signsFor(keys, account)
-}
-
-/**
- * Gather the key material the claim + FPC steps need. Call right after
- * `createAccount`, which drove the session's auth service, so the MSK / auth provider are already
- * committed. The pair is the session's, so the account
- * must be too: one built for a session since replaced is refused as `SessionChangedError`.
- */
-export async function collectOnboardingKeys(
-  session: SessionAuth,
-  account: ObsidionAccount,
-): Promise<OnboardingKeys> {
-  const keys = await session.auth.sessionKeys()
-  if (!keys) throw new WalletError("account.locked", "no session keys to continue onboarding")
-  if (!signsFor(keys, account)) throw new SessionChangedError()
-  const { secretKey, authProvider } = keys
-  const [x, y] = await authProvider.getPubkeys()
-  return { account, secretKey, authProvider, pubkeyHex: pubkeyHexFrom(x, y) }
 }

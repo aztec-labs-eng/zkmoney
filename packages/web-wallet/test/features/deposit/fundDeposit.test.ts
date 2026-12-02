@@ -6,7 +6,11 @@
 import { createPace } from "@obsidion/core/cadence"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { parseUnits, type Address, type Hex } from "viem"
-import { createPortalCapacityStore, type PortalCapacityStore } from "@obsidion/front-core"
+import {
+  createPortalCapacityStore,
+  type PortalCapacityStore,
+  type L1TokenBalance,
+} from "@obsidion/front-core"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -15,15 +19,15 @@ import {
   holdEnds,
   type FundDepositDeps,
   type FundDepositParams,
-} from "../../../src/features/deposit/fundDeposit"
+} from "@obsidion/wallet-features/flows/deposit/fundDeposit"
 import { DesktopSendUnresolvedError } from "../../../src/platform/desktopBridge"
 import {
-  FundingPreflightError,
+  isFundingRefusal,
   runFundingPreflight,
-} from "../../../src/features/deposit/fundingPreflight"
-import type { L1TokenBalance } from "../../../src/features/deposit/l1DepositTokenBalance"
+} from "@obsidion/wallet-features/flows/deposit/fundingPreflight"
 import { sandboxConfig } from "../../support/seedBootConfig"
 import { testQuery } from "../../support/query"
+import { testPlatform } from "../../support/page"
 const pace = createPace()
 
 const TOKEN = `0x${"ee".repeat(20)}` as Address
@@ -71,7 +75,7 @@ const deps: FundDepositDeps = {
       },
     } as never,
   }),
-  desktop: { active: () => bridge.active, submit: bridge.submit },
+  desktop: { viaHelperPage: () => bridge.active, helperPageTransfer: bridge.submit },
 }
 const deposit = (params: Record<string, unknown>) =>
   fundDeposit(params as unknown as FundDepositParams, deps)
@@ -116,6 +120,32 @@ describe("fundDeposit record", () => {
   })
 })
 
+describe("fundDeposit balance check", () => {
+  it("requests no transfer the balance no longer covers, and carries the balance it read", async () => {
+    const short: L1TokenBalance = {
+      raw: 10n ** 18n,
+      value: 1,
+      display: "1 DAI",
+      symbol: "DAI",
+      decimals: 18,
+    }
+    const params = {
+      target: { address: SIPA, name: "river" },
+      amountDisplay: "2.5",
+      from: `0x${"aa".repeat(20)}`,
+      tokenSymbol: "DAI",
+      preflight: async () => {},
+    }
+    await expect(
+      fundDeposit(params as unknown as FundDepositParams, { ...deps, balance: async () => short }),
+    ).rejects.toMatchObject({
+      code: "deposit.insufficientBalance",
+      data: { raw: "1000000000000000000", display: short.display, symbol: "DAI", decimals: "18" },
+    })
+    expect(writes).toEqual([])
+  })
+})
+
 describe("fundDeposit hold before the wallet prompt", () => {
   const params = (beforeSend: () => Promise<void>) => ({
     target: { address: SIPA, name: "river" },
@@ -148,7 +178,7 @@ describe("fundDeposit hold before the wallet prompt", () => {
       false,
     ],
   ])("ends on %s: %s", (_, submission, error, ends) => {
-    expect(holdEnds(submission, error)).toBe(ends)
+    expect(holdEnds(submission, error, testPlatform())).toBe(ends)
   })
 
   it("requests no transfer when it cannot be saved", async () => {
@@ -230,6 +260,7 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
       unknownCapacity: "proceed",
       shownFee: "0.5",
       freshFee: fresh.feeDisplay,
+      now: Date.now,
     })
   const sendStable = (preflight: (fresh: { feeDisplay: string }) => Promise<void>) =>
     deposit({
@@ -268,10 +299,10 @@ describe("fundDeposit of USDT with the connected-deposit check", () => {
   })
 
   it("requests no transfer against an empty bucket, on either path", async () => {
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(order).not.toContain("transfer")
     bridge.active = true
-    await expect(sendStable(connectedCheck(empty()))).rejects.toBeInstanceOf(FundingPreflightError)
+    await expect(sendStable(connectedCheck(empty()))).rejects.toSatisfy(isFundingRefusal)
     expect(bridge.submit).not.toHaveBeenCalled()
   })
 })

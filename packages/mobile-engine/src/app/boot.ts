@@ -8,26 +8,30 @@ import {
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
-  contractServiceFactory,
-  openDatabase,
+  openPage,
+  passThroughScreener,
+  PredicateScreeningService,
   readNodeIdentity,
   walletBaseUrl,
+  type AddressScreener,
 } from "@obsidion/front-core/headless"
+import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   createClassArtifactResolver,
   createNode,
-  NodeContractServiceStorage,
   ObsidionWallet,
   readPortalChainIdentity,
 } from "@obsidion/sdk"
 import { createPublicClient, http, type Hex, type PublicClient } from "viem"
 import type { StoreKey } from "../platform/host"
+import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
 import type { BootedWallet } from "./engine"
 import { checkedIdentity } from "./identity"
 import { heardTurns } from "./sendTurns"
+import { mobilePage } from "./session"
 
 /**
  * For reads the boot or a sign-in waits on. The identity read is two requests in a row, each
@@ -35,8 +39,6 @@ import { heardTurns } from "./sendTurns"
  */
 const L1_REQUEST_TIMEOUT_MS = 7_500
 const L1_RETRIES = 1
-/** For log scans, which a public RPC answers slowly. */
-const L1_SCAN_TIMEOUT_MS = 15_000
 
 /** What the app gives the engine. */
 export interface NativeDeps {
@@ -89,50 +91,88 @@ export async function bootWallet(
     versionId: profile.versionId,
     expectedSha256: profile.version.artifactManifestSha256,
   })
-  const contractService = contractServiceFactory({
-    network,
-    // An artifact memo for the page's life: every address comes from the profile at each boot.
-    storage: new NodeContractServiceStorage(network),
-    options: {
-      source: "profile",
-      config: profile.snapshot,
-      resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
-      listClassIds: artifacts.classIds,
-      oxideEnvProfile: oxide,
-    },
-  })
   const {
     pxe: { store },
     saved,
   } = await openPageStores(identity.rollupAddress, await storeKey?.read())
+  const linkOrigin = (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, "")
+  const engine = openPage(
+    mobilePlatform({
+      network,
+      databaseBackend: saved.backend,
+      visible: page.visible,
+      pace: page.pace,
+      now: page.now,
+      linkOrigin,
+      usage: page.usage,
+      origin: page.origin,
+    }),
+    {
+      network,
+      oxideProfile: oxide,
+      l1ChainId,
+      l1Chain: l1ChainFor(l1ChainId),
+      l1RpcUrl,
+      nodeUrl: profile.nodeUrl,
+      ...(config.nodeApiKey && { nodeApiKey: config.nodeApiKey }),
+      ...(profile.snapshot.contracts.claimFpc && {
+        claimFpcAddress: profile.snapshot.contracts.claimFpc.address,
+      }),
+      rpId: page.rpId,
+      accountServiceUrl: profile.version.accountServiceUrl,
+      accountServiceTestMode: network === Network.SANDBOX,
+      contractServiceOptions: {
+        source: "profile",
+        config: profile.snapshot,
+        resolveClassArtifact: createClassArtifactResolver(artifacts.resolvePin),
+        listClassIds: artifacts.classIds,
+        oxideEnvProfile: oxide,
+      },
+    },
+  )
   try {
-    const wallet = await ObsidionWallet.create(
+    engine.openWallet((contractService) =>
+      ObsidionWallet.create(
+        node,
+        { proverEnabled: true, l1ChainId, concurrentContractSyncEnabled: true },
+        {
+          loggers: { pxe: createLogger("pxe"), prover: createLogger("pxe:prover") },
+          store,
+        },
+        {
+          chainInfo: {
+            l1ChainId: identity.l1ChainId,
+            rollupVersion: Number(identity.rollupVersion),
+          },
+          networkId: identity.rollupAddress,
+          contractService,
+          prover: heardTurns(engine.prover, page.payment),
+          tokenImmutables: (token) => engine.chain.tokenImmutablesOf(token.toString()).read(),
+        },
+      ),
+    )
+    const wallet = await engine.wallet.ready()
+    const shared = mobilePage(
+      engine,
+      {
+        assets: profile.version.assets ?? [],
+        portals: profile.version.portals,
+      },
+      profile.profile.shared.rollupVersion,
       node,
-      { proverEnabled: true, l1ChainId },
-      {
-        loggers: { pxe: createLogger("pxe"), prover: createLogger("pxe:prover") },
-        store,
-      },
-      {
-        chainInfo: { l1ChainId: identity.l1ChainId, rollupVersion: Number(identity.rollupVersion) },
-        networkId: identity.rollupAddress,
-        contractService,
-        prover: heardTurns(page.payment),
-      },
+      screenerFor(config.predicate, network),
     )
     const accounts = openAccounts(
       {
         wallet,
         l1: quick,
-        l1Scans: l1({ timeout: L1_SCAN_TIMEOUT_MS }),
         l1RpcUrl,
         nodeUrl: profile.nodeUrl,
         network,
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
-        oxide,
-        linkOrigin: (config.linkOrigin ?? walletBaseUrl(network)).replace(/\/$/, ""),
-        saved: openDatabase(saved.backend),
+        linkOrigin,
+        page: shared,
       },
       page,
     )
@@ -141,8 +181,12 @@ export async function bootWallet(
     return {
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
+      page: shared,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
+      reopen: accounts.reopen,
+      drawTag: accounts.drawTag,
+      created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {
@@ -151,4 +195,15 @@ export async function bootWallet(
     await bestEffort("unknown", saved.close())
     throw e
   }
+}
+
+/**
+ * As the web wallet's: a build with no screening passes every address, except on mainnet, where
+ * the relayer would refuse to pay a blocked recipient a burn already taken.
+ */
+function screenerFor(predicate: EngineConfig["predicate"], network: Network): AddressScreener {
+  if (predicate) return new PredicateScreeningService(predicate)
+  return network === Network.MAINNET
+    ? { screen: refuse("withdrawal screening") }
+    : passThroughScreener
 }

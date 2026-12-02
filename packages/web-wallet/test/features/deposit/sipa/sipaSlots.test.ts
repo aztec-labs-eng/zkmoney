@@ -11,14 +11,13 @@ import {
   type IdentityView,
   type SipaDeposit,
 } from "@obsidion/front-core"
-import { AddressesPublishingError } from "../../../../src/features/deposit/addressesPublishing"
 import {
   createSipaAddresses,
   inSipaPool,
   nextSipaSlot,
   sipaPoolDeployment,
   unpublishedSlots,
-} from "../../../../src/features/deposit/sipaAddresses"
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { answered } from "../../../support/query"
 
@@ -125,13 +124,17 @@ describe("the unpublished slot cap", () => {
     // The derivation's first L2 read: past the cap, the derivation is under way.
     const getBlock = vi.fn(() => new Promise<never>(() => {}))
     const addresses = createSipaAddresses({
-      page: { config: defaultConfig, chain: { oxideTuple: answered(TUPLE) } } as never,
+      page: {
+        config: defaultConfig,
+        chain: { oxideTuple: answered(TUPLE) },
+        now: () => Date.now(),
+      } as never,
       store,
       wallet: fixed("wallet", { node: { getBlock } } as never),
       keys: fixed("keys", { recipient: { toString: () => USER } } as never),
       discovery: () => fixed("discovery", {} as never),
       identity: memoryStore<IdentityView>({ value: null, loaded: true, failed: false }).readonly,
-      railPending: memoryStore({ status: "pending" } as const).readonly,
+      railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
       wakeBroadcasts: () => {},
       wake: async () => {},
     })
@@ -145,7 +148,9 @@ describe("the unpublished slot cap", () => {
         fundedAt: 2,
       })
     }
-    await expect(addresses.depositAddress("alice")).rejects.toBeInstanceOf(AddressesPublishingError)
+    await expect(addresses.depositAddress("alice")).rejects.toMatchObject({
+      code: "deposit.addressesPublishing",
+    })
     expect(getBlock).not.toHaveBeenCalled()
 
     await store.apply(unpublished(1).sipaAddress, { type: "broadcastLanded" })

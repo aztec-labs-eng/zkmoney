@@ -1,11 +1,11 @@
-import type { EngineAccount, EngineContact } from "@obsidion/mobile-engine/protocol"
+import type { EngineContact } from "@obsidion/mobile-engine/protocol"
 import { StyleSheet, View } from "react-native"
 import { EmptyState, layer, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
+import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 import { recentOf, type Person } from "../../logic/contacts/contacts"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { TagSearch } from "../TagSearch/TagSearch"
-import { copy } from "./ContactsScreen.copy"
 
 /** How many recent contacts the page lists, as the web's. */
 const RECENT = 3
@@ -18,7 +18,7 @@ export function ContactsScreen({
   onOpen,
 }: {
   engine: EngineClient
-  account: EngineAccount
+  account: WalletAccount
   onBack(): void
   onOpen(person: Person): void
 }) {
@@ -29,7 +29,7 @@ export function ContactsScreen({
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       <View style={styles.search}>
-        <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} alone />
+        <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} />
       </View>
       {contacts?.complete && all.length === 0 ? (
         <EmptyState art="contacts" title={copy.emptyTitle} body={copy.emptyBody} />

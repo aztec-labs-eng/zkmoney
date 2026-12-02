@@ -1,20 +1,44 @@
-import { describe, expect, it } from "vitest"
+import { memoryBackend, openDatabase } from "@obsidion/front-core/headless"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { bootWallet } from "../src/app/boot"
 import { readEngineConfig } from "../src/app/config"
-import { nativeHold, nativeHost, nativeSign, nativeStoreKey } from "../src/platform/host"
-import type { EngineState } from "../src/protocol"
+import {
+  nativeHold,
+  nativeHost,
+  nativeKeeper,
+  nativeRelease,
+  nativeSign,
+  nativeStoreKey,
+} from "../src/platform/host"
+import { mobilePlatform, type MobilePlatformDeps } from "../src/platform/mobilePlatform"
+import { pageUsage } from "../src/platform/usage"
+import { markWalletOpened } from "../src/platform/walletStore"
+import type { EngineState, KeptAccount } from "../src/protocol"
 
 describe("engine config", () => {
   it("names the sandbox when the build names no network, and drops empty settings", () => {
     const empty = { VITE_NETWORK: "", VITE_L1_RPC_URL: "", VITE_NODE_API_KEY: "" }
     expect(readEngineConfig(empty)).toEqual({ network: "sandbox" })
   })
+
+  it("takes the usage proxy without its trailing slash", () => {
+    const env = { VITE_ZKMONEY_API_URL: "https://wallet.staging.zk.money/svc/usage/" }
+    expect(readEngineConfig(env).usageUrl).toBe("https://wallet.staging.zk.money/svc/usage")
+  })
+})
+
+describe("the page's platform", () => {
+  it("has no backup passkey for any account, so a sign-up's registration goes on without one", () => {
+    const platform = mobilePlatform({ network: "testnet" } as MobilePlatformDeps)
+    const address = "0x0f5d0c2a5e7f6b0d1c4a9e8b7f3d2c1b0a9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c"
+    expect(platform.identityMap.accountBackupFor(null, "zk.money", address)).toBeUndefined()
+  })
 })
 
 describe("wallet boot", () => {
   it("refuses to open the page's data without the app's store key, off the sandbox", async () => {
     const config = { network: "testnet", profileUrl: "https://config.test/profile.json" }
-    const page = { query: () => undefined, now: Date.now, payment: { hear: () => {} } } as never
+    const page = { now: Date.now, payment: { hear: () => {} } } as never
     await expect(bootWallet(config, page, {})).rejects.toMatchObject({ code: "config.invalid" })
   })
 })
@@ -39,11 +63,11 @@ describe("native host", () => {
         Promise.resolve(posted.push(message as (typeof posted)[0])),
     }
     const state: EngineState = {
-      protocol: 2,
+      protocol: 16,
       build: "b",
       network: "sandbox",
       wallet: "loading",
-      prefs: { hideBalances: false },
+      prefs: { hideBalances: false, biometricUnlock: true },
     }
     nativeHost(zkmEngine.postMessage)(state)
     expect(posted.map(({ kind, body }) => ({ kind, state: JSON.parse(body) }))).toEqual([
@@ -100,5 +124,134 @@ describe("native store key", () => {
     const { posted, key } = asked(null)
     await key.forget()
     expect(posted).toEqual([{ kind: "forgetStoreKey" }])
+  })
+})
+
+describe("app release", () => {
+  const answering = (reply: unknown) => () => Promise.resolve(reply)
+
+  it("reads the platform, version and build the app answers", async () => {
+    const reply = '{"platform":"android","version":"1.0.0","build":"29411520"}'
+    await expect(nativeRelease(answering(reply))()).resolves.toEqual({
+      platform: "android",
+      version: "1.0.0",
+      build: "29411520",
+    })
+  })
+
+  it.each([
+    '{"platform":"web","version":"1.0.0","build":"1"}',
+    '{"platform":"ios","version":"1.0","build":"1"}',
+    '{"platform":"ios","version":"1.0.0","build":"1a"}',
+    '{"platform":"ios","version":"1.0.0"}',
+  ])("refuses %s", async (reply) => {
+    await expect(nativeRelease(answering(reply))()).rejects.toMatchObject({ code: "invariant" })
+  })
+})
+
+describe("page usage", () => {
+  const USAGE = "https://usage.test/svc/usage"
+  const RELEASE = { platform: "ios", version: "1.0.0", build: "202611271200" } as const
+  const storage = () => {
+    const kept = new Map<string, string>()
+    return {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+    }
+  }
+  /** Each body the page posted, with its URL and body type. */
+  const sent: { url: string; type: unknown; body: Record<string, unknown> }[] = []
+  afterEach(() => {
+    sent.length = 0
+    vi.unstubAllGlobals()
+  })
+  const capture = () =>
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      sent.push({
+        url,
+        type: (init.headers as Record<string, string>)["content-type"],
+        body: JSON.parse(String(init.body)) as Record<string, unknown>,
+      })
+      return Promise.resolve(new Response(null, { status: 201 }))
+    })
+
+  it("names the app's platform and its version and build, as a body that never preflights", () => {
+    capture()
+    const usage = pageUsage(USAGE, RELEASE, storage())
+    usage.bindConsent(() => true)
+    usage.event("wallet_opened", {})
+    usage.signupEvent("landing_viewed", { page: "home" })
+    expect(sent).toEqual([
+      {
+        url: `${USAGE}/events`,
+        type: "text/plain",
+        body: expect.objectContaining({ platform: "ios", app_version: "1.0.0+202611271200" }),
+      },
+      {
+        url: `${USAGE}/events`,
+        type: "text/plain",
+        body: expect.objectContaining({ platform: "ios", app_version: "1.0.0+202611271200" }),
+      },
+    ])
+  })
+
+  it.each([
+    { name: "a development build", url: undefined, release: RELEASE },
+    { name: "a plain browser", url: USAGE, release: undefined },
+  ])("sends nothing from $name", async ({ url, release }) => {
+    capture()
+    const usage = pageUsage(url, release, storage())
+    usage.bindConsent(() => true)
+    usage.event("wallet_opened", {})
+    usage.signupEvent("landing_viewed", { page: "home" })
+    await expect(
+      usage.report({ title: "t", message: "m", origin: "zkm-engine://app" }),
+    ).resolves.toBe(false)
+    expect(sent).toEqual([])
+  })
+})
+
+describe("wallet opened mark", () => {
+  it("saves each day once", async () => {
+    const db = openDatabase(memoryBackend())
+    expect(await markWalletOpened(db, "2026-11-27")).toBe(true)
+    expect(await markWalletOpened(db, "2026-11-27")).toBe(false)
+    expect(await markWalletOpened(db, "2026-11-28")).toBe(true)
+  })
+})
+
+describe("native keeper", () => {
+  const KEPT: KeptAccount = {
+    version: 1,
+    msk: `0x${"0a".repeat(32)}`,
+    address: `0x${"1f".repeat(32)}`,
+    pubkeyHex: "ab".repeat(64),
+    passkeys: ["ab".repeat(64)],
+    tag: "ada",
+    credentialId: "id",
+  }
+  const asked = () => {
+    const posted: unknown[] = []
+    const zkmEngine = {
+      postMessage: (message: unknown) => (posted.push(message), Promise.resolve(null)),
+    }
+    return { posted, keeper: nativeKeeper(zkmEngine.postMessage) }
+  }
+
+  it("hands the account to the app as JSON text, and asks it to forget the account", async () => {
+    const { posted, keeper } = asked()
+    await keeper.keep(KEPT)
+    await keeper.forget()
+    expect(posted).toEqual([
+      { kind: "keepAccount", body: JSON.stringify(KEPT) },
+      { kind: "forgetAccount" },
+    ])
+  })
+
+  it("rejects when the app keeps none", async () => {
+    const refused = new Error("the phone has no screen lock")
+    const zkmEngine = { postMessage: () => Promise.reject(refused) }
+    const keeper = nativeKeeper(zkmEngine.postMessage)
+    await expect(keeper.keep(KEPT)).rejects.toBe(refused)
   })
 })

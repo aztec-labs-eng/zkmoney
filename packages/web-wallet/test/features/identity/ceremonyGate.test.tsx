@@ -1,6 +1,7 @@
 /** Guards: the gate holds its own sheet and a stale pick, and refuses a below-floor creation. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import { useStore } from "@obsidion/front-core/react"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { openTestSession } from "../../support/session"
 import {
@@ -14,12 +15,15 @@ import type {
   GateResult,
   GateState,
   UnheldPick,
-} from "../../../src/features/identity/ceremonyGate"
+} from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import type { BrowserPasskey } from "../../../src/platform/browserPlatform"
 import {
   type DevicePosture,
   KEPT_PASSKEY_API_KEY,
   type LaptopCreation,
 } from "@obsidion/passkey-web"
+import { pageRoot } from "../../support/page"
+import { useScreenFlow } from "../../../src/ui/parts/useScreenFlow"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -44,7 +48,7 @@ const PICKS = {
   key: { choice: "key", supported: ["YubiKey 5, Trezor or Ledger security key"] },
   onePassword: { choice: "1password", supported: ["1Password"] },
   proton: { choice: "proton", supported: ["Proton Pass"] },
-} satisfies Record<string, UnheldPick>
+} satisfies Record<string, UnheldPick<BrowserPasskey>>
 /** The Mac Chrome row with every manager it admits. */
 const MAC_WITH_PROTON: LaptopCreation = {
   ...MAC,
@@ -83,22 +87,44 @@ const fakeAuth = () => ({
   suggestedRoute: h.suggestedRoute,
 })
 
-const { useCeremonyGate, isGateCancelled } = await import(
-  "../../../src/features/identity/ceremonyGate"
+const { isGateCancelled, openCeremonyGate } = await import(
+  "@obsidion/wallet-features/flows/identity/ceremonyGate"
 )
 
-type Handle = { gate: CeremonyGate; state: GateState; cancel: () => void; dismiss: () => void }
+type Handle = {
+  gate: CeremonyGate<BrowserPasskey>
+  state: GateState<BrowserPasskey>
+  cancel: () => void
+  dismiss: () => void
+}
 let handle: Handle
-function Harness({ posture, holdsSignIn }: { posture: DevicePosture; holdsSignIn?: boolean }) {
-  handle = useCeremonyGate(() => posture, { holdsSignIn })
-  return <span>{handle.state.kind}</span>
+let opened: ReturnType<typeof openTestSession>
+/** The open session's gate reads, on a device of `posture`. */
+const atPosture = (posture: DevicePosture) => {
+  const { auth, device, page } = opened
+  const passkey = { ...page.platform.passkey, onLaptop: () => posture === "laptop" }
+  return { auth, device, page: { platform: { passkey } } }
+}
+function Harness({
+  session,
+  holdsSignIn,
+}: {
+  session: ReturnType<typeof atPosture>
+  holdsSignIn?: boolean
+}) {
+  const gate = useScreenFlow(session, (latest) =>
+    openCeremonyGate<BrowserPasskey>(latest, { holdsSignIn }),
+  )
+  const state = useStore(gate.state)
+  handle = { gate: gate.gate, state, cancel: gate.cancel, dismiss: gate.dismiss }
+  return <span>{state.kind}</span>
 }
 
 let container: HTMLDivElement
 let root: Root
 const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 const mount = (posture: DevicePosture, holdsSignIn?: boolean) =>
-  act(async () => root.render(<Harness posture={posture} holdsSignIn={holdsSignIn} />))
+  act(async () => root.render(<Harness session={atPosture(posture)} holdsSignIn={holdsSignIn} />))
 
 beforeEach(() => {
   h.probePhoneReach.mockReset().mockResolvedValue("unknown")
@@ -107,7 +133,7 @@ beforeEach(() => {
   h.suggestedRoute.mockReset().mockResolvedValue("this-device")
   container = document.createElement("div")
   document.body.appendChild(container)
-  root = createRoot(container)
+  root = pageRoot(container)
 })
 afterEach(() => {
   act(() => root.unmount())
@@ -116,9 +142,11 @@ afterEach(() => {
   delete (navigator as { credentials?: unknown }).credentials
 })
 
-beforeEach(() => void openTestSession({ auth: fakeAuth() }))
+beforeEach(() => {
+  opened = openTestSession({ auth: fakeAuth() })
+})
 
-describe("useCeremonyGate", () => {
+describe("the ceremony gate a screen builds", () => {
   it("a sign-in ignores a creation sheet's pick and still holds its own sheet", async () => {
     await mount("laptop")
     let promise!: Promise<GateResult>
@@ -218,7 +246,7 @@ describe("useCeremonyGate", () => {
   })
 
   /** The sheet the gate holds for `unheld`, or the result if it held none. */
-  async function heldFor(unheld: UnheldPick) {
+  async function heldFor(unheld: UnheldPick<BrowserPasskey>) {
     let settled: GateResult | undefined
     await act(async () => {
       void handle.gate({ purpose: "create", unheld }).then(
@@ -301,7 +329,7 @@ describe("useCeremonyGate", () => {
   })
 
   describe("on Windows, where the phone and the key are one option", () => {
-    const phoneOrKey: UnheldPick = {
+    const phoneOrKey: UnheldPick<BrowserPasskey> = {
       choice: "phone-or-key",
       supported: [...PICKS.phone.supported, ...PICKS.key.supported],
     }
@@ -399,7 +427,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(error)).toBe(true)
   })
 
@@ -470,7 +498,7 @@ describe("useCeremonyGate", () => {
     })
     await flush()
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(isGateCancelled(unmounted)).toBe(true)
   })
 
@@ -511,7 +539,7 @@ describe("useCeremonyGate", () => {
       state.proceed()
       root.unmount()
     })
-    root = createRoot(container)
+    root = pageRoot(container)
     await new Promise((r) => setTimeout(r, 0))
     expect(settled).toBe(false)
     expect(isGateCancelled(error)).toBe(true)
@@ -524,7 +552,7 @@ describe("useCeremonyGate", () => {
       result = await handle.gate()
     })
     await act(async () => root.unmount())
-    root = createRoot(container)
+    root = pageRoot(container)
     expect(result.signal.aborted).toBe(false)
     let error: unknown
     await handle.gate({ again: result.signal }).catch((e) => (error = e))

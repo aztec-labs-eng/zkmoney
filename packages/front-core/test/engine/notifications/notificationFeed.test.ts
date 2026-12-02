@@ -2,16 +2,10 @@ import { describe, expect, it } from "vitest"
 import { zeroAddress } from "viem"
 import type { OldVersionWithdrawal } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
-import { DEPOSIT_PHASE_COPY } from "../../../src/core/services/deposits/depositCopy"
 import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
 import type { PaylinkRecord } from "../../../src/engine/paylinks/paylinkTransition"
 import type { OperationRecord } from "../../../src/engine/operations/operationTransition"
 import type { PendingRegistrationRecord } from "../../../src/engine/registration/registrationRecord"
-import { WITHDRAWAL_PHASE_COPY } from "../../../src/core/services/bridge/withdrawalCopy"
-import {
-  LIVE_DEPOSIT_PHASES,
-  LIVE_WITHDRAWAL_PHASES,
-} from "../../../src/engine/notifications/notificationBridge"
 import { isNativeEth } from "../../../src/oxide/sipaFunding"
 import {
   deriveNotifications,
@@ -108,6 +102,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   rows: [],
   links: [],
   oldVersionWithdrawals: [],
+  rotations: [],
   bridgeIns: { records: [], hydrated: true },
   deposits: loaded([]),
   withdrawals: loaded([]),
@@ -326,6 +321,8 @@ describe("registration entries", () => {
       account: "0xACC",
       nameHash: "0xNH",
       l2Address: "0xL2",
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       sipaAddress: addr("d1"),
       tag: "ada",
       phase: "awaiting_deposit",
@@ -561,14 +558,5 @@ describe("the bell's list", () => {
       withdrawals: loaded([burn({ endTime: NOW - 2 * NOTIFICATION_WINDOW_MS })]),
     })
     expect(stamped(old, new Map())).toBe(true)
-  })
-})
-
-describe("the live phases", () => {
-  it("are the phases whose copy has a live line", () => {
-    for (const [phase, copy] of Object.entries(WITHDRAWAL_PHASE_COPY))
-      expect(LIVE_WITHDRAWAL_PHASES.has(phase as never)).toBe(copy.live !== undefined)
-    for (const [phase, copy] of Object.entries(DEPOSIT_PHASE_COPY))
-      expect(LIVE_DEPOSIT_PHASES.has(phase as never)).toBe(copy.live !== undefined)
   })
 })

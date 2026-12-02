@@ -1,6 +1,6 @@
 /** Guards: the pay row pays in the fee token and holds while a payment or token read is pending. */
 import { act } from "react"
-import { createRoot, type Root } from "react-dom/client"
+import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 
 import {
@@ -40,14 +40,14 @@ vi.mock("../../../../src/session/l1Wallet", async (importOriginal) => ({
     chain: { id: 11155111 },
   }),
 }))
-vi.mock("../../../../src/features/deposit/l1DepositTokenBalance", () => ({
+vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", () => ({
   readL1DepositTokenBalance: async () => ({
     raw: 1_000n * 10n ** 18n,
     display: "1000 DAI",
     symbol: "DAI",
   }),
 }))
-vi.mock("../../../../src/ui/screening", () => ({
+vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, verdict: null, rescreen: vi.fn() }),
   ScreeningNotice: () => null,
 }))
@@ -55,7 +55,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showReportableError: h.report,
   showErrorModal: vi.fn(),
 }))
-vi.mock("../../../../src/ui/hooks", () => ({ useCopy: () => ({ copied: false, copy: vi.fn() }) }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
@@ -83,7 +82,7 @@ vi.mock("../../../../src/config/env", () => ({
 vi.mock("../../../../src/config/oxideTuple", () => ({
   l1PublicClient: () => ({ waitForTransactionReceipt: h.receipt }),
 }))
-vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal) => {
+vi.mock("../../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mockLoadDepositFacts, singleToken, usdcFeeTokens } = await import(
     "../../../support/depositTokens"
   )
@@ -96,12 +95,11 @@ vi.mock("../../../../src/features/sipa/loadDepositFacts", async (importOriginal)
     () => ({ failed: h.failed, retry: h.retry }),
   )
 })
-import { DepositPayBlock } from "../../../../src/features/onboarding/steps/DepositAddress/DepositAddress"
-import { closeSession } from "../../../../src/session/session"
+import { DepositPayBlock } from "../../../../src/ui/onboarding/steps/DepositAddress/DepositAddress"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../../support/fakeWalletDb"
-import { defaultConfig, seedDeviceKeys } from "../../../support/page"
+import { defaultConfig, seedDeviceKeys, closeTestSession, pageRoot } from "../../../support/page"
 import { pendingRecord, seedRegistration } from "../../../support/registrationFixtures"
 import { openTestSession } from "../../../support/session"
 import { testQuery } from "../../../support/query"
@@ -139,6 +137,8 @@ function fundingStore() {
     }),
     policy: { maxHeadAgeMs: Infinity },
     query: testQuery(),
+    // The page's clock, which follows faked time.
+    now: () => Date.now(),
   })
 }
 
@@ -146,6 +146,13 @@ let root: Root
 let el: HTMLDivElement
 let sequence = 0
 let props: Parameters<typeof DepositPayBlock>[0]
+let session: ReturnType<typeof openTestSession>
+const openSession = async () => {
+  session = openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } })
+  await session.registrations.ready
+}
+/** Reads the accepted tokens again, as the page does once they change. */
+const readTokens = () => act(async () => session.page.depositTokens("registration").refresh())
 
 const row = () => el.querySelector<HTMLButtonElement>(".ww-deposit__connect")!
 const note = () => el.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')
@@ -191,28 +198,29 @@ beforeEach(async () => {
   }
   await seedDeviceKeys({ storageId: "a1" })
   await openWalletStore(sandboxProfile().shared.rollupVersion, { persistent: true })
-  await openTestSession({ config: { ...defaultConfig, l1ChainId: 11155111 } }).registrations.ready
+  await openSession()
   await seedRegistration(pendingRecord({ sipaAddress: props.address }))
   el = document.createElement("div")
   document.body.appendChild(el)
-  root = createRoot(el)
+  root = pageRoot(el)
   void render()
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
 })
 afterEach(async () => {
   vi.useRealTimers()
   act(() => root.unmount())
   el.remove()
-  closeSession()
+  closeTestSession()
   await closeWalletStore()
 })
 
 it("offers a way back after 30 seconds; Cancel closes the sheet and holds the row until the wallet answers", async () => {
   const held = atPrompt()
   await confirm()
-  await act(async () => vi.advanceTimersByTime(29_999))
+  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+  await act(async () => vi.advanceTimersByTime(30_000))
   expect(note()).toBeNull()
-  await act(async () => vi.advanceTimersByTime(1))
+  await act(async () => vi.advanceTimersByTime(1_000))
   expect(el.querySelector("dialog")).not.toBeNull()
   expect(note()!.textContent).toContain("Still waiting for Rainbow.")
   await cancel()
@@ -239,6 +247,7 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
 
 it("pays a USDC fee token in USDC and names no DAI", async () => {
   h.tokens = "usdc"
+  await readTokens()
   await render()
   await act(async () => row().click())
   const dialog = el.querySelector("dialog")!
@@ -250,11 +259,15 @@ it("pays a USDC fee token in USDC and names no DAI", async () => {
 
 it("holds the payment and says so until the accepted tokens are read", async () => {
   h.tokens = "unread"
+  // A page that has not read them yet.
+  closeTestSession()
+  await openSession()
   await render()
   expect(row().disabled).toBe(true)
   expect(el.querySelector('[data-testid="deposit-tokens-loading"]')).not.toBeNull()
   expect(el.textContent).not.toContain("DAI")
   h.failed = true
+  await readTokens()
   await render()
   expect(el.querySelector('[data-testid="deposit-tokens-failed"]')).not.toBeNull()
   await act(async () =>

@@ -1,9 +1,18 @@
 import { createPace } from "@obsidion/core/cadence"
-import { memoryBackend, openDatabase, queries } from "@obsidion/front-core/headless"
-import { nativeHold, nativeSign, nativeStoreKey, type AppChannel } from "../platform/host"
+import { bestEffort } from "@obsidion/core/errors"
+import {
+  nativeHold,
+  nativeKeeper,
+  nativeRelease,
+  nativeSign,
+  nativeStoreKey,
+  nativeStores,
+  type AppChannel,
+} from "../platform/host"
 import { removePageData } from "../platform/pageStores"
 import { nativeCeremony } from "../platform/passkeyCeremony"
 import { pagePrefs } from "../platform/prefs"
+import { pageUsage } from "../platform/usage"
 import { bootWallet } from "./boot"
 import { readEngineConfig, type Env } from "./config"
 import { createEngine } from "./engine"
@@ -18,22 +27,24 @@ export interface EngineHost {
   build: string
   rpId: string
   userAgent: string
-  /** Where the phone's settings rest. */
+  /** The origin of the engine's own scripts, whose frames an error report keeps. */
+  origin: string
+  /** Where the phone's settings and the usage data's device id rest. */
   prefs: Storage
   /** Starts a fresh engine, as after a sign-out. */
   reload(): void
 }
 
-export function openEngine(host: EngineHost) {
+export async function openEngine(host: EngineHost) {
   const config = readEngineConfig(host.env)
+  // What the app is, which every event and report names. An app that does not answer sends nothing.
+  const release = await bestEffort("unknown", nativeRelease(host.app)())
+  const usage = pageUsage(config.usageUrl, release, host.prefs)
   const pace = createPace()
   // The app says when it leaves the foreground: iOS suspends the engine with it.
   const lifecycle = createLifecycle(pace, nativeHold(host.app))
   const { visible } = lifecycle
   const now = Date.now
-  // In memory: the runtime's backoffs. What the web wallet keeps on disk opens with the PXE's data.
-  const db = openDatabase(memoryBackend())
-  const query = queries({ pace, visible, now })
   // The account's signer ends one of a payment's steps.
   const payment = createPaymentStage(now)
   const storeKey = nativeStoreKey(host.app)
@@ -41,16 +52,32 @@ export function openEngine(host: EngineHost) {
     build: host.build,
     network: config.network,
     boot: () =>
-      bootWallet(config, { query, now, sign: nativeSign(host.app), payment }, { storeKey }),
-    query,
+      bootWallet(
+        config,
+        {
+          now,
+          pace,
+          visible,
+          rpId: host.rpId,
+          sign: nativeSign(host.app),
+          payment,
+          usage,
+          origin: host.origin,
+        },
+        { storeKey },
+      ),
     lifecycle,
-    runtime: { db, visible, pace, now, sinceLoad: () => performance.now() },
+    now,
     removeData: () => removePageData(storeKey),
+    keeper: nativeKeeper(host.app),
     reload: host.reload,
+    postStores: nativeStores(host.app),
     ceremony: nativeCeremony(host.app),
     createPasskey: (ceremony, name) =>
       createPasskey(ceremony, { rpId: host.rpId, name, userAgent: host.userAgent }),
     prefs: pagePrefs(host.prefs),
     payment,
+    usage,
+    origin: host.origin,
   })
 }

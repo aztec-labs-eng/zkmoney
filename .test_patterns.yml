@@ -14,6 +14,10 @@ names:
   - Thunkar: &Thunkar "U0689QRCE9L"
   - dbanks12: &dbanks12 "U03T2QRT1NW"
   - Cheetah0x: &Cheetah0x "U0ASQUQU8EL"
+  - joe: &joe "U99474U9L"
+  - madztheo: &madztheo "U0AS0NYGHM5"
+  - sirasistant: &sirasistant "U04HT16PGP4"
+  - harryaztec: &harryaztec "U08TUE9K2N8"
 
 tests:
   # ZKM-1900: a navigation during a store's first open can leave its pool short. Remove this entry once the wallet has
@@ -36,3 +40,25 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
+  # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
+  - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
+    retry: true
+    channel: *ci_channel
+    owners: [*joe]
+  # ZKM-2295: the demo Home never showed under the shell header within 60 s on one CI run of #4600 (CI3 e37b9a0edb1f9ffb)
+  # and one of #4610 (CI3 8ac135a225dc2b53). Both changes passed it on other runs or locally. #4600 adds this same entry;
+  # keep one copy. Remove it once the deflake finds why Home stalled.
+  - regex: 'web-wallet test/browser/shellHeader\.browser\.mjs'
+    error_regex: 'waiting for locator\(''\.ww-shell-header \+ \*''\) to be visible'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2380: cleanupExpired(2) deleted 5 lapsed rows instead of 2 on one CI run of #4716 (CI3 9e13f022f722234a),
+  # which does not touch the account service; #4717, with the same backend code, passed. Remove this entry once
+  # ZKM-2380 is fixed.
+  - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg$'
+    error_regex: "caps how much one sweep deletes"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]

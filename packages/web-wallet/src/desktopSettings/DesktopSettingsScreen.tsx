@@ -2,17 +2,18 @@ import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { parseNetwork } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl } from "../config/hostProfileUrl"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
-import { EndpointFields, useEndpointEditor } from "../ui/endpointsEditor"
+import { EndpointFields, useEndpointEditor } from "../ui/parts/endpointsEditor"
 import {
   readDesktopSettingsState,
   type ConfigKey,
   type ConfigValues,
   type DesktopSettingsState,
 } from "./state"
-import { useDomEffect } from "../ui/useDomEffect"
+import { useDomEffect } from "../ui/parts/useDomEffect"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
@@ -209,7 +210,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     } catch {
       return "no-answer"
     }
-    const payload = (await response.json().catch(() => ({}))) as {
+    const payload = ((await bestEffort("unknown", response.json())) ?? {}) as {
       error?: string
       status?: string
     }

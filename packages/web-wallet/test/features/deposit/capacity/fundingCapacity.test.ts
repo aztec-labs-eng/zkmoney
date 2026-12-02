@@ -5,25 +5,37 @@
 import { describe, expect, it } from "vitest"
 import {
   evaluateCapacityEligibility,
-  PortalCapacityReferenceError,
+  type PortalCapacityReferenceFailure,
   type PortalCapacityState,
   type RequiredCredit,
+  capacityAllowsFunding,
+  capacityFinding,
+  fundingEligibility,
+  type UnknownCapacityPolicy,
+  WalletError,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
-import { CAPACITY_CHECKING, CAPACITY_UNAVAILABLE } from "../../../../src/features/limits/limitsCopy"
 import {
+  CAPACITY_CHECKING,
   CAPACITY_FITS,
   CAPACITY_LOW,
   CAPACITY_NONE,
-  capacityAllowsFunding,
+  CAPACITY_OLD_HEAD,
+  CAPACITY_UNAVAILABLE,
+  CHECK_DEVICE_CLOCK,
+  NO_AUTOMATIC_REFILL,
+  OVER_CEILING,
+  REFILLS_CONTINUOUSLY,
+  capacityNeeds,
+  capacityNotCheckableFor,
+  notCurrent,
+} from "@obsidion/wallet-features/limits/limitsCopy"
+import {
   capacityAmount,
-  capacityFinding,
   capacityStateLabel,
   fundingCapacityView,
-  fundingEligibility,
   type FundingMode,
-  type UnknownCapacityPolicy,
-} from "../../../../src/features/deposit/fundingCapacity"
+} from "@obsidion/wallet-features/limits/fundingCapacity"
 
 const DAI = 10n ** 18n
 const TX_AMOUNT_CAP = 5166n * DAI
@@ -106,12 +118,10 @@ const failed: PortalCapacityState = {
   lastFetchedAt: NOW - 50_000,
 }
 /** A read whose reference L1 time failed for `reason`. */
-const referenceFailed = (
-  reason: ConstructorParameters<typeof PortalCapacityReferenceError>[0],
-): PortalCapacityState => ({
+const referenceFailed = (reason: PortalCapacityReferenceFailure): PortalCapacityState => ({
   status: "unavailable",
   key,
-  error: new PortalCapacityReferenceError(reason, "reference"),
+  error: new WalletError("deposit.capacityUnbounded", "reference", { data: { reason } }),
   failedAt: NOW,
 })
 const unsupported: PortalCapacityState = {
@@ -125,20 +135,20 @@ describe("fundingCapacityView", () => {
   it("blocks 2,000 against 500 available, names both, and offers the available amount", () => {
     const v = view(fresh(), known(2_000n))
     expect(v.canFund).toBe(false)
-    expect(v.statusText).toBe("This deposit needs 2,000 DAI; 500 DAI is available now.")
-    expect(v.detailText).toBe("Capacity refills continuously. Check again later.")
+    expect(v.statusText).toBe(capacityNeeds("deposit", "2,000 DAI", "500 DAI"))
+    expect(v.detailText).toBe(REFILLS_CONTINUOUSLY)
     expect(v.availableAmount).toBe("500")
     expect(v.offerRetry).toBe(true)
   })
 
   it("says nothing about time when the portal does not refill", () => {
     const v = view(fresh({ rateAtomicPerSecond: 0n }), known(2_000n))
-    expect(v.detailText).toBe("No automatic refill is configured.")
+    expect(v.detailText).toBe(NO_AUTOMATIC_REFILL)
   })
 
   it("keeps a fixed amount and offers no smaller one", () => {
     const v = view(fresh(), known(2_000n), "fixed")
-    expect(v.statusText).toBe("This payment needs 2,000 DAI; 500 DAI is available now.")
+    expect(v.statusText).toBe(capacityNeeds("payment", "2,000 DAI", "500 DAI"))
     expect(v.availableAmount).toBeUndefined()
   })
 
@@ -153,7 +163,7 @@ describe("fundingCapacityView", () => {
 
   it("blocks an amount above the bucket ceiling with no wait estimate", () => {
     const v = view(fresh({ globalLimitAtomic: 1_000n * DAI }), known(2_000n))
-    expect(v.statusText).toMatch(/can't fit the network's deposit capacity, even when it is full/)
+    expect(v.statusText).toBe(OVER_CEILING)
     expect(v.detailText).toBeUndefined()
     expect(v.offerRetry).toBe(false)
   })
@@ -196,7 +206,7 @@ describe("fundingCapacityView", () => {
       false,
     )
     expect(v.canFund).toBe(false)
-    expect(v.statusText).toBe("Capacity can't be checked for USDC deposits right now.")
+    expect(v.statusText).toBe(capacityNotCheckableFor("USDC"))
     expect(v.availableAmount).toBeUndefined()
   })
 
@@ -225,7 +235,7 @@ describe("fundingCapacityView", () => {
       fetchedAt: NOW - 40_000,
     }
     expect(view(agedState, known(10n))).toMatchObject({ canFund: false, offerRetry: true })
-    expect(capacityStateLabel(agedState, "DAI")).toBe("500 DAI (not current)")
+    expect(capacityStateLabel(agedState, "DAI")).toBe(notCurrent("500 DAI"))
 
     const failedState: PortalCapacityState = {
       status: "unavailable",
@@ -240,7 +250,7 @@ describe("fundingCapacityView", () => {
       offerRetry: true,
       statusText: CAPACITY_UNAVAILABLE,
     })
-    expect(capacityStateLabel(failedState, "DAI")).toBe("500 DAI (not current)")
+    expect(capacityStateLabel(failedState, "DAI")).toBe(notCurrent("500 DAI"))
   })
 
   it("points at the device clock when the block reads as old, without promising Retry fixes it", () => {
@@ -256,8 +266,8 @@ describe("fundingCapacityView", () => {
       known(10n),
     )
     expect(v.canFund).toBe(false)
-    expect(v.statusText).toBe("The capacity reading looks out of date.")
-    expect(v.detailText).toMatch(/device's date and time/)
+    expect(v.statusText).toBe(CAPACITY_OLD_HEAD)
+    expect(v.detailText).toBe(CHECK_DEVICE_CLOCK)
   })
 })
 
@@ -276,7 +286,7 @@ describe("fundingCapacityView under the proceed policy", () => {
   it("keeps every known shortfall and impossible amount", () => {
     expect(view(fresh(), known(2_000n), "editable", true, "proceed")).toMatchObject({
       canFund: false,
-      statusText: "This deposit needs 2,000 DAI; 500 DAI is available now.",
+      statusText: capacityNeeds("deposit", "2,000 DAI", "500 DAI"),
       availableAmount: "500",
     })
     expect(
@@ -290,7 +300,7 @@ describe("fundingCapacityView under the proceed policy", () => {
       view(fresh({ availableAtomic: 0n }), known(10n), "editable", true, "proceed"),
     ).toMatchObject({
       canFund: false,
-      statusText: "This deposit needs 10 DAI; 0 DAI is available now.",
+      statusText: capacityNeeds("deposit", "10 DAI", "0 DAI"),
     })
   })
 
@@ -421,7 +431,7 @@ describe("fundingEligibility", () => {
     })
     expect(v).toMatchObject({
       canFund: false,
-      statusText: "This deposit needs 2,000 DAI; 500 DAI is available now.",
+      statusText: capacityNeeds("deposit", "2,000 DAI", "500 DAI"),
     })
     expect(
       funding(failedAfter({ availableAtomic: 0n }), { status: "unknown" }, "proceed"),
@@ -456,9 +466,12 @@ describe("fundingEligibility", () => {
 
 describe("capacity figures", () => {
   it("formats base units rounded down to cents, with grouping", () => {
-    expect(capacityAmount(12_400n * DAI + 5n * 10n ** 17n, 18, "DAI")).toBe("12,400.5 DAI")
-    expect(capacityAmount(999n, 18, "DAI")).toBe("0 DAI")
-    expect(capacityAmount(1_234_567n, 6, "USDC")).toBe("1.23 USDC")
+    expect(capacityAmount(12_400n * DAI + 5n * 10n ** 17n, 18, "DAI").split(" ")).toEqual([
+      "12,400.5",
+      "DAI",
+    ])
+    expect(capacityAmount(999n, 18, "DAI").split(" ")).toEqual(["0", "DAI"])
+    expect(capacityAmount(1_234_567n, 6, "USDC").split(" ")).toEqual(["1.23", "USDC"])
   })
 
   it("labels a missing state as checking", () => {

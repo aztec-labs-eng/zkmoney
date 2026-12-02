@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import androidx.core.os.bundleOf
+import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -25,19 +26,24 @@ class WalletEngineModule : Module() {
     private var host: EngineHost? = null
 
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
-    private val creating = setOf("createPasskey")
-    /** The page's requests that take a recorded passkey answer, which a release build refuses. */
-    private val recorded = setOf("signIn", "createPasskeyFromRecord")
+    private val creating = setOf("createPasskey", "signUp")
+    /** The passkey a sign-up created whose account the page has not opened yet. */
+    private var signUpPasskey: ByteArray? = null
+    /**
+     * The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+     * release build refuses from JavaScript.
+     */
+    private val recorded = setOf("signIn", "createPasskeyFromRecord", "reopen")
 
     /** A debug build: one a person can attach a debugger to, which no store build is. */
     internal fun debuggable(context: Context): Boolean =
       (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Whether the page's reply, an `EngineReply`, says the request went through. */
-    private fun accepted(reply: String): Boolean =
+    internal fun accepted(reply: String): Boolean =
       runCatching { JSONObject(reply).optBoolean("ok") }.getOrDefault(false)
 
-    private fun started(): EngineHost =
+    internal fun started(): EngineHost =
       host ?: throw EngineException("WalletEngineNotStarted", "The wallet engine has not started.")
   }
 
@@ -51,13 +57,14 @@ class WalletEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onEngineRequest", "onEngineLifecycle")
+    Events("onState", "onStores", "onEngineRequest", "onEngineLifecycle")
 
     /** Resolves with the engine's last state, as JSON, or null before its first. */
     AsyncFunction("start") Coroutine { ->
       withContext(Dispatchers.Main) {
         val host = host()
         host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
+        host.onStores = { json -> sendEvent("onStores", bundleOf("values" to json)) }
         host.state
       }
     }
@@ -80,8 +87,9 @@ class WalletEngineModule : Module() {
 
     AsyncFunction("request") Coroutine { method: String, params: String ->
       withContext(Dispatchers.Main) {
-        // A release build signs in through `signInWithPasskey` alone, and creates a passkey through
-        // `requestCreating` alone, so its JavaScript never holds a passkey's answer.
+        // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+        // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+        // passkey's answer or the key the phone kept.
         if (method in recorded && !debuggable(context)) {
           throw EngineException("WalletEngineRefused", "Only a passkey sheet's answer reaches $method.")
         }
@@ -121,9 +129,17 @@ class WalletEngineModule : Module() {
         val host = started()
         if (method !in creating) throw EngineException("WalletEngineRefused", "$method creates no passkey.")
         val (reply, created) = host.creator.approving { host.request(method, params) }
+        // A sign-up that failed after its passkey tries again with that passkey, which the page
+        // doesn't create again.
+        val signingUp = method == "signUp"
+        val credential = created ?: if (signingUp) signUpPasskey else null
+        if (signingUp) signUpPasskey = if (accepted(reply)) null else credential
         // The page creates a passkey only while no account is signed in, and the account that
-        // follows opens with it.
-        if (accepted(reply) && created != null) host.signer.credential = created
+        // follows opens with it. A sign-up's account is the one the phone remembers.
+        if (accepted(reply) && credential != null) {
+          host.signer.credential = credential
+          if (signingUp) remember(reply, credential.base64url(), signingUp = true)
+        }
         reply
       }
     }
@@ -133,14 +149,75 @@ class WalletEngineModule : Module() {
       PasskeyRequest.bundled?.rpId
     }
 
-    /** The account the phone remembers, `{ tag, credentialId }` in JSON, or null. Read at once, so
-     * the app can greet it on its first frame. */
-    Function("rememberedAccount") {
-      RememberedAccount.read(context)?.json()
+    /** The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
+     * used first. Read at once, so the app can offer them on its first frame. */
+    Function("rememberedAccounts") {
+      RememberedAccount.json(RememberedAccount.read(context))
     }
 
-    Function("forgetRememberedAccount") {
-      RememberedAccount.write(context, null)
+    /** Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
+     * account's, so it goes with that account. */
+    Function("forgetRememberedAccount") { credentialId: String ->
+      val remembered = RememberedAccount.read(context)
+      if (remembered.firstOrNull()?.credentialId == credentialId) {
+        runCatching { KeptAccount.shared(context).forget() }
+      }
+      RememberedAccount.write(context, RememberedAccount.removing(credentialId, remembered))
+    }
+
+    /** The account `tag` has registered its @tag, so the way in lists it with the others. */
+    Function("rememberRegistered") { tag: String ->
+      val remembered = RememberedAccount.read(context)
+      RememberedAccount.write(context, RememberedAccount.registered(tag, remembered))
+    }
+
+    /** Whether the phone keeps an account that opens with a fingerprint or face. Read at once, so the
+     * launch knows whether to show the passkey sheet. */
+    Function("keepsAccount") {
+      KeptAccount.shared(context).keeps()
+    }
+
+    /** How this phone checks its owner, `{ kind, ready }`, or null with no fingerprint or face sensor. */
+    Function("unlockMethod") {
+      UnlockMethod.current(context)
+    }
+
+    /** Asks for a fingerprint or face once the app is in front, then hands the account the phone kept
+     * to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+     * its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+     * `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keystore to the
+     * page, never to JavaScript. */
+    AsyncFunction("openKeptAccount") Coroutine { ->
+      withContext(Dispatchers.Main) {
+        val host = started()
+        val window = activity() as? FragmentActivity ?: throw EngineException(
+          "WalletEngineNoWindow", "The app has no window to show the fingerprint sheet in.")
+        val tag = RememberedAccount.read(context).firstOrNull()?.tag
+        val prompt = UnlockPrompt(window)
+        // The Keystore may sit in StrongBox, whose calls are slow for the main thread; the sheet
+        // needs it.
+        val opening = withContext(Dispatchers.IO) {
+          KeptAccount.shared(context).open { cipher ->
+            withContext(Dispatchers.Main) { prompt.check(cipher, tag) }
+          }
+        }
+        val record = when (opening) {
+          is KeptOpening.Record -> opening.record
+          KeptOpening.None -> return@withContext mapOf("outcome" to "none")
+          KeptOpening.Cancelled -> return@withContext mapOf("outcome" to "cancelled")
+          KeptOpening.Fallback -> return@withContext mapOf("outcome" to "fallback")
+          KeptOpening.Invalidated -> return@withContext mapOf("outcome" to "invalidated")
+        }
+        host.untilLoaded()
+        val reply = host.request("reopen", record)
+        val id = KeptAccount.credential(record)
+        val credential = id?.let { runCatching { Base64.getUrlDecoder().decode(it) }.getOrNull() }
+        if (accepted(reply) && id != null && credential != null) {
+          host.signer.credential = credential
+          remember(reply, id)
+        }
+        mapOf("outcome" to "opened", "reply" to reply)
+      }
     }
 
     /** The look the app's Settings picked, as the app wrote it in JSON, or null. Read at once, so the
@@ -160,8 +237,7 @@ class WalletEngineModule : Module() {
 
     /** The app's version and build number, from its package. */
     Function("appVersion") {
-      val info = context.packageManager.getPackageInfo(context.packageName, 0)
-      mapOf("version" to (info.versionName ?: ""), "build" to info.longVersionCode.toString())
+      AppVersion.of(context).fields
     }
 
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
@@ -188,10 +264,11 @@ class WalletEngineModule : Module() {
     }
   }
 
-  /** Remembers the account a sign-in by `credential` opened, as its reply says. */
-  private fun remember(reply: String, credential: String) {
+  /** Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says. */
+  private fun remember(reply: String, credential: String, signingUp: Boolean = false) {
     val remembered = RememberedAccount.read(context)
-    RememberedAccount.write(context, RememberedAccount.after(reply, credential, remembered))
+    val next = RememberedAccount.after(reply, credential, remembered, signingUp)
+    RememberedAccount.write(context, next)
   }
 
   /** Made by the engine's first message or the app's `start`, whichever comes first. */

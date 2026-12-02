@@ -9,25 +9,24 @@ import {
   verifyWebAuthnUserOpSignature,
   RootKeyNotInstalledError,
 } from "@obsidion/sdk"
-import {
-  packU128LimbsToBytes32,
-  type AddPasskeyIntent,
-  type AuthKeyEntry,
-  type R1PublicKeyArg,
-  type WebAuthnAuthArg,
-} from "@oxide/l1-contracts"
+import { packU128LimbsToBytes32 } from "@obsidion/l1-contracts/entrypoint.js"
+import type { AddPasskeyIntent } from "@obsidion/l1-contracts/add_passkey_intent.js"
+import type {
+  AuthKeyEntry,
+  R1PublicKeyArg,
+  WebAuthnAuthArg,
+} from "@obsidion/l1-contracts/account.js"
 import {
   MAX_ADD_PASSKEY_CALL_GAS,
   buildAddPasskeySipa,
   type AddPasskeySipa,
-} from "@oxide/oxide-client/add_passkey.js"
-import { USER_OP_VERIFICATION_GAS } from "@oxide/oxide-client/record_update.js"
-import { computeSIPAAddress } from "@oxide/oxide-lib/sipa_address.js"
+} from "@obsidion/app-client/add_passkey.js"
+import { USER_OP_VERIFICATION_GAS } from "@obsidion/app-client/record_update.js"
+import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_factory.js"
 import { slice, toHex, type Address, type Hex, type PublicClient } from "viem"
 import { beforeAll, describe, expect, it, vi } from "vitest"
 import {
   checkAddPasskeyIntent,
-  RootPasskeyRequiredError,
   signAccountUserOp,
   type ExpectedUserOp,
 } from "../../src/oxide/accountUserOp"
@@ -39,7 +38,6 @@ const OWNER = addr(0xa1)
 const REGISTRY = addr(0xa2)
 const PORTAL = addr(0xa3)
 const FACTORY = addr(0xa4)
-const TABLE = addr(0xa5)
 const IMPL = addr(0xa6)
 const NAME_REGISTRY = addr(0xa9)
 const CHAIN_ID = 11_155_111
@@ -107,18 +105,16 @@ function fakeClient(state: { nonce: bigint; keys: AuthKeyEntry[] }): PublicClien
         return PORTAL
       case "accountMetadataRegistry":
         return REGISTRY
+      case "IMPLEMENTATION":
+        return IMPL
       case "predictSIPA": {
-        const [implementation, intentHash, recoveryCommitment, rollupVersion, resweepable, table] =
-          params.args as [Address, Hex, Hex, bigint, boolean, Address]
-        return computeSIPAAddress({
-          sipaFactory: EthAddress.fromString(FACTORY),
-          implementation: EthAddress.fromString(implementation),
-          intentHash: Buffer.from(hexToBytes(intentHash)),
-          recoveryCommitment: Fr.fromHexString(recoveryCommitment),
-          rollupVersion,
+        const [intentHash, recoveryCommitment, resweepable] = params.args as [Hex, Hex, boolean]
+        return computeSIPAAddress(FACTORY, {
+          implementation: IMPL,
+          intentHash,
+          recoveryCommitment,
           resweepable,
-          forwardingTable: EthAddress.fromString(table),
-        }).toString()
+        })
       }
       default:
         throw new Error(`unexpected read ${params.functionName}`)
@@ -145,9 +141,7 @@ let rotation: AddPasskeySipa
 /** Oxide's addition of `ADD` with `encryptedWalletKey` behind its metadata prefix. */
 const build = (encryptedWalletKey: Hex) =>
   buildAddPasskeySipa(fakeClient({ nonce: 7n, keys: [] }), {
-    sipaFactory: FACTORY,
-    implementation: IMPL,
-    forwardingTable: TABLE,
+    addPasskeySIPAFactory: FACTORY,
     metadataRegistry: REGISTRY,
     namePortal: PORTAL,
     rollupVersion: 6n,
@@ -302,15 +296,17 @@ describe("signAccountUserOp", () => {
   it("tells a session on the backup passkey to use its first one", async () => {
     await expect(
       signAccountUserOp(deps({ nonce: 7n, keys: installed(A, B) }, B), rotation, expected),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
     await expect(
       signAccountUserOp(deps({ nonce: 7n, keys: installed(B) }, A), rotation, expected),
-    ).rejects.toThrow(RootPasskeyRequiredError)
+    ).rejects.toMatchObject({ code: "account.firstPasskeyRequired" })
   })
 
   it("never returns an assertion the account would reject", async () => {
     const d = deps({ nonce: 7n, keys: installed(A) })
     d.passkey.sign = async (c) => ({ ...(await A.sign(c)), clientDataJSON: "{}" })
-    await expect(signAccountUserOp(d, rotation, expected)).rejects.toThrow("did not verify")
+    await expect(signAccountUserOp(d, rotation, expected)).rejects.toMatchObject({
+      code: "account.assertionUnverified",
+    })
   })
 })

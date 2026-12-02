@@ -15,7 +15,6 @@ import {
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
-import { passkeyTelemetry } from "../../lib/passkeyTelemetry"
 import { writeDeviceKeys } from "../storage/deviceKeys"
 import {
   WebAlphaAuthService,
@@ -57,7 +56,10 @@ export type AuthConfig = { network: Network; rpId: string; rpName: string }
  */
 export function createAuthService(
   config: AuthConfig & { backupPasskeySettings: boolean },
-  page: Pick<WebAlphaAuthServiceOptions, "database" | "device" | "sessionLock" | "signing">,
+  page: Pick<
+    WebAlphaAuthServiceOptions,
+    "database" | "device" | "sessionLock" | "signing" | "analytics" | "now"
+  >,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
@@ -72,8 +74,9 @@ export function createAuthService(
       "VITE_E2E_VIRTUAL_AUTHENTICATORS widens the passkey provider allowlist — not valid on mainnet",
     )
   }
-  const ceremony = passkeyTelemetry.wrap(
-    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, passkeyTelemetry.requestHook),
+  const { tracker } = page.analytics.passkeys
+  const ceremony = tracker.wrap(
+    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, tracker.requestHook),
   )
   return new WebAlphaAuthService({
     ...page,

@@ -4,11 +4,24 @@ import { migrated } from "@obsidion/lint-config"
 const lint = migrated({
   tsconfigRootDir: import.meta.dirname,
   debt: true,
+  // The guidelines' barrel ban covers components, so front-core builds its entries from barrels.
+  allowBarrels: true,
   effectPrimitives: ["src/react/useAfter.ts", "src/react/useLookup.ts"],
   pageTime: [
     "src/engine/**/*.ts",
     "src/core/services/holdings/*.ts",
     "src/core/services/moves/**/*.ts",
+  ],
+  timerFree: ["src/engine/**/*.ts"],
+  // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
+  // engine's timers.
+  timerOwners: [
+    "src/engine/runtime/runtime.ts",
+    "src/engine/runtime/query.ts",
+    "src/engine/runtime/service.ts",
+    "src/engine/runtime/milestones.ts",
+    "src/engine/runtime/lookup.ts",
+    "src/engine/store/clock.ts",
   ],
   copyFreeTests: true,
   engine: [
@@ -31,11 +44,15 @@ const lint = migrated({
     "src/oxide/registrationRefunds.ts",
     "src/oxide/oxideRegistration.ts",
     "src/oxide/oxideRegistrationDeps.ts",
+    "src/oxide/chainFacts.ts",
+    "src/oxide/chainReads.ts",
   ],
-  react: ["src/react/useStore.ts", "src/react/useResource.ts", "src/react/useAfter.ts"],
+  react: ["src/**/*.ts", "src/**/*.tsx"],
+  views: ["src/**/*.tsx"],
+  // store.ts says beside `depth` and `queue` why the Store primitive keeps its batch at module level.
+  moduleStateIgnores: ["src/engine/store/store.ts"],
   tests: [
     "test/engine/**/*.ts",
-    "test/hooks/useStore.test.tsx",
     "test/core/failureReason.test.ts",
     "test/types/networkStamp.test.ts",
     "test/paymentRequest/requestLinkMint.test.ts",
@@ -54,6 +71,10 @@ const lint = migrated({
     "test/oxide/registrationRecovery.test.ts",
     "test/oxide/oxideRegistrationFakes.ts",
     "test/oxide/oxideRegistrationResume.test.ts",
+    "test/oxide/chainFacts.test.ts",
+    "test/oxide/chainFactsDeps.ts",
+    "test/oxide/chainReads.test.ts",
+    "test/oxide/savingsPrices.test.ts",
     "test/e2e/reorg.e2e.ts",
     "test/services/deposits/sipa/sipaAddress.l1.test.ts",
   ],

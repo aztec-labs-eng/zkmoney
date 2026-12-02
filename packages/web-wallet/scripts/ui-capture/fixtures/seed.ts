@@ -1,15 +1,14 @@
 import { seedDemo as actual } from "../../../src/dev/seedDemo"
 import { DEMO_OXIDE_DEPLOYMENT, DEMO_OXIDE_TUPLE } from "../../../src/dev/demoFixtures"
-import { isDemoMode } from "../../../src/dev/demoFlag"
 import { installFakeEthereum } from "../../../src/dev/fakeEthereum"
 import { installL1RpcStub } from "../../../src/dev/fakeL1Rpc"
-import { captureOn, captureSession, fixtureState } from "./control"
+import { captureDemo, captureOn, captureSession, fixtureState } from "./control"
 import { seedRegistration } from "./registration-seed"
 import { seedProcessing } from "./processing-seed"
 import { entryPath, TOKEN, SIPA } from "./data"
 import { desktopState, installDesktopBridge, seedPublishedAddress } from "./desktop"
 import { parseUnits } from "viem"
-import { WalletError } from "@obsidion/front-core"
+import { STAGE_NOTHING, WalletError } from "@obsidion/front-core"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   DEMO_COMPLETE_ADDRESS,
@@ -22,6 +21,7 @@ import { WebPasskeyIdentityMap } from "../../../src/platform/auth/WebPasskeyIden
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { backupFixture, keyPubkey, sessionPubkeyHex } from "./backup-passkey"
 import {
+  answerSavingsReads,
   savingsDeployment,
   savingsFixture,
   savingsListed,
@@ -29,7 +29,7 @@ import {
   seedSavings,
 } from "./savings-seed"
 export * from "../../../src/dev/seedDemo"
-export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => {
+export const seedDemo: typeof actual = async (scenario, boot, demo, { pace } = {}) => {
   // The swap stack's contracts, so the withdrawal offers its swapped coins and gas step.
   const tuple = {
     ...DEMO_OXIDE_TUPLE,
@@ -52,18 +52,17 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
         },
       }
     : boot
-  const seeded = await actual(
-    scenario,
-    opened,
-    fixtureState() ? { tuple, deployment } : undefined,
+  const seeded = await actual(scenario, opened, demo, {
+    primed: fixtureState() ? { tuple, deployment } : undefined,
     pace,
-  )
+  })
   if (seeded) captureOn(seeded)
-  if (!seeded || !isDemoMode() || !fixtureState()) return seeded
+  else captureDemo.disable()
+  if (!seeded || !demo.active() || !fixtureState()) return seeded
   const session = captureSession()
   const { config } = boot
   if (scenario === "onboarding")
-    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId))
+    installL1RpcStub(config.l1RpcUrl, installFakeEthereum(config.l1ChainId, seeded.now))
   const query = new URLSearchParams(location.search)
   const registration = query.get("registrationFixture")
   if (registration) await seedRegistration(session, registration)
@@ -72,7 +71,7 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
   if (identity) {
     if (identity !== "pending") throw new Error(`Unknown identity fixture: ${identity}`)
     const current = session.identity.get().value
-    if (current) await saveIdentity(seeded, { ...current, pending: true })
+    if (current) await saveIdentity(seeded, { ...current, pending: true }, STAGE_NOTHING)
   }
   const processing = query.get("processingFixture")
   if (processing) await seedProcessing(session, processing)
@@ -94,12 +93,14 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
       WALLET_TOKEN_SYMBOL,
     )
   }
-  if (savings) await seedSavings(session, savings)
+  // A visitor holds no Savings: its landing reads the fixture's vaults alone.
+  if (savings && !session.balanceStore) answerSavingsReads(config.l1RpcUrl, savings)
+  else if (savings) await seedSavings(session, savings)
   // `?backupFixture=<name>`: the session signs with the demo passkey, whose record Settings reads the
-  // one-device verdict from, and the fixture's keys carry their names and managers on this device.
+  // protection level from, and the fixture's keys carry their names and managers on this device.
   const backup = backupFixture()
   if (backup) {
-    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId)
+    const records = new WebPasskeyIdentityMap(seeded.database, config.rpId, seeded.now)
     await writeDeviceKeys(seeded.database, { credentialId: DEMO_CREDENTIAL_ID })
     if (backup.oneDevice) await records.setBackupEligible(DEMO_CREDENTIAL_ID, false)
     if (typeof backup.keys === "object") {
@@ -110,13 +111,14 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
       await writeDeviceKeys(seeded.database, { passkeyNames: JSON.stringify(names) })
       // A record per key this browser saw created, which the key list reads the manager from.
       for (const key of backup.keys) {
-        if (!key.aaguid) continue
+        if (!key.aaguid && !key.securityKey) continue
         await records.upsert({
-          credentialId: `capture-${key.role}`,
+          credentialId: key.session ? DEMO_CREDENTIAL_ID : `capture-${key.role}`,
           l2Address: DEMO_L2_ADDRESS,
           pubkey: keyPubkey(key, own),
           isMskRoot: key.role === "sign-up",
-          prfAaguid: key.aaguid,
+          ...(key.aaguid && { prfAaguid: key.aaguid }),
+          ...(key.securityKey && { securityKey: true }),
         })
       }
     }
@@ -127,7 +129,10 @@ export const seedDemo: typeof actual = async (scenario, boot, _primed, pace) => 
   }
   const entry = query.get("flowEntry")
   if (entry) {
-    const destination = new URL(entryPath(entry), location.origin)
+    const destination = new URL(
+      entryPath(entry, session.page.config.profileRollupVersion),
+      location.origin,
+    )
     query.delete("flowEntry")
     destination.search = query.toString()
     history.replaceState(history.state, "", destination)

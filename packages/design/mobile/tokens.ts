@@ -61,6 +61,8 @@ function palette(theme: Theme, background: Background) {
       tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
+      /** A danger button's fill: the bad tone, faint. */
+      danger: design["surface-pink"],
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
@@ -159,7 +161,13 @@ export const radius = {
   full: px(dark["radius-full"]),
 } as const
 
-export const opacity = { pressed: 0.7, off: 0.4, idle: 0.8 } as const
+export const opacity = {
+  pressed: 0.7,
+  off: 0.4,
+  idle: 0.8,
+  /** A figure under a GlyphShimmer, where its light is not: the web's `--glyph-shimmer-base`. */
+  shimmerBase: 0.55,
+} as const
 
 export const size = {
   /** A button's height. */
@@ -195,6 +203,8 @@ export const size = {
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
   noticeMark: 32,
+  /** The disc or spinner leading a notification. */
+  notificationMark: 36,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
   /** The icon leading a note line. */
@@ -203,8 +213,6 @@ export const size = {
   cardSpinner: 40,
   /** The icon in the menu button. */
   menuIcon: 24,
-  /** The menu's width, under its button. */
-  menu: 230,
   /** An activity row's action button. */
   rowAction: 40,
   /** The icon leading an activity row's action. */
@@ -219,6 +227,15 @@ export const size = {
   balanceEye: 16,
   /** The disc on the card of the person Send found. */
   foundAvatar: 48,
+  /** An icon tile's disc, its icon, and the width its label may take under it. */
+  iconTileDisc: 56,
+  iconTileIcon: 24,
+  iconTile: 72,
+  /** A shortcut tile's disc and its icon. */
+  shortcutDisc: 40,
+  shortcutIcon: 20,
+  /** The icon before an example chip's words. */
+  exampleIcon: 14,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -239,25 +256,30 @@ export const size = {
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A page dot under the balance. */
+  /** A dot that marks something new. */
   dot: 6,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
 
 /**
- * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and the menu
- * and sheets over both.
+ * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and sheets and
+ * the wait while the account logs out over both.
  */
 export const layer = { raised: 1, topBar: 2, overlay: 3 } as const
 
 export const layout = {
-  /** The top bar's inset from the screen's sides and from the safe area's top. */
+  /** The top bar's inset from the safe area's top. Its sides are the page's (`usePageSides`). */
   topBarInset: 16,
   /** From the safe area's top to a page's first line, clear of the top bar. */
   pageInset: 80,
-  /** A page's inset from the screen's sides. */
+  /** A page's inset from the safe area's sides. */
   pageSide: 16,
+  /**
+   * The widest a page's column runs. A wider window, such as iPhone Duo's open display, centers the
+   * column in it. It is the width Material caps its dialogs at.
+   */
+  column: 560,
 } as const
 
 /** Illustrations, at the size they show. */
@@ -277,6 +299,8 @@ export const skeleton = {
   balance: { width: 190, height: 44 },
   /** A Shimmer's light, as a share of the Shimmer's width. */
   light: 0.5,
+  /** A GlyphShimmer's light, as a share of the figure's width. */
+  glyphLight: 0.55,
 } as const
 
 /** How long a motion runs, in ms. */
@@ -288,6 +312,10 @@ export const motion = {
   shimmerRest: 500,
   /** A running notice's light crossing its foot. */
   noticeSweep: 1600,
+  /** A GlyphShimmer's light crossing a figure, at an even pace and with no rest, as the web's. */
+  glyphShimmer: 1400,
+  /** The top bar's search opening over the page, and closing. */
+  search: 250,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */
@@ -347,4 +375,5 @@ export const type = {
   captionBold: text("app-caption-bold"),
   fine: text("app-fine"),
   fineMed: text("app-fine-med"),
+  micro: text("app-micro"),
 } as const

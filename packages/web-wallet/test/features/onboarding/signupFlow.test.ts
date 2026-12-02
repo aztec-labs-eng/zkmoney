@@ -1,137 +1,32 @@
 // The signup flow over a real session: its passkey attempts, its lifecycle and its exits.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { fixed } from "@obsidion/front-core"
-
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 import {
-  createPasskeyTelemetry,
-  type PasskeyCeremonyProps,
-  type PasskeyRequestScope,
-} from "@obsidion/passkey-web"
-import {
-  openSignupFlow,
-  type SignupInputs,
-} from "../../../src/features/onboarding/OnboardingScreen/signupFlow"
-import type { GateResult } from "../../../src/features/identity/ceremonyGate"
-import { scopeOfStatus } from "../../../src/platform/auth/passkeyAttemptScope"
+  fixed,
+  loadRegistrationTerms,
+  peekTicketSignup,
+  stashTicketSignup,
+} from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
-import { closeSession } from "../../../src/session/session"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testCore } from "../../support/page"
-import {
-  pageHide,
-  passkeyTelemetryHarness,
-  type HeldRequest,
-} from "../../support/passkeyTelemetryHarness"
+import { pageHide } from "../../support/passkeyTelemetryHarness"
 import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
-import { peekTicketSignup, stashTicketSignup } from "../../../src/features/paylink/claimStash"
 import { tabStash } from "../../../src/platform/storage/tabStash"
-import { loadRegistrationTerms } from "../../../src/features/registration/registrationTerms"
-import type { PaylinkKit } from "../../../src/features/paylink/usePaylinkDeps"
-import { openTestSession } from "../../support/session"
+import { deviceStash } from "../../../src/platform/storage/rollupStorage"
+import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import type { PastUserVerified } from "@obsidion/wallet-features/registration/pastUser"
 import { setIdentity } from "../../support/identity"
+import { openTestSession } from "../../support/session"
+import {
+  ceremonyEvents,
+  endFlow,
+  flush,
+  heldCreate,
+  openSignup as open,
+  signupFlowHooks,
+} from "../../support/signupFlowHarness"
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
-const LAPTOP: GateResult = {
-  choice: "computer",
-  route: "this-device",
-  reach: "ok",
-  creation: { local: false, chromeTip: false },
-  signal: new AbortController().signal,
-}
-/** The account a create builds; collecting its keys fails, which is no part of these tests. */
-const built = { getAddress: () => ({ toString: () => `0x${"ab".repeat(32)}` }) }
-
-let events: PasskeyCeremonyProps[]
-let harness: Awaited<ReturnType<typeof passkeyTelemetryHarness>>
-let ended: AbortController
-
-beforeEach(async () => {
-  sessionStorage.clear()
-  events = []
-})
-afterEach(() => {
-  ended?.abort()
-  pageHide()
-  closeSession()
-})
-
-/** A flow over the test session; every outside call is a spy or the test's own. */
-async function open(
-  drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
-  draftTag?: string,
-  over: Partial<SignupInputs> = {},
-) {
-  const session = openTestSession({
-    wallet: { networkId: "0xnet" },
-    contractService: {},
-    auth: {
-      useLaptopCreation: vi.fn(),
-      recoverFromCache: async () => undefined,
-      recordsStale: () => false,
-    },
-  })
-  await session.registrations.ready
-  const telemetry = createPasskeyTelemetry({ send: (props) => void events.push(props) })
-  harness = await passkeyTelemetryHarness(telemetry)
-  const io = {
-    telemetry: () => telemetry,
-    fire: vi.fn(),
-    fireOnboarding: vi.fn(),
-    landing: vi.fn(),
-    report: vi.fn(),
-    drawTag,
-    getClaimStatus: vi.fn(async (): Promise<"reserved" | "claimed"> => "reserved"),
-    createAccount: vi.fn(),
-    reuse: vi.fn(),
-    viewLink: vi.fn(async () => ({ flavor: "direct" })),
-    claimLink: vi.fn(async () => {}),
-    ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
-  }
-  const gate = { gate: vi.fn(async () => LAPTOP), cancel: vi.fn(), dismiss: vi.fn() }
-  const navigate = vi.fn()
-  /** The screen's latest render. */
-  let inputs: SignupInputs = {
-    navigate,
-    gate,
-    ticketHeld: false,
-    embedded: draftTag !== undefined,
-    draftTag,
-    ticketSignup: false,
-    pathname: "/claim",
-    params: new URLSearchParams(),
-    ...over,
-  }
-  const flow = openSignupFlow({ session, io: io as never }, () => inputs)
-  /** A rerender: a new inputs object, as the screen makes each render. */
-  const rerender = (patch: Partial<SignupInputs>) => void (inputs = { ...inputs, ...patch })
-  ended = new AbortController()
-  flow.start(ended.signal)
-  return { flow, io, gate, navigate, session, rerender }
-}
-
-/** The next create asks the browser once and waits for the test. */
-function heldCreate(io: { createAccount: ReturnType<typeof vi.fn> }) {
-  const held: { request?: HeldRequest; signal?: AbortSignal } = {}
-  io.createAccount.mockImplementationOnce(
-    async (
-      _d: unknown,
-      _t: unknown,
-      status: unknown,
-      _h: unknown,
-      opts: { signal: AbortSignal },
-    ) => {
-      held.signal = opts.signal
-      held.request = harness.request(
-        "create",
-        undefined,
-        scopeOfStatus(status) as PasskeyRequestScope,
-      )
-      await held.request.settled
-      return built
-    },
-  )
-  return held
-}
+signupFlowHooks()
 
 describe("the signup's passkey attempts", () => {
   it("keep a create cancelled mid-request the user's cancel when the next one finishes first", async () => {
@@ -148,7 +43,7 @@ describe("the signup's passkey attempts", () => {
     await flush()
     first.request!.reject(new DOMException("closed", "NotAllowedError"))
     await flush()
-    expect(events).toEqual([
+    expect(ceremonyEvents()).toEqual([
       expect.objectContaining({ ceremony: "create", outcome: "succeeded", attempt: "2" }),
       expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", attempt: "1" }),
     ])
@@ -161,20 +56,22 @@ describe("the signup's passkey attempts", () => {
     await flush()
     held.request!.answer()
     await flush()
-    expect(events).toEqual([expect.objectContaining({ outcome: "succeeded", phone_reach: "ok" })])
+    expect(ceremonyEvents()).toEqual([
+      expect.objectContaining({ outcome: "succeeded", phone_reach: "ok" }),
+    ])
   })
 
   it("end with the screen, which reports no failed create whatever the request then throws", async () => {
     const { flow, io } = await open()
-    io.createAccount.mockImplementationOnce(
-      (_d: unknown, _t: unknown, _s: unknown, _h: unknown, opts: { signal: AbortSignal }) =>
+    io.makePasskey.mockImplementationOnce(
+      (_a: unknown, _s: unknown, _h: unknown, opts: { signal: AbortSignal }) =>
         new Promise((_, reject) =>
           opts.signal.addEventListener("abort", () => reject(new Error("unreadable answer"))),
         ),
     )
     flow.leaveTerms(true)
     await flush()
-    ended.abort()
+    endFlow()
     await flush()
     expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
   })
@@ -186,11 +83,11 @@ describe("the signup's passkey attempts", () => {
     await flush()
     flow.leaveTerms(true)
     await flush()
-    expect(events).toEqual([])
+    expect(ceremonyEvents()).toEqual([])
     flow.closeToInvite()
     pageHide()
     await flush()
-    expect(events).toEqual([
+    expect(ceremonyEvents()).toEqual([
       expect.objectContaining({ outcome: "cancelled", reason: "in_app_cancel", prompts: "0" }),
     ])
   })
@@ -212,7 +109,7 @@ describe("the signup's lifecycle", () => {
     openTestSession().page.preBoot.setCreate(true)
     const { flow, io } = await open()
     // The first start is StrictMode's: aborted before its microtask runs.
-    ended.abort()
+    endFlow()
     const replay = new AbortController()
     flow.start(replay.signal)
     await flush()
@@ -239,6 +136,20 @@ describe("the signup's lifecycle", () => {
     void flow.createDrawnWallet()
     flow.cancelUnlock()
     expect(flow.state.get().inviteBusy).toBe(false)
+  })
+
+  it("reads the kept invite once when it opens, and keeps its code and time", async () => {
+    localStorage.setItem("webwallet.inbound-invite", JSON.stringify({ code: "abcd1234", at: 5 }))
+    const get = vi.spyOn(deviceStash, "get")
+    onTestFinished(() => {
+      get.mockRestore()
+      localStorage.removeItem("webwallet.inbound-invite")
+    })
+    const { flow, rerender } = await open()
+    rerender({ params: new URLSearchParams() })
+    await flush()
+    expect(get.mock.calls.filter(([key]) => key === "webwallet.inbound-invite")).toHaveLength(1)
+    expect(flow.state.get().invite).toEqual({ code: "abcd1234", at: 5 })
   })
 
   it("keeps the tag Home shows now, not the one it opened on", async () => {
@@ -511,5 +422,107 @@ describe("the pending step's exits", () => {
     const completed = io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed")
     expect(completed).toHaveLength(1)
     expect(navigate).toHaveBeenCalled()
+  })
+})
+
+describe("an activated signup's deposit sheet", () => {
+  it.each([
+    ["asked for when the entry lands on Home", undefined, true],
+    ["not asked for when the entry lands on the page the visit came for", "/pay/abc", false],
+  ])("is %s", async (_, next, asked) => {
+    const { flow, io, session, navigate } = await open(undefined, "drawn", { next })
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    flow.activateAccount()
+    await vi.waitFor(() => expect(navigate).toHaveBeenCalled())
+    expect(session.page.depositSheet.get()).toBe(asked)
+  })
+})
+
+describe("a completed signup's resumed flag", () => {
+  const completions = (io: { fireOnboarding: ReturnType<typeof vi.fn> }) =>
+    io.fireOnboarding.mock.calls.filter(([e]) => e === "onboarding_completed").map(([, p]) => p)
+
+  it("is false for the account this screen's own passkey created", async () => {
+    const { flow, io, session } = await open()
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockResolvedValueOnce({ kind: "custody", oxideAccount: `0x${"0".repeat(38)}f1` })
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(completions(io)).toHaveLength(1))
+    expect(completions(io)[0]).toMatchObject({ resumed: false })
+  })
+
+  it("is true for a pending record an earlier visit left, entered with its passkey", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
+    await seedRegistration(record)
+    const { flow, io, rerender } = await open()
+    expect(flow.state.get().step).toBe("pending")
+    rerender({ paylinkKit: { kit: true } as unknown as PaylinkKit })
+    const account = { getAddress: () => ({ toString: () => record.l2Address }) }
+    io.reuse.mockResolvedValueOnce({ account })
+    await flow.settlePendingPaylink()
+    expect(io.reuse).toHaveBeenCalledOnce()
+    expect(completions(io)).toEqual([expect.objectContaining({ resumed: true })])
+  })
+})
+
+describe("a past user's own tag", () => {
+  const verified: PastUserVerified = {
+    account: `0x3f${"00".repeat(17)}a91c`,
+    proof: "0x01",
+    publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+  }
+
+  it("is free until a grant spends the proof, and after that only on its tag", async () => {
+    const { flow, session } = await open()
+    onTestFinished(() => session.pastUser.setVerified(undefined))
+    // A grant held for a drawn tag spent nothing.
+    session.pastUser.setVerified({ ...verified, tag: "drawn" })
+    await flow.pickOwnTag("second")
+    expect(flow.state.get().route).toBe("past_user")
+
+    session.pastUser.setVerified({ ...verified, tag: "first", spent: true })
+    await flow.pickOwnTag("third")
+    expect(flow.state.get().route).toBe("paid")
+    await flow.pickOwnTag("first")
+    expect(flow.state.get().route).toBe("past_user")
+  })
+
+  it("is spent on its tag once the claim's grant takes the proof", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", credentialId: "made" })
+    const { flow, io, front, session } = await open(undefined, "drawn", {}, true)
+    onTestFinished(() => session.pastUser.setVerified(undefined))
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const saved = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    Object.assign(front, { grantPastUser: vi.fn(async () => "granted") })
+    session.pastUser.setVerified(verified)
+    await flow.pickOwnTag("first")
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(saved)
+    io.claimTag.mockRejectedValueOnce(new Error("refused"))
+    flow.createChosenAccount()
+    await flush()
+    flow.activateAccount()
+    await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
+    expect(session.pastUser.state.get().verified).toMatchObject({ tag: "first", spent: true })
   })
 })
