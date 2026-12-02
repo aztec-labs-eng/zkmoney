@@ -196,6 +196,7 @@ export class TransferEventScanner {
         if (!signal?.aborted) endCatchUp ??= (this.opts.catchUp ?? syncCatchUp).begin()
       })
     } catch (err) {
+      console.warn("[dbg-scan] pass threw", String(err).slice(0, 200))
       if (signal?.aborted) return true
       throw err
     } finally {
@@ -245,6 +246,19 @@ export class TransferEventScanner {
     const anchorUnmoved =
       behind === 0 ||
       (behind > 0 && behind < ANCHOR_STEP_BLOCKS && Date.now() - this.lastReadAt < ANCHOR_STEP_MS)
+    console.warn(
+      "[dbg-scan]",
+      JSON.stringify({
+        t: Date.now() % 1e6,
+        head,
+        anchor,
+        last,
+        idle: this.idleTicks,
+        cursor,
+        full: !!full,
+        skip: anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS,
+      }),
+    )
     if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
       this.idleTicks++
       return true
@@ -288,6 +302,16 @@ export class TransferEventScanner {
       synced = true
       if (signal?.aborted) return true
       anchor = snapshot.anchorBlock
+      console.warn(
+        "[dbg-scan] read",
+        JSON.stringify({
+          t: Date.now() % 1e6,
+          from,
+          chunkEnd,
+          anchor,
+          events: snapshot.events.length,
+        }),
+      )
       // Publish the balance before attribution or persistence can defer an event. The bounded
       // snapshot has no side effects: a late result after timeout/stop can never publish here.
       const balanceComplete = await this.synced(anchor, snapshot, signal)

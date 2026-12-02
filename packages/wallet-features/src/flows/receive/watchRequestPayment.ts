@@ -68,6 +68,15 @@ export function watchRequestPayment(
   let reading = false
   const check = async () => {
     const row = requests.view.get().find((r) => r.id === code.requestId)
+    console.warn(
+      "[dbg-request]",
+      JSON.stringify({
+        id: code.requestId,
+        status: row?.status,
+        done,
+        reading,
+      }),
+    )
     if (done || reading || row?.status !== "fulfilled") return
     reading = true
     try {
