@@ -306,26 +306,6 @@ test('every checked-in name-core seed has the sweep gas ceilings that the forge 
       if (gas !== '0') assert.equal(gas, ceiling(name), `${path.relative(seeds, file)} ${name}`);
 });
 
-// A wrong beneficiary row fails name-core only after its table deploys, and the row is fixed for the table ID.
-test("every checked-in forwarding table pays the fee token's row of each name-core seed in its environment", () => {
-  const seeds = path.join(root, 'environments/deployments/seeds');
-  const read = (environment: string, kind: string) => {
-    const directory = path.join(seeds, environment, kind);
-    if (!existsSync(directory)) return [];
-    return readdirSync(directory).map(file => ({ file, json: JSON.parse(readFileSync(path.join(directory, file), 'utf8')) }));
-  };
-  let pairs = 0;
-  for (const environment of readdirSync(seeds))
-    for (const table of read(environment, 'forwarding-tables'))
-      for (const nameCore of read(environment, 'name-cores')) {
-        const { beneficiaryRow } = parseForwardingTableSeedDocument(table.json);
-        const { sweepFees } = parseNameCoreSeedDocument(nameCore.json);
-        assert.ok(sweepFees.registration?.[beneficiaryRow], `${environment}: ${table.file} with ${nameCore.file}`);
-        pairs++;
-      }
-  assert.ok(pairs > 0);
-});
-
 test('accounts keep their owner for life', () => {
   const f = units();
   const current = { ref: f.accountsRef, etag: '', record: f.store.read(f.accountsRef.path) } as never;
@@ -644,35 +624,26 @@ test("name-core lists its factory of each SIPA type on each row, with the seed's
   });
 });
 
-test("the name-core seed rows are the bridges of the run, and the table's beneficiary row is the fee token's row", () => {
+test('the name-core seed rows are the bridges of the run, and any row can charge a beneficiary fee', () => {
   const seed = parseNameCoreSeedDocument({ deployment: { ...fees, sweepGasCeilings, sweepFees } });
   const dai = { token: fees.feeTokenAddress };
-  requireSeedRows(seed, { dai }, 'dai');
+  requireSeedRows(seed, { dai });
   assert.throws(
-    () => requireSeedRows(seed, { dai, susds: { token: hex('4', 40) } }, 'dai'),
+    () => requireSeedRows(seed, { dai, susds: { token: hex('4', 40) } }),
     /the name-core seed rows \(dai\) differ from the bridges of the run \(dai, susds\)/,
   );
   // Registrations settle in the fee token, and the registration fee pays the registration sweep tip of its row.
   assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: { deposit: sweepFees.deposit } }, { dai }, 'dai'),
+    () => requireSeedRows({ ...seed, sweepFees: { deposit: sweepFees.deposit } }, { dai }),
     /row dai has the fee token, so the seed must list its registration fees/,
   );
   assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: { ...sweepFees, registration: { dai: tip('21') } } }, { dai }, 'dai'),
+    () => requireSeedRows({ ...seed, sweepFees: { ...sweepFees, registration: { dai: tip('21') } } }, { dai }),
     /registration fee is below the registration sweep tip of row dai/,
   );
-  // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
-  requireSeedRows({ ...seed, sweepFees: { ...sweepFees, deposit: { dai: tip('1', '5') } } }, { dai }, 'dai');
+  // The table pays the jar of the run's fees, which takes every token, so a row other than the fee token's can charge.
   const charged = { ...sweepFees, deposit: { dai: tip('1'), susds: tip('1', '5') } };
-  assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } }, 'dai'),
-    /row susds charges a deposit beneficiary fee, but only the beneficiary row dai of the forwarding table can/,
-  );
-  // The table's beneficiary takes the registration fees, which are in the fee token.
-  assert.throws(
-    () => requireSeedRows(seed, { dai }, 'susds'),
-    /the forwarding table pays row susds's FPC funder, but registration fees are in row dai's token/,
-  );
+  requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } });
 });
 
 test('the controller whitelist keeps the registration factories of pending registrations', () => {
