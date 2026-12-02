@@ -23,7 +23,8 @@ import {
   type AccountlessRequestDeps,
   type LinkRequest,
 } from "../requests/requestLandingFlow"
-import { reportDepositAddress, reportPaidAnotherWay, type ShareReport } from "./splitReports"
+import { reportPaidAnotherWay } from "../requests/requestReports"
+import { reportDepositAddress, shareRequest, type ShareReport } from "./splitReports"
 import {
   splitLandingTransition,
   type CryptoPay,
@@ -113,7 +114,7 @@ export function openSplitLandingFlow(
   const { page, seed } = deps
   const reports: ShareReports = deps.reports ?? {
     depositAddress: (share, address) => reportDepositAddress(page, share, address),
-    paidAnotherWay: (share, method) => reportPaidAnotherWay(page, share, method),
+    paidAnotherWay: (share, method) => reportPaidAnotherWay(page, shareRequest(share), method),
   }
   const state = memoryStore<SplitLanding>({ step: "pick" })
   const dispatch = (event: SplitLandingEvent) =>

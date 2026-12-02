@@ -1,55 +1,7 @@
-/* The paid pages: a pill, a heading, a privacy card, then the account buttons. */
-:global(.ww-invite__content--landing) > .pill {
-  align-self: center;
-  width: auto;
-  gap: 10px;
-  border: 1px solid var(--border-solid);
-  line-height: 20px;
-}
-.mineTick,
-.allTick {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-full);
-}
-.mineTick {
-  background: var(--accent-green);
-  color: var(--surface-canvas);
-}
-.allTick {
-  background: color-mix(in srgb, var(--accent-violet) 22%, transparent);
-  color: var(--accent-violet);
-}
-.heading {
-  margin: 0;
-  color: var(--text-primary);
-  font-family: var(--font-display);
-  font-size: 40px;
-  font-weight: 400;
-  line-height: 44px;
-  letter-spacing: -0.045em;
-  text-align: center;
-  text-wrap: balance;
-}
-.lead,
-.foot {
+/* The fully paid page's heading over its card. */
+.lead {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-}
-.lead {
   align-items: center;
-}
-.foot :global(.ww-invite-modal-foot) {
-  margin: 0;
-}
-@media (max-width: 640px) {
-  .heading {
-    font-size: 32px;
-    line-height: 36px;
-  }
+  gap: 20px;
 }

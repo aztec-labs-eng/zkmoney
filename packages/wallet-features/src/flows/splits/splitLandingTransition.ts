@@ -2,6 +2,7 @@
 import type { RequestInlinePacket } from "@obsidion/front-core/headless"
 import type { PayProblem } from "../../requests/payProblem"
 import type { AccountlessResolveResult } from "../requests/accountlessRequest"
+import type { Report } from "../requests/requestLandingTransition"
 
 /**
  * Paying by crypto wallet. Each attempt resolves an address and tells the requester of it before
@@ -14,9 +15,6 @@ export type CryptoPay = { attempt: number } & (
   | { kind: "failed"; error?: unknown; final?: boolean }
   | { kind: "ready"; packet: RequestInlinePacket; result: AccountlessResolveResult; paid?: boolean }
 )
-
-/** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
-export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
 
 export type SplitLanding =
   | { step: "pick"; picked?: number }

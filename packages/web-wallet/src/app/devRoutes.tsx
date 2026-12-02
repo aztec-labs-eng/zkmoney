@@ -330,7 +330,14 @@ export function DevMock({
         reports={screens.split.reports}
       />
     )
-  return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
+  return (
+    <RequestLandingScreen
+      node={node}
+      chainIdentity={chainIdentity}
+      start={screens.pay}
+      reports={screens.payReports}
+    />
+  )
 }
 
 /** A link to every mock of `area`. */

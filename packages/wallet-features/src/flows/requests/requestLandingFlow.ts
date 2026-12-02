@@ -12,25 +12,33 @@ import {
   memoryStore,
   normalizeTag,
   type DepositTokenFacts,
+  type Page,
   type PageChainCore,
   type ReadonlyStore,
   type RegistryTagResolution,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
+import { fmt } from "../../fmt"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { MISMATCH_PROBLEM, type PayProblem } from "../../requests/payProblem"
+import copy from "../../requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { resolveTagForCommit } from "../contacts/registryResolution"
 import type { PageLoaders } from "../pageChain"
 import type { resolveAccountlessRequest } from "./accountlessRequest"
+import { payAmount, requestAsk } from "./payMethods"
 import { requestAmountDisplay, validateRequestPacket } from "./requestLink"
 import {
   accountlessPanelTransition,
+  requestWayTransition,
   signedInLandingTransition,
   type AccountlessPanel,
   type AccountlessPanelEvent,
+  type RequestWay,
+  type RequestWayEvent,
   type SignedInLanding,
   type SignedInLandingEvent,
 } from "./requestLandingTransition"
+import { reportPaidAnotherWay, type RequestReport } from "./requestReports"
 
 /** The registry's identity refusals: final, so the payer gets no retry. */
 const FINAL_CODES: ReadonlySet<ErrorCode> = new Set(["contact.unregistered"])
@@ -177,11 +185,29 @@ export interface AccountlessRequestDeps extends LandingDeps {
   acceptedTokens?: () => Promise<readonly Address[]>
 }
 
+/** What a payer tells the requester; a test or a demo replaces the messaging client's. */
+export interface RequestReports {
+  paidAnotherWay(report: RequestReport, method: number): Promise<void>
+}
+
+export interface AccountlessLandingDeps extends AccountlessRequestDeps {
+  page: AccountlessRequestDeps["page"] & Page
+  reports?: RequestReports
+}
+
 export interface AccountlessRequestFlow {
   state: ReadonlyStore<AccountlessPanel>
+  /** The requester's own way the payer opened, and what they told the requester of it. */
+  way: ReadonlyStore<RequestWay>
   start(signal: AbortSignal): void
   /** Resolves again: Try again, or a fee that changed under the pay sheet. */
   retry(): void
+  /** Opens the requester's way `method`. */
+  payMethod(method: number): void
+  /** Back from the way on screen to the ways. */
+  back(): void
+  /** The payer paid by the way on screen: the requester hears so, and confirms it. */
+  sent(): void
 }
 
 /** The packet's payee, token and amount, or why the payer can't pay it. */
@@ -246,12 +272,19 @@ export async function resolvePanel({
 
 /**
  * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
- * attempt's resolve, and only the latest attempt's answer reaches the panel.
+ * attempt's resolve, and only the latest attempt's answer reaches the panel. A payer who paid by one
+ * of the requester's own ways says so, and the requester confirms it.
  */
-export function openAccountlessRequestFlow(deps: AccountlessRequestDeps): AccountlessRequestFlow {
+export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): AccountlessRequestFlow {
+  const { page, packet } = deps
+  const reports: RequestReports = deps.reports ?? {
+    paidAnotherWay: (report, method) => reportPaidAnotherWay(page, report, method),
+  }
   const state = memoryStore<AccountlessPanel>({ kind: "loading" })
   const dispatch = (event: AccountlessPanelEvent) =>
     state.set(accountlessPanelTransition(state.get(), event))
+  const way = memoryStore<RequestWay>({ step: "ways" })
+  const dispatchWay = (event: RequestWayEvent) => way.set(requestWayTransition(way.get(), event))
   let attempt: Promise<AccountlessPanel> | undefined
   let shown: AbortSignal | undefined
   const follow = () => {
@@ -265,6 +298,7 @@ export function openAccountlessRequestFlow(deps: AccountlessRequestDeps): Accoun
   }
   return {
     state: state.readonly,
+    way: way.readonly,
     start(signal) {
       shown = signal
       follow()
@@ -273,5 +307,24 @@ export function openAccountlessRequestFlow(deps: AccountlessRequestDeps): Accoun
       attempt = undefined
       follow()
     },
+    payMethod: (method) => dispatchWay({ type: "method", method }),
+    back: () => dispatchWay({ type: "back" }),
+    sent() {
+      const now = way.get()
+      if (now.step !== "method" || now.report.kind === "sending") return
+      const signal = shown
+      dispatchWay({ type: "reporting" })
+      const { requestId, requesterTag, networkId } = packet
+      void reports.paidAnotherWay({ requestId, requesterTag, networkId }, now.method).then(
+        () => !signal?.aborted && dispatchWay({ type: "reported" }),
+        (error: unknown) => !signal?.aborted && dispatchWay({ type: "reportFailed", error }),
+      )
+    },
   }
+}
+
+/** The paid page's line: who the payer paid, and how much. */
+export function requestPaidTitle(packet: RequestInlinePacket): string {
+  const { tag, decimals, amountAtomic = 0n } = requestAsk(packet)
+  return fmt(copy.youPaidTag, { tag, amount: payAmount(decimals, amountAtomic) })
 }

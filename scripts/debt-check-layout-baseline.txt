@@ -150,7 +150,6 @@ folder ui/paylink/PaylinkOnboardingScreen.tsx no-folder  # ZKM-1668
 folder ui/receive/PrintedCard/PrintedCard.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-css  # ZKM-1668
 folder ui/receive/ReceiveCodeFace.tsx no-folder  # ZKM-1668
-folder ui/receive/ReceiveScreen/ReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/registration/PastUserAddressInput/PastUserAddressInput.tsx no-css  # ZKM-1881
 folder ui/registration/RegistrationAskLine/RegistrationAskLine.tsx no-css  # ZKM-1881
 folder ui/registration/TagAvailabilityNotes/TagAvailabilityNotes.tsx no-css  # ZKM-1881
@@ -162,7 +161,6 @@ folder ui/requests/IncomingRequestDetailModal.tsx no-css  # ZKM-1668
 folder ui/requests/IncomingRequestDetailModal.tsx no-folder  # ZKM-1668
 folder ui/requests/NonContactRequestsScreen.tsx no-css  # ZKM-1668
 folder ui/requests/NonContactRequestsScreen.tsx no-folder  # ZKM-1668
-folder ui/requests/RequestLandingScreen/RequestLandingScreen.tsx no-css  # ZKM-1668
 folder ui/requests/SharePaylinkModal.tsx no-css  # ZKM-1668
 folder ui/requests/SharePaylinkModal.tsx no-folder  # ZKM-1668
 folder ui/savings/EarningsCalculator.tsx no-css  # ZKM-1668

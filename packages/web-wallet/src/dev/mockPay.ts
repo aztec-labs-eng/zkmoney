@@ -210,6 +210,7 @@ export function payMock(
           pays: { payee: tag, requestId: REQUEST_ID },
         }))
       return {
+        ...(def.ways && { payReports: { paidAnotherWay: async () => undefined } }),
         pay: {
           request,
           bridge: def.bridge && {

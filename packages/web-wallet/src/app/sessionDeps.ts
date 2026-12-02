@@ -148,6 +148,7 @@ import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import type { RequestReports } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
 import type { ShareReports } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { pageNoirWasm } from "../platform/noirWasmStart"
@@ -261,6 +262,8 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
+  /** What stands in for the pay page's report of a payment made another way. */
+  payReports?: RequestReports
   /** A split's link: its seed (0x-hex), and what stands in for the payer's reports and rollup. */
   split?: { seed: Hex; reports: ShareReports; chainIdentity: ChainIdentity }
 }

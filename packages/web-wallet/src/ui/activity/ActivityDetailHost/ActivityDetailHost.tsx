@@ -74,6 +74,7 @@ import {
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
+import { ConfirmShareModal } from "../../requests/ConfirmShareModal/ConfirmShareModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
@@ -86,7 +87,10 @@ import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWith
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { usdFigure } from "../../parts/format"
+import { requestAmountLabel, usdFigure } from "../../parts/format"
+import { openConfirmPaidFlow } from "@obsidion/wallet-features/flows/requests/confirmPaidFlow"
+import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
+import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
   DepositDetailModal,
@@ -661,9 +665,14 @@ export function ActivityDetailHost({
             requesterTag={handle ?? ""}
             payer={payerForPaidLink(request, feed.csv.transactions, contacts)}
             onCancel={() => open({ kind: "cancelLink", id: request.id })}
+            onConfirm={() => open({ kind: "confirmPaid", id: request.id })}
             onClose={close}
           />
         ) : null
+      }
+      case "confirmPaid": {
+        const request = requestById(detail.id)
+        return request ? <ConfirmPaidSheet request={request} onClose={close} /> : null
       }
       case "bridgeIn":
         return <BridgeInDetailModal id={detail.id} onClose={close} />
@@ -793,5 +802,27 @@ export function ActivityDetailHost({
         />
       )}
     </HostContext.Provider>
+  )
+}
+
+/** S6 over a request link whose payer said they paid another way: Yes marks the request paid. */
+function ConfirmPaidSheet({ request, onClose }: { request: PaymentRequest; onClose: () => void }) {
+  const session = useSession()
+  const { details } = usePayWays(session)
+  const flow = useScreenFlow({ done: onClose }, (latest) =>
+    openConfirmPaidFlow({ requests: session.requests, id: request.id }, latest),
+  )
+  const { busy, failed } = useStore(flow.state)
+  return (
+    <ConfirmShareModal
+      name={paidCopy.someone}
+      amount={requestAmountLabel(request.amount)}
+      method={details?.methods.find((m) => m.id === request.claimedPaid?.method)}
+      note={request.note ?? ""}
+      busy={busy}
+      failed={failed}
+      onConfirm={() => void flow.confirm()}
+      onClose={onClose}
+    />
   )
 }

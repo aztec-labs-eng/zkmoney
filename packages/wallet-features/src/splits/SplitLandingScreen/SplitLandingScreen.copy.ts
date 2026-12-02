@@ -40,12 +40,6 @@ export default {
   zkMoneyBody: "Free, private and instant",
   tryAgain: "Try again",
   youPaid: "You paid your {amount} share",
-  payPrivately: "Pay privately next time",
-  /** The paid page's card: a private payment as the people outside it see it. */
-  from: "From",
-  to: "To",
-  privatePayment: "Private payment · Today",
-  onlyYouSee: "Only you and the recipient can see this",
   createAccount: "Create account",
   haveAccount: "Already have an account?",
   signIn: "Sign in",

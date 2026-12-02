@@ -219,7 +219,6 @@ describe("requestTransition", () => {
     for (const event of events) {
       expect(requestTransition(share, event, "pending"), event.type).toBeDefined()
       expect(requestTransition(share, event, "fulfilled"), event.type).toBeUndefined()
-      expect(requestTransition({ ...share, split: undefined }, event, "pending")).toBeUndefined()
       expect(
         requestTransition({ ...share, direction: "incoming" }, event, "pending"),
       ).toBeUndefined()
@@ -237,6 +236,29 @@ describe("requestTransition", () => {
         { type: "depositAddress", sipaAddress: SIPA.toUpperCase() },
         "pending",
       ),
+    ).toBeUndefined()
+  })
+
+  it("takes a claim and a confirmation on a plain request the feed lists, and a shown address only on a split share", () => {
+    const link = request({ kind: "link", contactTag: "" })
+    const confirm = { type: "paidOutside" } as const
+    const claim = { type: "claimPaid", method: 2, at: 9 } as const
+    for (const event of [confirm, claim]) {
+      expect(requestTransition(link, event, "pending"), event.type).toBeDefined()
+      expect(requestTransition(request(), event, "pending"), event.type).toBeDefined()
+      expect(requestTransition({ ...link, unlisted: true }, event, "pending")).toBeUndefined()
+      expect(requestTransition({ ...link, direction: "incoming" }, event, "pending")).toBe(
+        undefined,
+      )
+      expect(requestTransition(link, event, "fulfilled"), event.type).toBeUndefined()
+      expect(requestTransition({ ...link, status: "cancelled" }, event, "cancelled")).toBe(
+        undefined,
+      )
+    }
+    expect(requestTransition(link, confirm, "pending")?.paidOutside).toBe(true)
+    expect(requestTransition(link, claim, "pending")?.claimedPaid).toEqual({ method: 2, at: 9 })
+    expect(
+      requestTransition(link, { type: "depositAddress", sipaAddress: SIPA }, "pending"),
     ).toBeUndefined()
   })
 })
