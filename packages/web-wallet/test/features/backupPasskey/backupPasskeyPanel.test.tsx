@@ -10,6 +10,7 @@ import {
   type BackupRotations,
   fundingLocalId,
   memoryStore,
+  RESUME_POLL_MS,
   queries,
   type BackupRotationRecord,
   fasterOffers,
@@ -87,6 +88,7 @@ import { fmt } from "../../../src/lib/fmt"
 import type { BackupFlowDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import { openTestSession } from "../../support/session"
 import { balancesOf } from "../../support/balances"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import {
   OWNER,
   PLAN,
@@ -98,10 +100,11 @@ import {
   receipt,
   sent,
   signedRecord,
+  TWO_KEY,
   word,
   type World,
 } from "../../support/backupAdd"
-import { closeTestSession, openedTestSession, pageRoot } from "../../support/page"
+import { closeTestSession, pageRoot } from "../../support/page"
 
 /** The store's first record as an external store, as the modal reads the view. */
 function recordState(store: BackupRotations) {
@@ -149,7 +152,7 @@ function Host({
       }}
       saved={record}
       walletBuilt={false}
-      flow={{ state: "ready", deps, retry: () => {} }}
+      flow={{ state: "ready", retry: () => {} }}
       onReadKeys={onFinished}
     />
   )
@@ -197,19 +200,22 @@ async function until(found: () => boolean, cap = 40) {
 
 const untilText = (line: string) => until(() => text().includes(line))
 
-/** The open session's rotation driver, which the wallet's mount starts. */
-const sessionDriver = () => openedTestSession()!.rotationDriver
+/** Each test's rotations Task, ended after it. */
+const ends: (() => void)[] = []
+let rotation: ReturnType<typeof rotations>
 
-/** The session's driver over the test's store, as the wallet's mount starts it. */
-function drive(made: Made, pollMs: number) {
-  sessionDriver().start({
-    store: made.store,
-    deps: async () => made.deps,
-    owns: () => true,
-    pollMs,
-    pace: createPace(),
-    now: () => Date.now(),
+/**
+ * The session's rotations Task over the test's store, as the session builds it, its services ready
+ * once `built`; each poll waits at most `pollMs`.
+ */
+function rotations(made: Made, pollMs: number, built = true) {
+  const work = rotationWork(made.store, made.deps, {
+    address: TWO_KEY,
+    pace: createPace({ maxMs: pollMs }),
+    built,
   })
+  ends.push(work.end)
+  return work
 }
 
 /** Main's balance as the session shows it; the Fund step reads its fit again when it moves. */
@@ -229,8 +235,9 @@ const RELEASE: BackupAddRelease = {
   l1SlotSeconds: 12,
 }
 const released = memoryStore({ status: "ready", value: RELEASE, refreshing: false } as const)
-const openSession = (made: Made) =>
+const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
   openTestSession({
+    backupRotation: work.work,
     config: { l1ChainId: 31337, features: {} } as never,
     // A built wallet: the Fund step's Speed row quotes once it is.
     wallet: {},
@@ -245,8 +252,8 @@ const openSession = (made: Made) =>
 
 async function render(made: Made, strict: boolean, pollMs = 0, approver?: string) {
   // The deposit address's broadcast row reads the session's deposit records, its links the L1.
-  openSession(made)
-  drive(made, pollMs)
+  rotation = rotations(made, pollMs)
+  openSession(made, rotation)
   container = document.createElement("div")
   document.body.appendChild(container)
   root = pageRoot(container)
@@ -297,7 +304,7 @@ const approveMove = () =>
 const retryMove = () => container.querySelector('[data-testid="backup-move-retry"]')
 
 afterEach(async () => {
-  openedTestSession()?.rotationDriver.stop()
+  for (const end of ends.splice(0)) end()
   await act(async () => root.unmount())
   container.remove()
   closeTestSession()
@@ -371,6 +378,9 @@ describe("BackupPasskeyScreens", () => {
   })
 
   it("offers to retry a resume that failed, asks again on its own, and keeps the record", async () => {
+    // The Runtime's backoff waits on a timer, which the test moves on.
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const backoff = () => act(() => vi.advanceTimersByTimeAsync(RESUME_POLL_MS))
     const made = makeFlowDeps({
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
@@ -378,16 +388,16 @@ describe("BackupPasskeyScreens", () => {
     await made.store.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
-    await render(made, false)
+    await render(made, false, NO_POLL)
     await flush(3)
     expect(current()).toContain(panelCopy.unverifiable)
     expect(container.querySelector('[data-testid="backup-watch-retry"]')).not.toBeNull()
     expect((await made.store.get(OWNER))?.phase).toBe("funded")
     const asked = sweep.mock.calls.length
-    await flush(3)
+    await backoff()
     expect(sweep.mock.calls.length).toBeGreaterThan(asked)
     sweep.mockResolvedValue(undefined)
-    await flush(3)
+    await backoff()
     expect(current()).not.toContain(panelCopy.unverifiable)
     expect(current()).toContain(trackerCopy.waiting)
   })
@@ -546,14 +556,10 @@ describe("BackupPasskeyScreens", () => {
       }),
     )
     let built!: (deps: BackupFlowDeps) => void
-    openTestSession().rotationDriver.start({
-      store: made.store,
-      deps: () => new Promise((resolve) => (built = resolve)),
-      owns: () => true,
-      pollMs: NO_POLL,
-      pace: createPace(),
-      now: () => Date.now(),
-    })
+    rotation = rotations(made, NO_POLL, false)
+    rotation.flow.mockImplementationOnce(() => new Promise((resolve) => (built = resolve)))
+    rotation.build()
+    openTestSession({ backupRotation: rotation.work })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
@@ -567,7 +573,7 @@ describe("BackupPasskeyScreens", () => {
     await flush(5)
     expect(retryMove()).toBeNull()
     made.world.receipts.set(first, receipt(TxStatus.PROPOSED))
-    sessionDriver().check(OWNER)
+    rotation.work.check(OWNER)
     await until(() => retryMove() !== null)
     expect(retryMove()).not.toBeNull()
     expect(made.deps.move.send).not.toHaveBeenCalled()
@@ -583,20 +589,21 @@ describe("BackupPasskeyScreens", () => {
     )
     await act(async () => approveMove()!.click())
     await flush(3)
-    expect(sessionDriver().drive(OWNER)?.approving).toBe(true)
+    expect(rotation.drive(OWNER)?.approving).toBe(true)
     await act(async () => root.unmount())
     root = pageRoot(container)
     read()
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
-    expect(sessionDriver().drive(OWNER)?.resume).toEqual({ wait: "approval" })
+    expect(rotation.drive(OWNER)?.resume).toEqual({ wait: "approval" })
     expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
   })
 
-  it("shows Checking… and reads nothing until the session's driver runs", async () => {
+  it("shows Checking… and reads nothing until the session's Task runs", async () => {
     const made = makeFlowDeps()
     await made.store.put(signedRecord({ phase: "published" }))
-    openSession(made)
+    rotation = rotations(made, 0, false)
+    openSession(made, rotation)
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
@@ -607,7 +614,7 @@ describe("BackupPasskeyScreens", () => {
     expect(fundButton()?.disabled ?? true).toBe(true)
     expect(text()).not.toContain(panelCopy.unverifiable)
     expect(made.deps.verify).not.toHaveBeenCalled()
-    drive(made, 0)
+    rotation.build()
     await flush(3)
     expect(fundButton()?.disabled).toBe(false)
   })
