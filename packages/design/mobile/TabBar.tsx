@@ -3,6 +3,7 @@ import { Platform } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import { Tabs, type TabsScreenItemAppearanceIOS } from "react-native-screens"
 import { SafeAreaView } from "react-native-screens/experimental"
+import { liquidGlass } from "./Glass"
 import { type } from "./tokens"
 import { usePalette } from "./theme"
 
@@ -81,7 +82,8 @@ export function TabBar<K extends string>({
           ios={{
             icon: { type: "imageSource", imageSource: icons[tab.icon], renderingMode: "template" },
             standardAppearance: {
-              tabBarBackgroundColor: color.tile,
+              // From iOS 26 the bar is the system's Liquid Glass, which a color would cover.
+              tabBarBackgroundColor: liquidGlass ? undefined : color.tile,
               stacked: item,
               inline: item,
               compactInline: item,
