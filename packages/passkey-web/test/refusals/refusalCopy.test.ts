@@ -36,11 +36,11 @@ describe("refusalFor", () => {
   it("takes a consumer's rows for its own errors and lets them override shared ones", () => {
     const mismatch = { retry: true }
     const noAccount = { retry: false, part: "body" }
-    const extra = { "PasskeyMismatchError": mismatch, "passkey.noWallet": noAccount }
-    expect(refusalFor("PasskeyMismatchError", extra)).toBe(mismatch)
+    const extra = { "passkey.claimMismatch": mismatch, "passkey.noWallet": noAccount }
+    expect(refusalFor("passkey.claimMismatch", extra)).toBe(mismatch)
     expect(refusalFor("passkey.noWallet", extra)).toBe(noAccount)
     expect(refusalFor("passkey.phoneRequired", extra)).toBe(REFUSAL_ROWS["passkey.phoneRequired"])
-    expect(refusalFor("PasskeyMismatchError")).toBe(REFUSAL_FALLBACK)
+    expect(refusalFor("passkey.claimMismatch")).toBe(REFUSAL_FALLBACK)
   })
 })
 
