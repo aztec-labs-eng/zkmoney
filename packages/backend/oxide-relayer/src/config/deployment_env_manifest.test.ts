@@ -104,7 +104,7 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
     expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
-    expect(publicConfig.fpcFunder.toString()).toBe(FPC_FUNDER);
+    expect(publicConfig.fpcFunder?.toString()).toBe(FPC_FUNDER);
   });
 
   it.each([undefined, 'not an address'])(
@@ -196,6 +196,13 @@ describe('resolveDeploymentEnvManifest', () => {
     );
   });
 
+  it('accepts two entries for one portal that write no FPC funder in different forms', async () => {
+    const { fpcFunder: _dropped, ...noFunder } = entry({ label: 'v5', portal: OTHER_PORTAL });
+    const zero = entry({ label: 'v6', portal: OTHER_PORTAL, fpcFunder: '0x0000000000000000000000000000000000000000' });
+    const manifest = await resolve(document(entry(), noFunder, zero));
+    expect(manifest.historical.map(d => d.label)).toEqual(['v5']);
+  });
+
   it("serves the pinned label's portal for another token as a historical entry", async () => {
     const manifest = await resolve(releases(deployment(entry(), entry({ portal: OTHER_PORTAL, token: OTHER_TOKEN }))));
     expect(manifest.current.publicConfig.portal.toString()).toBe(PORTAL);
@@ -218,8 +225,20 @@ describe('resolveDeploymentEnvManifest', () => {
     await expect(resolve(document(entry({ operationExecutor: 'garbage' })))).rejects.toThrow(
       /deployment .* \(v4\): operationExecutor "garbage": /,
     );
+  });
+
+  it.each([null, '', '0x0000000000000000000000000000000000000000'])(
+    'reads a bridge whose FPC funder is %j as one without an FPC funder',
+    async fpcFunder => {
+      const { current } = await resolve(document(entry({ fpcFunder })));
+      expect(current.publicConfig.fpcFunder).toBeUndefined();
+    },
+  );
+
+  it('accepts a bridge without an FPC funder', async () => {
     const { fpcFunder: _dropped, ...noFunder } = entry();
-    await expect(resolve(document(noFunder))).rejects.toThrow(/deployment .* \(v4\): fpcFunder missing/);
+    const { current } = await resolve(document(noFunder));
+    expect(current.publicConfig.fpcFunder).toBeUndefined();
   });
 });
 
