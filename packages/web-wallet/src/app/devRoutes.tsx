@@ -62,6 +62,10 @@ const DEPOSIT_MOCKS = {
     about: "Creating, held by addresses still publishing",
   },
   "address": { group: "Deposit address", about: "Address and QR to copy" },
+  "address-withheld": {
+    group: "Deposit address",
+    about: "Withheld until its broadcast lands: a passkey that stores nothing",
+  },
   "address-waiting": { group: "Deposit address", about: "Copied, waiting for the deposit" },
   "address-read-error": {
     group: "Deposit address",
