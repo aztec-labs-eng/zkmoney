@@ -23,10 +23,22 @@ import {
 /** The most credential ids a reader takes from the list, oldest first. */
 export const MAX_LISTED_CREDENTIAL_IDS = 8
 
-/** Pages of a tag's logs a record or pointer read walks, oldest first, before it stops. */
-const MAX_PAGES = 4
+/**
+ * Pages of a tag's logs a record or pointer read walks, oldest first, before it refuses. Only the
+ * secret's holder can post under its tag, and each rotation adds a few logs, so no account comes
+ * near it.
+ */
+const MAX_PAGES = 64
 /** Logs per tag per page: the node's `MAX_LOGS_PER_TAG`. */
-const PAGE_SIZE = 20
+export const RECOVERY_LOG_PAGE_SIZE = 20
+
+/** A tag's logs ran past {@link MAX_PAGES} pages, so the newest entry may be among those unread. */
+export class RecoveryLogsOverflowError extends Error {
+  constructor(readonly kind: RecoveryEntryKind) {
+    super(`More than ${MAX_PAGES * RECOVERY_LOG_PAGE_SIZE} logs under one recovery tag`)
+    this.name = "RecoveryLogsOverflowError"
+  }
+}
 
 type LogReader = Pick<AztecNode, "getPrivateLogsByTags">
 
@@ -35,17 +47,11 @@ const logOrder = (a: LogResult, b: LogResult): number =>
   a.txIndexWithinBlock - b.txIndexWithinBlock ||
   a.logIndexWithinTx - b.logIndexWithinTx
 
-/** Pages of a tag's logs a read walks: the credential list keeps its oldest ids, so one is enough. */
-const PAGES: Record<RecoveryEntryKind, number> = {
-  [RecoveryEntryKind.AccountRecord]: MAX_PAGES,
-  [RecoveryEntryKind.BackupPointer]: MAX_PAGES,
-  [RecoveryEntryKind.CredentialList]: 1,
-}
-
 /**
- * The sealed payload of every log under `key`'s tag at each Noticeboard address, oldest first: as
- * many pages per address as its kind reads, each at most the node's page size. Only `key`'s holder
- * opens them.
+ * The sealed payload of every log under `key`'s tag at each Noticeboard address, oldest first. A
+ * record or pointer read pages until each address's logs run out, since the newest entry is the
+ * last; it throws {@link RecoveryLogsOverflowError} rather than answer from part of them. The
+ * credential list keeps its oldest ids, so it reads one page. Only `key`'s holder opens them.
  */
 export async function recoveryPayloads(
   node: LogReader,
@@ -53,15 +59,20 @@ export async function recoveryPayloads(
   key: Pick<RecoveryKey, "kind" | "tag">,
 ): Promise<Fr[][]> {
   const tags = await classSiloedTags(classes, DEFAULT_CONTRACTS.noticeboard, key.tag)
-  const pages = PAGES[key.kind]
+  const listing = key.kind === RecoveryEntryKind.CredentialList
   const found: LogResult[] = []
   let queries = tags.map((tag) => ({ tag, afterLog: undefined as LogCursor | undefined }))
-  for (let page = 0; page < pages && queries.length > 0; page++) {
-    const results = await node.getPrivateLogsByTags({ tags: queries, limitPerTag: PAGE_SIZE })
+  for (let page = 0; queries.length > 0; page++) {
+    if (page === MAX_PAGES) throw new RecoveryLogsOverflowError(key.kind)
+    const results = await node.getPrivateLogsByTags({
+      tags: queries,
+      limitPerTag: RECOVERY_LOG_PAGE_SIZE,
+    })
     found.push(...results.flat())
+    if (listing) break
     queries = queries.flatMap((query, i) => {
       const logs = results[i]!
-      return logs.length === PAGE_SIZE
+      return logs.length === RECOVERY_LOG_PAGE_SIZE
         ? [{ tag: query.tag, afterLog: LogCursor.fromLog(logs.at(-1)!) }]
         : []
     })
@@ -110,8 +121,11 @@ export function openBackupPointer(
 
 /**
  * The credential ids a credential list among `payloads` names, oldest first and at most
- * {@link MAX_LISTED_CREDENTIAL_IDS}. Anyone who knows the tag can list an id, so the oldest win: a
- * later junk id costs a failed match, never a listed id.
+ * {@link MAX_LISTED_CREDENTIAL_IDS}. Anyone who knows the name can list an id under its tag, and the
+ * oldest win, so junk listed after the owner's list costs only a failed match. Junk listed before
+ * it, {@link MAX_LISTED_CREDENTIAL_IDS} ids from someone who knew the name first, hides the owner's
+ * ids. That is an accepted risk: it loses only the sign-in that names the backup before the sweep,
+ * and no money moves.
  */
 export function openCredentialList(key: RecoveryKey, payloads: readonly Fr[][]): Hex[] {
   const ids = new Set(credentialListIds(opened(key, payloads)).map((id) => id.toLowerCase() as Hex))

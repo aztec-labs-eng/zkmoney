@@ -10,7 +10,7 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import type { ContractName } from "@obsidion/core/types"
-import type { ContractService } from "@obsidion/contracts"
+import { type ContractService, getHardcodedArtifact } from "@obsidion/contracts"
 
 /** A contract's classes here and their artifacts. */
 export type ContractClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
@@ -44,6 +44,15 @@ export function classOnlyInstance(
 ): Promise<ContractInstanceWithAddress> {
   return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
 }
+
+/** `contract`'s bundled class alone, for a reader with no contract service, such as a signed-out browser. */
+export const bundledClasses = (contract: ContractName): ContractClasses => ({
+  getArtifactForClass: () => getHardcodedArtifact(contract),
+  getKnownClassIds: async () => {
+    const instance = await classOnlyInstance(await getHardcodedArtifact(contract))
+    return [instance.currentContractClassId.toString().toLowerCase()]
+  },
+})
 
 /** A {@link classOnlyInstance} contract's address under every class it has had here, the bundled one first. */
 export async function classOnlyAddresses(

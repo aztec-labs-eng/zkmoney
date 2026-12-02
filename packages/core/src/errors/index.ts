@@ -396,6 +396,8 @@ export type ErrorCode =
   | "recovery.signedOut"
   /** A sign-in's read of the account record under its master key got no answer from the node. */
   | "recovery.recordUnread"
+  /** A sign-in could not rebuild the registration its account record names, so it restores none. */
+  | "recovery.restoreUnread"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"

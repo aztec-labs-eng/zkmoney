@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
+import { MAX_LOGS_PER_TAG } from "@aztec-labs/stdlib/interfaces/api-limit"
 import type { LogResult, PrivateLogsQuery } from "@aztec-labs/stdlib/logs"
 import { bytesToHex, getAddress, hexToBytes, type Hex } from "viem"
 import {
@@ -12,6 +14,7 @@ import {
   RecoveryEntryKind,
   type RecoveryKey,
   recoveryKey,
+  RECOVERY_LOG_FIELDS,
 } from "../../../src/services/recovery/recoveryEntries.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 import { classOnlyAddresses } from "../../../src/services/helpers/contractClasses.js"
@@ -21,6 +24,8 @@ import {
   openAccountRecord,
   openBackupPointer,
   openCredentialList,
+  RECOVERY_LOG_PAGE_SIZE,
+  RecoveryLogsOverflowError,
   recoveryPayloads,
 } from "../../../src/services/recovery/recoveryNotices.js"
 
@@ -101,6 +106,11 @@ async function nodeWith(entries: RecoveryEntry[]) {
 }
 
 describe("recovery reads", () => {
+  it("fills a log and pages a tag as the protocol does", () => {
+    expect(RECOVERY_LOG_FIELDS).toBe(PRIVATE_LOG_CIPHERTEXT_LEN)
+    expect(RECOVERY_LOG_PAGE_SIZE).toBe(MAX_LOGS_PER_TAG)
+  })
+
   it("reads the newest whole record, past a page of older snapshots", async () => {
     const entries: RecoveryEntry[] = []
     for (let sequence = 1n; sequence <= 12n; sequence++) {
@@ -112,6 +122,33 @@ describe("recovery reads", () => {
     const node = await nodeWith(entries)
     expect(await readAccountRecord(node, bundledNoticeboard, masterSecret)).toEqual(record(12n, 2))
     expect(node.pages()).toBeGreaterThan(1)
+  })
+
+  it("reads the newest record past more logs than four pages hold", async () => {
+    const entries: RecoveryEntry[] = []
+    for (let sequence = 1n; entries.length <= 4 * MAX_LOGS_PER_TAG; sequence++) {
+      entries.push(...(await accountRecordEntries(masterSecret, record(sequence, 2))))
+    }
+    const newest = record(1000n, 2)
+    entries.push(...(await accountRecordEntries(masterSecret, newest)))
+    const node = await nodeWith(entries)
+    expect(await readAccountRecord(node, bundledNoticeboard, masterSecret)).toEqual(newest)
+  })
+
+  it("refuses a read whose logs never end rather than answer from part of them", async () => {
+    const [entry] = await accountRecordEntries(masterSecret, record(1n, 1))
+    const page = Array.from({ length: MAX_LOGS_PER_TAG }, (_, i) => ({
+      logData: [new Fr(0n), ...entry!.payload],
+      blockNumber: i + 1,
+      txIndexWithinBlock: 0,
+      logIndexWithinTx: 0,
+    })) as unknown as LogResult[]
+    const node = {
+      getPrivateLogsByTags: async (query: PrivateLogsQuery) => query.tags.map(() => page),
+    }
+    await expect(readAccountRecord(node, bundledNoticeboard, masterSecret)).rejects.toBeInstanceOf(
+      RecoveryLogsOverflowError,
+    )
   })
 
   it("reads nothing where no record was written", async () => {

@@ -12,14 +12,13 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import {
-  type ContractService,
-  DEFAULT_CONTRACTS,
-  getHardcodedArtifact,
-  registerContractInPXE,
-} from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
-import { classOnlyInstance } from "../../helpers/contractClasses.js"
+import {
+  bundledClasses,
+  classOnlyInstance,
+  type ContractClasses,
+} from "../../helpers/contractClasses.js"
 import { classSiloedTags } from "../../noticeboard/classSiloedTags.js"
 
 export const LINK_SEED_BYTES = 16
@@ -51,11 +50,8 @@ const SIGNATURE_BYTES = 64
 const DATA_OFFSET = LENGTH_BYTES + PUBLIC_KEY_BYTES + SIGNATURE_BYTES
 export const MAX_LINK_PAYLOAD_BYTES = ENVELOPE_BYTES - NONCE_BYTES - DATA_OFFSET
 
-/** The locator's classes here and their artifacts. */
-export type LinkLocatorClasses = Pick<ContractService, "getArtifactForClass" | "getKnownClassIds">
-
-/** Those, plus the class the deployment announces under. */
-export type LinkAnnouncer = LinkLocatorClasses & Pick<ContractService, "getConfiguredClassId">
+/** The locator's classes, plus the class the deployment announces under. */
+export type LinkAnnouncer = ContractClasses & Pick<ContractService, "getConfiguredClassId">
 
 /** A link's Ed25519 signing key, and the seed it gives. */
 export interface LinkKey {
@@ -180,15 +176,7 @@ export function decodeLinkFragment(
 }
 
 /** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
-export const bundledLinkLocator: LinkLocatorClasses = {
-  getArtifactForClass: () => getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
-  getKnownClassIds: async () => {
-    const instance = await classOnlyInstance(
-      await getHardcodedArtifact(DEFAULT_CONTRACTS.linkLocator),
-    )
-    return [instance.currentContractClassId.toString().toLowerCase()]
-  },
-}
+export const bundledLinkLocator = bundledClasses(DEFAULT_CONTRACTS.linkLocator)
 
 /**
  * The class new links announce under: the deployment's, or the bundled one outside profile mode.
@@ -223,7 +211,7 @@ export interface LocatedLink {
  */
 export async function findLinkPayloads(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   kind: LinkKind,
   seed: Uint8Array,
 ): Promise<LocatedLink[]> {
