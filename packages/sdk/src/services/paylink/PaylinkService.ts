@@ -23,12 +23,14 @@ import {
   type ClaimSponsorContext,
   type PreauthorizedIntents,
   authorizeSponsoredBatch,
+  buildAccountBatchCall,
   chainInfoFields,
   preauthorizedBatch,
   contractClassWitness,
   registerSponsorFpc,
   giftVoucherInteraction,
   linkChainInfo,
+  signIntents,
 } from "../claimFpc/claimSponsor.js"
 import { buildOperationCall } from "./claim/paylinkClaimSubmit.js"
 import { buildTokenOperationCall } from "../tee/tokenOperationCall.js"
@@ -123,6 +125,9 @@ import {
 } from "./escrow/paylinkRecovery.js"
 
 export type { PaylinkNoteView } from "./escrow/paylinkNoteData.js"
+
+/** Slots a new link's nonce search checks per node request after today's first slot is taken. */
+const SLOTS_PER_CHECK = 4
 
 /** Client-side mirror of the contract's `assert_windows`, so a bad window fails before proving. */
 export function assertPaylinkWindow(window: PaylinkWindow): void {
@@ -908,39 +913,59 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     masterSecret: Fr,
   ): Promise<PaylinkKeyMaterial> {
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const classIds = await this.contractService.getKnownClassIds(paylinkType)
+    const [artifact, classIds] = await Promise.all([
+      this.contractService.getArtifactForContract(paylinkType),
+      this.contractService.getKnownClassIds(paylinkType),
+    ])
     const day = epochDay(Math.floor(Date.now() / 1000))
-    for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
-      const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, paylinkType)
-      const instance = await escrowInstance(artifact, keys.publicKeys)
-      if (await this.escrowSlotTaken(await escrowInstancesForClasses(instance, classIds))) continue
-      return keys
+    // Most creators have used none of today's slots, so slot 0 goes alone before the batches.
+    for (let start = 0; start < MAX_PAYLINK_NONCES_PER_DAY; ) {
+      const end = Math.min(start === 0 ? 1 : start + SLOTS_PER_CHECK, MAX_PAYLINK_NONCES_PER_DAY)
+      const slots = await Promise.all(
+        Array.from({ length: end - start }, async (_, i) => {
+          const keys = await deriveDeterministicPaylinkKeys(
+            masterSecret,
+            day,
+            start + i,
+            paylinkType,
+          )
+          const instance = await escrowInstance(artifact, keys.publicKeys)
+          return { keys, escrows: await escrowInstancesForClasses(instance, classIds) }
+        }),
+      )
+      const taken = await this.escrowsTaken(slots.flatMap((slot) => slot.escrows))
+      const free = slots.find(
+        (slot) => !slot.escrows.some((escrow) => taken.has(escrow.address.toString())),
+      )
+      if (free) return free.keys
+      start = end
     }
     throw new Error(`no free paylink nonce for day ${day} — daily creation cap reached`)
   }
 
   /**
-   * Whether a slot is already used under any class: one of its escrows is registered in this PXE (a
-   * create pending or mined from this device) or initialized on chain (any device). Keys ignore the
-   * class, so an escrow of another class at the same slot shares the new link's secret, and its
-   * holder could claim both. Two devices allocating one slot at the same moment is not covered.
+   * The addresses of the escrows already used: registered in this PXE (a create pending or mined
+   * from this device) or initialized on chain (any device), in one node request. A slot is used when
+   * any of its classes' escrows is: keys ignore the class, so an escrow of another class at the same
+   * slot shares the new link's secret, and its holder could claim both. Two devices allocating one
+   * slot at the same moment is not covered.
    */
-  private async escrowSlotTaken(escrows: ContractInstanceWithAddress[]): Promise<boolean> {
-    for (const escrow of escrows) {
-      if (await this.wallet.pxe.getContractInstance(escrow.address)) return true
-    }
-    const initNullifiers = await Promise.all(
-      escrows.map((escrow) =>
-        computeSiloedPrivateInitializationNullifier(escrow.address, escrow.initializationHash),
+  private async escrowsTaken(escrows: ContractInstanceWithAddress[]): Promise<Set<string>> {
+    const [local, leaves] = await Promise.all([
+      Promise.all(escrows.map((escrow) => this.wallet.pxe.getContractInstance(escrow.address))),
+      Promise.all(
+        escrows.map((escrow) =>
+          computeSiloedPrivateInitializationNullifier(escrow.address, escrow.initializationHash),
+        ),
+      ).then((nullifiers) =>
+        this.wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, nullifiers),
       ),
+    ])
+    return new Set(
+      escrows
+        .filter((_, i) => local[i] || leaves[i]?.data !== undefined)
+        .map((escrow) => escrow.address.toString()),
     )
-    const leaves = await this.wallet.node.findLeavesIndexes(
-      "latest",
-      MerkleTreeId.NULLIFIER_TREE,
-      initNullifiers,
-    )
-    return leaves.some((leaf) => leaf?.data !== undefined)
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -1295,17 +1320,17 @@ export class PaylinkService extends ServiceBase {
     )
     const account = this.asObsidionAccount()
     const user = account.getAddress()
-    const { chainId, version } = await chainInfoFields(this.wallet)
-
     const paylinkType = args.email
       ? DEFAULT_CONTRACTS.paylinkEmail
       : DEFAULT_CONTRACTS.paylinkDirect
-    const commitment = args.email
-      ? await this.computeCommitmentHash(paylinkType, args.email.address)
-      : undefined
 
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const paylinkKeys = await this.deriveDepositKeys(paylinkType, args.masterSecret)
+    const [{ chainId, version }, commitment, artifact, paylinkKeys, token] = await Promise.all([
+      chainInfoFields(this.wallet),
+      args.email ? this.computeCommitmentHash(paylinkType, args.email.address) : undefined,
+      this.contractService.getArtifactForContract(paylinkType),
+      this.deriveDepositKeys(paylinkType, args.masterSecret),
+      this.tokenService.getTokenContract(),
+    ])
     // Counterfactual initializerless escrow — fixed salt/deployer and zero initHash, so the link
     // fragment alone reconstructs the address. Deposit params are private calldata.
     const meta = this.depositMeta(paylinkType, {
@@ -1327,35 +1352,12 @@ export class PaylinkService extends ServiceBase {
     const depositArgs = this.getConstructorArgs(paylinkType, initArgs, meta)
     const instance = await escrowInstance(artifact, paylinkKeys.publicKeys)
     this.assertEscrowClass(paylinkType, instance)
-    await registerPaylinkContractWithKeys({
-      wallet: this.wallet,
-      instance,
-      artifact,
-      keyMaterial: paylinkKeys,
-    })
-    // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
-    // makes that tag scannable here. PXE skips it when the escrow is already a local account.
-    await this.wallet.registerSender(instance.address)
-    const escrow = Contract.at(instance.address, artifact, this.wallet)
-
-    const token = await this.tokenService.getTokenContract()
-    const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-
     const prepared = await this.linkParams(paylinkType, instance, paylinkKeys, {
       terms: await this.depositTerms(paylinkType, initArgs, meta),
       announced: !!paylinkKeys.link && (await shortLinksEnabled(this.contractService)),
     })
+    // Before the passkey: the web create screen reads the link when the ceremony ends.
     await options?.onPrepared?.(prepared)
-    const announce =
-      prepared.seed && paylinkKeys.link
-        ? await linkAnnounceInteraction(
-            this.wallet,
-            this.contractService,
-            LinkKind.Paylink,
-            paylinkKeys.link,
-            encodePaylinkLocatorPayload(prepared),
-          )
-        : undefined
 
     // One passkey signature covers the funding-pull intent AND unlocks the session.
     const pull = token.methods.transfer!(user, instance.address, args.amount, meta, 0)
@@ -1363,15 +1365,54 @@ export class PaylinkService extends ServiceBase {
       { caller: instance.address, action: pull },
       { chainId, version },
     )
-    const authorized = await authorizeSponsoredBatch(
-      this.wallet,
-      this.contractService,
-      sponsor,
-      user,
+    // The passkey asks as soon as its intent is known, and the registrations run behind it. A failed
+    // setup aborts the signer's signal, which a signer that honors it uses to close the prompt.
+    const prompt = new AbortController()
+    const signed = signIntents(
       account.getAuthProvider(),
-      [intentHash],
+      user,
       { chainId, version },
+      [intentHash],
+      prompt.signal,
     )
+    const setUp = async () => {
+      await registerPaylinkContractWithKeys({
+        wallet: this.wallet,
+        instance,
+        artifact,
+        keyMaterial: paylinkKeys,
+      })
+      // The escrow tags its own PaylinkNote (`with_sender(self.address)` in `deposit`); this is what
+      // makes that tag scannable here. PXE skips it when the escrow is already a local account.
+      await this.wallet.registerSender(instance.address)
+      const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
+      const announce =
+        prepared.seed && paylinkKeys.link
+          ? await linkAnnounceInteraction(
+              this.wallet,
+              this.contractService,
+              LinkKind.Paylink,
+              paylinkKeys.link,
+              encodePaylinkLocatorPayload(prepared),
+            )
+          : undefined
+      const accountCall = await buildAccountBatchCall(this.wallet, this.contractService, user, [
+        intentHash,
+      ])
+      return { fpcArtifact, announce, accountCall }
+    }
+    const setup = setUp()
+    setup.catch(() => prompt.abort())
+    const [{ fpcArtifact, announce, accountCall }, combinedAuthWitness] = await Promise.all([
+      setup,
+      signed,
+    ])
+    const escrow = Contract.at(instance.address, artifact, this.wallet)
+    const authorized: Awaited<ReturnType<typeof authorizeSponsoredBatch>> = {
+      accountCall,
+      intentHashes: [intentHash],
+      combinedAuthWitness,
+    }
     const paying = sponsoredAccounts(sponsor, user)
     const op = await buildSponsoredTeeOperation(
       {

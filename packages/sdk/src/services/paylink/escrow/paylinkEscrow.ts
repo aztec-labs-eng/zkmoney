@@ -17,8 +17,21 @@ export function paylinkTypeOf(flavor: PaylinkFlavor): ContractName {
   return flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
 }
 
-/** Each escrow artifact's instance under default keys: its class hash dominates a derivation. */
-const escrowTemplates = new WeakMap<ContractArtifact, Promise<ContractInstanceWithAddress>>()
+const saltZeroInstances = new WeakMap<ContractArtifact, Promise<ContractInstanceWithAddress>>()
+
+/**
+ * `artifact`'s instance at salt 0 with no initializer, deployer or keys, kept per artifact: hashing
+ * the class dominates the derivation.
+ */
+export function saltZeroInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
+  let instance = saltZeroInstances.get(artifact)
+  if (!instance) {
+    instance = getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+    saltZeroInstances.set(artifact, instance)
+    instance.catch(() => saltZeroInstances.delete(artifact))
+  }
+  return instance
+}
 
 /**
  * The escrow `publicKeys` derive under `artifact`'s class: salt 0 and no initializer. Equal to
@@ -29,13 +42,7 @@ export async function escrowInstance(
   artifact: ContractArtifact,
   publicKeys: PublicKeys,
 ): Promise<ContractInstanceWithAddress> {
-  let template = escrowTemplates.get(artifact)
-  if (!template) {
-    template = getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
-    escrowTemplates.set(artifact, template)
-    template.catch(() => escrowTemplates.delete(artifact))
-  }
-  const { address: _, ...fields } = await template
+  const { address: _, ...fields } = await saltZeroInstance(artifact)
   const instance = { ...fields, publicKeys }
   return { ...instance, address: await computeContractAddressFromInstance(instance) }
 }
