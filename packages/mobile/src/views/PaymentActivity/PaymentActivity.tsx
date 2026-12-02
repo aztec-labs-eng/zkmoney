@@ -1,16 +1,30 @@
 // The payment's Live Activity on iOS: in the Dynamic Island and on the Lock Screen while it runs
 // and the person is away from the app (docs/mobile/README.md, "Leaving the app"). expo-widgets runs
 // the layout in the widget extension's own runtime, so it reads nothing but its props.
-import { Capsule, Circle, HStack, Image, Spacer, Text, VStack, ZStack } from "@expo/ui/swift-ui"
+import {
+  Capsule,
+  Circle,
+  HStack,
+  Image,
+  ProgressView,
+  Spacer,
+  Text,
+  VStack,
+  ZStack,
+} from "@expo/ui/swift-ui"
 import {
   activityBackgroundTint,
+  background,
   font,
   foregroundStyle,
   frame,
   lineLimit,
   monospacedDigit,
+  offset,
   opacity,
   padding,
+  progressViewStyle,
+  tint,
 } from "@expo/ui/swift-ui/modifiers"
 import { createLiveActivity, type LiveActivityEnvironment } from "expo-widgets"
 
@@ -32,23 +46,23 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
   "widget"
   const blue = "#2E6DFE"
   const purple = "#9907FF"
-  const green = "#30D158"
-  const red = "#FF453A"
-  const amber = "#FFB340"
-  const muted = "#9A9AA6"
+  const green = "#56E79D"
+  const pink = "#FE708B"
+  const amber = "#F5A524"
+  const ink = "#FDFDFD"
+  const soft = "#BFC2D7"
   const stale = !props.outcome && environment.isStale === true
   const accent =
-    props.outcome === "sent" ? green : props.outcome === "failed" ? red : stale ? amber : blue
-  const icon =
+    props.outcome === "sent" ? green : props.outcome === "failed" ? pink : stale ? amber : blue
+  const badge =
     props.outcome === "sent"
       ? "checkmark.circle.fill"
       : props.outcome === "failed"
-        ? "xmark.circle.fill"
-        : stale
-          ? "exclamationmark.circle.fill"
-          : ((
-              ["hourglass", "person.badge.key.fill", "lock.shield.fill", "paperplane.fill"] as const
-            )[props.done] ?? "lock.shield.fill")
+      ? "xmark.circle.fill"
+      : stale
+      ? "exclamationmark.circle.fill"
+      : undefined
+  const progress = props.outcome === "sent" ? 1 : Math.min((props.done + 0.5) / props.total, 1)
   const step = stale ? props.stale : props.step
   const mark = (size: number) => (
     <ZStack>
@@ -57,24 +71,38 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
           foregroundStyle({
             type: "linearGradient",
             colors: [blue, purple],
-            startPoint: { x: 0, y: 0 },
-            endPoint: { x: 1, y: 1 },
+            startPoint: { x: 0, y: 1 },
+            endPoint: { x: 1, y: 0 },
           }),
           frame({ width: size, height: size }),
         ]}
       />
       <Text
         modifiers={[
-          font({ size: Math.round(size * 0.4), weight: "heavy", design: "rounded" }),
-          foregroundStyle("#FFFFFF"),
+          font({ size: Math.round(size * 0.42), weight: "semibold", design: "rounded" }),
+          foregroundStyle(ink),
+          offset({ x: Math.round(size * 0.02), y: -Math.round(size * 0.03) }),
         ]}
       >
-        zk
+        zk.
       </Text>
     </ZStack>
   )
+  const ring = (size: number) =>
+    badge ? (
+      <Image systemName={badge} size={size} color={accent} />
+    ) : (
+      <ProgressView
+        value={progress}
+        modifiers={[
+          progressViewStyle("circular"),
+          tint(accent),
+          frame({ width: size, height: size }),
+        ]}
+      />
+    )
   const segments = (height: number) => (
-    <HStack spacing={4}>
+    <HStack spacing={5}>
       {Array.from({ length: props.total }, (_, i) => {
         const filled = props.outcome === "sent" || i < props.done
         const current = !props.outcome && i === props.done
@@ -83,7 +111,7 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
             key={i}
             modifiers={[
               foregroundStyle(filled || current ? accent : "#FFFFFF"),
-              opacity(filled ? 1 : current ? 0.45 : 0.16),
+              opacity(filled ? 1 : current ? 0.5 : 0.14),
               frame({ height }),
             ]}
           />
@@ -91,87 +119,79 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
       })}
     </HStack>
   )
-  const trailing = (size: number) =>
-    props.outcome || stale ? (
-      <Image systemName={icon} size={size} color={accent} />
-    ) : (
+  const timer = (size: number) => (
+    <Text
+      date={new Date(props.since)}
+      dateStyle="timer"
+      modifiers={[
+        font({ size, weight: "medium" }),
+        monospacedDigit(),
+        foregroundStyle(soft),
+        frame({ width: 48, alignment: "trailing" }),
+      ]}
+    />
+  )
+  const words = (titleSize: number, stepSize: number) => (
+    <VStack alignment="leading" spacing={2}>
       <Text
-        date={new Date(props.since)}
-        dateStyle="timer"
         modifiers={[
-          font({ size: Math.round(size * 0.62), weight: "semibold" }),
-          monospacedDigit(),
-          foregroundStyle(muted),
-          frame({ width: 52, alignment: "trailing" }),
+          font({ size: titleSize, weight: "semibold" }),
+          foregroundStyle(ink),
+          lineLimit(1),
         ]}
-      />
-    )
+      >
+        {props.title}
+      </Text>
+      <Text
+        modifiers={[
+          font({ size: stepSize, weight: "medium" }),
+          foregroundStyle(badge ? accent : soft),
+          lineLimit(1),
+        ]}
+      >
+        {step}
+      </Text>
+    </VStack>
+  )
+  const glow = (color: string, x: number) =>
+    background({
+      type: "radialGradient",
+      colors: [color, "#00000000"],
+      center: { x, y: 1.2 },
+      startRadius: 0,
+      endRadius: 200,
+    })
   return {
     banner: (
       <VStack
         alignment="leading"
         spacing={14}
-        modifiers={[padding({ all: 16 }), activityBackgroundTint("#141418")]}
+        modifiers={[
+          padding({ all: 16 }),
+          glow("#9907FF66", 1),
+          glow("#2E6DFE66", 0),
+          activityBackgroundTint("#000000"),
+        ]}
       >
         <HStack spacing={12}>
-          {mark(40)}
-          <VStack alignment="leading" spacing={3}>
-            <Text
-              modifiers={[
-                font({ size: 16, weight: "semibold" }),
-                foregroundStyle("#FFFFFF"),
-                lineLimit(1),
-              ]}
-            >
-              {props.title}
-            </Text>
-            <Text
-              modifiers={[
-                font({ size: 14, weight: "medium" }),
-                foregroundStyle(props.outcome || stale ? accent : muted),
-                lineLimit(1),
-              ]}
-            >
-              {step}
-            </Text>
-          </VStack>
+          {mark(42)}
+          {words(16, 14)}
           <Spacer />
-          {trailing(24)}
+          {badge ? ring(26) : timer(15)}
         </HStack>
         {segments(5)}
       </VStack>
     ),
-    compactLeading: mark(22),
-    compactTrailing: <Image systemName={icon} size={15} color={accent} />,
-    minimal: <Image systemName={icon} size={15} color={accent} />,
-    expandedLeading: <VStack modifiers={[padding({ leading: 4, top: 4 })]}>{mark(44)}</VStack>,
+    compactLeading: mark(24),
+    compactTrailing: ring(22),
+    minimal: ring(22),
+    expandedLeading: <VStack modifiers={[padding({ leading: 6, top: 6 })]}>{mark(44)}</VStack>,
     expandedTrailing: (
-      <VStack modifiers={[padding({ trailing: 4, top: 4 })]}>{trailing(24)}</VStack>
+      <VStack modifiers={[padding({ trailing: 6, top: 6 })]}>{badge ? ring(26) : timer(15)}</VStack>
     ),
-    expandedCenter: (
-      <VStack alignment="leading" spacing={3} modifiers={[padding({ top: 4 })]}>
-        <Text
-          modifiers={[
-            font({ size: 15, weight: "semibold" }),
-            foregroundStyle("#FFFFFF"),
-            lineLimit(1),
-          ]}
-        >
-          {props.title}
-        </Text>
-        <Text
-          modifiers={[
-            font({ size: 13, weight: "medium" }),
-            foregroundStyle(props.outcome || stale ? accent : muted),
-            lineLimit(1),
-          ]}
-        >
-          {step}
-        </Text>
-      </VStack>
-    ),
+    expandedCenter: <VStack modifiers={[padding({ top: 6 })]}>{words(15, 13)}</VStack>,
     expandedBottom: (
-      <VStack modifiers={[padding({ horizontal: 8, top: 10 })]}>{segments(6)}</VStack>
+      <VStack modifiers={[padding({ horizontal: 8, top: 12, bottom: 4 })]}>{segments(6)}</VStack>
     ),
   }
 }
