@@ -19,6 +19,7 @@ async function sourcesOf(
   rotations: FeedBase["rotations"],
   previousMove: PreviousMove | "unread",
   rotationsFailed = false,
+  requestsLoaded = true,
 ) {
   const feed = {
     oldVersionWithdrawals: [],
@@ -46,6 +47,7 @@ async function sourcesOf(
     operations,
     memoryStore<string | undefined>(undefined).readonly,
     memoryStore<PreviousMove | undefined | "unread">(previousMove).readonly,
+    { view: memoryStore([]).readonly, loaded: memoryStore(requestsLoaded).readonly },
   )
   sources.subscribe(() => {})
   await Promise.resolve()
@@ -69,6 +71,10 @@ describe("the bell's sources", () => {
     expect(sources.loaded).toBe(false)
     expect(sources.rotations).toEqual(rotations)
     expect(sources.previousMove).toEqual(move === "unread" ? undefined : move)
+  })
+
+  it("are not loaded while the requests are unread, so a share already owed never rings as new", async () => {
+    expect((await sourcesOf([], MOVING, false, false)).loaded).toBe(false)
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {

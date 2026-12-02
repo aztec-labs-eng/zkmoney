@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import { AztecPaymentRequestCodec } from "../../src/xmtp/AztecPaymentRequestCodec.js"
 import {
+  buildPaymentRequest,
   buildPaymentRequestDepositAddress,
   buildPaymentRequestPaidAnotherWay,
 } from "../../src/xmtp/buildPaymentRequest.js"
@@ -38,6 +39,25 @@ describe("AztecPaymentRequestContentSchema", () => {
     expect(codec.decode(codec.encode(address))).toEqual(address)
     expect(codec.fallback(paid)).toBe("Paid another way")
     expect(codec.fallback(address)).toBe("Payment request")
+  })
+
+  it("carries a split share's marker, and a field a wallet doesn't know is dropped, not refused", () => {
+    const codec = new AztecPaymentRequestCodec()
+    const args = {
+      requestId,
+      requesterTag: "alice",
+      amountAtomic: 1n,
+      token: { address: "0x01", decimals: 18 },
+      networkId: "sandbox",
+    }
+    expect(codec.decode(codec.encode(buildPaymentRequest({ ...args, splitShare: true })))).toEqual({
+      ...request(requestId),
+      splitShare: true,
+    })
+    expect(buildPaymentRequest(args)).not.toHaveProperty("splitShare")
+    expect(
+      AztecPaymentRequestContentSchema.parse({ ...request(requestId), laterField: { index: 2 } }),
+    ).toEqual(request(requestId))
   })
 
   it("rejects a way with no id and an address that is not an L1 address", () => {

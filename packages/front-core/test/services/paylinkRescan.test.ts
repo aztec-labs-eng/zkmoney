@@ -606,6 +606,7 @@ describe("a rebuilt claim in the bell", () => {
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
+      requests: [],
       operations: { ended: [], running: [] },
       loaded: true,
     }

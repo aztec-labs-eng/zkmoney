@@ -120,6 +120,8 @@ export const AztecPaymentRequestContentSchema = z.discriminatedUnion("kind", [
     note: z.string().max(PAYMENT_REQUEST_NOTE_MAX_LEN).optional(),
     /** Optional soft expiry (epoch ms) — checked at the UI, not in decode. */
     expiresAt: z.number().int().nonnegative().optional(),
+    /** The payer's share of a split bill. A wallet that predates it drops it and shows a plain request. */
+    splitShare: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal("request-declined"),

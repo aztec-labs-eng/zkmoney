@@ -96,6 +96,7 @@ export class RequestReceiver {
           networkId: content.networkId,
           note: content.note && plainText(content.note),
           expiresAt: content.expiresAt,
+          splitShare: content.splitShare,
           sentAt,
         })
         return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
