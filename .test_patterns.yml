@@ -54,19 +54,21 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2326: migration-lib's runner test read the fake runner's log as soon as shutdown resolved, and the runner's
-  # shutdown line wasn't in it yet on one CI run of #4693 (CI3 1dd24bd916b61eea), which doesn't touch migration-lib. It
-  # passes on grego-box. Remove this entry once the test waits for the runner's log to finish.
-  - regex: 'scripts/run_test\.sh packages/migration-lib src/runner\.test\.ts'
-    error_regex: "to contain 'fake runner got shutdown in protocol"
-    retry: true
-    channel: *ci_channel
-    owners: [*Thunkar]
   # ZKM-2380: cleanupExpired(2) deleted 5 lapsed rows instead of 2 on one CI run of #4716 (CI3 9e13f022f722234a),
   # which does not touch the account service; #4717, with the same backend code, passed. Remove this entry once
   # ZKM-2380 is fixed.
   - regex: 'scripts/run_test\.sh packages/backend/account-service test:pg$'
     error_regex: "caps how much one sweep deletes"
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
+  # ZKM-2384: the Account setup sheet did not move on after a press, on two CI3 runs of #4894, which changes only
+  # ObsidionWallet.sendTx. consent.spec.ts stayed on "Create your passkey" after Continue (CI3 774ce3a5b94fbb3b), and
+  # laptop-creation.spec.ts stayed on the refused card after "Choose another" (CI3 16fd39c673ecc57d). main fixed the
+  # card's height ease that moves content under a press in #4908 (ZKM-2390). Remove this entry once a sync brings #4908
+  # into the mobile branch.
+  - regex: 'web-wallet e2e/onboarding/(consent|laptop-creation)\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''(signup-ready-continue|phone-steps-continue)''\)'
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]

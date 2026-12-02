@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
-import { AccountServiceError, type NameClaimRecord } from "@obsidion/front-core"
+import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
 import { openTestSession } from "../../../support/session"
 import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
@@ -163,7 +163,9 @@ describe("requireNameClaim against a terms-less cache", () => {
 /** The three 409s the service classes wait-and-retry, against everything else it can refuse with. */
 describe("requireNameClaim refusal handling", () => {
   const refusal = (status: number, reason: string) =>
-    new AccountServiceError(status, "refused", { error: "refused", reason })
+    new WalletError("accountService.refused", "refused", {
+      data: { status: String(status), error: "refused", reason },
+    })
 
   const CLAIM = nameClaim({ signature: "0xbeef" })
 

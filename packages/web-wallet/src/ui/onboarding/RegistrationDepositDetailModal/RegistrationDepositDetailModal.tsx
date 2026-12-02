@@ -87,7 +87,7 @@ import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
-import { WalletPromptOpenError, type WalletPromptToken } from "@obsidion/front-core"
+import { WalletError, type WalletPromptToken } from "@obsidion/front-core"
 
 /** Where the registration stands once a deposit is at the address, in the feed's words. */
 export function registrationDepositStatus(
@@ -430,7 +430,7 @@ export function ManualSweepAction({
       return
     }
     if (prompt.openElsewhere) {
-      setError(prompt.openElsewhere)
+      setError(errorMessage(new WalletError("wallet.promptOpen")))
       return
     }
     let request: WalletPromptToken | undefined
@@ -475,7 +475,7 @@ export function ManualSweepAction({
       setStage("idle")
     } catch (err) {
       setStage("idle")
-      if (err instanceof WalletPromptOpenError) {
+      if (err instanceof WalletError && err.code === "wallet.promptOpen") {
         setError(errorMessage(err))
         return
       }

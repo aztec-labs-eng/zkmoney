@@ -1,15 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
-import { useState } from "react"
+import { useMemo, useState } from "react"
+import { Animated } from "react-native"
 import { action } from "storybook/actions"
 import { RoundButton } from "./RoundButton"
 import { SearchField } from "./SearchField"
 import { TopBar } from "./TopBar"
 
-function Bar({ scrolled }: { scrolled: boolean }) {
+function Bar({ offset }: { offset: number }) {
   const [query, setQuery] = useState("")
   const [focused, setFocused] = useState(false)
+  const scroll = useMemo(() => new Animated.Value(offset), [offset])
   return (
-    <TopBar scrolled={scrolled}>
+    <TopBar scroll={scroll}>
       <SearchField
         value={query}
         onChangeText={setQuery}
@@ -34,7 +36,7 @@ const meta = {
   title: "Navigation/TopBar",
   component: Bar,
   parameters: { layout: "fullscreen" },
-  args: { scrolled: false },
+  args: { offset: 0 },
 } satisfies Meta<typeof Bar>
 
 export default meta
@@ -42,4 +44,6 @@ type Story = StoryObj<typeof meta>
 
 export const Clear: Story = {}
 
-export const Scrolled: Story = { args: { scrolled: true } }
+export const Scrolling: Story = { args: { offset: 4 } }
+
+export const Scrolled: Story = { args: { offset: 40 } }

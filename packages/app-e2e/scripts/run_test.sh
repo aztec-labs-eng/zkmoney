@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # One of this package's tests, from anywhere, as CI3 runs it (scripts/test-cmds.sh at the repository root lists them):
+#   scripts/run_test.sh <suite file>.light.test.ts [vitest args]   a suite on the light node (ci-full only, --kind
+#   app): an in-process Aztec node and L1 sim, with no anvil, so the stand-ins stay.
 #   scripts/run_test.sh <suite file> [vitest args]   a suite (ci-full only, --kind app). It starts its own anvil and
 #   Aztec node, so it runs apart from the stand-ins, on the Aztec toolchain's anvil, in a container of its own (CI3's
 #   ISOLATE=1) with only loopback.
@@ -15,6 +17,9 @@ cd "$(dirname "$0")/.."
 root=$(git rev-parse --show-toplevel)
 source "$root/scripts/stand-ins-only.sh"
 case "$1" in
+  *.light.test.ts)
+    TEST_TIMEOUT_MS=${TEST_TIMEOUT_MS:-300000} exec "$root/scripts/run_vitest.sh" -c vitest.light.config.ts "$@"
+    ;;
   *.test.ts | *.migration.ts)
     if [ "$1" = src/resolver_service.test.ts ] && [ -z "${OXIDE_TEST_REDIS_URL:-}" ]; then
       exec "$root/scripts/valkey-suite.sh" packages/app-e2e "$@"

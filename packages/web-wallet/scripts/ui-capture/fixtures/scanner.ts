@@ -1,20 +1,23 @@
 import {
   CONNECT_FORMAT_VERSION,
+  STAGE_NOTHING,
+  WalletError,
   buildHandshakeLink,
   deriveBootstrapKey,
   encodeInline,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, encodePaylinkInline } from "@obsidion/sdk"
 import { captureSession } from "./control"
-import { demoClaimFragments } from "../../../src/dev/demoFixtures"
-import { entryPath } from "./data"
+import { captureClaimFragment, entryPath } from "./data"
+import { seedRegistration } from "./registration-seed"
+import { saveIdentity } from "../../../src/session/account"
 
 /** Test-only corpus through production encoders. It does not register contacts or submit funds. */
 export async function scannerCorpus() {
   const session = captureSession()
   const masterSecret = await session.auth.getSecretKey()
   if (!masterSecret) throw new Error("Seed the local demo wallet first")
-  const paylink = demoClaimFragments().direct
+  const paylink = captureClaimFragment(session.page.config.profileRollupVersion)
   // A link is complete before its deposit lands, so the prepared form is the same fragment.
   const preparedPaylink = decodePaylinkInline(paylink)
   return {
@@ -32,9 +35,22 @@ export async function scannerCorpus() {
     ),
     paylink: `/link#${paylink}`,
     preparedPaylink: `/link#${encodePaylinkInline(preparedPaylink)}`,
-    request: entryPath("request"),
+    request: entryPath("request", session.page.config.profileRollupVersion),
   }
 }
 export async function scannerContacts() {
   return (await captureSession().contacts?.all()) ?? []
+}
+
+/** A wallet the scanner stays hidden for: one with no tag, or one whose tag is still registering. */
+export async function seedScannerGuard(state: "nameless" | "pending") {
+  const session = captureSession()
+  if (state === "pending") return seedRegistration(session, "awaiting")
+  const identity = session.identity.get().value
+  if (!identity) throw new WalletError("invariant", "Seed the local demo wallet first")
+  await saveIdentity(
+    session.page,
+    { address: identity.address, claimedAt: identity.claimedAt },
+    STAGE_NOTHING,
+  )
 }

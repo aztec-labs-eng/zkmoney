@@ -225,7 +225,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       : l1.wrongChain
       ? null
       : l1.account
-  const screening = useScreenedAddress(to, "withdraw")
+  const screening = useScreenedAddress(to)
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
   // A run must refund every source, so an unread Savings asks for another scan first.
   const unread = failed || !!funds?.savingsFailed
@@ -288,6 +288,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
                 pace,
+                clock: session.page,
               })
             : await injectedWalletChannel(config, {
                 wagmi: l1.wagmi,

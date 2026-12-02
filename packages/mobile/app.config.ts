@@ -2,12 +2,21 @@ import type { ExpoConfig } from "expo/config"
 import { versionCode } from "./plugins/androidRelease.js"
 
 /**
- * Each build of the app. `uploadCertificate` is the SHA-256 of the key that signs the variant's bundles
- * for Google Play, the only key its release build signs with. `linkHosts` are the apex and the wallet
- * host whose links open the app (docs/mobile/README.md, "Links").
+ * Each build of the app. `icons` are its app icons (scripts/brand-assets.mjs), so the two builds
+ * look different on one phone. `uploadCertificate` is the SHA-256 of the key that signs the
+ * variant's bundles for Google Play, the only key its release build signs with. `linkHosts` are
+ * the apex and the wallet host whose links open the app (docs/mobile/README.md, "Links").
  */
 export const VARIANTS = {
   staging: {
+    icons: {
+      light: "./assets/staging/icon.png",
+      dark: "./assets/staging/icon-dark.png",
+      tinted: "./assets/staging/icon-tinted.png",
+      foreground: "./assets/staging/adaptive-icon-foreground.png",
+      background: "./assets/staging/adaptive-icon-background.png",
+      monochrome: "./assets/staging/adaptive-icon-monochrome.png",
+    },
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
     uploadCertificate:
@@ -15,6 +24,14 @@ export const VARIANTS = {
     linkHosts: { apex: "staging.zk.money", wallet: "wallet.staging.zk.money" },
   },
   production: {
+    icons: {
+      light: "./assets/icon.png",
+      dark: "./assets/icon-dark.png",
+      tinted: "./assets/icon-tinted.png",
+      foreground: "./assets/adaptive-icon-foreground.png",
+      background: "./assets/adaptive-icon-background.png",
+      monochrome: "./assets/adaptive-icon-monochrome.png",
+    },
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
     uploadCertificate:
@@ -27,7 +44,7 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts } =
+const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts } =
   VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
 
@@ -46,7 +63,7 @@ const config: ExpoConfig = {
   extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
   version: "0.0.1",
   orientation: "portrait",
-  icon: "./assets/icon.png",
+  icon: icons.light,
   userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
@@ -75,11 +92,7 @@ const config: ExpoConfig = {
         },
       ],
     },
-    icon: {
-      light: "./assets/icon.png",
-      dark: "./assets/icon-dark.png",
-      tinted: "./assets/icon-tinted.png",
-    },
+    icon: { light: icons.light, dark: icons.dark, tinted: icons.tinted },
   },
   android: {
     package: bundleIdentifier,
@@ -102,9 +115,9 @@ const config: ExpoConfig = {
       "android.permission.WRITE_EXTERNAL_STORAGE",
     ],
     adaptiveIcon: {
-      foregroundImage: "./assets/adaptive-icon-foreground.png",
-      backgroundImage: "./assets/adaptive-icon-background.png",
-      monochromeImage: "./assets/adaptive-icon-monochrome.png",
+      foregroundImage: icons.foreground,
+      backgroundImage: icons.background,
+      monochromeImage: icons.monochrome,
     },
   },
   plugins: [

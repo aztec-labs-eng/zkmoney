@@ -6,10 +6,9 @@ import {
   KIND_TO_CBOR,
   decodeInline,
   encodeInline,
-  HandshakeDecodeError,
-  HandshakeEncodeError,
   type HandshakeInlinePacket,
 } from "../../src/index.js"
+import type { Failure } from "../../src/engine/errors"
 
 /* -------------------------------------------------------------------------- */
 /*  Fixtures (canonical, valid)                                               */
@@ -21,6 +20,10 @@ const STEALTH = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
 // Valid Aztec L2 address (< Fr modulus), mixed hex.
 const L2 = "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb"
 const UUID = "01234567-89ab-4def-8123-456789abcdef"
+
+const INVALID: Failure = { code: "connect.invalid", detail: "Invalid handshake packet" }
+const rejected = expect.objectContaining(INVALID)
+const invariant = (detail: string) => expect.objectContaining({ code: "invariant", detail })
 
 function fullPacket(): HandshakeInlinePacket {
   return {
@@ -110,44 +113,42 @@ describe("handshakeInlineCodec", () => {
       // Re-encode a packet then tamper is hard; instead assert encode rejects an
       // unknown chain and decode rejects a hand-built unknown-int packet.
       expect(() => encodeInline({ ...minimalPacket(), version: "1.0:l2-mainnet" })).toThrow(
-        HandshakeEncodeError,
+        invariant("Unknown chain: l2-mainnet"),
       )
     })
 
     it("rejects an unknown format on encode", () => {
       expect(() => encodeInline({ ...minimalPacket(), version: "9.9:testnet" })).toThrow(
-        HandshakeEncodeError,
+        invariant("Unknown format: 9.9"),
       )
     })
 
     it("rejects an unsupported kind on encode (privacy not yet assigned)", () => {
       // @ts-expect-error — exercising a runtime kind outside the live union.
       expect(() => encodeInline({ ...minimalPacket(), kind: "privacy" })).toThrow(
-        HandshakeEncodeError,
+        invariant("Unknown kind: privacy"),
       )
     })
 
     it("rejects old 32-char hex UUIDs on encode", () => {
       expect(() =>
         encodeInline({ ...minimalPacket(), uuid: "0123456789abcdef0123456789abcdef" }),
-      ).toThrow(HandshakeEncodeError)
+      ).toThrow(invariant("Invalid uuid (expected UUID v4)"))
     })
 
     it("rejects truncated / garbage base64url (no partial object)", () => {
-      expect(() => decodeInline("!!!not base64url!!!")).toThrow(HandshakeDecodeError)
-      expect(() => decodeInline("")).toThrow(HandshakeDecodeError)
+      expect(() => decodeInline("!!!not base64url!!!")).toThrow(rejected)
+      expect(() => decodeInline("")).toThrow(rejected)
       const good = encodeInline(fullPacket())
       // Truncate mid-CBOR.
-      expect(() => decodeInline(good.slice(0, Math.floor(good.length / 2)))).toThrow(
-        HandshakeDecodeError,
-      )
+      expect(() => decodeInline(good.slice(0, Math.floor(good.length / 2)))).toThrow(rejected)
     })
 
     it("rejects a non-map top-level CBOR value", async () => {
       // base64url(CBOR of the integer 42) → not a map.
       const { encode } = await importCbor()
       const b64 = toB64Url(encode(42))
-      expect(() => decodeInline(b64)).toThrow(HandshakeDecodeError)
+      expect(() => decodeInline(b64)).toThrow(rejected)
     })
   })
 })
@@ -191,7 +192,7 @@ describe("tag field", () => {
       "ali ce",
       "alice.",
     ]) {
-      expect(() => encodeInline({ ...minimalPacket(), tag })).toThrow(HandshakeEncodeError)
+      expect(() => encodeInline({ ...minimalPacket(), tag })).toThrow(invariant("Invalid tag"))
     }
   })
 })
@@ -213,7 +214,7 @@ describe("handshakeInlineCodec — tampered tag rejects", () => {
     ]) {
       const m = baseMap()
       m.set(9, tag)
-      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
     }
   })
 
@@ -222,7 +223,7 @@ describe("handshakeInlineCodec — tampered tag rejects", () => {
     for (const tag of [42, true, hexBytes(XMTP), ["alice"]]) {
       const m = baseMap()
       m.set(9, tag)
-      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+      expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
     }
   })
 
@@ -247,63 +248,76 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(3, 7) // kind 7 unknown
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects an unknown chain int", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(2, 99)
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects an unknown map key", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(42, 1) // reserved/unknown key
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects a missing required field", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.delete(5) // drop uuid
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects a wrong-length xmtp byte string", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(4, new Uint8Array(19)) // 19 != 20
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects a wrong-length uuid byte string", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(5, new Uint8Array(15))
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects uuid bytes that are not UUID v4", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(5, hexBytes("0x0123456789abcdef0123456789abcdef"))
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects an all-zero xmtp address (passes length, fails sentinel check)", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(4, new Uint8Array(20)) // all zero
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
   })
 
   it("rejects an all-zero l2 address", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
     m.set(7, new Uint8Array(32)) // all zero
-    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(rejected)
+  })
+
+  it("wraps only a throw from outside the codec, such as a map key Number cannot convert", async () => {
+    const { Encoder } = await importCbor()
+    const encoder = new Encoder({ useRecords: true, useTag259ForMaps: true })
+    const unconvertible = { valueOf: 0, toString: 0 }
+    const b64 = toB64Url(encoder.encode(new Map().set(unconvertible, 0)))
+    expect(() => decodeInline(b64)).toThrow(
+      expect.objectContaining({ ...INVALID, cause: expect.any(TypeError) }),
+    )
+    expect(() => decodeInline("")).toThrow(
+      expect.not.objectContaining({ cause: expect.anything() }),
+    )
   })
 })
 

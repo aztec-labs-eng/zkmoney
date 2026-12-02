@@ -34,7 +34,7 @@ export const host = `${process.platform}-${process.arch}`
 // Refused on load, before a script downloads anything.
 if (host !== "darwin-arm64" && host !== "linux-x64")
   throw new Error(
-    "The native prover builds and tests on an Apple silicon Mac with Xcode, or for Android on Linux x86_64",
+    "The native prover builds on an Apple silicon Mac with Xcode, or for Android also on Linux x86_64",
   )
 
 if (process.env.OBSIDION_BUILD_CACHE === "off")

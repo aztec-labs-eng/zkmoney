@@ -38,6 +38,14 @@ describe("payment transition", () => {
     })
   })
 
+  it("dates a prepared send from its prepare, where its Operation began", () => {
+    const prepared = { ...BEGIN, startedAt: AT - 600 } as PaymentEvent
+    expect(paymentTransition(undefined, prepared, AT)).toMatchObject({
+      startedAt: AT - 600,
+      since: AT,
+    })
+  })
+
   it.each([
     { from: at("passkey"), event: { kind: "asked" } },
     { from: at("preparing"), event: { kind: "proved" } },
@@ -101,5 +109,21 @@ describe("payment stage", () => {
     now += 3
     stage.hear({ kind: "asked" })
     expect(stage.run.get()).toMatchObject({ step: "passkey", since: AT + 3, startedAt: AT })
+  })
+
+  it("holds the tasks while a payment sends, through its passkey, but not while it waits for the last send", () => {
+    const stage = createPaymentStage(() => AT)
+    stage.sending.set(true)
+    stage.hear(BEGIN)
+    expect(stage.holdsTasks.get()).toBe(true)
+    stage.hear({ kind: "lastSend", waiting: true })
+    expect(stage.holdsTasks.get()).toBe(false)
+    stage.hear({ kind: "lastSend", waiting: false })
+    stage.hear({ kind: "asked" })
+    stage.hear({ kind: "signed" })
+    stage.hear({ kind: "proved" })
+    expect(stage.holdsTasks.get()).toBe(true)
+    stage.sending.set(false)
+    expect(stage.holdsTasks.get()).toBe(false)
   })
 })

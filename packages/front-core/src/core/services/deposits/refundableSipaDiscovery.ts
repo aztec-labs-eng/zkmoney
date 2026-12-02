@@ -7,6 +7,7 @@ import { isAllZeroHex, sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import { isIntentGeneration } from "@obsidion/sdk"
+import { WalletError } from "../../../engine/errors"
 
 import {
   computeAccountSIPAAddress,
@@ -46,27 +47,29 @@ export async function deriveRefundableSipaSources(args: {
   const usesIntentFactory = isIntentGeneration(args.tuple)
   const accountProtocol = args.tuple.sipaRecoveryProtocol === "account"
   if (accountProtocol && !args.recoveryAccount) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "invariant",
       `oxide tuple for portal ${args.tuple.portal} uses the account recovery protocol; SIPA ` +
         "discovery needs the owner's recovery account",
     )
   }
   if (!depositFactory || (usesIntentFactory && !/^\d+$/.test(rollupVersion))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("oxide tuple lacks a SIPA factory / numeric rollupVersion")
+    throw new WalletError(
+      "config.invalid",
+      "oxide tuple lacks a SIPA factory / numeric rollupVersion",
+    )
   }
   const { forwardingTable } = args.tuple
   if (accountProtocol && usesIntentFactory && (!forwardingTable || isAllZeroHex(forwardingTable))) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide tuple for portal ${args.tuple.portal} publishes no forwardingTable — its SIPA ` +
         "addresses cannot be derived",
     )
   }
   if (!depositSIPAImplementation || isAllZeroHex(depositSIPAImplementation)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
+    throw new WalletError(
+      "config.invalid",
       `oxide tuple for portal ${args.tuple.portal} publishes no depositSIPAImplementation — its ` +
         "SIPA addresses cannot be derived, and the factory's version pointer names another " +
         "generation's implementation",
@@ -104,8 +107,8 @@ export async function deriveRefundableSipaSources(args: {
         : depositIntentHash
     const derivations = carried.equals(depositIntentHash) ? [deposit] : otherDerivations
     if (!derivations.length) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
+      throw new WalletError(
+        "config.invalid",
         `oxide tuple for portal ${args.tuple.portal} publishes no registration SIPA ` +
           "implementation, so a SIPA announced with another intent cannot be derived",
       )

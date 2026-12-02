@@ -721,13 +721,16 @@ then can be translated into human-readable copy. If an error is to be persisted 
 record, it holds the error code and NEVER copy. The record may also store additional debug detail
 that is never shown to the user.
 
-The wallet only catches errors in three places:
+The wallet only catches errors in four places:
 
 - where it calls I/O, to convert the error into a code
 - at the screen level, to show it
 - in `bestEffort`, for work whose failure must not fail the caller, which logs it under a code
+- in a parser, to say the input isn't valid, as `normalizeTag` does by returning `null`
 
-An error is never swallowed (`.catch(() => {})`), and its message never reaches the UI.
+An error is never swallowed (`.catch(() => {})`), and its message never reaches the UI. A `catch`
+around I/O never returns a fallback. When the caller must go on, the work runs through
+`bestEffort`, and the caller picks the fallback.
 
 ### Example: errors
 

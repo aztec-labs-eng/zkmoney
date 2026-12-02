@@ -96,9 +96,9 @@ const STORAGE_KEY = "webwallet.attribution"
 export const ATTRIBUTION_TTL_MS = 60 * 60 * 1000
 
 function readStored(now: number): Attribution {
+  const raw = bestEffortSync("storage.unavailable", () => deviceStorage.getItem(STORAGE_KEY), null)
+  if (!raw) return NO_ATTRIBUTION
   try {
-    const raw = deviceStorage.getItem(STORAGE_KEY)
-    if (!raw) return NO_ATTRIBUTION
     const { channel, source, at } = JSON.parse(raw) as Attribution & { at: number }
     if (!(now - at < ATTRIBUTION_TTL_MS)) return NO_ATTRIBUTION
     if (!CHANNELS.includes(channel) || !TRAFFIC_SOURCES.includes(source)) return NO_ATTRIBUTION

@@ -38,11 +38,8 @@ import {
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
-import {
-  FEE_UNAVAILABLE_COPY,
-  useSwapSimulation,
-  WithdrawalEstimate,
-} from "../withdraw/withdrawQuote"
+import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
+import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
@@ -51,8 +48,8 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { Warning } from "../parts/Warning"
 import { LimitReason } from "../limits/publicLimit"
 import {
@@ -144,7 +141,6 @@ export function ClaimToL1Modal({
   // A bridge's recipient is screened on the chain it lands on.
   const { screener, verdict, cleared, rescreen } = useScreenedAddress(
     valid ? getAddress(recipient) : null,
-    "withdraw",
     { chainId: route.kind === "bridge" ? route.chainId : undefined, debounceMs: 300 },
   )
 
@@ -480,7 +476,7 @@ export function ClaimToL1Modal({
         <b>{fee ? usdFigure(fee) : "$--"}</b>
       </div>
       {receiveOption.direct && quote.status === "unavailable" && (
-        <Warning title={FEE_UNAVAILABLE_COPY} />
+        <Warning title={quoteCopy.feeUnavailable} />
       )}
       {phase === "confirm" && repriced && (
         <Warning title={withdrawCopy.review.feeChanged} testId="claim-fee-changed" />
@@ -630,6 +626,7 @@ export function ClaimToL1Modal({
             )}
             {valid && !cleared && (
               <ScreeningNotice
+                flow="withdraw"
                 verdict={verdict}
                 checkingCopy={claimCopy.checkingAddress}
                 blockedFallback={claimCopy.addressBlocked}

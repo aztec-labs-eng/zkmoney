@@ -735,6 +735,14 @@ export const textStyles = {
   },
   "app-fine": { font: "font-body", size: 12, weight: 400, leading: 16, platforms: ["native"] },
   "app-fine-med": { font: "font-body", size: 11, weight: 600, leading: 13, platforms: ["native"] },
+  "app-micro": {
+    font: "font-body",
+    size: 11,
+    weight: 400,
+    leading: 14,
+    note: "a notification's time",
+    platforms: ["native"],
+  },
 } as const satisfies Record<string, TextStyle>
 
 export type TextStyleName = keyof typeof textStyles

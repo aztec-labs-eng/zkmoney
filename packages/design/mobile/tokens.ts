@@ -203,6 +203,8 @@ export const size = {
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
   noticeMark: 32,
+  /** The disc or spinner leading a notification. */
+  notificationMark: 36,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
   /** The icon leading a note line. */
@@ -211,8 +213,6 @@ export const size = {
   cardSpinner: 40,
   /** The icon in the menu button. */
   menuIcon: 24,
-  /** The menu's width, under its button. */
-  menu: 230,
   /** An activity row's action button. */
   rowAction: 40,
   /** The icon leading an activity row's action. */
@@ -231,6 +231,11 @@ export const size = {
   iconTileDisc: 56,
   iconTileIcon: 24,
   iconTile: 72,
+  /** A shortcut tile's disc and its icon. */
+  shortcutDisc: 40,
+  shortcutIcon: 20,
+  /** The icon before an example chip's words. */
+  exampleIcon: 14,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -239,11 +244,8 @@ export const size = {
   profileAvatar: 64,
   /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
   sheetGlyph: 28,
-  /** A chat's avatars, beside a bubble and in its head. */
+  /** A chat's avatars, beside a bubble. */
   chatAvatar: 40,
-  /** A contact page's rename and delete buttons. */
-  chatAction: 32,
-  chatActionIcon: 14,
   /** A chat bubble's narrowest and widest. */
   bubbleMin: 150,
   bubbleMax: 240,
@@ -251,15 +253,15 @@ export const size = {
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A page dot under the balance. */
+  /** A dot that marks something new. */
   dot: 6,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
 } as const
 
 /**
- * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and the menu
- * and sheets over both.
+ * Stacking order: a sheet's corner buttons over its head, the top bar over the page, and sheets and
+ * the wait while the account logs out over both.
  */
 export const layer = { raised: 1, topBar: 2, overlay: 3 } as const
 
@@ -370,4 +372,5 @@ export const type = {
   captionBold: text("app-caption-bold"),
   fine: text("app-fine"),
   fineMed: text("app-fine-med"),
+  micro: text("app-micro"),
 } as const

@@ -179,11 +179,31 @@ EAS builds the release versions and sends them to the testers. [The mobile app](
 
      GitHub offers a workflow this way only from `main`.
 
-2. The run builds the wallet page from the commit. It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
+2. The run builds the wallet page from the commit, and stops there unless each endpoint the page calls answers the app ([Check a page before a release](#check-a-page-before-a-release)). It takes the native prover from GitHub's cache when an earlier run compiled the same pin, scripts and sources, and compiles it otherwise. Then it starts the EAS build and waits for it. Compiling the Android libraries can take 80 minutes, so after a prover change EAS can start an hour and a half into the run. The summary links each build on expo.dev, lists the hashes of the page and the prover it shipped, and names the run that compiled the prover.
 
 3. With sending on, EAS sends the iOS build to TestFlight, where the team's internal testers can install it once App Store Connect has processed it, and the Android build to the Play internal testing track. Anything further, such as external testers, production or App Review, stays a step by hand.
 
 `eas build --profile staging` from a checkout makes the same build from that checkout's page and prover. Use the workflow for every build a tester gets: only its builds come from a known commit.
+
+### Check a page before a release
+
+The page calls its L1 RPC, the Aztec node, the config profile, the Oxide manifest, the account service and the usage proxy from the app's own origins: `zkm-engine://app` on iOS and `https://appassets.androidplatform.net` on Android. An endpoint that allows only the web wallet's origin refuses the app, and the app says it can't reach the network, as both release builds did on 2026-11-30. So the release workflow runs `scripts/check-endpoints.mts` on the page it built, and the EAS build starts only when no check fails. From each of the two origins, the check sends each endpoint a request the page sends it:
+
+- **L1 RPC:** a CORS preflight, an `eth_chainId` that must name the profile's L1, a batched request, since viem batches the page's, and an `eth_getLogs` over 10,000 blocks, the narrowest range the page's log scans fall back to when an RPC refuses a wider one. It starts where those scans start, at the first block of the earliest deployment the Oxide manifest lists on the profile's rollup, which is never later than the block the deposit replay starts at. Each must come back as a result the page can read, not a refused origin, a plan's range limit or a refusal to read old blocks.
+- **Aztec node:** a preflight that must allow `x-api-key`, and `node_getNodeInfo` with the page's key.
+- **Config profile and Oxide manifest:** the page's own GETs.
+- **Account service:** the preflight before each of the sign-up's POSTs, which must allow the signature header the gated ones carry.
+- **Usage proxy:** an event with no name, which the API refuses with a 400 and doesn't store, but whose answer must name the origin. A problem here only warns for now: a refused event loses usage data and error reports, but the app still works. Production's usage proxy doesn't name the app's origins until [#4641](https://github.com/aztec-labs-eng/zkmoney/pull/4641) is deployed there, and this check becomes a failure once it is.
+
+Each problem names the endpoint's host and the origin. The check prints no URL or key, even one an endpoint's error message repeats, and on a runner it masks both before its first request. It retries an endpoint once after a 5xx, a 429 or a JSON-RPC rate limit. zk.money's edge refuses a few regions outright, New York among them, whatever the origin. From there the check warns that it couldn't check that endpoint, and doesn't fail. GitHub's runners ran from Virginia, Chicago and Iowa in the 2026-12-01 probes.
+
+To check a page built by hand, such as a staging page built on a Mac, run this from `packages/mobile`. It needs Node 24 and nothing installed, and exits with 1 when a check fails:
+
+```sh
+node scripts/check-endpoints.mts --page ../mobile-engine/dist
+```
+
+Without `--page`, it reads the shell's `VITE_*` variables, as the page's build does.
 
 ### Set up EAS once
 
@@ -205,7 +225,7 @@ These steps hold secrets, so the person who holds the team's Apple and Google ac
 You need the Android SDK with the NDK that React Native names (`ndkVersion` in `node_modules/react-native/gradle/libs.versions.toml`), Java 17 or later, and a bootstrapped checkout. [The Android app](../../docs/mobile/android.md) explains how the Android side differs.
 
 1. Build the page and copy it into the app, as in [Run it on a simulator](#run-it-on-a-simulator). `pnpm engine:sync` copies it into both sides of the native module.
-   To prove natively, build the prover's Android libraries and copy them in too. The build needs Linux on x86_64, and a first build takes about 14 minutes. Without them the page proves with bb.js.
+   To prove natively, build the prover's Android libraries and copy them in too. The build needs an Apple silicon Mac or Linux on x86_64. Without them the page proves with bb.js.
 
    ```sh
    pnpm --filter @obsidion/mobile-prover build:android v6
@@ -231,6 +251,8 @@ You need the Android SDK with the NDK that React Native names (`ndkVersion` in `
    ```
 
    The APK is `android/app/build/outputs/apk/release/app-release.apk`. `adb install` puts it on a phone.
+
+From the repository root, `pnpm bootstrap:mobile:android:staging` bootstraps the checkout, runs steps 1 and 2, and installs a release build on the connected phone. Add `--prover` to also build the native prover. Set `ZKM_RELEASE_STORE_FILE` and `ZKM_RELEASE_KEY_ALIAS` first, as in [Release it on Google Play](#release-it-on-google-play), and the build signs with that key and can sign in on staging. The command asks for the keystore's password. It stops first when `ANDROID_HOME` does not name the Android SDK, or when neither `JAVA_HOME` nor `java` gives a JDK 17 or later.
 
 Both builds sign with the debug key that `expo prebuild` writes to `android/app/debug.keystore`, which every React Native project shares, unless a release build is given the release key ([Release it on Google Play](#release-it-on-google-play)). A build from EAS signs with the upload key EAS holds ([Release a build on EAS](#release-a-build-on-eas)). A build signed with the debug key cannot sign in on staging, whose passkeys Android gives only to a build signed with the team's staging key ([why](../../docs/mobile/android.md#signing-in)).
 
@@ -346,6 +368,6 @@ The answer holds the keys to its account. Record it from a sandbox account you c
 - An upload to App Store Connect needs a build number it has not seen, which `expo prebuild` takes from the clock. Run `pnpm exec expo prebuild --platform ios --clean` before each archive ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)). An upload to Google Play needs a new `versionCode` in the same way, from `pnpm exec expo prebuild --platform android --clean`. An EAS build runs its own prebuild, so it needs neither ([Release a build on EAS](#release-a-build-on-eas)).
 - Add a dependency with `pnpm exec expo install <package>`, which picks the version the Expo SDK supports.
 - Expo changes its APIs with each SDK. Read the docs for the SDK in `package.json` (`https://docs.expo.dev/versions/v<major>.0.0/`) before using one.
-- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`. After changing it, run `pnpm brand:render` and commit the images it writes ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)).
+- The app icon, the launch screens' tile and the Play listing's graphics are rendered from `assets/brand-tile.svg`, and the staging build's icons from it and `assets/staging/staging-band.svg`. After changing either, run `pnpm brand:render` and commit the images it writes ([the production build's settings](../../docs/mobile/README.md#the-production-builds-settings)).
 - `pnpm typecheck` and `pnpm test` run without Xcode. CI runs neither yet.
 - `pnpm test:swift` runs the XCTests in `modules/wallet-engine/ios/Tests`, which cover the native module's Foundation-only logic. It uses `swift test` where Swift is installed, as on a Mac with Xcode, and Docker's `swift:6.0-noble` image elsewhere. A test file's sources are listed in `scripts/test-swift.mjs`.

@@ -28,6 +28,7 @@ export function useWalletPrompt() {
     ...prompt,
     /** A request is begun and not yet answered. */
     open: open !== undefined,
-    openElsewhere: open?.abandoned ? prompt.openElsewhere() : undefined,
+    /** The wallet holds a request the sheet stopped waiting on, so a new one is refused. */
+    openElsewhere: open?.abandoned === true,
   }
 }
