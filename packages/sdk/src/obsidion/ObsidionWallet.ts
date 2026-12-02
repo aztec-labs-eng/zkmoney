@@ -31,6 +31,7 @@ import {
   getStubEcdsaAccountContractArtifact,
 } from "@aztec-labs/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   createPXE as createPXELazy,
   type NotesFilter,
@@ -384,7 +385,12 @@ export class ObsidionWallet extends BaseWallet {
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
     pxeConfig.dataDirectory ??= `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    // The simulator's wasm loads while the PXE opens, not at the first simulation after it.
+    const simulator = options.simulator ? undefined : new WASMSimulator()
+    const [pxe] = await Promise.all([
+      createPXELazy(node, pxeConfig, simulator ? { ...options, simulator } : options),
+      simulator?.init(),
+    ])
     return new ObsidionWallet(pxe, node, networkId, walletOpts)
   }
 
