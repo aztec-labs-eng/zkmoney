@@ -10,7 +10,6 @@ import {
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 import type { Address } from "viem"
-import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
@@ -78,7 +77,7 @@ export function startBackupAdd(
     try {
       return await saveCreated(deps, creation, signal)
     } catch (err) {
-      throw new LeftoverPasskeyError(err)
+      throw new WalletError("backupPasskey.passkeyLeftover", undefined, { cause: err })
     }
   }, signal)
 }
@@ -138,7 +137,8 @@ async function saveCreated(
   // An add ended before its insert saves nothing.
   signal?.throwIfAborted()
   const { applied } = await deps.store.apply(deps.owner, { type: "created", record })
-  if (!applied) throw new BackupStepError("pending", "an attempt is already pending")
+  if (!applied)
+    throw new WalletError("backupPasskey.attemptPending", "an attempt is already pending")
   // An add ended while its record was being written drops that record, as long as it is still
   // this attempt and nothing was sent for it.
   if (signal?.aborted) {

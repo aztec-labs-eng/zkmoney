@@ -19,7 +19,6 @@ import {
   publishLanded,
   recordPublishLanded,
   recordPublishSend,
-  RotationStrippedError,
   type BackupRotationRecord,
   type BackupRotations,
   type BroadcastExecutor,
@@ -102,7 +101,7 @@ function signedRotation(record: BackupRotationRecord): PersistedRotation {
   try {
     return persistedRotation(record.rotation!)
   } catch (err) {
-    if (err instanceof RotationStrippedError) throw ended()
+    if (err instanceof WalletError && err.code === "backupPasskey.recordStripped") throw ended()
     throw err
   }
 }
@@ -209,7 +208,7 @@ export function rotationExecutor(
       if (!record || !txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
-        throw new WalletError("unknown", "the broadcast is not in a block")
+        throw new WalletError("deposit.broadcastDropped", "the broadcast is not in a block")
       await recordPublishLanded(bookkeeping(), record, receipt.blockNumber)
     },
   }

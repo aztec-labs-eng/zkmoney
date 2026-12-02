@@ -1,15 +1,12 @@
 /** Guards: a backup bug report names the failure and never carries the error's message. */
 import { testErrors } from "../../support/errors"
-import { RotationFlowError } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
 
-import {
-  backupFailure,
-  LeftoverPasskeyError,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
+import { backupFailure } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import {
   failureId,
   sendFailureReport,
@@ -25,12 +22,13 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe("a backup bug report", () => {
   it("names the step, the kind and the error, through the leftover wrapper", () => {
-    const error = new RotationFlowError("not-cancellable", SECRET)
-    expect(
-      failureId(backupFailure(new LeftoverPasskeyError(error), "cancel", BACKUP_PASSKEY)),
-    ).toBe(failureId(backupFailure(error, "cancel", BACKUP_PASSKEY)))
+    const error = new WalletError("backupPasskey.notCancellable", SECRET)
+    const leftover = new WalletError("backupPasskey.passkeyLeftover", undefined, { cause: error })
+    expect(failureId(backupFailure(leftover, "cancel", BACKUP_PASSKEY))).toBe(
+      failureId(backupFailure(error, "cancel", BACKUP_PASSKEY)),
+    )
     expect(failureId(backupFailure(error, "cancel", BACKUP_PASSKEY))).toBe(
-      "cancel/not-cancellable/RotationFlowError:not-cancellable",
+      "cancel/not-cancellable/WalletError:backupPasskey.notCancellable",
     )
     expect(failureId(backupFailure("thrown", "add", BACKUP_PASSKEY))).toBe("add/unknown/string")
   })
