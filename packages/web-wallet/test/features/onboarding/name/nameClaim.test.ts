@@ -4,6 +4,8 @@ import { WalletError, type NameClaimRecord } from "@obsidion/front-core"
 import { openTestSession } from "../../../support/session"
 import { requireNameClaim } from "@obsidion/wallet-features/flows/registration/nameClaim"
 import copy from "@obsidion/wallet-features/registration/registrationSweep.copy"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { askRules } from "../../../../src/app/askRules"
 import {
   earnedTerms,
@@ -193,10 +195,26 @@ describe("requireNameClaim refusal handling", () => {
 
     await expect(requireNameClaim(claimant(), RECORD, KEYS, { onNotice })).rejects.toMatchObject({
       code: "registration.claimUnrefreshed",
-      data: { reason: "refused" },
     })
     expect(mocks.signDomain).toHaveBeenCalledTimes(1)
     expect(onNotice).not.toHaveBeenCalled()
+  })
+
+  it("words a reservation it can't refresh from its code, with the error's text as detail only", async () => {
+    const offline = new Error("offline")
+    mocks.signDomain.mockRejectedValue(offline)
+
+    const failure = await requireNameClaim(claimant(), RECORD, KEYS).catch((e: unknown) => e)
+
+    expect(failure).toMatchObject({
+      code: "registration.claimUnrefreshed",
+      detail: offline.message,
+      cause: offline,
+    })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["registration.claimUnrefreshed"])
+    expect(words).not.toContain("{")
   })
 
   it("blames the hold, not the name, once the wait runs out", async () => {

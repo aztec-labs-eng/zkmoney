@@ -1,6 +1,6 @@
 /** A rotation broadcast over records that do not read waits for a reload; it never fails or ends. */
 import { describe, expect, it } from "vitest"
-import { memoryBackend, type BroadcastJobOf } from "@obsidion/front-core"
+import { memoryBackend, type BackupRotations, type BroadcastJobOf } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   rotationExecutor,
@@ -20,10 +20,11 @@ describe("the rotation executor over records that do not read", () => {
       `acct/backupRotations/${OWNER.toLowerCase()}`,
       JSON.stringify({ ...signedRecord(), phase: "typo" }),
     )
+    const backupRotations: BackupRotations = testRotations(backend)
     const executor = rotationExecutor(
       {} as ObsidionWallet,
       {
-        backupRotations: testRotations(backend),
+        backupRotations,
         page: { now: () => Date.now() },
       } as ExecutorSession,
     )
