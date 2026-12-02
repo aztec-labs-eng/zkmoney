@@ -21,7 +21,6 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { AmountStep } from "../../parts/flow/AmountStep/AmountStep"
 import type { PickerItem } from "../../parts/PickerList/PickerList"
 import type { TransferAsset } from "../../parts/TransferWidget/TransferWidget"
@@ -457,7 +456,7 @@ export function MoveFundsSheet({
       }
       analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
       if (left.current) return
-      showReportableError(e, "savings:move")
+      session.page.platform.errors.report(e, "savings:move")
       setPhase("confirm")
     }
   }

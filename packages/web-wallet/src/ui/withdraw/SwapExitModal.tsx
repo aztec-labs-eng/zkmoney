@@ -37,7 +37,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { showReportableError } from "../../errors/errorModal"
 import { shortL1Addr, usdAtomicFloor } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useAnalytics } from "../../lib/analytics"
@@ -232,14 +231,18 @@ export function SwapExitModal({
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
       analytics.fireEvent("action_failed", { action: scope, code: failureCode(e) })
-      showReportableError(e, next === "execute" ? "withdrawal:swap" : "withdrawal:recovery", {
-        title:
-          next === "execute"
-            ? move
-              ? exitCopy.failed.move
-              : exitCopy.failed.swap
-            : exitCopy.failed.recovery,
-      })
+      session.page.platform.errors.report(
+        e,
+        next === "execute" ? "withdrawal:swap" : "withdrawal:recovery",
+        {
+          title:
+            next === "execute"
+              ? move
+                ? exitCopy.failed.move
+                : exitCopy.failed.swap
+              : exitCopy.failed.recovery,
+        },
+      )
     } finally {
       prompt.settle(request)
     }

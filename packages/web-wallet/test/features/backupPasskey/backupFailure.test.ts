@@ -26,7 +26,7 @@ import {
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
@@ -55,7 +55,7 @@ describe("backupFailure", () => {
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
       [new RotationFlowError("funding-open", "open"), "funding-open"],
       [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
-      [new DepositReadError("not a token"), "deposit-read"],
+      [new WalletError("recovery.depositUnread"), "deposit-read"],
       [new Error("rpc"), "unknown"],
     ]
     for (const [error, kind] of kinds)
@@ -119,7 +119,7 @@ describe("failureScreen", () => {
     expect(screen(new BackupCredentialIdLengthError(129), "approve")).toBe("failed")
     expect(screen(new RotationFlowError("not-cancellable", "x"), "cancel")).toBe("inline")
     expect(screen(new RotationFlowError("funding-open", "x"), "fund")).toBe("inline")
-    expect(screen(new DepositReadError("x"), "recover")).toBe("inline")
+    expect(screen(new WalletError("recovery.depositUnread"), "recover")).toBe("inline")
   })
 
   it("gives a state the record is in its own sheet, with what it charged", () => {
@@ -133,10 +133,14 @@ describe("failureScreen", () => {
 describe("failureLine", () => {
   const line = (error: unknown) => failureLine(backupFailure(error, "add", BACKUP_PASSKEY))
 
-  it("names a credential id the account cannot store, and shows a deposit read's own words", () => {
+  it("names a credential id the account cannot store, and shows the words of a deposit read's cause", () => {
     expect(line(new BackupCredentialIdLengthError(129))).toBe(panelCopy.credentialIdTooLong)
-    const read = new DepositReadError("not a token")
-    expect(line(read)).toBe(read.message)
+    const unread = (cause: unknown) =>
+      new WalletError("recovery.depositUnread", undefined, { cause })
+    expect(line(unread(new WalletError("recovery.wrongChain")))).toBe(
+      catalogCopy["recovery.wrongChain"],
+    )
+    expect(line(unread(new Error("Switch networks and try again.")))).toBe(catalogCopy.unknown)
     expect(line(new Error("rpc"))).toBe(panelCopy.unverifiable)
   })
 

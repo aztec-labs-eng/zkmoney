@@ -188,7 +188,7 @@ export function PasskeysModal({
   // With the redesign on, the backup's sheet draws its own head while the keys are read.
   const loadingLine = keys === undefined && !backupPasskeySettingsEnabled
   const own = list || loadingLine || unreadLine
-  const drive = useRotationDrive(session, record?.owner ?? "")
+  const drive = useRotationDrive(session.backupRotation, record?.owner ?? "")
   const closing = selectSheetClose(record, drive)
   const [leaving, setLeaving] = useState(false)
   if (leaving && closing !== "asks") setLeaving(false)

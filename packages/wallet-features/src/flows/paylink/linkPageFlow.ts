@@ -3,6 +3,7 @@
  * Home, where it claims. Otherwise the page fetches what the link's reads register next, reports the
  * link's opening once its network is known, and reads the link's status while it can.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   bestEffort,
   memoryStore,
@@ -17,7 +18,7 @@ import { fmt } from "../../fmt"
 import copy from "../../paylink/LinkViewScreen/LinkViewScreen.copy"
 import { seededLink, watchLink, type StashPage } from "./linkStatus"
 import { linkPageTransition, type LinkPageEvent, type LinkPageState } from "./linkPageTransition"
-import { EmailPaylinkUnsupportedError, emitLinkOpened, type LinkPage } from "./sponsoredPaylink"
+import { emitLinkOpened, type LinkPage } from "./sponsoredPaylink"
 
 /** The session the link page runs in: its page's network and platform, and what a link's read needs. */
 export type LinkPageSession = Session & {
@@ -61,7 +62,10 @@ export function openLinkPageFlow(
     try {
       return { link: fragment ? seededLink(session.page, fragment) : null, unsupported: false }
     } catch (e) {
-      return { link: null, unsupported: e instanceof EmailPaylinkUnsupportedError }
+      return {
+        link: null,
+        unsupported: e instanceof WalletError && e.code === "paylink.emailUnsupported",
+      }
     }
   })()
   const state = memoryStore<LinkPageState>({

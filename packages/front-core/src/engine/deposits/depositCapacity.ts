@@ -39,7 +39,13 @@ export function depositCapacityRegistry(
     l1Client,
     preBootNode,
     sandbox,
-  }: { l1Client: () => PublicClient; preBootNode: () => AztecNode; sandbox: boolean },
+    now,
+  }: {
+    l1Client: () => PublicClient
+    preBootNode: () => AztecNode
+    sandbox: boolean
+    now: () => number
+  },
   wallet: Service<ObsidionWallet>,
   query: QueryFactory,
 ): PortalCapacityRegistry {
@@ -52,6 +58,7 @@ export function depositCapacityRegistry(
     reference: nodeCapacityReference(() => valueOf(wallet)?.node ?? (node ??= preBootNode())),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: sandbox ? { maxHeadAgeMs: Infinity } : undefined,
+    now,
     query,
   })
 }
@@ -91,6 +98,8 @@ export function depositProcessingObserver(
     config: Pick<PageChainConfig, "l1ChainId">
     chain: Pick<ChainReads, "sipaPortalTerms">
     capacity: PortalCapacityRegistry
+    now: () => number
+    seconds: ReadonlyStore<number>
   },
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver {
@@ -99,5 +108,7 @@ export function depositProcessingObserver(
     capacity: (key) => depositCapacityStore(page, key),
     terms: (route, token) => page.chain.sipaPortalTerms(route, token),
     l1ChainId: page.config.l1ChainId,
+    now: page.now,
+    seconds: page.seconds,
   })
 }

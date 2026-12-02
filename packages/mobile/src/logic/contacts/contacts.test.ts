@@ -3,10 +3,8 @@ import { test } from "node:test"
 import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
-import { copy as days } from "../time/time.copy.ts"
 import { copy } from "./contacts.copy.ts"
 import {
-  chatOf,
   counterpartyOf,
   filterContacts,
   headWords,
@@ -116,63 +114,6 @@ const transfer = (
   state,
   counterparty,
   ...(note && { note }),
-})
-
-test("a chat holds the transfers with the person's tag or account, oldest first", () => {
-  const now = new Date(2026, 10, 15, 12).getTime()
-  const at = (hour: number) => new Date(2026, 10, 15, hour, 5).getTime()
-  const items: ActivityItem[] = [
-    transfer("failed", at(11), "out", { tag: "ada" }, "failed"),
-    transfer("pending", at(10), "out", { address: ADA.toUpperCase() }, "pending"),
-    transfer("other", at(9), "in", { tag: "bob", address: BOB }),
-    transfer("in", at(8), "in", { address: ADA }, "success", "lunch"),
-    { ...DEPOSIT, ts: at(7) },
-  ]
-  const chat = chatOf(items, { tag: "ada", address: ADA }, now)
-  assert.deepEqual(
-    chat.map(({ item, day, side, state, label, amount, time, memo }) => ({
-      id: item.id,
-      day,
-      side,
-      state,
-      label,
-      amount,
-      time,
-      memo,
-    })),
-    [
-      {
-        id: "in",
-        day: days.today,
-        side: "left",
-        state: "done",
-        label: copy.chat.received,
-        amount: "+$5.00",
-        time: "08:05",
-        memo: "lunch",
-      },
-      {
-        id: "pending",
-        day: days.today,
-        side: "right",
-        state: "pending",
-        label: copy.chat.pending,
-        amount: "-$5.00",
-        time: copy.chat.pending,
-        memo: undefined,
-      },
-      {
-        id: "failed",
-        day: days.today,
-        side: "right",
-        state: "failed",
-        label: copy.chat.failed,
-        amount: "-$5.00",
-        time: copy.chat.failed,
-        memo: undefined,
-      },
-    ],
-  )
 })
 
 test("a transfer leads to whoever it moved funds with, when the chain verified their tag", () => {

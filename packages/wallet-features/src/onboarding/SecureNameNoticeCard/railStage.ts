@@ -22,7 +22,7 @@ export function railStage(
 ) {
   const deposit = record ? selectSipaDeposit(deposits, record.sipaAddress) ?? null : null
   const processing = deposit ? stateFor(deposit.sipaAddress) : undefined
-  const shown = deposit && sipaReasonShown(processing, deposit) ? processing : undefined
+  const shown = deposit && sipaReasonShown(processing, deposit, now) ? processing : undefined
   const stuck = deposit !== null && isStuckSweep(deposit, now)
   return { deposit, shown, openEnded: shown !== undefined || stuck }
 }

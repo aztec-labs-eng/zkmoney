@@ -18,7 +18,7 @@
 
 // eslint-disable-next-line local/barrel -- ZKM-1668
 import { service, type Service } from "@obsidion/front-core"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffortSync } from "@obsidion/core/errors"
 import { appVersion } from "../lib/analytics"
 import type { WebWalletConfig } from "../config/env"
 import type { ScreenFlow } from "../ui/parts/useScreenFlow"
@@ -187,15 +187,21 @@ function wrapAllMethods(target: Fields, category: Category, profiler: Profiler):
       )
     }
     wrapped.__profiled = true
-    try {
-      target[name] = wrapped
-      wrappedNames.push(name)
-      restores.push(() => {
-        target[name] = original
-      })
-    } catch (e) {
-      console.warn(`[profiler] Could not wrap ${category}.${name}:`, e)
-    }
+    bestEffortSync(
+      "unknown",
+      () => {
+        try {
+          target[name] = wrapped
+        } catch (error) {
+          throw new WalletError("unknown", `${category}.${name}`, { cause: error })
+        }
+        wrappedNames.push(name)
+        restores.push(() => {
+          target[name] = original
+        })
+      },
+      undefined,
+    )
   }
 
   console.info(
@@ -481,17 +487,23 @@ class Profiler {
       // — so it comes before the alreadyWrapped identity check.
       if (!canObserveOwnWrites(value)) {
         const facade = profilingFacade(value, "store", this)
-        try {
-          root[key] = facade
-          this._cleanups.push(() => {
-            root[key] = value
-          })
-          console.info(
-            `[profiler] facaded store .${key}: writes not observable, wrapped by reference`,
-          )
-        } catch (e) {
-          console.warn(`[profiler] Could not facade .${key}:`, e)
-        }
+        bestEffortSync(
+          "unknown",
+          () => {
+            try {
+              root[key] = facade
+            } catch (error) {
+              throw new WalletError("unknown", key, { cause: error })
+            }
+            this._cleanups.push(() => {
+              root[key] = value
+            })
+            console.info(
+              `[profiler] facaded store .${key}: writes not observable, wrapped by reference`,
+            )
+          },
+          undefined,
+        )
         alreadyWrapped.add(value)
         continue
       }

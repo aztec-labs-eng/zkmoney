@@ -152,7 +152,8 @@ export async function manualRegistrationSweep(
             signup: session.signup,
             page: session.page,
             rules: opts.rules,
-            accountService: (keys, grantToken) => accountServiceFor(config, keys, grantToken),
+            accountService: (keys, grantToken) =>
+              accountServiceFor(config, keys, session.page.now, grantToken),
           },
           ...args,
         ),
@@ -388,12 +389,12 @@ async function settleSweep(
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
   // clears the stuck-sweep affordance on the deposit surface too.
-  try {
-    await deps.registrations.apply(record.sipaAddress, { type: "swept", txHash: hash })
-    await deps.sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
-  } catch (err) {
-    console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
-  }
+  await bestEffort(
+    "storage.unavailable",
+    deps.registrations
+      .apply(record.sipaAddress, { type: "swept", txHash: hash })
+      .then(() => deps.sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })),
+  )
   return hash
 }
 

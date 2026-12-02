@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { WalletError } from "@obsidion/core/errors"
 import { DeferredSetItemAdapter } from "../../__test-helpers__/DeferredSetItemAdapter"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
 import { RecordStorage } from "../../../src/core/services/bridge/RecordStorage"
+import { OldVersionWithdrawalStorage } from "../../../src/core/migration/OldVersionWithdrawalStorage"
 
 type TRec = { id: string; value: number }
 
@@ -89,7 +91,10 @@ describe("RecordStorage", () => {
 
       expect(store.list()).toEqual([])
       expect(listener).toHaveBeenCalledTimes(1)
-      expect(warnSpy).toHaveBeenCalled()
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[storage.unavailable]",
+        expect.objectContaining({ code: "storage.unavailable", detail: LABEL, cause: "Error" }),
+      )
 
       // Subsequent load is a no-op (already marked loaded).
       await store.load()
@@ -124,11 +129,14 @@ describe("RecordStorage", () => {
       expect(store.isLoaded()).toBe(true)
       expect(store.list().map((r) => r.id).sort()).toEqual(["a", "c"])
       expect(warnSpy).toHaveBeenCalledTimes(1)
-      const warnMsg = warnSpy.mock.calls[0]?.[0] as string
-      expect(warnMsg).toContain(`[${LABEL}]`)
-      expect(warnMsg).toContain("broken")
-      expect(warnMsg).toContain("RangeError")
-      expect(warnMsg).not.toContain("bad row")
+      const [label, logged] = warnSpy.mock.calls[0] as [string, WalletError]
+      expect(label).toBe("[storage.unavailable]")
+      expect(logged).toMatchObject({
+        code: "storage.unavailable",
+        detail: `${LABEL} broken`,
+        cause: "RangeError",
+      })
+      expect(`${logged.message} ${String(logged.cause)}`).not.toContain(JSON.stringify(threeRows.broken))
       expect(setItemSpy).toHaveBeenCalledTimes(1)
       const persisted = JSON.parse((await adapter.getItem(STORAGE_KEY))!)
       expect(persisted).toEqual({ a: threeRows.a, c: threeRows.c })
@@ -166,6 +174,34 @@ describe("RecordStorage", () => {
       expect(getItemSpy).toHaveBeenCalledTimes(2)
       expect(store.isLoaded()).toBe(true)
       expect(store.list().map((r) => r.id).sort()).toEqual(["a", "broken", "c"])
+      warnSpy.mockRestore()
+    })
+
+    it("on the old-version withdrawals, a read that throws leaves nothing loaded and the next load reads the saved record", async () => {
+      const adapter = new InMemoryStorageAdapter()
+      const saved = {
+        id: "w1",
+        startTime: 1,
+        to: "0x1",
+        feeUsd: "0",
+        fromBlock: "0",
+        refunds: [],
+        phase: "sending" as const,
+      }
+      await new OldVersionWithdrawalStorage(adapter).put(saved)
+      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+      vi.spyOn(adapter, "getItem").mockRejectedValueOnce(new Error("locked"))
+      const store = new OldVersionWithdrawalStorage(adapter)
+
+      await store.load()
+
+      expect(store.isLoaded()).toBe(false)
+      expect(store.list()).toEqual([])
+
+      await store.load()
+
+      expect(store.isLoaded()).toBe(true)
+      expect(store.list()).toEqual([saved])
       warnSpy.mockRestore()
     })
   })
@@ -424,7 +460,10 @@ describe("RecordStorage", () => {
 
       adapter.flushOne()
       await flushMicrotasks()
-      expect(warnSpy).toHaveBeenCalled() // persist() warns on the failed write
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[storage.unavailable]",
+        expect.objectContaining({ code: "storage.unavailable", detail: LABEL, cause: "Error" }),
+      )
     })
 
     it("negative control: three direct setItem calls bypassing RecordStorage produce three pending entries synchronously", async () => {
@@ -486,9 +525,10 @@ describe("RecordStorage", () => {
       expect(first).toHaveBeenCalledWith(record)
       expect(third).toHaveBeenCalledWith(record)
       expect(store.getByKey("a")).toEqual(record)
-      expect(warnSpy).toHaveBeenCalled()
-      const warnMsg = warnSpy.mock.calls[0]?.[0] as string
-      expect(warnMsg).toContain(`[${LABEL}]`)
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[invariant]",
+        expect.objectContaining({ code: "invariant", detail: LABEL }),
+      )
     })
 
     it("when an onListChanged listener throws, other onListChanged listeners still fire and console.warn is called", async () => {
@@ -509,9 +549,10 @@ describe("RecordStorage", () => {
 
       expect(first).toHaveBeenCalled()
       expect(third).toHaveBeenCalled()
-      expect(warnSpy).toHaveBeenCalled()
-      const warnMsg = warnSpy.mock.calls[0]?.[0] as string
-      expect(warnMsg).toContain(`[${LABEL}]`)
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[invariant]",
+        expect.objectContaining({ code: "invariant", detail: LABEL }),
+      )
     })
 
     it("when unsubscribe is called, the listener receives no subsequent events", async () => {

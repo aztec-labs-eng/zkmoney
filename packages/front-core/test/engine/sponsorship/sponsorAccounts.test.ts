@@ -11,8 +11,6 @@ import { singleKeyAccount, sponsorAccounts } from "../../../src/engine/sponsorsh
 import { createKeyedTurn } from "../../../src/engine/store/turns"
 
 /** The front's error for a session that changed on the way. */
-class SessionChangedError extends Error {}
-const errors = { sessionChanged: () => new SessionChangedError() }
 type Deps = Parameters<typeof sponsorAccounts>[0]
 type Session = Deps["session"]
 
@@ -117,7 +115,7 @@ function harness(opts: {
   } as never
   const acting = account(TWO_KEY)
   return {
-    deps: { wallet, session, holdsSubscription, registering: createKeyedTurn(), errors },
+    deps: { wallet, session, holdsSubscription, registering: createKeyedTurn() },
     acting,
     created,
     providerFor,
@@ -274,7 +272,7 @@ describe("singleKeyAccount", () => {
     const root = singleKeyAccount(h.deps, record(), KEY_A, "sign")
     lookup.resolve()
 
-    await expect(late).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(late).rejects.toMatchObject({ code: "account.sessionChanged" })
     await root
     expect(h.created).toHaveLength(1)
     expect(signsWith(h, h.signerOf("0xa"))).toBe(true)
@@ -310,7 +308,7 @@ describe("singleKeyAccount", () => {
     const root = singleKeyAccount(h.deps, record(), KEY_A, "sign")
     lookup.resolve()
 
-    await expect(discovery).rejects.toBeInstanceOf(SessionChangedError)
+    await expect(discovery).rejects.toMatchObject({ code: "account.sessionChanged" })
     await root
     expect(signsWith(h, h.signerOf("0xa"))).toBe(true)
     expect(h.recordFeePayer).not.toHaveBeenCalled()

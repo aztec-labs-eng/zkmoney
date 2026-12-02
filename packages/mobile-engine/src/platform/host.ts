@@ -8,7 +8,15 @@ export interface WebKitScope {
     messageHandlers?: {
       zkmEngine?: { postMessage(message: unknown): Promise<unknown> }
       /** One for each native prover the app was built with, named by its Aztec major. */
-      [prover: `zkmProverV${string}`]: { postMessage(steps: string): Promise<unknown> } | undefined
+      [prover: `zkmProverV${string}`]:
+        | {
+            postMessage(
+              message: string | { step: string; first: boolean } | { finish: true },
+            ): Promise<unknown>
+            /** Whether the app takes a proof's steps one at a time, as the PXE makes them. */
+            streams?: boolean
+          }
+        | undefined
     }
   }
 }

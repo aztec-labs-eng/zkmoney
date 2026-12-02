@@ -25,8 +25,11 @@ import { demoTag, readDemoScan } from "./demoScan.ts"
 import {
   atomicOf,
   DECIMALS,
+  demoAsks,
+  demoChats,
   demoLink,
   demoState,
+  type DemoAsk,
   FAILING_TAG,
   figureOf,
   PEOPLE,
@@ -129,7 +132,10 @@ export function createDemoEngineClient(
   clock: DemoClock = realClock,
   unlockMethod: () => UnlockMethod | undefined = () => undefined,
 ): EngineClient {
-  let state: WalletState = demoState(clock.now())
+  const start = clock.now()
+  let state: WalletState = demoState(start)
+  /** The requests in the chats, which the page would read from its store. */
+  let asks: DemoAsk[] = demoAsks(start)
   /** A payment runs until it lands or fails: the page takes one at a time. */
   let paying = false
   /** Payments begun and links made so far, which number the next. */
@@ -140,8 +146,26 @@ export function createDemoEngineClient(
     for (const listener of listeners) listener()
   }
   const account = () => state.account as Required<WalletAccount>
-  const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) =>
-    set({ ...state, account: change(account()) })
+  /** Changes the account, and draws the chats again from its activity and the requests. */
+  const setAccount = (change: (current: Required<WalletAccount>) => WalletAccount) => {
+    const next = change(account())
+    set({
+      ...state,
+      account: { ...next, chats: demoChats(next.activity?.items ?? [], asks, clock.now()) },
+    })
+  }
+  /** Changes an open request, or removes it: false when no open one has that id and direction. */
+  const changeAsk = (
+    id: string,
+    incoming: boolean,
+    change: (ask: DemoAsk) => DemoAsk | undefined,
+  ) => {
+    const ask = asks.find((a) => a.id === id && a.incoming === incoming && a.status === "open")
+    if (!ask) return false
+    const next = change(ask)
+    asks = asks.flatMap((a) => (a !== ask ? [a] : next ? [next] : []))
+    return true
+  }
   const setContacts = (change: (all: readonly EngineContact[]) => EngineContact[]) =>
     setAccount((current) => {
       const all = change(current.contacts.all)
@@ -189,7 +213,7 @@ export function createDemoEngineClient(
   /** Runs a payment's steps until the node would have it, and lands it a while after. */
   const pay = async (
     kind: BusyWork,
-    { amount, note }: { amount: string; note?: string },
+    { amount, note, requestId }: { amount: string; note?: string; requestId?: string },
     /** Whom it pays: a tag, a withdrawal's address, or nobody for a paylink. */
     to: { tag?: string; address?: string },
     listed: (at: number, id: number) => ActivityItem,
@@ -203,7 +227,13 @@ export function createDemoEngineClient(
       refuse("tx.failed", "the demo account holds less than that")
     paying = true
     const id = ++made
-    const about = { kind, amount, ...to, ...(link && { url: link(id) }) }
+    const about = {
+      kind,
+      amount,
+      ...to,
+      ...(requestId && { requestId }),
+      ...(link && { url: link(id) }),
+    }
     await walk(about)
     if (to.tag === FAILING_TAG) {
       paying = false
@@ -263,6 +293,8 @@ export function createDemoEngineClient(
         state: "success",
         counterparty: { tag: payee.tag, address: payee.address },
       }))
+      if (payment.requestId)
+        changeAsk(payment.requestId, true, (ask) => ({ ...ask, status: "paid" }))
       file(payee.tag, payee.address)
       return { txHash }
     },
@@ -316,6 +348,63 @@ export function createDemoEngineClient(
     createRequestLink: async () => {
       const id = ++made
       return { url: demoLink("request", id), id: `demo-request-${id}` }
+    },
+    abandonContactRequest: async () => null,
+    async requestFromContact({ tag: typed, amount, note }) {
+      const payee = PEOPLE.find((p) => p.tag === demoTag(typed))
+      if (!payee) refuse("contact.unregistered", `nobody in the demo is @${typed}`)
+      const item: ActivityItem = {
+        id: `demo-request-${++made}`,
+        ts: clock.now(),
+        direction: "in",
+        pending: true,
+        title: titleOf(payee.tag),
+        amount: figureOf(amount, "+"),
+        label: "Owes you",
+        kind: "request",
+        paid: false,
+        link: false,
+        ...(note && { note }),
+      }
+      asks = [
+        ...asks,
+        {
+          id: item.id,
+          tag: payee.tag,
+          ts: item.ts,
+          amount,
+          ...(note && { note }),
+          incoming: false,
+          status: "open",
+          reminded: false,
+        },
+      ]
+      setAccount((current) => ({
+        ...current,
+        activity: { ...current.activity, items: [item, ...current.activity.items] },
+      }))
+      return null
+    },
+    async declineRequest({ id }) {
+      const done = changeAsk(id, true, (ask) => ({ ...ask, status: "declined" }))
+      setAccount((current) => current)
+      return done
+    },
+    async cancelRequest({ id }) {
+      const done = changeAsk(id, false, () => undefined)
+      setAccount((current) => ({
+        ...current,
+        activity: {
+          ...current.activity,
+          items: current.activity.items.filter((item) => item.id !== id),
+        },
+      }))
+      return done
+    },
+    async remindRequest({ id }) {
+      const done = changeAsk(id, false, (ask) => ({ ...ask, reminded: true }))
+      setAccount((current) => current)
+      return done
     },
     // The demo keeps nothing past the app's life, so a restart drops no queued payment.
     queueAction: async () => null,
