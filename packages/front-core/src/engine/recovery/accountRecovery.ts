@@ -179,6 +179,9 @@ export async function rotationRecoveryEntries(input: {
           facts: {
             ...(record.backup.prfAaguid && { aaguid: record.backup.prfAaguid }),
             securityKey: record.backup.securityKey,
+            ...(record.backup.backupEligible !== undefined && {
+              backupEligible: record.backup.backupEligible,
+            }),
           },
         },
       ],

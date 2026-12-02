@@ -45,6 +45,7 @@ async function rotation(over: {
   tag?: string
   nonce?: bigint
   createdAt?: number
+  backupEligible?: boolean
   expectedKeys?: AuthKeyEntry[]
   facts?: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
 }) {
@@ -68,6 +69,7 @@ async function rotation(over: {
         prfSlot: 0 as never,
         prfAaguid: LEDGER_NANO_X_AAGUID,
         securityKey: true,
+        ...(over.backupEligible !== undefined && { backupEligible: over.backupEligible }),
         ...(pointer && { pointer }),
         ...(over.nonDiscoverable && { nonDiscoverable: true }),
       },
@@ -148,6 +150,14 @@ describe("rotationRecoveryEntries", () => {
         stranger,
         LEDGER_BACKUP,
       ],
+    )
+  })
+
+  it("names whether the backup can sync, as its creation reported", async () => {
+    const entries = await rotation({ tag: "alice", backupEligible: false })
+    const chunks = await opened(entries, RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))[0]?.keys).toEqual(
+      [ROOT, { ...LEDGER_BACKUP, facts: { ...LEDGER_BACKUP.facts, backupEligible: false } }],
     )
   })
 
