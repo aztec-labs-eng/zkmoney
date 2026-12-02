@@ -62,3 +62,11 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
+  # ZKM-2384: signup stayed on "Create your passkey" after Continue, and its passkey-ready card never showed in 180 s,
+  # on one CI3 run of #4894 at dd0e416760 (CI3 774ce3a5b94fbb3b), which changes only ObsidionWallet.sendTx. main fixed
+  # the cause in #4908 (ZKM-2390). Remove this entry once a sync brings #4908 into the mobile branch.
+  - regex: 'web-wallet e2e/onboarding/consent\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Cheetah0x]
