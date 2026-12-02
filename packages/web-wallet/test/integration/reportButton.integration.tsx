@@ -99,7 +99,7 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
   const { createErrorModal, ErrorModalContext } = await import("../../src/errors/errorModal")
   const Host = (await import("../../src/errors/ErrorModalHost")).ErrorModalHost
   const demo = createDemoMode()
-  const analytics = createAnalytics(captureLanding(), demo)
+  const analytics = createAnalytics(captureLanding(Date.now()), demo)
   analytics.bindConsent(() => consent)
   const errors = createErrorModal(analytics.passkeys.tracker)
   // Its own root, from the same module registry as the host, so the host sees the root's layers.

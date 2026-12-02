@@ -38,7 +38,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding(), testDemo())
+  const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
   analytics.bindConsent(() => consent)
   return {
     analytics,

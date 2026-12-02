@@ -18,7 +18,7 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { createAnalytics } = await import("../../../src/lib/analytics")
 const { captureLanding } = await import("../../../src/lib/trafficSource")
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 const { testErrors } = await import("../../support/errors")
 const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
   currentSession(),

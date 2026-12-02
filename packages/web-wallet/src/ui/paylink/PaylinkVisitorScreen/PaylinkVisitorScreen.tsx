@@ -116,9 +116,9 @@ export function PaylinkVisitorScreen({
       session,
       sentHere: receivesToAccount(routeState),
       analytics: {
-        markTicket: () => analytics.landing.markTicket(),
+        markTicket: () => analytics.landing.markTicket(session.page.now()),
         ticketStarted: () => {
-          analytics.landing.markTicket()
+          analytics.landing.markTicket(session.page.now())
           analytics.fireOnboardingEvent("onboarding_started", { entry: "ticket" })
         },
         chose: (choice, ticket) => analytics.fireEvent("paylink_visitor_chose", { choice, ticket }),
@@ -136,7 +136,7 @@ export function PaylinkVisitorScreen({
   const [exit, setExit] = useState<"finalize" | SwapExitReason | null>(null)
   // The manual exits open on elapsed time, not on a record write, so the page re-reads the clock
   // once the burn is sent.
-  const [openedAt] = useState(Date.now)
+  const [openedAt] = useState(session.page.now)
   const burned = !!withdrawal?.l2TxHash
   const { wallClock } = useSession().page
   const now = useOptionalStore(burned ? wallClock : undefined, openedAt)

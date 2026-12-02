@@ -177,7 +177,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await sessionLoaded(session)
       const path = location.pathname
       if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
-      page.activeSince.set(Date.now())
+      page.activeSince.set(page.now())
     },
     activate: () => activateTab(page.tabState),
     revoke: () => revokeTab(page.tabState),
