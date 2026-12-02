@@ -1,5 +1,7 @@
+import type { LogOutStops } from "../../logic/signOut/signOut"
+
 export const copy = {
-  nav: { wallet: "Wallet", activity: "Activity" },
+  nav: { wallet: "Wallet" },
   openMenu: "Open menu",
   /** A guest's account button, which brings back the way in's sheet. */
   logIn: "Log in",
@@ -7,8 +9,6 @@ export const copy = {
   closeMenu: "Close menu",
   settings: "Settings",
   logOut: "Log out",
-  /** Stops greeting the remembered account at launch. */
-  forget: (tag: string) => `Forget @${tag}`,
   logOutConfirm: { title: "Log out of zk.money?", cancel: "Cancel" },
   /** The log out question once the account's @tag stopped registering: logging out loses it. */
   logOutLost: {
@@ -27,8 +27,27 @@ export const copy = {
       } registers with your first deposit.`,
     ok: "OK",
   },
+  /** In place of the log out question while the page still proves or sends a payment. */
+  logOutWait: {
+    title: "Wait for your payment",
+    body: ({ kind, amount, tag }: LogOutStops) => {
+      switch (kind) {
+        case "send":
+          return tag
+            ? `Your ${amount} payment to @${tag} is still being sent. Log out once it's sent.`
+            : `Your ${amount} payment is still being sent. Log out once it's sent.`
+        case "withdraw":
+          return `Your ${amount} withdrawal is still being sent. Log out once it's sent.`
+        case "createPaylink":
+          return `Your ${amount} paylink is still being created. Log out once it's ready.`
+        case "cancelPaylink":
+          return `Your ${amount} paylink is still being cancelled. Log out once it's cancelled.`
+      }
+    },
+    ok: "OK",
+  },
   /** The pill at the top of every page while the demo runs. */
   demo: "Demo",
-  /** The menu's item in the demo, in place of Log out and Forget. */
+  /** The menu's item in the demo, in place of Log out. */
   leaveDemo: "Leave the demo",
 }

@@ -8,7 +8,7 @@ import {
 } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 15,
+  protocol: 16,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -21,11 +21,7 @@ const READY = { ...LOADING, wallet: "ready", store: "opfs" }
  * The native module, with the page's posts driven by the test. `reply` answers every call, and
  * `calls` lists the start and the passkey asks in the order they ran.
  */
-function fakeNative(
-  last: object | null,
-  reply: string | null | Error,
-  remembered: string | null = null,
-) {
+function fakeNative(last: object | null, reply: string | null | Error, remembered = "[]") {
   let post: (event: { state: string | null }) => void = () => {}
   const calls: string[] = []
   const answer = () => (reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply))
@@ -45,8 +41,19 @@ function fakeNative(
     requestCreating: (method) =>
       answer().then((text) => text ?? `{"ok":true,"value":"creating ${method}"}`),
     passkeyDomain: () => null,
-    rememberedAccount: () => phone.remembered,
-    forgetRememberedAccount: () => void (phone.remembered = null),
+    rememberedAccounts: () => phone.remembered,
+    forgetRememberedAccount(credentialId) {
+      const accounts = JSON.parse(phone.remembered) as { credentialId: string }[]
+      phone.remembered = JSON.stringify(accounts.filter((a) => a.credentialId !== credentialId))
+    },
+    rememberRegistered(tag) {
+      const accounts = JSON.parse(phone.remembered) as { tag: string; registering?: true }[]
+      phone.remembered = JSON.stringify(
+        accounts.map(({ registering, ...account }) =>
+          account.tag === tag ? account : { ...account, ...(registering && { registering }) },
+        ),
+      )
+    },
     signInWithPasskey: (credentialId) => (calls.push(`ask ${credentialId}`), answer()),
     keepsAccount: () => phone.kept,
     unlockMethod: () => phone.method,
@@ -239,38 +246,52 @@ test("a sign-in names a phone with no passkey, one with no screen lock, and a pa
   assert.equal(notLoaded && !notLoaded.ok && notLoaded.failure.code, "wallet.notReady")
 })
 
-test("the account the phone remembers is there from the start, and follows each sign-in", async () => {
+test("the accounts the phone remembers are there from the start, and follow each sign-in", async () => {
   const maya = { tag: "maya", credentialId: "bWF5YQ" }
+  const bob = { tag: "bob", credentialId: "Ym9i" }
   const { native, phone } = fakeNative(
     null,
     '{"ok":true,"value":{"address":"0x1"}}',
-    JSON.stringify(maya),
+    JSON.stringify([maya]),
   )
   const client = createEngineClient(native)
   let heard = 0
   client.subscribe(() => heard++)
   const first = client.getRemembered()
-  assert.deepEqual(first, maya)
-  // The native module rewrites it as a sign-in ends: here, an account with another tag.
+  assert.deepEqual(first, [maya])
+  // The native module rewrites them as a sign-in ends: here, another account, first.
   await client.signInWithPasskey()
   assert.equal(client.getRemembered(), first)
   assert.equal(heard, 0)
-  phone.remembered = JSON.stringify({ tag: "bob", credentialId: "Ym9i" })
+  phone.remembered = JSON.stringify([{ ...bob, registering: true }, maya])
   await client.request("signIn", {
     credentialId: "Ym9i",
     authenticatorData: "",
     clientDataJSON: "",
     signature: "",
   })
-  assert.deepEqual(client.getRemembered(), { tag: "bob", credentialId: "Ym9i" })
+  assert.deepEqual(client.getRemembered(), [{ ...bob, registering: true }, maya])
   assert.equal(heard, 1)
-  client.forgetRemembered()
-  assert.equal(client.getRemembered(), undefined)
+  client.rememberRegistered("bob")
+  assert.deepEqual(client.getRemembered(), [bob, maya])
   assert.equal(heard, 2)
+  client.forgetRemembered(maya.credentialId)
+  assert.deepEqual(client.getRemembered(), [bob])
+  assert.equal(heard, 3)
+  client.forgetRemembered(bob.credentialId)
+  assert.deepEqual(client.getRemembered(), [])
 })
 
 test("the client takes nothing for a remembered account that is not one", () => {
-  for (const kept of ["not json", "{}", '{"tag":"maya"}', '{"tag":"","credentialId":"a"}']) {
-    assert.equal(createEngineClient(fakeNative(null, null, kept).native).getRemembered(), undefined)
+  const remembered = (json: string) =>
+    createEngineClient(fakeNative(null, null, json).native).getRemembered()
+  for (const kept of ["not json", "{}", "null", '{"tag":"maya","credentialId":"a"}']) {
+    assert.deepEqual(remembered(kept), [])
   }
+  assert.deepEqual(
+    remembered(
+      '[{"tag":"maya"},{"tag":"","credentialId":"a"},null,7,{"tag":"bob","credentialId":"b","registering":"yes"}]',
+    ),
+    [{ tag: "bob", credentialId: "b" }],
+  )
 })

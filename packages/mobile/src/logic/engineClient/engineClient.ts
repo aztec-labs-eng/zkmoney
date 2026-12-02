@@ -5,6 +5,7 @@ import type {
   EngineActivity,
   EngineContacts,
   EngineMethod,
+  EngineNotifications,
   EngineReply,
   EngineRequests,
   EngineState,
@@ -19,7 +20,7 @@ import { followPayment, type EnginePayment } from "../payment/payment.ts"
 import { createReports, type Reports } from "../report/report.ts"
 
 /** The bridge protocol this app speaks: a page that posts another can't serve it. */
-export const PROTOCOL: ProtocolVersion = 15
+export const PROTOCOL: ProtocolVersion = 16
 
 /** The account as the screens read it: the page's, with the Stores the client follows for it. */
 export interface WalletAccount extends EngineAccount {
@@ -27,25 +28,29 @@ export interface WalletAccount extends EngineAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** The bell. Absent until the page lists it. */
+  notifications?: EngineNotifications
 }
 
 /** The page's state, as the screens read it. */
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts"]
+const FOLDED: readonly StoreName[] = ["activity", "contacts", "notifications"]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
 
 /**
- * The account the phone remembers: the last that signed in, by its @tag and its passkey's id
- * (base64url). The native module writes it when the page answers a sign-in, and a sign-out keeps
- * it, so a launch can greet the account before any passkey.
+ * An account the phone remembers, by its @tag and its passkey's id (base64url). The native module
+ * puts the account each sign-in or sign-up opens first, and a sign-out keeps it, so a launch can
+ * offer the accounts before any passkey. `registering` from a sign-up until the app tells the
+ * module its @tag registered: until then only this phone's data opens it.
  */
 export interface RememberedAccount {
   tag: string
   credentialId: string
+  registering?: true
 }
 
 /** How the phone checks its owner: Face ID or Touch ID on iOS, `biometrics` on Android. */
@@ -65,8 +70,9 @@ export interface EngineNative {
   requestSigned(method: string, params: string): Promise<string>
   requestCreating(method: string, params: string): Promise<string>
   passkeyDomain(): string | null
-  rememberedAccount(): string | null
-  forgetRememberedAccount(): void
+  rememberedAccounts(): string
+  forgetRememberedAccount(credentialId: string): void
+  rememberRegistered(tag: string): void
   signInWithPasskey(credentialId: string | null): Promise<string | null>
   keepsAccount(): boolean
   unlockMethod(): UnlockMethod | null
@@ -97,12 +103,15 @@ export interface EngineClient {
   /** Hears each new state, and each change of the account the phone remembers. */
   subscribe(listener: () => void): () => void
   /**
-   * For `useSyncExternalStore`: the account the phone remembers, read at once from the first frame.
-   * The same object until it changes, which only a sign-in or `forgetRemembered` does.
+   * For `useSyncExternalStore`: the accounts the phone remembers, the last used first, read at once
+   * from the first frame. The same array until it changes, which a sign-in, a sign-up,
+   * `forgetRemembered` and `rememberRegistered` do.
    */
-  getRemembered(): RememberedAccount | undefined
-  /** Forgets the account the phone remembers. The account signed in, if any, stays signed in. */
-  forgetRemembered(): void
+  getRemembered(): readonly RememberedAccount[]
+  /** Forgets the account whose passkey is `credentialId`. An account signed in stays signed in. */
+  forgetRemembered(credentialId: string): void
+  /** The account `tag` has registered its @tag, so the way in lists it with the others. */
+  rememberRegistered(tag: string): void
   /**
    * Starts the page once; a second call gets the first's promise. Rejects when the app cannot host
    * the page, such as a build without it.
@@ -173,17 +182,21 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   WalletEnginePageNotLoaded: "wallet.notReady",
 }
 
-/** Undefined for anything but a remembered account's JSON. */
-function rememberedFrom(json: string | null): RememberedAccount | undefined {
-  if (!json) return undefined
+/** The remembered accounts in the native module's JSON, without anything that is not one. */
+function rememberedFrom(json: string): readonly RememberedAccount[] {
+  let items: unknown
   try {
-    const { tag, credentialId } = JSON.parse(json) as Partial<RememberedAccount>
-    if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
-      return undefined
-    return { tag, credentialId }
+    items = JSON.parse(json)
   } catch {
-    return undefined
+    return []
   }
+  if (!Array.isArray(items)) return []
+  return items.flatMap((item: unknown) => {
+    const { tag, credentialId, registering } = (item ?? {}) as Partial<RememberedAccount>
+    if (typeof tag !== "string" || !tag || typeof credentialId !== "string" || !credentialId)
+      return []
+    return [{ tag, credentialId, ...(registering === true && { registering }) }]
+  })
 }
 
 /** front-core writes a bigint as `{ "$bigint": "<decimal>" }`, so its exact value crosses. */
@@ -199,7 +212,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
   /** `state` with the account's Stores. Undefined while stale. */
   let view: WalletState | undefined
   let stale = true
-  let remembered = rememberedFrom(native.rememberedAccount())
+  let remembered = rememberedFrom(native.rememberedAccounts())
   let started: Promise<void> | undefined
   const listeners = new Set<() => void>()
   const notify = () => {
@@ -248,10 +261,10 @@ export function createEngineClient(native: EngineNative): EngineClient {
     }
     notify()
   }
-  /** After a sign-in, which may have changed the account the phone remembers. */
+  /** After a sign-in or a sign-up, which may have changed the accounts the phone remembers. */
   const reread = () => {
-    const next = rememberedFrom(native.rememberedAccount())
-    if (next?.tag === remembered?.tag && next?.credentialId === remembered?.credentialId) return
+    const next = rememberedFrom(native.rememberedAccounts())
+    if (JSON.stringify(next) === JSON.stringify(remembered)) return
     remembered = next
     notify()
   }
@@ -313,12 +326,14 @@ export function createEngineClient(native: EngineNative): EngineClient {
     if (!state?.account) return state
     const activity = value("activity")
     const contacts = value("contacts")
+    const notifications = value("notifications")
     return {
       ...state,
       account: {
         ...state.account,
         ...(activity && { activity }),
         ...(contacts && { contacts }),
+        ...(notifications && { notifications }),
       },
     }
   }
@@ -337,8 +352,12 @@ export function createEngineClient(native: EngineNative): EngineClient {
       return () => void listeners.delete(listener)
     },
     getRemembered: () => remembered,
-    forgetRemembered() {
-      native.forgetRememberedAccount()
+    forgetRemembered(credentialId) {
+      native.forgetRememberedAccount(credentialId)
+      reread()
+    },
+    rememberRegistered(tag) {
+      native.rememberRegistered(tag)
       reread()
     },
     start,
