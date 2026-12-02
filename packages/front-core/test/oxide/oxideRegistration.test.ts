@@ -525,6 +525,7 @@ describe("startOxideRegistrationSession", () => {
           add: backup,
         },
         env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+        facts: passkeyFactsOf,
         tag: "alice",
       })
       expect(entries.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)

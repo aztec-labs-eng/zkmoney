@@ -20,6 +20,8 @@ import { composeWireNameHash } from "../../core/services/wireDomain"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { credentialIdToMetadata } from "../../oxide/oxideWebAuthn"
 import type { BackupRotationRecord } from "../backup/backupRotations"
+import type { Page } from "../page/page"
+import type { ReadonlyStore } from "../store/store"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 
 /** The master secret's bytes, which the account record's tag and key derive from. */
@@ -51,6 +53,24 @@ export async function accountRecoveryEntries(input: {
     ...(input.pointer ? [recoveryEntryFromHex(input.pointer)] : []),
     ...(input.listed.length > 0 ? await credentialListEntries(input.nameHash, input.listed) : []),
   ]
+}
+
+/** Where the device's record of the passkey holding `key` says it lives, as its creation reported. */
+export function devicePasskeyFacts(
+  page: Pick<Page, "platform">,
+  device: ReadonlyStore<{ passkeyMap: string | null }>,
+  { qx, qy }: AuthKeyEntry["key"],
+): PasskeyFacts | undefined {
+  const record = page.platform.identityMap.authenticatorFor(
+    device.get().passkeyMap,
+    `${qx.slice(2)}${qy.slice(2)}`,
+  )
+  if (!record) return undefined
+  return {
+    ...(record.prfAaguid && { aaguid: record.prfAaguid }),
+    securityKey: record.securityKey === true,
+    ...(record.backupEligible !== undefined && { backupEligible: record.backupEligible }),
+  }
 }
 
 /**
@@ -127,14 +147,15 @@ export function registrationRecoveryEntries(input: {
  * pending registration, the backup's pointer, and the tag's credential list when the backup's
  * authenticator stores nothing. Without a `tag` only the pointer is written. The nonce the rotation
  * moves the account to orders its snapshot after the registration's and every earlier rotation's.
- * The backup's key carries where it lives as its creation reported it; the rotation holds nothing
- * of where the account's earlier keys live.
+ * The backup's key carries where it lives as its creation reported it, and each earlier key as
+ * `facts` reads the device's record of it.
  */
 export async function rotationRecoveryEntries(input: {
   masterSecret: FieldLike
   record: Pick<BackupRotationRecord, "createdAt" | "backup">
   rotation: Pick<PersistedRotation, "intent" | "nonce" | "expectedKeys" | "add">
   env: { factory: Address; ensDomain: string }
+  facts: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
   tag?: string
 }): Promise<RecoveryEntry[]> {
   const { record, rotation, env, tag } = input
@@ -149,7 +170,10 @@ export async function rotationRecoveryEntries(input: {
       tag,
       fee: 0n,
       keys: [
-        ...rotation.expectedKeys,
+        ...rotation.expectedKeys.map((entry) => {
+          const facts = input.facts(entry.key)
+          return facts ? { ...entry, facts } : entry
+        }),
         {
           ...backupKeyEntry(rotation.add),
           facts: {
