@@ -5,7 +5,9 @@
  */
 
 import { describe, expect, it } from "vitest"
+import { AztecPaymentRequestCodec, type AztecPaymentRequestContent } from "@obsidion/sdk"
 import {
+  RequestBroadcaster,
   RequestReceiver,
   createContacts,
   createRequests,
@@ -261,6 +263,31 @@ describe("createRequestStoreWrites", () => {
       claimedPaid: { method: 4, at: now },
       sipaAddress,
     })
+  })
+
+  it("lands a split share's request as a share, and a plain request as a plain one", async () => {
+    const sent: AztecPaymentRequestContent[] = []
+    const broadcaster = new RequestBroadcaster({
+      canMessage: async ([peer]) => ({ [peer]: true }),
+      sendRequest: async (_peer, content) => String(sent.push(content)),
+    })
+    const codec = new AztecPaymentRequestCodec()
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
+    const announce = {
+      recipientXmtpAddress: "0xpeer",
+      requesterTag: "alice",
+      amountAtomic: "31000000",
+      token: { address: TOKEN, symbol: "DAI", decimals: 6 },
+      networkId: "aztec-dev",
+      note: "Dinner at Taberna",
+    }
+    await broadcaster.announce({ ...announce, requestId: `0x${"0d".repeat(32)}`, splitShare: true })
+    await broadcaster.announce({ ...announce, requestId: `0x${"0e".repeat(32)}` })
+    for (const content of sent)
+      await receiver.process({ content: codec.decode(codec.encode(content)) })
+    expect((await requests.get(`0x${"0d".repeat(32)}`))?.splitShare).toBe(true)
+    expect(await requests.get(`0x${"0e".repeat(32)}`)).not.toHaveProperty("splitShare")
   })
 })
 

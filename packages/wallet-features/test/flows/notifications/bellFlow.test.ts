@@ -6,6 +6,7 @@ import {
   memoryBackend,
   memoryStore,
   openDatabase,
+  type NotificationEntry,
   type NotificationEvent,
   type NotificationSources,
 } from "@obsidion/front-core/headless"
@@ -26,6 +27,7 @@ const SOURCES: NotificationSources = {
   moves: [],
   processing: new Map(),
   registrations: [],
+  requests: [],
   operations: { ended: [], running: [] },
   loaded: true,
 }
@@ -76,7 +78,7 @@ async function world(scope?: NotificationScope) {
   const unread = () =>
     [...notifications.state.get().values()].filter((r) => r.readAt === undefined).map((r) => r.id)
   const head = () => flow.state.get().queue[0]?.id
-  return { flow, shown, open, pass, add, toggle, unread, head }
+  return { flow, shown, open, pass, add, toggle, unread, head, notifications }
 }
 
 describe("openBellFlow", () => {
@@ -126,6 +128,22 @@ describe("openBellFlow", () => {
     expect(w.unread()).toEqual([c])
     await w.toggle()
     expect(w.unread()).toEqual([])
+  })
+
+  it("keeps an opened split share listed and read, where any other opened entry is cleared", async () => {
+    const w = await world()
+    const contact = await w.add("0x1")
+    const share = "split-share:0xab"
+    await w.notifications.observe([{ id: share }], [], NOW, true)
+    const opened = (id: string, target: NotificationEntry["target"]) =>
+      w.flow.opened({ id, target, pending: false } as NotificationEntry)
+    opened(contact, { type: "contact.added", contactId: "0x1" })
+    opened(share, { type: "split.share", requestId: "0xab" })
+    await w.pass(0)
+    const state = w.notifications.state.get()
+    expect(state.get(contact)?.dismissedAt).toBeDefined()
+    expect(state.get(share)?.readAt).toBe(NOW)
+    expect(state.get(share)?.dismissedAt).toBeUndefined()
   })
 
   it("marks only its scope's entries read", async () => {

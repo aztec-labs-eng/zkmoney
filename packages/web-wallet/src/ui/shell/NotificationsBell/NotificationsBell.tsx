@@ -1,5 +1,5 @@
 import { Icon, Toast } from "@obsidion/web-ds"
-import { useCallback, useRef } from "react"
+import { useCallback, useRef, useState } from "react"
 import { useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import {
@@ -21,6 +21,10 @@ import {
 import copy from "@obsidion/wallet-features/notifications/notifications.copy"
 import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { useOpenSession, useSession, useSessionKey } from "../../../session/session"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
 import { PhoneIcon } from "../../parts/PhoneIcon"
 import { useDomEffect } from "../../parts/useDomEffect"
@@ -76,8 +80,24 @@ export function NotificationsBell(props: NotificationsBellProps) {
 /** The bell over the Session it mounts in, which its flow keeps. */
 function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps) {
   const byRoute = useRouteOpener()
-  const opener = openEntry ?? byRoute
   const session = useSession()
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
+  /** The split share whose pay sheet is open over the page. */
+  const [share, setShare] = useState<string>()
+  // A split share opens its pay sheet here, through the send's guard while it is owed.
+  const opener: EntryOpener = (entry) => {
+    const { about } = entry
+    if (about.kind !== "splitShare") return (openEntry ?? byRoute)(entry)
+    const { id, status } = about.request
+    return () => (status === "pending" ? guard("send", () => setShare(id)) : setShare(id))
+  }
   const bridge = acrossBridge(session.page.config)
   const [open, setOpen] = useNotificationsPanelOpen()
   const anchorRef = useRef<HTMLDivElement>(null)
@@ -155,6 +175,7 @@ function SessionBell({ openEntry, place = "tab", scope }: NotificationsBellProps
           onDismiss={flow.dropToast}
         />
       )}
+      {share && <SharePaySheet requestId={share} onClose={() => setShare(undefined)} />}
     </div>
   )
 }

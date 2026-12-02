@@ -34,6 +34,7 @@ const targetOf = (record: OperationRecord) => {
     moves: [],
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [record], running: [] },
     loaded: true,
   }

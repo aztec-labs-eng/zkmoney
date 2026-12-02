@@ -33,6 +33,8 @@ export interface BuildPaymentRequestArgs {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
 }
 
 /** Build the `request` announcement payload and validate it against the schema. */
@@ -54,6 +56,7 @@ export function buildPaymentRequest(args: BuildPaymentRequestArgs): AztecPayment
   if (args.token.symbol) draft.tokenSymbol = args.token.symbol
   if (args.note) draft.note = args.note
   if (args.expiresAt !== undefined) draft.expiresAt = args.expiresAt
+  if (args.splitShare) draft.splitShare = true
 
   return AztecPaymentRequestContentSchema.parse(draft)
 }

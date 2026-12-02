@@ -21,6 +21,7 @@ const sources = (rotations: NotificationSources["rotations"]): NotificationSourc
   moves: [],
   processing: new Map(),
   registrations: [],
+  requests: [],
   operations: { ended: [], running: [] },
   loaded: true,
   rotations,

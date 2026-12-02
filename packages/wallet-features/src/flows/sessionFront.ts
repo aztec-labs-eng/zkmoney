@@ -289,6 +289,7 @@ function views(
     session.operations,
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
+    requests,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])

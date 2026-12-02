@@ -46,6 +46,8 @@ export interface AnnounceRequestInput {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -78,6 +80,7 @@ export class RequestBroadcaster {
         networkId: input.networkId,
         note: input.note,
         expiresAt: input.expiresAt,
+        splitShare: input.splitShare,
       }),
     )
   }

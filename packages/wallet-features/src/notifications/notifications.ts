@@ -23,6 +23,7 @@ import type {
   ReadonlyStore,
   PendingRegistrationRecord,
   RecordSet,
+  Requests,
   Sourced,
   Transfers,
   WalletIdentity,
@@ -114,7 +115,10 @@ export function bellRows(
   }
 }
 
-/** The records the bell's entries are read from: `rows` are the activity rows and links read. */
+/**
+ * The records the bell's entries are read from: `rows` are the activity rows and links read, and
+ * `requests` hold the split shares the account was tagged in.
+ */
 export function notificationSources(
   feed: ReadonlyStore<FeedBase>,
   rows: ReadonlyStore<BellRows>,
@@ -124,6 +128,7 @@ export function notificationSources(
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
   previousMove: ReadonlyStore<PreviousMove | undefined | "unread">,
+  requests: Pick<Requests, "view" | "loaded">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -136,6 +141,8 @@ export function notificationSources(
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
       previousMove,
+      requests.view,
+      requests.loaded,
     ] as const,
     (
       feed,
@@ -147,6 +154,8 @@ export function notificationSources(
       started,
       previousAccount,
       previousMove,
+      requestRecords,
+      requestsLoaded,
     ) => ({
       rows: rows.records,
       links: rows.links,
@@ -161,6 +170,7 @@ export function notificationSources(
       processing: feed.processing,
       // Newest first: the bell speaks for the account's latest registration.
       registrations: [...registrations.records].sort((a, b) => b.startTime - a.startTime),
+      requests: requestRecords,
       account: identity.value?.address,
       previousAccount,
       operations: {
@@ -182,6 +192,7 @@ export function notificationSources(
         previousMove !== "unread" &&
         registrations.loaded &&
         !registrations.failed &&
+        requestsLoaded &&
         identity.loaded &&
         started,
     }),
