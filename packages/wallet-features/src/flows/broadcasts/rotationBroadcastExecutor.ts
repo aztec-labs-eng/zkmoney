@@ -204,10 +204,10 @@ export function rotationExecutor(
     },
     // The landing's block is what a republish is judged against; a receipt that no longer shows the
     // broadcast in a block records nothing, and the scheduler asks the chain again.
-    onLanded: async (job) => {
+    onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
-      if (!record || !job.txHash) return
-      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
+      if (!record || !txHash) return
+      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
         throw new WalletError("unknown", "the broadcast is not in a block")
       await recordPublishLanded(bookkeeping(), record, receipt.blockNumber)

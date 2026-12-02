@@ -21,7 +21,7 @@ const job = (state: BroadcastState, over: Partial<SipaBroadcast> = {}): SipaBroa
   state,
   createdAt: 1,
   failures: 0,
-  ...(state === "sent" || state === "proving" ? { txHash: "0xhash" } : {}),
+  ...(state === "queued" ? {} : { operationId: "op" }),
   ...over,
 })
 
@@ -60,16 +60,7 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
     { type: "broadcastProving", operationId: "op" },
     (from) => (from === "none" || from === "landed" ? undefined : "proving"),
   ],
-  [
-    "broadcastHash",
-    { type: "broadcastHash", txHash: "0xother" },
-    (from) => (from === "none" || from === "landed" ? undefined : from),
-  ],
-  [
-    "broadcastSent",
-    { type: "broadcastSent", txHash: "0xhash" },
-    (from) => (from === "proving" || from === "sent" ? "sent" : undefined),
-  ],
+  ["broadcastSent", { type: "broadcastSent" }, (from) => (from === "proving" ? "sent" : undefined)],
   [
     "broadcastLanded",
     { type: "broadcastLanded" },
@@ -88,7 +79,7 @@ const TABLE: [string, SipaDepositEvent, (from: BroadcastState | "none") => unkno
   [
     "broadcastInterrupted",
     { type: "broadcastInterrupted" },
-    (from) => (from === "proving" ? "sent" : undefined),
+    (from) => (from === "proving" ? "queued" : undefined),
   ],
   [
     "broadcastAbandoned",
@@ -124,13 +115,13 @@ describe("sipaDepositTransition: broadcasts", () => {
     })
   })
 
-  it("owes a broadcast whose hash is known as sent, and only moves an owed one's evidence", () => {
+  it("owes a broadcast whose Operation holds its hash as sent, and only moves an owed one's evidence", () => {
     const sent = sipaDepositTransition(
       undefined,
-      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, txHash: "0xmine" } },
+      { ...owed, owed: { ...(owed as { owed: SipaBroadcast }).owed, operationId: "op" } },
       NOW,
     )
-    expect(sent?.broadcast).toMatchObject({ state: "sent", txHash: "0xmine" })
+    expect(sent?.broadcast).toMatchObject({ state: "sent", operationId: "op" })
     const pool = record(job("queued", { kind: "pool", failures: 3, retryAt: NOW + 9 }))
     const shown = sipaDepositTransition(
       pool,
@@ -155,7 +146,6 @@ describe("sipaDepositTransition: broadcasts", () => {
     expect(failed?.broadcast).toMatchObject({
       failures: 2,
       retryAt: NOW + retryDelay(2),
-      txHash: undefined,
       failure: { code: "deposit.broadcastDropped" },
     })
     const retried = sipaDepositTransition(failed!, { type: "broadcastRetry" }, NOW)
@@ -164,7 +154,7 @@ describe("sipaDepositTransition: broadcasts", () => {
 
   it("lands a republished broadcast only from its block on, with its funds first", () => {
     const next = sipaDepositTransition(
-      record(job("landed", { txHash: "0xold", operationId: "op" })),
+      record(job("landed")),
       { type: "broadcastRepublish", sinceBlock: 9, at: NOW },
       NOW,
     )
@@ -172,7 +162,6 @@ describe("sipaDepositTransition: broadcasts", () => {
       state: "queued",
       republishSince: 9,
       fundedAt: NOW,
-      txHash: undefined,
       operationId: undefined,
     })
   })
