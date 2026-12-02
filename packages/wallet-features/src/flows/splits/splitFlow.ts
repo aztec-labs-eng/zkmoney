@@ -2,7 +2,7 @@
  * The split form's screen flow: the bill and who pays it, then how they can pay, then the split
  * created and its page opened.
  */
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
 import { fixedCents } from "../../money"
 import {
@@ -40,8 +40,11 @@ export interface SplitFlow {
   setNote(value: string): void
   more(): void
   fewer(): void
-  /** Adds a typed name or @tag; false when it is refused, with the reason in the state. */
-  add(typed: string): boolean
+  /**
+   * Adds a typed name or @tag, a tag once the registry holds it; false when it is refused, with the
+   * reason in the state. Nothing else is added while a tag is checked.
+   */
+  add(typed: string): Promise<boolean>
   remove(place: number): void
   /** Custom amounts, each starting at its even share. */
   custom(): void
@@ -66,6 +69,11 @@ export function openSplitFlow(
   deps: {
     create: (split: NewSplit) => Promise<CreatedSplit>
     decimals: (signal: AbortSignal) => Promise<number>
+    /**
+     * Whether the registry holds a tag. One it can't read lets the tag on, since creating the split
+     * checks every tag again.
+     */
+    registered: (tag: string) => Promise<boolean>
     /** A bill to start from, such as Receive's amount and note. */
     from?: { total?: string; note?: string }
   },
@@ -79,7 +87,16 @@ export function openSplitFlow(
     setNote: (value) => dispatch({ type: "note", value }),
     more: () => dispatch({ type: "more" }),
     fewer: () => dispatch({ type: "fewer" }),
-    add(typed) {
+    async add(typed) {
+      if (state.get().checking) return false
+      const first = payerOf(typed, state.get(), latest().ownTag)
+      if (typeof first !== "string" && "tag" in first) {
+        dispatch({ type: "checking", tag: first.tag })
+        if ((await bestEffort("contact.unavailable", deps.registered(first.tag))) === false) {
+          dispatch({ type: "refused", refusal: "unregistered" })
+          return false
+        }
+      }
       const payer = payerOf(typed, state.get(), latest().ownTag)
       if (typeof payer === "string") {
         dispatch({ type: "refused", refusal: payer })

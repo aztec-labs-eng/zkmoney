@@ -45,6 +45,8 @@ export interface SplitScreenState {
   ways?: readonly number[]
   /** Why the last name or tag wasn't added. */
   refusal?: AddRefusal
+  /** The tag being checked against the registry before it's added. */
+  checking?: string
   creating: boolean
   failure?: SplitFailure
 }
@@ -54,6 +56,7 @@ export type SplitScreenEvent =
   | { type: "note"; value: string }
   | { type: "more" }
   | { type: "fewer" }
+  | { type: "checking"; tag: string }
   | { type: "add"; payer: NamedPayer }
   | { type: "refused"; refusal: AddRefusal }
   | { type: "remove"; place: number }
@@ -95,19 +98,22 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
       const last = places.at(-1)
       return places.length > 1 && last && isOpen(last) ? { ...s, places: places.slice(0, -1) } : s
     }
+    case "checking":
+      return { ...s, checking: e.tag, refusal: undefined }
     case "add": {
       const open = places.findIndex(isOpen)
-      if (open < 0 && places.length >= MAX_SPLIT_SHARES) return s
+      if (open < 0 && places.length >= MAX_SPLIT_SHARES) return { ...s, checking: undefined }
       const added = { payer: e.payer, amount: open < 0 ? "" : places[open]!.amount }
       return {
         ...s,
         refusal: undefined,
+        checking: undefined,
         places:
           open < 0 ? [...places, added] : places.map((place, i) => (i === open ? added : place)),
       }
     }
     case "refused":
-      return { ...s, refusal: e.refusal }
+      return { ...s, refusal: e.refusal, checking: undefined }
     case "remove": {
       if (!places[e.place] || (s.custom && places.length === 1)) return s
       const rest = places.filter((_, i) => i !== e.place)
@@ -214,8 +220,11 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
 export const shownWays = (s: Pick<SplitScreenState, "ways">, saved: readonly number[]) =>
   s.ways ? saved.filter((id) => s.ways!.includes(id)) : saved
 
-/** Why a name or tag isn't added: nothing typed, the requester, on the list already, or too long. */
-export type AddRefusal = "empty" | "self" | "already" | "full" | "long"
+/**
+ * Why a name or tag isn't added: nothing typed, the requester, on the list already, too long, or a
+ * tag the registry doesn't hold.
+ */
+export type AddRefusal = "empty" | "self" | "already" | "full" | "long" | "unregistered"
 
 /**
  * Who a typed entry adds: a tag for `@tag`, else a name. Refused when it is the requester,

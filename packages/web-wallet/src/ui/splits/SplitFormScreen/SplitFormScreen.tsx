@@ -16,6 +16,7 @@ import type { SplitPayer } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { PAYMENT_REQUEST_NOTE_MAX_LEN } from "@obsidion/sdk"
 import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayDetail, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
@@ -66,6 +67,7 @@ export function SplitFormScreen() {
         {
           create: (split) => createSplit(session, split),
           decimals: (signal) => tokenDecimals(session, signal),
+          registered: async (tag) => (await verifyTag(session.page, tag)) !== null,
           from,
         },
         latest,
@@ -237,8 +239,9 @@ export function SplitFormScreen() {
     )
   }
 
-  const add = (entry: string) => {
-    if (flow.add(entry)) setTyped("")
+  const add = async (entry: string) => {
+    const was = typed
+    if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
   }
   const query = typed.trim()
   const listed = (tag: string) => s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)
@@ -259,7 +262,7 @@ export function SplitFormScreen() {
           placeholder={copy.addPlaceholder}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && add(typed)}
+          onKeyDown={(e) => e.key === "Enter" && void add(typed)}
         />
       </div>
       {query && (
@@ -294,7 +297,8 @@ export function SplitFormScreen() {
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-activity__chip"
-                    onClick={() => add(entry)}
+                    disabled={s.checking !== undefined}
+                    onClick={() => void add(entry)}
                   >
                     {copy.add}
                   </button>

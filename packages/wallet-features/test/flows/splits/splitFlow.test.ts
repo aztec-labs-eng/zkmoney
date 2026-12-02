@@ -6,11 +6,15 @@ import { openSplitFlow, type SplitInputs } from "../../../src/flows/splits/split
 
 const USD = 10n ** 6n
 
-function flowWith(create: (split: NewSplit) => Promise<CreatedSplit>, saved = [1, 2]) {
+function flowWith(
+  create: (split: NewSplit) => Promise<CreatedSplit>,
+  saved = [1, 2],
+  registered: (tag: string) => Promise<boolean> = async (tag) => tag !== "noor",
+) {
   const opened: CreatedSplit[] = []
   const inputs: SplitInputs = { ownTag: "joe", saved, opened: (c) => opened.push(c) }
   const flow = openSplitFlow(
-    { create, decimals: async () => 6, from: { total: "186", note: "Dinner" } },
+    { create, decimals: async () => 6, registered, from: { total: "186", note: "Dinner" } },
     () => inputs,
   )
   flow.start(new AbortController().signal)
@@ -28,8 +32,8 @@ it("creates the split in base units with the ways left on, then opens it", async
   })
   await settled()
   for (let i = 0; i < 4; i++) flow.more()
-  expect(flow.add("@ada")).toBe(true)
-  expect(flow.add("Sam")).toBe(true)
+  expect(await flow.add("@ada")).toBe(true)
+  expect(await flow.add("Sam")).toBe(true)
   flow.next()
   expect(flow.state.get().step).toBe("ways")
   flow.setWay(2, false)
@@ -78,8 +82,50 @@ it("starts custom amounts at each one's even share", async () => {
 it("keeps a refused entry off the list with the reason", async () => {
   const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
   await settled()
-  expect(flow.add("@joe")).toBe(false)
+  expect(await flow.add("@joe")).toBe(false)
   expect(flow.state.get()).toMatchObject({ refusal: "self", places: [{ payer: { open: true } }] })
+})
+
+it("refuses a tag the registry doesn't hold at Add, before the next page", async () => {
+  const { flow } = flowWith(async () => ({ index: 0, url: "", unsent: [] }))
+  await settled()
+  expect(await flow.add("@noor")).toBe(false)
+  expect(flow.state.get()).toMatchObject({
+    step: "form",
+    refusal: "unregistered",
+    places: [{ payer: { open: true } }],
+  })
+  expect(flow.state.get().checking).toBeUndefined()
+})
+
+it("adds nothing else while a tag is checked", async () => {
+  let answer: (registered: boolean) => void = () => undefined
+  const { flow } = flowWith(
+    async () => ({ index: 0, url: "", unsent: [] }),
+    [1, 2],
+    () => new Promise((resolve) => (answer = resolve)),
+  )
+  await settled()
+  flow.more()
+  const first = flow.add("@ada")
+  expect(flow.state.get().checking).toBe("ada")
+  expect(await flow.add("Sam")).toBe(false)
+  answer(true)
+  expect(await first).toBe(true)
+  expect(flow.state.get().places.map((p) => p.payer)).toEqual([{ tag: "ada" }, { open: true }])
+})
+
+it("adds a tag when the registry can't be read, for creating the split to check", async () => {
+  const { flow } = flowWith(
+    async () => ({ index: 0, url: "", unsent: [] }),
+    [1, 2],
+    async () => {
+      throw new WalletError("unknown", "registry down")
+    },
+  )
+  await settled()
+  expect(await flow.add("@ada")).toBe(true)
+  expect(flow.state.get().places[0]!.payer).toEqual({ tag: "ada" })
 })
 
 it("holds the failure's code when the split isn't created, and opens nothing", async () => {

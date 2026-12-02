@@ -38,6 +38,7 @@ export default {
     already: "They're on the list already",
     full: "You can split a bill with up to 16 people",
     long: "Use a shorter name.",
+    unregistered: "That tag isn't registered",
   },
   howTheyPay: "How can they pay?",
   alwaysOn: "Always on",
