@@ -19,9 +19,10 @@ export interface DepositAddress {
 
 /**
  * An address on screen. `publishing`: its broadcast has not landed. It shows, copies and funds all
- * the same: funds wait at the address until it lands.
+ * the same: funds wait at the address until it lands. `withheld`: it waits on its broadcast before
+ * any surface offers it, so nothing shows, copies or funds it until the broadcast lands.
  */
-export type ShownAddress = DepositAddress & { publishing?: boolean }
+export type ShownAddress = DepositAddress & { publishing?: boolean; withheld?: boolean }
 
 /**
  * An address the deposit screen funds instead of a fresh deposit address: a registration's. It says

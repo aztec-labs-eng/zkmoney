@@ -57,6 +57,9 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
 })
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
+const { DepositAddressSheet } = await import(
+  "../../../src/ui/deposit/DepositAddressSheet/DepositAddressSheet"
+)
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
@@ -238,5 +241,63 @@ describe("DepositScreen with the address sheet", () => {
 
     await act(async () => button("Open Activity")!.click())
     expect(navigate).toHaveBeenCalledWith("/activity")
+  })
+})
+
+describe("DepositAddressSheet over a withheld address", () => {
+  const dai = {
+    address: MAINNET_DAI,
+    symbol: "DAI",
+    decimals: 18,
+    settlesIn: MAINNET_DAI,
+    swapped: false,
+  } as const
+  const qr = () => document.querySelector(`[aria-label='${addressCopy.qr}']`)
+
+  it("shows its broadcast's status in place of the address, code, copy and wallet funding until it lands", async () => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    const show = (withheld: boolean) =>
+      act(async () =>
+        root.render(
+          <MemoryRouter>
+            <DepositAddressSheet
+              token={dai}
+              chainId={1}
+              chainName="Ethereum"
+              phase="ready"
+              withheld={withheld}
+              address={ADDRESS}
+              paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+              canCopy
+              copied={false}
+              onCopy={() => {}}
+              balance={0n}
+              checking={false}
+              onCheck={() => {}}
+              limitNow="$1"
+              onPayWithWallet={() => {}}
+              onClose={() => {}}
+            />
+          </MemoryRouter>,
+        ),
+      )
+
+    await show(true)
+    expect(byTestId("broadcast-status")).not.toBeNull()
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(byTestId("deposit-copy")).toBeNull()
+    expect(byTestId("deposit-pay-with-wallet")).toBeNull()
+    expect(qr()).toBeNull()
+
+    await show(false)
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(byTestId("deposit-address")).not.toBeNull()
+    expect(byTestId("deposit-copy")).not.toBeNull()
+    expect(qr()).not.toBeNull()
+
+    await act(async () => root.unmount())
+    container.remove()
   })
 })

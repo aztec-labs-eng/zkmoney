@@ -166,6 +166,7 @@ export function DepositAddressSheet({
   chainName,
   phase,
   publishing = false,
+  withheld = false,
   creatingNote,
   address,
   paymentUri,
@@ -200,6 +201,11 @@ export function DepositAddressSheet({
   phase: DepositSheetPhase
   /** The address's broadcast has not landed. Shown only once funds wait on it. */
   publishing?: boolean
+  /**
+   * The address waits on its broadcast: its status shows in place of the address, the code, the
+   * copy and the wallet funding, until it lands.
+   */
+  withheld?: boolean
   /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
   address?: string
@@ -415,19 +421,23 @@ export function DepositAddressSheet({
         </div>
       ) : (
         <>
-          {phase === "waiting"
-            ? card(
-                <WaitingBlock
-                  line={fmt(copy.balance, {
-                    amount: tokenAmountLabel(balance, decimals, symbol),
-                  })}
-                  lastReadAt={lastReadAt}
-                  readError={readError}
-                  checking={checking}
-                  onCheck={onCheck}
-                />,
-              )
-            : card()}
+          {withheld && address ? (
+            <BroadcastStatusRow address={address} />
+          ) : phase === "waiting" ? (
+            card(
+              <WaitingBlock
+                line={fmt(copy.balance, {
+                  amount: tokenAmountLabel(balance, decimals, symbol),
+                })}
+                lastReadAt={lastReadAt}
+                readError={readError}
+                checking={checking}
+                onCheck={onCheck}
+              />,
+            )
+          ) : (
+            card()
+          )}
           {capacityNote && phase !== "creating" && (
             <p className="ww-deposit-sheet__fine" role="alert" data-testid="deposit-capacity-note">
               {capacityNote}
@@ -440,7 +450,7 @@ export function DepositAddressSheet({
               className="ww-deposit-sheet__cta"
               onClick={() => {}}
             />
-          ) : phase === "ready" ? (
+          ) : withheld ? null : phase === "ready" ? (
             <>
               <PrimaryGradientButton
                 title={copiedNow ? copy.copiedCta : copy.copy}

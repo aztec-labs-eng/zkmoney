@@ -365,7 +365,11 @@ export function openDepositScreenFlow(
     entry: (entry) => dispatch({ type: "entry", entry, startKey: latest().startKey }),
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
-    open: (sheet) => dispatch({ type: "open", sheet }),
+    open(sheet) {
+      // A withheld address is never funded: its broadcast lands first.
+      if (sheet.kind === "fund" && shown()?.withheld) return
+      dispatch({ type: "open", sheet })
+    },
     shut,
     close() {
       dropHandOff()

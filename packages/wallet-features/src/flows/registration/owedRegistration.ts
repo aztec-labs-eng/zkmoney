@@ -6,7 +6,6 @@ import {
   isTicketSignup,
   quoteExpired,
   registrationUiState,
-  selectSipaDeposit,
   type Page,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -14,7 +13,6 @@ import {
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
 import { admittedIn } from "../../registration/admission"
-import { selectRegistrationAddressWithheld } from "../../registration/registrationAddress"
 import { signedWithoutSchedule } from "../../registration/registrationAsk"
 import {
   openRegistration,
@@ -40,13 +38,11 @@ export function owedRegistration(
     stalled: boolean
     admitted: boolean
     refunded: boolean
-    /** Its address waits on its broadcast before any surface offers it. */
-    withheld: boolean
   },
   nowMs: number,
 ): OwedRegistration | null {
   if (!record) return null
-  const { terms, stalled, admitted, refunded, withheld } = reads
+  const { terms, stalled, admitted, refunded } = reads
   const needsCheck =
     // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
@@ -55,9 +51,7 @@ export function owedRegistration(
     stalled ||
     // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
-    refunded ||
-    // The pending step says the address waits; the deposit screen would offer it.
-    withheld
+    refunded
   return { record, needsCheck }
 }
 
@@ -86,10 +80,6 @@ export function owedRegistrationStore(
         stalled: !record.broadcast && registrationUiState(record, now) === "escalated",
         admitted: admittedIn(rules, deposits, record),
         refunded: own.registrationRecovery.refunded(record),
-        withheld: selectRegistrationAddressWithheld(
-          record,
-          selectSipaDeposit(deposits, record.sipaAddress),
-        ),
       }
       return owedRegistration(record, reads, now)
     },

@@ -1,7 +1,8 @@
 /**
  * The deposit screen's registration target and the owed registration decide on one clock, the
  * **Page**'s wall clock: between a quote's deadline and the clock's next tick the screen still asks
- * for the deposit at the address it shows, and on the tick both stop.
+ * for the deposit at the address it shows, and on the tick both stop. An address withheld until its
+ * broadcast lands is still the target, withheld, never a case for the pending step's check.
  */
 import { describe, expect, it } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
@@ -18,6 +19,8 @@ import {
   queries,
   registrationAsk,
   registrationId,
+  sipaDepositId,
+  type BroadcastState,
   type Page,
   type PendingRegistrationRecord,
   type WalletIdentity,
@@ -57,8 +60,25 @@ const rules: AdmissionRules = {
   formatUnits: unused,
 }
 
+/** The address's record on the deposit rail, holding the registration's broadcast job at `state`. */
+const rail = (state: BroadcastState) =>
+  encodeRecord({
+    sipaAddress: SIPA,
+    phase: "resolved",
+    networkId: "0xnet",
+    amount: "0",
+    startTime: 1,
+    broadcast: {
+      kind: "registration",
+      source: { type: "registration", account: record.account },
+      state,
+      createdAt: 1,
+      failures: 0,
+    },
+  })
+
 /** One owed registration whose quote lapsed a second ago, on a wall clock that last ticked before it. */
-async function world() {
+async function world(over: Partial<PendingRegistrationRecord> = {}) {
   const root = openDatabase(memoryBackend())
   const db = root.scoped("webwallet.ns.")
   const now = () => DEADLINE * 1000 + 1_000
@@ -75,7 +95,10 @@ async function world() {
   await Promise.all([registrations.ready, identity.ready, sipaDeposits.ready])
   const own: WalletIdentity = { handle: record.tag, address: record.l2Address, claimedAt: 1 }
   await db.write(async (w) => {
-    w.put(`acct/registrations/${registrationId(record.sipaAddress)}`, encodeRecord(record))
+    w.put(
+      `acct/registrations/${registrationId(record.sipaAddress)}`,
+      encodeRecord({ ...record, ...over }),
+    )
     w.put("acct/identity/current", encodeRecord(own))
   })
   const unsubscribe = withdrawals.list.subscribe(() => {})
@@ -110,9 +133,10 @@ async function world() {
     registrationAsk: facts,
     owedRegistration: owed,
     identity,
+    sipaDeposits,
     page,
   })
-  return { owed, target, wallClock, unsubscribe }
+  return { db, owed, target, wallClock, unsubscribe }
 }
 
 describe("registrationDepositTarget", () => {
@@ -123,6 +147,18 @@ describe("registrationDepositTarget", () => {
     wallClock.set(DEADLINE * 1000 + 1_000)
     expect(owed.get()).toMatchObject({ needsCheck: true })
     expect(target.get()).toBeUndefined()
+    unsubscribe()
+  })
+
+  it("offers a withheld address as the target, withheld until its broadcast lands", async () => {
+    const { db, owed, target, unsubscribe } = await world({ nonDiscoverable: true })
+    const job = (state: BroadcastState) =>
+      db.write(async (w) => w.put(`acct/sipaDeposits/${sipaDepositId(SIPA)}`, rail(state)))
+    await job("queued")
+    expect(owed.get()).toMatchObject({ needsCheck: false })
+    expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: true })
+    await job("landed")
+    expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: false })
     unsubscribe()
   })
 })

@@ -620,6 +620,16 @@ describe("the funds the watched address shows", () => {
     expect(flow.state.get().funded).toBe(c.funded)
   })
 
+  it("opens no fund sheet over a withheld target until its broadcast lands", () => {
+    const withheld: DepositTarget = { kind: "registration", address: { ...SHOWN, withheld: true } }
+    const { flow, shownTarget } = world({}, { target: withheld })
+    flow.open({ kind: "fund" })
+    expect(flow.state.get().sheet).toBeUndefined()
+    shownTarget.set({ ...withheld, address: { ...SHOWN, withheld: false } })
+    flow.open({ kind: "fund" })
+    expect(flow.state.get().sheet).toEqual({ kind: "fund" })
+  })
+
   it("spots nothing at a target whose floor is not known yet", () => {
     const { flow, read } = world({}, { watching: true, target: target() })
     read(10n ** 18n)
