@@ -42,7 +42,7 @@ export type ActivityItem = {
       created: boolean
       /** Why it failed. */
       error?: string
-      /** The link, while whoever holds it can still claim it. */
+      /** The link to share, while whoever holds it can still claim it. */
       url?: string
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
