@@ -213,8 +213,8 @@ export function Shell({
           onPress: confirmSignOut,
         },
   ]
-  const topBar = (scroll: Animated.Value) => (
-    <TopBar scroll={scroll}>
+  const topBar = (scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>) => (
+    <TopBar scroll={scroll} scrollView={scrollView}>
       {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
@@ -364,7 +364,7 @@ function Page({
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  topBar?(scroll: Animated.Value): ReactNode
+  topBar?(scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
@@ -373,8 +373,8 @@ function Page({
   const keyboard = useAndroidKeyboardOverlap()
   const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
-  const fixedScroll = useRef<ScrollViewInstance>(null)
-  const toEnd = useFootInView(fixed, fixedScroll)
+  const scrollView = useRef<ScrollViewInstance>(null)
+  const toEnd = useFootInView(fixed, scrollView)
   const body = [
     styles.pageBody,
     {
@@ -405,7 +405,7 @@ function Page({
           style={[styles.page, { marginBottom: keyboard }]}
         >
           <ScrollView
-            ref={fixedScroll}
+            ref={scrollView}
             style={styles.page}
             contentContainerStyle={body}
             alwaysBounceVertical={false}
@@ -418,6 +418,7 @@ function Page({
         </KeyboardAvoidingView>
       ) : (
         <Animated.ScrollView
+          ref={scrollView}
           style={[styles.page, { marginBottom: keyboard }]}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
@@ -444,7 +445,7 @@ function Page({
           {content}
         </Animated.ScrollView>
       )}
-      {topBar?.(scroll)}
+      {topBar?.(scroll, scrollView)}
     </>
   )
 }
