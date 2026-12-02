@@ -37,6 +37,7 @@ import {
   type LaptopCreation,
   type LocalManager,
   LaptopPasskeyRefusedError,
+  type ExistingBackupPasskey,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -77,7 +78,7 @@ import {
   type BackupSignInRoute,
   noteBackupSignIn,
 } from "../../telemetry/backupSignIn"
-import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
+import type { BackupCreation, BackupCreationDriver, ExistingBackupDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
   NO_SESSION,
@@ -1259,6 +1260,24 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       bytesToBase64Url(creation.created.userHandle),
     )
     return creation
+  }
+
+  /**
+   * Pick a backup passkey the account already has from the browser's list, and read the PRF output
+   * and the public key the master key is sealed to it under. `signUpCredentialId`, the passkey the
+   * session signed in with, is refused: it can't be its own backup.
+   */
+  async pickExistingBackup(
+    driver: ExistingBackupDriver,
+    opts: { signUpCredentialId: string; signal?: AbortSignal },
+  ): Promise<ExistingBackupPasskey> {
+    opts.signal?.throwIfAborted()
+    return driver(this.asking(), {
+      rpId: this.rpId,
+      signUpCredentialId: opts.signUpCredentialId,
+      challenge: () => new Uint8Array(randomChallenge()),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })
   }
 
   /**

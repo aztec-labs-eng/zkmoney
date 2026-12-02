@@ -264,6 +264,7 @@ describe("classifyPasskeyError", () => {
       RotatedCredentialError: "rotated_credential",
       AmbiguousPasskeyError: "ambiguous_passkey",
       RelatedOriginPasskeyError: "related_origin",
+      SignUpPasskeyAsBackupError: "passkey_mismatch",
       // Built with an unknown kind here; its own kinds are checked below.
       LaptopPasskeyRefusedError: "provider_unnamed",
     }

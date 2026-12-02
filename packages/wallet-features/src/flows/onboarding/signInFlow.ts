@@ -416,14 +416,21 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /**
-   * The signup a reservation names, picked back up where the sign-in landed: the claim server
-   * replays the claim and re-signs the same terms, so the record derives the address any deposit
-   * already went to, and the wallet opens on the deposit screen the way the signup would have. A
-   * claim that cannot be replayed leaves the card whose way on is the signup itself. Past the
-   * commit, everything runs under the session the sign-in's commit made current.
+   * The signup a reservation names, picked back up where the sign-in landed. With no account record
+   * the sign-in derived the sign-up passkey's account alone, which a backup the first run added
+   * would have changed, so the signup restarts after its passkey, where that backup can be brought
+   * back before the claim. With a record, the claim server replays the claim and re-signs the same
+   * terms, so the record derives the address any deposit already went to, and the wallet opens on
+   * the deposit screen the way the signup would have. A claim that cannot be replayed leaves the
+   * card whose way on is the signup itself. Past the commit, everything runs under the session the
+   * sign-in's commit made current.
    */
   const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
     const ours = () => !entry.op.signal.aborted && result.held()
+    if (!result.recordTag) {
+      if (ours()) claimRoute(`/${tag}?resume=1&restart=1`)
+      return
+    }
     const address = result.account.getAddress().toString()
     const method = LOGIN_METHODS[entry.action]
     let outcome: Awaited<ReturnType<typeof claimTag>>

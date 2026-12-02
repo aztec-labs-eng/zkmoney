@@ -3,8 +3,10 @@ import {
   base64UrlToBytes,
   isPasskeyCancelled,
   runBackupPasskeyCreation,
+  runExistingBackupAssertion,
   type BackupAddChoice,
   type BackupPasskeyCreation,
+  type ExistingBackupPasskey,
 } from "@obsidion/passkey-web"
 import { backupPointerEntry } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -68,6 +70,23 @@ export const backupCreate =
           }),
         ),
       { choice: input.choice ?? "none", attempt: input.attempt > 1 ? "2+" : "1" },
+    )
+
+/**
+ * Picks a backup passkey the account already has, other than `signUpCredentialId`, through the
+ * auth service, and hands it to `save`.
+ */
+export const existingBackupPick =
+  (session: Pick<Session, "auth">, signUpCredentialId: string) =>
+  async <T>(
+    save: (picked: ExistingBackupPasskey) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> =>
+    save(
+      await session.auth.pickExistingBackup(runExistingBackupAssertion, {
+        signUpCredentialId,
+        ...(signal ? { signal } : {}),
+      }),
     )
 
 /**
