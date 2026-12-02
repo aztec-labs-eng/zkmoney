@@ -201,6 +201,7 @@ export function UniversalSearch({
 
   const results = (
     <ScrollView
+      style={styles.scroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
       automaticallyAdjustKeyboardInsets
@@ -528,6 +529,7 @@ function IntentRow({
 }
 
 const styles = StyleSheet.create({
+  scroll: { flexGrow: 0 },
   results: { gap: space[4], paddingBottom: space[24] },
   start: { gap: space[16], padding: space[4] },
   grid: { gap: space[8] },
