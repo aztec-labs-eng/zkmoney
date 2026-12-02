@@ -458,6 +458,14 @@ function backupRefusalCopy(
   }
 }
 
+/** The backup picked to bring back is the sign-up passkey itself, which can't be its own backup. */
+export class SignUpPasskeyAsBackupError extends PasskeyPolicyError {
+  constructor() {
+    super("That's your sign-up passkey. Pick your backup passkey instead.")
+    this.name = "SignUpPasskeyAsBackupError"
+  }
+}
+
 /** Neither candidate key was named by any anchor: nothing was written. */
 export class NoWalletForPasskeyError extends PasskeyPolicyError {
   constructor() {

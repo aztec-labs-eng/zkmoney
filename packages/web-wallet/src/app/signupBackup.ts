@@ -1,5 +1,7 @@
+import { WalletError } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
+  SignUpPasskeyAsBackupError,
   base64UrlToBytes,
   bytesToBase64Url,
   decodeUserHandle,
@@ -23,7 +25,7 @@ import {
   type BackupRecord,
 } from "../platform/auth/WebPasskeyIdentityMap"
 import type { DeviceState } from "../platform/storage/deviceKeys"
-import { backupCreate } from "./backupPasskeyRuntime"
+import { backupCreate, existingBackupPick } from "./backupPasskeyRuntime"
 
 const passkeyOf = (record: BackupRecord | undefined): SignupPasskey => ({
   ...(record?.prfAaguid && { aaguid: record.prfAaguid }),
@@ -136,10 +138,35 @@ export const signupBackup: SignupBackupFront = {
     }
   },
 
+  async useExisting(input) {
+    const { session } = input
+    const signUpCredentialId = session.device.get().credentialId
+    if (!signUpCredentialId)
+      throw new WalletError("account.locked", "no session passkey to back up")
+    const added = await addSignupBackup({
+      session,
+      keys: input.keys,
+      tag: input.tag,
+      signal: input.signal,
+      create: existingBackupPick(session, signUpCredentialId),
+      credentialIdBytes: base64UrlToBytes,
+    })
+    return {
+      account: added.account,
+      session: added.session,
+      passkey: createdPasskey({
+        created: { backupEligible: added.creation.asserted.backupEligible },
+        securityKey: false,
+      }),
+    }
+  },
+
   sameManager: (error) =>
     error instanceof BackupPasskeyRefusedError && error.kind === "same-manager",
 
   refusal(error) {
+    if (error instanceof SignUpPasskeyAsBackupError)
+      return { name: error.name, message: error.message }
     if (!(error instanceof BackupPasskeyRefusedError) || error.kind === "same-manager") return
     const provider = error.kind === "provider"
     return {

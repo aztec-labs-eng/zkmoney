@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
@@ -18,8 +18,10 @@ import {
   backupCreationFacts,
   backupPrfFrom,
   backupProviderAllowed,
+  backupSignInFacts,
   sameBackupManager,
 } from "./rules/backupAdmission.js"
+import { recoverPubkeyFromAssertions } from "./ceremony/pubkeyRecovery.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./browser/devicePosture.js"
 import type { UserAgentInfo } from "./browser/userAgentInfo.js"
@@ -33,6 +35,7 @@ import {
   NoPrfError,
   RelatedOriginPasskeyError,
   SecurityKeyNoPrfError,
+  SignUpPasskeyAsBackupError,
   UnsupportedProviderError,
   markPasskeyWritten,
 } from "./refusals/passkeyErrors.js"
@@ -612,6 +615,75 @@ export async function runBackupPasskeyCreation(
   } catch (err) {
     forgetCredential(rpId, created.credentialId)
     throw markPasskeyWritten(err)
+  }
+}
+
+export type ExistingBackupAssertionOptions = {
+  rpId: string
+  /** The sign-up passkey's credential id: the backup picked must be another passkey. */
+  signUpCredentialId: string
+  /** A fresh challenge for each of the two assertions. */
+  challenge: () => Promise<Uint8Array> | Uint8Array
+  observe?: CeremonyObserver
+  /** Ends the pick wherever it is, its second prompt included. */
+  signal?: AbortSignal
+}
+
+export type ExistingBackupPasskey = BackupKeyCreation & {
+  /** The assertion that picked the backup and read its PRF. */
+  asserted: PasskeyAssertResult
+  /** The second assertion, which settles the backup's public key. */
+  settled: PasskeyAssertResult
+  facts: BackupPasskeyFacts
+}
+
+/**
+ * Pick a backup passkey the account already has from the browser's list of passkeys, and read what
+ * sealing the master key to it needs: its PRF output, and its public key, which the two assertions'
+ * signatures share. An assertion carries no provider id, so the provider and same-manager gates a
+ * new backup passes have nothing to read here; the PRF and user-verified gates apply as they do to a
+ * new backup. The sign-up passkey is refused: it can't back itself up.
+ */
+export async function runExistingBackupAssertion(
+  ceremony: PasskeyCeremony,
+  options: ExistingBackupAssertionOptions,
+): Promise<ExistingBackupPasskey> {
+  const { rpId } = options
+  const ending = options.signal ? { signal: options.signal } : {}
+  const asserted = await ceremony.assert({
+    rpId,
+    challenge: await options.challenge(),
+    ...ending,
+    ...(await prfSalts()),
+  })
+  await options.observe?.({ phase: "asserted", result: asserted })
+  if (asserted.credentialId === options.signUpCredentialId) throw new SignUpPasskeyAsBackupError()
+  const read = backupPrfFrom(asserted)
+  if (!read) throw new BackupPasskeyRefusedError("no-prf")
+  if (asserted.userVerified !== true) throw new BackupPasskeyRefusedError("unverified")
+  const settled = await ceremony.assert({
+    rpId,
+    challenge: await options.challenge(),
+    credentialIds: [asserted.credentialId],
+    ...ending,
+  })
+  await options.observe?.({ phase: "chained", result: settled })
+  if (settled.credentialId !== asserted.credentialId) throw new WalletError("passkey.unasked")
+  const pubkey = await recoverPubkeyFromAssertions(asserted, settled)
+  options.signal?.throwIfAborted()
+  return {
+    created: {
+      credentialId: asserted.credentialId,
+      pubkey,
+      transports: undefined,
+      userHandle: asserted.userHandle ?? new Uint8Array(),
+    },
+    slot: read.slot,
+    prfOutput: read.prfOutput,
+    securityKey: false,
+    asserted,
+    settled,
+    facts: backupSignInFacts(asserted),
   }
 }
 

@@ -91,7 +91,10 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   backupBusy?: boolean
   /** Why the backup the user just made was refused; the picker shows it. */
   backupRefused?: SignupBackupRefusal
-  /** The backup the user just made was refused for anything else: the refusal card shows. */
+  /**
+   * The backup the user just made was refused for anything else: the refusal card shows. On the
+   * passkey-ready card, why the backup the account already has was refused.
+   */
   backupRefusal?: RouteRefusal
 }
 
@@ -139,6 +142,8 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
   | { type: "backupRefusal"; refusal: RouteRefusal }
+  /** A backup the account already has was refused: the passkey-ready card shows why. */
+  | { type: "existingBackupRefused"; refusal: RouteRefusal }
   /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
   | { type: "accountDropped"; step?: Step }
 
@@ -277,6 +282,8 @@ export function signupTransition<P extends CreateTypes>(
       return { ...s, step: "backup", backupRefused: e.refusal }
     case "backupRefusal":
       return { ...s, step: "backup", backupRefusal: e.refusal }
+    case "existingBackupRefused":
+      return { ...s, backupRefusal: e.refusal }
     case "backupAdded":
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":
