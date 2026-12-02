@@ -18,6 +18,7 @@ import {
   type Contacts,
   type FeedItem,
   type FeedSources,
+  type LinkOrigins,
   type PaylinkRecord,
   type ReadonlyStore,
   type TokenTransaction,
@@ -34,6 +35,7 @@ import {
   requestRow,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
@@ -46,6 +48,8 @@ export interface ActivityDeps {
   tag?: string
   network: Network
   nodeUrl: string
+  /** The origins a made link's short link is shared from. */
+  links: LinkOrigins
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
   /** The time, which ends a request that expires and moves a day's label. */
@@ -82,10 +86,12 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
       })
-      const items = activityItems(feed.items, (hash) => `${explorer}${hash}`, {
-        rows: sources.rows.records,
-        contacts,
-      })
+      const items = activityItems(
+        feed.items,
+        (hash) => `${explorer}${hash}`,
+        { rows: sources.rows.records, contacts },
+        (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+      )
       return { sources, book: book.records, feed, items }
     },
   )
@@ -149,6 +155,8 @@ export function activityItems(
     rows: [],
     contacts: [],
   },
+  /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
+  shareUrl: (stored: string) => string = (stored) => stored,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -186,7 +194,7 @@ export function activityItems(
             kind: "paylink",
             state: row.status,
             created: true,
-            ...(row.canShare && row.paylink && { url: row.paylink }),
+            ...(row.canShare && row.paylink && { url: shareUrl(row.paylink) }),
             ...(item.link.untilClaimable !== undefined && {
               claimableUntil: item.link.untilClaimable,
             }),

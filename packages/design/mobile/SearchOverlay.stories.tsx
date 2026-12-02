@@ -22,7 +22,11 @@ function Search({ found }: { found: boolean }) {
         close={{ label: "Cancel", onPress: () => setOpen(false) }}
         clear={{ label: "Clear", onPress: () => setQuery("") }}
       >
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.results}>
+        <ScrollView
+          style={styles.scroll}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.results}
+        >
           {query !== "" && (
             <ListRow
               size="large"
@@ -50,4 +54,4 @@ export const Empty: Story = {}
 
 export const Found: Story = { args: { found: true } }
 
-const styles = StyleSheet.create({ results: { gap: space[4] } })
+const styles = StyleSheet.create({ scroll: { flexGrow: 0 }, results: { gap: space[4] } })
