@@ -56,7 +56,6 @@ export const components = {
   Divider: { native: "Divider" },
   DoubleCheckIcon: { web: "DoubleCheckIcon" },
   EmptyState: { native: "EmptyState" },
-  ExampleChip: { native: "ExampleChip" },
   FactBox: { web: "FactBox" },
   Field: { web: "TextField", native: "Field" },
   Glass: { native: "Glass" },

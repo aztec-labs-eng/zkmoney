@@ -8,7 +8,7 @@ import {
 } from "./engineClient.ts"
 
 const LOADING = {
-  protocol: 16,
+  protocol: 17,
   build: "b",
   network: "sandbox",
   wallet: "loading",
@@ -236,7 +236,10 @@ test("a sign-in names a phone with no passkey, one with no screen lock, and a pa
 
   const unlocked = createEngineClient(fakeNative(null, coded("WalletEngineNoScreenLock")).native)
   const noScreenLock = await unlocked.signInWithPasskey()
-  assert.equal(noScreenLock && !noScreenLock.ok && noScreenLock.failure.code, "passkey.noScreenLock")
+  assert.equal(
+    noScreenLock && !noScreenLock.ok && noScreenLock.failure.code,
+    "passkey.noScreenLock",
+  )
   assert.equal(noScreenLock && !noScreenLock.ok && noScreenLock.failure.report, undefined)
 
   const { native, post } = fakeNative(null, coded("WalletEnginePageNotLoaded"))

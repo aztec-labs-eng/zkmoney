@@ -4,17 +4,24 @@ export const copy = {
   withdrawToL1Wallet: "Withdraw {amount} to {name}",
   /** The cross that empties the field. */
   clear: "Clear",
-  /** The field's placeholder, which says it finds and sends. */
+  /** The field's placeholder, which says it finds and sends. It is all a screen reader reads of it. */
   placeholder: "Search or send",
-  /** Over the commands the empty search offers to type. */
-  tryTyping: "Try typing",
-  /** What VoiceOver reads after an example. A tap types it, and sends nothing. */
-  exampleHint: "Types it into the search",
-  /** The commands, as typed. `{tag}` is the contact last paid, `{name}` a saved wallet's name. */
+  /**
+   * What the empty field shows in turn after its placeholder, as typed. `{tag}` is the contact last
+   * paid, `{name}` a saved wallet's name.
+   */
   examples: {
     send: "send 10 to @{tag}",
-    /** With no contact yet, the chip types up to the @ and leaves the tag to the person. */
-    sendAnyone: { label: "send 10 to @…", typed: "send 10 to @" },
+    /** With no contact yet, the tag is left to the person. */
+    sendAnyone: "send 10 to @…",
+    /** A typed request, which makes a request link. */
+    request: "request 20",
     withdraw: "withdraw 20 to {name}",
+    /** With saved wallets but none with a name to type. It lists them all. */
+    withdrawAny: "withdraw 20",
+    /** Finds the contact. */
+    person: "@{tag}",
+    /** A setting's words, which find Settings. */
+    setting: "hide balance",
   },
 }

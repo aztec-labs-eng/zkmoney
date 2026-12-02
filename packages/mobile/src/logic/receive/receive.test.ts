@@ -112,7 +112,7 @@ test("picks out an address's first 7 and last 5 characters", () => {
 
 test("a request link is paid once its paying transfer succeeds, or its request is paid", () => {
   const base = { ts: 0, direction: "in", pending: false, title: "", amount: "+$25.00" } as const
-  const open: ActivityItem = { ...base, id: "r1", kind: "request", paid: false }
+  const open: ActivityItem = { ...base, id: "r1", kind: "request", paid: false, link: true }
   const paid: ActivityItem = { ...open, paid: true }
   const transfer: ActivityItem = {
     ...base,

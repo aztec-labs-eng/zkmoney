@@ -126,11 +126,10 @@ export function personOf(contacts: EngineContacts | undefined, person: Person) {
   }
 }
 
-type Transfer = Extract<ActivityItem, { kind: "transfer" }>
 /** A payment a chat shows: a transfer with a person, or a withdrawal to or deposit from a wallet. */
 type ChatItem = Extract<ActivityItem, { kind: "transfer" | "withdrawal" | "deposit" }>
 
-/** A payment as a chat shows it. */
+/** A payment as a wallet page's chat shows it. */
 export interface ChatLine {
   item: ChatItem
   /** The label over the day's bubbles. */
@@ -141,16 +140,6 @@ export interface ChatLine {
   amount: string
   time: string
   memo?: string
-}
-
-/** The transfers with someone, oldest first: those to or from their tag or their account. */
-export function chatOf(items: readonly ActivityItem[], person: Person, now: number): ChatLine[] {
-  const address = person.address?.toLowerCase()
-  const withThem = (item: ActivityItem): item is Transfer =>
-    item.kind === "transfer" &&
-    (item.counterparty.tag === person.tag ||
-      (!!address && item.counterparty.address?.toLowerCase() === address))
-  return chatLines(items.filter(withThem), now)
 }
 
 /** Payments as chat bubbles, oldest first. */
