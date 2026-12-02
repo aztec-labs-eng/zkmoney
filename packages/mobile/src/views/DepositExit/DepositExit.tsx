@@ -35,7 +35,7 @@ export function DepositExit({
   const offered = deposit.stage === "stuck" && deposit.exit
   return (
     <Card padding={space[24]} style={styles.card}>
-      {failure && <FailureMessage failure={failure} />}
+      {failure && <FailureMessage failure={failure} reports={engine.reports} />}
       {offered && asking && (
         <View style={styles.hero}>
           <GradientSpinner />

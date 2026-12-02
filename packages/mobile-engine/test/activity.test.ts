@@ -363,6 +363,7 @@ describe("a withdrawal", () => {
     const [named] = activityItems([withdrawal("Old name")], url, {
       rows: [],
       contacts: [saved("etherfi")],
+      now: 0,
     })
     expect(named).toMatchObject({
       kind: "withdrawal",
@@ -374,6 +375,7 @@ describe("a withdrawal", () => {
     const [unnamed] = activityItems([withdrawal(sentWith)], url, {
       rows: [],
       contacts: [saved("External Wallet")],
+      now: 0,
     })
     expect(unnamed).toMatchObject({ title: sentWith })
   })
@@ -436,6 +438,7 @@ describe("openActivity", () => {
       nodeUrl: "https://node.test",
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       chainClock: chainClock.readonly,
+      clock: memoryStore(0).readonly,
     })
     return { activity, chainClock }
   }
