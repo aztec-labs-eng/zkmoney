@@ -1,5 +1,5 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { Fragment, useRef } from "react"
+import { Fragment, useRef, type ReactNode } from "react"
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from "react-native"
 import { ChatBubble, EmptyState, space, Text, usePalette } from "@obsidion/mobile-ds"
 import type { ChatLine } from "../../logic/contacts/contacts"
@@ -15,18 +15,56 @@ interface Props {
   onOpen(item: ActivityItem): void
 }
 
-/**
- * The payments on a contact or wallet page, as chat bubbles under their days. It fills the space
- * between the page's head and Send, scrolls on its own, and keeps the latest payment in view. With no
- * payments, its empty state shows from the top. Android runs a scroll before the layout that asked
- * for it reaches the screen, so the scroll waits a frame.
- */
+/** A payment's pill and ticks, as the web's chat draws a transfer's. */
+const bubbleOf = ({ side, state }: ChatLine) =>
+  state === "failed"
+    ? ({ icon: "reply-slash", tone: "error", struck: true, tick: "none" } as const)
+    : state === "pending"
+    ? ({ icon: "clock-outline", tone: "plain", tick: "sent" } as const)
+    : ({ icon: side === "right" ? "forward" : "reply", tone: "plain", tick: "mined" } as const)
+
+/** The payments on a wallet page, as chat bubbles under their days, in a `ChatScroll`. */
 export function ChatList({ chat, me, them, onOpen }: Props) {
+  return (
+    <ChatScroll empty={chat.length === 0}>
+      {chat.length === 0 && (
+        <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+      )}
+      {chat.map((line, i) => (
+        <Fragment key={line.item.id}>
+          {chat[i - 1]?.day !== line.day && (
+            <Text variant="captionMed" tone="secondary" align="center">
+              {line.day}
+            </Text>
+          )}
+          <ChatBubble
+            side={line.side}
+            {...bubbleOf(line)}
+            label={line.label}
+            amount={line.amount}
+            memo={line.memo}
+            time={line.time}
+            avatar={line.side === "right" ? me : them}
+            accessibilityLabel={contactsCopy.chat.open}
+            onPress={() => onOpen(line.item)}
+          />
+        </Fragment>
+      ))}
+    </ChatScroll>
+  )
+}
+
+/**
+ * A chat's bubbles on a contact or wallet page. It fills the space between the page's head and its
+ * buttons, scrolls on its own, and keeps the latest bubble in view. With no bubbles (`empty`), its
+ * empty state shows from the top. Android runs a scroll before the layout that asked for it reaches
+ * the screen, so the scroll waits a frame.
+ */
+export function ChatScroll({ empty, children }: { empty: boolean; children: ReactNode }) {
   const scroll = useRef<ScrollViewInstance>(null)
   const { color } = usePalette()
   const toEnd = () => {
-    if (chat.length > 0)
-      requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
+    if (!empty) requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
   }
   const fade = (to: "top" | "bottom") => (
     <View
@@ -52,29 +90,7 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
         onLayout={toEnd}
         onContentSizeChange={toEnd}
       >
-        {chat.length === 0 && (
-          <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
-        )}
-        {chat.map((line, i) => (
-          <Fragment key={line.item.id}>
-            {chat[i - 1]?.day !== line.day && (
-              <Text variant="captionMed" tone="secondary" align="center">
-                {line.day}
-              </Text>
-            )}
-            <ChatBubble
-              side={line.side}
-              state={line.state}
-              label={line.label}
-              amount={line.amount}
-              memo={line.memo}
-              time={line.time}
-              avatar={line.side === "right" ? me : them}
-              accessibilityLabel={contactsCopy.chat.open}
-              onPress={() => onOpen(line.item)}
-            />
-          </Fragment>
-        ))}
+        {children}
       </ScrollView>
       {fade("top")}
       {fade("bottom")}

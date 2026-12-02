@@ -1,6 +1,6 @@
 import { AztecPaymentRequestCodec, ConnectBackCodec } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
-import { webXmtpCodecs } from "../../../src/platform/xmtp/codecs"
+import { webXmtpCodecs } from "../../../src/opfs/xmtp/codecs"
 
 const typeString = (c: {
   authorityId: string

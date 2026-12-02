@@ -377,6 +377,13 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     kind: "link",
     amount: "12.5",
   })
+  // A send that paid a contact's request pays that request again, for the amount it sent.
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo", requestId: "r1" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+    request: { id: "r1", amount: "25" },
+  })
   const address = `0x${"ab".repeat(20)}`
   assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })

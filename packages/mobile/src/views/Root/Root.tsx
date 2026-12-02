@@ -58,7 +58,7 @@ import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
-import { PaySheet, draftSend, type PayTo } from "../PaySheet/PaySheet"
+import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -72,6 +72,7 @@ import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
 import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
 import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
 import { Shell } from "../Shell/Shell"
+import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
@@ -112,14 +113,15 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
- * detail, or the pay sheet with the account it opened on, since it outlives a page that loses the
- * account.
+ * detail, an open request's from its bubble, or the pay sheet with the account it opened on, since
+ * it outlives a page that loses the account.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
+  | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
 
 /**
@@ -177,6 +179,8 @@ export function Root({
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
+  const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
+  const asked = askedSheet?.request
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /**
@@ -431,6 +435,13 @@ export function Root({
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
+  // iOS ended.
+  const account = screen.name === "home" ? screen.account : paying?.account
+  // The request's sheet follows its bubble, and goes once the request is no longer open.
+  const askedLine =
+    asked &&
+    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   const where: Where = { tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
@@ -439,7 +450,11 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          sheet: !!(pageSheet || scanning || signUp),
+          sheet: !!(
+            (pageSheet?.kind === "request" ? askedLine?.request : pageSheet) ||
+            scanning ||
+            signUp
+          ),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -471,15 +486,12 @@ export function Root({
   }
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
-  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
-  // iOS ended.
-  const account = screen.name === "home" ? screen.account : paying?.account
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
-    draftSend(engine, to, { amount: to.amount ?? "", note: "" }, account.balance)
+    draftSend(engine, to, openingForm(to), account.balance)
   }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
@@ -551,6 +563,16 @@ export function Root({
         item={opened}
         onClose={() => closeSheet(detail)}
         contact={contact}
+      />
+    ) : asked && askedLine?.request ? (
+      <RequestSheet
+        engine={engine}
+        line={askedLine}
+        request={askedLine.request}
+        who={asked.who}
+        canPay={asked.canPay}
+        onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
+        onClose={() => closeSheet(askedSheet)}
       />
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
@@ -680,8 +702,9 @@ export function Root({
                   person={person}
                   onBack={() => setOver(undefined)}
                   onRemoved={openContacts}
-                  onSend={(tag) => pay({ kind: "tag", tag })}
+                  onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
                   onOpen={openDetail}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
               )
             )

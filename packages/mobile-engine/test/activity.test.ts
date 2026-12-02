@@ -86,16 +86,19 @@ const link = (canShare: boolean): FeedItem => ({
   paylinkStatus: canShare ? "awaitingClaim" : "claimed",
 })
 
-const request = (role: "outgoingLink" | "incoming"): FeedItem => ({
+const request = (
+  role: "outgoingLink" | "outgoingContact" | "incoming",
+  detected = false,
+): FeedItem => ({
   id: `req-${role}`,
   ts: 4_000,
   direction: "in",
   pending: true,
   kind: "request",
-  request: { id: `req-${role}`, note: "rent" } as PaymentRequest,
+  request: { id: `req-${role}`, note: "rent", contactTag: "alice" } as PaymentRequest,
   role,
   amount: { atomic: 5n * DAI, decimals: 18 },
-  detected: false,
+  detected,
 })
 
 const paidLink = (fulfillmentTxHash?: string): FeedItem => ({
@@ -276,32 +279,31 @@ describe("activityItems", () => {
     expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
-  it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
-    expect(activityItems([paidLink(), request("outgoingLink"), request("incoming")], url)).toEqual([
-      {
-        id: "req-paid",
-        ts: 5_000,
-        direction: "in",
-        pending: false,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.paid,
-        kind: "request",
-        paid: true,
-      },
-      {
-        id: "req-outgoingLink",
-        ts: 4_000,
-        direction: "in",
-        pending: true,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.unpaid,
-        note: "rent",
-        kind: "request",
-        paid: false,
-      },
+  it("lists the requests the account made, links and to contacts, and none a contact sent", () => {
+    const made = [
+      request("outgoingLink"),
+      request("outgoingContact"),
+      request("incoming"),
+      paidLink(),
+    ]
+    const listed = activityItems(made, url).map((item) =>
+      item.kind === "request"
+        ? [item.id, item.amount, item.pending, item.paid, item.link, item.note]
+        : item.kind,
+    )
+    expect(listed).toEqual([
+      ["req-paid", "+$5.00", false, true, true, undefined],
+      ["req-outgoingLink", "+$5.00", true, false, true, "rent"],
+      ["req-outgoingContact", "+$5.00", true, false, false, "rent"],
     ])
+  })
+
+  it("marks a request link whose payment the page has seen", () => {
+    const [seen, unseen] = [request("outgoingLink", true), request("outgoingLink")].map(
+      (item) => activityItems([item], url)[0],
+    )
+    expect(seen).toMatchObject({ kind: "request", detected: true })
+    expect(unseen).not.toHaveProperty("detected")
   })
 
   it("lists a link paid by a receive it holds as that transfer, with its payer and hash", () => {
@@ -436,6 +438,7 @@ describe("openActivity", () => {
       links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       chainClock: chainClock.readonly,
+      clock: memoryStore(1).readonly,
     })
     return { activity, chainClock }
   }
