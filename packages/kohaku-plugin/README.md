@@ -11,7 +11,10 @@ account and who pays for its L2 txs:
 - `params.account` opens the account. `passkeyAccount(prompt, passkey)` opens an existing zk.money
   account with its passkey; a browser host passes `windowPasskeyPrompt(rpId)` as the prompt, because
   Kohaku's host has no signer. `keystoreAccount(host.keystore, { index })` derives the signing key
-  and the master secret under `m/31339'/1'/{index}'` and signs with no prompt.
+  and the master secret under `m/31339'/1'/{index}'` and signs with no prompt. Any other Aztec
+  account contract works too: a source returns its contract, secret key, salt, simulation stub and
+  deposit secret, and the plugin deploys it on first use. `schnorrKeystoreAccount(host.keystore)` is
+  a Schnorr account derived under `m/31339'/2'/{index}'`.
 - `params.sponsorship` pays for the account's L2 txs. `claimFpcSponsorship()` is zk.money's
   ClaimFPC, for an account with a zk.money name. An account without a name brings an Aztec fee
   payment method, such as `sponsoredFpcSponsorship()` on testnet.

@@ -33,7 +33,6 @@ import {
   getBroadcasterArtifact,
   selfSipaNonce,
   sipaFactoryOf,
-  type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import type { Address, PublicClient } from "viem"
@@ -41,8 +40,9 @@ import type { ZkMoneySponsorship } from "./sponsorship"
 
 export interface SelfSipaDeps {
   wallet: ObsidionWallet
-  account: ObsidionAccount
-  masterSecret: Fr
+  account: { getAddress(): AztecAddress }
+  /** The secret the account's own deposit addresses derive from. */
+  depositSecret: Fr
   /** The L1 account that can recover a deposit the relayer never sweeps. */
   recoveryAccount: Address
   tuple: OxideEnvTuple
@@ -62,7 +62,7 @@ export async function announceSelfSipa(deps: SelfSipaDeps): Promise<Address> {
   const user = deps.account.getAddress()
   const l2Token = requireTupleField(tuple, "l2Token")
   const day = await chainEpochDay(wallet)
-  const selfSipaKey = deriveSelfSipaKey(deps.masterSecret)
+  const selfSipaKey = deriveSelfSipaKey(deps.depositSecret)
   const salts = new Set(
     (await fetchSipaEvents(wallet, AztecAddress.fromStringUnsafe(l2Token), user)).map((event) =>
       event.sharedSecretSalt.toString(),
@@ -71,7 +71,7 @@ export async function announceSelfSipa(deps: SelfSipaDeps): Promise<Address> {
   let slot = 0
   while (salts.has(deriveSelfSipaSecret(selfSipaKey, day, selfSipaNonce(slot)).toString())) slot++
   const { sipaAddress, sipaArgs, intent, resolution } = await new SipaSelfResolver(
-    selfSipaResolverKeys(deps.masterSecret),
+    selfSipaResolverKeys(deps.depositSecret),
   ).resolveAddress({
     protocol: tuple.sipaRecoveryProtocol ?? "legacy-eoa",
     user,

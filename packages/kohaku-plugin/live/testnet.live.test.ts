@@ -13,13 +13,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { createPublicClient, createWalletClient, erc20Abi, http, type Address } from "viem"
-import { english, generateMnemonic, privateKeyToAccount } from "viem/accounts"
+import { english, generateMnemonic, generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { describe, expect, it } from "vitest"
 import {
   createZkMoneyBroadcaster,
   createZkMoneyPlugin,
   keystoreAccount,
+  schnorrKeystoreAccount,
   sponsoredFpcSponsorship,
   type ZkMoneyPluginParams,
 } from "../src"
@@ -31,7 +32,13 @@ const NODE = process.env.AZTEC_NODE_URL ?? "https://testnet-v6.rpc2.aztec-labs.c
 const RPC = process.env.SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com"
 const KEY_FILE =
   process.env.KOHAKU_SEPOLIA_KEY_FILE ?? join(homedir(), ".capy/work/kohaku-spike/sepolia.key")
-const STATE = process.env.KOHAKU_TESTNET_STATE ?? join(homedir(), ".capy/work/kohaku-spike/testnet")
+/** `schnorr` runs a Schnorr account instead of a zk.money account; both come from the keystore. */
+const ACCOUNT = process.env.KOHAKU_TESTNET_ACCOUNT ?? "zkmoney"
+/** Where a private transfer goes, when set: an Aztec address or a zk.money name. */
+const TRANSFER_TO = process.env.KOHAKU_TESTNET_TRANSFER_TO
+const STATE =
+  process.env.KOHAKU_TESTNET_STATE ??
+  join(homedir(), `.capy/work/kohaku-spike/testnet${ACCOUNT === "zkmoney" ? "" : `-${ACCOUNT}`}`)
 const TST = "0x6b9ef1a089feeff90695ac7cf19be39f4b8a0334" as Address
 
 /** The plugin's storage, kept on disk between runs. */
@@ -54,7 +61,9 @@ interface Progress {
   balanceBefore?: string
   shieldTx?: string
   unshieldTx?: string
-  recipientBefore?: string
+  transferTx?: string
+  /** A fresh L1 address per unshield, so another release to the same address cannot pass for it. */
+  unshieldRecipient?: Address
   timings: Record<string, number>
   /** Requests that bypassed the host, by phase and host name. */
   leaks?: Record<string, Record<string, number>>
@@ -133,7 +142,10 @@ describe("zk.money Kohaku plugin on testnet, without a name", () => {
       const params: ZkMoneyPluginParams = {
         profileUrl: PROFILE,
         nodeApiKey: process.env.STAGING_AZTEC_NODE_API_KEY,
-        account: keystoreAccount(host.keystore),
+        account:
+          ACCOUNT === "schnorr"
+            ? schnorrKeystoreAccount(host.keystore)
+            : keystoreAccount(host.keystore),
         sponsorship: sponsoredFpcSponsorship(),
       }
       const time = async <T>(label: string, run: () => Promise<T>): Promise<T> => {
@@ -194,11 +206,32 @@ describe("zk.money Kohaku plugin on testnet, without a name", () => {
         )
         phase("sweep")
 
-        const recipient = payer.account.address
+        if (TRANSFER_TO && !progress.transferTx) {
+          const operation = await time("prepareTransferMs", () =>
+            plugin.prepareTransfer({ asset, amount: unit / 2n }, TRANSFER_TO),
+          )
+          phase("prepareTransfer")
+          const broadcaster = createZkMoneyBroadcaster(host.network, {
+            nodeUrl: NODE,
+            nodeApiKey: process.env.STAGING_AZTEC_NODE_API_KEY,
+          })
+          const before = (await plugin.balance([asset]))[0]!.amount
+          progress.transferTx = (await broadcaster.broadcast(operation)).txHash
+          save()
+          // The PXE sees the transfer's spent notes only once it is mined; until then the next
+          // private operation would spend them again.
+          await time("transferMinedMs", () =>
+            until(
+              async () => (await plugin.balance([asset]))[0]!.amount,
+              (amount) => amount < before,
+              10,
+            ),
+          )
+        }
         if (!progress.unshieldTx) {
-          progress.recipientBefore = (await tstOf(recipient)).toString()
+          progress.unshieldRecipient = privateKeyToAccount(generatePrivateKey()).address
           const operation = await time("prepareUnshieldMs", () =>
-            plugin.prepareUnshield({ asset, amount: unit }, recipient),
+            plugin.prepareUnshield({ asset, amount: unit }, progress.unshieldRecipient!),
           )
           phase("prepareUnshield")
           const broadcaster = createZkMoneyBroadcaster(host.network, {
@@ -209,11 +242,10 @@ describe("zk.money Kohaku plugin on testnet, without a name", () => {
           progress.unshieldTx = txHash
           save()
         }
-        const before = BigInt(progress.recipientBefore ?? "0")
         const released = await time("l1ReleaseMs", () =>
           until(
-            () => tstOf(recipient),
-            (balance) => balance > before,
+            () => tstOf(progress.unshieldRecipient!),
+            (balance) => balance > 0n,
             90,
           ),
         )
@@ -227,14 +259,14 @@ describe("zk.money Kohaku plugin on testnet, without a name", () => {
           shieldTx: progress.shieldTx,
           unshieldTx: progress.unshieldTx,
           balanceAfterSweep: shielded!.amount.toString(),
-          l1Released: (released - before).toString(),
+          l1Released: released.toString(),
           timings: progress.timings,
           storage: { held: storage.held(), keys: storage.data.size },
           hostCalls: tally(hostCalls),
           leaks: progress.leaks,
         }
         console.log(`KOHAKU_TESTNET_REPORT ${JSON.stringify(report)}`)
-        expect(released).toBeGreaterThan(before)
+        expect(released).toBeGreaterThan(0n)
       } finally {
         globalThis.fetch = realFetch
         storage.save()

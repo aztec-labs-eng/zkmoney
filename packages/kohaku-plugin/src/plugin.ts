@@ -45,7 +45,6 @@ import {
   resolveSipaAddress,
   type ContractName,
   type IContractServiceStorage,
-  type ObsidionAccount,
 } from "@obsidion/sdk"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import { OxidePortalContract } from "@oxide/l1-contracts/oxide_portal.js"
@@ -61,7 +60,7 @@ import {
 import { mainnet, sepolia } from "viem/chains"
 import { assetIdOf, rowOf, shieldRouteOf } from "./assets"
 import { deferringNode } from "./deferredSubmit"
-import type { ZkMoneyAccountSource } from "./account"
+import { hostAztecAccount, type ActingAccount, type ZkMoneyAccountSource } from "./account"
 import {
   bridgeIn,
   planBridgeOut,
@@ -155,7 +154,7 @@ function artifactMemo(): IContractServiceStorage {
 
 interface Tokens {
   wallet: ObsidionWallet
-  account: ObsidionAccount
+  account: ActingAccount
   tokens: Map<string, Promise<TokenService>>
 }
 
@@ -167,7 +166,8 @@ interface Session extends Tokens {
   manifestUrl: string
   /** Each bridge of the pinned deployment, by its L2 token. */
   bridges: Map<string, OxideEnvTuple>
-  msk: Fr
+  /** The secret the account's deposit keys derive from: a zk.money account's master secret. */
+  depositSecret: Fr
   recoveryAccount: Address
   l1ChainId: number
   tuple: OxideEnvTuple
@@ -262,11 +262,20 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       },
     )
 
-    const { masterSecret: msk, signer } = await params.account.open()
-    const account = await wallet.createObsidionAccount(msk, signer)
+    const keys = await params.account.open()
+    const { account, depositSecret }: { account: ActingAccount; depositSecret: Fr } =
+      "masterSecret" in keys
+        ? {
+            account: await wallet.createObsidionAccount(keys.masterSecret, keys.signer),
+            depositSecret: keys.masterSecret,
+          }
+        : {
+            account: await hostAztecAccount(wallet, keys, params.sponsorship),
+            depositSecret: keys.depositSecret,
+          }
     const recoveryAccount = predictAccountAddressLocally(
       tuple.accountFactory as Address,
-      deriveBootstrapKey(msk).address,
+      deriveBootstrapKey(depositSecret).address,
     )
     const tokens: Tokens = { wallet, account, tokens: new Map() }
     const db = openDatabase(kohakuDatabaseBackend(store, "zkmoney-wallet"))
@@ -275,7 +284,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       records: createSipaDeposits({ db, account: true, now: Date.now }),
       wallet,
       account,
-      msk,
+      depositSecret,
       recoveryAccount,
       tuple,
       rows,
@@ -293,7 +302,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       across,
       manifestUrl: version.oxide.manifestUrl,
       bridges,
-      msk,
+      depositSecret,
       recoveryAccount,
       l1ChainId,
       tuple,
@@ -367,7 +376,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
   /** A name resolves through the resolver; the account's own deposit address derives from its keys. */
   const depositAddressOf = async (s: Session, to?: ZkMoneyAccountId): Promise<Address> => {
     if (to === undefined || to.toLowerCase() === s.account.getAddress().toString().toLowerCase()) {
-      return announceSelfSipa({ ...s, masterSecret: s.msk, sponsorship: params.sponsorship })
+      return announceSelfSipa({ ...s, sponsorship: params.sponsorship })
     }
     if (to.startsWith("0x")) throw new InvalidAddressError(to)
     if (!s.tuple.sipaResolver) throw new Error("the pinned deployment publishes no SIPA resolver")
@@ -489,7 +498,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
             deployment: s.deployment,
             tuple: s.tuple,
             from: s.account.getAddress(),
-            masterSecret: s.msk,
+            depositSecret: s.depositSecret,
             recoveryAccount: s.recoveryAccount,
           },
           crossChain,

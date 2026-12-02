@@ -80,6 +80,20 @@ was released after about 24 minutes. The release waits for the epoch proof, whic
 time. The global-fetch trap caught 2 requests, both to the TEE fleet during `prepareUnshield`. Boot,
 balance and the sweep caught none.
 
+A Schnorr account ran the same flow (`KOHAKU_TESTNET_ACCOUNT=schnorr`): `schnorrKeystoreAccount`
+over the same kind of keystore, deployed on first use and paid for by SponsoredFPC.
+
+| Step                                                                      | Time           |
+| ------------------------------------------------------------------------- | -------------- |
+| Boot, with the account's deployment                                       | 20.2 s         |
+| Boot once deployed                                                        | 4.1 s          |
+| `prepareShield` of 5 TST, the announcement signed by the Schnorr account  | 30.5 s         |
+| From the mined L1 transfer until `balance` shows 4.75 TST                 | 66 s           |
+| `prepareTransfer` of 0.5 TST to the zk.money account above, TEE co-signed | 16.9 s         |
+| `prepareUnshield` of 1 TST                                                | 14.8 to 24.8 s |
+
+The trap caught the same 2 TEE requests for each of the transfer and the unshield, and nothing else.
+
 ### Testnet in a browser
 
 `pnpm demo` serves a page that hosts the plugin the way a wallet does: a `MnemonicKeystore` in the
@@ -223,24 +237,38 @@ The CRS is not in the bundle. On the first proof, bb.js downloads 2^19 compresse
 `assert`, `util` and `path` polyfills and two shims (`@crate-crypto/node-eth-kzg`, `node:module`),
 as the web wallet has.
 
-## Accounts without a name
+## Any account, with or without a name
 
-A zk.money account is an Aztec account contract whose address commits to its master secret and its
-P-256 keys. A name is a separate registration on L1. So the plugin takes three things from the
-wallet:
+The plugin acts for a zk.money account or for any Aztec account contract, such as Schnorr or ECDSA.
+A zk.money name is a separate registration on L1, so it is optional too. The plugin takes three
+things from the wallet:
 
-- **The account** (`params.account`): a source that returns the master secret and a signer.
-  `passkeyAccount` and `keystoreAccount` are the two built-in sources (see [Keys](#3-keys)).
-- **Who pays** (`params.sponsorship`). zk.money's ClaimFPC admits an account on its registered rail
-  only after the account's name registration minted the rail's subscription. An account without a
-  name brings an Aztec fee payment method instead. `sponsoredFpcSponsorship()` uses the SponsoredFPC
-  that Aztec deploys on testnet. Mainnet has no free sponsor, so there a wallet brings a paymaster
-  or fee juice.
+- **The account** (`params.account`): a source that returns either a zk.money account's master
+  secret and signer, or another account's contract, secret key, salt, simulation stub and deposit
+  secret. `passkeyAccount` and `keystoreAccount` open zk.money accounts (see [Keys](#3-keys)).
+  `schnorrKeystoreAccount` derives a Schnorr account from the keystore under `m/31339'/2'/{index}'`.
+- **Who pays** (`params.sponsorship`). zk.money's ClaimFPC admits a zk.money account on its
+  registered rail only after the account's name registration minted the rail's subscription, and it
+  whitelists only the zk.money account class. Any other account, and a zk.money account without a
+  name, brings an Aztec fee payment method instead. `sponsoredFpcSponsorship()` uses the
+  SponsoredFPC that Aztec deploys on testnet. Mainnet has no free sponsor, so there a wallet brings
+  a paymaster or Fee Juice.
 - **The TEE fleet** (`params.enclaveUrl`), which overrides the manifest's enclave URL. The client
   pins only an enclave that the portal's TeeRegistry holds, so another host can proxy or mirror the
   fleet but cannot bring another key.
 
-**Shield to the account's own address** derives a SIPA from the master secret, as the web wallet
+**Another account contract.** Nothing in Oxide checks the account class: the TEE checks that the
+spender's address preimage derives the note owner and that its nullifier hiding key matches, and the
+token authorizes through authwits. So the plugin registers the account's contract and secret key in
+the PXE, hosts it in the wallet, deploys it on first use with the sponsorship, and resolves its
+spend metadata from its secret key. The SDK's `ObsidionWallet` gains a public `registerAccount` for
+this, and `accountSpendMetadataResolvers` serves both kinds of account. The wallet simulates an
+account through a stub for its class, which exists for zk.money, Schnorr and ECDSA accounts only, so
+a wallet's own contract does not simulate yet. The deposit keys (the stealth key, the account's own
+deposit addresses, the L1 recovery account) derive from a deposit secret the source returns: a
+zk.money account's master secret, or a separate keystore key.
+
+**Shield to the account's own address** derives a SIPA from the deposit secret, as the web wallet
 does for its own deposit addresses. No resolver takes part. Oxide's relayer sweeps an address only
 after an L2 broadcast announces it, so `prepareShield` sends that broadcast, paid by the
 sponsorship, and returns the L1 transfer when the broadcast is mined. Each self-shield costs one
@@ -252,9 +280,16 @@ signature. Aztec's signerless send (`NO_FROM`) takes one call only, so with any 
 method the account sends the announcement from its own entrypoint and signs it. A keystore account
 signs with no prompt. A passkey account would prompt once.
 
-**Unshield** is the same TEE-attested burn on both paths: `exitToL1PrivateSponsored` with ClaimFPC,
-`exitToL1Private` with a fee payment method. The claim of a swept deposit is a simulation, not a tx,
-so it needs no sponsor.
+**Transfer and unshield** are the same TEE-attested operations on both paths: the sponsored SDK
+calls with ClaimFPC, the plain ones with a fee payment method and the account's spend metadata. The
+claim of a swept deposit is a simulation, not a tx, so it needs no sponsor.
+
+**One private operation at a time.** The PXE learns that a note is spent only when the tx that
+spends it is mined, because the broadcaster, not the wallet, submits it. A second private operation
+prepared before the first is mined spends the same notes, and the node refuses it with
+`Existing nullifier`. The testnet run hit this with a transfer and an unshield back to back. A host
+waits for the first to be mined, or the wallet's proven-tx option (upstream change 8) records the
+spent notes as pending.
 
 ## Cross-chain shield and unshield
 
@@ -319,8 +354,10 @@ Aztec:
 
 zk.money (our packages):
 
-8. `ObsidionWallet.sendTx`: an option to prove and return the `Tx` without submitting it. The plugin
-   gets this today by building the wallet over a node proxy whose `sendTx` holds the tx and throws.
+8. `ObsidionWallet.sendTx`: an option to prove and return the `Tx` without submitting it, which
+   still records the tx as pending so the next send does not spend its notes again. The plugin gets
+   the proven tx today by building the wallet over a node proxy whose `sendTx` holds the tx and
+   throws, which records nothing.
 9. front-core: export `kvBackend`, and let `setupSipaDiscovery` run without `scans` when
    `historical` is set.
 10. `@obsidion/contracts`: let a front name the artifacts it may load, which drops the 11.9 MB of

@@ -14,6 +14,8 @@ export { KohakuKvStore } from "./kvStore"
 export {
   ZKMONEY_PURPOSE,
   keystoreAccount,
+  schnorrKeystoreAccount,
+  type AztecAccountKeys,
   type ZkMoneyAccountKeys,
   type ZkMoneyAccountSource,
 } from "./account"

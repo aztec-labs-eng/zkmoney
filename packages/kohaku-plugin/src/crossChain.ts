@@ -179,8 +179,8 @@ export async function quoteBridgeOut(
 export interface BridgeOutDeps extends BridgeOutQuoteDeps {
   wallet: ObsidionWallet
   from: AztecAddress
-  /** The account's master secret, which the escrow's recovery salt derives from. */
-  masterSecret: Fr
+  /** The secret the escrow's recovery salt derives from. */
+  depositSecret: Fr
   /** The L1 account that may recover what Across refunds to the escrow. */
   recoveryAccount: Address
 }
@@ -221,7 +221,7 @@ export async function planBridgeOut(
     relayerTip: quote.tip.relayerTip,
     recovery: {
       account: deps.recoveryAccount,
-      salt: deriveSwapEscrowRecoverySalt(deps.masterSecret, nonce),
+      salt: deriveSwapEscrowRecoverySalt(deps.depositSecret, nonce),
     },
     nonce,
   })

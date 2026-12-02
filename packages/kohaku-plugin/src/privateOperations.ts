@@ -7,15 +7,16 @@ import { EthAddress, type AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import type { AssetAmount, Kind } from "@kohaku-eth/plugins"
 import {
+  ObsidionAccount,
   txExpiresAtMs,
   type WithdrawalOptions,
   type ClaimSponsorContext,
-  type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex, PublicClient } from "viem"
+import type { ActingAccount } from "./account"
 import type { DeferringNode } from "./deferredSubmit"
 import type { ZkMoneySponsorship } from "./sponsorship"
 
@@ -40,12 +41,16 @@ export interface PrivateSendDeps {
   wallet: ObsidionWallet
   /** The token service of the asset's bridge, with its TEE signer set. */
   token: TokenService
-  account: ObsidionAccount
+  account: ActingAccount
   sponsorship: ZkMoneySponsorship
 }
 
 interface PaidSend {
-  resolveSpendMetadata: Awaited<ReturnType<ObsidionAccount["makeSpendMetadataResolver"]>>
+  userAccount: ActingAccount
+  resolveSpendMetadata: Awaited<ReturnType<ActingAccount["makeSpendMetadataResolver"]>>
+  resolveDepositSpendMetadata: Awaited<
+    ReturnType<ActingAccount["makeDepositSpendMetadataResolver"]>
+  >
   sendOptions: SendInteractionOptions
 }
 
@@ -54,26 +59,33 @@ async function hold(
   deps: PrivateSendDeps,
   fields: Pick<ZkMoneyPrivateOperation, "kind" | "asset" | "to">,
   send: {
-    sponsored(sponsor: ClaimSponsorContext): Promise<unknown>
+    sponsored(sponsor: ClaimSponsorContext, userAccount: ObsidionAccount): Promise<unknown>
     paid(options: PaidSend): Promise<{ txPromise: Promise<unknown> }>
   },
 ): Promise<ZkMoneyPrivateOperation> {
   const { wallet, account, sponsorship } = deps
-  const tx = await deps.deferring.capture(async () =>
-    sponsorship.kind === "claimFpc"
-      ? send.sponsored(
-          await sponsorship.context({ wallet, contractService: wallet.contractService }),
-        )
-      : (
-          await send.paid({
-            resolveSpendMetadata: await account.makeSpendMetadataResolver(),
-            sendOptions: {
-              from: account.getAddress(),
-              fee: { paymentMethod: await sponsorship.paymentMethod(wallet) },
-            },
-          })
-        ).txPromise,
-  )
+  const tx = await deps.deferring.capture(async () => {
+    if (sponsorship.kind === "claimFpc") {
+      if (!(account instanceof ObsidionAccount)) {
+        throw new Error("ClaimFPC sponsors zk.money accounts only; pass a fee payment method")
+      }
+      return send.sponsored(
+        await sponsorship.context({ wallet, contractService: wallet.contractService }),
+        account,
+      )
+    }
+    return (
+      await send.paid({
+        userAccount: account,
+        resolveSpendMetadata: await account.makeSpendMetadataResolver(),
+        resolveDepositSpendMetadata: await account.makeDepositSpendMetadataResolver(),
+        sendOptions: {
+          from: account.getAddress(),
+          fee: { paymentMethod: await sponsorship.paymentMethod(wallet) },
+        },
+      })
+    ).txPromise
+  })
   return {
     __type: "privateOperation",
     ...fields,
@@ -99,7 +111,6 @@ export function prepareUnshieldTx(
   const recipient = EthAddress.fromString(to)
   const amount = asset.amount.toString()
   const options = {
-    userAccount: deps.account,
     useRawAmount: true,
     withdrawal: deps.withdrawal ?? {
       tuple: deps.tuple,
@@ -111,8 +122,11 @@ export function prepareUnshieldTx(
     deps,
     { kind: "unshield", asset, to },
     {
-      sponsored: (sponsor) =>
-        deps.token.exitToL1PrivateSponsored(recipient, amount, sponsor, options),
+      sponsored: (sponsor, userAccount) =>
+        deps.token.exitToL1PrivateSponsored(recipient, amount, sponsor, {
+          ...options,
+          userAccount,
+        }),
       paid: (paid) => deps.token.exitToL1Private(recipient, amount, { ...options, ...paid }),
     },
   )
@@ -125,12 +139,13 @@ export function prepareTransferTx(
   to: AztecAddress,
 ): Promise<ZkMoneyPrivateOperation> {
   const amount = asset.amount.toString()
-  const options = { userAccount: deps.account, useRawAmount: true }
+  const options = { useRawAmount: true }
   return hold(
     deps,
     { kind: "transfer", asset, to: to.toString() },
     {
-      sponsored: (sponsor) => deps.token.sendTokenSponsored(to, amount, sponsor, options),
+      sponsored: (sponsor, userAccount) =>
+        deps.token.sendTokenSponsored(to, amount, sponsor, { ...options, userAccount }),
       paid: (paid) => deps.token.sendToken(to, amount, { ...options, ...paid }),
     },
   )

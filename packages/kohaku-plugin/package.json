@@ -17,6 +17,7 @@
     "demo": "vite --config demo/vite.config.ts"
   },
   "dependencies": {
+    "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",

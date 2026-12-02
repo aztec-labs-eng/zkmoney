@@ -1,17 +1,29 @@
 /**
- * The account a plugin instance acts for. A zk.money account is an Aztec account contract whose
- * address commits to its master secret and a set of P-256 keys, and which verifies a WebAuthn
- * envelope, so any holder of such a key and the master secret can act for it. A zk.money name is
- * optional: an account without one receives on its own deposit addresses, which need no resolver.
- * The plugin takes the source as a parameter, so a wallet can bring a passkey, a key from the Kohaku
- * keystore, or its own signer.
+ * The account a plugin instance acts for: a zk.money account, or any Aztec account contract. A
+ * zk.money account's address commits to its master secret and a set of P-256 keys, and it verifies a
+ * WebAuthn envelope, so any holder of such a key and the master secret can act for it. Another
+ * account, such as Schnorr or ECDSA, brings its contract and secret key, and the plugin deploys it
+ * on first use. Neither needs a zk.money name: an account without one receives on its own deposit
+ * addresses, which need no resolver. The plugin takes the source as a parameter, so a wallet can
+ * bring a passkey, a key from the Kohaku keystore, or its own account.
  */
-import { Fr } from "@aztec-labs/aztec.js/fields"
+import { NO_FROM, type Account, type AccountContract } from "@aztec-labs/aztec.js/account"
+import { Fq, Fr } from "@aztec-labs/aztec.js/fields"
+import { AccountManager, ContractInitializationStatus } from "@aztec-labs/aztec.js/wallet"
+import { SchnorrAccountContract } from "@aztec-labs/accounts/schnorr/lazy"
 import type { Keystore } from "@kohaku-eth/plugins"
 import { p256 } from "@noble/curves/p256"
-import { WebAuthnAlphaAuthProvider, type WebAuthnSignResult } from "@obsidion/sdk"
+import {
+  WebAuthnAlphaAuthProvider,
+  accountSpendMetadataResolvers,
+  type ObsidionAccount,
+  type ObsidionWallet,
+  type WebAuthnSignResult,
+} from "@obsidion/sdk"
 import { Buffer } from "buffer"
+import type { ZkMoneySponsorship } from "./sponsorship"
 
+/** A zk.money account. */
 export interface ZkMoneyAccountKeys {
   /** The root every key of the account derives from. */
   masterSecret: Fr
@@ -19,13 +31,102 @@ export interface ZkMoneyAccountKeys {
   signer: WebAuthnAlphaAuthProvider
 }
 
-export interface ZkMoneyAccountSource {
+/** Any Aztec account contract, with its signer inside `contract`. */
+export interface AztecAccountKeys {
+  contract: AccountContract
+  /** The account's Aztec secret key: its address and its note keys derive from it. */
+  secretKey: Fr
+  salt: Fr
+  /** The stub the wallet simulates the account's entrypoint with. */
+  simulateAs: "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
+  /**
+   * The secret the account's deposit keys derive from: its stealth key, its own deposit addresses
+   * and its L1 recovery account. Keep it stable, or its earlier deposit addresses stop deriving.
+   */
+  depositSecret: Fr
+}
+
+export interface ZkMoneyAccountSource<
+  K extends ZkMoneyAccountKeys | AztecAccountKeys = ZkMoneyAccountKeys | AztecAccountKeys,
+> {
   /** Opens the account; the plugin calls it once per session. */
-  open(): Promise<ZkMoneyAccountKeys>
+  open(): Promise<K>
+}
+
+/** The account as the plugin drives it: an Aztec account that resolves its own spend metadata. */
+export type ActingAccount = Account &
+  Pick<ObsidionAccount, "makeSpendMetadataResolver" | "makeDepositSpendMetadataResolver">
+
+/**
+ * Hosts `keys`' account in the wallet: registers its contract and secret key in the PXE, then
+ * deploys it on first use, paid by `sponsorship`. ClaimFPC admits only zk.money accounts, so the
+ * sponsorship must be a fee payment method.
+ */
+export async function hostAztecAccount(
+  wallet: ObsidionWallet,
+  keys: AztecAccountKeys,
+  sponsorship: ZkMoneySponsorship,
+): Promise<ActingAccount> {
+  if (sponsorship.kind !== "feePayment") {
+    throw new Error("ClaimFPC sponsors zk.money accounts only; pass a fee payment method")
+  }
+  const manager = await AccountManager.create(wallet, keys.secretKey, keys.contract, {
+    salt: keys.salt,
+  })
+  await wallet.registerContract(
+    manager.getInstance(),
+    await keys.contract.getContractArtifact(),
+    keys.secretKey,
+  )
+  const completeAddress = await manager.getCompleteAddress()
+  const account = keys.contract.getAccount(completeAddress)
+  wallet.registerAccount(account, keys.simulateAs)
+  const { initializationStatus } = await wallet.getContractMetadata(completeAddress.address)
+  if (initializationStatus !== ContractInitializationStatus.INITIALIZED) {
+    await (
+      await manager.getDeployMethod()
+    ).send({
+      from: NO_FROM,
+      fee: { paymentMethod: await sponsorship.paymentMethod(wallet) },
+    })
+  }
+  const { spend, deposit } = await accountSpendMetadataResolvers(keys.secretKey, completeAddress)
+  return Object.assign(account, {
+    makeSpendMetadataResolver: async () => spend,
+    makeDepositSpendMetadataResolver: async () => deposit,
+  })
 }
 
 /** zk.money's purpose: `0x7a6b`, "zk". */
 export const ZKMONEY_PURPOSE = 31339
+
+const bytesOf = (hex: string) => Buffer.from(hex.slice(2), "hex")
+
+/**
+ * A Schnorr account from the host's keystore under `m/31339'/2'/{index}'`: the Aztec secret key at
+ * `/0'`, the Schnorr signing key at `/1'` and the deposit secret at `/2'`. It signs with no prompt
+ * and is portable with the mnemonic.
+ */
+export function schnorrKeystoreAccount(
+  keystore: Keystore,
+  { index = 0 }: { index?: number } = {},
+): ZkMoneyAccountSource<AztecAccountKeys> {
+  const base = `m/${ZKMONEY_PURPOSE}'/2'/${index}'`
+  return {
+    async open() {
+      const [secret, signing, deposit] = await Promise.all(
+        ["0'", "1'", "2'"].map((leaf) => keystore.deriveAt(`${base}/${leaf}`)),
+      )
+      return {
+        contract: new SchnorrAccountContract(Fq.fromBufferReduce(bytesOf(signing!))),
+        secretKey: Fr.fromBufferReduce(bytesOf(secret!)),
+        salt: Fr.ZERO,
+        simulateAs: "schnorr",
+        depositSecret: Fr.fromBufferReduce(bytesOf(deposit!)),
+      }
+    },
+  }
+}
 
 /** The browser's `Buffer` polyfill has no `base64url` encoding. */
 const base64Url = (bytes: Buffer) =>
@@ -43,7 +144,7 @@ const sha256 = async (data: Uint8Array) =>
 export function keystoreAccount(
   keystore: Keystore,
   { index = 0, rpId = "kohaku.zk.money" }: { index?: number; rpId?: string } = {},
-): ZkMoneyAccountSource {
+): ZkMoneyAccountSource<ZkMoneyAccountKeys> {
   const base = `m/${ZKMONEY_PURPOSE}'/1'/${index}'`
   return {
     async open() {

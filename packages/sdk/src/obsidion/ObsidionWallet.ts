@@ -410,6 +410,15 @@ export class ObsidionWallet extends BaseWallet {
     this.accountTypes.set(address.toString(), type)
   }
 
+  /**
+   * Hosts an account that is not a zk.money account, such as a Schnorr or ECDSA account a wallet
+   * brings: its sends sign through `account`, and its simulations run on `type`'s stub. Register
+   * the account's contract and secret key in the PXE first.
+   */
+  public registerAccount(account: Account, type: Exclude<AlphaAccountType, "alpha">): void {
+    this.addAccount(account.getAddress(), account, type)
+  }
+
   protected async getAccountArtifact(): Promise<ContractArtifact> {
     return this.contractService.getArtifactForContract(this.getAccountContractName())
   }

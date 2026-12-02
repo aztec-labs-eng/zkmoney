@@ -23,12 +23,12 @@ import {
 import {
   DEFAULT_CONTRACTS,
   sipaNullifierHidingKey,
-  type ObsidionAccount,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, PublicClient } from "viem"
+import type { ActingAccount } from "./account"
 import type { KohakuKvStore } from "./kvStore"
 
 /** A `DatabaseBackend` over one map of the store: the wallet's records persist beside the PXE's. */
@@ -52,8 +52,9 @@ export interface DepositSyncDeps {
   db: Database
   records: SipaDeposits
   wallet: ObsidionWallet
-  account: ObsidionAccount
-  msk: Fr
+  account: Pick<ActingAccount, "getAddress" | "makeDepositSpendMetadataResolver">
+  /** The secret the account's stealth key derives from. */
+  depositSecret: Fr
   recoveryAccount: Address
   tuple: OxideEnvTuple
   rows: readonly SipaRow[]
@@ -66,7 +67,7 @@ export interface DepositSyncDeps {
 export function depositSync(deps: DepositSyncDeps) {
   const { db, records } = deps
   const recipient: AztecAddress = deps.account.getAddress()
-  const stealthKey = deriveStealthKey(deps.msk)
+  const stealthKey = deriveStealthKey(deps.depositSecret)
   let discovery: Promise<unknown> | undefined
 
   return async (): Promise<{ scan: SipaScanResult; claim: SipaClaimResult }> => {
