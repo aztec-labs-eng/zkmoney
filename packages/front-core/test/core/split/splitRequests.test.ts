@@ -55,6 +55,17 @@ describe("splitWithRequestStates", () => {
     expect(reorged?.shares.map((s) => s.state)).toEqual(["owed", "paidOutside", "owed"])
   })
 
+  it("keeps a share paid another way while its request reads unpaid, since nothing undoes a confirm", () => {
+    const unseen = read(["fulfilled", "pending", "pending"]).map(
+      ({ paidOutside: _paidOutside, ...r }) => r,
+    )
+    expect(splitWithRequestStates(split, 0, unseen)?.shares.map((s) => s.state)).toEqual([
+      "paid",
+      "paidOutside",
+      "owed",
+    ])
+  })
+
   it("ignores another split's requests", () => {
     expect(splitWithRequestStates(split, 1, read(["fulfilled", "fulfilled", "fulfilled"]))).toBe(
       undefined,

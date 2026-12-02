@@ -51,7 +51,8 @@ export function splitShareRows(
 /**
  * Split `index` with each share in the state its request reads, or undefined when every share
  * already reads so. A request the requester confirmed reads paid another way; any other paid
- * request reads paid.
+ * request reads paid. A share paid another way stays so: nothing undoes a confirm, so a request read
+ * before this device took another device's confirm never turns the share back to owed.
  */
 export function splitWithRequestStates(
   split: Split,
@@ -64,7 +65,7 @@ export function splitWithRequestStates(
   let changed = false
   const shares = split.shares.map((share, i) => {
     const row = rows.get(i)
-    if (!row) return share
+    if (!row || share.state === "paidOutside") return share
     const state: ShareState =
       row.status !== "fulfilled" ? "owed" : row.paidOutside ? "paidOutside" : "paid"
     if (state === share.state) return share

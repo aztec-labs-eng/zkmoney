@@ -325,13 +325,18 @@ export async function confirmSharePaid(
 }
 
 /**
- * The requester stops asking: nobody pays split `index` any more. The cancelled split and its owed
- * shares' cancelled requests commit in one write, with a newer version another device published, and
- * it publishes once they have.
+ * The requester stops asking: nobody pays split `index` any more. Each share keeps the paid state
+ * its request holds, a confirm not published yet included. The cancelled split and its owed shares'
+ * cancelled requests commit in one write, with a newer version another device published, and it
+ * publishes once they have.
  */
 export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
   const kit = await signerKitOf(session)
-  const next = await nextVersion(session, kit, index, (split) => ({ ...split, cancelled: true }))
+  const requests = await session.requests.all()
+  const next = await nextVersion(session, kit, index, (split) => ({
+    ...(splitWithRequestStates(split, index, requests) ?? split),
+    cancelled: true,
+  }))
   await session.db.write(async (w) => {
     if (next.ahead) await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
     await save(session, next, w)
@@ -369,12 +374,12 @@ export async function sendShareAgain(
 const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
 
 /**
- * The account's split Tasks. Once per session, `splitsRebuild` reads again the splits the Store
- * holds that someone still owes, then the ones past the highest it holds, at most 64 reads a pass.
- * Each version it reads is adopted with its share requests: what a new device has never seen, a split
- * another device made since, and what another device did to a held one. `splitsPublish` publishes a
- * split's next version whenever a share's request reads paid, or unpaid after a reorg, so payers see
- * it.
+ * The account's split Tasks. Once per session, `splitsRebuild` reads the splits past the highest one
+ * the Store holds, then reads again the held splits someone still owes, newest first, at most 64 reads
+ * in all a pass. Each version it reads is adopted with its share requests: what a new device has never
+ * seen, a split another device made since, and what another device did to a held one.
+ * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
+ * after a reorg, so payers see it.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -394,13 +399,17 @@ export function splitTasks(session: SplitSession): Task[] {
           await session.db.write((w) => adopt(session, index, seed, found, wallet.networkId, w))
         return found !== null
       }
-      const owed = (await loadRecords(store.view))
-        .filter((r) => !r.cancelled && r.shares.some((s) => s.state === "owed"))
-        .slice(0, MAX_SPLIT_SCAN)
-      for (const { index } of owed) await read(index)
       const from = await pastHeld(store)
-      for (let index = from; index < from + MAX_SPLIT_SCAN - owed.length; index++)
-        if (!(await read(index))) return
+      let reads = 0
+      for (let index = from; reads < MAX_SPLIT_SCAN; index++) {
+        reads++
+        if (!(await read(index))) break
+      }
+      const owed = (await loadRecords(store.view))
+        .filter((r) => r.index < from && !r.cancelled && r.shares.some((s) => s.state === "owed"))
+        .sort((a, b) => b.index - a.index)
+        .slice(0, MAX_SPLIT_SCAN - reads)
+      for (const { index } of owed) await read(index)
     },
   })
   const sync = task("splitsPublish", {

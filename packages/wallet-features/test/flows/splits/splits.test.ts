@@ -208,3 +208,18 @@ it("reads a held split again, and takes the shares and the cancel another device
     { status: "fulfilled", paidOutside: true },
   ])
 })
+
+it("cancels with every confirm kept, this device's unpublished one and another device's published one", async () => {
+  const { session, requests, splits } = await seeded(chainWith(CONFIRMED_THERE, 2))
+  await confirmSharePaid(session, 0, 0)
+
+  await cancelSplit(session, 0)
+  expect(splits.view.get().records).toMatchObject([
+    { version: 3, cancelled: true, shares: [{ state: "paidOutside" }, { state: "paidOutside" }] },
+  ])
+  const rows = await requests.all()
+  expect([0, 1].map((share) => rows.find((r) => r.id === requestOf(share)))).toMatchObject([
+    { status: "fulfilled", paidOutside: true },
+    { status: "fulfilled", paidOutside: true },
+  ])
+})
