@@ -21,18 +21,17 @@ import {
   registryQuery,
   registryRow,
 } from "@obsidion/wallet-features/search/searchView"
-import { useEffect, useState } from "react"
-import { Keyboard, ScrollView, StyleSheet, View } from "react-native"
-import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
+import { useEffect, useRef, useState } from "react"
+import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
   ChipRow,
   Disc,
   ExampleChip,
   GroupLabel,
   type IconName,
-  layout,
   ListRow,
-  SearchField,
+  SearchBar,
+  SearchOverlay,
   ShortcutTile,
   size,
   space,
@@ -92,8 +91,6 @@ interface Props {
   onRequest(amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
-  /** Whether the search is open: focused, or holding a query. */
-  onOpenChange(open: boolean): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
 }
@@ -112,11 +109,11 @@ export function UniversalSearch({
   onRequest,
   onDetail,
   onAction,
-  onOpenChange,
   disabled,
 }: Props) {
   const [query, setQuery] = useState("")
-  const [focused, setFocused] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
   const shown = typed
@@ -138,11 +135,6 @@ export function UniversalSearch({
     ownTag,
   )
   const scanned = useScanned(engine, linkLike(query) ? query.trim() : undefined, contacts)
-  const open = focused || query !== ""
-  const frame = useSafeAreaFrame()
-  const insets = useSafeAreaInsets()
-
-  useEffect(() => onOpenChange(open), [open, onOpenChange])
 
   const registered = lookup.kind === "add-offer" ? lookup.tag : undefined
   const payees = intent
@@ -167,30 +159,35 @@ export function UniversalSearch({
     lookup,
   })
 
-  const leave = () => {
-    setQuery("")
-    setFocused(false)
+  // What a result opens waits for the search to leave the screen: iOS would take a sheet presented
+  // over it down with it. Once the search is closing, the first choice stands.
+  const then = useRef<() => void>(undefined)
+  const leave = (next?: () => void) => {
+    if (!open) return
+    then.current = next
+    setOpen(false)
     Keyboard.dismiss()
   }
-  const leaveTo = (next: () => void) => {
-    leave()
-    next()
+  const closed = () => {
+    setQuery("")
+    const next = then.current
+    then.current = undefined
+    next?.()
   }
   const take = (offer: Offer) => {
     if (!intent) return
-    leave()
-    if (intent.kind === "send") onPay({ kind: "tag", tag: offer.tag, amount: intent.amount })
-    else onRequest(intent.amount)
+    const { amount } = intent
+    if (intent.kind === "send") leave(() => onPay({ kind: "tag", tag: offer.tag, amount }))
+    else leave(() => onRequest(amount))
   }
   const go = (next: ScanNext) => {
-    leave()
-    if (next.kind === "send") onSend(next.tag)
-    else if (next.kind === "contact") onOpen(next.contact)
+    if (next.kind === "send") leave(() => onSend(next.tag))
+    else if (next.kind === "contact") leave(() => onOpen(next.contact))
   }
   const withdraw = (l1Wallet: EngineL1Wallet) => {
     if (!intent) return
-    leave()
-    onPay({ kind: "address", address: l1Wallet.address, amount: intent.amount })
+    const { amount } = intent
+    leave(() => onPay({ kind: "address", address: l1Wallet.address, amount }))
   }
   const submit = () => {
     const target = enterTarget(intent, offers)
@@ -202,7 +199,7 @@ export function UniversalSearch({
     else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
 
-  const results = open && (
+  const results = (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
@@ -237,14 +234,14 @@ export function UniversalSearch({
       {!intent && (
         <PeopleSection
           people={found.people}
-          onOpen={(contact) => leaveTo(() => onOpen({ tag: contact.tag }))}
+          onOpen={(contact) => leave(() => onOpen({ tag: contact.tag }))}
         />
       )}
       {registry === "lookup" && (
         <LookupRow
           lookup={lookup}
           reports={engine.reports}
-          onOpen={(person) => leaveTo(() => onOpen(person))}
+          onOpen={(person) => leave(() => onOpen(person))}
         />
       )}
       {registry === "noResults" && !awaitingTag && (
@@ -253,18 +250,15 @@ export function UniversalSearch({
       <ActivitySection
         items={found.activity}
         now={now}
-        onOpen={(item) => leaveTo(() => onDetail(item))}
+        onOpen={(item) => leave(() => onDetail(item))}
       />
       {typed ? (
-        <PagesSection
-          actions={found.actions}
-          onOpen={(action) => leaveTo(() => onAction(action))}
-        />
+        <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
       ) : (
         <StartSection
           actions={found.actions}
           examples={examplesOf({ contacts, recent, l1Wallets, activity, now })}
-          onOpen={(action) => leaveTo(() => onAction(action))}
+          onOpen={(action) => leave(() => onAction(action))}
           onTry={setQuery}
         />
       )}
@@ -272,21 +266,31 @@ export function UniversalSearch({
   )
 
   return (
-    <SearchField
-      value={query}
-      onChangeText={setQuery}
-      focused={focused}
-      onFocusChange={setFocused}
-      label={copy.label}
-      placeholder={searchCopy.placeholder}
-      cancel={open ? { label: copy.cancel, onPress: leave } : undefined}
-      onSubmit={submit}
-      fill={
-        frame.height - insets.top - layout.topBarInset - size.iconButton - insets.bottom - space[24]
-      }
-      disabled={disabled}
-      results={results}
-    />
+    <>
+      <SearchBar
+        label={copy.label}
+        placeholder={searchCopy.placeholder}
+        onPress={(at) => {
+          setFrom(at)
+          setOpen(true)
+        }}
+        disabled={disabled}
+      />
+      <SearchOverlay
+        open={open}
+        value={query}
+        onChangeText={setQuery}
+        label={copy.label}
+        placeholder={searchCopy.placeholder}
+        close={{ label: copy.cancel, onPress: () => leave() }}
+        clear={{ label: searchCopy.clear, onPress: () => setQuery("") }}
+        onSubmit={submit}
+        onClosed={closed}
+        from={from}
+      >
+        {results}
+      </SearchOverlay>
+    </>
   )
 }
 
@@ -524,7 +528,7 @@ function IntentRow({
 }
 
 const styles = StyleSheet.create({
-  results: { gap: space[4] },
+  results: { gap: space[4], paddingBottom: space[24] },
   start: { gap: space[16], padding: space[4] },
   grid: { gap: space[8] },
   gridRow: { flexDirection: "row", gap: space[8] },
