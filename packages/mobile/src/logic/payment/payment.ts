@@ -301,7 +301,7 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as the pay sheet does,
+ * amount and payee as the pay sheet does, and for a paylink its amount,
  * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
  * `outcome`: `sent` once the node has it, or `failed`.
  */
@@ -333,6 +333,8 @@ export function awayWords(payment: EnginePayment | undefined): AwayWords | undef
         ? fill(copy.sending, { amount, tag: payee })
         : payment.kind === "withdraw" && payee
         ? fill(copy.withdrawing, { amount, address: payee })
+        : payment.kind === "createPaylink"
+        ? fill(copy.creating, { amount })
         : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
     done: running < 0 ? RUNNING.length : running,

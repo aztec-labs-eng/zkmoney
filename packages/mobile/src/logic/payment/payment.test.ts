@@ -662,7 +662,7 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 1],
     [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 2],
     [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 3],
-    [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 2],
+    [at("proving", {}, LINK), "Creating a $25.00 paylink", "Proving privately…", 2],
     [
       at("sending", {}, WITHDRAW),
       "Withdrawing $25.00 to 0x1234…5678",
