@@ -8,6 +8,7 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
+import { featureModuleCallName } from '../feature/feature_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
   address,
@@ -285,12 +286,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
+    feePoolFeatures: {},
   };
   const features: Record<string, ReturnType<typeof featureInputs>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
     const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
     const feature = featureInputs(environment, id, bridges, common, operationExecutorCodeHash, pins, store);
-    const group = variables[`${feature.project}Features`] as Record<string, unknown>;
+    const group = variables[`${featureModuleCallName(feature.project)}Features`] as Record<string, unknown>;
     requireValue(
       feature.project === 'migration' || Object.keys(group).length === 0,
       `the root selects more than one ${feature.project} feature`,
@@ -410,7 +412,14 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     writeFileSync(vars, contents, { mode: 0o600 });
     ({ spec, resources } = await rootResources(vars));
     for (const [key, feature] of Object.entries(prepared.features))
-      requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
+      requireModulePins(
+        spec,
+        resources,
+        featureModuleCallName(feature.project),
+        key,
+        feature.evidence.pins,
+        `feature ${key}`,
+      );
     if (prepared.evidence.nameCore)
       requireModulePins(
         spec,

@@ -573,6 +573,31 @@ test("the payment Store joins the run with its own Operation alone, and moves on
   }
 })
 
+test("a send prepared after the payment landed is not that payment's Operation", () => {
+  const run = held<PaymentRun | undefined>({ ...RUN, step: "sending" })
+  const operations = held<RecordsView<OperationView>>({
+    records: [
+      op("settled", { endedAt: NOW - 1_000 }),
+      // The pay sheet prepares the next send up to its passkey, under an Operation of its own.
+      op("local", { operationId: "send-2", startedAt: NOW - 1_000 }),
+    ],
+    loaded: true,
+    failed: false,
+  })
+  const payment = followPayment(run, operations)
+  const stop = payment.subscribe(() => {})
+  assert.deepEqual(payment.get(), {
+    ...SEND,
+    operationId: "send-1",
+    step: "settled",
+    since: NOW - 1_000,
+    txHash: HASH,
+    inBlock: true,
+  })
+  assert.equal(holdsNext(payment.get()), false)
+  stop()
+})
+
 test("a payment an earlier page left holds the next one and the balance, and gives up five minutes after its proof", () => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
   try {

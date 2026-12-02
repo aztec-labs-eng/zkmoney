@@ -13,6 +13,8 @@ export type PaymentEvent =
       tag?: string
       requestId?: string
       address?: string
+      /** When a prepared send began, before its request: its Operation began then. */
+      startedAt?: number
     }
   /** The page posted the transaction's hash for the passkey to sign. */
   | { kind: "asked" }
@@ -53,7 +55,7 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, requestId, address } = event
+    const { work, flow, amount, tag, requestId, address, startedAt = at } = event
     return {
       kind: work,
       flow,
@@ -61,7 +63,7 @@ export function paymentTransition(
       ...(tag && { tag }),
       ...(requestId && { requestId }),
       ...(address && { address }),
-      startedAt: at,
+      startedAt,
       step: "preparing",
       since: at,
     }

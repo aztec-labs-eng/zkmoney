@@ -2,6 +2,7 @@
  * Guards the move sheet decides: no move past the balance, the fee or the limit, MAX leaves no
  * dust, and no move in before its quote and terms.
  */
+import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Address } from "viem"
 import type { Root } from "react-dom/client"
@@ -98,8 +99,6 @@ vi.mock("../../../src/ui/allowance/SponsoredActionNotice", () => ({
   SponsoredActionNotice: () => null,
   useSponsoredActionBlock: () => undefined,
 }))
-const reported = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: reported }))
 import { MoveFundsSheet, sharesFor } from "../../../src/ui/savings/MoveFundsSheet/MoveFundsSheet"
 import { sheetQuote, vaultSwapSheetQuote } from "@obsidion/wallet-features/flows/savings/movePrice"
 
@@ -213,7 +212,7 @@ beforeEach(() => {
   limits.dollars = 10n ** 30n
   state.savingsMoveEta.mockReset()
   handOff.mockReset()
-  reported.mockReset()
+  vi.mocked(testErrors().report).mockClear()
   host = document.createElement("div")
   document.body.append(host)
   root = pageRoot(host)
@@ -878,7 +877,7 @@ describe("MoveFundsSheet, confirm step", () => {
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
     expect(button("Confirm move")).toBeTruthy()
-    expect(reported).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
   })
 
   it("shows a failure that follows a cancel taken too late to stop the burn", async () => {
@@ -890,7 +889,7 @@ describe("MoveFundsSheet, confirm step", () => {
     accept()
     await act(async () => button("Confirm move").click())
     await act(async () => button("Cancel").click())
-    expect(reported).toHaveBeenCalledTimes(1)
+    expect(testErrors().report).toHaveBeenCalledTimes(1)
   })
 
   it("withholds the cancel once the move's burn is seeded: it is past stopping", async () => {
@@ -922,7 +921,7 @@ describe("MoveFundsSheet, confirm step", () => {
     }))
     await act(async () => button("Confirm move").click())
     await settle()
-    expect(reported).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
     expect(button("Confirm move")).toBeTruthy()
     expect(host.textContent).toContain(usdAtomic(3n * ONE))
     expect(host.textContent).not.toContain(usdAtomic(2n * ONE))

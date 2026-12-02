@@ -10,8 +10,11 @@ export type Tab =
   | "settings"
   | "notifications"
 
-/** The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. */
-export type BarTab = "wallet" | "activity"
+/**
+ * The tab bar's tabs. Each holds a stack of pages, its own page at the bottom. Wallet is the only one
+ * for now, so every other page, Activity included, opens over it.
+ */
+export type BarTab = "wallet"
 
 /** A page that Contacts opens over. */
 export type Opener = Exclude<Tab, "contacts">
@@ -30,8 +33,6 @@ export interface Where {
 
 /** What can stop back from leaving the open page. */
 export interface Holds {
-  /** The shell's menu is open: Android's back closes it first, and the swipe waits for it. */
-  menu: boolean
   /**
    * A sheet is open. It takes its own swipe and back, and keeps both while it cannot be closed, as
    * while a payment proves or before a new paylink is shared.
@@ -41,8 +42,8 @@ export interface Holds {
   signingOut: boolean
 }
 
-/** What back does: close the menu, or leave the open page for the one under it. */
-export type BackAction = { kind: "menu" } | { kind: "page"; to: Where }
+/** What back does: leave the open page for the one under it. */
+export type BackAction = { kind: "page"; to: Where }
 
 /** The pages of the open tab's stack, its own page first and the open page last. */
 export function stackOf({ tab, contactsFrom, person }: Where): [BarTab, ...Page[]] {
@@ -51,7 +52,7 @@ export function stackOf({ tab, contactsFrom, person }: Where): [BarTab, ...Page[
 }
 
 function pagesOf(tab: Tab, contactsFrom: Opener): [BarTab, ...Tab[]] {
-  if (tab === "wallet" || tab === "activity") return [tab]
+  if (tab === "wallet") return [tab]
   if (tab === "contacts") return [...pagesOf(contactsFrom, contactsFrom), "contacts"]
   return ["wallet", tab]
 }
@@ -69,12 +70,8 @@ export function back(where: Where): Where | undefined {
  * where this leaves a page. Nothing while a sheet is open, which takes both first, or while the
  * account signs out.
  */
-export function backAction(
-  where: Where,
-  { menu, sheet, signingOut }: Holds,
-): BackAction | undefined {
+export function backAction(where: Where, { sheet, signingOut }: Holds): BackAction | undefined {
   if (sheet || signingOut) return undefined
-  if (menu) return { kind: "menu" }
   const to = back(where)
   return to && { kind: "page", to }
 }

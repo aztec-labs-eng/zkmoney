@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom"
 import { bestEffort } from "@obsidion/core/errors"
 import type { Page } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { showReportableError } from "../../errors/errorModal"
+import { useReport } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
@@ -43,6 +43,7 @@ export function useAsyncAction() {
   const [busy, setBusy] = useState(false)
   const latest = useRef(0)
   const analytics = useAnalytics()
+  const report = useReport()
 
   const run = useCallback(
     async (fn: () => Promise<void>, actionName?: string, reportContext?: string) => {
@@ -53,14 +54,14 @@ export function useAsyncAction() {
       } catch (e) {
         // Same context convention as the screens that own their own catch (e.g. "withdraw:submit");
         // reportContext groups several actions under one triage label without renaming them.
-        showReportableError(e, reportContext ?? actionName ?? "action")
+        report(e, reportContext ?? actionName ?? "action")
         if (actionName)
           analytics.fireEvent("action_failed", { action: actionName, code: failureCode(e) })
       } finally {
         if (latest.current === mine) setBusy(false)
       }
     },
-    [analytics],
+    [analytics, report],
   )
 
   return { busy, run }

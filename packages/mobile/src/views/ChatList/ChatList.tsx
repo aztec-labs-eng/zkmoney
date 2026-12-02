@@ -26,7 +26,7 @@ const bubbleOf = ({ side, state }: ChatLine) =>
 /** The payments on a wallet page, as chat bubbles under their days, in a `ChatScroll`. */
 export function ChatList({ chat, me, them, onOpen }: Props) {
   return (
-    <ChatScroll>
+    <ChatScroll empty={chat.length === 0}>
       {chat.length === 0 && (
         <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
       )}
@@ -56,12 +56,16 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
 
 /**
  * A chat's bubbles on a contact or wallet page. It fills the space between the page's head and its
- * buttons, scrolls on its own, and keeps the latest bubble in view.
+ * buttons, scrolls on its own, and keeps the latest bubble in view. With no bubbles (`empty`), its
+ * empty state shows from the top. Android runs a scroll before the layout that asked for it reaches
+ * the screen, so the scroll waits a frame.
  */
-export function ChatScroll({ children }: { children: ReactNode }) {
+export function ChatScroll({ empty, children }: { empty: boolean; children: ReactNode }) {
   const scroll = useRef<ScrollViewInstance>(null)
   const { color } = usePalette()
-  const toEnd = () => scroll.current?.scrollToEnd({ animated: false })
+  const toEnd = () => {
+    if (!empty) requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
+  }
   const fade = (to: "top" | "bottom") => (
     <View
       pointerEvents="none"
@@ -95,9 +99,10 @@ export function ChatScroll({ children }: { children: ReactNode }) {
 }
 
 // The list reaches into the gaps above and below it, where bubbles fade out as they scroll. On a
-// page too short for it, it keeps only those gaps.
+// page too short for it, it keeps only those gaps. Its height starts at nothing, so it takes the room
+// the page leaves it: a fixed page can scroll, so the payments' own height would otherwise set it.
 const styles = StyleSheet.create({
-  list: { flex: 1, minHeight: 2 * space[24], marginVertical: -space[24] },
+  list: { flex: 1, height: 0, minHeight: 2 * space[24], marginVertical: -space[24] },
   scroll: { flex: 1 },
   chat: { flexGrow: 1, gap: space[24], paddingVertical: space[24] },
   fade: { position: "absolute", left: 0, right: 0, height: space[24] },

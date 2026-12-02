@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { inflateSync } from "node:zlib"
-import config from "../app.config.ts"
+import config, { VARIANTS } from "../app.config.ts"
 
 const app = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -48,41 +48,52 @@ function pixels(path: string) {
 
 const sha256 = (path: string) => createHash("sha256").update(readFileSync(resolve(app, path))).digest("hex")
 
-test("every image app.config.ts names is committed", () => {
+test("every image app.config.ts names is committed, for each build", () => {
   const { light, dark, tinted } = config.ios?.icon as { light: string; dark: string; tinted: string }
   const { foregroundImage, backgroundImage, monochromeImage } = config.android?.adaptiveIcon ?? {}
-  for (const path of [config.icon, light, dark, tinted, foregroundImage, backgroundImage, monochromeImage]) {
+  const named = [config.icon, light, dark, tinted, foregroundImage, backgroundImage, monochromeImage]
+  for (const path of [...named, ...Object.values(VARIANTS).flatMap(({ icons }) => Object.values(icons))]) {
     assert.ok(path && existsSync(resolve(app, path)), String(path))
   }
 })
 
+test("each build has its own icons", () => {
+  const [staging, production] = [VARIANTS.staging, VARIANTS.production]
+  for (const kind of Object.keys(staging.icons) as (keyof typeof staging.icons)[]) {
+    assert.notEqual(sha256(staging.icons[kind]), sha256(production.icons[kind]), kind)
+  }
+})
+
 test("the iOS icons are 1024 squares, opaque with no alpha channel but the dark one", () => {
-  const { light, dark, tinted } = config.ios?.icon as { light: string; dark: string; tinted: string }
-  assert.deepEqual(header(light), { width: 1024, height: 1024, depth: 8, colorType: RGB })
-  assert.deepEqual(header(tinted), { width: 1024, height: 1024, depth: 8, colorType: RGB })
-  assert.deepEqual(header(dark), { width: 1024, height: 1024, depth: 8, colorType: RGBA })
-  const { data, channels } = pixels(tinted)
-  for (let i = 0; i < data.length; i += channels) {
-    assert.ok(data[i] === data[i + 1] && data[i] === data[i + 2], "the tinted icon is in grays")
+  for (const { icons } of Object.values(VARIANTS)) {
+    const { light, dark, tinted } = icons
+    assert.deepEqual(header(light), { width: 1024, height: 1024, depth: 8, colorType: RGB })
+    assert.deepEqual(header(tinted), { width: 1024, height: 1024, depth: 8, colorType: RGB })
+    assert.deepEqual(header(dark), { width: 1024, height: 1024, depth: 8, colorType: RGBA })
+    const { data, channels } = pixels(tinted)
+    for (let i = 0; i < data.length; i += channels) {
+      assert.ok(data[i] === data[i + 1] && data[i] === data[i + 2], tinted + " is in grays")
+    }
   }
 })
 
 test("Android's adaptive layers are one size, and the mark keeps to the 66 dp safe zone of 108", () => {
-  const { foregroundImage = "", backgroundImage = "", monochromeImage = "" } = config.android?.adaptiveIcon ?? {}
-  const { width, height } = header(backgroundImage)
-  assert.equal(width, height)
-  for (const layer of [foregroundImage, monochromeImage]) {
-    assert.deepEqual(header(layer), { width, height, depth: 8, colorType: RGBA })
-    const { data } = pixels(layer)
-    const safe = (width * 33) / 108
-    let farthest = 0
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] === 0) continue
-      const x = ((i / 4) % width) + 0.5 - width / 2
-      const y = Math.floor(i / 4 / width) + 0.5 - width / 2
-      farthest = Math.max(farthest, Math.hypot(x, y))
+  for (const { icons } of Object.values(VARIANTS)) {
+    const { width, height } = header(icons.background)
+    assert.equal(width, height)
+    for (const layer of [icons.foreground, icons.monochrome]) {
+      assert.deepEqual(header(layer), { width, height, depth: 8, colorType: RGBA })
+      const { data } = pixels(layer)
+      const safe = (width * 33) / 108
+      let farthest = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] === 0) continue
+        const x = ((i / 4) % width) + 0.5 - width / 2
+        const y = Math.floor(i / 4 / width) + 0.5 - width / 2
+        farthest = Math.max(farthest, Math.hypot(x, y))
+      }
+      assert.ok(farthest <= safe, layer + " draws " + farthest.toFixed(1) + " px from the middle, past " + safe.toFixed(1))
     }
-    assert.ok(farthest <= safe, layer + " draws " + farthest.toFixed(1) + " px from the middle, past " + safe.toFixed(1))
   }
 })
 
@@ -99,8 +110,14 @@ test("the iOS launch screen draws its mark at the size of the mark's image", () 
   assert.deepEqual([Number(width), Number(height)], [image.width, image.height])
 })
 
-test("the vector master has its text outlined, and every raster is the one rendered from it", () => {
-  assert.doesNotMatch(readFileSync(resolve(app, "assets/brand-tile.svg"), "utf8"), /<text\b/)
+test("the vector masters have their text outlined, and every raster is the one rendered from them", () => {
+  for (const master of ["assets/brand-tile.svg", "assets/staging/staging-band.svg"]) {
+    const svg = readFileSync(resolve(app, master), "utf8")
+    assert.doesNotMatch(svg, /<text\b/, master)
+    for (const [, d] of svg.matchAll(/\bd="([^"]*)"/g)) {
+      assert.match(d, /^[MmLlHhVvCcSsQqTtAaZz\d\s.,-]*$/, master + " has a path that isn't all path data")
+    }
+  }
   const { sources, rasters } = JSON.parse(readFileSync(resolve(app, "assets/brand-assets.json"), "utf8")) as Record<string, Record<string, string>>
   for (const [path, hash] of Object.entries({ ...sources, ...rasters })) {
     assert.equal(sha256(path), hash, path + " changed since the last render: run pnpm brand:render and commit what it writes")

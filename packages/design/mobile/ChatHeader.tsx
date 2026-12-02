@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, View } from "react-native"
-import { Avatar } from "./Avatar"
+import { Menu, type MenuAction } from "./Menu"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { Text } from "./Text"
@@ -13,25 +13,29 @@ interface Action {
 export interface ChatHeaderProps {
   title: string
   subtitle: string
-  avatar: { name: string }
   backLabel: string
   onBack(): void
-  /** A saved contact's: the pencil, which the title also opens. */
+  /** What VoiceOver and TalkBack call the ⋯ button that opens the actions. */
+  actionsLabel: string
+  /** The menu's pencil, which the title also opens. */
   rename?: Action
-  /** A saved contact's: the trash. */
+  /** The menu's trash, in the system's red. */
   remove?: Action
 }
 
-/** A contact page's head: back, who they are, the actions on a saved contact, and their avatar. */
+/** A contact page's head: back, who they are, and a ⋯ that opens the actions on a saved contact. */
 export function ChatHeader({
   title,
   subtitle,
-  avatar,
   backLabel,
   onBack,
+  actionsLabel,
   rename,
   remove,
 }: ChatHeaderProps) {
+  const actions: MenuAction[] = []
+  if (rename) actions.push({ icon: "pencil", ...rename })
+  if (remove) actions.push({ icon: "trash", destructive: true, ...remove })
   return (
     <View style={styles.head}>
       <RoundButton icon="chevron-left" label={backLabel} onPress={onBack} />
@@ -51,27 +55,13 @@ export function ChatHeader({
           {subtitle}
         </Text>
       </View>
-      <View style={styles.end}>
-        {rename && (
-          <RoundButton
-            size={size.chatAction}
-            icon="pencil"
-            iconSize={size.chatActionIcon}
-            label={rename.label}
-            onPress={rename.onPress}
-          />
-        )}
-        {remove && (
-          <RoundButton
-            size={size.chatAction}
-            icon="trash"
-            iconSize={size.chatActionIcon}
-            label={remove.label}
-            onPress={remove.onPress}
-          />
-        )}
-        <Avatar name={avatar.name} size={size.chatAvatar} />
-      </View>
+      {actions.length > 0 ? (
+        <Menu label={actionsLabel} actions={actions}>
+          <RoundButton icon="more" label={actionsLabel} />
+        </Menu>
+      ) : (
+        <View style={styles.end} />
+      )}
     </View>
   )
 }
@@ -79,5 +69,5 @@ export function ChatHeader({
 const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: space[12] },
   who: { flex: 1, alignItems: "center" },
-  end: { flexDirection: "row", alignItems: "center", gap: space[8] },
+  end: { width: size.glassCircle },
 })

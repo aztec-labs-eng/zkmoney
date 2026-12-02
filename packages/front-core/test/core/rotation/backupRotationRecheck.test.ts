@@ -3,13 +3,13 @@ import type { SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   dismissRotation,
-  recoverable,
   resumeRotation,
   retryMove,
   RotationFlowError,
   watchRotation,
   type SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
+import { recoverable } from "../../../src/engine/backup/rotationTransition"
 import type { BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import { funding, OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { finish, harness } from "./rotationFlowHarness"
@@ -184,14 +184,19 @@ describe("the sweep re-check", () => {
     world.l1Settled = BOUND
     await store.put(done({ dismissed: true }))
     // Another run parks the record over funds at the address between the step's read and the removal.
-    const removeIf = deps.store.removeIf
-    deps.store.removeIf = async (owner, when) => {
-      await deps.store.update(owner, (c) =>
-        c
-          ? { ...c, phase: "attention", attention: "stranded", suspended: "done", unswept: true }
-          : null,
-      )
-      return removeIf(owner, when)
+    const apply = deps.store.apply
+    deps.store.apply = async (owner, event) => {
+      if (event.type === "watchClosed") {
+        const c = (await store.get(owner))!
+        await store.put({
+          ...c,
+          phase: "attention",
+          attention: "stranded",
+          suspended: "done",
+          unswept: true,
+        })
+      }
+      return apply(owner, event)
     }
     await resumeRotation(deps, (await store.get(OWNER))!)
     expect(await store.get(OWNER)).toMatchObject({
@@ -207,10 +212,11 @@ describe("the sweep re-check", () => {
     world.l1Settled = BOUND
     await store.put(done({ dismissed: true }))
     // Another run finished over funds at the address and has not parked the record yet.
-    const removeIf = deps.store.removeIf
-    deps.store.removeIf = async (owner, when) => {
-      await deps.store.update(owner, (c) => (c ? { ...c, unswept: true } : null))
-      return removeIf(owner, when)
+    const apply = deps.store.apply
+    deps.store.apply = async (owner, event) => {
+      if (event.type === "watchClosed")
+        await store.put({ ...(await store.get(owner))!, unswept: true })
+      return apply(owner, event)
     }
     await resumeRotation(deps, (await store.get(OWNER))!)
     expect(await store.get(OWNER)).toMatchObject({ phase: "done", dismissed: true, unswept: true })

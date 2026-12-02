@@ -1,4 +1,5 @@
 /** Guards: no send past balance, fee, limit or the row's capacity; one send; a hold saved first. */
+import { testErrors } from "../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -107,7 +108,6 @@ const snapshot = (): PortalCapacitySnapshot => ({
   availableAtomic: capacity.availableAtomic,
   txAmountCapAtomic: TX_AMOUNT_CAP,
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (importOriginal) => {
   const { mainnetTokens, mockLoadDepositFacts, twoRowTokens } = await import(
     "../../support/depositTokens"
@@ -259,6 +259,7 @@ beforeEach(() => {
       if (capacity.fail) return Promise.reject(new Error("rpc down"))
       return Promise.resolve(snapshot())
     },
+    now: () => Date.now(),
     query: testQuery(),
   })
 })
@@ -621,21 +622,19 @@ describe("DepositFromWalletModal shared capacity", () => {
   )
 
   it.each([
-    ["the recheck budget ran out", true, "DesktopRecheckTimeoutError"],
-    ["the send was approved without a hash", false, "DesktopSendUnresolvedError"],
+    ["the recheck budget ran out", true, "desktop.recheckTimeout"],
+    ["the send was approved without a hash", false, "desktop.sendUnresolved"],
   ] as const)(
     "when %s, reports the submission as never approved: %s",
-    async (_case, notApproved, name) => {
-      const desktop = await import("../../../src/platform/desktopBridge")
+    async (_case, notApproved, code) => {
+      const { WalletError } = await import("@obsidion/core/errors")
       onApproving.mockResolvedValue(undefined)
       await render("0.5")
       await type("2")
       await act(async () => button("Review").click())
       deposit.mockImplementationOnce(async (params) => {
         await params.beforeApprove?.("submission-1")
-        throw name === "DesktopSendUnresolvedError"
-          ? new desktop.DesktopSendUnresolvedError(new Error("no hash"))
-          : new desktop.DesktopRecheckTimeoutError()
+        throw new WalletError(code)
       })
       await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
       if (notApproved) expect(onNotApproved).toHaveBeenCalledWith("submission-1")
@@ -655,12 +654,14 @@ describe("DepositFromWalletModal shared capacity", () => {
   })
 
   it("hands a possibly funded address back to the caller instead of the form", async () => {
-    const { DesktopSendUnresolvedError } = await import("../../../src/platform/desktopBridge")
+    const { WalletError } = await import("@obsidion/core/errors")
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
     deposit.mockImplementationOnce(async () => {
-      throw new DesktopSendUnresolvedError(new Error("Network capacity changed."))
+      throw new WalletError("desktop.sendUnresolved", undefined, {
+        cause: new WalletError("deposit.capacityChanged"),
+      })
     })
     await act(async () => button(fmt(sendCopy.send, { coin: "DAI" })).click())
     expect(onSendUnresolved).toHaveBeenCalledOnce()
@@ -695,7 +696,7 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
     const before = capacity.attempts
     await act(async () => void (capacity.store as PortalCapacityStore).retry())
     expect(capacity.attempts).toBeGreaterThan(before)
-    expect((capacity.store as PortalCapacityStore).getState().status).toBe("unavailable")
+    expect((capacity.store as PortalCapacityStore).state(Date.now()).status).toBe("unavailable")
     expect(button("Review").disabled).toBe(true)
     expect(capacityReason()).toBe("No network capacity is available right now.")
     await act(async () => button("Review").click())
@@ -731,12 +732,15 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
   const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
-  /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
+  /**
+   * Reaches the confirm step, then a transfer the wallet holds until the test answers for it. The timers are fake
+   * before the form renders, because its capacity starts the Page clock.
+   */
   async function toPrompt() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
       params.onStage?.("sending")
@@ -766,13 +770,12 @@ describe("DepositFromWalletModal waiting on the wallet", () => {
   })
 
   it("swallows a rejection that arrives after Cancel", async () => {
-    const { showReportableError } = await import("../../../src/errors/errorModal")
-    vi.mocked(showReportableError).mockClear()
+    vi.mocked(testErrors().report).mockClear()
     const held = await toPrompt()
     await stall()
     await cancel()
     await act(async () => held.reject(new Error("wallet closed")))
-    expect(showReportableError).not.toHaveBeenCalled()
+    expect(testErrors().report).not.toHaveBeenCalled()
     expect(fireEvent).not.toHaveBeenCalledWith("action_failed", expect.anything())
     expect(onSendFailed).not.toHaveBeenCalled()
     expect(button("Send DAI").disabled).toBe(false)

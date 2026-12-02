@@ -135,4 +135,9 @@ export interface PaymentRequests {
     params: ({ action: "hold" } & QueuedPayment) | { action: "forget" }
     result: null
   }
+  /**
+   * Runs `send` up to its passkey while the person reviews it, so a `send` with the same params
+   * starts at the passkey. Without `send`, drops the one prepared. It sends nothing.
+   */
+  prepareSend: { params: { send?: Payment & TagQuery }; result: null }
 }

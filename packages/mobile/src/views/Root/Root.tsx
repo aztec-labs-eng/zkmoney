@@ -57,7 +57,7 @@ import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
-import { PaySheet, type PayTo } from "../PaySheet/PaySheet"
+import { PaySheet, draftSend, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -163,8 +163,6 @@ export function Root({
   const [detail, setDetail] = useState<ActivityItem>()
   /** The open request whose sheet shows, from its bubble. */
   const [asked, setAsked] = useState<OpenedRequest>()
-  /** The shell's menu is open. */
-  const [menu, setMenu] = useState(false)
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
   /** Receive's sheet: who the funds come from, then Add money's token. */
@@ -230,16 +228,12 @@ export function Root({
     if (offered && paged) void engine.request("signUpOffered", null)
   }, [engine, offered, paged])
 
-  /**
-   * A sign-in or a sign-up opens its account on Wallet with nothing over it: a sign-out leaves the
-   * menu up, which would come back with the next account.
-   */
+  /** A sign-in or a sign-up opens its account on Wallet with nothing over it. */
   const toWallet = () => {
     setTab("wallet")
     setOver(undefined)
     setDetail(undefined)
     setAsked(undefined)
-    setMenu(false)
     setScanning(false)
     setReceiving(undefined)
     setSending(false)
@@ -396,14 +390,19 @@ export function Root({
     onShare(share)
   }
   const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
-  const closePay = useCallback(() => setPaying(undefined), [])
+  /** A closed pay sheet leaves no send for the page to prepare. */
+  const closePay = useCallback(() => {
+    setPaying(undefined)
+    void engine.request("prepareSend", {})
+  }, [engine])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
     setPaying(undefined)
+    void engine.request("prepareSend", {})
     setTab("wallet")
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
-  }, [])
+  }, [engine])
   const closeDetail = useCallback(() => setDetail(undefined), [])
   const open = (next: Tab) => {
     setTab(next)
@@ -430,7 +429,6 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          menu,
           sheet: !!(paying || detail || asked || scanning || receiving || sending || signUp),
           signingOut: !!signOut.leaving,
         })
@@ -438,19 +436,16 @@ export function Root({
   useEffect(() => {
     if (!action) return
     const handler = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (action.kind === "menu") setMenu(false)
-      else goBack(action.to)
+      goBack(action.to)
       return true
     })
     return () => handler.remove()
   })
 
-  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner
-  // and the menu.
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner.
   useEffect(() => {
     if (!link && !claiming) return
     setScanning(false)
-    setMenu(false)
   }, [link, claiming])
 
   // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
@@ -470,7 +465,12 @@ export function Root({
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
   const tag = account?.tag
-  const pay = (to: PayTo) => account && setPaying({ to, account })
+  const pay = (to: PayTo) => {
+    if (!account) return
+    setPaying({ to, account })
+    // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
+    draftSend(engine, to, { amount: to.amount ?? "", note: "" }, account.balance)
+  }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
@@ -657,8 +657,6 @@ export function Root({
         remembered={last?.tag}
         onLogIn={page.guest ? () => setGuest(false) : undefined}
         onLeaveDemo={engine.demo ? demo.leave : undefined}
-        menu={menu}
-        onMenu={setMenu}
         sheet={sheet}
       >
         {(holds) =>
@@ -736,7 +734,12 @@ export function Root({
                 />
               )}
               {holds === "activity" && (
-                <ActivityScreen activity={account?.activity} limit={shown} onOpen={setDetail} />
+                <ActivityScreen
+                  activity={account?.activity}
+                  limit={shown}
+                  onOpen={setDetail}
+                  onBack={() => open("wallet")}
+                />
               )}
               {holds === "send" && account && (
                 <SendScreen

@@ -55,7 +55,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     }),
   )
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
 const { setIdentity } = await import("../../support/identity")

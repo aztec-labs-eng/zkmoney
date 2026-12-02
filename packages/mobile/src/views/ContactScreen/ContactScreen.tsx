@@ -158,9 +158,9 @@ export function ContactScreen({
       <ChatHeader
         title={words.title}
         subtitle={words.subtitle}
-        avatar={avatar}
         backLabel={copy.back}
         onBack={onBack}
+        actionsLabel={copy.actions}
         rename={action(copy.rename, startRename)}
         remove={action(copy.remove, confirmRemove)}
       />
@@ -184,7 +184,7 @@ export function ContactScreen({
           )}
         </View>
       )}
-      <ChatScroll>
+      <ChatScroll empty={chat.length === 0}>
         {chat.length === 0 &&
           (account.chats?.complete ? (
             <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />

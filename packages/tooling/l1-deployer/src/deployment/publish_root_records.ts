@@ -7,6 +7,7 @@ import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
+import { featureModuleCallName } from '../feature/feature_seed.js';
 import { publishForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { address, cleanCommit, record, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
@@ -159,8 +160,12 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       sourceCommit,
       evidence: feature,
       rollup: common.rollup,
+      owner: common.owner,
       bridges: bridgeRefs,
-      unit: unit(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project'), key),
+      unit: unit(
+        featureModuleCallName(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project')),
+        key,
+      ),
     });
   }
 
