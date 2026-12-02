@@ -5,12 +5,13 @@ import { hapticPlay, onceEach, type Haptic } from "./hapticPlay"
 
 /**
  * Plays `kind`: UIKit's feedback generators on iOS, and Android's `HapticFeedbackConstants` through
- * `performHapticFeedback`, so both follow the phone's haptics setting. A haptic is a request the
- * phone may drop, so one that fails to play is no failure to report.
+ * `performHapticFeedback`, so both follow the phone's haptics setting. It plays only while the app is
+ * in front, and one asked for in the background is dropped, not played on return. A haptic is a
+ * request the phone may drop, so one that fails to play is no failure to report.
  */
 export function haptic(kind: Haptic) {
   const play = hapticPlay(kind, Platform.OS, Platform.Version)
-  if (!play) return
+  if (!play || AppState.currentState !== "active") return
   const played =
     "notification" in play
       ? Haptics.notificationAsync(Haptics.NotificationFeedbackType[play.notification])
@@ -28,6 +29,6 @@ export function haptic(kind: Haptic) {
 export function useHaptic(key: string | undefined, kind: Haptic | undefined) {
   const [plays] = useState(() => onceEach(key))
   useEffect(() => {
-    if (plays(key) && kind && AppState.currentState === "active") haptic(kind)
+    if (plays(key) && kind) haptic(kind)
   }, [plays, key, kind])
 }
