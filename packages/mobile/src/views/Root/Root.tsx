@@ -172,8 +172,8 @@ export function Root({
   /** The sheet a press on a page opened, one at a time: opening one replaces the one open. */
   const [pageSheet, changeSheet] = useReducer(sheetAfter<PageSheet>, undefined)
   const openSheet = (next: PageSheet) => changeSheet({ open: next })
-  /** Closes `shown`, unless a sheet opened since has replaced it. */
-  const closeSheet = (shown?: PageSheet) => shown && changeSheet({ close: shown })
+  /** Closes `sheet`, unless a sheet opened since has replaced it. */
+  const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
   const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
   const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
   const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
