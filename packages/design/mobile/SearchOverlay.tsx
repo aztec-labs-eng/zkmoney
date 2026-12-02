@@ -208,12 +208,20 @@ export function SearchOverlay({
   }))
   // The hints are drawn over the field, so the system's placeholder stays the one line read aloud.
   const hinting = open && value === "" && !reduce && hints.length > 0
+  // Set as a key lands, so the hints leave with the system's frame rather than after the screen renders.
+  const filled = useSharedValue(value !== "")
+  useEffect(() => {
+    filled.value = value !== ""
+  }, [value])
   const field = (
     <View style={styles.entry}>
       <TextInput
         ref={input}
         value={value}
-        onChangeText={onChangeText}
+        onChangeText={(text) => {
+          filled.value = text !== ""
+          onChangeText(text)
+        }}
         onSubmitEditing={onSubmit}
         accessibilityLabel={label}
         placeholder={placeholder}
@@ -226,7 +234,7 @@ export function SearchOverlay({
         returnKeyType="search"
         style={styles.input}
       />
-      {hinting && <Hints lines={[placeholder, ...hints]} style={styles.hint} />}
+      {hinting && <Hints lines={[placeholder, ...hints]} filled={filled} style={styles.hint} />}
     </View>
   )
   const emptier = value !== "" && (
@@ -339,7 +347,16 @@ const HINT_LOOPS = 2
  * fades as the next rises in. Two lines take turns on screen, so the one taking the next line is
  * always hidden as it changes.
  */
-function Hints({ lines, style }: { lines: readonly string[]; style: StyleProp<TextStyle> }) {
+function Hints({
+  lines,
+  filled,
+  style,
+}: {
+  lines: readonly string[]
+  /** The field holds text, which hides the lines at once. */
+  filled: SharedValue<boolean>
+  style: StyleProp<TextStyle>
+}) {
   // The lines as the field emptied: words that arrive later wait for the next time, rather than
   // changing a line in view.
   const [shown] = useState(lines)
@@ -362,12 +379,13 @@ function Hints({ lines, style }: { lines: readonly string[]; style: StyleProp<Te
     )
     return () => clearTimeout(timer)
   }, [step, count])
+  const hidden = useAnimatedStyle(() => ({ opacity: filled.value ? 0 : 1 }))
   return (
-    <View
+    <Animated.View
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={hintStyles.hints}
+      style={[hintStyles.hints, hidden]}
     >
       {slots.map((held, slot) => (
         <Hint
@@ -378,7 +396,7 @@ function Hints({ lines, style }: { lines: readonly string[]; style: StyleProp<Te
           style={style}
         />
       ))}
-    </View>
+    </Animated.View>
   )
 }
 
