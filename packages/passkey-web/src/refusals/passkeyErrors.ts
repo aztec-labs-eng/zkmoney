@@ -458,11 +458,30 @@ function backupRefusalCopy(
   }
 }
 
-/** The backup picked to bring back is the sign-up passkey itself, which can't be its own backup. */
-export class SignUpPasskeyAsBackupError extends PasskeyPolicyError {
-  constructor() {
-    super("That's your sign-up passkey. Pick your backup passkey instead.")
-    this.name = "SignUpPasskeyAsBackupError"
+/**
+ * Why a backup passkey the account already has was refused: the sign-up passkey itself, a passkey
+ * made for another account, or one without the key material or the user check a backup needs.
+ */
+export const EXISTING_BACKUP_REFUSAL_KINDS = [
+  "sign-up",
+  "other-account",
+  "no-prf",
+  "unverified",
+] as const
+export type ExistingBackupRefusalKind = (typeof EXISTING_BACKUP_REFUSAL_KINDS)[number]
+
+// Proposed copy, pending review: picking the backup a restarted signup first added.
+const SIGN_UP_PASSKEY_PICKED =
+  "That's the passkey you signed up with. Pick your backup passkey instead."
+const NOT_THIS_BACKUP =
+  "That passkey can't be used as your backup. Pick the backup passkey you added when you signed " +
+  "up, and unlock it with your face, fingerprint, or PIN when asked."
+
+/** A backup passkey the account already has, picked to bring back, that can't be its backup. */
+export class ExistingBackupRefusedError extends PasskeyPolicyError {
+  constructor(readonly kind: ExistingBackupRefusalKind) {
+    super(kind === "sign-up" ? SIGN_UP_PASSKEY_PICKED : NOT_THIS_BACKUP)
+    this.name = "ExistingBackupRefusedError"
   }
 }
 

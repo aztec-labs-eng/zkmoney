@@ -217,6 +217,8 @@ export interface SignupBackupFront {
     session: SignupSession
     keys: OnboardingKeys
     tag: string
+    /** The backup's try in this signup, from 1, shared with `add`; its report carries it. */
+    attempt: number
     signal: AbortSignal
   }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
   /** The error refuses a backup in the sign-up passkey's own manager. */
@@ -967,11 +969,13 @@ export function openSignupFlow<P extends CreateTypes>(
       const { handle, route } = s()
       const claimRoute = handle ? (fromPaylink ? "ticket" : route) : undefined
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
-      io.fireOnboarding("onboarding_account_created", {
-        duration_ms: elapsed(),
-        mode: held || lastAttempt === CREATE_PASSKEY ? "create" : "enter",
-        route: claimRoute,
-      })
+      // A restarted signup's account was created by its first run, and its sign-in was reported.
+      if (!restarted)
+        io.fireOnboarding("onboarding_account_created", {
+          duration_ms: elapsed(),
+          mode: held || lastAttempt === CREATE_PASSKEY ? "create" : "enter",
+          route: claimRoute,
+        })
       if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (platform.session.reloadIfSessionSwitched(before, address)) return abandonOp()
       // A passkey this tab just created shows its protection, and may take a backup, before the
@@ -1108,7 +1112,13 @@ export function openSignupFlow<P extends CreateTypes>(
     const ran = op
     dispatch({ type: "backupBusy", on: true })
     try {
-      const added = await backup.useExisting({ session, keys, tag: handle, signal: ran.signal })
+      const added = await backup.useExisting({
+        session,
+        keys,
+        tag: handle,
+        attempt: ++backupAttempts,
+        signal: ran.signal,
+      })
       if (ran !== op) return
       session = added.session
       const next = await collectOnboardingKeys(session, added.account)
@@ -1120,7 +1130,7 @@ export function openSignupFlow<P extends CreateTypes>(
       const refusal = backup.refusal(err)
       if (refusal) return dispatch({ type: "existingBackupRefused", refusal })
       const code = failureCode(err)
-      if (code) io.fire("action_failed", { action: "add_backup_passkey", code })
+      if (code) io.fire("action_failed", { action: "use_existing_backup", code })
       dispatch({ type: "backupFailed", error: err })
     } finally {
       if (ran === op) dispatch({ type: "backupBusy", on: false })

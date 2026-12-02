@@ -68,6 +68,12 @@ describe("the reservation step", () => {
     expect(await savedIdentity()).toBeNull()
   })
 
+  it("reports the sign-in that restarts the signup once, by the entry it came through", async () => {
+    const { io } = await arrive("handle=cris")
+    const logins = io.fireOnboarding.mock.calls.filter(([event]) => event === "login_succeeded")
+    expect(logins).toEqual([["login_succeeded", { method: "chooser" }]])
+  })
+
   it("the link's tag that names no claim is only the step's seed", async () => {
     const { flow, io, navigate } = await arrive("handle=alice")
     expect(flow.state.get()).toMatchObject({ confirming: true, reserved: { tag: "alice" } })

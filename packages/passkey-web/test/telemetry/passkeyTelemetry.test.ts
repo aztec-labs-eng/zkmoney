@@ -264,17 +264,18 @@ describe("classifyPasskeyError", () => {
       RotatedCredentialError: "rotated_credential",
       AmbiguousPasskeyError: "ambiguous_passkey",
       RelatedOriginPasskeyError: "related_origin",
-      SignUpPasskeyAsBackupError: "passkey_mismatch",
       // Built with an unknown kind here; its own kinds are checked below.
       LaptopPasskeyRefusedError: "provider_unnamed",
     }
     // Every refusal class the policy exports, so a new one without a reason fails here. A backup
-    // passkey's refusal is reported by the backup events, never through this classifier.
+    // passkey's refusal, new or picked, is reported by the backup events, never through this
+    // classifier.
     const refusals = (Object.values(policyErrors) as unknown[]).filter(
       (value) =>
         typeof value === "function" &&
         value.prototype instanceof policyErrors.PasskeyPolicyError &&
-        value !== policyErrors.BackupPasskeyRefusedError,
+        value !== policyErrors.BackupPasskeyRefusedError &&
+        value !== policyErrors.ExistingBackupRefusedError,
     ) as (new (arg: string) => policyErrors.PasskeyPolicyError)[]
     expect(refusals.map((Refusal) => new Refusal("manager").name).sort()).toEqual(
       Object.keys(expected).sort(),

@@ -2,6 +2,7 @@ import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-c
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
+  ExistingBackupRefusedError,
   type BackupAddChoice,
   type BackupPasskeyFacts,
   BrowserPasskeyCeremony,
@@ -12,6 +13,7 @@ import {
   type PasskeyRequestHook,
   backupAnswerFacts,
   backupCreationFacts,
+  backupSignInFacts,
   currentUserAgentInfoSoon,
   isPasskeyCancelled,
   isPasskeyPolicyError,
@@ -29,9 +31,12 @@ import type { Analytics } from "./analytics"
 export const BACKUP_PASSKEY_OUTCOMES = ["succeeded", "cancelled", "refused", "failed"] as const
 export type BackupPasskeyOutcome = (typeof BACKUP_PASSKEY_OUTCOMES)[number]
 
-/** Where an add was asked to save the passkey (`none` without a picker), and its try in the sheet. */
+/**
+ * Where an add was asked to save the passkey (`none` without a picker, `existing` for a backup the
+ * account already has, picked again), and its try in the sheet.
+ */
 export interface BackupAddContext {
-  choice: BackupAddChoice | "none"
+  choice: BackupAddChoice | "none" | "existing"
   attempt: "1" | "2+"
 }
 
@@ -89,7 +94,10 @@ function reportBackupPasskeyAdd(
         provider: facts?.provider ?? "unknown",
         device_bound: facts?.deviceBound,
         prf_at_create: facts?.prfAtCreate,
-        reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
+        reason:
+          error instanceof BackupPasskeyRefusedError || error instanceof ExistingBackupRefusedError
+            ? error.kind
+            : undefined,
         aaguid: otherAaguid(facts),
         windows_release: windowsRelease,
         choice: context?.choice,
@@ -122,9 +130,12 @@ export async function trackBackupPasskeyAdd<T>(
     saved = evidence
   })
   const observe: CeremonyObserver = (event) => {
-    if (event.phase !== "created") return
-    // Unreadable facts leave the add with what the browser said, if anything.
-    facts = bestEffortSync("unknown", () => backupCreationFacts(event.result), facts)
+    // Unreadable facts leave the add with what the browser said, if anything. A backup the account
+    // already has is described by the assertion that picked it.
+    if (event.phase === "created")
+      facts = bestEffortSync("unknown", () => backupCreationFacts(event.result), facts)
+    if (event.phase === "asserted")
+      facts = bestEffortSync("unknown", () => backupSignInFacts(event.result), facts)
   }
   let result: T
   try {

@@ -428,7 +428,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
     const ours = () => !entry.op.signal.aborted && result.held()
     if (!result.recordTag) {
-      if (ours()) claimRoute(`/${tag}?resume=1&restart=1`)
+      if (!ours()) return
+      io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
+      claimRoute(`/${tag}?resume=1&restart=1`)
       return
     }
     const address = result.account.getAddress().toString()
