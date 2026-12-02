@@ -11,7 +11,7 @@
  * is in memory and nothing persistent is touched.
  */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { WalletError, bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
@@ -279,13 +279,8 @@ function commitEntry(entry: Entry): Promise<void> {
         }
         drop()
         if (current()) {
-          for (const listener of [...commitListeners]) {
-            try {
-              listener(ops)
-            } catch (e) {
-              console.error("[walletStorage] commit listener failed:", e)
-            }
-          }
+          for (const listener of [...commitListeners])
+            bestEffortSync("invariant", () => listener(ops), undefined)
         }
       },
       (e: unknown) => {
@@ -561,17 +556,25 @@ async function visitOtherDatabases<T>(
   const others = (await store.backend.list()).filter((version) => version !== store.version)
   const results: T[] = []
   for (const version of others) {
-    let db: WalletDb | undefined
-    try {
-      db = await store.backend.open(version, true)
-      results.push(await visit(version, db))
-    } catch (error) {
-      if (opts.strict) throw error
-      if (!isWalletOpenElsewhere(error))
-        console.warn(`[wallet-store] could not read wallet_${version}:`, error)
-    } finally {
-      if (db) await bestEffort("storage.unavailable", db.close())
+    const visited = store.backend.open(version, true).then(async (db) => {
+      try {
+        return { result: await visit(version, db) }
+      } finally {
+        await bestEffort("storage.unavailable", db.close())
+      }
+    })
+    if (opts.strict) {
+      results.push((await visited).result)
+      continue
     }
+    const read = await bestEffort(
+      "storage.unavailable",
+      visited.catch((error: unknown) => {
+        if (isWalletOpenElsewhere(error)) return undefined
+        throw new WalletError("storage.unavailable", `wallet_${version}`, { cause: error })
+      }),
+    )
+    if (read) results.push(read.result)
   }
   return results
 }

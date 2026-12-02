@@ -1,3 +1,6 @@
+const RESERVATION_UNREFRESHED =
+  "Couldn't refresh the reservation for this name. No money moved. Try again in a moment."
+
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
@@ -73,11 +76,12 @@ export default {
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
   "connect.unreadable": "Couldn't read this code",
-  "request.undelivered": "Request delivery failed: {reason}",
+  "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.unread": "We couldn't open this request, so no funds were sent.",
   "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
+  "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
     "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
@@ -89,6 +93,12 @@ export default {
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "migration.sourceOpen": "The old version is not closed yet.",
+  "migration.amountBelowMinimum": "This amount is too small to move.",
+  "migration.priceStale": "Price data is out of date. Try again later.",
+  "migration.subsidyLow": "The fund that pays for moves is low. Try again later.",
+  "migration.subsidyPaused": "Moves are paused. Try again later.",
+  "migration.subsidyUnavailable": "Moves are not available now. Try again later.",
   "deposit.broadcastDropped": "The network dropped the broadcast",
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
@@ -203,9 +213,8 @@ export default {
     "This name is still reserved to another address on this device. That reservation clears by itself, so try the sweep again in a few minutes.",
   "registration.claimInflight":
     "A name claim for this device is still going through. Try the sweep again in a moment.",
-  "registration.claimUnrefreshed": "Couldn't refresh the reservation for this name: {reason}",
-  "registration.quoteUnrenewed":
-    "Couldn't refresh the reservation for this name. No money moved. Try again in a moment.",
+  "registration.claimUnrefreshed": RESERVATION_UNREFRESHED,
+  "registration.quoteUnrenewed": RESERVATION_UNREFRESHED,
   "registration.earnedUnconfirmed":
     "Your earned tag price has not been confirmed yet. Wait a few minutes, then try again.",
   "registration.nameLocked":

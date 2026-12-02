@@ -25,7 +25,7 @@ const halted: MetadataMigrationRecord = {
   bootstrapStatus: "included",
   subscriptionTx: HASH,
   subscriptionStatus: "reverted",
-  error: `subscription ${HASH} reverted`,
+  error: { code: "migration.stepUnfinished", detail: `subscription ${HASH} reverted` },
 }
 
 afterEach(() => vi.unstubAllGlobals())
