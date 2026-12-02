@@ -182,6 +182,15 @@ export interface SplitFormView {
   ready: boolean
 }
 
+/**
+ * Each place's share when `people` split `total` evenly: the bill over everyone, down to the cent.
+ * The requester's part takes what is left.
+ */
+export function evenShare(total: bigint, people: number, decimals: number): bigint {
+  const cent = 10n ** BigInt(Math.max(decimals - 2, 0))
+  return (total / BigInt(people) / cent) * cent
+}
+
 /** What the form adds up to, in base units at `decimals`. */
 export function splitFormView(s: SplitScreenState): SplitFormView {
   const { decimals, places } = s
@@ -189,8 +198,7 @@ export function splitFormView(s: SplitScreenState): SplitFormView {
   if (decimals === undefined || !total)
     return { amounts: places.map(() => undefined), ready: false }
   if (!s.custom) {
-    const cent = 10n ** BigInt(Math.max(decimals - 2, 0))
-    const each = (total / BigInt(places.length + 1) / cent) * cent
+    const each = evenShare(total, places.length + 1, decimals)
     const mine = total - each * BigInt(places.length)
     return {
       total,

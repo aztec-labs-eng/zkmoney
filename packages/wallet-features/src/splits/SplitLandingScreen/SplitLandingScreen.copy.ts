@@ -4,8 +4,9 @@ export default {
   unreadable: "This link could not be read.",
   loadFailed: "Couldn't open this split. Check your connection and try again.",
   splitting: "{tag} is splitting",
-  sameAmount: "Everyone pays the same amount",
-  ownAmounts: "Everyone has their own amount",
+  /** The bill and how many people split it, the requester included. */
+  splitEvenly: "{total} split evenly between {count} people",
+  splitBetween: "{total} split between {count} people",
   whichOne: "Which one are you?",
   notOnList: "I’m not on the list",
   /** Who has paid: names first, then a count of the people not on the list. */

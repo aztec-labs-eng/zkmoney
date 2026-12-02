@@ -18,6 +18,7 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
+  IconCircle,
   PrimaryGradientButton,
   PrivacyFlipCard,
   PrivatePaymentCard,
@@ -360,7 +361,10 @@ function Picker({
         tag={tag}
         title={splitting}
         amount={split.note || copy.title}
-        caption={picker.sameAmount ? copy.sameAmount : copy.ownAmounts}
+        caption={fmt(picker.even ? copy.splitEvenly : copy.splitBetween, {
+          total: picker.total,
+          count: picker.people,
+        })}
       />
       <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
         <p id="ww-split-pick" className="ww-choose-name__label">
@@ -376,9 +380,18 @@ function Picker({
             onClick={() => flow.pick(choice.share)}
           >
             <span className="ww-choose-name__dot" />
-            {choice.name !== undefined && <GradientInitialAvatar name={choice.name} size={28} />}
-            <span>{choice.name ?? copy.notOnList}</span>
-            <b>{choice.amount}</b>
+            {"open" in choice ? (
+              <>
+                <IconCircle name="person" size={28} glyphSize={14} />
+                <span>{copy.notOnList}</span>
+              </>
+            ) : (
+              <>
+                <GradientInitialAvatar name={choice.name} size={28} />
+                <span>{choice.name}</span>
+                <b>{choice.amount}</b>
+              </>
+            )}
           </button>
         ))}
       </div>

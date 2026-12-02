@@ -50,14 +50,14 @@ const DETAILS: PayDetails = {
 }
 
 describe("the list a payer picks from", () => {
-  it("offers the owed shares on the list, then one open place, each at its amount", () => {
+  it("offers the owed shares on the list at their amounts, then one open place", () => {
     const picker = splitPicker(splitOf())
     expect(picker.settled).toBe(false)
-    expect(picker.sameAmount).toBe(true)
+    expect(picker).toMatchObject({ total: "$186.00", people: 6, even: true })
     expect(picker.choices).toEqual([
       { share: 1, name: "Bo", amount: "$31.00" },
       { share: 2, name: "sam", amount: "$31.00" },
-      { share: 4, amount: "$31.00" },
+      { share: 4, open: true },
     ])
   })
 
@@ -73,7 +73,25 @@ describe("the list a payer picks from", () => {
       { payer: { name: "Bo" }, amountAtomic: 24_500_000n, state: "owed" as const },
       { payer: { name: "Sam" }, amountAtomic: 31n * DOLLAR, state: "owed" as const },
     ]
-    expect(splitPicker(splitOf({ shares })).sameAmount).toBe(false)
+    expect(splitPicker(splitOf({ shares })).even).toBe(false)
+  })
+
+  it("calls a split even only when each share is the even one, the requester's part taking the rest", () => {
+    const owed = (amountAtomic: bigint) => ({
+      payer: { name: "Bo" },
+      amountAtomic,
+      state: "owed" as const,
+    })
+    const thirds = splitOf({
+      mineAtomic: 33_340_000n,
+      shares: [owed(33_330_000n), owed(33_330_000n)],
+    })
+    expect(splitPicker(thirds)).toMatchObject({ total: "$100.00", people: 3, even: true })
+    const mineMore = splitOf({
+      mineAtomic: 50n * DOLLAR,
+      shares: [owed(25n * DOLLAR), owed(25n * DOLLAR)],
+    })
+    expect(splitPicker(mineMore).even).toBe(false)
   })
 
   it("has no foot while nobody has paid and anyone can take the open place", () => {
