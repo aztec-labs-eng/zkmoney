@@ -4,7 +4,9 @@
 import { describe, expect, it, vi } from "vitest"
 import { SignUpPasskeyAsBackupError } from "@obsidion/passkey-web"
 import { signupBackup } from "../../../src/app/signupBackup"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { flush, openSignup as open, signupFlowHooks } from "../../support/signupFlowHarness"
+import { seedRegistration } from "../../support/registrationFixtures"
 
 signupFlowHooks()
 
@@ -104,5 +106,37 @@ describe("a resumed signup the sign-in did not restart", () => {
     expect(flow.restarted).toBe(false)
     expect(flow.state.get().step).toBe("invite")
     expect(io.reuse).not.toHaveBeenCalled()
+  })
+})
+
+describe("a signup a sign-in restarted, over a reservation that awaits its deposit", () => {
+  it("stops on the passkey-ready card instead of opening the deposit sheet", async () => {
+    await seedRegistration({
+      account: `0x${"0".repeat(38)}aa`,
+      tag: "cris",
+      nameHash: `0x${"77".repeat(32)}`,
+      l2Address: ONE_KEY,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "sign-up",
+      l1ChainId: 11155111,
+      sipaAddress: `0x${"0".repeat(38)}c3`,
+      fee: "500000000000000000",
+      depositToken: `0x${"0".repeat(38)}d4`,
+      broadcast: true,
+      phase: "awaiting_deposit",
+      retries: 0,
+      startTime: Date.now(),
+      terms: {
+        deadline: Math.floor(Date.now() / 1000) + 7200,
+        fee: "500000000000000000",
+        minDeposit: "0",
+      },
+    } as PendingRegistrationRecord)
+    const { flow, io, navigate, session } = await restarted()
+    await flush()
+    expect(flow.state.get().step).toBe("ready")
+    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(session.page.depositSheet.get()).toBe(false)
   })
 })

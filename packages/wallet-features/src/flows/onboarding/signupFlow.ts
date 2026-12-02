@@ -1951,9 +1951,11 @@ export function openSignupFlow<P extends CreateTypes>(
     if (rec && rec.account !== s().oxideAccount)
       dispatch({ type: "followed", account: rec.account })
     if (step !== "pending" || !rec || mock || entryFailed) return
-    // An owed record that needs no check is the deposit screen's: Home opens its sheet.
+    // An owed record that needs no check is the deposit screen's: Home opens its sheet. A restarted
+    // signup stops at its backup step first, so only the claim it makes hands it over.
     const entered = session.identity.get().value !== null
-    if (!fromPaylink && selectDepositEntry(session.owedRegistration.get(), rec, entered)) {
+    const held = restarted && s().freshClaim === undefined
+    if (!fromPaylink && !held && selectDepositEntry(session.owedRegistration.get(), rec, entered)) {
       if (deposited === rec.sipaAddress) return
       deposited = rec.sipaAddress
       markAttempts("superseded")
