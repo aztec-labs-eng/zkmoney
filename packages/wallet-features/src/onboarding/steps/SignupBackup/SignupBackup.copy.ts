@@ -26,6 +26,8 @@ export default {
     manager: "Password manager",
     synced: "Syncs to your devices",
     apple: "Syncs to your Apple devices",
+    // Proposed copy, pending review: a passkey nothing recorded places, such as a restored one.
+    unknown: "Passkey",
   },
   backup: {
     /** After the tag in the phone sheet's pill. */
