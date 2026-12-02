@@ -8,6 +8,12 @@ type Events = {
    * followed the native proof, or the page stopped answering (`AppLifecycle.stall`).
    */
   onWorkStalled(event: Record<string, never>): void
+  /**
+   * On iOS, the work the app described ended, `sent` or not, as its continued processing task ends:
+   * the app said how, or the page's work ended with no word from the app, or the page loaded again
+   * (`AppLifecycle.describedWorkEnded`).
+   */
+  onWorkEnded(event: { sent: boolean }): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */

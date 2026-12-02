@@ -57,7 +57,20 @@ export function liveNotificationCopy(
     stalled: copy.liveNotification.stalled,
   }
   const outcome = payment.step === "failed" ? "failed" : sent ? "sent" : undefined
-  return outcome ? { ...words, subtitle: copy.liveNotification.outcome[outcome], outcome } : words
+  return outcome ? endedCopy(words, outcome) : words
+}
+
+/** The copy once the payment ended: how, in place of its step, with the bar full once it was sent. */
+export function endedCopy(
+  words: LiveNotificationCopy,
+  outcome: "sent" | "failed",
+): LiveNotificationCopy {
+  return {
+    ...words,
+    subtitle: copy.liveNotification.outcome[outcome],
+    outcome,
+    ...(outcome === "sent" && { done: words.total }),
+  }
 }
 
 /**

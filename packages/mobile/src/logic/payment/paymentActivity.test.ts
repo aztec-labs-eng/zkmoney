@@ -124,11 +124,13 @@ test("a stall says to open the app at once, until the next step", () => {
   )
 })
 
-test("a payment that ends while the person is away shows how for a minute, and in front goes at once", () => {
+test("a payment ends when the native module says so, showing how for a minute away and going at once in front", () => {
   const away = phone()
   away.shown.describe(words("Sending to the network…", 1))
   away.shown.describe(words("Sent", 2, "sent"))
   away.shown.describe(null)
+  assert.deepEqual(away.calls.slice(1), [])
+  away.shown.ended(true)
   assert.deepEqual(away.calls.slice(1), [
     {
       kind: "end",
@@ -147,18 +149,34 @@ test("a payment that ends while the person is away shows how for a minute, and i
   ])
   const front = phone({ front: true })
   front.shown.describe(words("Proving privately…", 0))
-  front.shown.describe(words("Failed", 0, "failed"))
+  front.shown.ended(false)
   assert.deepEqual(
     front.calls.slice(1).map((call) => call.kind === "end" && [call.policy, call.props?.outcome]),
     [["immediate", "failed"]],
   )
 })
 
-test("a payment that goes with no outcome takes its Live Activity at once", () => {
+test("a payment the app saw no outcome for ends as failed where it stood, as iOS's own card does", () => {
   const { calls, shown } = phone()
-  shown.describe(words("Proving privately…", 0))
+  shown.describe(words("Sending to the network…", 1))
   shown.describe(null)
-  assert.deepEqual(calls.slice(1), [{ kind: "end", id: 0, policy: "immediate" }])
+  shown.ended(false)
+  assert.deepEqual(calls.slice(1), [
+    {
+      kind: "end",
+      id: 0,
+      policy: { after: new Date(NOW + ENDED_SHOWN_MS) },
+      props: {
+        title: "Sending $25.00 to @leo",
+        subtitle: "Failed",
+        stalled: "Open zk.money to finish",
+        done: 1,
+        total: 2,
+        outcome: "failed",
+        since: NOW,
+      },
+    },
+  ])
 })
 
 test("activities a previous run left end at once, and a refused start tries again at the next step", () => {
