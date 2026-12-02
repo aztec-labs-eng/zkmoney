@@ -34,6 +34,7 @@ import {
   backupKeyEntry,
   type BackupPasskeyAdd,
   type DomainAuthArg,
+  type PasskeyFacts,
   type RecoveryEntry,
   type SignedTermsArg,
   type SipaDeployArgs,
@@ -438,6 +439,8 @@ export interface OxideSignDeps {
   credentialId: string
   /** Whether the device's record of the passkey holding `key` says its authenticator stores nothing. */
   nonDiscoverable(key: R1PublicKeyArg): boolean
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** L1 reads a broadcast rebuild needs (the AccountMetadataRegistry pointer + the install op hash). */
   l1: RegistrationL1Reads
   deriveRegistrationSipa: RegistrationSipaDeriver
@@ -470,6 +473,8 @@ export interface OxideRegistrationDeps {
   credentialId: string
   /** The device passkey's authenticator stores nothing, so the tag's credential list names it. */
   nonDiscoverable?: true
+  /** Where the device's record of the passkey holding `key` says it lives. */
+  passkeyFacts(key: R1PublicKeyArg): PasskeyFacts | undefined
   /** A backup passkey the sweep installs after the device passkey. */
   backup?: PendingRegistrationBackup
   /** Records the deposit's claim inputs for the SIPA rail (self-initiated intent tracking). */
@@ -752,6 +757,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     record: started,
     env,
     keys: r1Install.keys,
+    facts: deps.passkeyFacts,
     salt: derivation.sharedSecretSalt,
   })
   const payload = assemblePayload(
@@ -1140,6 +1146,7 @@ async function rebuildBody(
     },
     env,
     keys: r1Install.keys,
+    facts: signDeps.passkeyFacts,
     salt: derivation.sharedSecretSalt,
   })
   return {

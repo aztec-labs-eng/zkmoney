@@ -78,8 +78,6 @@ export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
-  backupEligible?: boolean
-  /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string

@@ -85,8 +85,10 @@ import {
   ceremonyPath,
   deriveAddressWith,
   keySetOf,
+  recordedFacts,
   resolveKeySource,
   settleRecovery,
+  type AdoptedKey,
   type CeremonyRequest,
   type InstalledKey,
   type RecoveryRecord,
@@ -427,12 +429,18 @@ async function recordWithinBudget(
   throw new WalletError("timeout", `account record timed out after ${RECOVERY_READ_BUDGET_MS}ms`)
 }
 
+/** Where `record` says the passkey holding `pubkeyHex` lives, when its writer recorded it. */
+const factsIn = (record: AccountRecord, pubkeyHex: string) =>
+  record.keys.find((entry) => installedPasskeyOf(entry)?.pubkeyHex === normalKey(pubkeyHex))?.facts
+
 /**
- * This browser's records of the backups `record` installs in the account's `set`, as the browser
- * that made them keeps them: a registration resumed from here installs each beside the root, as the
- * address `set` derives was. The answering credential keeps the record its sign-in writes.
+ * This browser's records of the other passkeys `record` installs in the account's `set`, with where
+ * the record says each lives. Each backup is kept as the browser that made it keeps it: a
+ * registration resumed from here installs each beside the root, as the address `set` derives was.
+ * The root is kept with no PRF slot, which its first unlock here finds. The answering credential
+ * keeps the record its sign-in writes.
  */
-function recordedBackups(
+function recordedPasskeys(
   record: AccountRecord,
   set: readonly string[],
   answering: string,
@@ -440,24 +448,27 @@ function recordedBackups(
   l2Address: string,
 ): RecoveryRecord[] {
   const keys = new Set(set.map(normalKey))
-  return installedCredentials(installedKeys(record)).flatMap(({ credentialId, backup, key }) =>
-    backup &&
-    credentialId !== answering &&
-    keys.has(key.pubkeyHex) &&
-    key.parsed.kind === "envelope-prefixed"
-      ? [
-          {
-            credentialId,
-            l2Address,
-            pubkey: key.pubkeyHex,
-            prfSlot: envelopeSlot(key.parsed.envelope),
-            isMskRoot: false,
-            backup: { account: owner, envelope: bytesToHex(key.parsed.envelope) },
-            passkeySet: set,
-            authenticatorType: "platform" as const,
-          },
-        ]
-      : [],
+  return installedCredentials(installedKeys(record)).flatMap(
+    ({ credentialId, backup, key }): RecoveryRecord[] => {
+      if (credentialId === answering || !keys.has(key.pubkeyHex)) return []
+      const kept = {
+        credentialId,
+        l2Address,
+        pubkey: key.pubkeyHex,
+        passkeySet: set,
+        ...recordedFacts(factsIn(record, key.pubkeyHex)),
+      }
+      if (!backup) return [{ ...kept, isMskRoot: true }]
+      if (key.parsed.kind !== "envelope-prefixed") return []
+      return [
+        {
+          ...kept,
+          prfSlot: envelopeSlot(key.parsed.envelope),
+          isMskRoot: false,
+          backup: { account: owner, envelope: bytesToHex(key.parsed.envelope) },
+        },
+      ]
+    },
   )
 }
 
@@ -946,11 +957,11 @@ async function enterOnce(
         }),
       }
     : recovered
-  const adopt = async (beforeCommit?: () => Promise<void>) => {
+  const adopt = async (beforeCommit?: () => Promise<void>, key: AdoptedKey = entry) => {
     const adopted = await adoptRecoveredAccount(
       wallet,
       options.signIn,
-      entry,
+      key,
       msk,
       slot,
       derived,
@@ -970,9 +981,10 @@ async function enterOnce(
       "recovery.recordUnread",
       recordWithinBudget(logs, msk, cancels),
     )
-    // The backups it installs, which a registration resumed from this browser installs again.
-    const backups = recorded
-      ? recordedBackups(
+    // The other passkeys it installs: the backups a registration resumed from this browser installs
+    // again, and the root when a backup answers.
+    const others = recorded
+      ? recordedPasskeys(
           recorded,
           keySetOf(entry),
           entry.credentialId,
@@ -980,9 +992,14 @@ async function enterOnce(
           derived,
         )
       : []
-    const adopted = await adopt(async () => {
-      for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
-    })
+    // The answering passkey takes where the record says it lives, under what its assertion proves.
+    const facts = recorded && factsIn(recorded, entry.pubkey)
+    const adopted = await adopt(
+      async () => {
+        for (const other of others) await auth.recordRecoveryMetadata(other, active)
+      },
+      facts ? { ...entry, facts } : entry,
+    )
     // The registration the record's broadcast published, at the address that broadcast named, for
     // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
     const restored = recorded

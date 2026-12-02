@@ -27,8 +27,8 @@ export interface SignupPasskey {
   /** The authenticator's id, which names its password manager where it reports one. */
   aaguid?: string
   securityKey: boolean
-  /** It lives on one device: no copy syncs anywhere. */
-  deviceBound: boolean
+  /** It lives on one device: no copy syncs anywhere. Absent where nothing recorded says. */
+  deviceBound?: boolean
 }
 
 /** Why the invitation shows a notice: the copy is the view's. */
