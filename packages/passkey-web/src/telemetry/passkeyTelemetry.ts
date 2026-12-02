@@ -30,6 +30,7 @@ import {
   PASSKEY_REFUSAL_REASONS,
   type PasskeyAttempt,
   type PasskeyBackupEligible,
+  type PasskeyReportedRk,
   type PasskeyBrowser,
   type PasskeyCancelReason,
   type PasskeyDeviceClass,
@@ -125,6 +126,9 @@ export function passkeyRouteFor(
   }
   return backupEligible === true ? "phone_qr" : "unknown"
 }
+
+export const reportedRkFor = (evidence: PasskeyAnswerEvidence | undefined): PasskeyReportedRk =>
+  evidence?.reportedRk === true ? "yes" : evidence?.reportedRk === false ? "no" : "absent"
 
 export const backupEligibleFor = (
   evidence: PasskeyAnswerEvidence | undefined,

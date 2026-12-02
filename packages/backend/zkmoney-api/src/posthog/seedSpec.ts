@@ -272,6 +272,7 @@ export const KNOWN_PROPS: ReadonlySet<string> = new Set([
   "provider",
   "credential_created",
   "backup_eligible",
+  "reported_rk",
   "route",
   "prompts",
   "attempt",
