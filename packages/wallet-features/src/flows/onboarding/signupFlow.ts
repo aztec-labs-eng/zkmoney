@@ -1119,7 +1119,8 @@ export function openSignupFlow<P extends CreateTypes>(
       if (ran !== op || platform.passkey.isCancelled(err)) return
       const refusal = backup.refusal(err)
       if (refusal) return dispatch({ type: "existingBackupRefused", refusal })
-      io.fire("action_failed", { action: "add_backup_passkey", code: failureCode(err) })
+      const code = failureCode(err)
+      if (code) io.fire("action_failed", { action: "add_backup_passkey", code })
       dispatch({ type: "backupFailed", error: err })
     } finally {
       if (ran === op) dispatch({ type: "backupBusy", on: false })
