@@ -37,7 +37,8 @@
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, a scheduled pass skips the scan —
  * `headBlock` is a plain node read, and the wallet keeps its anchor until then, so a read finds
- * nothing new — with a periodic full pass so a rebuild that did not advance head is still caught.
+ * nothing new — unless head is past that anchor and the last read is `ANCHOR_STEP_MS` old, when the
+ * wallet moves its anchor. A periodic full pass catches a rebuild that did not advance head.
  * A `full` pass (a wake: resume, pull-to-refresh) never skips.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
@@ -71,7 +72,7 @@ import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
-import { ANCHOR_STEP_BLOCKS } from "@obsidion/sdk"
+import { ANCHOR_STEP_BLOCKS, ANCHOR_STEP_MS } from "@obsidion/sdk"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -169,6 +170,8 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   /** The anchor the last scan read up to; undefined forces the next pass to scan. */
   private lastScannedAnchor: number | undefined
+  /** When the last scan read, by `Date.now()`. */
+  private lastReadAt = 0
   private idleTicks = 0
 
   constructor(options: TransferEventScannerOptions) {
@@ -235,9 +238,13 @@ export class TransferEventScanner {
     if (head < from) return true
 
     // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet mostly keeps
-    // that anchor, so a read finds nothing new. The periodic full pass reads an anchor it moved on time.
+    // that anchor, so a read finds nothing new. It moves an anchor that has trailed head for
+    // `ANCHOR_STEP_MS`, so a pass behind head reads again once the last read is that old.
     const last = this.lastScannedAnchor
-    const anchorUnmoved = last !== undefined && head >= last && head - last < ANCHOR_STEP_BLOCKS
+    const behind = last === undefined ? -1 : head - last
+    const anchorUnmoved =
+      behind === 0 ||
+      (behind > 0 && behind < ANCHOR_STEP_BLOCKS && Date.now() - this.lastReadAt < ANCHOR_STEP_MS)
     if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
       this.idleTicks++
       return true
@@ -292,11 +299,13 @@ export class TransferEventScanner {
       if (!ingested.complete || !balanceComplete) return false
       if (anchor < chunkEnd) {
         this.lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
+        this.lastReadAt = Date.now()
         return true
       }
       from = chunkEnd + 1
     }
     this.lastScannedAnchor = anchor
+    this.lastReadAt = Date.now()
     this.opts.onCaughtUp?.()
     return true
   }

@@ -291,7 +291,7 @@ export const ANCHOR_STEP_BLOCKS = 5
  * that makes a block only when a tx lands can stop short of `ANCHOR_STEP_BLOCKS` for good, which
  * would hold back a payment received in the last of those blocks.
  */
-const ANCHOR_STEP_MS = 30_000
+export const ANCHOR_STEP_MS = 30_000
 
 /** How long after a send each read moves the anchor to the newest block, so the send shows soon. */
 const FOLLOW_TIP_AFTER_SEND_MS = 2 * 60_000
