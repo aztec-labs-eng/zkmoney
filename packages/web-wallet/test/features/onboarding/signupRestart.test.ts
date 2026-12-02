@@ -2,7 +2,7 @@
 // its passkey back up and stops on the passkey-ready card, where the backup its first run added can
 // be brought back before the claim.
 import { describe, expect, it, vi } from "vitest"
-import { SignUpPasskeyAsBackupError } from "@obsidion/passkey-web"
+import { BackupPasskeyRefusedError, ExistingBackupRefusedError } from "@obsidion/passkey-web"
 import { signupBackup } from "../../../src/app/signupBackup"
 import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { flush, openSignup as open, signupFlowHooks } from "../../support/signupFlowHarness"
@@ -50,6 +50,14 @@ describe("a signup a sign-in restarted", () => {
     expect(navigate).not.toHaveBeenCalled()
   })
 
+  it("reports no account creation: the first run made the account, and a reload makes none", async () => {
+    const { io } = await restarted()
+    const created = io.fireOnboarding.mock.calls.filter(
+      ([event]) => event === "onboarding_account_created",
+    )
+    expect(created).toEqual([])
+  })
+
   it("moves to the set the backup it already has completes before the claim", async () => {
     const { flow, front, io } = await restarted()
     const useExisting = vi.fn(async ({ session }: { session: unknown }) => ({
@@ -68,7 +76,7 @@ describe("a signup a sign-in restarted", () => {
     const { flow, front } = await restarted()
     Object.assign(front.signupBackup!, {
       useExisting: async () => {
-        throw new SignUpPasskeyAsBackupError()
+        throw new ExistingBackupRefusedError("sign-up")
       },
     })
     flow.useExistingBackup()
@@ -76,9 +84,29 @@ describe("a signup a sign-in restarted", () => {
     expect(flow.state.get()).toMatchObject({
       step: "ready",
       address: ONE_KEY,
-      backupRefusal: { name: "SignUpPasskeyAsBackupError" },
+      backupRefusal: { name: "ExistingBackupRefusedError" },
     })
   })
+
+  it.each(["no-prf", "unverified"] as const)(
+    "keeps the card with a pick's own reason when the pick is refused as %s, never a new backup's",
+    async (kind) => {
+      const { flow, front } = await restarted()
+      Object.assign(front.signupBackup!, {
+        useExisting: async () => {
+          throw new ExistingBackupRefusedError(kind)
+        },
+      })
+      flow.useExistingBackup()
+      await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
+      const shown = flow.state.get().backupRefusal
+      expect(shown).toEqual({
+        name: "ExistingBackupRefusedError",
+        message: new ExistingBackupRefusedError(kind).message,
+      })
+      expect(shown?.message).not.toBe(new BackupPasskeyRefusedError(kind).message)
+    },
+  )
 
   it("a closed prompt leaves the card as it was", async () => {
     const { flow, front } = await restarted()

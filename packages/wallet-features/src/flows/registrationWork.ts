@@ -144,15 +144,6 @@ export function registrationWork(
     confirmTag,
     now: page.now,
   })
-  const ask = registrationAsk({
-    registrations,
-    identity,
-    sipaDeposits,
-    wallClock: page.wallClock,
-    registrationSchedule: pricing.registrationSchedule,
-    readsSchedule: signedWithoutSchedule,
-    railWatch: ports.railWatch ?? memoryStore(undefined).readonly,
-  })
   const seeding: Task[] = ports.hasAccount
     ? [
         registrationRederive({ wallet: ports.wallet }, session, (...args) =>
@@ -186,7 +177,15 @@ export function registrationWork(
       confirmTag,
       registrationRecovery: recovery,
       ...pricing,
-      registrationAsk: ask,
+      registrationAsk: registrationAsk({
+        registrations,
+        identity,
+        sipaDeposits,
+        wallClock: page.wallClock,
+        registrationSchedule: pricing.registrationSchedule,
+        readsSchedule: signedWithoutSchedule,
+        railWatch: ports.railWatch ?? memoryStore(undefined).readonly,
+      }),
       /** The open registration while it owes its deposit, at the **Page**'s wall clock. */
       owedRegistration: owedRegistrationStore({
         registrations,

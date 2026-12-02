@@ -1,7 +1,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
   BackupPasskeyRefusedError,
-  SignUpPasskeyAsBackupError,
+  ExistingBackupRefusedError,
   base64UrlToBytes,
   bytesToBase64Url,
   decodeUserHandle,
@@ -152,7 +152,11 @@ export const signupBackup: SignupBackupFront = {
       keys: input.keys,
       tag: input.tag,
       signal: input.signal,
-      create: existingBackupPick(session, signUpCredentialId),
+      create: existingBackupPick(session, {
+        signUpCredentialId,
+        tag: input.tag,
+        attempt: input.attempt,
+      }),
       credentialIdBytes: base64UrlToBytes,
     })
     return {
@@ -169,7 +173,7 @@ export const signupBackup: SignupBackupFront = {
     error instanceof BackupPasskeyRefusedError && error.kind === "same-manager",
 
   refusal(error) {
-    if (error instanceof SignUpPasskeyAsBackupError)
+    if (error instanceof ExistingBackupRefusedError)
       return { name: error.name, message: error.message }
     if (!(error instanceof BackupPasskeyRefusedError) || error.kind === "same-manager") return
     const provider = error.kind === "provider"

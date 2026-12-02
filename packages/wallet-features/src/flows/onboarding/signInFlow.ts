@@ -428,7 +428,9 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   const resumeClaim = async (result: Unclaimed, tag: string, entry: Entry) => {
     const ours = () => !entry.op.signal.aborted && result.held()
     if (!result.recordTag) {
-      if (ours()) claimRoute(`/${tag}?resume=1&restart=1`)
+      if (!ours()) return
+      io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
+      claimRoute(`/${tag}?resume=1&restart=1`)
       return
     }
     const address = result.account.getAddress().toString()
@@ -483,19 +485,28 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   ) => {
     const ours = () => !entry.op.signal.aborted && result.held()
     const address = result.account.getAddress().toString()
-    await platform.session.saveIdentity(
-      platform.session.handOff(result.session, result.account).page,
-      { handle: record.tag, address, claimedAt: session.page.now(), pending: true },
-      STAGE_NOTHING,
-      ours,
-    )
-    if (!ours()) return
-    if (
+    // Asked for before the identity swaps Home in, so the overlay never drops between the two, and
+    // dropped again when the identity is not saved.
+    const funding =
       !isTicketSignup(record.terms) &&
       !peekClaimStash(platform.storage.tabStash) &&
       (route().next ?? "/") === "/"
-    )
-      session.page.depositSheet.set(true)
+    if (funding) session.page.depositSheet.set(true)
+    try {
+      await platform.session.saveIdentity(
+        platform.session.handOff(result.session, result.account).page,
+        { handle: record.tag, address, claimedAt: session.page.now(), pending: true },
+        STAGE_NOTHING,
+        ours,
+      )
+    } catch (e) {
+      if (funding) session.page.depositSheet.set(false)
+      throw e
+    }
+    if (!ours()) {
+      if (funding) session.page.depositSheet.set(false)
+      return
+    }
     io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
     intoWallet()
   }

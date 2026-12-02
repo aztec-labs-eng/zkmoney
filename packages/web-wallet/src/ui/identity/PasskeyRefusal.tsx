@@ -172,7 +172,7 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
       title: "This browser can't see it",
       detail:
         posture === "phone"
-          ? "If your password manager shows it, open zk.money in your phone's default browser."
+          ? "If your password manager shows it, open zk.money in your default browser."
           : "Go back and choose Show passkeys, then pick the phone that holds it.",
     },
     {

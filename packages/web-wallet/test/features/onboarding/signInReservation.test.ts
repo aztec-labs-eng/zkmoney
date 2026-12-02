@@ -5,6 +5,7 @@ import { namehash } from "viem/ens"
 import { WalletError } from "@obsidion/front-core"
 import { savedIdentity } from "../../support/identity"
 import { pendingRecord } from "../../support/registrationFixtures"
+import { testWalletDbs } from "../../support/fakeWalletDb"
 import { seedDeviceKeys } from "../../support/page"
 import { confirmResult, flush, L2, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
@@ -15,14 +16,19 @@ const BOOTSTRAP = "0xE0A0000000000000000000000000000000000001"
 
 beforeEach(() => seedDeviceKeys({ storageId: "storage-a" }))
 
-/** The arrival probe recovers a nameless account whose claims hash to `held`; `extra` adds to its result. */
+/**
+ * The arrival probe recovers a nameless account whose claims hash to `held`; `extra` adds to its
+ * result, and `beforeStart` sees the flow before it starts.
+ */
 async function arrive(
   search = "",
   held: Promise<string[]> | string[] = hashes("cris"),
   accountServiceTestMode = false,
   extra: object = {},
+  beforeStart?: (opened: Awaited<ReturnType<typeof open>>) => void,
 ) {
   const opened = await open(search, { start: false, accountServiceTestMode })
+  beforeStart?.(opened)
   const { io, session } = opened
   io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
   if (held instanceof Promise) io.reservedNameHashes.mockReturnValueOnce(held)
@@ -66,6 +72,12 @@ describe("the reservation step", () => {
     expect(navigate.mock.calls).toEqual([["/claim/cris?resume=1&restart=1", { replace: true }]])
     expect(session.page.depositSheet.get()).toBe(false)
     expect(await savedIdentity()).toBeNull()
+  })
+
+  it("reports the sign-in that restarts the signup once, by the entry it came through", async () => {
+    const { io } = await arrive("handle=cris")
+    const logins = io.fireOnboarding.mock.calls.filter(([event]) => event === "login_succeeded")
+    expect(logins).toEqual([["login_succeeded", { method: "chooser" }]])
   })
 
   it("the link's tag that names no claim is only the step's seed", async () => {
@@ -114,6 +126,37 @@ describe("a registration the sign-in restored from the account record", () => {
     expect(io.reservedNameHashes).not.toHaveBeenCalled()
     expect(io.claimTag).not.toHaveBeenCalled()
     expect(flow.state.get()).toMatchObject({ confirming: false, refusal: undefined })
+  })
+
+  /** The identity write's sheet, as the save lands; `refuse` fails that save. */
+  const atIdentitySave = (opened: Awaited<ReturnType<typeof open>>, refuse = false) => {
+    const seen: boolean[] = []
+    testWalletDbs().onApply = (_version, ops) => {
+      if (!ops.some(([, value]) => value?.includes('"handle":"dana"'))) return
+      seen.push(opened.session.page.depositSheet.get())
+      if (refuse) throw new Error("disk full")
+    }
+    return seen
+  }
+
+  it("asks for Home's deposit before the identity swaps Home in", async () => {
+    let seen: boolean[] = []
+    const extra = { recordTag: "dana", restored: pendingRecord({ tag: "dana" }) }
+    await arrive("", hashes("dana"), false, extra, (opened) => (seen = atIdentitySave(opened)))
+    expect(seen).toEqual([true])
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", pending: true })
+  })
+
+  it("drops the deposit it asked for when the identity's save fails", async () => {
+    let seen: boolean[] = []
+    const extra = { recordTag: "dana", restored: pendingRecord({ tag: "dana" }) }
+    const { navigate, session } = await arrive("", hashes("dana"), false, extra, (opened) => {
+      seen = atIdentitySave(opened, true)
+    })
+    expect(seen).toEqual([true])
+    expect(await savedIdentity()).toBeNull()
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it("to another destination, enters there and asks for no deposit sheet", async () => {

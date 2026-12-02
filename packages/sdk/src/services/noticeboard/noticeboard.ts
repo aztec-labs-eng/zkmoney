@@ -6,14 +6,13 @@
 import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec-labs/constants"
-import {
-  type ContractService,
-  DEFAULT_CONTRACTS,
-  getHardcodedArtifact,
-  registerContractInPXE,
-} from "@obsidion/contracts"
+import { type ContractService, DEFAULT_CONTRACTS, registerContractInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import { classOnlyInstance, type ContractClasses } from "../helpers/contractClasses.js"
+import {
+  bundledClasses,
+  classOnlyInstance,
+  type ContractClasses,
+} from "../helpers/contractClasses.js"
 
 /** `post` takes this many payloads at most (the contract's `MAX_POSTS`). */
 export const NOTICEBOARD_POSTS_PER_CALL = 8
@@ -25,15 +24,7 @@ export interface NoticeboardPost {
 }
 
 /** The bundled class alone, for a reader with no contract service, such as a signed-out browser. */
-export const bundledNoticeboard: ContractClasses = {
-  getArtifactForClass: () => getHardcodedArtifact(DEFAULT_CONTRACTS.noticeboard),
-  getKnownClassIds: async () => {
-    const instance = await classOnlyInstance(
-      await getHardcodedArtifact(DEFAULT_CONTRACTS.noticeboard),
-    )
-    return [instance.currentContractClassId.toString().toLowerCase()]
-  },
-}
+export const bundledNoticeboard = bundledClasses(DEFAULT_CONTRACTS.noticeboard)
 
 /** The Noticeboard's classes, plus the class the deployment posts under. */
 export type NoticeboardPoster = ContractClasses & Pick<ContractService, "getConfiguredClassId">

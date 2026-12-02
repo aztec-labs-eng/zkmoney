@@ -73,20 +73,27 @@ export const backupCreate =
     )
 
 /**
- * Picks a backup passkey the account already has, other than `signUpCredentialId`, through the
- * auth service, and hands it to `save`.
+ * Picks a backup passkey `tag`'s account already has, other than `signUpCredentialId`, through
+ * the auth service, hands it to `save` and reports the pick once `save` settles.
  */
 export const existingBackupPick =
-  (session: Pick<Session, "auth">, signUpCredentialId: string) =>
-  async <T>(
-    save: (picked: ExistingBackupPasskey) => Promise<T>,
-    signal?: AbortSignal,
-  ): Promise<T> =>
-    save(
-      await session.auth.pickExistingBackup(runExistingBackupAssertion, {
-        signUpCredentialId,
-        ...(signal ? { signal } : {}),
-      }),
+  (
+    session: Pick<Session, "auth" | "page">,
+    input: { signUpCredentialId: string; tag: string; attempt: number },
+  ) =>
+  <T>(save: (picked: ExistingBackupPasskey) => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    trackBackupPasskeyAdd(
+      session.page.analytics,
+      async (ceremony, observe) =>
+        save(
+          await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {
+            signUpCredentialId: input.signUpCredentialId,
+            tag: input.tag,
+            observe,
+            ...(signal ? { signal } : {}),
+          }),
+        ),
+      { choice: "existing", attempt: input.attempt > 1 ? "2+" : "1" },
     )
 
 /**

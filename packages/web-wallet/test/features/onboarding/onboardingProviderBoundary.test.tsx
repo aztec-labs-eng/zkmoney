@@ -3,7 +3,7 @@ import { act, Component, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { memoryStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 async function reactMock(
@@ -127,9 +127,10 @@ let root: Root
 const { openTestSession } = await import("../../support/session")
 /** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
+let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   // The page's wallet is up; the token and co-signer build only when a host asks.
-  const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
+  session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
   started = () => session.assetsWanted.get()
   await session.registrations.ready
 })
@@ -234,5 +235,42 @@ describe("the pending step of a registration that needs a check", () => {
       [...container.querySelectorAll("button")].find((b) => b.textContent === name)
     await vi.waitFor(() => expect(button("Check again")).toBeDefined())
     expect(button("Retry")).toBeDefined()
+  })
+
+  it("shows the step, not a loader, when this browser's deposits can't be read", async () => {
+    // The deposits' load failed, so the registration's stage stays unknown.
+    const failed = memoryStore({ records: [], loaded: false, failed: true })
+    Object.defineProperty(session, "sipaDeposits", {
+      configurable: true,
+      value: { ...session.sipaDeposits, view: failed.readonly },
+    })
+    await seedOnboarded({ handle: "taga", address: L2_ADDRESS }, "localhost")
+    await seedPending("external", {
+      broadcast: false,
+      retries: 3,
+      startTime: Date.now() - 6 * 60_000,
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/" element={<div>home</div>} />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(crash()).toBeNull()
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === name)
+    await vi.waitFor(() => expect(button("Check again")).toBeDefined())
   })
 })

@@ -249,7 +249,6 @@ const POLICY_REFUSALS: Readonly<Record<string, PasskeyRefusalReason>> = {
   RotatedCredentialError: "rotated_credential",
   AmbiguousPasskeyError: "ambiguous_passkey",
   RelatedOriginPasskeyError: "related_origin",
-  SignUpPasskeyAsBackupError: "passkey_mismatch",
 }
 
 /** `LaptopPasskeyRefusedError` carries its reason in `kind`; an unknown kind counts as unnamed. */
