@@ -1,11 +1,11 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  claimRecord,
   collectOnboardingKeys,
   memoryStore,
   quoteExpired,
   type PendingRegistrationRecord,
   type ReadonlyStore,
-  type RegistrationTerms,
   type Service,
   type Store,
 } from "@obsidion/front-core/headless"
@@ -22,12 +22,13 @@ export interface ActivationHomeState {
 }
 
 /**
- * Home's deposit step. Its Activate asks for the deposit sheet, signing a lapsed quote again first;
- * a name now someone else's closes the registration instead. The request goes with Home's route:
- * leaving it, or a registration Home can no longer show, drops it, so the page's loader never
- * waits over another page or over nothing. A restart on the same route, such as a StrictMode
- * replay, keeps it. Opening the sheet, from Activate or from a signup that hands it over open,
- * makes the tag final.
+ * Home's deposit step, which every way into an unfunded registration opens: Activate, Home's
+ * Deposit, a signup or sign-in that hands the sheet over open, and `/claim` with an open record.
+ * However the sheet is asked for, its tag is made final and a lapsed quote is signed again before
+ * the sheet shows; a name now someone else's closes the registration instead. The request goes with
+ * Home's route: leaving it, or a registration Home can no longer show, drops it, so the page's
+ * loader never waits over another page or over nothing. A restart on the same route, such as a
+ * StrictMode replay, keeps it.
  */
 export function openActivationHomeFlow({
   session,
@@ -44,7 +45,7 @@ export function openActivationHomeFlow({
   }
   front: Pick<SignupFront, "askRules" | "detectionDeps">
   /** The page's request for Home's deposit sheet. */
-  asked: Pick<Store<boolean>, "get" | "set">
+  asked: Pick<Store<boolean>, "get" | "set" | "subscribe">
   /** True once Home has no registration whose deposit sheet it could show. */
   gone: ReadonlyStore<boolean>
   path: () => string
@@ -66,6 +67,25 @@ export function openActivationHomeFlow({
       retrySignDeps(session, keys, wallet.networkId, record),
     )
   }
+  /** The sheet was asked for: its tag is made final, and a lapsed quote is signed again first. */
+  const opened = async () => {
+    const record = openRegistration(session)?.record
+    if (!record) return
+    settleTag(record)
+    const { records } = session.registrations.view.get()
+    const terms = claimRecord(records, record.account, record.tag)?.terms
+    if (!quoteExpired(terms, now()) || state.get().renewing) return
+    state.set({ renewing: true })
+    try {
+      const { taken } = await renew(record)
+      if (taken) asked.set(false)
+      state.set({ renewing: false, outcome: taken ? "taken" : "renewed" })
+    } catch (e) {
+      asked.set(false)
+      state.set({ renewing: false, outcome: "failed" })
+      report(e)
+    }
+  }
   return {
     state: state.readonly,
     start(signal: AbortSignal) {
@@ -75,29 +95,23 @@ export function openActivationHomeFlow({
       }
       const off = gone.subscribe(drop)
       drop()
-      // A signup hands Home its deposit sheet already open, as Activate would have.
-      const handed = asked.get() ? openRegistration(session)?.record : undefined
-      if (handed) settleTag(handed)
+      let shown = asked.get()
+      const offAsked = asked.subscribe(() => {
+        const on = asked.get()
+        if (on && !shown) void opened()
+        shown = on
+      })
+      // A signup or a sign-in hands Home its deposit sheet already open, as Activate would have.
+      if (shown) void opened()
       signal.addEventListener("abort", () => {
         off()
+        offAsked()
         if (path() !== at) asked.set(false)
       })
     },
-    /** The deposit step's button: the sheet, after a lapsed quote is signed again. */
-    async activate(record: PendingRegistrationRecord, terms: RegistrationTerms | null) {
-      settleTag(record)
+    /** The deposit step's button: the sheet. */
+    activate() {
       asked.set(true)
-      if (!quoteExpired(terms, now()) || state.get().renewing) return
-      state.set({ renewing: true })
-      try {
-        const { taken } = await renew(record)
-        if (taken) asked.set(false)
-        state.set({ renewing: false, outcome: taken ? "taken" : "renewed" })
-      } catch (e) {
-        asked.set(false)
-        state.set({ renewing: false, outcome: "failed" })
-        report(e)
-      }
     },
   }
 }

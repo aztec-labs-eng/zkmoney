@@ -4,11 +4,11 @@ import {
   depositOwed,
   derived,
   isTicketSignup,
-  quoteExpired,
   registrationUiState,
   type Page,
   type PendingRegistrationRecord,
   type ReadonlyStore,
+  type RegistrationAskFacts,
   type RegistrationRecovery,
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
@@ -22,7 +22,11 @@ import {
 
 export interface OwedRegistration {
   record: PendingRegistrationRecord
-  /** The deposit screen cannot ask for this deposit: the pending step resolves it first. */
+  /**
+   * The registration needs attention the deposit screen cannot give: a stalled publish, a refund, a
+   * funded admission, a ticket sign-up, or paused registrations that price nothing to ask. The
+   * pending step resolves it first.
+   */
   needsCheck: boolean
 }
 
@@ -30,7 +34,7 @@ export interface OwedRegistration {
 export const owedRecord = (open: OpenRegistration | null): PendingRegistrationRecord | null =>
   open?.stage !== undefined && depositOwed(open.stage) ? open.record : null
 
-/** What the deposit screen reads of the owed `record`, at `nowMs`; null without one. */
+/** What the deposit screen reads of the owed `record`; null without one. */
 export function owedRegistration(
   record: PendingRegistrationRecord | null,
   reads: {
@@ -38,25 +42,42 @@ export function owedRegistration(
     stalled: boolean
     admitted: boolean
     refunded: boolean
+    /** Registrations are paused: the terms leave the price to a deployment that prices none. */
+    paused: boolean
   },
-  nowMs: number,
 ): OwedRegistration | null {
   if (!record) return null
-  const { terms, stalled, admitted, refunded } = reads
+  const { terms, stalled, admitted, refunded, paused } = reads
   const needsCheck =
     // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
-    quoteExpired(terms, nowMs) ||
-    signedWithoutSchedule(terms) ||
     stalled ||
     // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
-    refunded
+    refunded ||
+    paused
   return { record, needsCheck }
+}
+
+/**
+ * The way into `record` is the deposit screen's sheet: it is the owed registration and needs no
+ * check. Every other open record is the pending step's to resolve.
+ */
+export function selectDepositEntry(
+  owed: OwedRegistration | null,
+  record: Pick<PendingRegistrationRecord, "sipaAddress"> | null,
+): boolean {
+  return (
+    record !== null &&
+    owed?.needsCheck === false &&
+    owed.record.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
+  )
 }
 
 export type OwedRegistrationReads = OpenRegistrationReads & {
   registrationRecovery: Pick<RegistrationRecovery, "refunded">
+  /** The open registration's ask facts, which hold the schedule a claim signed without one reads. */
+  registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   page: Pick<Page, "wallClock" | "platform">
 }
 
@@ -67,21 +88,26 @@ export type OwedRegistrationReads = OpenRegistrationReads & {
 export function owedRegistrationStore(
   own: OwedRegistrationReads,
 ): ReadonlyStore<OwedRegistration | null> {
-  const { registrations, sipaDeposits, withdrawals, identity, page } = own
+  const { registrations, sipaDeposits, withdrawals, identity, page, registrationAsk } = own
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [registrations.view, sipaDeposits.view, withdrawals.list, identity, page.wallClock],
-    ({ records }, deposits, _list, _identity, now) => {
+    [registrations.view, sipaDeposits.view, withdrawals.list, identity, page.wallClock, registrationAsk],
+    ({ records }, deposits, _list, _identity, now, facts) => {
       const record = owedRecord(openRegistration(own))
       if (!record) return null
+      const terms = claimRecord(records, record.account, record.tag)?.terms ?? null
       const reads = {
-        terms: claimRecord(records, record.account, record.tag)?.terms ?? null,
+        terms,
         // Money sent to an address nobody published is not swept until the claim is.
         stalled: !record.broadcast && registrationUiState(record, now) === "escalated",
         admitted: admittedIn(rules, deposits, record),
         refunded: own.registrationRecovery.refunded(record),
+        paused:
+          signedWithoutSchedule(terms) &&
+          facts?.record.sipaAddress === record.sipaAddress &&
+          facts.chainSchedule === null,
       }
-      return owedRegistration(record, reads, now)
+      return owedRegistration(record, reads)
     },
     (a, b) => a?.record === b?.record && a?.needsCheck === b?.needsCheck,
   )

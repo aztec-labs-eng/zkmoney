@@ -8,7 +8,6 @@ import {
   loadedRegistrations,
   memoryStore,
   peekClaimStash,
-  quoteExpired,
   registrationRecordForSipa,
   registrationRecoveryNeeded,
   reservedUntil,
@@ -430,18 +429,17 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   if (!depositOwed(stage)) return null
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
-  const quoteStale = quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !quoteStale && !paused && publishStalled
-  // The hold is the headline. The amount it holds is the sheet's to name.
-  const held = quoteStale ? undefined : reservedUntil(terms, nowMs)
+  const stalled = !paused && publishStalled
+  // The hold is the headline. The amount it holds is the sheet's to name. A lapsed quote holds
+  // nothing: the sheet signs it again before it asks.
+  const held = reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
       ? undefined
       : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
-  if (!quoteStale && !paused && !stalled)
+  if (!paused && !stalled)
     return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
 
   return (
@@ -454,16 +452,10 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {quoteStale
-            ? copy.deposit.title.stale
-            : paused
-            ? copy.deposit.title.paused
-            : copy.deposit.title.unpublished}
+          {paused ? copy.deposit.title.paused : copy.deposit.title.unpublished}
         </span>
         <span className="ww-banner__body">
-          {quoteStale
-            ? copy.deposit.stale
-            : paused
+          {paused
             ? REGISTRATIONS_PAUSED_NOTICE
             : fmt(copy.deposit.unpublished, { held: heldLine ? `${heldLine} ` : "" })}
         </span>

@@ -388,7 +388,11 @@ function Home() {
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const updating = !onSavings && mainUpdating
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
+  // An owed registration that needs no check is deposited on Home's own sheet, the one every way
+  // into it opens. One that needs a check goes to the deposit screen, which leads to its fix.
+  const toSheet = useStore(session.owedRegistration, (owed) => owed?.needsCheck === false)
+  const openDeposit = () =>
+    guard("deposit", () => (toSheet ? session.page.depositSheet.set(true) : navigate("/deposit")))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review

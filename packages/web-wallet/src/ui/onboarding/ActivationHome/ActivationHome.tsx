@@ -612,7 +612,7 @@ export function ActivationHome() {
                       ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
                       : total
                   }
-                  onClick={() => void flow.activate(record, terms)}
+                  onClick={flow.activate}
                 />
               }
             />

@@ -102,6 +102,7 @@ import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { labelSessionPasskey } from "../registration/chooseOwnName"
 import { runDetectionTick, type DetectionDeps } from "../registration/registrationDetection"
+import { selectDepositEntry, type OwedRegistration } from "../registration/owedRegistration"
 import {
   claimTag,
   type PasskeySignInScope,
@@ -185,6 +186,8 @@ interface SignupParts {
   }
   claims: Claims
   tasks: Session["tasks"] & { registrationIdentity: Task }
+  /** The open registration while it owes its deposit: one that needs no check opens Home's sheet. */
+  owedRegistration: ReadonlyStore<OwedRegistration | null>
 }
 
 /** The session a signup runs in: its parts first, so a read of the device sees every key it reads. */
@@ -1341,9 +1344,10 @@ export function openSignupFlow<P extends CreateTypes>(
   /**
    * Saves the identity, then enters. A `live` signup reports its completion once, resumed unless
    * this screen's own ceremony created the account. A failed save keeps the screen, and only its
-   * retry enters.
+   * retry enters. A `deposit` entry asks Home for its deposit sheet, as a signup that claimed to
+   * fund the account does.
    */
-  const enter = async (tag: string, live: boolean): Promise<void> => {
+  const enter = async (tag: string, live: boolean, deposit = live && fundNext): Promise<void> => {
     const { oxideAccount, address: keysAddress, created } = s()
     const pinned = oxideAccount
       ? latestRegistration(loadedRegistrations(session.registrations), oxideAccount)
@@ -1363,8 +1367,8 @@ export function openSignupFlow<P extends CreateTypes>(
     const confirmed = rec?.phase === "confirmed"
     // Asked for before the identity swaps Home in, so the overlay never drops between the two. Only
     // Home shows the sheet, so an entry that lands on another page asks for none.
-    const funding = live && fundNext && !fromPaylink && !confirmed && destination() === "/"
-    if (funding) session.page.depositSheet.set(true)
+    const funding = deposit && !fromPaylink && !confirmed && destination() === "/"
+    if (funding && live) session.page.depositSheet.set(true)
     try {
       await platform.session.saveIdentity(
         session.page,
@@ -1377,8 +1381,8 @@ export function openSignupFlow<P extends CreateTypes>(
         STAGE_NOTHING,
       )
     } catch (e) {
-      if (funding) session.page.depositSheet.set(false)
-      failedEntry = () => enter(tag, live)
+      if (funding && live) session.page.depositSheet.set(false)
+      failedEntry = () => enter(tag, live, deposit)
       dispatch({ type: "entry", failed: true })
       io.report(e, "onboarding:identity", {
         retry: { label: copy.retryEnter, run: () => void failedEntry?.() },
@@ -1399,7 +1403,11 @@ export function openSignupFlow<P extends CreateTypes>(
       )
     )
       go(`/enter?handle=${encodeURIComponent(tag)}`)
-    else enterWallet()
+    else {
+      // A record entered from here asks for the sheet only once the wallet is where it lands.
+      if (funding && !live) session.page.depositSheet.set(true)
+      enterWallet()
+    }
   }
 
   /** Claim retry. A cancel stops the spinner; a submission that lands anyway still routes. */
@@ -1874,6 +1882,8 @@ export function openSignupFlow<P extends CreateTypes>(
 
   /** What the pending step does when its record moves: once per exit. */
   let exited: string | undefined
+  /** The record the pending step sent to Home's deposit sheet. */
+  let deposited: string | undefined
   let left: string | undefined
   let woken: string | undefined
   /** The stores of the session commands now run under: a hand-off can open another. */
@@ -1886,6 +1896,7 @@ export function openSignupFlow<P extends CreateTypes>(
       session.sipaDeposits.view,
       session.identity,
       session.device,
+      session.owedRegistration,
     ]
     const stops = stores.map((store) => store.subscribe(react))
     watching = { session, stop: () => stops.forEach((stop) => stop()) }
@@ -1897,6 +1908,16 @@ export function openSignupFlow<P extends CreateTypes>(
     if (rec && rec.account !== s().oxideAccount)
       dispatch({ type: "followed", account: rec.account })
     if (step !== "pending" || !rec || mock || entryFailed) return
+    // An owed record that needs no check is the deposit screen's: Home opens its sheet.
+    if (!fromPaylink && selectDepositEntry(session.owedRegistration.get(), rec)) {
+      if (deposited === rec.sipaAddress) return
+      deposited = rec.sipaAddress
+      markAttempts("superseded")
+      latest().gate.dismiss()
+      const { keys, handle } = s()
+      void (keys ? enter(handle, true, true) : enter(rec.tag, false, true))
+      return
+    }
     // A record that moved on needs no ceremony: a retry past its prompt still finishes.
     if (rec.phase !== "awaiting_deposit" && left !== rec.sipaAddress) {
       left = rec.sipaAddress

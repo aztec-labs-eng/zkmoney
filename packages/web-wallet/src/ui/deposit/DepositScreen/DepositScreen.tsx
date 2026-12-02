@@ -745,8 +745,9 @@ function DepositScreenBody({
     </p>
   )
 
-  // Web has no background re-sign; the claim page owns the status check.
-  const claimingBlock = claiming && !target && (
+  // Only a registration that needs attention, or one whose deposit is in, leads to the claim page,
+  // which resolves it. An owed one that needs no check is this screen's to ask for.
+  const claimingBlock = claiming && !target && owedRegistration?.needsCheck !== false && (
     <>
       <button
         type="button"

@@ -256,9 +256,9 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("sends an owed registration the deposit screen cannot take to its pending step", async () => {
-    // A lapsed quote needs a re-sign, which only the pending step runs.
+    // A link's claim funds a ticket sign-up: only the pending step runs it.
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
-    await saveTerms({ deadline: 1 })
+    await saveTerms({ deadline: 0, paylinkFunded: true, paylinkId: "link-1" })
     await render()
 
     expect(container.textContent).toContain("Registration needs a checkCheck on @alice")
@@ -268,6 +268,17 @@ describe("DepositScreen — claiming gate", () => {
     )
     expect(navigate).toHaveBeenCalledWith("/claim/alice")
     expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("keeps a lapsed quote on the deposit screen instead of sending it to the pending step", async () => {
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
+    await saveTerms({ deadline: 1 })
+    await render()
+    await dismissDisclaimer()
+
+    expect(container.textContent).not.toContain("Registration needs a check")
+    expect(container.querySelector("[data-testid='deposit-claiming']")).toBeNull()
+    expect(navigate).not.toHaveBeenCalledWith("/claim/alice")
   })
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {

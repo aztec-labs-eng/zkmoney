@@ -60,11 +60,12 @@ import { ActivationDraft } from "../ActivationHome/ActivationHome"
 import { backupPasskeySignupEnabled } from "../../../config/features"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
+import { selectDepositEntry } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { InvitationChrome } from "../InvitationChrome"
 import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
-import { OnboardingSpinnerBody } from "../OnboardingCard"
+import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
 import {
   onboardingErrors,
   REGISTRATIONS_PAUSED_NOTICE,
@@ -327,6 +328,11 @@ export function OnboardingScreen({
    */
   const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(rendered, record)
+  // An owed record that needs no check goes to Home's deposit sheet: the step holds a loader until
+  // it does, and until the record's stage says which way it goes.
+  const toDeposit =
+    useStore(rendered.owedRegistration, (owed) => selectDepositEntry(owed, record)) && !fromPaylink
+  const pendingHeld = !mock && record !== null && (stage === undefined || toDeposit)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
@@ -1077,7 +1083,12 @@ export function OnboardingScreen({
           onClose={flow.closeToInvite}
         />
       )}
-      {step === "pending" && (
+      {step === "pending" && pendingHeld && (
+        <OnboardingCard>
+          <OnboardingSpinnerBody label={copy.busyLabel.preparing} />
+        </OnboardingCard>
+      )}
+      {step === "pending" && !pendingHeld && (
         <RegistrationSheet
           tag={pendingTag}
           title={pendingTitle}

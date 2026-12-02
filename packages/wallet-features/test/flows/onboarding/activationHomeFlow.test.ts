@@ -1,13 +1,10 @@
 /**
  * Home's deposit step: the sheet request goes with Home's route and with a registration Home can
- * show, and a lapsed quote's failed re-sign drops it and is reported.
+ * show; however it is asked for, the tag is made final, and a lapsed quote's failed re-sign drops
+ * it and is reported.
  */
 import { describe, expect, it, vi } from "vitest"
-import {
-  memoryStore,
-  type PendingRegistrationRecord,
-  type RegistrationTerms,
-} from "@obsidion/front-core/headless"
+import { memoryStore, type PendingRegistrationRecord } from "@obsidion/front-core/headless"
 import { openActivationHomeFlow } from "../../../src/flows/onboarding/activationHomeFlow"
 import {
   openRegistration,
@@ -151,25 +148,41 @@ describe("Home's deposit step", () => {
     expect(finalIn(session)).toBe(false)
   })
 
-  it("makes the tag final when Activate asks for the sheet", async () => {
-    const { flow, session } = open(false, "/", [chosen])
-    await flow.activate(chosen, { deadline: 3_000 } as RegistrationTerms)
+  it.each([
+    ["Activate", (flow: { activate(): void }) => flow.activate()],
+    ["any other way in, such as Home's Deposit or /claim", (_: unknown, request: { set(on: boolean): void }) => request.set(true)],
+  ])("makes the tag final when %s asks for the sheet", async (_, ask) => {
+    const { flow, request, session } = open(false, "/", [chosen])
+    flow.start(new AbortController().signal)
+    ask(flow, request)
     await vi.waitFor(() => expect(finalIn(session)).toBe(true))
   })
 
+  const quoted = (deadline: number) =>
+    ({ ...record, terms: { deadline } } as unknown as PendingRegistrationRecord)
+
   it("asks for the sheet at once for a live quote", async () => {
-    const { flow, request, report } = open(false)
-    await flow.activate(record, { deadline: 3_000 } as RegistrationTerms)
+    const { flow, request, report } = open(false, "/", [quoted(3_000)])
+    flow.start(new AbortController().signal)
+    flow.activate()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(request.get()).toBe(true)
     expect(flow.state.get()).toEqual({ renewing: false })
     expect(report).not.toHaveBeenCalled()
   })
 
-  it("drops the request and reports a lapsed quote it can't sign again", async () => {
-    const { flow, request, report } = open(false)
-    await flow.activate(record, { deadline: 1_000 } as RegistrationTerms)
-    expect(request.get()).toBe(false)
-    expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" })
-    expect(report).toHaveBeenCalledOnce()
-  })
+  it.each([
+    ["Activate asks for the sheet", false],
+    ["a signup or sign-in hands the sheet over open", true],
+  ])(
+    "drops the request and reports a lapsed quote it can't sign again when %s",
+    async (_, handed) => {
+      const { flow, request, report } = open(handed, "/", [quoted(1_000)])
+      flow.start(new AbortController().signal)
+      if (!handed) flow.activate()
+      await vi.waitFor(() => expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }))
+      expect(request.get()).toBe(false)
+      expect(report).toHaveBeenCalledOnce()
+    },
+  )
 })
