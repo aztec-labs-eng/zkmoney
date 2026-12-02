@@ -1548,3 +1548,201 @@
   color: var(--text-primary);
   padding-top: 6px;
 }
+
+/* ============================================================
+   Privacy flip: an amount as its owner sees it, and as the blockchain sees it
+   ============================================================ */
+
+.zkm-privacy-flip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+/* The animation only paces the flips: each iteration shows the other view. */
+.zkm-privacy-flip--auto {
+  animation: zkm-privacy-flip-hold 4.2s infinite;
+}
+@keyframes zkm-privacy-flip-hold {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zkm-privacy-flip--auto {
+    animation: none;
+  }
+}
+.zkm-privacy-flip__switch {
+  box-sizing: border-box;
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--border-solid);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+}
+.zkm-privacy-flip__view {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px 0 14px;
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  transition:
+    background-color 0.4s ease,
+    color 0.4s ease;
+}
+.zkm-privacy-flip__view[aria-pressed="true"] {
+  background: rgba(var(--ink-rgb), 0.08);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.zkm-privacy-flip__amount {
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-size: clamp(44px, 17vw, 72px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition:
+    filter 0.5s ease,
+    opacity 0.5s ease;
+}
+.zkm-privacy-flip__amount small {
+  font-size: 0.47em;
+  letter-spacing: 0;
+}
+.zkm-privacy-flip[data-view="public"] .zkm-privacy-flip__amount {
+  filter: blur(8px);
+}
+
+/* ============================================================
+   Private payment card: a payment as the people outside it see it
+   ============================================================ */
+
+.zkm-private-payment {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 20px 0;
+  border: 1px solid var(--border-solid);
+  border-radius: 28px;
+  background: var(--surface-raised);
+  box-shadow:
+    0 30px 60px rgba(0, 0, 0, 0.4),
+    0 2px 6px rgba(0, 0, 0, 0.25);
+  font-family: var(--font-body);
+  text-align: left;
+}
+.zkm-private-payment__body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 22px;
+}
+.zkm-private-payment__lock {
+  flex: none;
+  filter: drop-shadow(0 6px 8px rgba(29, 30, 33, 0.25));
+}
+/* The words keep their line, and the blurred amount gives way on a narrow card. */
+.zkm-private-payment__who {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 4px;
+}
+.zkm-private-payment__party {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.zkm-private-payment__party b {
+  flex: none;
+  width: 44px;
+  font-weight: inherit;
+}
+.zkm-private-payment__hidden,
+.zkm-private-payment__amount {
+  overflow: hidden;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  user-select: none;
+  filter: blur(3px);
+}
+.zkm-private-payment__caption {
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.zkm-private-payment__amount {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 24px;
+  filter: blur(4px);
+}
+.zkm-private-payment__note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 54px;
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.zkm-private-payment__note svg {
+  flex: none;
+  color: var(--text-muted);
+}
+/* Wider screens drop the recipient and set the rest larger. */
+@media (min-width: 641px) {
+  .zkm-private-payment {
+    padding: 22px 26px 0;
+  }
+  .zkm-private-payment__body {
+    gap: 18px;
+  }
+  .zkm-private-payment__party {
+    font-size: 18px;
+    line-height: 24px;
+  }
+  .zkm-private-payment__party b {
+    width: 48px;
+  }
+  .zkm-private-payment__party--to {
+    display: none;
+  }
+  .zkm-private-payment__caption {
+    font-size: 15px;
+  }
+  .zkm-private-payment__amount {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  .zkm-private-payment__note {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}

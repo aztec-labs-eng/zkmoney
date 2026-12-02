@@ -166,3 +166,9 @@ export {
   type ProtectionCardProps,
   type ProtectionLevel,
 } from "./components/ProtectionCard"
+export {
+  PrivacyFlipCard,
+  type PrivacyFlipCardProps,
+  type PrivacyView,
+} from "./components/PrivacyFlipCard"
+export { PrivatePaymentCard, type PrivatePaymentCardProps } from "./components/PrivatePaymentCard"
