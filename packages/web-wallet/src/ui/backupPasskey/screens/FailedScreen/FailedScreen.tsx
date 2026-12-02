@@ -8,7 +8,6 @@ import {
 } from "@obsidion/web-ds"
 import { BackupPasskeyRefusedError } from "@obsidion/passkey-web"
 import { useSession } from "../../../../session/session"
-import { useSubmit } from "../../../parts/hooks"
 import { useDomEffect } from "../../../parts/useDomEffect"
 import { failureLine } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { reportFailureAnswered } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
@@ -18,11 +17,13 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/FailedScreen/F
 import styles from "./FailedScreen.module.css"
 import {
   failedSheet,
+  offersReport,
   placeUnder,
   type SheetKind,
   type SheetMove,
 } from "@obsidion/wallet-features/backupPasskey/failedSheet"
-import { sendFailureReport } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+import { failureReport } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
+import { PasskeyReport } from "../../../identity/PasskeyReport/PasskeyReport"
 
 function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title" | "lead"> {
   switch (kind) {
@@ -45,11 +46,13 @@ function wordsOf(kind: SheetKind, error: unknown): Pick<SheetShellProps, "title"
   }
 }
 
-/** C1, C2, C4, C5 and C8: what failed, what it charged, and the way on. */
+/**
+ * C1, C2, C4, C5 and C8: what failed, what it charged, and the way on, with Copy details and Send
+ * report where a passkey or the add itself failed.
+ */
 export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
   const { failure, busy, checking, canCancel, inline } = screen
   const { platform } = useSession().page
-  const { status, submit } = useSubmit(() => sendFailureReport(platform.errors, failure))
   const sheet = useRef<HTMLDivElement>(null)
   // It replaces the screen the user acted on, whose focus went with it.
   useDomEffect(() => sheet.current?.focus(), [])
@@ -91,12 +94,6 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
       },
     },
     check: { label: panelCopy.tryAgain, onClick: () => actions.check(), loading: checking },
-    report: {
-      label: copy.report[status],
-      onClick: () => void submit(),
-      loading: status === "sending",
-      disabled: status === "sent",
-    },
   }
   const action = (move?: SheetMove): SheetAction | undefined =>
     move && {
@@ -110,6 +107,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
     }
 
   const charged = kind !== "failed"
+  const report = offersReport(kind)
   return (
     <div ref={sheet} tabIndex={-1} role="group" aria-label={title} className={styles.sheet}>
       <SheetShell
@@ -119,7 +117,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
         primary={action(primary)}
         secondary={action(secondary)}
       >
-        {charged || failure.leftover || inline ? (
+        {charged || failure.leftover || inline || report ? (
           <>
             {charged && <FactBox facts={[{ label: copy.charged, value: copy[failure.charged] }]} />}
             {failure.leftover && (
@@ -134,6 +132,7 @@ export function FailedScreen({ screen, actions }: BackupScreenProps<"failed">) {
                 {failureLine(inline)}
               </p>
             )}
+            {report && <PasskeyReport error={failure.error} report={failureReport(failure)} />}
           </>
         ) : undefined}
       </SheetShell>

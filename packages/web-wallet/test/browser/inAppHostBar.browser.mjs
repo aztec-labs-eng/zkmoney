@@ -42,11 +42,11 @@ const SHEET = "dialog.ww-modal-overlay > .ww-modal.ww-reg-sheet"
 const sheetSettled = (page) => page.locator(SHEET).evaluate((el) =>
   Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished.catch(() => {}))))
 
-// The sign-up sheet and its scrolling card; the report link, when the card shows it, is its last control.
+// The sign-up sheet and its scrolling card; the report actions, when the card shows them, are its last control.
 const sheetGeometry = (page) => page.evaluate((selector) => {
   const sheet = document.querySelector(selector)
   const card = sheet.querySelector(".ww-reg-sheet__card")
-  const report = sheet.querySelector('[data-testid="passkey-report"]')
+  const report = sheet.querySelector('[data-testid="passkey-report-actions"]')
   const box = (el) => (el ? el.getBoundingClientRect().toJSON() : null)
   return {
     paddingBottom: getComputedStyle(sheet).paddingBottom,
@@ -59,9 +59,9 @@ const sheetGeometry = (page) => page.evaluate((selector) => {
 }, SHEET)
 // The sheet's border crosses the edge by a pixel on some sizes.
 const onBottomEdge = (g, label) => assert.ok(Math.abs(g.sheetBottom - g.viewport) <= 2, `${label}: ${g.sheetBottom} vs ${g.viewport}`)
-// The whole report link sits inside the card's box and above the reserved band.
+// The whole report block sits inside the card's box and above the reserved band.
 function lastControlVisible(g) {
-  assert.ok(g.report && g.report.height > 0, "the report link is rendered")
+  assert.ok(g.report && g.report.height > 0, "the report actions are rendered")
   assert.ok(g.report.top >= g.card.top - 0.5, `the last control starts inside the card: ${g.report.top} vs ${g.card.top}`)
   assert.ok(g.report.bottom <= g.card.bottom + 0.5, `the last control ends inside the card: ${g.report.bottom} vs ${g.card.bottom}`)
   assert.ok(g.report.bottom <= g.viewport - BAR + 0.5, `the last control is above the bar: ${g.report.bottom}`)

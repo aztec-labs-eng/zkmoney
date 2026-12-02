@@ -47,6 +47,7 @@ describe("createUsage", () => {
       title: "Send failed",
       message: "The network timed out",
       origin: "https://wallet.example",
+      diagnostics: { version: 1, reference: "ABCD-2345", device: { maxTouchPoints: 5 } },
     }
     const accepted = await consentedUsage().report(report)
     expect(accepted).toBe(true)
@@ -58,7 +59,24 @@ describe("createUsage", () => {
       message: report.message,
       platform: "web",
       app_version: "1",
+      diagnostics: report.diagnostics,
     })
+  })
+
+  it("sends a report with no analytics answer, under the report id and never the analytics id", async () => {
+    const sent = posts()
+    const usage = createUsage({
+      target: { url: URL, platform: "web", signupPlatform: "web-signup", appVersion: "1" },
+      live: () => true,
+      baseId: () => "6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b",
+    })
+
+    expect(await usage.report({ title: "t", message: "m", origin: "https://wallet.example" })).toBe(
+      true,
+    )
+    const body = JSON.parse(sent[0].init.body as string)
+    expect(body.session_id).toBe(usage.reportId())
+    expect(body.session_id).not.toBe(usage.sessionId())
   })
 
   it("sends the frames of each error a report's error wraps after its own", async () => {

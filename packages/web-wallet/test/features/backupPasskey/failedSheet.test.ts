@@ -9,7 +9,7 @@ import {
   type BackupFailure,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
-import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
+import { failedSheet, offersReport } from "@obsidion/wallet-features/backupPasskey/failedSheet"
 import { WalletError } from "@obsidion/core/errors"
 import {
   sameManagerRefused,
@@ -87,7 +87,7 @@ describe("failedSheet", () => {
     expect(sheet(stateFailure("changed", signedRecord())).primary).toBe("keys")
   })
 
-  it("rechecks a route that is not paying, and retries an unknown failure with a report", () => {
+  it("rechecks a route that is not paying, and retries an unknown failure", () => {
     expect(sheet(stateFailure("route", signedRecord()), { canCancel: true })).toEqual({
       kind: "fees",
       primary: "check",
@@ -96,8 +96,14 @@ describe("failedSheet", () => {
     expect(sheet(backupFailure(new Error("rpc"), "approve", BACKUP_PASSKEY))).toEqual({
       kind: "failed",
       primary: "retry",
-      secondary: "report",
     })
+  })
+
+  it("offers the passkey report on every sheet but fees and changed passkeys", () => {
+    const offered = (
+      ["closed", "refused", "changed", "failed", "fees", "damaged", "mismatch"] as const
+    ).filter(offersReport)
+    expect(offered).toEqual(["closed", "refused", "failed", "damaged", "mismatch"])
   })
 
   it("offers no retry for a session key this browser recorded wrong", () => {
@@ -109,7 +115,6 @@ describe("failedSheet", () => {
     expect(sheet(mismatch, { canCancel: true })).toEqual({
       kind: "mismatch",
       primary: "cancel",
-      secondary: "report",
     })
   })
 })

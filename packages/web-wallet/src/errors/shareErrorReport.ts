@@ -31,7 +31,7 @@ export async function copyErrorReport(payload: ErrorModalPayload, network: Netwo
  * button still reads "Sent" on a demo walkthrough.
  */
 export function sendErrorReport(
-  { title, message, error, context, env }: ErrorModalPayload,
+  { title, message, error, context, env, diagnostics }: ErrorModalPayload,
   analytics: Pick<Analytics, "usage">,
 ): Promise<boolean> {
   return analytics.usage.report({
@@ -40,6 +40,7 @@ export function sendErrorReport(
     error,
     context,
     env,
+    diagnostics,
     origin: window.location.origin,
   })
 }

@@ -1,5 +1,5 @@
 import { WalletError } from "@obsidion/core/errors"
-import { RotationFlowError, type PlatformErrors } from "@obsidion/front-core/headless"
+import { RotationFlowError } from "@obsidion/front-core/headless"
 import { BackupStepError, LeftoverPasskeyError, type BackupFailure } from "./backupFailure"
 
 /**
@@ -18,13 +18,9 @@ export function failureId({ kind, step, error }: BackupFailure): string {
   return `${step ?? "state"}/${kind}/${name}${code}`
 }
 
-/** Sends the failure's id and the device to the bug reports; whether they took it. */
-export const sendFailureReport = (
-  errors: Pick<PlatformErrors, "send">,
-  failure: BackupFailure,
-): Promise<boolean> =>
-  errors.send({
-    title: "Backup passkey add failed",
-    message: failureId(failure),
-    context: "backup-passkey",
-  })
+/** The bug report a failure sheet sends: the failure's id, and no error, so none of its words. */
+export const failureReport = (failure: BackupFailure) => ({
+  title: "Backup passkey add failed",
+  message: failureId(failure),
+  context: "backup-passkey",
+})

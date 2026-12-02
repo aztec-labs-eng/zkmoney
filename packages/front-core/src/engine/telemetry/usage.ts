@@ -34,6 +34,11 @@ export interface UsageReport {
   context?: string
   /** The device description the front adds, which zkmoney-api checks on its own. */
   env?: unknown
+  /**
+   * A passkey sheet's diagnostic snapshot, sent as it is: zkmoney-api holds it to its own schema
+   * and drops it whole when it does not fit.
+   */
+  diagnostics?: unknown
   /** The origin of the front's own scripts: a frame from anywhere else says only `[external]`. */
   origin: string
 }
@@ -235,7 +240,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
         undefined,
       )
     },
-    async report({ title, message, error, context, env, origin }) {
+    async report({ title, message, error, context, env, diagnostics, origin }) {
       if (!live()) return true
       if (!url) return false
       const stacks: string[] = []
@@ -267,6 +272,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
             platform,
             app_version: appVersion,
             env,
+            diagnostics,
           }),
         })
         return res.ok

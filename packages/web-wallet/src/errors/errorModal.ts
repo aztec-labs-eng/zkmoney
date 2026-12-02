@@ -1,6 +1,7 @@
 import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import { errorQueue, type PlatformErrors, type ReadonlyStore } from "@obsidion/front-core"
 import {
+  type PasskeyDiagnostics,
   type PasskeyReportEnv,
   type PasskeyTelemetry,
   passkeyReportEnvFor,
@@ -25,6 +26,8 @@ export type ErrorModalPayload = {
   context?: string
   /** Device and passkey provider when the modal was raised; a report sends it. */
   env?: PasskeyReportEnv
+  /** A passkey sheet's snapshot of the attempt behind the error; a report sends it. */
+  diagnostics?: PasskeyDiagnostics
   /** A docs page that explains the error. */
   link?: { label: string; href: string }
   /** A way to try the failed step again, offered as a button that closes the modal first. */

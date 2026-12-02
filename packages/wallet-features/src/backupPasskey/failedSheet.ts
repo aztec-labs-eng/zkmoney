@@ -6,17 +6,9 @@ import type { BackupScreen } from "../flows/backupPasskey/backupScreen"
 /**
  * What a sheet's button does: `retry` runs the step again, `phone` adds on the phone, `back` returns
  * to the screen under the sheet, `cancel` drops the saved attempt, `keys` drops it where it can and
- * reads the account's keys again, `check` asks the chain again, `report` sends a bug report, `close` closes the sheet.
+ * reads the account's keys again, `check` asks the chain again, `close` closes the sheet.
  */
-export type SheetMove =
-  | "retry"
-  | "phone"
-  | "back"
-  | "cancel"
-  | "keys"
-  | "check"
-  | "report"
-  | "close"
+export type SheetMove = "retry" | "phone" | "back" | "cancel" | "keys" | "check" | "close"
 
 /**
  * C1 closed, C2 refused, C4 changed, C5 failed, C8 fees, a damaged record, and a session key this
@@ -45,6 +37,12 @@ export interface SheetErrors {
 const RETRIED: ReadonlySet<BackupStep> = new Set(["add", "approve", "fund"])
 
 /** The picker under an add that failed. */
+/**
+ * Whether the sheet offers Copy details and Send report: every sheet but the ones the chain's fees
+ * or the account's own passkeys explain, where a report would say nothing new.
+ */
+export const offersReport = (kind: SheetKind): boolean => kind !== "fees" && kind !== "changed"
+
 export const placeUnder = (under?: BackupScreen) =>
   under?.id === "place" || under?.id === "keys" ? under.place : undefined
 
@@ -87,7 +85,7 @@ export function failedSheet(
     default:
       // The session key this device recorded is not the one its passkey signs with: no retry signs.
       return error instanceof WalletError && error.code === "passkey.signerKeyMismatch"
-        ? { kind: "mismatch", primary: back, secondary: "report" }
-        : { kind: "failed", primary: retry, secondary: "report" }
+        ? { kind: "mismatch", primary: back }
+        : { kind: "failed", primary: retry }
   }
 }

@@ -37,11 +37,11 @@ import {
   type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { useReport } from "../../errors/errorModal"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
+import { PasskeyReport } from "./PasskeyReport/PasskeyReport"
 
 export type { RefusalState }
 
@@ -206,7 +206,8 @@ export const leadsWithPhone = (error: RouteRefusal): boolean =>
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
  * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
  * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
- * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
+ * phone can be reached, and the gradient button where the refusal `leadsWithPhone`. Every refusal
+ * ends with Copy details and Send report, the passkey snapshot of the attempt behind it.
  */
 export function PasskeyRefusal({
   error,
@@ -236,8 +237,18 @@ export function PasskeyRefusal({
   testId?: string
   retryTestId?: string
 }) {
-  const report = useReport()
   const row = refusalFor(error, verdict)
+  const report = (
+    <PasskeyReport
+      error={error}
+      report={{
+        title: `Passkey refused: ${error.name}`,
+        message: row.title,
+        context: reportContext,
+        error: reportableCause(error),
+      }}
+    />
+  )
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
   const lead = phoneLeads
@@ -270,18 +281,7 @@ export function PasskeyRefusal({
           telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link ww-escape__report"
-          data-testid="passkey-report"
-          onClick={() =>
-            report(reportableCause(error), reportContext, {
-              title: `Passkey refused: ${error.name}`,
-            })
-          }
-        >
-          Report this issue
-        </button>
+        {report}
       </div>
     )
   }
@@ -354,6 +354,7 @@ export function PasskeyRefusal({
       )}
       {phoneExit}
       {exits}
+      {report}
     </div>
   )
 }

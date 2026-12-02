@@ -1,5 +1,4 @@
 /** Guards: a backup bug report names the failure and never carries the error's message. */
-import { testErrors } from "../../support/errors"
 import { RotationFlowError } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -12,10 +11,9 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import {
   failureId,
-  sendFailureReport,
+  failureReport,
 } from "@obsidion/wallet-features/flows/backupPasskey/failureReport"
-import { browserHost } from "../../../src/app/browserHost"
-import { currentSession } from "../../../src/session/currentSession"
+import { sendErrorReport } from "../../../src/errors/shareErrorReport"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
 import { testAnalytics } from "../../support/analytics"
 
@@ -49,14 +47,14 @@ describe("a backup bug report", () => {
       "approve",
       BACKUP_PASSKEY,
     )
-    expect(
-      await sendFailureReport(
-        browserHost(currentSession(), testAnalytics(), testErrors().report).errors,
-        failure,
-      ),
-    ).toBe(true)
+    const analytics = testAnalytics()
+    const diagnostics = analytics.passkeys.tracker.diagnostics(failure.error)
+    expect(await sendErrorReport({ ...failureReport(failure), diagnostics }, analytics)).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(SECRET)
-    expect(JSON.parse(bodies[0]!)).toMatchObject({ message: failureId(failure) })
+    expect(JSON.parse(bodies[0]!)).toMatchObject({
+      message: failureId(failure),
+      diagnostics: { reference: diagnostics.reference },
+    })
   })
 })

@@ -26,13 +26,6 @@ export default {
   },
   mismatch:
     "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
-  // Proposed copy, pending review, except `idle`.
-  report: {
-    idle: "Report a bug",
-    sending: "Sending…",
-    sent: "Report sent",
-    failed: "Couldn't send, try again",
-  },
   fees: {
     title: "Network fees are high right now",
     lead: "Ethereum is busy, so a backup costs more than usual. Nothing was charged. Try again a bit later.",
