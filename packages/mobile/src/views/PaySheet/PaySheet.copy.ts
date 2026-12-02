@@ -36,7 +36,7 @@ export const copy = {
   checking: "Checking balance…",
   max: "Max",
   overspent: "Not enough available",
-  /** From the tap until the passkey answers. */
+  /** From the tap until the passkey answers, or until a request to a contact has gone. */
   wait: {
     beat: {
       /** While the page holds the payment until the last one is in a block. */
@@ -52,7 +52,10 @@ export const copy = {
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
-    /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
+    /**
+     * What VoiceOver calls the button that closes the sheet while it waits for the last payment, or
+     * while a request goes.
+     */
     close: "Close",
     /** The last payment failed while this one waited for it: it goes only if sent anyway. */
     held: {

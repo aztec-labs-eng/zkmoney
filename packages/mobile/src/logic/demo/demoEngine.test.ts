@@ -224,26 +224,6 @@ test("a demo paylink's cancel answers once it lands, with its money back and the
   assert.equal(!again.ok && again.failure.code, "invariant")
 })
 
-test("Request's sheet asks a contact, who then owes the user in their chat", async () => {
-  const { client, account } = demo()
-  const asked = contactRequest({ amount: "10", note: "Dinner on Friday" }, "bo-marsh")!
-  assert.equal(afterAsk(await client.request("requestFromContact", asked)), "sent")
-  const sent = account().chats!.byTag["bo-marsh"]!.find(
-    (line) => line.request?.note === "Dinner on Friday",
-  )
-  assert.deepEqual(sent?.request && { ...sent.request, id: "" }, {
-    id: "",
-    incoming: false,
-    amount: "10.00",
-    note: "Dinner on Friday",
-    reminded: false,
-  })
-  const nobody = contactRequest({ amount: "10", note: "" }, "nobody-here")!
-  assert.deepEqual(afterAsk(await client.request("requestFromContact", nobody)), {
-    failure: { code: "contact.unregistered", detail: "nobody in the demo is @nobody-here" },
-  })
-})
-
 test("a request link is a fresh demo link each time, for an amount or for any", async () => {
   const { client } = demo()
   const urls = await Promise.all(
@@ -389,9 +369,17 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
 
 test("a request the user sends shows in their chat, open, on the user's side", async () => {
   const { client, account } = demo()
-  await client.request("requestFromContact", { tag: "ada-lumen", amount: "12.00" })
+  const asked = contactRequest({ amount: "12", note: "Dinner on Friday" }, "ada-lumen")!
+  assert.equal(afterAsk(await client.request("requestFromContact", asked)), "sent")
   const line = account().chats!.byTag["ada-lumen"]!.at(-1)!
-  assert.deepEqual([line.side, line.request?.incoming], ["right", false])
+  assert.deepEqual(
+    [line.side, line.request?.incoming, line.request?.amount, line.request?.note],
+    ["right", false, "12.00", "Dinner on Friday"],
+  )
+  const nobody = contactRequest({ amount: "12", note: "" }, "nobody-here")!
+  assert.deepEqual(afterAsk(await client.request("requestFromContact", nobody)), {
+    failure: { code: "contact.unregistered", detail: "nobody in the demo is @nobody-here" },
+  })
 })
 
 test("a send that pays a contact's request marks it paid", async () => {

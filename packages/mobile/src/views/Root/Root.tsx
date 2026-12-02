@@ -114,7 +114,7 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
- * detail, an open request's from its bubble, a request to a contact from their page, or the pay
+ * detail, a request to a contact from their page, an open request's from its bubble, or the pay
  * sheet with the account it opened on, since it outlives a page that loses the account.
  */
 type PageSheet =
@@ -122,8 +122,8 @@ type PageSheet =
   | { kind: "receive" }
   | { kind: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
-  | { kind: "request"; request: OpenedRequest }
   | { kind: "ask"; tag: string }
+  | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
 
 /**

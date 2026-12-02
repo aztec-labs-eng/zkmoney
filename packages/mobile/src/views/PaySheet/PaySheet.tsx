@@ -463,7 +463,7 @@ export function PaySheet({
 }
 
 /** A beat of the wait: a payment's, or a request's on its way to a contact. */
-export type WaitBeat = SheetBeat | "requesting"
+type WaitBeat = SheetBeat | "requesting"
 
 /**
  * The wait from the tap: the beat, and whom the payment pays. Either sheet first waits for the last
