@@ -54,13 +54,21 @@ export async function accountRecoveryEntries(input: {
 /**
  * The entries for a registration `record` whose broadcast installs `keys`. The record's start
  * orders its snapshots: a rebuild of the same registration writes an equal one, and the later write
- * wins.
+ * wins. Its terms go with it, so a restored sign-up quotes what it was signed on: the hold's end, the
+ * signed schedule when it priced the committed fee, and the link that funds the deposit.
  */
 export function registrationRecoveryEntries(input: {
   masterSecret: FieldLike
   record: Pick<
     PendingRegistrationRecord,
-    "tag" | "nameHash" | "fee" | "credentialId" | "nonDiscoverable" | "backup" | "startTime"
+    | "tag"
+    | "nameHash"
+    | "fee"
+    | "credentialId"
+    | "nonDiscoverable"
+    | "backup"
+    | "startTime"
+    | "terms"
   >
   env: Pick<AccountRecord, "factory" | "rollupVersion">
   keys: Readonly<AccountRecord["keys"]>
@@ -68,6 +76,13 @@ export function registrationRecoveryEntries(input: {
   salt: Hex
 }): Promise<RecoveryEntry[]> {
   const { record, env } = input
+  const { terms } = record
+  const signed =
+    terms?.fee !== undefined &&
+    terms.minDeposit !== undefined &&
+    BigInt(terms.fee) === BigInt(record.fee)
+      ? { minDeposit: BigInt(terms.minDeposit), reduced: terms.feeWaived === true }
+      : undefined
   return accountRecoveryEntries({
     masterSecret: input.masterSecret,
     record: {
@@ -78,6 +93,16 @@ export function registrationRecoveryEntries(input: {
       fee: BigInt(record.fee),
       salt: input.salt,
       keys: [...input.keys],
+      ...(terms && {
+        terms: {
+          deadline: terms.deadline,
+          ...(signed && { signed }),
+          ...(terms.paylinkFunded &&
+            terms.paylinkId && {
+              paylink: { id: terms.paylinkId, deposit: terms.paylinkDeposit === true },
+            }),
+        },
+      }),
     },
     nameHash: record.nameHash as Hex,
     ...(record.backup?.pointer && { pointer: record.backup.pointer }),
