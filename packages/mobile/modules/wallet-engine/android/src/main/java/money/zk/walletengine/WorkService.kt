@@ -1,5 +1,7 @@
 package money.zk.walletengine
 
+import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,15 +9,19 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
 
 /**
  * Keeps the app running while it is away and the page's work, or a native proof, runs: a
@@ -23,9 +29,17 @@ import androidx.core.content.ContextCompat
  * (docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
  */
 class WorkService : Service() {
+  /** What the notification says of the payment, as the app describes it, and its steps done. */
+  data class Words(val title: String, val subtitle: String, val done: Int, val total: Int)
+
   companion object {
     private const val CHANNEL = "work"
     private const val NOTIFICATION = 1
+    /** How a payment ended while the app was away, apart from the service's own notification. */
+    private const val OUTCOME = 2
+    private const val OUTCOME_SHOWN_MS = 60 * 1000L
+    private const val PREFERENCES = "money.zk.walletengine"
+    private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
 
@@ -35,6 +49,8 @@ class WorkService : Service() {
     private var running: WorkService? = null
     /** Hears that the service's time ran out, or that it could not come to the foreground. */
     var timedOut: () -> Unit = {}
+    /** What the app last described of the payment that runs, until it ended. */
+    private var words: Words? = null
 
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
@@ -53,6 +69,63 @@ class WorkService : Service() {
       wanted = false
       running?.stopSelf()
     }
+
+    /** Says `next` in the notification from now on, or nothing once it is null. */
+    fun describe(next: Words?) {
+      words = next
+      val service = running ?: return
+      service.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, service.notification())
+    }
+
+    /**
+     * The payment the app described ended. While the app is away, a notification says how, `last`,
+     * for a minute: the service's own goes with the service.
+     */
+    fun ended(context: Context, last: Words, away: Boolean) {
+      words = null
+      val notifications = NotificationManagerCompat.from(context)
+      if (!away || !notifications.areNotificationsEnabled()) return
+      val outcome = NotificationCompat.Builder(context, channel(context))
+        .setSmallIcon(context.applicationInfo.icon)
+        .setContentTitle(last.title)
+        .setContentText(last.subtitle)
+        .setSilent(true)
+        .setAutoCancel(true)
+        .setTimeoutAfter(OUTCOME_SHOWN_MS)
+        .setContentIntent(opening(context))
+        .build()
+      try {
+        notifications.notify(OUTCOME, outcome)
+      } catch (e: SecurityException) {
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the outcome's notification: ${e.message}")
+      }
+    }
+
+    /**
+     * Asks the person once, the first time a payment runs, to let the app post notifications, so
+     * its notification shows while the app is away. From Android 13; Android shows none before.
+     */
+    fun askToNotify(context: Context, activity: Activity?) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || activity == null) return
+      val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+      if (preferences.getBoolean(ASKED_TO_NOTIFY, false)) return
+      preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+      val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+      if (!allowed) ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+    }
+
+    private fun channel(context: Context): String {
+      context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+        NotificationChannel(CHANNEL, context.applicationInfo.loadLabel(context.packageManager), NotificationManager.IMPORTANCE_LOW),
+      )
+      return CHANNEL
+    }
+
+    private fun opening(context: Context): PendingIntent? =
+      context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+        PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+      }
   }
 
   private val limit = Handler(Looper.getMainLooper())
@@ -103,22 +176,27 @@ class WorkService : Service() {
   }
 
   /**
-   * The notification Android requires, with no words yet. From Android 12, Android shows it only
-   * once the service has run for 10 seconds. From Android 13, an app that may not post
-   * notifications has it only in Android's list of running apps.
+   * The notification Android requires, which says the payment's words and steps once the app
+   * described them, at once, and from Android 16 as a Live Update in the status bar and on the
+   * lock screen. Without words, Android shows it only once the service has run for 10 seconds, from
+   * Android 12. From Android 13, an app that may not post notifications has it only in Android's
+   * list of running apps.
    */
   private fun notification(): Notification {
-    getSystemService(NotificationManager::class.java).createNotificationChannel(
-      NotificationChannel(CHANNEL, applicationInfo.loadLabel(packageManager), NotificationManager.IMPORTANCE_LOW),
-    )
-    val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-      PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
-    }
-    return NotificationCompat.Builder(this, CHANNEL)
+    val builder = NotificationCompat.Builder(this, channel(this))
       .setSmallIcon(applicationInfo.icon)
       .setOngoing(true)
       .setSilent(true)
-      .setContentIntent(open)
-      .build()
+      .setContentIntent(opening(this))
+    val words = words ?: return builder.build()
+    builder
+      .setContentTitle(words.title)
+      .setContentText(words.subtitle)
+      .setProgress(words.total, words.done, false)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+      builder.addExtras(bundleOf(Notification.EXTRA_REQUEST_PROMOTED_ONGOING to true))
+    }
+    return builder.build()
   }
 }

@@ -82,10 +82,11 @@ declare class WalletEngineModule extends NativeModule<Events> {
     | { outcome: "none" | "cancelled" | "fallback" | "invalidated" }
   >
   /**
-   * iOS only: what the system's Live Activity says of the page's work while it runs, how it ended
-   * once it has an `outcome`, or null once the app has nothing to say. On iOS 26 and later the app
-   * holds that work as a continued processing task, which iOS keeps running once the person leaves
-   * and shows in the Dynamic Island and on the Lock Screen with these words, until it ends.
+   * What the system says of the page's work while it runs, how it ended once it has an `outcome`,
+   * or null once the app has nothing to say. On iOS 26 and later the app holds that work as a
+   * continued processing task, which iOS shows in the Dynamic Island and on the Lock Screen with
+   * these words, until it ends. On Android the work's notification says them, and the first
+   * payment asks the person to let the app post notifications.
    */
   describeWork?(
     words: {

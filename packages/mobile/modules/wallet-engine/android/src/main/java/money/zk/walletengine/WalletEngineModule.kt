@@ -3,12 +3,17 @@ package money.zk.walletengine
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Base64
@@ -225,6 +230,29 @@ class WalletEngineModule : Module() {
       AppVersion.of(context).fields
     }
 
+    /**
+     * What the payment's notification says while it runs, how it ended once it has an `outcome`,
+     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). The
+     * first payment asks the person to let the app post notifications.
+     */
+    Function("describeWork") { words: WorkWords? ->
+      val app = context.applicationContext
+      val activity = appContext.currentActivity
+      ContextCompat.getMainExecutor(app).execute {
+        val described = words?.let { WorkService.Words(it.title, it.subtitle, it.done, it.total) }
+        val outcome = words?.outcome
+        val away = !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        when {
+          described == null -> WorkService.describe(null)
+          outcome != null -> WorkService.ended(app, described, away)
+          else -> {
+            WorkService.describe(described)
+            WorkService.askToNotify(app, activity)
+          }
+        }
+      }
+    }
+
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
      * dismissed the sheet. With `credentialId`, base64url, Android offers that passkey alone. The
      * page may still be loading: the answer waits for it. */
@@ -276,4 +304,16 @@ class WalletEngineModule : Module() {
     }
     return EngineHost(activity).also { host = it }
   }
+}
+
+/**
+ * What `describeWork` takes from JavaScript: the notification's words, how many of the work's
+ * `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+ */
+class WorkWords : Record {
+  @Field val title: String = ""
+  @Field val subtitle: String = ""
+  @Field val done: Int = 0
+  @Field val total: Int = 0
+  @Field val outcome: String? = null
 }

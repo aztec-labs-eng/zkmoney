@@ -299,8 +299,8 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 }
 
 /**
- * What iOS's Live Activity says of a payment that runs while the person is away from the app, on
- * iOS 26 and later: the work, which for a send names its amount and payee as the pay sheet does,
+ * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
+ * runs while the person is away from the app: the work, which for a send names its amount and payee as the pay sheet does,
  * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
  * `outcome`: `sent` once the node has it, or `failed`.
  */

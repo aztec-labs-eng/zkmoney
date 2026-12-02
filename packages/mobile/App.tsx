@@ -25,9 +25,9 @@ const links = createLinks((id) => void engine.request("closeLink", { id }))
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 
-// What iOS's Live Activity says of a payment that runs while the person is away from the app. On
-// iOS 26 and later the payment runs on past the background time under it (docs/mobile/README.md,
-// "Leaving the app"). Android shows none.
+// What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
+// is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
+// under it (docs/mobile/README.md and android.md, "Leaving the app").
 if (WalletEngine.describeWork)
   followAwayWords(engine.payment, (words) => WalletEngine.describeWork?.(words))
 
