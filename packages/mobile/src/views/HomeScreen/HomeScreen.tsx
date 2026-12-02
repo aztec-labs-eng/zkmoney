@@ -1,6 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import type { ReactNode } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { useEffect, useState, type ReactNode } from "react"
+import { AppState, Pressable, StyleSheet, View } from "react-native"
 import {
   BalanceSkeleton,
   Button,
@@ -12,8 +12,10 @@ import {
   space,
   Text,
   type,
+  useHaptic,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { arrivalsAfter, type Arrivals } from "../../logic/activity/activity"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
@@ -36,6 +38,8 @@ interface Props {
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
   payment?: PaymentRow
+  /** Wallet is the page on screen, with no sheet, page or scanner over it. */
+  open: boolean
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
@@ -59,12 +63,32 @@ export function HomeScreen({
   guest,
   send,
   payment,
+  open,
   onReceive,
   onSend,
   onOpen,
   onViewAll,
 }: Props) {
   const { color } = usePalette()
+  // Money received plays once a batch, and only while Wallet shows. Wallet starts watching when the
+  // account's activity first lists, and again each time the app comes back from the background.
+  const [since, setSince] = useState(Date.now)
+  const listed = !!account?.activity?.complete
+  useEffect(() => {
+    if (listed) setSince(Date.now())
+  }, [listed])
+  useEffect(() => {
+    let last = AppState.currentState
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active" && last === "background") setSince(Date.now())
+      last = state
+    })
+    return () => listener.remove()
+  }, [])
+  const [arrivals, setArrivals] = useState<Arrivals>({ batches: 0 })
+  const next = arrivalsAfter(arrivals, account?.activity, since)
+  if (next !== arrivals) setArrivals(next)
+  useHaptic(next.batches ? String(next.batches) : undefined, open ? "success" : undefined)
   const balance = account?.balance
   const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)
