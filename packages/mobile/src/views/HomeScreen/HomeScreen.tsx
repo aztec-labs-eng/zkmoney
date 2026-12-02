@@ -1,6 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useState, type ReactNode } from "react"
-import { AppState, Pressable, StyleSheet, View } from "react-native"
+import type { ReactNode } from "react"
+import { Pressable, StyleSheet, View } from "react-native"
 import {
   BalanceSkeleton,
   Button,
@@ -12,10 +12,9 @@ import {
   space,
   Text,
   type,
-  useHaptic,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { arrivalsAfter, type Arrivals } from "../../logic/activity/activity"
+import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
@@ -70,25 +69,7 @@ export function HomeScreen({
   onViewAll,
 }: Props) {
   const { color } = usePalette()
-  // Money received plays once a batch, and only while Wallet shows. Wallet starts watching when the
-  // account's activity first lists, and again each time the app comes back from the background.
-  const [since, setSince] = useState(Date.now)
-  const listed = !!account?.activity?.complete
-  useEffect(() => {
-    if (listed) setSince(Date.now())
-  }, [listed])
-  useEffect(() => {
-    let last = AppState.currentState
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active" && last === "background") setSince(Date.now())
-      last = state
-    })
-    return () => listener.remove()
-  }, [])
-  const [arrivals, setArrivals] = useState<Arrivals>({ batches: 0 })
-  const next = arrivalsAfter(arrivals, account?.activity, since)
-  if (next !== arrivals) setArrivals(next)
-  useHaptic(next.batches ? String(next.batches) : undefined, open ? "success" : undefined)
+  useMoneyReceivedHaptic(account?.activity, open)
   const balance = account?.balance
   const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)
