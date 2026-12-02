@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { AwayWords } from "./payment.ts"
+import type { LiveNotificationCopy } from "./liveNotificationCopy.ts"
 import {
   BEAT_MS,
   CURRENT_MS,
@@ -11,7 +11,7 @@ import {
 
 const NOW = 1_764_676_800_000
 
-const words = (subtitle: string, done: number, outcome?: "sent" | "failed"): AwayWords => ({
+const words = (subtitle: string, done: number, outcome?: "sent" | "failed"): LiveNotificationCopy => ({
   title: "Sending $25.00 to @leo",
   subtitle,
   done,

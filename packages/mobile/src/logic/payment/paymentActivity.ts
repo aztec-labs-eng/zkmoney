@@ -1,19 +1,22 @@
 import type { LiveActivity, LiveActivityFactory } from "expo-widgets"
-import type { AwayWords } from "./payment.ts"
+import type { LiveNotificationCopy } from "./liveNotificationCopy.ts"
 
 /**
  * What the payment's Live Activity shows (src/views/PaymentActivity/PaymentActivity.tsx): the
- * payment's away words, and `since`, when the activity began, in ms since the epoch, which it
- * counts up from by itself. It says `stalled` once the app stopped telling it, as when iOS
- * suspended the app.
+ * payment's live notification copy, and `since`, when the activity began, in ms since the epoch,
+ * which it counts up from by itself. It says `stalled` once the app stopped telling it, as when
+ * iOS suspended the app.
  */
-export interface PaymentActivityProps extends AwayWords {
+export interface PaymentActivityProps extends LiveNotificationCopy {
   since: number
 }
 
 export interface PaymentActivity {
-  /** Shows the payment's away words, ends the activity with its outcome, or ends it at null. */
-  describe(words: AwayWords | null): void
+  /**
+   * Shows the payment's live notification copy, ends the activity with its outcome, or ends it at
+   * null.
+   */
+  describe(words: LiveNotificationCopy | null): void
   /** The app can no longer follow the payment while the person is away. */
   stalled(): void
 }
@@ -47,10 +50,10 @@ const ignore = () => {}
 
 /**
  * The payment's own Live Activity on iOS, in the Dynamic Island and on the Lock Screen, from its
- * away words (docs/mobile/README.md, "Leaving the app"). It starts with the payment's first words,
- * which come while the app is in front, as iOS requires, and it tries again at each new step while
- * iOS refuses it. It ends at once when the payment ends with the app in front, or goes. Activities a
- * previous run of the app left end at once, since nothing follows them.
+ * live notification copy (docs/mobile/README.md, "Leaving the app"). It starts with the payment's
+ * first words, which come while the app is in front, as iOS requires, and it tries again at each
+ * new step while iOS refuses it. It ends at once when the payment ends with the app in front, or
+ * goes. Activities a previous run of the app left end at once, since nothing follows them.
  */
 export function showPaymentActivity(
   factory: Pick<LiveActivityFactory<PaymentActivityProps>, "start" | "getInstances">,
