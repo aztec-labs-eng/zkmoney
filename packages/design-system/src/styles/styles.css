@@ -70,6 +70,7 @@
 
   /* ---- Gradients ---- */
   --gradient-brand: linear-gradient(90deg, #a000ff 0%, #0099ff 100%); /* purpleCyanGradient */
+  --gradient-check: linear-gradient(90deg, #6656eb 0%, #4a6be8 100%); /* Checkbox, Paper E2.S2 */
   --gradient-title: linear-gradient(52deg, #ffffff 30.5%, #f0f0f0 69.5%); /* titleTextGradient */
   --gradient-icon: linear-gradient(to top, #ffffff 0%, #cacaca 71.2%); /* iconGradient */
   --gradient-bg: linear-gradient(
@@ -536,6 +537,47 @@
 .zkm-toggle--on .zkm-toggle__knob {
   transform: translateX(36px);
   background: #fff;
+}
+
+.zkm-checkbox {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+/* Transparent over the box, so a tap or a test's click lands on the input itself. */
+.zkm-checkbox__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.zkm-checkbox__box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid color-mix(in srgb, var(--text-secondary) 60%, transparent);
+  border-radius: 6px;
+  color: var(--on-brand-text-primary);
+}
+.zkm-checkbox__box svg {
+  visibility: hidden;
+}
+.zkm-checkbox__input:checked + .zkm-checkbox__box {
+  border: none;
+  background: var(--gradient-check);
+}
+.zkm-checkbox__input:checked + .zkm-checkbox__box svg {
+  visibility: visible;
+}
+.zkm-checkbox__input:focus-visible + .zkm-checkbox__box {
+  outline: 2px solid var(--blue-400);
+  outline-offset: 2px;
 }
 
 .zkm-quick-actions {

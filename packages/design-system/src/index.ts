@@ -30,6 +30,7 @@ export {
   type AmountChipRowProps,
 } from "./components/Buttons"
 export { Card, type CardProps } from "./components/Card"
+export { Checkbox, type CheckboxProps } from "./components/Checkbox"
 export {
   StatusPill,
   StatusBadge,

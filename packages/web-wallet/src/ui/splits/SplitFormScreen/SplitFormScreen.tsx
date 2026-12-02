@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
+  Checkbox,
   GradientInitialAvatar,
   GradientText,
   Icon,
@@ -141,12 +142,10 @@ export function SplitFormScreen() {
                 labelSize={15}
                 description={payWayDetail(method)}
                 trailing={
-                  <input
-                    type="checkbox"
-                    className={styles.check}
-                    aria-label={payWayName(method)}
+                  <Checkbox
+                    label={payWayName(method)}
                     checked={shown.includes(method.id)}
-                    onChange={(e) => flow.setWay(method.id, e.target.checked)}
+                    onChange={(on) => flow.setWay(method.id, on)}
                   />
                 }
               />
