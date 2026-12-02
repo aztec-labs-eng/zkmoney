@@ -13,8 +13,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { createApp } from "../../app.js"
 import {
   createReportDatabase,
+  dropDatabase,
   migrationQueries,
-  sql,
   testDatabaseUrl,
 } from "../support/provisioner.js"
 
@@ -54,7 +54,7 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await pool?.end()
-  await sql("postgres", `DROP DATABASE IF EXISTS ${database} WITH (FORCE)`)
+  await dropDatabase(database)
 })
 beforeEach(async () => {
   await pool.query("TRUNCATE error_reports, events, paylink_events RESTART IDENTITY")

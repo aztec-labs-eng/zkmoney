@@ -22,7 +22,7 @@ export function createFreshOrigin(): FreshOrigin {
     check() {
       if (!check) {
         check = bestEffort(
-          "unknown",
+          "storage.unavailable",
           (async () => {
             // Without OPFS the wallet database lives in memory: nothing is stored here.
             if (!(await opfsAvailable())) return true

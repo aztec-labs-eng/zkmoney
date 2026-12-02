@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
 import { serialTurns } from "../../src/obsidion/sendTurns.js"
+import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 
 function deferred() {
   let resolve!: () => void
@@ -59,6 +60,7 @@ describe("ObsidionWallet send turns", () => {
         syncs.push(sync)
         return sync.promise
       },
+      getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 0 } }),
     }
     // The stub node answers nothing, so each send fails right after its entry sync.
     const wallet = new ObsidionWallet(pxe as never, {} as never, "0xrollup")
@@ -90,7 +92,10 @@ function sendsOverFakeChain(expiresInS = 0) {
   const syncs: { mined: boolean; at: number }[] = []
   const pxe = {
     sync: async () => void syncs.push({ mined: chain.mined, at: Date.now() }),
-    getSyncedBlockHeader: async () => ({ globalVariables: { blockNumber: 1 } }),
+    getSyncedBlockHeader: async () => ({
+      hash: async () => new Fr(1),
+      globalVariables: { blockNumber: 1 },
+    }),
     proveTx: async () => ({
       publicInputs: {
         gasUsed: Gas.empty(),
@@ -158,12 +163,17 @@ function sendsOverFakeChain(expiresInS = 0) {
     },
   })
   const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
-  const send = (wait?: typeof NO_WAIT) =>
+  const send = (wait?: typeof NO_WAIT, finalize?: PayloadFinalizer) =>
     wallet.sendTx(
       payload as never,
-      { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
+      {
+        from: NO_FROM,
+        wait,
+        finalize,
+        fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } },
+      } as never,
     )
-  return { chain, sent, syncs, waits, send }
+  return { chain, sent, syncs, waits, send, payload, wallet, pxe, node }
 }
 
 describe("ObsidionWallet sends after a send that did not wait", () => {
@@ -239,5 +249,268 @@ describe("ObsidionWallet sends after a send that did not wait", () => {
     await send(NO_WAIT)
     expect(syncs).toHaveLength(2)
     expect(waits).toEqual([])
+  })
+})
+
+/**
+ * A wallet over a fake chain whose account holds three notes. Like the PXE, a send's simulation
+ * picks the first note that is unspent at the PXE's anchor block: a note reads as spent only at an
+ * anchor that holds the block that spent it. The node puts each tx in the next block at once.
+ * `restart` opens a new wallet over the same PXE and chain, as the app does when it starts again:
+ * the PXE keeps the anchor it last synced to.
+ */
+function paymentsOverFakeNotes() {
+  const chain = { tip: 10, spentAt: new Map<string, number>() }
+  const notes = ["note-a", "note-b", "note-c"]
+  const included = new Map<string, number>()
+  const spent: string[] = []
+  let picked: string | undefined
+  const pxe = {
+    anchor: chain.tip,
+    syncs: 0,
+    sync: async () => {
+      pxe.anchor = chain.tip
+      pxe.syncs++
+    },
+    // A fresh timestamp: only the block, not the age, can make a send sync.
+    getSyncedBlockHeader: async () => ({
+      globalVariables: {
+        blockNumber: pxe.anchor,
+        timestamp: BigInt(Math.floor(Date.now() / 1000)),
+      },
+    }),
+    proveTx: async () => ({
+      publicInputs: {
+        gasUsed: Gas.empty(),
+        expirationTimestamp: 0n,
+        constants: { anchorBlockHeader: { globalVariables: { timestamp: 0n } } },
+      },
+      getOffchainEffects: () => [],
+      toTx: async () => {
+        const hash = TxHash.fromField(new Fr(spent.length + 1))
+        return { getTxHash: () => hash }
+      },
+    }),
+  }
+  const unspentAtAnchor = (note: string) => !((chain.spentAt.get(note) ?? Infinity) <= pxe.anchor)
+  const node = {
+    getNodeInfo: async () => ({
+      l1ChainId: 1,
+      rollupVersion: 1,
+      txsLimits: { gas: { daGas: 1e9, l2Gas: 1e9 } },
+    }),
+    getTxEffect: async () => undefined,
+    sendTx: async (tx: { getTxHash(): TxHash }) => {
+      chain.tip++
+      chain.spentAt.set(picked!, chain.tip)
+      spent.push(picked!)
+      included.set(tx.getTxHash().toString(), chain.tip)
+    },
+    getTxReceipt: async (hash: TxHash) =>
+      new MinedTxReceipt(
+        hash,
+        TxStatus.PROPOSED,
+        TxExecutionResult.SUCCESS,
+        1n,
+        {} as never,
+        included.get(hash.toString()) as never,
+        1 as never,
+        0,
+        1 as never,
+        undefined,
+      ),
+  }
+  const simulated = TxSimulationResultWithAppOffset.fromResultAndOffset(
+    {
+      privateExecutionResult: { entrypoint: { offchainEffects: [], nestedExecutionResults: [] } },
+      publicInputs: { gasUsed: Gas.empty() },
+    } as never,
+    0,
+  )
+  vi.spyOn(BaseWallet.prototype, "simulateViaEntrypoint").mockImplementation(async () => {
+    picked = notes.find(unspentAtAnchor)
+    if (!picked) throw new Error("no unspent note")
+    return simulated
+  })
+  vi.spyOn(BaseWallet.prototype, "createTxExecutionRequestFromPayloadAndFee").mockResolvedValue(
+    {} as never,
+  )
+  const progress = { stage: () => {}, lastSendWait: () => {} }
+  const open = () => {
+    const turns = serialTurns()
+    return new ObsidionWallet(pxe as never, node as never, "0xrollup", {
+      prover: { turn: (send) => turns.turn(() => send(progress)) },
+      pace: { mark: () => 0, wait: async () => flush() },
+    })
+  }
+  let wallet = open()
+  const restart = () => void (wallet = open())
+  const payload = { calls: [{}], authWitnesses: [], capsules: [], extraHashedArgs: [] }
+  const send = (wait?: typeof NO_WAIT) =>
+    wallet.sendTx(
+      payload as never,
+      { from: NO_FROM, wait, fee: { gasSettings: { maxFeesPerGas: new GasFees(1, 1) } } } as never,
+    )
+  return { pxe, spent, send, restart }
+}
+
+describe("ObsidionWallet never spends a note twice", () => {
+  it("leaves out the note the last payment spent, after a payment that waited for its receipt", async () => {
+    const { spent, send } = paymentsOverFakeNotes()
+
+    await send()
+    await send()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b", "note-c"])
+  })
+
+  it("leaves out the note the last payment spent, after a payment that did not wait", async () => {
+    const { spent, send } = paymentsOverFakeNotes()
+
+    await send(NO_WAIT)
+    await send(NO_WAIT)
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+
+  it("leaves out the note a payment spent before the app restarted", async () => {
+    const { spent, send, restart } = paymentsOverFakeNotes()
+
+    await send()
+    // The app closes before anything syncs past the payment's block, and opens again at once.
+    restart()
+    await send()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b", "note-c"])
+  })
+
+  it("leaves out the note a payment that did not wait spent before the app restarted", async () => {
+    const { spent, send, restart } = paymentsOverFakeNotes()
+
+    await send(NO_WAIT)
+    restart()
+    await send()
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+
+  it("keeps a recent anchor that already holds the last payment's block", async () => {
+    const { pxe, spent, send } = paymentsOverFakeNotes()
+
+    await send()
+    // The balance read after a payment syncs past its block.
+    await pxe.sync()
+    const syncs = pxe.syncs
+    await send()
+    expect(pxe.syncs).toBe(syncs)
+    expect(spent).toEqual(["note-a", "note-b"])
+  })
+})
+
+describe("ObsidionWallet staged send", () => {
+  // Proving executes again, so it can spend other inputs than the simulation the finalizer saw.
+  it("submits nothing when the finalizer refuses the proof, and submits a proof it accepts", async () => {
+    const { chain, sent, send, payload } = sendsOverFakeChain()
+    chain.mined = true
+    const refusal = new Error("the proof is not the one the finalizer signed")
+    const finalizer =
+      (verifyProven: () => Promise<void>): PayloadFinalizer =>
+      async () => ({ payload: payload as never, verifyProven })
+
+    await expect(
+      send(
+        undefined,
+        finalizer(() => Promise.reject(refusal)),
+      ),
+    ).rejects.toBe(refusal)
+    expect(sent).toEqual([])
+    await send(
+      undefined,
+      finalizer(async () => {}),
+    )
+    expect(sent).toHaveLength(1)
+  })
+})
+
+describe("ObsidionWallet warm-up during a send", () => {
+  it("warms nothing while a send holds the anchor, and warms once the send ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, send } = sendsOverFakeChain()
+    const read: string[] = []
+    let proving = false
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const prove = pxe.proveTx
+    Object.assign(pxe, {
+      getPrivateEvents: async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      },
+      proveTx: async () => {
+        proving = true
+        await held
+        return prove()
+      },
+    })
+    const target = async () => ({ contractAddress: new Fr(1), scopes: [] } as never)
+
+    const sending = send(NO_WAIT)
+    while (!proving) await flush()
+    await wallet.warmContractSyncs([target])
+    expect(read).toEqual([])
+    release()
+    await sending
+    await wallet.warmContractSyncs([target])
+    expect(read).toEqual([new Fr(1).toString()])
+  })
+
+  it("warms the rest of a warm-up a send cut short once the send ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, send } = sendsOverFakeChain()
+    const read: string[] = []
+    Object.assign(pxe, {
+      getPrivateEvents: async (_sel: unknown, f: { contractAddress: Fr }) => {
+        read.push(f.contractAddress.toString())
+        return []
+      },
+    })
+    let sending: Promise<unknown> | undefined
+    const target = (contract: number) => async () =>
+      ({ contractAddress: new Fr(contract), scopes: [] } as never)
+    const startSend = async () => {
+      sending = send(NO_WAIT)
+      return target(1)()
+    }
+    await wallet.warmContractSyncs([startSend, target(2)])
+    await sending
+    await wallet.warmContractSyncs([target(1), target(2)])
+    expect(read).toEqual([new Fr(1).toString(), new Fr(2).toString()])
+  })
+
+  it("a read whose step check spans the start of a send leaves the send's anchor alone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, pxe, node, syncs, send } = sendsOverFakeChain()
+    let answerTip: ((tip: number) => void) | undefined
+    Object.assign(node, { getBlockNumber: () => new Promise<number>((r) => (answerTip = r)) })
+    let proving = false
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const prove = pxe.proveTx
+    Object.assign(pxe, {
+      proveTx: async () => {
+        proving = true
+        await held
+        return prove()
+      },
+    })
+
+    const reading = wallet.getSnapshot(async () => 1n)
+    while (!answerTip) await flush()
+    const sending = send(NO_WAIT)
+    while (!proving) await flush()
+    const sendSyncs = syncs.length
+    answerTip(100)
+    await reading
+    expect(syncs).toHaveLength(sendSyncs)
+    release()
+    await sending
   })
 })

@@ -4,7 +4,6 @@
  */
 import type { BackupRotationRecord, BackupRotations } from "../../engine/backup/backupRotations"
 import { WalletError } from "../../engine/errors"
-import { RootPasskeyRequiredError } from "../../oxide/accountUserOp"
 import type { Pace } from "@obsidion/core/cadence"
 import {
   recordMoved,
@@ -310,7 +309,11 @@ export class RotationDriver {
     // passkey starts the driver again.
     const due =
       !resume ||
-      (resume.error !== undefined && !(resume.error instanceof RootPasskeyRequiredError)) ||
+      (resume.error !== undefined &&
+        !(
+          resume.error instanceof WalletError &&
+          resume.error.code === "account.firstPasskeyRequired"
+        )) ||
       resume.watch ||
       (resume.wait !== undefined && !USER_WAITS.has(resume.wait)) ||
       parked(lane.drive.record)

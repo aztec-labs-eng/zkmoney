@@ -7,6 +7,7 @@
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort } from "@obsidion/core/errors"
 import { nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
@@ -23,11 +24,13 @@ import {
   type Session,
   type SponsorParts,
   RAIL_REGISTERED,
+  RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
 import { parseUnits } from "viem"
 import { runOperation, type OperationHandle } from "../../operations/operations"
 import { flowCancelled } from "../../operations/flowCancelled"
+import { messagingClient } from "./inbox"
 import { resolveTagForCommit } from "./registryResolution"
 
 export type PayStage = "resolving" | "proving" | "submitting"
@@ -61,11 +64,11 @@ export type TagResolutionPage = {
  * failed read answers true: the commit-time resolution is the guard.
  */
 export async function recipientUpgraded(session: TagResolutionPage, tag: string): Promise<boolean> {
-  try {
-    return (await session.page.chain.tagResolution(tag).read()).status !== "staleRollup"
-  } catch {
-    return true
-  }
+  const resolution = await bestEffort(
+    "contact.unavailable",
+    (async () => session.page.chain.tagResolution(tag).read())(),
+  )
+  return resolution?.status !== "staleRollup"
 }
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
@@ -104,6 +107,11 @@ export function sendToContact(
      */
     saveContact?: boolean
     walletAsset: WalletAsset
+    /**
+     * Runs the send up to its passkey, then waits for this to resolve: the row shows and the
+     * passkey asks only then. Reject it with `new Error("Cancelled")` to drop the send unseen.
+     */
+    confirmGate?: Promise<unknown>
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
@@ -133,6 +141,7 @@ async function sendToContactFlow(
     requestId?: string
     saveContact?: boolean
     walletAsset: WalletAsset
+    confirmGate?: Promise<unknown>
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
@@ -180,27 +189,33 @@ async function sendResolved(
   onStage("proving")
   const { operationId } = op
   const { walletAsset } = args
-  await op.transfer({
-    kind: "send",
-    payload: {
-      networkId: deps.wallet.networkId.toLowerCase(),
-      token: {
-        address: token.address,
-        name: token.name,
-        symbol: token.symbol,
-        decimals: token.decimals,
-        logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
+  const transfer = () =>
+    op.transfer({
+      kind: "send",
+      payload: {
+        networkId: deps.wallet.networkId.toLowerCase(),
+        token: {
+          address: token.address,
+          name: token.name,
+          symbol: token.symbol,
+          decimals: token.decimals,
+          logo: walletAsset.logo,
+          price: walletAsset.price,
+          amount: Number(args.amountDisplay),
+        },
+        amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
+        to: l2Address,
+        toTag: args.tag,
+        ...(args.note ? { memo: args.note } : {}),
+        // Lets the feed hide the request this send pays while it is pending.
+        ...(args.requestId ? { requestId: args.requestId } : {}),
       },
-      amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
-      to: l2Address,
-      toTag: args.tag,
-      ...(args.note ? { memo: args.note } : {}),
-      // Lets the feed hide the request this send pays while it is pending.
-      ...(args.requestId ? { requestId: args.requestId } : {}),
-    },
-  })
+    })
+  // A prepared send shows its row once the person confirms it.
+  const confirmGate = args.confirmGate?.then(transfer)
+  // A send that fails before its gate leaves the gate's rejection to no one.
+  if (confirmGate) void Promise.allSettled([confirmGate])
+  if (!confirmGate) await transfer()
   const submission = reads.trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
@@ -221,6 +236,7 @@ async function sendResolved(
         memo: args.note,
         // The operation is the send's record: one that did not save the hash sends nothing.
         onTxHash: op.sent,
+        ...(confirmGate && { confirmGate, signAfterConfirm: true }),
       },
     )
   } catch (err) {
@@ -242,18 +258,28 @@ async function sendResolved(
   return { txHash }
 }
 
-/** Announce a payment request over XMTP and persist the outgoing row on delivery. */
+/** A payment request to a contact, as its screen typed it. */
+export interface ContactRequest {
+  tag: string
+  requesterTag: string
+  amountDisplay: string
+  note?: string
+}
+
+/**
+ * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
+ * account's services, then its client, until `signal`, the screen's, aborts. The services come
+ * first because waiting for them asks for the wallet, and the client builds only from a built
+ * account.
+ */
 export async function requestFromContact(
   session: ContactSession,
-  args: { tag: string; requesterTag: string; amountDisplay: string; note?: string },
+  args: ContactRequest,
+  signal: AbortSignal,
 ): Promise<void> {
-  const { messaging } = session.page.platform
-  const broadcaster = messaging.broadcaster()
-  if (!broadcaster) {
-    throw new WalletError(messaging.unavailableCode())
-  }
+  const { tokenService, wallet } = await accountKitOf(session, signal)
+  const broadcaster = new RequestBroadcaster(await messagingClient(session, signal))
   const resolved = await resolveContact(session, args.tag)
-  const { tokenService, wallet } = await accountKitOf(session)
   const token = await tokenService.fetchTokenInformation()
   // A field: the fulfilling send carries it in the on-chain `Transfer.meta`.
   const requestId = Fr.random().toString()
@@ -316,6 +342,8 @@ type RunContactPayArgs =
       senderTag: string
       amountDisplay: string
       note?: string
+      /** The screen's: the request stops waiting for its client once it aborts. */
+      signal: AbortSignal
     }
 
 /** Confirm-CTA body: send or request, then fulfill if this send closes a request. */
@@ -343,11 +371,15 @@ export async function runContactPay(
     return { txHash }
   }
   onStage("submitting")
-  await requestFromContact(args.session, {
-    tag: args.tag,
-    requesterTag: args.senderTag,
-    amountDisplay: args.amountDisplay,
-    note: args.note,
-  })
+  await requestFromContact(
+    args.session,
+    {
+      tag: args.tag,
+      requesterTag: args.senderTag,
+      amountDisplay: args.amountDisplay,
+      note: args.note,
+    },
+    args.signal,
+  )
   return {}
 }

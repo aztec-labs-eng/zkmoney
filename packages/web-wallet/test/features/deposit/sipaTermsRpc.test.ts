@@ -24,7 +24,7 @@ const OWN_TERMS_READ_CALLS = 2
 
 /** The page's L1, counting each JSON-RPC request. */
 function countingL1() {
-  const handle = createL1RpcHandler(defaultConfig.l1ChainId)
+  const handle = createL1RpcHandler(defaultConfig.l1ChainId, () => Date.now())
   const calls = { count: 0 }
   vi.stubGlobal(
     "fetch",

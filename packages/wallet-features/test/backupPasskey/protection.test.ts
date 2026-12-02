@@ -3,14 +3,13 @@
 import type { QueryState } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import {
-  protectionLevel,
   recordProtection,
   selectProtection,
   selectSecondKey,
   type Protection,
-  type ProtectionLevel,
   type ProtectionRecord,
 } from "../../src/backupPasskey/protection"
+import { protectionLevel, type ProtectionLevel } from "../../src/identity/protectionLevel"
 import type { AccountKeys } from "../../src/flows/backupPasskey/accountKeys"
 
 const backup = { account: "0xowner", envelope: "0x01" }

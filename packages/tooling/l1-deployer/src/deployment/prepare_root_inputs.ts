@@ -259,6 +259,12 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         : {
             pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
             forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
+            depositSubsidies: Object.fromEntries(
+              Object.entries(record(bindings.depositSubsidies, 'deposit-subsidy addresses')).map(([key, at]) => [
+                key,
+                stringField(at, `row ${key} deposit-subsidy address`, address),
+              ]),
+            ),
           },
     );
     bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;

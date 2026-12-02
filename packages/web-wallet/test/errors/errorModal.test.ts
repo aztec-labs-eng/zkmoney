@@ -8,11 +8,9 @@ import {
   showReportableError,
   subscribeErrorModal,
 } from "../../src/errors/errorModal"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { testAnalytics } from "../support/analytics"
-
-const WEDGED_TAB_MESSAGE =
-  "Your browser is still holding an earlier passkey request. Close any open passkey dialog, " +
-  "reload this page, and try again."
 
 const oom = () => Object.assign(new Error("Out of memory"), { name: "RangeError" })
 
@@ -36,9 +34,10 @@ describe("showReportableError", () => {
   it("shows a wedged passkey request as a known error with a reload, not a report", async () => {
     const reload = vi.fn()
     vi.stubGlobal("location", { reload })
-    const payload = shown(new Error(WEDGED_TAB_MESSAGE))
+    const wedged = new WalletError("passkey.tabWedged")
+    const payload = shown(wedged)
 
-    expect(payload).toMatchObject({ message: WEDGED_TAB_MESSAGE, context: "paylink:create" })
+    expect(payload).toMatchObject({ message: errorCopy(wedged), context: "paylink:create" })
     expect(payload.title).toBe("Passkey request still open")
     expect(payload.showReport).toBeFalsy()
     expect(payload.retry?.label).toBe("Reload page")

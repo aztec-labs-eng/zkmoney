@@ -130,6 +130,11 @@ const bridged = (
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
+  notifications: {
+    list: memoryStore({ items: [] }).readonly,
+    action: () => null,
+    close: () => {},
+  },
   contacts: {
     list: memoryStore(NOBODY).readonly,
     addContact: () => Promise.resolve("added"),
@@ -153,6 +158,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  seconds: memoryStore(0).readonly,
   feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
@@ -206,7 +212,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 14, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 16, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -1238,6 +1244,30 @@ describe("engine sign-up", () => {
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
   })
 
+  it("fails on a phone with no screen lock by its own code, with nothing to report, and goes on from the tag", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [() => Promise.reject(new WalletError("passkey.noScreenLock"))]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: { code: "passkey.noScreenLock" },
+    })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
   it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
     const page = (open = running(
       holding(account({ tag: "ada" })),
@@ -1474,6 +1504,78 @@ describe("engine payments", () => {
     expect(await page.request("send", PAYMENT)).toEqual(IN_FLIGHT)
     earlier.set([])
     expect(await page.request("send", PAYMENT)).toEqual({ ok: true, value: SENT })
+  })
+
+  /**
+   * A page whose sends stop at their gate until `simulated` passes, as a simulation ignores a drop
+   * until it ends. Each send's Operation runs until its flow ends.
+   */
+  const preparing = async (seconds = memoryStore(0)) => {
+    const simulated = gate()
+    const ops = memoryStore<readonly OperationRecord[]>([])
+    let runs = 0
+    const page = (open = running(
+      holding(
+        account({
+          running: ops.readonly,
+          seconds: seconds.readonly,
+          bridged: bridged({
+            send: async (_params, _link, confirm) => {
+              runs++
+              if (!confirm) return SENT
+              const operation = { operationId: `send-${runs}`, flow: "send", startedAt: Date.now() }
+              ops.set([...ops.get(), operation as OperationRecord])
+              try {
+                await simulated.passed
+                await confirm
+                return SENT
+              } finally {
+                ops.set(ops.get().filter((r) => r !== operation))
+              }
+            },
+          }),
+        }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    await page.request("prepareSend", JSON.stringify({ send: JSON.parse(PAYMENT) }))
+    await vi.waitFor(() => expect(ops.get()).toHaveLength(1))
+    return { page, ops, simulated, runs: () => runs }
+  }
+
+  it("pays at once when the prepared send was for other params, while it is still on its way to its passkey", async () => {
+    const { page, simulated, runs } = await preparing()
+    const reply = page.request("send", JSON.stringify({ amount: "6", tag: "bob" }))
+    await vi.waitFor(() => expect(runs()).toBe(2))
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    simulated.pass()
+  })
+
+  it("prepares an edited send while the one it replaced is still on its way to its passkey, and pays with it", async () => {
+    const { page, simulated, runs } = await preparing()
+    const edited = { amount: "6", tag: "bob" }
+    await page.request("prepareSend", JSON.stringify({ send: edited }))
+    await vi.waitFor(() => expect(runs()).toBe(2))
+    const reply = page.request("send", JSON.stringify(edited))
+    simulated.pass()
+    expect(await reply).toEqual({ ok: true, value: SENT })
+    expect(runs()).toBe(2)
+  })
+
+  it("drops a prepared send the person leaves until the page's clock passes its wait", async () => {
+    const seconds = memoryStore(0)
+    const { ops, simulated } = await preparing(seconds)
+    simulated.pass()
+    seconds.set(Date.now() + 60_000)
+    await vi.waitFor(() => expect(ops.get()).toEqual([]))
+  })
+
+  it("drops the prepared send once the form makes none", async () => {
+    const { page, ops, simulated } = await preparing()
+    await page.request("prepareSend", "{}")
+    simulated.pass()
+    await vi.waitFor(() => expect(ops.get()).toEqual([]))
   })
 
   it("holds background time until the payment's Operation has its transaction", async () => {

@@ -20,14 +20,18 @@ const goldenTicketCircuit = async (): Promise<NoirCircuit> => {
 
 type Telemetry = Pick<PlatformTelemetry, "onboardingEvent">
 
-/** The page's golden ticket prover, over its witness wasm; each proof reports on `telemetry`. */
+/**
+ * The page's golden ticket prover, over its witness wasm; each proof reports on `telemetry`, timed
+ * on the page's `now`.
+ */
 export function browserGoldenTicketProver(
   wasm: NoirWasm,
   telemetry: Telemetry,
+  now: () => number,
 ): GoldenTicketProver {
   return {
     warm: () => Promise.all([goldenTicketCircuit(), warmNoirProver(wasm)]).then(() => undefined),
-    prove: (inputs) => proveGoldenTicketInBrowser(inputs, wasm, telemetry),
+    prove: (inputs) => proveGoldenTicketInBrowser(inputs, wasm, telemetry, now),
   }
 }
 
@@ -35,14 +39,16 @@ async function proveGoldenTicketInBrowser(
   inputs: Record<string, unknown>,
   wasm: NoirWasm,
   telemetry: Telemetry,
+  now: () => number,
 ): Promise<{ proof: Uint8Array; publicInputs: string[] }> {
   const circuit = await goldenTicketCircuit()
   const laps: Partial<Record<NoirProofLap, number>> = {}
-  const started = performance.now()
+  const started = now()
   let status = "failed"
   try {
     const result = await proveNoirCircuit(circuit, inputs, "golden-ticket", {
       wasm,
+      now,
       onLap: (lap, ms) => (laps[lap] = ms),
     })
     status = "ok"
@@ -58,7 +64,7 @@ async function proveGoldenTicketInBrowser(
       witness_ms: between(laps.wasm, laps.witness),
       backend_ms: between(laps.witness, laps.backend),
       prove_ms: between(laps.backend, laps.proof),
-      total_ms: Math.round(performance.now() - started),
+      total_ms: Math.round(now() - started),
     })
   }
 }

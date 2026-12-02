@@ -131,19 +131,13 @@ function run(cmd, args, cwd) {
 // "nothing to invalidate", not a build failure. `OXIDE_VENDOR_SHA` supplies it
 // where git is unavailable but the stamp is still wanted.
 const VENDOR_SHA_STAMP = resolve(L1_DIST, ".vendor-sha")
-const exportManifest = resolve(REPO_ROOT, "EXPORT-MANIFEST.json")
-// The public export can omit a package, which it then does not build.
-const exportedPackages = existsSync(exportManifest)
-  ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePackages
-  : undefined
 const BUILT_PACKAGES = [
   ...PACKAGES,
   ...(process.env.OXIDE_E2E_HARNESS === "1" ? E2E_HARNESS : []),
   ...(process.env.OXIDE_DEPLOYER === "1" ? [DEPLOYER] : []),
-].filter((pkg) => !exportedPackages || exportedPackages.includes(`@oxide/${pkg}`))
+]
 const vendorSha =
   process.env.OXIDE_VENDOR_SHA?.trim() ||
-  (existsSync(exportManifest) ? JSON.parse(readFileSync(exportManifest, "utf8")).oxidePin : "") ||
   (() => {
     try {
       return execFileSync("git", ["-C", VENDOR_ROOT, "rev-parse", "HEAD"], {

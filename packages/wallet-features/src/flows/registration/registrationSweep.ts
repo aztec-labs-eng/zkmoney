@@ -327,6 +327,7 @@ export async function runRegistrationSweep(
     record.r1Key,
     record.credentialId,
     derivation.origin.implementation,
+    record.backup,
   )
 
   const channel = await deps.channel()

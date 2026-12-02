@@ -3,6 +3,7 @@
  * 10.15.7, Safari 26 on iOS reports 18.6, Firefox on iOS reports 18.7. Nothing here corrects them,
  * so every consumer treats the values as claims.
  */
+import { bestEffort } from "@obsidion/core/errors"
 
 export type OsFamily = "ios" | "macos" | "android" | "windows" | "linux" | "chromeos" | "unknown"
 /** Brave only where its brand is exposed; elsewhere it reads as the family it imitates. */
@@ -162,16 +163,12 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   const nav = navigator as NavigatorWithHints
   const hints = nav.userAgentData
-  let platformVersion: string | undefined
-  let architecture: string | undefined
-  try {
-    const values = await hints?.getHighEntropyValues?.(["platformVersion", "architecture"])
-    platformVersion = values?.platformVersion
-    architecture = values?.architecture
-  } catch {
-    platformVersion = undefined
-    architecture = undefined
-  }
+  const values = await bestEffort(
+    "passkey.clientHintsUnread",
+    (async () => hints?.getHighEntropyValues?.(["platformVersion", "architecture"]))(),
+  )
+  const platformVersion = values?.platformVersion
+  const architecture = values?.architecture
   return parseUserAgent({
     userAgent: nav.userAgent ?? "",
     userAgentData: hints
