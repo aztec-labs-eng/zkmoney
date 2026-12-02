@@ -1002,17 +1002,22 @@ async function enterOnce(
     )
     // The registration the record's broadcast published, at the address that broadcast named, for
     // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
+    // The account is committed by now, so an L1 that does not answer restores nothing, and the
+    // sign-in goes on as one whose record names no registration.
     const restored = recorded
-      ? await restoreRecordedRegistration(
-          {
-            page,
-            networkId: wallet.networkId,
-            masterSecret: msk,
-            l2Address: adopted.account.getAddress().toString() as Hex,
-            registrations: adopted.session.registrations,
-            sipaDeposits: adopted.session.sipaDeposits,
-          },
-          recorded,
+      ? await bestEffort(
+          "recovery.restoreUnread",
+          restoreRecordedRegistration(
+            {
+              page,
+              networkId: wallet.networkId,
+              masterSecret: msk,
+              l2Address: adopted.account.getAddress().toString() as Hex,
+              registrations: adopted.session.registrations,
+              sipaDeposits: adopted.session.sipaDeposits,
+            },
+            recorded,
+          ),
         )
       : undefined
     throwIfEnded()

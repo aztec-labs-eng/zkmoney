@@ -284,6 +284,7 @@ export const errorCatalog = {
   "recovery.depositUnread": failure,
   "recovery.signedOut": { ...failure, words: copy["recovery.signedOut"] },
   "recovery.recordUnread": failure,
+  "recovery.restoreUnread": failure,
   "sweep.detailsPending": { ...failure, words: copy["sweep.detailsPending"] },
   "sweep.addressMismatch": { ...failure, words: copy["sweep.addressMismatch"] },
   "sweep.reverted": { ...failure, words: copy["sweep.reverted"] },

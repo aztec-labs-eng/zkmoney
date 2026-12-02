@@ -14,6 +14,7 @@ import {
   type PersistedRotation,
   type RecoveryEntry,
 } from "@obsidion/sdk"
+import { LEDGER_AAGUIDS } from "@obsidion/core/constants"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
 import { composeWireNameHash } from "../../core/services/wireDomain"
@@ -188,6 +189,15 @@ export async function rotationRecoveryEntries(input: {
     },
     nameHash: composeWireNameHash(tag, env.ensDomain),
     ...(pointer && { pointer }),
-    listed: record.backup.nonDiscoverable ? [rotation.add.credentialId] : [],
+    listed: storesNothing(record.backup) ? [rotation.add.credentialId] : [],
   })
 }
+
+/**
+ * Whether the backup's authenticator stores nothing. A record an older build saved carries no flag,
+ * and then only a Ledger stored nothing, as the identity map's migration reads it. Remove the
+ * fallback with that migration.
+ */
+const storesNothing = ({ nonDiscoverable, prfAaguid }: BackupRotationRecord["backup"]): boolean =>
+  nonDiscoverable === true ||
+  (prfAaguid !== undefined && LEDGER_AAGUIDS.includes(prfAaguid.toLowerCase()))
