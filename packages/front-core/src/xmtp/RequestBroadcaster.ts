@@ -15,6 +15,7 @@
  * adapter; tests use a hand-rolled fake.
  */
 
+import { toFailure } from "@obsidion/core/errors"
 import {
   buildPaymentRequest,
   buildPaymentRequestDeclined,
@@ -160,6 +161,5 @@ function isReachable(map: Record<string, boolean>, address: string): boolean {
 }
 
 function failedFrom(cause: unknown): BroadcastStatus {
-  const reason = cause instanceof Error ? cause.message : String(cause)
-  return { status: "failed", reason, cause }
+  return { status: "failed", failure: toFailure(cause, "request.undelivered") }
 }

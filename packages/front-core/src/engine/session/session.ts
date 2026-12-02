@@ -154,8 +154,8 @@ export interface SessionFeatures {
   named: Omit<SessionTasks, "withdrawalTracker">
   /** Each part the session holds, or a getter that builds it on its first read. */
   parts: Omit<SessionParts, "page">
-  /** Called once the session's runtime runs `tasks`. */
-  started(): void
+  /** Called with the built session once its runtime runs `tasks`. */
+  started(session: Session): void
   close(): void
 }
 
@@ -369,7 +369,6 @@ export function openSession(deps: SessionDeps): Session {
     now: deps.page.now,
     sinceLoad: deps.sinceLoad,
   })
-  features.started()
   const session = {
     namespace,
     page: deps.page,
@@ -484,7 +483,10 @@ export function openSession(deps: SessionDeps): Session {
   }
   // Copied as descriptors, so a part built on its first read is not built here.
   const parts = Object.getOwnPropertyDescriptors(features.parts)
-  return Object.defineProperties(session, parts) as typeof session & SessionFeatures["parts"]
+  const opened = Object.defineProperties(session, parts) as typeof session &
+    SessionFeatures["parts"]
+  features.started(opened)
+  return opened
 }
 
 export type ChainSession = Pick<Session, "wallet" | "contractService">

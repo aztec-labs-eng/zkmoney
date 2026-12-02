@@ -24,6 +24,7 @@ import {
   type UpgradeStatus,
 } from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
+import { handOffAccount } from "../session/session"
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {
@@ -113,9 +114,17 @@ const FRONT: BackupFlowFront = {
   credentialIdBytes: base64UrlToBytes,
 }
 
-/** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
+/**
+ * The rotation flow's dependencies for the session and `owner`, over the web's pieces: the re-root
+ * hands the page the two-key account.
+ */
 export function buildBackupFlowDeps(
-  input: Omit<BackupFlowInput, "front">,
+  input: Omit<BackupFlowInput, "front" | "switchAccount">,
 ): Promise<BackupFlowDeps> {
-  return backupFlowDeps({ ...input, front: FRONT })
+  const { session } = input
+  return backupFlowDeps({
+    ...input,
+    switchAccount: (account) => handOffAccount(session, account),
+    front: FRONT,
+  })
 }

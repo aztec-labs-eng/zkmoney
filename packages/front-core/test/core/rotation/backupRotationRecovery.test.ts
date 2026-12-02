@@ -1,12 +1,12 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
 import {
-  cancellable,
   noteRecovery,
   PUBLISH_BOUND,
   recoveryState,
   resumeRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
+import { cancellable } from "../../../src/engine/backup/rotationTransition"
 import { fundingLocalId } from "../../../src/engine/backup/backupRotations"
 import {
   funding,
