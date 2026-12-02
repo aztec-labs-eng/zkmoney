@@ -24,6 +24,8 @@ import type {
   PreviousAccountReads,
   PreviousAccountState,
 } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@obsidion/wallet-features/operations/operation.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const h = vi.hoisted(() => {
   return {
@@ -624,6 +626,19 @@ describe("moving", () => {
     expect(op).toMatchObject({ flow: "backup-move", state: "sent", txHash: HASH })
     expect(op).not.toHaveProperty("background")
     expect(op).not.toHaveProperty("endedAt")
+  })
+
+  it("names a chunk of Savings' shares on its Operation by their dollars at the session's price", async () => {
+    h.savingsTuple = { portal: SAVINGS_PORTAL, l2Token: SAVINGS_L2 }
+    h.savingsBalance = 3n * ONE
+    h.savingsValue = async (shares) => (shares * 107n) / 100n
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const [, , , { operationId }] = h.savingsService.sendTokenSponsored!.mock.calls[0]!
+    const op = (await loadRecords(operations.view)).find((r) => r.operationId === operationId)
+    expect(op?.summary).toBe(fmt(copy.moves.fromPreviousAccount, { amount: "$3.21" }))
   })
 
   it("joins a second move to the one running: one move, one signature, to the session's account", async () => {
