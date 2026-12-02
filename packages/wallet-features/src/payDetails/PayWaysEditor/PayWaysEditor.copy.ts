@@ -42,7 +42,7 @@ export default {
   problems: {
     required: "Fill this in",
     tooLong: "That's too long",
-    invalid: "That doesn't look right",
+    invalid: "That isn't valid. Check it for a typo.",
   },
   full: "You can save up to 16 ways to pay.",
   notSaved: "Your changes weren't saved. Try again.",
