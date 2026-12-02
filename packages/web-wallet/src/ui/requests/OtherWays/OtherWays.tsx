@@ -1,0 +1,64 @@
+/** "Other ways to pay": a row the page offers first, then each of the requester's own ways. */
+import type { PayMethod } from "@obsidion/front-core"
+import { Icon, type IconName } from "@obsidion/web-ds"
+import { payMethodRow } from "@obsidion/wallet-features/flows/requests/payMethods"
+import copy from "@obsidion/wallet-features/requests/payMethods.copy"
+
+interface Way {
+  icon: IconName
+  title: string
+  body: string
+  onOpen: () => void
+}
+
+const METHOD_ICON: Record<PayMethod["kind"], IconName> = {
+  bank: "bank",
+  app: "payments-arrows",
+  crypto: "coins",
+  other: "payments-arrows",
+}
+
+export function OtherWays({
+  lead,
+  methods,
+  onOpen,
+}: {
+  lead?: Way
+  methods: readonly PayMethod[]
+  onOpen: (method: number) => void
+}) {
+  if (!lead && methods.length === 0) return null
+  return (
+    <>
+      <p className="ww-choose-name__label">{copy.otherWays}</p>
+      {lead && <WayRow {...lead} />}
+      {methods.map((method) => (
+        <WayRow
+          key={method.id}
+          icon={METHOD_ICON[method.kind]}
+          {...payMethodRow(method)}
+          onOpen={() => onOpen(method.id)}
+        />
+      ))}
+    </>
+  )
+}
+
+function WayRow({ icon, title, body, onOpen }: Way) {
+  return (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
+      onClick={onOpen}
+    >
+      <span className="ww-deposit__connect-icon">
+        <Icon name={icon} size={24} color="#fff" />
+      </span>
+      <span className="ww-deposit__connect-text">
+        <b>{title}</b>
+        <span>{body}</span>
+      </span>
+      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
+    </button>
+  )
+}

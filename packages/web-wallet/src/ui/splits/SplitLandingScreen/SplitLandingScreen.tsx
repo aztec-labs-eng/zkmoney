@@ -15,13 +15,11 @@ import { normalizeTag, type PayMethod, type Split } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
-  FactBox,
   GradientInitialAvatar,
   Icon,
   PrimaryGradientButton,
   Spinner,
   TopNavIconButton,
-  type IconName,
 } from "@obsidion/web-ds"
 import { l1Transport } from "../../../config/env"
 import { errorMessage } from "../../../errors/catalog"
@@ -31,17 +29,17 @@ import { enteredIdentity } from "../../../session/account"
 import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
-import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { ExternalWalletPayModal } from "../../requests/ExternalWalletPayModal"
+import { OtherWays } from "../../requests/OtherWays/OtherWays"
+import { PayMethodView } from "../../requests/PayMethodView/PayMethodView"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
-import { openCopyFlow } from "@obsidion/wallet-features/flows/copyFlow"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
+import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
   paidTitle,
-  payMethodPage,
-  payMethodRow,
+  shareAsk,
   shareHeading,
   splitPicker,
 } from "@obsidion/wallet-features/flows/splits/splitLanding"
@@ -55,7 +53,6 @@ import type { CryptoPay } from "@obsidion/wallet-features/flows/splits/splitLand
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
-import styles from "./SplitLandingScreen.module.css"
 
 interface LandingProps {
   node: AztecNode
@@ -244,36 +241,20 @@ function SplitLanding({
       case "method": {
         const method = methods.find((m) => m.id === state.method)
         if (!method) return null
-        const shown = payMethodPage(split, state.share, method)
-        const { amount } = shareHeading(split, state.share)
-        const sending = state.report.kind === "sending"
+        const { report } = state
         return (
-          <>
-            {back}
-            <Hero tag={tag} title={shown.title} amount={amount} caption={shown.how} />
-            <Details details={shown.details} />
-            {state.report.kind === "failed" && (
-              <p className="ww-invite-modal-error" role="alert">
-                {errorMessage(state.report.error)}
-              </p>
-            )}
-            <div className="ww-claim-modal__actions">
-              <PrimaryGradientButton
-                title={copy.method.sent}
-                isLoading={sending}
-                isDisabled={sending}
-                onClick={flow.sent}
-              />
-              {shown.open && (
-                <PrimaryGradientButton
-                  title={shown.open.label}
-                  buttonStyle="dark"
-                  onClick={() => window.open(shown.open?.href, "_blank", "noopener,noreferrer")}
-                />
-              )}
-            </div>
-            <p className="ww-invite-modal-foot">{fmt(copy.method.confirms, { tag })}</p>
-          </>
+          <PayMethodView
+            mark={<GradientInitialAvatar name={tag} size={56} />}
+            amount={shareHeading(split, state.share).amount}
+            shown={payMethodPage(shareAsk(split, state.share), method)}
+            tag={tag}
+            onBack={flow.back}
+            report={{
+              sending: report.kind === "sending",
+              ...(report.kind === "failed" && { failed: { error: report.error } }),
+              send: flow.sent,
+            }}
+          />
         )
       }
       case "paid":
@@ -376,13 +357,6 @@ function Picker({
   )
 }
 
-const METHOD_ICON: Record<PayMethod["kind"], IconName> = {
-  bank: "bank",
-  app: "payments-arrows",
-  crypto: "coins",
-  other: "payments-arrows",
-}
-
 /** S5: the crypto wallet first, then zk.money and the requester's own ways. */
 function Ways({
   split,
@@ -443,82 +417,17 @@ function Ways({
               <PrimaryGradientButton title={copy.tryAgain} onClick={flow.retryCrypto} />
             </>
           ))}
-        <p className="ww-choose-name__label">{copy.otherWays}</p>
-        <WayRow
-          icon="lock-shield"
-          title={copy.zkMoney}
-          body={copy.zkMoneyBody}
-          onOpen={flow.payZkMoney}
+        <OtherWays
+          lead={{
+            icon: "lock-shield",
+            title: copy.zkMoney,
+            body: copy.zkMoneyBody,
+            onOpen: flow.payZkMoney,
+          }}
+          methods={methods}
+          onOpen={flow.payMethod}
         />
-        {methods.map((method) => (
-          <WayRow
-            key={method.id}
-            icon={METHOD_ICON[method.kind]}
-            {...payMethodRow(method)}
-            onOpen={() => flow.payMethod(method.id)}
-          />
-        ))}
       </div>
     </>
-  )
-}
-
-function WayRow({
-  icon,
-  title,
-  body,
-  onOpen,
-}: {
-  icon: IconName
-  title: string
-  body: string
-  onOpen: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className="zkm-btn-reset zkm-pressable ww-deposit__connect ww-paymethod"
-      onClick={onOpen}
-    >
-      <span className="ww-deposit__connect-icon">
-        <Icon name={icon} size={24} color="#fff" />
-      </span>
-      <span className="ww-deposit__connect-text">
-        <b>{title}</b>
-        <span>{body}</span>
-      </span>
-      <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
-    </button>
-  )
-}
-
-/** S13/S14: a way's details, each with its copy button. */
-function Details({ details }: { details: ReturnType<typeof payMethodPage>["details"] }) {
-  const { page } = useSession()
-  const copying = useScreenFlow(page, () => openCopyFlow({ clock: page, write: writeClipboard }))
-  const copied = useStore(copying.state, (s) => s.copied?.key)
-  return (
-    <FactBox
-      facts={details.map(({ label, shown, value }) => ({
-        label,
-        value: (
-          <span className={styles.value}>
-            {shown}
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.copy}`}
-              aria-label={fmt(copy.copy, { label })}
-              onClick={() => copying.copy(label, value)}
-            >
-              <Icon
-                name={copied === label ? "check" : "copy"}
-                size={16}
-                color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
-              />
-            </button>
-          </span>
-        ),
-      }))}
-    />
   )
 }
