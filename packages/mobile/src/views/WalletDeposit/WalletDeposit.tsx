@@ -150,7 +150,7 @@ export function WalletDeposit({
             {fill(copy.amount.feeLine, { fee: offer.fee, minutes: String(offer.minutes) })}
           </Text>
         </Card>
-        {failure && <FailureMessage failure={failure} />}
+        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
         <Button
           title={copy.amount.review}
           isDisabled={check !== "ok"}
@@ -185,7 +185,7 @@ export function WalletDeposit({
             [copy.review.youGet, get ? `≈ ${figure(get)}` : "—"],
           ]}
         />
-        {failure && <FailureMessage failure={failure} />}
+        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
         <Button
           title={confirming ? copy.confirming.waiting : copy.review.confirm}
           busy={confirming}
