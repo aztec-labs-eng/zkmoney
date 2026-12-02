@@ -55,10 +55,7 @@ import {
   type TransferMeta,
 } from "../token/transferMeta.js"
 import type { ScannedTransferEvent } from "../token/transferEventSource.js"
-import {
-  type ContractInstanceWithAddress,
-  getContractInstanceFromInstantiationParams,
-} from "@aztec-labs/stdlib/contract"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PublicKey } from "@aztec-labs/stdlib/keys"
 import type { EthAddress } from "@aztec-labs/aztec.js/addresses"
@@ -110,6 +107,7 @@ import {
   type PaylinkNoteView,
 } from "./escrow/paylinkNoteData.js"
 import {
+  escrowInstance,
   escrowInstancesForClasses,
   escrowInstancesForKnownClasses,
   linkEscrow,
@@ -915,10 +913,7 @@ export class PaylinkService extends ServiceBase {
     const day = epochDay(Math.floor(Date.now() / 1000))
     for (let n = 0; n < MAX_PAYLINK_NONCES_PER_DAY; n++) {
       const keys = await deriveDeterministicPaylinkKeys(masterSecret, day, n, paylinkType)
-      const instance = await getContractInstanceFromInstantiationParams(artifact, {
-        salt: new Fr(0n),
-        publicKeys: keys.publicKeys,
-      })
+      const instance = await escrowInstance(artifact, keys.publicKeys)
       if (await this.escrowSlotTaken(await escrowInstancesForClasses(instance, classIds))) continue
       return keys
     }
@@ -969,10 +964,7 @@ export class PaylinkService extends ServiceBase {
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
 
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: paylinkKeys.publicKeys,
-    })
+    const instance = await escrowInstance(artifact, paylinkKeys.publicKeys)
 
     this.assertEscrowClass(escrowtype, instance)
 
@@ -1333,10 +1325,7 @@ export class PaylinkService extends ServiceBase {
         : {}),
     }
     const depositArgs = this.getConstructorArgs(paylinkType, initArgs, meta)
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      salt: new Fr(0n),
-      publicKeys: paylinkKeys.publicKeys,
-    })
+    const instance = await escrowInstance(artifact, paylinkKeys.publicKeys)
     this.assertEscrowClass(paylinkType, instance)
     await registerPaylinkContractWithKeys({
       wallet: this.wallet,
