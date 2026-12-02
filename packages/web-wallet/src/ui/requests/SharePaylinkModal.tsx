@@ -99,7 +99,7 @@ export function SharePaylinkModal({
             </GradientText>
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
-              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
+              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
             </div>
           </div>
         </div>

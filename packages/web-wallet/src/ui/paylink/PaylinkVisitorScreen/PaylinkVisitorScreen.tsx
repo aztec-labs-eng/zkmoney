@@ -387,6 +387,7 @@ export function PaylinkVisitorScreen({
       {receiptOpen && withdrawal && (
         <ClaimProgressModal
           record={withdrawal}
+          now={now}
           memo={link.memo}
           onClose={() => setReceiptOpen(false)}
         />

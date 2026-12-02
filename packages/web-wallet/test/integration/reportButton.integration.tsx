@@ -110,7 +110,7 @@ async function wallet(environment: ReportEnvironment, consent: boolean) {
       <DemoModeContext.Provider value={demo}>
         <AnalyticsContext.Provider value={analytics}>
           <ErrorModalContext.Provider value={errors}>
-            <Host network={Network.SANDBOX} />
+            <Host network={Network.SANDBOX} now={() => 0} />
           </ErrorModalContext.Provider>
         </AnalyticsContext.Provider>
       </DemoModeContext.Provider>,

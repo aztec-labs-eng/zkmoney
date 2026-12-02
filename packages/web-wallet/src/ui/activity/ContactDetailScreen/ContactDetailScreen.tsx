@@ -17,6 +17,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -170,12 +171,15 @@ function ContactDetail() {
   const thread = useStore(
     wallClock,
     (now) => ({
-      day: new Date(now).toDateString(),
+      today: localDay(now),
       items: entry ? selectContactChat(feed, requests, chatContactOf(entry), now) : [],
     }),
-    (a, b) => a.day === b.day && sameChat(a.items, b.items),
+    (a, b) => a.today === b.today && sameChat(a.items, b.items),
   )
-  const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
+  const messages = useMemo(
+    () => thread.items.map((item) => chatMessageOf(item, thread.today)),
+    [thread],
+  )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SipaDeposit
@@ -359,7 +363,7 @@ function ContactDetail() {
     if (source.kind === "withdrawalGroup")
       return host.open({ kind: "withdrawal", id: source.group.groupId })
     if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
-    const row = txRowView(source)
+    const row = txRowView(source, session.page.now())
     setTxDetail({
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, [...requests]),

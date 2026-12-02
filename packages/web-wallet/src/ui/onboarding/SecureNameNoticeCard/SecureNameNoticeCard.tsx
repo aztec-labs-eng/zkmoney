@@ -214,7 +214,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor =
-      holdEnds === undefined ? "" : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds) })
+      holdEnds === undefined
+        ? ""
+        : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds, nowMs) })
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving and the send. Home claims a ready direct link
     // by itself, so the tap is asked for only once that try is over without a claim.
@@ -441,7 +443,7 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   const heldLine =
     held === undefined
       ? undefined
-      : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
+      : fmt(copy.deposit.held, { date: formatDateLabel(held, nowMs), time: formatTimeLabel(held) })
   if (!quoteStale && !paused && !stalled)
     return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
 

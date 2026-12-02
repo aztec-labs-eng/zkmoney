@@ -365,7 +365,7 @@ export function DepositExitModal({
               <>
                 <ConfirmationSheetDetailRow
                   label={copy.rows.started}
-                  value={whenLabel(record.startTime)}
+                  value={whenLabel(record.startTime, now)}
                 />
                 <ConfirmationSheetDetailRow
                   label={copy.rows.waiting}

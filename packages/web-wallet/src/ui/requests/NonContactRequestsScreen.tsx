@@ -237,6 +237,7 @@ export function NonContactRequestsScreen() {
       {detail && (
         <IncomingRequestDetailModal
           request={detail}
+          now={now}
           fromNonContact
           onClose={() => setDetailId(null)}
           onDecline={() => {

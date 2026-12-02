@@ -317,7 +317,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         config={config}
         session={null}
       />
-      <ErrorModalHost network={config.network} />
+      <ErrorModalHost network={config.network} now={now} />
       <Opened
         fire={() =>
           reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)

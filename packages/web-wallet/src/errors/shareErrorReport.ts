@@ -4,23 +4,27 @@ import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
 /** Plain-text diagnostic blob for clipboard copy. */
-function errorReportText(payload: ErrorModalPayload, network: Network): string {
+function errorReportText(payload: ErrorModalPayload, network: Network, at: number): string {
   return [
     "zk.money error report",
     `Title: ${payload.title}`,
     `Message: ${payload.message}`,
     payload.detail ? `Detail: ${payload.detail}` : null,
     payload.context ? `Context: ${payload.context}` : null,
-    `Time: ${new Date().toISOString()}`,
+    `Time: ${new Date(at).toISOString()}`,
     `Network: ${network}`,
   ]
     .filter((line): line is string => line !== null)
     .join("\n")
 }
 
-/** Writes the report to the clipboard. */
-export async function copyErrorReport(payload: ErrorModalPayload, network: Network): Promise<void> {
-  await writeClipboard(errorReportText(payload, network))
+/** Writes the report to the clipboard, stamped `at`. */
+export async function copyErrorReport(
+  payload: ErrorModalPayload,
+  network: Network,
+  at: number,
+): Promise<void> {
+  await writeClipboard(errorReportText(payload, network, at))
 }
 
 /**

@@ -108,7 +108,7 @@ export function ClaimLinkModal({
             label={copy.note}
             value={loading ? <TextSkeleton /> : link.memo || "—"}
           />
-          <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(now)} />
+          <ConfirmationSheetDetailRow label={copy.date} value={rowTimestamp(now, now)} />
           {link.txHash && (
             <ConfirmationSheetDetailRow
               label={copy.txHash}

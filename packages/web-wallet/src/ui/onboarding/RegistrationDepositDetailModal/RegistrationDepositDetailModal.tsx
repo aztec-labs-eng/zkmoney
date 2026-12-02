@@ -200,12 +200,21 @@ export function RegistrationDepositDetailModal({
         label={copy.rows.name}
         value={fmt(copy.rows.tag, { tag: record.tag })}
       />
-      <ConfirmationSheetDetailRow label={copy.rows.started} value={whenLabel(record.startTime)} />
+      <ConfirmationSheetDetailRow
+        label={copy.rows.started}
+        value={whenLabel(record.startTime, now)}
+      />
       {record.fundedAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.seen} value={whenLabel(record.fundedAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.seen}
+          value={whenLabel(record.fundedAt, now)}
+        />
       )}
       {record.sweptAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.swept} value={whenLabel(record.sweptAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.swept}
+          value={whenLabel(record.sweptAt, now)}
+        />
       )}
       {deposited === undefined ? (
         <DetectingRow label={copy.rows.deposited} />
@@ -226,7 +235,7 @@ export function RegistrationDepositDetailModal({
         />
       )}
       {holdEnds !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds)} />
+        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds, now)} />
       )}
       <ConfirmationSheetDetailRow
         label={copy.rows.address}
