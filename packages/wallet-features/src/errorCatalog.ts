@@ -89,6 +89,7 @@ export const errorCatalog = {
   "onboarding.attemptInactive": { ...failure, words: copy["onboarding.attemptInactive"] },
   "onboarding.signupHasAccount": { ...failure, words: copy["onboarding.signupHasAccount"] },
   "onboarding.attemptRestarted": { ...failure, words: copy["onboarding.attemptRestarted"] },
+  "invite.unattributed": failure,
   "registration.ticketRefused": { ...failure, words: copy["registration.ticketRefused"] },
   "registration.walletDisconnected": {
     ...notice,
@@ -358,6 +359,7 @@ export const errorCatalog = {
   },
   "paylink.statusUnread": failure,
   "paylink.noteUnread": failure,
+  "paylink.depositUnredeemed": failure,
   "paylink.claimTimedOut": { ...failure, words: copy["paylink.claimTimedOut"] },
   "paylink.windowNotOpen": {
     ...notice,

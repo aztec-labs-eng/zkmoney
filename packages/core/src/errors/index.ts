@@ -85,6 +85,8 @@ export type ErrorCode =
   | "onboarding.signupHasAccount"
   /** A signup restart found another attempt, begun in another tab. */
   | "onboarding.attemptRestarted"
+  /** The invite link's code was not credited to its inviter, and it stays for the next claim. */
+  | "invite.unattributed"
   | "registration.ticketRefused"
   /** The connected wallet disconnected while it paid a registration. */
   | "registration.walletDisconnected"
@@ -499,6 +501,8 @@ export type ErrorCode =
   | "paylink.statusUnread"
   /** A link's escrow note could not be read, so its amount stays unknown; `detail` names the link. */
   | "paylink.noteUnread"
+  /** A funding deposit parked for a link did not redeem, so it stays parked for the next create. */
+  | "paylink.depositUnredeemed"
   /** A sponsored claim's preparation ran past its budget, so nothing was sent. */
   | "paylink.claimTimedOut"
   | "backupPasskey.changeMismatch"
