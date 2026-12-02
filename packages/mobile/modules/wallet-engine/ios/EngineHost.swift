@@ -56,6 +56,11 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     #endif
     web.navigationDelegate = self
     lifecycle.tell = { [weak self] event in self?.tell(event) }
+    lifecycle.askPage = { [weak self] answered in
+      self?.web.callAsyncJavaScript("return true", arguments: [:], in: nil, in: .page) { _ in
+        MainActor.assumeIsolated { answered() }
+      }
+    }
     web.alpha = 0.01
     web.isUserInteractionEnabled = false
     web.accessibilityElementsHidden = true

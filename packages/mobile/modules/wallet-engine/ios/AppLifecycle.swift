@@ -11,6 +11,12 @@ final class AppLifecycle {
   /// Hears that the app can no longer follow the work it described while it is away, so the app's
   /// own Live Activity says so too.
   var stalled: () -> Void = {}
+  /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
+  /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
+  var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
+  /// How long the page may take to answer while the app is away before the Live Activities say to
+  /// open the app.
+  static let pageSilence: Duration = .seconds(15)
   /// The page's work, from its "start" to its "end".
   private var pageWork: Hold?
   /// The work the app described, held as a continued processing task too, until the app says it
@@ -22,6 +28,11 @@ final class AppLifecycle {
   private var words: ContinuedWork.Words?
   /// Whether the page that loaded last has heard where the app is.
   private var told = false
+  /// Asks the page to answer while the app is away and the work it described runs.
+  private var watching: Task<Void, Never>?
+  /// The questions `watching` asked the page, and the last it answered.
+  private var asked = 0
+  private var answered = 0
 
   /// NotificationCenter keeps the observers for the process's life, which is the host's.
   init() {
@@ -29,7 +40,10 @@ final class AppLifecycle {
     center.addObserver(
       forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.tell("background") }
+      MainActor.assumeIsolated {
+        self?.tell("background")
+        self?.watchPage()
+      }
     }
     center.addObserver(
       forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
@@ -39,6 +53,7 @@ final class AppLifecycle {
   }
 
   private func returned() {
+    stopWatching()
     // Work that outlived its background time gets more for the next time the app leaves.
     if pageWork?.ended == true { pageWork = hold("zk.money page work") }
     tell("foreground")
@@ -80,6 +95,7 @@ final class AppLifecycle {
       "the app described step \(words.done) of \(words.total), in the background: \(away)")
     self.words = words
     if let continued { continued.show(words) } else { continueWork() }
+    if away { watchPage() }
   }
 
   /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
@@ -88,21 +104,55 @@ final class AppLifecycle {
   func proofEnded() {
     let away = UIApplication.shared.applicationState == .background
     ContinuedWork.log.notice("the native proof ended, in the background: \(away)")
-    guard away, let proving = words, let stalled = proving.stalled, let continued else { return }
+    guard away, let proving = words else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
-      guard let self, self.continued === continued, self.words == proving else { return }
-      ContinuedWork.log.notice("no step followed the proof: the Live Activity says to open the app")
-      continued.show(
-        ContinuedWork.Words(
-          title: proving.title, subtitle: stalled, done: proving.done, total: proving.total))
-      self.stalled()
+      guard let self, self.words == proving else { return }
+      self.stall(because: "no step followed the proof")
     }
+  }
+
+  /// While the app is away and the work it described runs, asks the page to answer, and once it
+  /// stays silent for `pageSilence` has the Live Activities say to open the app: until then they
+  /// would show the step running while nothing runs. A new step asks again.
+  private func watchPage() {
+    guard words != nil, UIApplication.shared.applicationState == .background else { return }
+    watching?.cancel()
+    watching = Task { @MainActor [weak self] in
+      while let self, !Task.isCancelled {
+        self.asked += 1
+        let question = self.asked
+        self.askPage { [weak self] in self?.answered = question }
+        try? await Task.sleep(for: Self.pageSilence)
+        guard !Task.isCancelled else { return }
+        guard self.answered == question else {
+          return self.stall(because: "the page did not answer while the app is away")
+        }
+      }
+    }
+  }
+
+  private func stopWatching() {
+    watching?.cancel()
+    watching = nil
+  }
+
+  /// The app can no longer follow the work while it is away: the Live Activities say to open it, in
+  /// the words the app gave for that, until the next step.
+  private func stall(because reason: String) {
+    stopWatching()
+    guard let running = words, let stalled = running.stalled else { return }
+    ContinuedWork.log.notice("\(reason): the Live Activities say to open the app")
+    continued?.show(
+      ContinuedWork.Words(
+        title: running.title, subtitle: stalled, done: running.done, total: running.total))
+    self.stalled()
   }
 
   /// The app says the work it described ended: `succeeded` once it did what it set out to, with
   /// `last`, the words that say so, when it has them. The continued processing task ends with it.
   func describedWorkEnded(_ last: ContinuedWork.Words?, succeeded: Bool) {
+    stopWatching()
     words = nil
     continued?.end(succeeded: succeeded, saying: last)
     continued = nil
