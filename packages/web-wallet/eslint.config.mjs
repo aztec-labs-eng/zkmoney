@@ -15,8 +15,8 @@ const lint = migrated({
   moduleStateIgnores: ["src/dev/fakeL1Rpc.ts"],
   react: ["src/**/*.ts", "src/**/*.tsx"],
   views: ["src/**/*.tsx"],
-  pageTime: ["src/platform/**", "src/dev/**"],
-  timerFree: ["src/platform/**", "src/dev/**"],
+  pageTime: ["src/**"],
+  timerFree: ["src/**"],
   // Components that still hold text of their own, by the issue whose slice moves it into a copy file.
   copyBaseline: [
     // ZKM-1625
