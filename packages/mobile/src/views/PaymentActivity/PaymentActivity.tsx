@@ -41,18 +41,18 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
   const ink = "#FDFDFD"
   const soft = "#BFC2D7"
   const stale = !props.outcome && environment.isStale === true
-  const accent =
-    props.outcome === "sent" ? green : props.outcome === "failed" ? pink : stale ? amber : blue
-  const badge =
-    props.outcome === "sent"
-      ? "checkmark.circle.fill"
-      : props.outcome === "failed"
-      ? "xmark.circle.fill"
-      : stale
-      ? "exclamationmark.circle.fill"
-      : undefined
+  const phase = props.outcome ?? (stale ? "stale" : "running")
+  const accent = { running: blue, sent: green, failed: pink, stale: amber }[phase]
+  const badge = (
+    {
+      running: undefined,
+      sent: "checkmark.circle.fill",
+      failed: "xmark.circle.fill",
+      stale: "exclamationmark.circle.fill",
+    } as const
+  )[phase]
   const progress = props.outcome === "sent" ? 1 : Math.min((props.done + 0.5) / props.total, 1)
-  const step = stale ? props.stale : props.step
+  const step = stale ? props.stalled : props.subtitle
   const mark = (size: number) => (
     <ZStack>
       <Circle
@@ -94,7 +94,7 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
     <HStack spacing={5}>
       {Array.from({ length: props.total }, (_, i) => {
         const filled = props.outcome === "sent" || i < props.done
-        const current = !props.outcome && i === props.done
+        const current = props.outcome !== "sent" && i === props.done
         return (
           <Capsule
             key={i}
@@ -142,6 +142,7 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
       </Text>
     </VStack>
   )
+  const corner = () => (badge ? ring(26) : timer(15))
   const glow = (color: string, x: number) =>
     background({
       type: "radialGradient",
@@ -166,7 +167,7 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
           {mark(42)}
           {words(16, 14)}
           <Spacer />
-          {badge ? ring(26) : timer(15)}
+          {corner()}
         </HStack>
         {segments(5)}
       </VStack>
@@ -175,9 +176,7 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
     compactTrailing: ring(22),
     minimal: ring(22),
     expandedLeading: <VStack modifiers={[padding({ leading: 6, top: 6 })]}>{mark(44)}</VStack>,
-    expandedTrailing: (
-      <VStack modifiers={[padding({ trailing: 6, top: 6 })]}>{badge ? ring(26) : timer(15)}</VStack>
-    ),
+    expandedTrailing: <VStack modifiers={[padding({ trailing: 6, top: 6 })]}>{corner()}</VStack>,
     expandedCenter: <VStack modifiers={[padding({ top: 6 })]}>{words(15, 13)}</VStack>,
     expandedBottom: (
       <VStack modifiers={[padding({ horizontal: 8, top: 12, bottom: 4 })]}>{segments(6)}</VStack>

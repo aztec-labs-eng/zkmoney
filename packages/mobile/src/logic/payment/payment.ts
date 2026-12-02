@@ -14,7 +14,6 @@ import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
-import { fill } from "../fill/fill.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
@@ -197,7 +196,7 @@ export const paymentSince = (payment: EnginePayment | undefined, askedAt: number
   payment && payment.since >= askedAt ? payment : undefined
 
 /** The step a payment stands at, or the one it failed in. */
-const reached = (payment: EnginePayment) =>
+export const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
@@ -296,82 +295,6 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   if (payment.step === "preparing" && payment.waitsForLast) return "landing"
   const step = reached(payment)
   return step === "sent" || step === "settled" ? "sending" : step
-}
-
-/**
- * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
- * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as the pay sheet does, and for a paylink its amount, its step, and how many of
- * its two steps, proving and sending, are done for the bar. Once the page's work for it ended, its
- * `outcome`: `sent` once the node has it, or `failed`.
- */
-export interface AwayWords {
-  title: string
-  subtitle: string
-  done: number
-  total: number
-  outcome?: "sent" | "failed"
-  /** What they say once the app can no longer follow the payment while the person is away. */
-  stalled: string
-}
-
-/** The steps a payment runs through, in order, until the node has it. */
-const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving", "sending"]
-
-/**
- * The steps the bar counts while the person is away. Preparing and the passkey run with the app in
- * front, so they count as the start of proving (Niall, 2026-12-02).
- */
-const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
-
-/**
- * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
- * the page's work for it ends there. None without a payment.
- */
-export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
-  if (!payment) return undefined
-  const step = reached(payment)
-  const running = RUNNING.indexOf(step as PaymentRunningStep)
-  const payee = payeeOf(payment)
-  const amount = paymentFigure(payment.amount)
-  const words: AwayWords = {
-    title:
-      payment.kind === "send" && payee
-        ? fill(copy.sending, { amount, tag: payee })
-        : payment.kind === "withdraw" && payee
-        ? fill(copy.withdrawing, { amount, address: payee })
-        : payment.kind === "createPaylink"
-        ? fill(copy.creating, { amount })
-        : copy.away.title[payment.kind],
-    subtitle: copy.away.step[sheetBeat(payment)],
-    done: running < 0 ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
-    total: AWAY.length,
-    stalled: copy.away.stalled,
-  }
-  const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
-  return outcome ? { ...words, subtitle: copy.away.outcome[outcome], outcome } : words
-}
-
-/**
- * Tells `describe` the payment's Live Activity words each time they change, its outcome once it
- * ended, and null once the payment goes (docs/mobile/README.md, "Leaving the app"). Nothing until a
- * payment runs. Returns the stop.
- */
-export function followAwayWords(
-  payment: EngineStore<EnginePayment>,
-  describe: (words: AwayWords | null) => void,
-): () => void {
-  let told = "null"
-  const update = () => {
-    const words = awayWords(payment.get()) ?? null
-    const text = JSON.stringify(words)
-    if (text === told) return
-    told = text
-    describe(words)
-  }
-  const stop = payment.subscribe(update)
-  update()
-  return stop
 }
 
 /** Where a paylink stands once its sheet shows the link. */

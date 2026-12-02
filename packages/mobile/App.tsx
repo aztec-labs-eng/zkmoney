@@ -11,7 +11,7 @@ import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
-import { followAwayWords } from "./src/logic/payment/payment"
+import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
 import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
 import { followShowingWork } from "./src/logic/payment/showingWork"
 import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
@@ -36,7 +36,7 @@ const paymentActivity =
   PaymentActivity && showPaymentActivity(PaymentActivity, () => AppState.currentState === "active")
 if (paymentActivity) WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
 if (WalletEngine.describeWork)
-  followAwayWords(engine.payment, (words) => {
+  followLiveNotificationCopy(engine.payment, (words) => {
     WalletEngine.describeWork?.(words)
     paymentActivity?.describe(words)
   })
