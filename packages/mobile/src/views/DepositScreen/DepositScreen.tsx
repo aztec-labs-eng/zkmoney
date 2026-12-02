@@ -1,14 +1,14 @@
 import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import { useEffect, useRef, useState, useSyncExternalStore } from "react"
-import { Animated, Easing, StyleSheet, View } from "react-native"
+import * as Haptics from "expo-haptics"
+import { useEffect, useState, useSyncExternalStore } from "react"
+import { StyleSheet, View } from "react-native"
 import {
   Button,
   Card,
   CoinIcon,
   DetailRows,
   GradientSpinner,
-  Icon,
   Qr,
   radius,
   ScreenHeader,
@@ -16,7 +16,6 @@ import {
   space,
   Text,
   usePalette,
-  useReduceMotion,
   type DetailItem,
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -26,6 +25,7 @@ import { addressParts, depositView } from "../../logic/receive/receive"
 import { DepositExit } from "../DepositExit/DepositExit"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { WalletDeposit, type FundingStep } from "../WalletDeposit/WalletDeposit"
+import { ProgressStep } from "../ProgressStep/ProgressStep"
 import { copy } from "./DepositScreen.copy"
 
 interface Props {
@@ -40,90 +40,7 @@ interface Props {
   onBack(): void
 }
 
-type StepState = "done" | "now" | "next"
-
-const DOT = 24
-
-function Step({
-  state,
-  title,
-  line,
-  last,
-}: {
-  state: StepState
-  title: string
-  line?: string
-  last?: boolean
-}) {
-  const { color } = usePalette()
-  return (
-    <View style={styles.step}>
-      <View style={styles.rail}>
-        {state === "done" ? (
-          <View style={[styles.dot, { backgroundColor: color.good }]}>
-            <Icon name="check" size={14} color={color.canvas} />
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.dot,
-              styles.ring,
-              { borderColor: state === "now" ? color.action : color.divider },
-            ]}
-          >
-            {state === "now" && <Pulse />}
-          </View>
-        )}
-        {!last && (
-          <View
-            style={[
-              styles.line,
-              { backgroundColor: state === "done" ? color.good : color.divider },
-            ]}
-          />
-        )}
-      </View>
-      <View style={[styles.stepText, !last && styles.stepGap]}>
-        <Text variant="label" tone={state === "next" ? "muted" : "primary"}>
-          {title}
-        </Text>
-        {line && (
-          <Text variant="caption" tone="secondary">
-            {line}
-          </Text>
-        )}
-      </View>
-    </View>
-  )
-}
-
-/** The dot inside the step in progress, growing and shrinking within its ring. */
-function Pulse() {
-  const { color } = usePalette()
-  const still = useReduceMotion()
-  const scale = useRef(new Animated.Value(1)).current
-  useEffect(() => {
-    if (still) return
-    const grow = (toValue: number) =>
-      Animated.timing(scale, {
-        toValue,
-        duration: 700,
-        easing: Easing.inOut(Easing.ease),
-        useNativeDriver: true,
-      })
-    const loop = Animated.loop(Animated.sequence([grow(1.6), grow(1)]))
-    loop.start()
-    return () => {
-      loop.stop()
-      scale.setValue(1)
-    }
-  }, [still, scale])
-  return (
-    <Animated.View
-      style={[styles.pulse, { backgroundColor: color.action, transform: [{ scale }] }]}
-    />
-  )
-}
+const COPIED_MS = 2000
 
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBack }: Props) {
@@ -134,6 +51,7 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
   const [step, setStep] = useState<FundingStep>("amount")
   const [amount, setAmount] = useState("")
   const [sendFailure, setSendFailure] = useState<EngineFailure>()
+  const [justCopied, setJustCopied] = useState(false)
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
   const store = engine.store("deposits")
@@ -151,6 +69,12 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
     }
   }, [engine, token.address, attempt])
 
+  useEffect(() => {
+    if (!justCopied) return
+    const timer = setTimeout(() => setJustCopied(false), COPIED_MS)
+    return () => clearTimeout(timer)
+  }, [justCopied])
+
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
   const view = depositView(copied, deposit)
   const minutes = offer ? String(offer.minutes) : ""
@@ -166,7 +90,9 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
   const onCopy = async () => {
     if (!offer) return
     await Clipboard.setStringAsync(offer.address)
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
     setCopied(true)
+    setJustCopied(true)
   }
 
   const showsAddress = view === "copy" || view === "waiting"
@@ -210,6 +136,7 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
       {failure && (
         <FailureMessage
           failure={failure}
+          reports={engine.reports}
           onRetry={() => {
             setFailure(undefined)
             setAttempt((n) => n + 1)
@@ -245,9 +172,9 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
           <AddressText address={offer.address} />
           <View style={styles.button}>
             <Button
-              icon="copy"
+              icon={justCopied ? "check" : "copy"}
               buttonStyle={copied ? "secondary" : "gradient"}
-              title={copied ? copy.copyAgain : copy.copy}
+              title={justCopied ? copy.copied : copied ? copy.copyAgain : copy.copy}
               onPress={() => void onCopy()}
             />
           </View>
@@ -265,13 +192,17 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
       {offer && !showsAddress && !exiting && (
         <Card padding={space[24]} style={styles.card}>
           <View>
-            <Step state="done" title={copy.steps.received} />
-            <Step
+            <ProgressStep state="done" title={copy.steps.received} />
+            <ProgressStep
               state={view === "arriving" ? "now" : view === "added" ? "done" : "next"}
               title={view === "added" ? copy.steps.moved : copy.steps.moving}
               line={view === "arriving" ? fill(copy.minutesLeft, { minutes }) : undefined}
             />
-            <Step state={view === "added" ? "done" : "next"} title={copy.steps.inWallet} last />
+            <ProgressStep
+              state={view === "added" ? "done" : "next"}
+              title={copy.steps.inWallet}
+              last
+            />
           </View>
           <View style={styles.button}>
             <Button title={copy.backToWallet} onPress={onBack} />
@@ -288,20 +219,6 @@ const styles = StyleSheet.create({
   card: { gap: space[16] },
   qr: { alignSelf: "center", padding: space[8], borderRadius: radius[12] },
   button: { alignSelf: "stretch" },
-  step: { flexDirection: "row", gap: space[16] },
-  rail: { width: DOT, alignItems: "center" },
-  dot: {
-    width: DOT,
-    height: DOT,
-    borderRadius: DOT / 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ring: { borderWidth: 2 },
-  pulse: { width: 8, height: 8, borderRadius: 4 },
-  line: { width: 2, flexGrow: 1, minHeight: space[8] },
-  stepText: { flex: 1, gap: space[2], paddingTop: space[2] },
-  stepGap: { paddingBottom: space[16] },
 })
 
 /** The address, its first and last characters standing out. */

@@ -8,7 +8,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { donationFromQuery, type DonationLink } from "@obsidion/sdk"
 import { donationDecimals } from "@obsidion/wallet-features/donate/donationAmounts"
 import { useSession } from "../../../session/session"
-import { BootSplash } from "../../shell/PxeBoot"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import copy from "@obsidion/wallet-features/donate/DonationLookup/DonationLookup.copy"
 import styles from "./DonationLookup.module.css"
 

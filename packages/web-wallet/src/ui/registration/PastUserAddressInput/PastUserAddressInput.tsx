@@ -1,4 +1,5 @@
 import { useRef, useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
 import { GradientSpinner, Icon } from "@obsidion/web-ds"
 import { L1AddressText } from "../../parts/L1AddressText"
 import copy from "@obsidion/wallet-features/registration/PastUserAddressInput/PastUserAddressInput.copy"
@@ -28,13 +29,13 @@ export function PastUserAddressInput(props: {
   const [editing, setEditing] = useState(false)
 
   const paste = async () => {
-    try {
-      const text = (await navigator.clipboard.readText()).trim()
-      if (text) props.onAddress(text)
-      else inputRef.current?.focus()
-    } catch {
-      inputRef.current?.focus()
-    }
+    const pasted = await bestEffort(
+      "pastUser.pasteUnread",
+      (async () => navigator.clipboard.readText())(),
+    )
+    const text = pasted?.trim()
+    if (text) props.onAddress(text)
+    else inputRef.current?.focus()
   }
 
   // A complete address shows truncated; clicking it hands editing back.

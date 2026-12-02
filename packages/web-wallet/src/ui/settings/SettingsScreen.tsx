@@ -1,6 +1,6 @@
-import { leavePage } from "../../platform/storage/walletStorage"
+import { leavePage } from "../../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   ComingSoonPill,
   GradientInitialAvatar,
@@ -21,11 +21,7 @@ import { appVersion } from "../../lib/analytics"
 import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
 import { ContractAddressesModal } from "./ContractAddressesModal"
 import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
-import {
-  BackupAddBadge,
-  BackupNudgeBadge,
-  SettingsBackupNudge,
-} from "../backupPasskey/BackupNudge/BackupNudge"
+import { PasskeysRow } from "../backupPasskey/PasskeysRow/PasskeysRow"
 import { allowanceRowValue } from "@obsidion/wallet-features/allowance/allowanceView"
 import { useSponsoredAllowance } from "@obsidion/wallet-features/flows/allowance/useSponsoredAllowance"
 import { WalletAboutLimitsSheet } from "../limits/AboutLimitsSheet"
@@ -105,12 +101,16 @@ export function SettingsScreen() {
     | "features"
     | "name"
     | "passkeys"
-    // The Passkeys sheet, opened from the backup card.
-    | "backup"
     | "history"
   >()
   const session = useSession()
   const nonContact = useNonContactInbox()
+  // The bell's move entry opens Account history through the router; closing it consumes the link.
+  const routed = !!(useLocation().state as { openAccountHistory?: true } | null)?.openAccountHistory
+  const closeHistory = () => {
+    setModal(undefined)
+    if (routed) navigate(".", { replace: true, state: null })
+  }
   const tagChangeable = useRegistrationTagChangeable(session)
   const allowance = useSponsoredAllowance(session)
   const historyRow = useStore(session.accountHistory, selectHistoryRow)
@@ -130,8 +130,6 @@ export function SettingsScreen() {
           </GradientText>
           <span className="ww-settings__domain">.zk.money</span>
         </div>
-
-        <SettingsBackupNudge onAdd={() => setModal("backup")} />
 
         <div className="ww-settings__banners">
           <button
@@ -205,18 +203,7 @@ export function SettingsScreen() {
               </>
             }
           />
-          <SettingsRow
-            icon="key"
-            label="Passkeys"
-            onClick={() => setModal("passkeys")}
-            trailing={
-              <>
-                <BackupAddBadge />
-                <BackupNudgeBadge />
-                <RowChevron />
-              </>
-            }
-          />
+          <PasskeysRow onClick={() => setModal("passkeys")} />
           {/* Only adding a backup passkey makes an entry. */}
           {(backupPasskeySettingsEnabled || historyRow !== "none") && (
             <SettingsRow
@@ -373,13 +360,10 @@ export function SettingsScreen() {
         />
       )}
       {modal === "contracts" && <ContractAddressesModal onClose={() => setModal(undefined)} />}
-      {(modal === "passkeys" || modal === "backup") && (
-        <PasskeysSheet
-          from={modal === "backup" ? "settings_card" : "settings_row"}
-          onClose={() => setModal(undefined)}
-        />
+      {modal === "passkeys" && (
+        <PasskeysSheet from="settings_row" onClose={() => setModal(undefined)} />
       )}
-      {modal === "history" && <AccountHistorySheet onClose={() => setModal(undefined)} />}
+      {(modal === "history" || routed) && <AccountHistorySheet onClose={closeHistory} />}
       {modal === "allowance" && (
         <WalletAboutLimitsSheet
           topic="sponsorship"

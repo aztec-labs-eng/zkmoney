@@ -8,7 +8,7 @@ The code is Oxide's deployer at c6806ecc: the app half that oxide#1678 deletes, 
 
 | Path | What |
 | --- | --- |
-| `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave ([test_root_reuse](src/test/test_root_reuse.ts)) |
+| `etherplan/deployment/` | The root. It calls the moved modules with Oxide's call names and keys, so every logical ID, mixer and salt is the one Oxide's root gave, apart from the `nameCore`, `nameRow` and `forwardingRow` modules, which deploy one SIPA factory per SIPA type ([test_root_reuse](src/test/test_root_reuse.ts)) |
 | `etherplan/modules/` | The moved modules. Their artifacts come from `@obsidion/l1-contracts` (`packages/l1-contracts/solidity/out`) |
 | `etherplan/.backend/<environment>.json` | The region and the confirmations. The Etherplan table, bucket and KMS key are facts of the environment's deploy target (`iac/oxide-periphery/ssm-facts.tf`) |
 | `environments/deployments/seeds/` | The account, feature, forwarding-table and name-core seeds, byte for byte from Oxide. Their units' catalog records hold their hashes. Bridge seeds stay in `vendor/oxide` |
@@ -47,7 +47,7 @@ Every workflow takes a deploy target, runs in the GitHub environment `oxide-peri
 
 | Workflow | What it does |
 | --- | --- |
-| `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest. The first manifest of a target takes `oxide_manifest_sha256` |
+| `deploy-oxide-periphery.yml` | Plans and applies the root and publishes its records, brings up the resolver (steps 1 to 3 in one job), releases its gateway and points the operator entry at it, then composes the app deployment and, with `publication: manifest`, publishes the app manifest |
 | `oxide-periphery-relayer.yml` | Releases one relayer: image, release, keys, start, verified record |
 | `oxide-periphery-observer.yml` | Releases the L1 observer by image digest |
 | `release-oxide-relayer.yml` | Publishes the public `azteclabs/oxide-relayer` image on `relayer/vX.Y.Z` tags, from the `release` environment |
@@ -58,7 +58,7 @@ The environment secrets come from `iac/secrets/manifest.json` (`oxide-periphery/
 
 - **One Terraform root.** Oxide ran each service from its own root and state. Here every service is a module of `iac/oxide-periphery`, so each stage plans that root with only its own release input and refuses a plan that changes another service (`bash/lib/periphery_root.sh`). The resolver's foundation and runtime are one module, and so are a relayer's. Their outputs keep Oxide's names, nested under `resolver`, `relayers` and `l1_observer`; the stages unnest them into Oxide's output shape.
 - **The root owns the resolver gateway's capacity and domains** (`iac/oxide-periphery/services.tf`). The targets drop Oxide's `resolverGateway`, and the operator stage no longer passes capacity, zone or domains.
-- **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the target's `oxidePeriphery.manifestCdnDomain`). Its first publication copies Oxide's files, checked by SHA-256 (`copy_oxide_manifest`).
+- **The app manifest** goes to the tier's config CDN, `https://cdn.<zone>/manifest/v<major>/<environment>/` (the target's `oxidePeriphery.manifestCdnDomain`). The deployer starts the manifest of an environment that has none. v6-dev, v6-staging and v6-prod started from a copy of Oxide's last files, made at their switch-overs.
 - **Pinned artifacts.** The resolver circuit's hashes come from `packages/contracts/pinned/pins.json`, whose SHA-256 values are those of Oxide's pinned files, and the Broadcaster artifact from what `@obsidion/contracts` extracts.
 - **Images** are built from the wallet's checkout with the recipes in `packages/backend/images.json` (one Dockerfile, one stage per service), without Oxide's registry cache, pushed under `git-<commit>`, and released by digest.
 - **Not moved:** the bridge factory, Portal, TEE fleet and nightly code, the legacy backfills, Oxide's `build_*` commands (`@obsidion/l1-contracts` builds the contracts), and the scripts that prepared Oxide's yarn workspace for an image build.
@@ -93,4 +93,4 @@ The controller holds one schedule. Other schedules, such as the account service'
 pnpm --filter @obsidion/l1-deployer test
 ```
 
-They are Oxide's tests of the moved code, run against `v6-staging`, whose settings match those of Oxide's `dev` profile that they used. `test_root_reuse` loads this root and `vendor/oxide`'s slim root with the inputs in `src/test/fixtures/root-inputs.json`, and checks that together they hold every resource of Oxide's root at c6806ecc (`src/test/fixtures/oxide-c6806ecc-root.json`) under the same logical ID, salt and arguments.
+They are Oxide's tests of the moved code, run against `v6-staging`, whose settings match those of Oxide's `dev` profile that they used. `test_root_reuse` loads this root and `vendor/oxide`'s slim root with the inputs in `src/test/fixtures/root-inputs.json`, and checks that together they hold every resource of Oxide's root at c6806ecc (`src/test/fixtures/oxide-c6806ecc-root.json`) under the same logical ID, salt and arguments. It leaves out the `nameCore`, `nameRow` and `forwardingRow` modules, which Oxide temp-main f7496754 redesigned around one SIPA factory per SIPA type.

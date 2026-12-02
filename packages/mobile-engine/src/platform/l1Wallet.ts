@@ -4,7 +4,6 @@ import {
   isWalletDisconnect,
   isWalletRejection,
   isWrongNetwork,
-  WalletPromptOpenError,
   withoutWalletNamespace,
   type Eip1193,
   type PlatformL1Wallet,
@@ -34,6 +33,6 @@ export function providerL1Wallet(provider: Eip1193): PlatformL1Wallet {
     isDisconnect: isWalletDisconnect,
     isRejection: isWalletRejection,
     isWrongNetwork,
-    isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+    isPromptOpen: (error) => error instanceof WalletError && error.code === "wallet.promptOpen",
   }
 }

@@ -5,11 +5,12 @@
 import { describe, expect, it } from "vitest"
 import {
   balanceToMove,
+  oneKeyToRead,
   type BackupRotationRecord,
   type MoveChunkRecord,
   type MoveRun,
 } from "../../../src/index.js"
-import { PLAN, rotationRecord } from "../../__test-helpers__/backupRotation"
+import { PLAN, rotationRecord, storedRotation } from "../../__test-helpers__/backupRotation"
 
 // Mixed case, so the address match is shown to ignore case.
 const TWO_KEY = "0xAbC0000000000000000000000000000000000022"
@@ -119,6 +120,46 @@ describe("balanceToMove", () => {
     expect(owed([record({ reroot })], SHARES)).toBe(9n)
     // The run's chunks are cut from a later read and replace the switch's.
     expect(owedOne([chunk()], { reroot })).toBe(100n)
+  })
+
+  it("counts Home's read of the one-key account over the switch's, until the first run is planned", () => {
+    const reroot = { switched: true, oneKeyBalances: [{ token: MAIN, amount: "500" }] }
+    const live = [
+      { token: MAIN, amount: "700" },
+      { token: SHARES, amount: "4" },
+    ]
+    expect(balanceToMove([record({ reroot })], TWO_KEY, MAIN, ANCHOR, live)).toBe(700n)
+    expect(balanceToMove([record({ reroot })], TWO_KEY, SHARES, ANCHOR, live)).toBe(4n)
+    const moving = record({ reroot, move: { runs: [run([chunk()])] } })
+    expect(balanceToMove([moving], TWO_KEY, MAIN, ANCHOR, live)).toBe(100n)
+  })
+
+  it("keeps the switch's figure for a token Home's read of the one-key account missed", () => {
+    const reroot = {
+      switched: true,
+      oneKeyBalances: [
+        { token: MAIN, amount: "5" },
+        { token: SHARES, amount: "3" },
+      ],
+    }
+    const toMove = (token: string, live: { token: string; amount: string }[]) =>
+      balanceToMove([record({ reroot })], TWO_KEY, token, ANCHOR, live)
+    const mainReadZero = [{ token: MAIN, amount: "0" }]
+    expect(toMove(MAIN, mainReadZero)).toBe(0n)
+    expect(toMove(SHARES, mainReadZero)).toBe(3n)
+    expect(toMove(MAIN, [])).toBe(5n)
+    expect(toMove(SHARES, [])).toBe(3n)
+  })
+
+  it("names the one-key account Home reads until the first run is planned", () => {
+    const rotation = storedRotation()
+    const oneKey = rotation.builtOver.l2Address
+    expect(oneKeyToRead([record({ rotation })], TWO_KEY.toLowerCase())).toBe(oneKey)
+    expect(oneKeyToRead([record({ rotation, move: { runs: [run([chunk()])] } })], TWO_KEY)).toBe(
+      undefined,
+    )
+    expect(oneKeyToRead([record({ rotation, phase: "done" })], TWO_KEY)).toBe(undefined)
+    expect(oneKeyToRead([record({ rotation })], undefined)).toBe(undefined)
   })
 
   it("keeps counting a run the user declined, and a move paused for their retry", () => {

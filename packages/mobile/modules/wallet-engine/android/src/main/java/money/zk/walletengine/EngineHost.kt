@@ -292,6 +292,9 @@ internal class EngineHost(activity: Activity) {
       kind == "storeKey" -> runCatching { storeKey.read() }
         .onSuccess { answer(it, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be read") }
+      kind == "app" -> runCatching { AppVersion.of(activity.applicationContext).json() }
+        .onSuccess { answer(it, null) }
+        .onFailure { answer(null, it.message ?: "the app's version could not be read") }
       kind == "forgetStoreKey" -> runCatching { storeKey.forget() }
         .onSuccess { answer(null, null) }
         .onFailure { answer(null, it.message ?: "the store key could not be deleted") }

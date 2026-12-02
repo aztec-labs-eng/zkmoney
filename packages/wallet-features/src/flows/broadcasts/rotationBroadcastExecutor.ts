@@ -11,7 +11,7 @@ import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
   BROADCAST_WAIT_MS,
-  BroadcastDeferred,
+  broadcastDeferredError,
   WalletError,
   isFailedSubmission,
   persistedRotation,
@@ -46,6 +46,7 @@ import {
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
   OxideSipaIntent,
+  sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
@@ -92,7 +93,7 @@ async function recordOf(
   now: () => number,
 ): Promise<BackupRotationRecord | null> {
   const record = await rotations.get(job.source.owner).catch((err: unknown) => {
-    if (rotations.view.get().failed) throw new BroadcastDeferred(now() + BROADCAST_WAIT_MS)
+    if (rotations.view.get().failed) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS)
     throw err
   })
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
@@ -130,7 +131,7 @@ export function rotationExecutor(
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
-      if (!keys) throw new BroadcastDeferred(now() + BROADCAST_WAIT_MS, "unlock")
+      if (!keys) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
 
       const contractService = await session.contractService.ready()
@@ -157,7 +158,7 @@ export function rotationExecutor(
         intentHash: rotation.deployArgs.intentHash,
         sipa,
         deployed,
-        sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+        sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.AddPasskey),
         intent: OxideSipaIntent.AddPasskey,
         deployArgs: rotation.deployArgs,
         intentData: encodeAddPasskeyIntentData(rotation.intent),

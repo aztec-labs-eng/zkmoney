@@ -6,7 +6,6 @@
  * An add spans page loads and its sheet can close, so the steps an attempt reaches are reported from
  * its saved record, each once, marked in the account's backup funnel.
  */
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   bestEffort,
   recoveryState,
@@ -24,10 +23,9 @@ import type { WithdrawalSpeed } from "../../withdraw/withdrawalSpeed"
 import type { AccountHistory } from "./accountHistory"
 import { charged, type BackupFailure } from "./backupFailure"
 import type { EntryAction, EntryCondition } from "../../backupPasskey/backupPasskeyEntry"
-import type { HomeNudge } from "../../backupPasskey/backupReminder"
+import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 import {
   blockedScreen,
-  type BackupAddChoice,
   type BackupAddState,
   type BackupDelay,
   type BackupScreenId,
@@ -44,57 +42,10 @@ const upTo = (n: number, top: number) => (n >= top ? `${top}+` : String(n))
 
 const approvalsBucket = (n: number) => (n <= 1 ? "1" : n <= 3 ? "2-3" : "4+")
 
-// ── Cards ──
-
-export type NudgeSurface = "home" | "settings"
-
-const NUDGE_KINDS: Record<HomeNudge["kind"], string> = {
-  oneKey: "one_key",
-  oneDevice: "one_device",
-  resume: "resume",
-  adding: "adding",
-  finish: "finish",
-  moveFunds: "move_funds",
-}
-
-const DOLLAR = 10n ** BigInt(DEFAULT_DECIMALS)
-
-function thresholdBucket(threshold: bigint): string {
-  if (threshold >= 100_000n * DOLLAR) return "100k+"
-  if (threshold >= 10_000n * DOLLAR) return "10k"
-  if (threshold >= 1_000n * DOLLAR) return "1k"
-  return "100"
-}
-
-const nudgeProps = (surface: NudgeSurface, nudge: HomeNudge): TelemetryProps => ({
-  surface,
-  kind: NUDGE_KINDS[nudge.kind],
-  ...(nudge.kind === "oneKey" && { threshold: thresholdBucket(nudge.threshold) }),
-})
-
-/** A card showed: once per tab per surface and kind. */
-export function reportNudgeShown(
-  telemetry: Pick<PlatformTelemetry, "event" | "firstInTab">,
-  surface: NudgeSurface,
-  nudge: HomeNudge,
-): void {
-  if (telemetry.firstInTab(`backup_nudge_shown:${surface}:${nudge.kind}`))
-    telemetry.event("backup_nudge_shown", nudgeProps(surface, nudge))
-}
-
-export function reportNudgeExit(
-  telemetry: Telemetry,
-  surface: NudgeSurface,
-  nudge: HomeNudge,
-  control: "open" | "not_now",
-): void {
-  telemetry.event("backup_nudge_exit", { ...nudgeProps(surface, nudge), control })
-}
-
 // ── The sheet ──
 
 /** What opened the Passkeys sheet. */
-export type SheetFrom = "home_card" | "settings_card" | "settings_row" | "activity"
+export type SheetFrom = "home_card" | "settings_row" | "activity"
 
 const SCREENS: Partial<Record<BackupScreenId, string>> = {
   keys: "keys",
@@ -138,6 +89,7 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
   savings: "savings",
   withdrawal: "withdrawal",
   link: "link",
+  upgrade: "upgrade",
   migration: "migration",
   balance: "balance",
   pieces: "pieces",
@@ -145,19 +97,27 @@ const BLOCKS: Record<EntryCondition["id"], string> = {
   uses: "uses",
 }
 
-/** A1's Add, once the entry checks answered: what it opened, and what holds the add. */
-export function reportAddTapped(telemetry: Telemetry, add: BackupAddState): void {
+/** A1's Add, as it is tapped: every tap counts, the sheet closed while its reads are out included. */
+export function reportAddTapped(telemetry: Telemetry): void {
+  telemetry.event("backup_add_tapped", {})
+}
+
+/**
+ * What a tap of A1's Add found once its reads landed: the sheet that holds the add, as it opens, or
+ * a ready add, as Before you start's Continue is tapped.
+ */
+export function reportAddChecked(telemetry: Telemetry, add: BackupAddState): void {
   switch (add.kind) {
     case "none":
     case "checking":
       return
     case "unreadable":
-      return telemetry.event("backup_add_tapped", { entry: "unreadable" })
+      return telemetry.event("backup_add_checked", { entry: "unreadable" })
     case "ready":
-      return telemetry.event("backup_add_tapped", { entry: "ready", links: upTo(add.links, 2) })
+      return telemetry.event("backup_add_checked", { entry: "ready", links: upTo(add.links, 2) })
     case "blocked": {
       const screen = add.screen === "blocked" ? blockedScreen(add.blocks).id : add.screen
-      return telemetry.event("backup_add_tapped", {
+      return telemetry.event("backup_add_checked", {
         entry: HELD[screen],
         block: BLOCKS[add.block.id],
         blocks: upTo(add.blocks.filter((block) => !block.done).length, 3),

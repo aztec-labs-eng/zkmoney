@@ -10,7 +10,7 @@ const times = (n: number) => COUNT[n] ?? `${n} times`
 export const chooseCopy = {
   title: "Upgrade to keep using zk.money",
   /** Figma D1 425:2252: the network has no proven checkpoint yet. */
-  waitingTitle: (until: string) => `Upgrading until ${until}`,
+  waitingTitle: "Upgrade opens once v6 is live",
   stamp: "About 5 min",
   waitingStamp: "Waiting for network",
   waitingNote: "Your balance is safe and will be waiting on v6.",
@@ -176,7 +176,7 @@ export const withdrawChoiceCopy = {
     low: (fee: string, balance: string) => `Fee ${fee} · balance ${balance}`,
     feeFailed: "Couldn't read the fee",
     /** Figma E1 400:1940: the network has no proven checkpoint yet. */
-    waitingBody: (time: string) => `Opens once v6 is live, about ${time}.`,
+    waitingBody: "Opens once v6 is live.",
     waiting: "Waiting for network",
   },
   wallet: {

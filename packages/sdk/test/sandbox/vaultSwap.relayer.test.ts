@@ -48,7 +48,7 @@ import {
   quoteMove,
   quoteVaultSwap,
   readHoldingRoute,
-  readMultiStepRecovery,
+  readMultiStepRecoveries,
 } from "../../src/index.js"
 import type { HoldingRoute } from "../../src/index.js"
 import type { ClaimSponsorContext } from "../../src/services/claimFpc/claimSponsor.js"
@@ -464,7 +464,7 @@ it("swaps svdai shares into svdai2 in one burn, and holds a blocked swap unspent
       transport: http(L1_RPC_URL),
     }).sendTransaction(call)
     const recoverReceipt = await l1.waitForTransactionReceipt({ hash: recoverHash })
-    const recovered = await readMultiStepRecovery(l1, {
+    const [recovered] = await readMultiStepRecoveries(l1, {
       executor,
       withdrawalId: dried.args.withdrawalId,
       from: recoverReceipt.blockNumber,

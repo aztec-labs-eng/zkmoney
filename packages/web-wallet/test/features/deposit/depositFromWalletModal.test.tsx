@@ -11,6 +11,7 @@ import {
   type UsdValuation,
   type DepositTokenOption,
   type L1TokenBalance,
+  WalletError,
 } from "@obsidion/front-core"
 import type { PortalCapacitySnapshot } from "@obsidion/sdk"
 import {
@@ -332,8 +333,12 @@ describe("DepositFromWalletModal", () => {
   })
 
   it("clears a rejected transfer's balance on the next read, even one that reads the same", async () => {
-    const { InsufficientL1BalanceError } = await import("@obsidion/front-core")
-    deposit.mockRejectedValueOnce(new InsufficientL1BalanceError(holds("2")))
+    const { raw, display, symbol, decimals } = holds("2")
+    deposit.mockRejectedValueOnce(
+      new WalletError("deposit.insufficientBalance", undefined, {
+        data: { raw: String(raw), display, symbol, decimals: String(decimals) },
+      }),
+    )
     await render("0.5")
     await type("5")
     await act(async () => button("Review").click())
@@ -723,14 +728,15 @@ describe("DepositFromWalletModal from mainnet USDC", () => {
 describe("DepositFromWalletModal waiting on the wallet", () => {
   const OPEN = "Your wallet still has the previous request open. Approve or reject it there first."
   const note = () => byTestId("wallet-prompt-stall")
-  const stall = () => act(async () => vi.advanceTimersByTime(30_000))
+  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+  const stall = () => act(async () => vi.advanceTimersByTime(31_000))
   const cancel = () => act(async () => note()!.querySelector("button")!.click())
   /** Reaches the confirm step, then a transfer the wallet holds until the test answers for it. */
   async function toPrompt() {
     await render("0.5")
     await type("2")
     await act(async () => button("Review").click())
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     const held = {} as { resolve: (hash: Hex) => void; reject: (e: unknown) => void }
     deposit.mockImplementationOnce(async (params) => {
       params.onStage?.("sending")

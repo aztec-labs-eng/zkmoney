@@ -3,7 +3,6 @@ import {
   bestEffort,
   type Claims,
   type ClaimsState,
-  type EmailClaimOwner,
   latestChainSeconds,
   linkIdFor,
   loadRecords,
@@ -40,8 +39,8 @@ export type AutoClaimHold = { claimableFrom: number } | "preparing"
 export type TicketClaimGate =
   | { kind: "idle" }
   /**
-   * Only the review's tap claims it: an email link's sign-in, a link that closed, or one whose
-   * window cannot be read, which the claim itself decides.
+   * Only the review's tap claims it: a link that closed, or one whose window cannot be read,
+   * which the claim itself decides.
    */
   | { kind: "tap" }
   | { kind: "hold"; hold: AutoClaimHold }
@@ -121,19 +120,9 @@ export type TicketClaimNeeds = {
 /** What the task calls out to, bound late for the suites that mock these modules. */
 export const TICKET_CLAIM_IO = {
   chainSeconds: ((...a) => latestChainSeconds(...a)) as typeof latestChainSeconds,
-  claim: (own: EmailClaimOwner, deps: SponsoredPaylinkDeps, fragment: string, link: PaymentLink) =>
-    CLAIM_IO.claim(
-      own,
-      deps,
-      fragment,
-      link,
-      () => undefined,
-      true,
-      Promise.resolve(),
-      undefined,
-      // Automatic: a retryable failure before its proof leaves no record.
-      true,
-    ),
+  claim: (deps: SponsoredPaylinkDeps, fragment: string) =>
+    // Automatic: a retryable failure before its proof leaves no record.
+    CLAIM_IO.claim(deps, fragment, true, Promise.resolve(), true),
   /** The link's note is spent, read now: this tab's earlier read never says so. */
   claimed: ((...a) => linkClaimed(...a)) as typeof linkClaimed,
   showFailure: showClaimFailure,
@@ -141,7 +130,10 @@ export const TICKET_CLAIM_IO = {
 
 /** The task's calls, with the front's verdict on whether no upgrade or balance move holds a claim. */
 export type TicketClaimIo = typeof TICKET_CLAIM_IO & {
-  open(own: Pick<Session, "page" | "backupRotations">, address: string): Promise<boolean>
+  open(
+    own: Pick<Session, "page" | "backupRotations" | "rotationMarks">,
+    address: string,
+  ): Promise<boolean>
 }
 
 export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLink | null {
@@ -161,11 +153,11 @@ export function linkOf(page: LinkPage & StashPage, fragment: string): PaymentLin
  */
 export function ticketClaim(
   needs: TicketClaimNeeds,
-  own: EmailClaimOwner &
-    PaylinkSession & {
-      claims: Claims
-      backupRotations: BackupRotations | null
-    },
+  own: PaylinkSession & {
+    claims: Claims
+    backupRotations: BackupRotations | null
+    rotationMarks: Session["rotationMarks"]
+  },
   io: TicketClaimIo,
 ): Task {
   const { claims } = own
@@ -224,7 +216,7 @@ export function ticketClaim(
       if (signal.aborted || ended() || signup() !== "ready" || userFlowActive(prover.get())) return
       claims.start(fragment)
       const claiming = io
-        .claim(own, deps, fragment, link)
+        .claim(deps, fragment)
         .catch((e: unknown) => {
           // The claim reached the node, and the bell follows it.
           if (e instanceof TxInFlightError) return

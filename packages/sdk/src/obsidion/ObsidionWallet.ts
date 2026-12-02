@@ -38,12 +38,14 @@ import {
   type PXECreationOptions,
 } from "@aztec-labs/pxe/client/lazy"
 import type { NoteDao } from "@aztec-labs/stdlib/note"
+import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
   type AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
+import { nodeRefusal } from "./TxRejectedError.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -87,7 +89,11 @@ import {
 } from "@aztec-labs/entrypoints/account"
 import { Gas, GasSettings } from "@aztec-labs/stdlib/gas"
 import type { Hex } from "viem"
-import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
+import {
+  assertProvenGasWithinLimits,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import { ProvingStage, type OriginalFlowKind, type TxKind } from "@obsidion/core/types"
 import {
@@ -152,7 +158,7 @@ export interface ObsidionWalletOptions {
    */
   chainInfo?: WalletChainInfo
   /** The page's: every receipt wait reads on it. Plain timers when absent. */
-  pace?: Pick<Pace, "wait">
+  pace?: Pick<Pace, "wait" | "mark">
   /** Builds the wallet's contract service on its first read. */
   contractService?: ContractServiceFactory
   /** The page's prover: every send waits its turn on it. Turns in call order when absent. */
@@ -182,6 +188,12 @@ export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
      * blocks on it. Reject with an AbortError to abort before signing.
      */
     confirmGate?: Promise<unknown>
+    /**
+     * For a NO_FROM send whose `sendMessagesAs` account signs its batch after the confirm: the
+     * pre-simulation and finalize run that account as its stub, and the witnesses this returns,
+     * read once `confirmGate` resolves, join the payload before the proof.
+     */
+    signAtGate?: () => Promise<AuthWitness[]>
     onTxHash?: TxHashCallback
   }
 
@@ -278,7 +290,7 @@ export class ObsidionWallet extends BaseWallet {
   private builtContractService: ContractService | undefined
 
   /** What every receipt wait reads on. */
-  public readonly pace: Pick<Pace, "wait">
+  public readonly pace: Pick<Pace, "wait" | "mark">
   /** Grants the anchor pin to one send at a time. */
   private readonly prover: SendTurns
   /** Where token calls read a token's name, symbol, decimals and the immutables the PXE stores. */
@@ -647,6 +659,7 @@ export class ObsidionWallet extends BaseWallet {
               skipTxValidation: opts.skipTxValidation ?? true,
               skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
               sendMessagesAs: opts.sendMessagesAs,
+              overrides: opts.overrides,
             })
           : this.simulateViaStubEntrypoint(remainingPayload, {
               from: opts.from,
@@ -994,6 +1007,11 @@ export class ObsidionWallet extends BaseWallet {
           // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
           // defaults, which sit an order of magnitude above any real tx.
           fee: opts.fee,
+          // The stub's `authorize_intents` writes the real one's note without its signature check.
+          ...(opts.signAtGate &&
+            opts.sendMessagesAs && {
+              overrides: await this.buildAccountOverrides([opts.sendMessagesAs]),
+            }),
         },
         // Estimation pass: completeFeeOptions loosens gas for the sim.
         true,
@@ -1027,6 +1045,7 @@ export class ObsidionWallet extends BaseWallet {
       let effectivePayload = executionPayload
       let declaredDeltaGas = Gas.empty()
       let finalizationRequests: Hex[] | undefined
+      let verifyProven: FinalizedPayload["verifyProven"]
       if (opts.finalize) {
         const finalized = await opts.finalize(simResult)
         // Fee options were derived from the simulated feePayer and are not recomputed.
@@ -1045,6 +1064,7 @@ export class ObsidionWallet extends BaseWallet {
         }
         effectivePayload = finalized.payload
         finalizationRequests = finalized.finalizationRequests
+        verifyProven = finalized.verifyProven
         if (finalized.gasDelta) {
           const { daGas, l2Gas } = finalized.gasDelta
           // Sanity only; the kernel tail and the pre-submit guard enforce correctness.
@@ -1120,6 +1140,8 @@ export class ObsidionWallet extends BaseWallet {
         }
       }
 
+      if (opts.signAtGate) effectivePayload.authWitnesses.push(...(await opts.signAtGate()))
+
       // ─── Sign, prove, submit ────────────────────────────────────────────
       const t_pre_prove_start = Date.now()
       const txNonce = Fr.random()
@@ -1156,6 +1178,7 @@ export class ObsidionWallet extends BaseWallet {
             }
           }
 
+          await verifyProven?.(provenTx)
           // The sequencer would reject an over-limit tx anyway; failing here is free and the
           // message says whether to suspect the finalizer or estimation drift.
           assertProvenGasWithinLimits(
@@ -1213,7 +1236,7 @@ export class ObsidionWallet extends BaseWallet {
           this.log.debug(`Sending transaction ${txHash}`)
 
           await this.aztecNode.sendTx(tx).catch((err) => {
-            throw this.contextualizeError(err, inspect(tx))
+            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
           this.log.info(`Sent transaction ${txHash}`)

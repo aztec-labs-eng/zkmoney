@@ -133,8 +133,8 @@ test("the Activity page groups items under their day, in the order it was given 
     groups.map(([label, items]) => [label, items.map(({ id }) => id)]),
     [
       [days.today, ["a", "b"]],
-      [`03 ${days.months[2]}`, ["c"]],
-      [`03 ${days.months[2]} 2025`, ["d"]],
+      [`3${days.suffixes[3]} ${days.months[2]}`, ["c"]],
+      [`3${days.suffixes[3]} ${days.months[2]} 2025`, ["d"]],
     ],
   )
 })

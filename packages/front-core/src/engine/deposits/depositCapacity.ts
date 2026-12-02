@@ -28,6 +28,7 @@ import { valueOf, type Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 import type { RecordSet } from "../store/persistentStore"
 import type { SipaDeposit } from "./sipaDeposits"
+import { WalletError } from "../errors"
 
 /**
  * The page's one capacity registry. Before boot (request landing, registration terms), its node is
@@ -79,8 +80,8 @@ export async function activeCapacityKey(
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
   const bridge = bridgeByToken((await chain.oxideDeployment.read()).deployment, rowToken)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
+  if (!bridge)
+    throw new WalletError("config.invalid", `The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }
 

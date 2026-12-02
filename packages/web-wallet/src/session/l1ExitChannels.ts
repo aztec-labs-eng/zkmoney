@@ -13,6 +13,7 @@ import {
   type HelperPageChannelParams,
   type L1ExitChannel,
   type L1ExitStage,
+  type Page,
 } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
@@ -53,6 +54,8 @@ export function injectedWalletChannel(
 export interface DesktopBridgeChannelParams extends HelperPageChannelParams {
   /** The page's: the receipt wait polls at its interval. */
   pace: Pick<Pace, "foreignMs">
+  /** The page's: the helper page's status reads wait on it. */
+  clock: Pick<Page, "now" | "seconds">
 }
 
 /** Submission through the desktop launcher's helper page in the user's default browser. */
@@ -61,14 +64,17 @@ export function desktopBridgeChannel(params: DesktopBridgeChannelParams): L1Exit
     target: params.destination,
     sendTransaction: (to, data) => {
       params.onStage?.("awaiting-browser")
-      return submitViaDesktopBridge({
-        onHelperOpened: params.onHelperOpened,
-        tx: { from: params.from, to, data, chainId: params.chainId },
-        display: {
-          title: params.display.title,
-          lines: [...params.display.lines, [copy.network, l1ChainFor(params.chainId).name]],
+      return submitViaDesktopBridge(
+        {
+          onHelperOpened: params.onHelperOpened,
+          tx: { from: params.from, to, data, chainId: params.chainId },
+          display: {
+            title: params.display.title,
+            lines: [...params.display.lines, [copy.network, l1ChainFor(params.chainId).name]],
+          },
         },
-      })
+        params.clock,
+      )
     },
     waitForReceipt: async (hash) => {
       params.onStage?.("confirming")

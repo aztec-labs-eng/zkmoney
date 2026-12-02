@@ -2,7 +2,6 @@ import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
   bootIdentity,
-  NodeIdentityMismatchError,
   PortalIdentityMismatchError,
   profileRollupSkew,
   type BootIdentity,
@@ -29,9 +28,15 @@ export function checkedIdentity(
     }
     return found
   } catch (e) {
-    if (e instanceof NodeIdentityMismatchError || e instanceof PortalIdentityMismatchError) {
+    const mismatch =
+      e instanceof PortalIdentityMismatchError
+        ? e
+        : e instanceof WalletError && e.code === "node.identityMismatch"
+        ? e.data
+        : undefined
+    if (mismatch) {
       // Not the error's own message, which names L1 even when the chain id is the network's.
-      const detail = `${e.field} is ${e.got}, expected ${e.expected}`
+      const detail = `${mismatch.field} is ${mismatch.got}, expected ${mismatch.expected}`
       throw new WalletError("config.invalid", detail, { cause: e })
     }
     throw e

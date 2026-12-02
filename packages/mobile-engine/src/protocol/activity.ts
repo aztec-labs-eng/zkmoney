@@ -47,11 +47,25 @@ export type ActivityItem = {
       url?: string
       /** When its claim window ends, in seconds since 1970. */
       claimableUntil?: number
+      /**
+       * A link this account made that nobody has claimed, inside its cancel window by the chain's
+       * time: `cancelPaylink` takes its money back to the balance.
+       */
+      cancellable?: true
     }
   | {
       kind: "deposit"
+      /** The Ethereum wallet that funded it, once its transfer is read. */
+      from?: string
       /** Where it stands, and the recovery it offers. */
       deposit: EngineDeposit
+    }
+  | {
+      /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
+      kind: "withdrawal"
+      /** `failed` too once a recovery paid the funds back. */
+      state: TxState
+      address: string
     }
   | {
       /**

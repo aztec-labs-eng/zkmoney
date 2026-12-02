@@ -420,6 +420,30 @@ describe("query", () => {
     offNext()
   })
 
+  it.each(["before", "after"] as const)(
+    "reads at once for a subscriber after a wake none took, the last load landing %s it",
+    async (landed) => {
+      // Signalled, as in a test world: a poll reads only on a wake.
+      const { query, pace } = page({ signalled: true })
+      const { calls, load } = loads<number>()
+      const entry = query("clock", { load, poll: 5_000 })()
+      const offFirst = subscribe(entry)
+      if (landed === "before") calls[0].done.resolve(31)
+      await flush()
+      // One view leaves, the world changes, and the next view opens within the poll.
+      offFirst()
+      pace.wake()
+      if (landed === "after") calls[0].done.resolve(31)
+      await flush()
+      const offNext = subscribe(entry)
+      await flush()
+      calls.at(-1)!.done.resolve(32)
+      await flush()
+      expect(entry.get()).toEqual({ status: "ready", value: 32, refreshing: false })
+      offNext()
+    },
+  )
+
   it("drops a load in flight on refresh, and its readers take the new one's value", async () => {
     const { query } = page()
     const { calls, load } = loads<number>()

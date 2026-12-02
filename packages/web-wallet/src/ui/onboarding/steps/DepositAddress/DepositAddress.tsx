@@ -144,7 +144,7 @@ export function DepositAddressRow({
   /** Said on every copy while capacity is zero or unconfirmed. */
   capacityWarning?: string
 }) {
-  const { copied, copy: copyAddress } = useCopy()
+  const { copied, copy: copyAddress } = useCopy(useSession().page)
   const [warning, setWarning] = useState(false)
   const held = overLimit ?? hold
   // An address that becomes known not to fit is no longer offered: an open warning closes.
@@ -227,7 +227,7 @@ export function DepositPayBlock({
 function ConnectedWalletPay(target: PayTarget) {
   const { address, token, chainId, total, overLimit, funding, heldToken, terms } = target
   const l1 = useL1Wallet({ expectedChainId: chainId })
-  const { verdict, cleared, rescreen } = useScreenedAddress(l1.account, "deposit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(l1.account)
   const session = useSession()
   // The fee token, and the tokens the sweep swaps into it. Nothing is paid before they are read.
   const tokensRead = useDepositTokensRead(session, "registration")
@@ -316,6 +316,7 @@ function ConnectedWalletPay(target: PayTarget) {
       </div>
       {l1.account && !cleared && (
         <ScreeningNotice
+          flow="deposit"
           verdict={verdict}
           checkingCopy={copy.pay.screening.checking}
           blockedFallback={copy.pay.screening.blocked}

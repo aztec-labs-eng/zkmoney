@@ -6,3 +6,8 @@ export * from "../../../src/config/features"
 export const backupPasskeySettingsEnabled =
   actual.backupPasskeySettingsEnabled ||
   (createDemoMode().active() && new URLSearchParams(location.search).has("backupFixture"))
+
+// The sign-up's `?mock=` previews offer the backup the same way.
+export const backupPasskeySignupEnabled =
+  actual.backupPasskeySignupEnabled ||
+  (createDemoMode().active() && new URLSearchParams(location.search).has("mock"))

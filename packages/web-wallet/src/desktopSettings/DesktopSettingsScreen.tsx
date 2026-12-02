@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { parseNetwork } from "@obsidion/config-client"
 import type { Network } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl } from "../config/hostProfileUrl"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
@@ -209,8 +210,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     } catch {
       return "no-answer"
     }
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    const payload = (await response.json().catch(() => ({}))) as {
+    const payload = ((await bestEffort("unknown", response.json())) ?? {}) as {
       error?: string
       status?: string
     }

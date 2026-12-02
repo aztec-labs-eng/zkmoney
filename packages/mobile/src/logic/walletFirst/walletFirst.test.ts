@@ -9,7 +9,7 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 7,
+  protocol: 18,
   build: "b",
   network: "staging",
   threads: true,
@@ -48,12 +48,13 @@ function show(
   state: WalletState | undefined,
   signIn: SignIn,
   {
-    remembered = TAG as string | null,
+    remembered = [{ tag: TAG }] as readonly { tag: string; registering?: true }[] | null,
     askingSoon = false,
     unlock = undefined as KeptMissed | undefined,
+    guest = false,
   } = {},
 ): WalletFirst {
-  return walletFirst(wayIn(state, signIn, NOW), remembered ?? undefined, askingSoon, unlock)
+  return walletFirst(wayIn(state, signIn, NOW), remembered ?? [], askingSoon, unlock, guest)
 }
 
 const AVATAR = { kind: "avatar", tag: TAG } as const
@@ -101,6 +102,30 @@ test("a closed passkey sheet brings up Welcome back, and keeps a boot's trouble 
   assert.equal(show(READY, CLOSED).notice, undefined)
   assert.equal(show(LOADING, CLOSED).notice, undefined)
   assert.deepEqual(show(OFFLINE, CLOSED).notice, { kind: "offline" })
+})
+
+test("a boot fault the person can report shows on the sheet over its notice, below a sign-in's own failure", () => {
+  const fault: EngineFailure = { code: "config.invalid", report: "r-1" }
+  const faulted: WalletState = { ...page, wallet: "failed", failure: fault }
+  assert.deepEqual(show(faulted, IDLE, { remembered: null }), {
+    mark: { kind: "tile" },
+    notice: { kind: "retrying", failure: fault },
+    sheet: { kind: "firstRun", closed: false, failure: fault },
+    ...SHUT,
+  })
+  assert.deepEqual(show(faulted, CLOSED).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: true,
+    failure: fault,
+  })
+  assert.deepEqual(show(faulted, failed(UNREACHABLE)).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+    failure: UNREACHABLE,
+  })
+  assert.deepEqual(show(BROKEN, IDLE).sheet, { kind: "welcomeBack", tag: TAG, closed: false })
 })
 
 test("a passkey that opens no wallet offers to try again, and the remembered account when there is one", () => {
@@ -253,6 +278,29 @@ test("a first run marks the skeleton with the brand tile and offers Log in and C
   })
 })
 
+test("a first run whose sheet the person closed is a guest's Wallet: no sheet, and Receive signs up", () => {
+  for (const state of [undefined, LOADING, READY]) {
+    assert.deepEqual(show(state, IDLE, { remembered: null, guest: true }), {
+      mark: { kind: "tile" },
+      receive: true,
+      send: false,
+      guest: true,
+    })
+  }
+})
+
+test("a guest's sign-in that closed its passkey sheet or failed brings the first-run sheet back", () => {
+  assert.deepEqual(show(READY, CLOSED, { remembered: null, guest: true }).sheet, {
+    kind: "firstRun",
+    closed: true,
+  })
+  assert.equal(show(READY, CLOSED, { remembered: null, guest: true }).guest, undefined)
+})
+
+test("a remembered account is never a guest's", () => {
+  assert.equal(show(READY, IDLE, { guest: true }).sheet?.kind, "welcomeBack")
+})
+
 test("a first run on a phone with no zk.money passkey gets its own page", () => {
   assert.deepEqual(show(READY, failed(NONE), { remembered: null }).sheet, { kind: "noPasskey" })
 })
@@ -263,5 +311,59 @@ test("the remembered account's passkey missing from the phone stays on Welcome b
     tag: TAG,
     closed: false,
     failure: NONE,
+  })
+})
+
+test("the way in lists the accounts the phone remembers, the last used first", () => {
+  const remembered = [{ tag: TAG }, { tag: "leo" }, { tag: "ada" }]
+  assert.deepEqual(show(READY, IDLE, { remembered }), {
+    mark: AVATAR,
+    ...SHUT,
+    sheet: { kind: "accounts", tags: [TAG, "leo", "ada"], closed: false },
+  })
+  const closed: KeptMissed = { kind: "cancelled", method: "faceID" }
+  assert.deepEqual(show(READY, IDLE, { remembered, unlock: closed }).sheet, {
+    kind: "accounts",
+    tags: [TAG, "leo", "ada"],
+    closed: false,
+    unlock: closed,
+  })
+})
+
+test("one account to offer gets Welcome back, not a list of one", () => {
+  assert.deepEqual(show(READY, IDLE, { remembered: [{ tag: TAG }] }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+  })
+  // A new account whose @tag still registers is never listed, so the one left is offered alone.
+  const otter = { tag: "brave-otter-42", registering: true } as const
+  assert.deepEqual(show(READY, IDLE, { remembered: [{ tag: TAG }, otter] }).sheet, {
+    kind: "welcomeBack",
+    tag: TAG,
+    closed: false,
+  })
+})
+
+test("a new account whose @tag still registers is offered alone, and never listed", () => {
+  const otter = { tag: "brave-otter-42", registering: true } as const
+  assert.deepEqual(show(READY, IDLE, { remembered: [otter, { tag: TAG }] }), {
+    mark: { kind: "avatar", tag: otter.tag },
+    ...SHUT,
+    sheet: { kind: "welcomeBack", tag: otter.tag, registering: true, closed: false },
+  })
+  const changed: KeptMissed = { kind: "invalidated", method: "faceID" }
+  assert.deepEqual(show(READY, CLOSED, { remembered: [otter], unlock: changed }).sheet, {
+    kind: "welcomeBack",
+    tag: otter.tag,
+    registering: true,
+    closed: true,
+    unlock: changed,
+  })
+  // Only the last used account can be one: it is the one this phone's data holds.
+  assert.deepEqual(show(READY, IDLE, { remembered: [{ tag: TAG }, otter, { tag: "leo" }] }).sheet, {
+    kind: "accounts",
+    tags: [TAG, "leo"],
+    closed: false,
   })
 })

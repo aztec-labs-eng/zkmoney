@@ -13,8 +13,10 @@ export const copy = {
     linkExpiry: "Link expiry",
   },
   /** `{tag}` is the counterparty's tag. */
-  openContact: "Open @{tag}",
+  /** `{name}` is the counterparty's @tag, or the name or short address of the bridged wallet. */
+  openContact: "Open {name}",
   share: "Share",
   copyPaylink: "Copy paylink",
   recover: exit.recover,
+  cancelLink: "Cancel link",
 }

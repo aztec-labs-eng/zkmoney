@@ -224,7 +224,7 @@ const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
 const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
 const WALL_CLOCK =
-  'Take the time from the `now` in deps or an argument, not Date.now (docs/conventions/wallet-architecture.md, "The engine").'
+  'Take the time from the `now` in deps or an argument, not Date.now or performance.now (docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
   "Keep ui/parts/ presentational: take this value as a prop, or move the component into the feature that reads the Session."
 const TEST_EXPORT = "Test through the module's public interface, instead of exporting a hook for tests."
@@ -259,7 +259,7 @@ const isPresentational = (context) => {
   if (/(^|[\\/])ui[\\/]/.test(file)) return true
   return /(^|[\\/])[A-Z]\w*[\\/][^\\/]+$/.test(file)
 }
-const TIMERS = /^(setInterval|setTimeout)$/
+const TIMERS = /^(setInterval|setTimeout|withTimeout|deadline)$/
 const POLLS = /^(every|after|wait)$/
 // Names a binding or field takes when it holds an error.
 const ERROR_NAME = /^(e|err|error|cause|exception)$/
@@ -565,10 +565,22 @@ const local = {
                 if (readsError(context, node)) context.report({ node, messageId: "message" })
               },
             },
-    },    // Each timer or pace poll a view, a hook's file or presentational code starts.
+    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
+    // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
     "timer-in-view": {
-      meta: { type: "problem", schema: [], messages: { timer: TIMER } },
+      meta: {
+        type: "problem",
+        schema: [
+          {
+            type: "object",
+            properties: { everywhere: { type: "boolean" } },
+            additionalProperties: false,
+          },
+        ],
+        messages: { timer: TIMER },
+      },
       create: (context) => {
+        const everywhere = context.options[0]?.everywhere === true
         let hook = false
         const calls = []
         const key = (node) => (node.type === "MemberExpression" ? memberKey(node) : node.name)
@@ -583,17 +595,18 @@ const local = {
             }
           },
           "Program:exit"() {
-            if (!isView(context.filename) && !hook && !isPresentational(context)) return
+            if (!everywhere && !isView(context.filename) && !hook && !isPresentational(context))
+              return
             for (const node of calls) context.report({ node, messageId: "timer" })
           },
         }
       },
     },
-    // Each read of `Date.now`: a call, a default or a fallback.
+    // Each read of `Date.now` or `performance.now`: a call, a default or a fallback.
     "wall-clock": {
       meta: { type: "problem", schema: [], messages: { clock: WALL_CLOCK } },
       create: (context) => ({
-        "MemberExpression[object.name='Date'][property.name='now']": (node) =>
+        "MemberExpression[object.name=/^(Date|performance)$/][property.name='now']": (node) =>
           context.report({ node, messageId: "clock" }),
       }),
     },
@@ -758,6 +771,9 @@ const local = {
  * @param {string[]} [migrated.domEffects] the useDomEffect wrappers, which may import React's effect hooks
  * @param {string[]} [migrated.effectPrimitives] primitives and dev code that may run React's effect hooks
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
+ * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
+ * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
+ * @param {string[]} [migrated.messageReaders] dev tools, whose views may show an error's message
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -777,6 +793,9 @@ export function migrated({
   domEffects = [],
   effectPrimitives = [],
   pageTime = [],
+  timerFree = [],
+  timerOwners = [],
+  messageReaders = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
@@ -856,6 +875,13 @@ export function migrated({
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
       rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
     },
+    debt && messageReaders.length > 0 && { files: messageReaders, rules: { "local/message-in-state": "off" } },
+    debt &&
+      timerFree.length > 0 && {
+        files: timerFree,
+        ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}", ...timerOwners],
+        rules: { "local/timer-in-view": ["error", { everywhere: true }] },
+      },
     debt &&
       domEffects.length + effectPrimitives.length > 0 && {
         files: [...domEffects, ...effectPrimitives],

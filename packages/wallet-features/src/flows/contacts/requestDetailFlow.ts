@@ -2,13 +2,15 @@
  * The request detail sheet's flow: it loads the request's row once per open, and runs the cancel
  * chain (confirm, local flip, "Request cancelled", then close).
  */
+import { toFailure } from "@obsidion/core/errors"
 import {
-  bestEffort,
+  clockPasses,
   memoryStore,
   type Page,
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { cancelRequestById } from "./requestActions"
 import {
   requestDetailTransition,
@@ -65,15 +67,20 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
     state: state.readonly,
     /**
      * Loads once per open: the sheet owns the row for its lifetime, and closes when it's gone. A
-     * failed read is logged under its code and closes the sheet too.
+     * failed read leaves its code, which the sheet shows.
      */
     start(signal: AbortSignal) {
       shown = signal
-      void bestEffort("unknown", find()).then((row) => {
-        if (signal.aborted) return
-        if (row) dispatch({ type: "loaded", row })
-        else latest().onClose()
-      })
+      void find().then(
+        (row) => {
+          if (signal.aborted) return
+          if (row) dispatch({ type: "loaded", row })
+          else latest().onClose()
+        },
+        (e: unknown) => {
+          if (!signal.aborted) dispatch({ type: "unread", code: toFailure(e).code })
+        },
+      )
     },
 
     confirm() {
@@ -90,14 +97,9 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
           // The sheet going drops the beat.
           if (!shown || shown.aborted) return
           const { clock } = deps
-          const due = clock.now() + CANCELLED_BEAT_MS
-          let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
-            if (clock.seconds.get() < due) return
-            beat?.()
-            beat = undefined
-            latest().onClose()
-          })
-          shown.addEventListener("abort", () => beat?.(), { once: true })
+          void clockPasses(clock.seconds, clock.now() + CANCELLED_BEAT_MS, shown).then(
+            (passed) => passed && latest().onClose(),
+          )
           return
         }
         // Lost the race to a terminal status: show what the row became.
@@ -107,7 +109,7 @@ export function openRequestDetailFlow(deps: RequestDetailDeps, latest: () => Req
       } catch (cause) {
         telemetry.event("action_failed", {
           action: "contact:request-cancel",
-          code: telemetry.failureCode(cause),
+          code: failureCode(cause),
         })
         errors.report(cause, "contact:request-cancel")
         dispatch({ type: "failed" })

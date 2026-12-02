@@ -7,6 +7,7 @@ import type { Address, Hex } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   runMetadataMigration,
+  WalletError,
   type OldVersionWithdrawal,
   type RefundedMoves,
 } from "@obsidion/front-core/headless"
@@ -63,8 +64,7 @@ const CONFIRM_TIMEOUT_MS = 30 * 60 * 1000
 async function openSource(ws: WithdrawableSource) {
   const session = await ws.open()
   if (!(session.source instanceof FrozenMetadataMigrationSource))
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("This version's funds can't be withdrawn yet")
+    throw new WalletError("withdraw.sourceNotFrozen")
   return session.source
 }
 
@@ -74,8 +74,7 @@ async function register(ws: WithdrawableSource, run: typeof runMetadataMigration
   await controller.load()
   const record = await run(controller, { signal: new AbortController().signal })
   if (record?.phase !== "done")
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(record?.error ?? "Your account couldn't be set up on this version. Try again.")
+    throw new WalletError("withdraw.oldVersionSetupFailed", record?.error)
 }
 
 /** What a run reads: the records' page, and its wall time. */
@@ -93,17 +92,12 @@ async function settled(
   id: string,
   pace: Pick<Pace, "wait">,
 ) {
+  // eslint-disable-next-line local/timer-in-view -- ZKM-1625
   for (const end = page.now() + CONFIRM_TIMEOUT_MS; ; await pace.wait(POLL_MS)) {
     const record = await settleOldVersionWithdrawal(page, moves, id)
     if (record?.phase === "done") return record
-    if (record?.phase === "failed")
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("Your withdrawal didn't go through. Nothing moved.")
-    if (page.now() > end)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(
-        "Your withdrawal is sent, but Ethereum has not run it yet. Activity shows it until it does.",
-      )
+    if (record?.phase === "failed") throw new WalletError("withdraw.oldVersionFailed", id)
+    if (page.now() > end) throw new WalletError("withdraw.oldVersionPending", id)
   }
 }
 
@@ -190,9 +184,7 @@ export function zkMoneyExit(
         // A stopped run sends no more, so its record can end once its refunds do.
         if (sent) await records.update(base.id, (record) => ({ ...record, allSent: true }))
       }
-      if (!sent)
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error("Nothing is left to send. A withdrawal on its way shows in Activity.")
+      if (!sent) throw new WalletError("withdraw.nothingToSend")
       // Every refund is broadcast, so closing the app now loses nothing.
       onStage("sending")
       const done = await settled(page, moves, base.id, pace)

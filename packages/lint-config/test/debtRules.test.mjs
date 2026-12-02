@@ -369,6 +369,7 @@ test("a view or a file that defines a hook starts no timer or pace poll", async 
   for (const [file, code] of [
     ["src/View.tsx", "export const View = () => { setTimeout(() => {}, 1); return null }\n"],
     ["src/View.tsx", "export const View = () => { window.setInterval(() => {}, 1); return null }\n"],
+    ["src/View.tsx", "export const View = (p: any) => { withTimeout(p, 1); return null }\n"],
     ["src/useTick.ts", "export const useTick = (pace: any) => pace.every(1, () => {})\n"],
     ["src/ticks.ts", "export function useTick(s: any) {\n  return s.pace.after(1, () => {})\n}\n"],
     ["scripts/fixture.tsx", "export const F = (p: any) => { p.pace.wait(1); return null }\n"],
@@ -397,6 +398,40 @@ test("framework-free code, a test and another object's every are no view timer",
     ["src/View.test.tsx", "setTimeout(() => {}, 1)\n"],
   ])
     assert.equal(count(await lintAt(file, code), TIMER), 0, `${file}: ${code}`)
+})
+
+test("a flow, a Task or engine code starts no timer or pace poll, but a timer owner may", async () => {
+  const owned = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      timerFree: ["src/flows/**/*.ts"],
+      timerOwners: ["src/flows/runtime/**"],
+    }),
+  })
+  const at = async (file, code) => {
+    const [result] = await owned.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return count(result.messages, TIMER)
+  }
+  for (const code of [
+    "export const later = () => setTimeout(() => {}, 1)\n",
+    "export const tick = (pace: any) => pace.every(1, () => {})\n",
+    "export const bounded = (p: any) => withTimeout(p, 1)\n",
+    "export const bounded = () => deadline(1, () => new Error())\n",
+  ]) {
+    assert.equal(await at("src/flows/send/sendFlow.ts", code), 1, code)
+    assert.equal(await at("src/flows/runtime/runtime.ts", code), 0, code)
+    assert.equal(await at("src/ticks.ts", code), 0, code)
+  }
+  assert.equal(await at("test/flows/sendFlow.test.ts", "setTimeout(() => {}, 1)\n"), 0)
+  for (const code of [
+    "export const bounded = (p: any, signal: any) => within(p, 'send', { ms: 1, signal })\n",
+    "export const step = (bound: any, p: any) => bound.within(p)\n",
+  ])
+    assert.equal(await at("src/flows/send/sendFlow.ts", code), 0, code)
 })
 
 const MESSAGE = "local/message-in-state"
@@ -428,6 +463,26 @@ test("copy fields, a returned message, a write, a check and framework-free code 
     assert.equal(count(await lintAt(file, code), MESSAGE), 0, `${file}: ${code}`)
 })
 
+test("a listed dev tool may show an error's message, and still starts no view timer", async () => {
+  const dev = new ESLint({
+    cwd: import.meta.dirname,
+    overrideConfigFile: true,
+    overrideConfig: migrated({
+      tsconfigRootDir: import.meta.dirname,
+      debt: true,
+      react: ["src/probe.ts"],
+      messageReaders: ["src/dev/**"],
+    }),
+  })
+  const code = "export const V = (error: Error) => {\n  setTimeout(() => {}, 1)\n  return <p>{error.message}</p>\n}\n"
+  const at = async (file) => {
+    const [result] = await dev.lintText(code, { filePath: `${import.meta.dirname}/${file}` })
+    return [count(result.messages, MESSAGE), count(result.messages, TIMER)]
+  }
+  assert.deepEqual(await at("src/dev/ConfigModal.tsx"), [0, 1])
+  assert.deepEqual(await at("src/ui/ConfigModal.tsx"), [1, 1])
+})
+
 // A wallet package's path inside the test's own directory, as lint sees a file on disk.
 const WALLET = "src/repo/packages/web-wallet/src"
 test("a wallet source file's legacy channel is debt, reported at its first use", async () => {
@@ -453,7 +508,7 @@ test("storage migrations, channel implementations and other packages hold no leg
 })
 
 
-test("page-time code reads no Date.now: no call, default or fallback; other code may", async () => {
+test("page-time code reads no Date.now or performance.now: no call, default or fallback; other code may", async () => {
   const timed = new ESLint({
     cwd: import.meta.dirname,
     overrideConfigFile: true,
@@ -472,8 +527,11 @@ test("page-time code reads no Date.now: no call, default or fallback; other code
     "export const at = () => Date.now()\n",
     "export const make = (now = Date.now) => now\n",
     "export const read = (now?: () => number) => (now ?? Date.now)()\n",
+    "export const lap = () => performance.now()\n",
+    "export const make = (now = performance.now) => now\n",
   ])
     assert.equal(await clock("src/engine/store.ts", code), 1, code)
   assert.equal(await clock("src/engine/store.ts", "export const at = (now: () => number) => now()\n"), 0)
+  assert.equal(await clock("src/engine/store.ts", "export const origin = performance.timeOrigin\n"), 0)
   assert.equal(await clock("src/app/page.ts", "export const now = Date.now\n"), 0)
 })

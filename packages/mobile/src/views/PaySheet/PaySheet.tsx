@@ -24,7 +24,7 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { copy as activityCopy } from "../../logic/activity/activity.copy"
-import { dollars, maxAmount } from "../../logic/amount/amount"
+import { dollars, feeDollars, maxAmount } from "../../logic/amount/amount"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
@@ -42,6 +42,7 @@ import {
   holdsNext,
   linkConfirmation,
   onWallet,
+  payeeOf,
   paymentSince,
   queuePayment,
   shownLink,
@@ -52,12 +53,20 @@ import {
   type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
+import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
+import type { Reports } from "../../logic/report/report"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaySheet.copy"
 
-/** Where a payment goes: the account of a tag the search found, or a paylink. */
-export type PayTo = ({ kind: "tag"; tag: string } | { kind: "link" }) & {
+/** Where a payment goes: the account of a tag the search found, an Ethereum address, or a paylink. */
+export type PayTo = (
+  | { kind: "tag"; tag: string }
+  | { kind: "address"; address: string }
+  | { kind: "link" }
+) & {
   /**
    * What the sheet opens with: the dollars of a send typed into the search, or of the payment Try
    * again repeats.
@@ -85,6 +94,26 @@ interface Props {
 }
 
 const IDLE: TagCheck = { status: "idle" }
+
+/**
+ * Tells the page the send `form` makes to `to`, which it prepares once the form holds still, or that
+ * the form makes none, which drops the send it prepared.
+ */
+export function draftSend(
+  engine: EngineClient,
+  to: PayTo,
+  form: { amount: string; note: string },
+  balance: WalletAccount["balance"],
+) {
+  const tag = to.kind === "tag" ? to.tag : ""
+  const request = payRequest(
+    "send",
+    { ...form, target: to.kind, tag },
+    to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
+    spendable(balance, engine.payment.get()),
+  )
+  void engine.request("prepareSend", request?.method === "send" ? { send: request.params } : {})
+}
 
 /**
  * The pay sheet: the amount, then the wait, first for the last payment to land when it has not, then
@@ -144,16 +173,34 @@ export function PaySheet({
   // A payment confirmed now goes after the last one, out of what that one leaves.
   const balance = spendable(account.balance, payment)
   const toTag = to.kind === "tag"
+  const address = to.kind === "address" ? to.address : undefined
   const tag: TagCheck = toTag ? { status: "payable", tag: to.tag, typed: to.tag } : IDLE
+  const quoted = useWithdrawQuote(engine, address)
+  const fee = quoted.quote?.valid ? quoted.quote.fee : undefined
+  const feeText = fee && balance ? feeDollars(fee, balance.decimals) : undefined
   const request = payRequest(
     "send",
-    { amount, note, target: to.kind, tag: toTag ? to.tag : "" },
+    {
+      amount,
+      note,
+      target: to.kind,
+      tag: toTag ? to.tag : "",
+      ...(address && { address }),
+      ...(fee && { fee }),
+    },
     tag,
     balance,
   )
+  // Each edit tells the page the send it makes: the page runs it up to its passkey once the form
+  // holds still, so the confirm starts there.
+  const edit = (next: { amount: string; note: string }) => {
+    setAmount(next.amount)
+    setNote(next.note)
+    draftSend(engine, to, next, account.balance)
+  }
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
-  const carried = toTag && !!ours && onWallet(ours)
+  const carried = to.kind !== "link" && !!ours && onWallet(ours)
   // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
   const early = shownLink(ours)
   useEffect(() => {
@@ -215,6 +262,7 @@ export function PaySheet({
       kind: request.method,
       amount,
       ...(tag && { tag }),
+      ...(address && { address }),
     })
   }
   useEffect(() => {
@@ -239,7 +287,12 @@ export function PaySheet({
     if (confirmation === "failed" || failure) {
       return (
         <Sheet onClose={onClose}>
-          <Unsent onRetry={retry} onClose={onClose} />
+          <Unsent
+            failure={ours?.step === "failed" ? ours.failure : failure}
+            reports={engine.reports}
+            onRetry={retry}
+            onClose={onClose}
+          />
         </Sheet>
       )
     }
@@ -257,11 +310,24 @@ export function PaySheet({
     )
   }
 
-  const title = toTag ? fill(copy.tag.title, { tag: to.tag }) : copy.link.title
-  const subtitle = toTag ? fill(copy.tag.subtitle, { tag: to.tag }) : copy.link.subtitle
-
-  const what = toTag
-    ? fill(paymentCopy.sending, { amount: figure, tag: `@${to.tag}` })
+  const payee = payeeOf({ tag: toTag ? to.tag : undefined, address }, account.contacts?.l1Wallets)
+  const { title, subtitle } =
+    to.kind === "tag"
+      ? {
+          title: fill(copy.tag.title, { tag: to.tag }),
+          subtitle: fill(copy.tag.subtitle, { tag: to.tag }),
+        }
+      : to.kind === "address"
+      ? {
+          title: fill(copy.address.title, { address: payee ?? "" }),
+          // A named wallet still shows where the funds go.
+          subtitle: l1WalletAt(account.contacts?.l1Wallets, to.address)?.name
+            ? shortAddress(to.address)
+            : copy.address.subtitle,
+        }
+      : copy.link
+  const what = payee
+    ? fill(paymentCopy.sending, { amount: figure, tag: payee })
     : fill(paymentCopy.creating, { amount: figure })
   if (waitingSince !== undefined) {
     return (
@@ -296,10 +362,16 @@ export function PaySheet({
   }
 
   const problem = amountProblem(amount)
+  // A withdrawal pays only above its fee, which comes out of the amount.
+  const belowFee = !!fee && !!balance && checkAmount(amount, { ...balance, atomic: fee }) === "ok"
   const error =
     checkAmount(amount, balance) === "over"
       ? copy.overspent
-      : problem && copy.amountProblem[problem]
+      : problem
+      ? copy.amountProblem[problem]
+      : belowFee && feeText
+      ? fill(copy.address.belowFee, { fee: feeText })
+      : undefined
   return (
     <Sheet onClose={onClose}>
       <SheetHead
@@ -311,7 +383,7 @@ export function PaySheet({
       <AmountField
         label={copy.amount}
         value={amount}
-        onChangeText={(text) => setAmount(amountText(text))}
+        onChangeText={(text) => edit({ amount: amountText(text), note })}
         autoFocus
         note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
@@ -320,26 +392,31 @@ export function PaySheet({
         action={
           balance && {
             label: copy.max,
-            onPress: () => setAmount(maxAmount(balance.atomic, balance.decimals)),
+            onPress: () => edit({ amount: maxAmount(balance.atomic, balance.decimals), note }),
           }
         }
         error={error}
       />
-      <Field
-        pill
-        label={copy.note}
-        placeholder={copy.notePlaceholder}
-        value={note}
-        onChangeText={setNote}
-        autoCorrect
-      />
-      {failure && <FailureMessage failure={failure} />}
+      {!address && (
+        <Field
+          pill
+          label={copy.note}
+          placeholder={copy.notePlaceholder}
+          value={note}
+          onChangeText={(text) => edit({ amount, note: text })}
+          autoCorrect
+        />
+      )}
+      {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+      {quoted.failure && (
+        <FailureMessage failure={quoted.failure} reports={engine.reports} onRetry={quoted.retry} />
+      )}
       <View style={styles.submit}>
         <Button
           title={
             !balance
               ? copy.checking
-              : toTag
+              : to.kind !== "link"
               ? request
                 ? fill(copy.tag.submitAmount, { amount: figure })
                 : copy.tag.submit
@@ -350,7 +427,11 @@ export function PaySheet({
         />
         {(demo || !toTag) && (
           <Text variant="fine" tone="secondary" align="center">
-            {demo ? copy.demo.note : copy.link.note}
+            {demo
+              ? copy.demo.note
+              : address
+              ? fill(copy.address.note, { fee: feeText ?? "…" })
+              : copy.link.note}
           </Text>
         )}
       </View>
@@ -495,7 +576,17 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
  * it holds nothing, and the money stayed in the balance. Wallet's notice says the same once the
  * sheet closes.
  */
-function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
+function Unsent({
+  failure,
+  reports,
+  onRetry,
+  onClose,
+}: {
+  failure?: EngineFailure
+  reports: Reports
+  onRetry(): void
+  onClose(): void
+}) {
   const styles = useStyles()
   const { failedLink: title, failedBody: body, tryAgain } = noticeCopy
   // VoiceOver's focus was on the link, which is gone.
@@ -522,6 +613,11 @@ function Unsent({ onRetry, onClose }: { onRetry(): void; onClose(): void }) {
           {body}
         </Text>
       </View>
+      {failure && (
+        <View style={styles.report}>
+          <ReportAction failure={failure} title={title} reports={reports} />
+        </View>
+      )}
       <View style={styles.submit}>
         <Button title={tryAgain} onPress={onRetry} />
       </View>
@@ -618,6 +714,7 @@ const useStyles = themedStyles(({ color }) => ({
   wait: { gap: space[24], paddingBottom: space[8] },
   close: { alignItems: "flex-end" },
   beat: { alignItems: "center", gap: space[10], paddingTop: space[16] },
+  report: { alignItems: "center" },
   slow: { alignItems: "center", gap: space[2] },
   slowHead: { flexDirection: "row", alignItems: "center", gap: space[6] },
   submit: { gap: space[12] },

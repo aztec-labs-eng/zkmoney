@@ -88,6 +88,15 @@ describe("creating a passkey through the app", () => {
     expect((failed as WalletError).code).toBe(code)
   })
 
+  it("ends the creation as the app's refusal on a phone with no screen lock, with no passkey made", async () => {
+    const { posted, ceremony } = app({ create: { refused: "noScreenLock" } })
+    const failed = await create(ceremony).catch((e: unknown) => e)
+    expect(failed).toBeInstanceOf(WalletError)
+    expect((failed as WalletError).code).toBe("passkey.noScreenLock")
+    expect(passkeyWritten(failed)).toBe(false)
+    expect(posted.map((p) => p.kind)).toEqual(["create"])
+  })
+
   it.each([
     {
       name: "a key of another curve",

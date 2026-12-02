@@ -14,6 +14,7 @@ const activity = [
   { id: "b", ts: at(10, 25), title: "@bob", amount: "-$1,250.50", label: "Pending" },
   { id: "c", ts: at(10, 17), title: "Deposit", amount: "+$5" },
   { id: "d", ts: at(2, 12), title: "@carol", amount: "-$20.75", status: "Sent" },
+  { id: "e", ts: at(9, 12), title: "@dan", amount: "+$3" },
 ]
 const find = (query: string) => searchResults(query, { people, activity }, NOW)
 const rows = (query: string) => find(query).activity.map(({ id }) => id)
@@ -67,8 +68,11 @@ describe("searchResults", () => {
     expect(rows("last week")).toEqual(["c"])
     expect(rows("mar")).toEqual(["d"])
     expect(rows("12 march")).toEqual(["d"])
-    // A bare day number is a figure, not a date.
-    expect(rows("12")).toEqual([])
+    expect(rows("12th mar")).toEqual(["d"])
+    expect(rows("25th")).toEqual(["b"])
+    expect(rows("25t")).toEqual(["b"])
+    // A bare number is a day of the month as well as a figure.
+    expect(rows("12")).toEqual(["d", "e"])
   })
 
   it("needs every word to match", () => {

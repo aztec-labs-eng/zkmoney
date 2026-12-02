@@ -1,14 +1,18 @@
+# The row of one token on a forwarding table: a new row with the fees of name-core's SIPA factories, or the factories
+# that a listed row lacks. `previous` orders the rows in a chain, so name-core's repoints can wait for the last one.
+
 variable "table" { type = address }
 variable "portal" { type = address }
 variable "beneficiary" { type = address }
+variable "previous" { type = address }
 variable "config" { type = any }
 
 resource "call" "configure" {
   signer_role = "nameOwner"
   target = var.table
-  method = var.config.create ? "addRow" : "addIntents"
-  args = var.config.create ? [var.config.token, var.portal, var.config.intents] : [var.config.token, var.config.intents]
-  after = [var.portal]
+  method = var.config.create ? "addRow" : "addFactories"
+  args = var.config.create ? [var.config.token, var.portal, var.config.factories] : [var.config.token, var.config.factories]
+  after = [var.portal, var.previous]
   owner_only = true
 }
 resource "check" "configured" {
@@ -20,50 +24,31 @@ resource "check" "configured" {
 }
 
 resource "check" "deposit" {
-  enabled = var.config.checks.deposit.read && var.config.checks.deposit.listed
+  enabled = var.config.checks.deposit.written
   target = calls.configure
   getter = "rowFor"
-  args = [var.config.token, 1]
+  args = [var.config.token, var.config.checks.deposit.factory]
   before_revert = var.config.checks.deposit.before
   equals = [var.portal, var.beneficiary, var.config.checks.deposit.beneficiaryFee, var.config.checks.deposit.sweepTip]
 }
-resource "check" "depositAbsent" {
-  enabled = !var.config.checks.deposit.listed
-  target = calls.configure
-  getter = "rowFor"
-  args = [var.config.token, 1]
-  before_revert = var.config.checks.deposit.before
-  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 1] }
-}
 resource "check" "registration" {
-  enabled = var.config.checks.registration.read && var.config.checks.registration.listed
+  enabled = var.config.checks.registration.written
   target = calls.configure
   getter = "rowFor"
-  args = [var.config.token, 2]
+  args = [var.config.token, var.config.checks.registration.factory]
   before_revert = var.config.checks.registration.before
   equals = [var.portal, var.beneficiary, var.config.checks.registration.beneficiaryFee, var.config.checks.registration.sweepTip]
 }
-resource "check" "registrationAbsent" {
-  enabled = !var.config.checks.registration.listed
-  target = calls.configure
-  getter = "rowFor"
-  args = [var.config.token, 2]
-  before_revert = var.config.checks.registration.before
-  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 2] }
-}
 resource "check" "addPasskey" {
-  enabled = var.config.checks.add_passkey.read && var.config.checks.add_passkey.listed
+  enabled = var.config.checks.add_passkey.written
   target = calls.configure
   getter = "rowFor"
-  args = [var.config.token, 4]
+  args = [var.config.token, var.config.checks.add_passkey.factory]
   before_revert = var.config.checks.add_passkey.before
   equals = [var.portal, var.beneficiary, var.config.checks.add_passkey.beneficiaryFee, var.config.checks.add_passkey.sweepTip]
 }
-resource "check" "addPasskeyAbsent" {
-  enabled = !var.config.checks.add_passkey.listed
-  target = calls.configure
-  getter = "rowFor"
-  args = [var.config.token, 4]
-  before_revert = var.config.checks.add_passkey.before
-  after_revert = { error = "ForwardingTable__IntentNotListed", args = [var.config.token, 4] }
+
+output "ready" {
+  value = var.table
+  after = [calls.configure]
 }

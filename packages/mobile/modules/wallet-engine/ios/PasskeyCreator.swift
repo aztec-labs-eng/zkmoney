@@ -13,6 +13,8 @@ final class PasskeyCreator {
   /// The page asks for the passkey as soon as the request starts, so a sheet that comes up later
   /// was not asked for.
   private static let approvalLasts: TimeInterval = 120
+  /// The page's `PasskeyRefused`: no sheet came up, as the phone has no passcode.
+  static let noScreenLock = #"{"refused":"noScreenLock"}"#
 
   /// Runs a request the user has just confirmed, during which the page may create one passkey and
   /// read it once. Gives the page's reply and the passkey it created. One at a time.
@@ -33,7 +35,7 @@ final class PasskeyCreator {
   }
 
   /// A new passkey for the name and handle the page wrote, as the page's `PasskeyRegistration` in
-  /// JSON, or `null` when the user closed the sheet.
+  /// JSON, `null` when the user closed the sheet, or `noScreenLock` on a phone with no passcode.
   func create(_ ask: String, in window: UIWindow?) async throws -> String {
     guard let approvedUntil, approvedUntil > Date(),
       UIApplication.shared.applicationState == .active
@@ -43,10 +45,14 @@ final class PasskeyCreator {
       throw Refused(errorDescription: "this build cannot ask iOS for a passkey")
     }
     let named = try Creation(ask)
-    guard
-      let made = try await PasskeyPrompt(window: window).create(
+    let made: (answer: String, credential: Data)?
+    do {
+      made = try await PasskeyPrompt(window: window).create(
         userName: named.userName, userHandle: named.userHandle, for: request)
-    else { return "null" }
+    } catch is NoScreenLockException {
+      return Self.noScreenLock
+    }
+    guard let made else { return "null" }
     created = made.credential
     return made.answer
   }

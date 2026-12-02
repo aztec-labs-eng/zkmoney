@@ -8,6 +8,8 @@ import {
   accountKitOf,
   amountBucket,
   bestEffort,
+  clockPasses,
+  lapTimer,
   memoryStore,
   requestAmountBucket,
   TxInFlightError,
@@ -22,6 +24,7 @@ import {
   type Transaction,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -144,8 +147,19 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
     // A fulfilling send pays the request's tag: it needs no unsaved lookup.
     return found ?? (route.request ? null : await deps.lookUp(route.idOrTag))
   }
-  /** A failed read is logged under its code and finds nobody. */
-  const find = async () => (await bestEffort("contact.unavailable", lookUp())) ?? null
+  /**
+   * A failed read leaves its code in place of the person. A fulfilling send pays the request's tag,
+   * so there a failed read is logged under its code and finds nobody.
+   */
+  const find = async (): Promise<ContactPayEvent> => {
+    if (route.request)
+      return { type: "found", entry: (await bestEffort("contact.unavailable", lookUp())) ?? null }
+    try {
+      return { type: "found", entry: await lookUp() }
+    } catch {
+      return { type: "lookupFailed", code: "contact.unavailable" }
+    }
+  }
 
   /**
    * A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
@@ -162,10 +176,10 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
   const open = async (signal: AbortSignal) => {
     const first = contactPayTarget(s(), route)
     const checking = check(first, signal)
-    if (s().entry === undefined) {
-      const entry = await find()
+    if (s().entry === undefined && !s().lookupFailure) {
+      const found = await find()
       if (signal.aborted) return
-      dispatch({ type: "found", entry })
+      dispatch(found)
     }
     const target = contactPayTarget(s(), route)
     await Promise.all([checking, target === first ? undefined : check(target, signal)])
@@ -230,7 +244,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       dispatch({ type: "working" })
       const cancellation = new Error("Cancelled")
       cancelled = false
-      const elapsed = telemetry.lapTimer()
+      const elapsed = lapTimer(deps.clock.now)
       // Range only — never the exact amount or tag.
       const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
         telemetry.event("send_submitted", {
@@ -245,6 +259,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // Behind WalletGate, which already applied the stricter onboarded-identity read.
         const senderTag = deps.self()
         if (!tag || !senderTag) throw new WalletError("contact.unavailable")
+        if (!signal) throw new WalletError("aborted", "the contact pay screen has not shown")
         // The confirm CTA gates on the services' status, and one rebuilding since is waited for.
         await deps.ready(signal)
         const typed = { tag, senderTag, amountDisplay: amount, note: note.trim() || undefined }
@@ -257,7 +272,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
                 saveUnsavedRequester: contactPaySavesPayee(s(), route),
                 walletAsset: deps.walletAsset,
               }
-            : { mode: "request", ...typed },
+            : { mode: "request", ...typed, signal },
           (stage) => {
             // Only here. `submitting` lands after the send has mined, and cancelling there would
             // leave the row pending and skip the request it fulfilled.
@@ -287,14 +302,9 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // The screen going drops the beat.
         if (!shown || shown.aborted) return
         const { clock } = deps
-        const due = clock.now() + SENT_BEAT_MS
-        let beat: (() => void) | undefined = clock.seconds.subscribe(() => {
-          if (clock.seconds.get() < due) return
-          beat?.()
-          beat = undefined
-          finish()
-        })
-        shown.addEventListener("abort", () => beat?.(), { once: true })
+        void clockPasses(clock.seconds, clock.now() + SENT_BEAT_MS, shown).then(
+          (passed) => passed && finish(),
+        )
       } catch (e) {
         // The screen went while a service rebuilt: nothing was sent.
         const gone = signal?.aborted === true && e instanceof WalletError && e.code === "aborted"
@@ -317,7 +327,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           return
         }
         const context = isSend ? "contact:send" : "contact:request"
-        telemetry.event("action_failed", { action: context, code: telemetry.failureCode(e) })
+        telemetry.event("action_failed", { action: context, code: failureCode(e) })
         if (left) return
         errors.report(e, context)
         dispatch({ type: "failed" })

@@ -21,9 +21,9 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, Hide balance, whether Face ID or a fingerprint opens
- * the wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
- * Policy.
+ * Settings: the account's @tag, then the look, Hide balance, the usage data the phone shares and
+ * whether Face ID or a fingerprint opens the wallet, and what the app and the network are, with the
+ * web's links, the Terms and the Privacy Policy.
  */
 export function SettingsScreen({
   tag,
@@ -31,6 +31,8 @@ export function SettingsScreen({
   onLook,
   hidden,
   onHide,
+  sharing,
+  onShare,
   unlock,
   unlockOn,
   onUnlock,
@@ -47,6 +49,9 @@ export function SettingsScreen({
   /** The balances are hidden, as Wallet's eye hides them. */
   hidden: boolean
   onHide(hide: boolean): void
+  /** The phone shares usage data: the web wallet's analytics consent, off until the person turns it on. */
+  sharing: boolean
+  onShare(share: boolean): void
   /** How the phone checks its owner. Absent on a phone with no such sensor: no switch shows. */
   unlock?: UnlockMethod
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
@@ -95,6 +100,7 @@ export function SettingsScreen({
         <SettingsGroup
           rows={[
             { kind: "switch", label: copy.hideBalance, on: hidden, onChange: onHide },
+            { kind: "switch", label: copy.usageData, on: sharing, onChange: onShare },
             ...(unlock
               ? [
                   {

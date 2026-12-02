@@ -21,7 +21,6 @@ import {
   type SipaDeposits,
   type DepositDisplayFacts,
   type DepositTokenOption,
-  InsufficientL1BalanceError,
   type L1TokenBalance,
   L1_RECEIPT_POLL_MS,
   requireTupleField,
@@ -280,7 +279,20 @@ export async function fundDeposit(
 
   // Last stop before the wallet prompt — account may have moved since the form ceiling was read.
   const balance = await deps.balance(account, token)
-  if (balance.raw < amount) throw new InsufficientL1BalanceError(balance)
+  if (balance.raw < amount) {
+    throw new WalletError(
+      "deposit.insufficientBalance",
+      `Not enough ${balance.symbol} — this wallet holds ${balance.display}`,
+      {
+        data: {
+          raw: String(balance.raw),
+          display: balance.display,
+          symbol: balance.symbol,
+          decimals: String(balance.decimals),
+        },
+      },
+    )
+  }
   await params.preflight({ feeDisplay })
   await params.beforeSend?.()
 

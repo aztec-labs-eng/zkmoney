@@ -2,21 +2,41 @@ import type { ExpoConfig } from "expo/config"
 import { versionCode } from "./plugins/androidRelease.js"
 
 /**
- * Each build of the app. `uploadCertificate` is the SHA-256 of the key that signs the variant's bundles
- * for Google Play, the only key its release build signs with.
+ * Each build of the app. `icons` are its app icons (scripts/brand-assets.mjs), so the two builds
+ * look different on one phone. `uploadCertificate` is the SHA-256 of the key that signs the
+ * variant's bundles for Google Play, the only key its release build signs with. `linkHosts` are
+ * the apex and the wallet host whose links open the app (docs/mobile/README.md, "Links").
  */
 export const VARIANTS = {
   staging: {
+    icons: {
+      light: "./assets/staging/icon.png",
+      dark: "./assets/staging/icon-dark.png",
+      tinted: "./assets/staging/icon-tinted.png",
+      foreground: "./assets/staging/adaptive-icon-foreground.png",
+      background: "./assets/staging/adaptive-icon-background.png",
+      monochrome: "./assets/staging/adaptive-icon-monochrome.png",
+    },
     bundleIdentifier: "money.zk.mobile.staging",
     passkeyDomain: "staging.zk.money",
     uploadCertificate:
       "FA:AA:FD:87:90:EF:7C:B4:E5:9A:15:6C:41:DD:78:EE:54:6A:F2:7A:0E:28:E6:10:17:AE:F0:F2:B2:92:CA:D6",
+    linkHosts: { apex: "staging.zk.money", wallet: "wallet.staging.zk.money" },
   },
   production: {
+    icons: {
+      light: "./assets/icon.png",
+      dark: "./assets/icon-dark.png",
+      tinted: "./assets/icon-tinted.png",
+      foreground: "./assets/adaptive-icon-foreground.png",
+      background: "./assets/adaptive-icon-background.png",
+      monochrome: "./assets/adaptive-icon-monochrome.png",
+    },
     bundleIdentifier: "money.zk.mobile",
     passkeyDomain: "auth.zk.money",
     uploadCertificate:
       "85:22:D2:81:4E:89:E2:DD:02:35:11:58:F0:66:8D:A6:9C:B4:76:32:2F:DC:41:E6:AF:84:D7:E0:26:23:ED:43",
+    linkHosts: { apex: "zk.money", wallet: "wallet.zk.money" },
   },
 }
 
@@ -24,9 +44,17 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { bundleIdentifier, passkeyDomain, uploadCertificate } =
+const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts } =
   VARIANTS[variant as keyof typeof VARIANTS]
 const now = new Date()
+
+// The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
+// name them (iac), each with a payee's `/pay/<tag>`. Every other page, `/claim` included, stays in
+// the browser.
+const LINK_PAGES: [host: string, paths: string[]][] = [
+  [linkHosts.apex, ["/p", "/r", "/connect"]],
+  [linkHosts.wallet, ["/link", "/p", "/request", "/r", "/connect"]],
+]
 
 const config: ExpoConfig = {
   name: "zk.money",
@@ -37,7 +65,7 @@ const config: ExpoConfig = {
   extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
   version: "0.0.1",
   orientation: "portrait",
-  icon: "./assets/icon.png",
+  icon: icons.light,
   userInterfaceStyle: "automatic",
   platforms: ["ios", "android"],
   ios: {
@@ -45,7 +73,10 @@ const config: ExpoConfig = {
     bundleIdentifier,
     buildNumber: now.toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
-    associatedDomains: [`webcredentials:${passkeyDomain}`],
+    associatedDomains: [
+      `webcredentials:${passkeyDomain}`,
+      ...LINK_PAGES.map(([host]) => `applinks:${host}`),
+    ],
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
@@ -76,25 +107,32 @@ const config: ExpoConfig = {
         },
       ],
     },
-    icon: {
-      light: "./assets/icon.png",
-      dark: "./assets/icon-dark.png",
-      tinted: "./assets/icon-tinted.png",
-    },
+    icon: { light: icons.light, dark: icons.dark, tinted: icons.tinted },
   },
   android: {
     package: bundleIdentifier,
     versionCode: versionCode(now),
     allowBackup: false,
+    // One filter per host: Android joins every `<data>` in a filter, so one filter for both hosts
+    // would also open the wallet's pages on the apex. No filter names a custom scheme.
+    intentFilters: LINK_PAGES.map(([host, paths]) => ({
+      action: "VIEW",
+      autoVerify: true,
+      category: ["BROWSABLE", "DEFAULT"],
+      data: [
+        ...paths.map((path) => ({ scheme: "https", host, path })),
+        { scheme: "https", host, pathPattern: "/pay/..*" },
+      ],
+    })),
     blockedPermissions: [
       "android.permission.SYSTEM_ALERT_WINDOW",
       "android.permission.READ_EXTERNAL_STORAGE",
       "android.permission.WRITE_EXTERNAL_STORAGE",
     ],
     adaptiveIcon: {
-      foregroundImage: "./assets/adaptive-icon-foreground.png",
-      backgroundImage: "./assets/adaptive-icon-background.png",
-      monochromeImage: "./assets/adaptive-icon-monochrome.png",
+      foregroundImage: icons.foreground,
+      backgroundImage: icons.background,
+      monochromeImage: icons.monochrome,
     },
   },
   plugins: [

@@ -27,7 +27,7 @@ relayer_load() {
   relayer_region=$(jq -er '.aws_region' "$relayer_config")
   relayer_portal=$(jq -er '.portal | ascii_downcase' "$relayer_config")
   # A relayer's first release adds it to the collector's producers, and with it this ingress rule.
-  relayer_scopes=("module.oxide_periphery.module.relayer[\"$relayer_id\"]" "aws_ssm_parameter.release[\"relayer/$relayer_id\"]"
+  relayer_scopes=("module.oxide_periphery.module.relayer[\"$relayer_id\"]" "aws_ssm_parameter.relayer_release[\"$relayer_id\"]"
     "module.oxide_periphery.module.otel_collector.aws_vpc_security_group_ingress_rule.otlp_from_producer[\"relayer-$relayer_id\"]")
   [[ -z ${TARGET_ENVIRONMENT:-} || $TARGET_ENVIRONMENT == "$relayer_environment" ]] || { echo 'Workflow environment differs from config' >&2; return 2; }
   [[ -z ${RELAYER_ID:-} || $RELAYER_ID == "$relayer_id" ]] || { echo 'Workflow relayer ID differs from config' >&2; return 2; }
