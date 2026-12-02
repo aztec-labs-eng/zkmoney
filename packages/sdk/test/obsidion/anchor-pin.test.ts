@@ -157,10 +157,14 @@ describe("anchor step", () => {
       sync: vi.fn(async () => {}),
       executeUtility: vi.fn(async () => ({})),
       getSyncedBlockHeader: vi.fn(async () => header(anchorBlock)),
+      getPrivateEvents: vi.fn(async () => []),
     }
-    const node = { getBlockNumber: vi.fn(async () => tip) }
+    const node = {
+      getBlockNumber: vi.fn(async () => tip),
+      getTxReceipt: vi.fn(async (): Promise<{ blockNumber?: number }> => ({})),
+    }
     const wallet = new ObsidionWallet(stubPxe as never, node as never, "0xrollup")
-    return { wallet, stubPxe, setTip: (block: number) => void (tip = block) }
+    return { wallet, stubPxe, node, setTip: (block: number) => void (tip = block) }
   }
 
   it("moves the anchor only once the chain is five blocks ahead", async () => {
@@ -181,6 +185,40 @@ describe("anchor step", () => {
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
     setTip(98)
     await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
+  it("moves the anchor for an event read whose tx is in a block past it", async () => {
+    const { wallet, stubPxe, node, setTip } = steppedWallet(100)
+    setTip(102)
+    const txHash = { tx: "deposit" }
+    const readTx = () =>
+      wallet.getPrivateEvents({} as never, {
+        txHash: txHash as never,
+        contractAddress: {} as never,
+        scopes: [],
+      })
+    node.getTxReceipt.mockResolvedValueOnce({ blockNumber: 100 })
+    await readTx()
+    node.getTxReceipt.mockResolvedValueOnce({})
+    await readTx()
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    node.getTxReceipt.mockResolvedValueOnce({ blockNumber: 102 })
+    await readTx()
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    expect(node.getTxReceipt).toHaveBeenCalledWith(txHash)
+  })
+
+  it("syncs past a tx in a later block, and asks nothing when the anchor is the tip", async () => {
+    const { wallet, stubPxe, node, setTip } = steppedWallet(100)
+    await wallet.syncPastTx({} as never)
+    expect(node.getTxReceipt).not.toHaveBeenCalled()
+    setTip(101)
+    node.getTxReceipt.mockResolvedValueOnce({ blockNumber: 101 })
+    await wallet.syncPastTx({} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    node.getTxReceipt.mockRejectedValueOnce(new Error("node down"))
+    await wallet.syncPastTx({} as never)
     expect(stubPxe.sync).toHaveBeenCalledTimes(2)
   })
 })

@@ -805,7 +805,8 @@ export class ObsidionWallet extends BaseWallet {
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   //
   // STEP: an unpinned read moves the anchor only once the chain is `ANCHOR_STEP_BLOCKS` past it,
-  // so the contracts a warm-up synced stay synced for the next send.
+  // so the contracts a warm-up synced stay synced for the next send. A read that names a tx moves
+  // it at once when that tx sits in a later block (`syncPastTx`).
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
@@ -818,8 +819,17 @@ export class ObsidionWallet extends BaseWallet {
   /** The anchor's hash at the last warm-up. */
   private warmedAnchor: string | undefined
 
-  private async syncPXEUnlessPinned(): Promise<void> {
-    await this.syncPXEStepped(() => this.anchorPinDepth > 0 || this.snapshotHeld)
+  private async syncPXEUnlessPinned(readsTx?: TxHash): Promise<void> {
+    await this.syncPXEStepped(() => this.anchorPinDepth > 0 || this.snapshotHeld, { readsTx })
+  }
+
+  /**
+   * Moves the anchor to the newest block when `txHash` sits in a block past it, so the reads that
+   * follow see that tx, which another wallet may have sent a block ago. Otherwise reads move the
+   * anchor only in steps. Skips while a send or a snapshot holds the anchor.
+   */
+  async syncPastTx(txHash: TxHash): Promise<void> {
+    await this.syncPXEUnlessPinned(txHash)
   }
 
   /**
@@ -827,22 +837,31 @@ export class ObsidionWallet extends BaseWallet {
    * Skips the sync while `pinned` holds. It checks `pinned` again after the node answers, since a
    * send can start in between.
    */
-  private async syncPXEStepped(pinned: () => boolean, fresh = false): Promise<void> {
+  private async syncPXEStepped(
+    pinned: () => boolean,
+    { fresh = false, readsTx }: { fresh?: boolean; readsTx?: TxHash } = {},
+  ): Promise<void> {
     if (pinned()) return
-    if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale())) return
+    if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale(readsTx))) return
     if (!pinned()) await this.pxe.sync()
   }
 
   /**
-   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or below it after a reorg.
-   * True when there is no anchor yet or the node does not answer, so the sync decides.
+   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or below it after a reorg,
+   * or whether `readsTx` sits in a block past it. A read that names a tx wants that tx, which
+   * another wallet may have sent a block ago. True when there is no anchor yet or the node does
+   * not answer, so the sync decides.
    */
-  private async anchorStale(): Promise<boolean> {
+  private async anchorStale(readsTx?: TxHash): Promise<boolean> {
     try {
       const tip = await this.node.getBlockNumber()
       const anchor = await this.pxe.getSyncedBlockHeader()
-      const ahead = tip - Number(anchor.globalVariables.blockNumber)
-      return ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS
+      const anchorBlock = Number(anchor.globalVariables.blockNumber)
+      const ahead = tip - anchorBlock
+      if (ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS) return true
+      if (!readsTx || ahead === 0) return false
+      const txBlock = includedBlock(await this.node.getTxReceipt(readsTx))
+      return txBlock !== undefined && txBlock > anchorBlock
     } catch {
       return true
     }
@@ -957,7 +976,9 @@ export class ObsidionWallet extends BaseWallet {
     // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
     this.snapshotHeld = true
     try {
-      if (!opts.assumeSynced) await this.syncPXEStepped(() => this.anchorPinDepth > 0, opts.fresh)
+      if (!opts.assumeSynced) {
+        await this.syncPXEStepped(() => this.anchorPinDepth > 0, { fresh: opts.fresh })
+      }
       // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
       for (let attempt = 1; ; attempt++) {
         const before = await this.pxe.getSyncedBlockHeader()
@@ -978,7 +999,7 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
   ): Promise<PrivateEvent<T>[]> {
-    await this.syncPXEUnlessPinned()
+    await this.syncPXEUnlessPinned(eventFilter.txHash)
     return super.getPrivateEvents(eventDef, eventFilter)
   }
 
