@@ -26,3 +26,7 @@ export const Small: Story = {
 export const Unread: Story = {
   args: { big: true, icon: "bell", iconSize: 24, label: "Notifications", dot: true },
 }
+
+export const LiquidGlass: Story = {
+  args: { big: true, icon: "qr-code", iconSize: 24, label: "Scan", glass: true },
+}

@@ -6,10 +6,13 @@ export const copy = {
   /** A guest's account button, which brings back the way in's sheet. */
   logIn: "Log in",
   scan: "Scan QR code",
-  closeMenu: "Close menu",
   settings: "Settings",
   logOut: "Log out",
   logOutConfirm: { title: "Log out of zk.money?", cancel: "Cancel" },
+  /** What VoiceOver and TalkBack say over the screen while the page signs the account out. */
+  loggingOut: "Logging out",
+  /** Over the reason the page could not be asked to sign out. */
+  logOutFailed: "Couldn't log out",
   /** The log out question once the account's @tag stopped registering: logging out loses it. */
   logOutLost: {
     title: "Log out and lose this account?",
