@@ -1,8 +1,8 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useState } from "react"
 import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import { showReportableError } from "../../../errors/errorModal"
 import { useAnalytics } from "../../../lib/analytics"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { fmt } from "../../../lib/fmt"
@@ -11,7 +11,6 @@ import { shortL1Addr, tokenFigure } from "../../parts/format"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
@@ -131,11 +130,13 @@ export function FrozenDepositRefundModal({
           },
         )
       }
-      refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
+      refusal={(e) =>
+        e instanceof WalletError && e.code === "migration.sourceBusy" ? copy.upgradeBusy : undefined
+      }
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
         analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
-        showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
+        session.page.platform.errors.report(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}
       onClose={onClose}

@@ -18,6 +18,7 @@ import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
+import { sheetAfter } from "../../logic/sheet/sheet"
 import {
   asking,
   IDLE,
@@ -59,7 +60,7 @@ import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
-import { PaySheet, draftSend, type PayTo } from "../PaySheet/PaySheet"
+import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -75,6 +76,7 @@ import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
 import { Shell } from "../Shell/Shell"
 import { figure } from "../../logic/activity/activity"
 import { RecoverScreen } from "../RecoverScreen/RecoverScreen"
+import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
@@ -113,6 +115,20 @@ function useTick(on: boolean) {
 
 /** The page over a tab's page: a contact's, or a saved wallet's by its address. */
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
+
+/**
+ * A sheet a press on a page opened: Send's and Receive's first asks, Add money, the wallet to
+ * connect, an activity item's detail, an open request's from its bubble, or the pay sheet with the
+ * account it opened on, since it outlives a page that loses the account.
+ */
+type PageSheet =
+  | { kind: "send" }
+  | { kind: "receive" }
+  | { kind: "addFunds" }
+  | { kind: "wallet"; back?: "addFunds" }
+  | { kind: "detail"; item: ActivityItem }
+  | { kind: "request"; request: OpenedRequest }
+  | { kind: "pay"; to: PayTo; account: WalletAccount }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
@@ -163,14 +179,18 @@ export function Root({
   const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
-  /** The pay sheet, with the account it opened on: it outlives a page that loses the account. */
-  const [paying, setPaying] = useState<{ to: PayTo; account: WalletAccount }>()
-  /** The activity item whose detail is open. */
-  const [detail, setDetail] = useState<ActivityItem>()
+  /** The sheet a press on a page opened, one at a time: opening one replaces the one open. */
+  const [pageSheet, changeSheet] = useReducer(sheetAfter<PageSheet>, undefined)
+  const openSheet = (next: PageSheet) => changeSheet({ open: next })
+  /** Closes `sheet`, unless a sheet opened since has replaced it. */
+  const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
+  const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
+  const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
+  const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
+  const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
+  const asked = askedSheet?.request
   /** The scanner is open. */
   const [scanning, setScanning] = useState(false)
-  /** Receive's sheet: who the funds come from, then Add money's token, or the wallet to connect. */
-  const [receiving, setReceiving] = useState<"whom" | "addFunds" | "wallet">()
   /** The deposit whose recovery page is open. */
   const [recovering, setRecovering] = useState<ActivityItem>()
   /**
@@ -178,8 +198,6 @@ export function Root({
    * says the @tag is theirs, until dismissed.
    */
   const [setupFor, setSetupFor] = useState<string>()
-  /** Send's sheet: who the funds go to. */
-  const [sending, setSending] = useState(false)
   /** The token the deposit address page takes. */
   const [depositToken, setDepositToken] = useState<DepositToken>()
   /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
@@ -220,7 +238,9 @@ export function Root({
    * its own, since its @tag takes payments only once the first deposit registers it.
    */
   const onReceive = () =>
-    page.guest ? setSignUp(OFFERED) : setReceiving(unfunded(state?.account) ? "addFunds" : "whom")
+    page.guest
+      ? setSignUp(OFFERED)
+      : openSheet(unfunded(state?.account) ? { kind: "addFunds" } : { kind: "receive" })
 
   useEffect(() => {
     engine.start().catch((e: unknown) => setNotHosted(String(e)))
@@ -238,10 +258,8 @@ export function Root({
   const toWallet = () => {
     setTab("wallet")
     setOver(undefined)
-    setDetail(undefined)
+    if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
     setScanning(false)
-    setReceiving(undefined)
-    setSending(false)
     // The notice that the last sign-out left data behind stays until an account signs in.
     setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
   }
@@ -355,8 +373,7 @@ export function Root({
     setMayAskEarly(false)
     setKeptTurn("over")
     setMissed(undefined)
-    setReceiving(undefined)
-    setSending(false)
+    if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
     setSignIn(IDLE)
     setSignOut({ leaving: true, deleting: true })
     const out = afterSignOut(await engine.request("signOut", null))
@@ -395,26 +412,25 @@ export function Root({
     onShare(share)
   }
   const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
-  /** A closed pay sheet leaves no send for the page to prepare. */
+  const payOpen = !!paying
+  useEffect(() => {
+    if (!payOpen) return
+    // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
+    return () => void engine.request("prepareSend", {})
+  }, [engine, payOpen])
   const closePay = useCallback(() => {
-    setPaying(undefined)
-    void engine.request("prepareSend", {})
-  }, [engine])
+    if (paying) changeSheet({ close: paying })
+  }, [paying])
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
-    setPaying(undefined)
-    void engine.request("prepareSend", {})
+    if (paying) changeSheet({ close: paying })
     setTab("wallet")
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
-  }, [engine])
+  }, [paying])
   /** Where the wallet picker goes once a wallet connects: back to Add money, or to the page under it. */
-  const [afterWallet, setAfterWallet] = useState<"addFunds">()
-  const connectWallet = (back?: "addFunds") => {
-    setAfterWallet(back)
-    setReceiving("wallet")
-  }
-  const closeDetail = useCallback(() => setDetail(undefined), [])
+  const connectWallet = (back?: "addFunds") =>
+    openSheet(back ? { kind: "wallet", back } : { kind: "wallet" })
   const open = (next: Tab) => {
     setTab(next)
     setOver(undefined)
@@ -432,6 +448,13 @@ export function Root({
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
+  // iOS ended.
+  const account = screen.name === "home" ? screen.account : paying?.account
+  // The request's sheet follows its bubble, and goes once the request is no longer open.
+  const askedLine =
+    asked &&
+    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   const where: Where = { tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
@@ -440,7 +463,11 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          sheet: !!(paying || detail || scanning || receiving || sending || signUp),
+          sheet: !!(
+            (pageSheet?.kind === "request" ? askedLine?.request : pageSheet) ||
+            scanning ||
+            signUp
+          ),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -472,20 +499,18 @@ export function Root({
   }
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
-  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
-  // iOS ended.
-  const account = screen.name === "home" ? screen.account : paying?.account
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
-    setPaying({ to, account })
+    openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
-    draftSend(engine, to, { amount: to.amount ?? "", note: "" }, account.balance)
+    draftSend(engine, to, openingForm(to), account.balance)
   }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
   // The sheet follows its item as the page updates it.
-  const opened = detail && (account?.activity?.items.find(({ id }) => id === detail.id) ?? detail)
+  const opened =
+    detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
   // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
   // its page is already open.
   const them = opened && counterpartyOf(opened)
@@ -498,7 +523,7 @@ export function Root({
   const theirPage = (name: string, next: Over) => ({
     name,
     open: () => {
-      setDetail(undefined)
+      closeSheet(detail)
       setOver(next)
     },
   })
@@ -551,58 +576,75 @@ export function Root({
       <TxDetailSheet
         engine={engine}
         item={opened}
-        onClose={closeDetail}
+        onClose={() => closeSheet(detail)}
         contact={contact}
         onRecover={() => {
-          setDetail(undefined)
+          closeSheet(detail)
           setRecovering(opened)
           open("recover")
         }}
       />
-    ) : account && receiving ? (
+    ) : asked && askedLine?.request ? (
+      <RequestSheet
+        engine={engine}
+        line={askedLine}
+        request={askedLine.request}
+        who={asked.who}
+        canPay={asked.canPay}
+        onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
+        onClose={() => closeSheet(askedSheet)}
+      />
+    ) : account &&
+      (pageSheet?.kind === "receive" ||
+        pageSheet?.kind === "addFunds" ||
+        pageSheet?.kind === "wallet") ? (
       // One sheet for every step, so going back and forth moves inside it instead of presenting another.
-      <Sheet onClose={() => setReceiving(undefined)}>
-        {receiving === "whom" ? (
+      <Sheet onClose={() => closeSheet(pageSheet)}>
+        {pageSheet.kind === "receive" ? (
           <ReceiveSheet
-            onYourself={() => setReceiving("addFunds")}
+            onYourself={() => openSheet({ kind: "addFunds" })}
             onSomeoneElse={() => {
-              setReceiving(undefined)
+              closeSheet(pageSheet)
               openRequest()
             }}
-            onClose={() => setReceiving(undefined)}
+            onClose={() => closeSheet(pageSheet)}
           />
-        ) : receiving === "addFunds" ? (
+        ) : pageSheet.kind === "addFunds" ? (
           <AddFundsSheet
             engine={engine}
             onPick={(token) => {
-              setReceiving(undefined)
+              closeSheet(pageSheet)
               setDepositToken(token)
               open("deposit")
             }}
             wallet={wallet}
             onConnectWallet={() => connectWallet("addFunds")}
-            onBack={unfunded(state?.account) ? undefined : () => setReceiving("whom")}
-            onClose={() => setReceiving(undefined)}
+            onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
+            onClose={() => closeSheet(pageSheet)}
           />
         ) : (
           <WalletPickerSheet
-            onConnected={() => setReceiving(afterWallet)}
-            onBack={() => setReceiving(afterWallet)}
-            onClose={() => setReceiving(undefined)}
+            onConnected={() =>
+              pageSheet.back ? openSheet({ kind: pageSheet.back }) : closeSheet(pageSheet)
+            }
+            onBack={() =>
+              pageSheet.back ? openSheet({ kind: pageSheet.back }) : closeSheet(pageSheet)
+            }
+            onClose={() => closeSheet(pageSheet)}
           />
         )}
       </Sheet>
-    ) : account && sending ? (
+    ) : account && pageSheet?.kind === "send" ? (
       <SendSheet
         onYourself={() => {
-          setSending(false)
+          closeSheet(pageSheet)
           open("withdraw")
         }}
         onSomeoneElse={() => {
-          setSending(false)
+          closeSheet(pageSheet)
           openSend()
         }}
-        onClose={() => setSending(false)}
+        onClose={() => closeSheet(pageSheet)}
       />
     ) : !account && signUp ? (
       <SignUpSheet
@@ -654,9 +696,9 @@ export function Root({
         onSend={openSend}
         onPay={pay}
         onRequest={openRequest}
-        onDetail={setDetail}
+        onDetail={openDetail}
         onAction={(action) => {
-          if (action === "send") setSending(true)
+          if (action === "send") openSheet({ kind: "send" })
           else if (action === "receive") onReceive()
           else if (action === "scan") setScanning(true)
           else if (action === "contacts") openContacts()
@@ -688,7 +730,7 @@ export function Root({
                 address={over.address}
                 onBack={() => setOver(undefined)}
                 onSend={(address) => pay({ kind: "address", address })}
-                onOpen={setDetail}
+                onOpen={openDetail}
               />
             ) : (
               person &&
@@ -700,8 +742,9 @@ export function Root({
                   person={person}
                   onBack={() => setOver(undefined)}
                   onRemoved={openContacts}
-                  onSend={(tag) => pay({ kind: "tag", tag })}
-                  onOpen={setDetail}
+                  onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
+                  onOpen={openDetail}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
               )
             )
@@ -721,7 +764,7 @@ export function Root({
                           <SetupCard
                             engine={engine}
                             tag={tag}
-                            onAddMoney={() => setReceiving("addFunds")}
+                            onAddMoney={() => openSheet({ kind: "addFunds" })}
                           />
                         ) : null}
                         {tag && tagReady ? (
@@ -746,8 +789,8 @@ export function Root({
                   payment={paymentRow(payment, account?.activity, Date.now())}
                   guest={page.guest}
                   onReceive={onReceive}
-                  onSend={() => setSending(true)}
-                  onOpen={setDetail}
+                  onSend={() => openSheet({ kind: "send" })}
+                  onOpen={openDetail}
                   onViewAll={() => open("activity")}
                 />
               )}
@@ -755,7 +798,7 @@ export function Root({
                 <ActivityScreen
                   activity={account?.activity}
                   limit={shown}
-                  onOpen={setDetail}
+                  onOpen={openDetail}
                   onBack={() => open("wallet")}
                 />
               )}
@@ -821,7 +864,7 @@ export function Root({
                     if (!row) return undefined
                     return () => {
                       void engine.request("notificationsAction", { action: "open", id: item.id })
-                      setDetail(row)
+                      openDetail(row)
                     }
                   }}
                   onDismiss={(item) =>

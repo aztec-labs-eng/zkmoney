@@ -40,7 +40,7 @@ export function fakeL1Wallet(
     chainId: null,
     walletName: null,
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   }
   const on = (chain: number): L1WalletView => ({
     account,
@@ -48,7 +48,7 @@ export function fakeL1Wallet(
     chainId: chain,
     walletName,
     connecting: false,
-    reopening: false,
+    pickerOpen: false,
   })
   const state = memoryStore<L1WalletView>(connected ? on(chainId) : disconnected)
   const set = (change: Partial<L1WalletView>) => state.update((s) => ({ ...s, ...change }))
@@ -60,14 +60,16 @@ export function fakeL1Wallet(
 
   return {
     view: state.readonly,
-    async connectAnother(_open, _pickerOpen, signal) {
+    // The demo stands in for the connect picker: it shows while the fake wallet connects.
+    async connectAnother(signal) {
       const id = ++attempts
-      state.set({ ...disconnected, reopening: true })
+      state.set({ ...disconnected, pickerOpen: true })
       await answered()
-      if (signal?.aborted || id !== attempts || !state.get().reopening) return undefined
+      if (signal?.aborted || id !== attempts || !state.get().pickerOpen) return undefined
       state.set(on(chainId))
       return { account, chainId, walletName }
     },
+    pickerSeen: (open) => set({ pickerOpen: open }),
     disconnect: () => state.set(disconnected),
     async switchNetwork(next) {
       set({ connecting: true })

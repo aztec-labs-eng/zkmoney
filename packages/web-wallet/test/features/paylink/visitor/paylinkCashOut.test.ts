@@ -296,9 +296,9 @@ describe("cashOutLink", () => {
       await clearWithdrawals()
 
       readPaylinkEscrowNote.mockResolvedValue(note(LIMIT_ATOMIC + 1n))
-      await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toThrow(
-        `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
-      )
+      await expect(cashOutLink(deps(), "fragment-over-limit", RECIPIENT)).rejects.toMatchObject({
+        code: "paylink.overPublicLimit",
+      })
       expect(exitPaylinkWithVoucher).toHaveBeenCalledTimes(1)
       expect(
         [...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime),

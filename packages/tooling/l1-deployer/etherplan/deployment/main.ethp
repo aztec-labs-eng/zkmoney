@@ -253,3 +253,22 @@ module "sky" {
   skyEscrowFactoryCodeHash = each.value.skyEscrowFactoryCodeHash
   skyEscrowFactoryImplementationCodeHash = each.value.skyEscrowFactoryImplementationCodeHash
 }
+
+module "feePool" {
+  source = "../modules/features/fee-pool"
+  for_each = var.feePoolFeatures
+  mixer = each.value.mixer
+  owner = var.portalOwner
+  registry = var.registryAddress
+  rollupVersion = var.rollupVersion
+  rollup = each.value.rollup
+  fundedFpcBeneficiary = each.value.fundedFpcBeneficiary
+  feeAssetAddress = each.value.feeAssetAddress
+  feeAssetCodeHash = each.value.feeAssetCodeHash
+  minFundableBalance = each.value.minFundableBalance
+  amountPerPeriod = each.value.amountPerPeriod
+  period = each.value.period
+  idleTimeout = each.value.idleTimeout
+  activeUntil = each.value.activeUntil
+  reserve = each.value.reserve
+}

@@ -1,13 +1,13 @@
+import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { WalletError } from "@obsidion/front-core"
 import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
-import { NameTakenError } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
 
 const { claimErrorMessage } = onboardingErrors({
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 })
 
@@ -31,9 +31,15 @@ describe("claimErrorMessage", () => {
   })
 
   it("tells the three name refusals apart, and none of them borrows the conflict's deadline", () => {
-    const registered = claimErrorMessage(new NameTakenError("registered", "satoshi"))
-    const reserved = claimErrorMessage(new NameTakenError("reserved", "satoshi"))
-    const blocked = claimErrorMessage(new NameTakenError("blocked", "admin"))
+    const registered = claimErrorMessage(
+      new WalletError("name.registered", undefined, { data: { handle: "satoshi" } }),
+    )
+    const reserved = claimErrorMessage(
+      new WalletError("name.reserved", undefined, { data: { handle: "satoshi" } }),
+    )
+    const blocked = claimErrorMessage(
+      new WalletError("name.blocked", undefined, { data: { handle: "admin" } }),
+    )
 
     expect(registered).toContain("already belongs to an account")
     expect(reserved).toContain("another account's signup")

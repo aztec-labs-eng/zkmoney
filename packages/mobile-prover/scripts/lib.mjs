@@ -106,15 +106,31 @@ export function loadPin(name) {
   const pin = JSON.parse(readFileSync(file, "utf8"))
   const major = pin.aztecVersion.split(".")[0]
   const framework = `ZkmProverV${major}`
+  // The C entry points: prove, and the step and finish that stream a proof's steps as the PXE
+  // makes them.
+  const symbol = `zkm_prove_v${major}`
+  const streamStep = `zkm_stream_step_v${major}`
+  const streamFinish = `zkm_stream_finish_v${major}`
+  // The JNI names of the app's money.zk.walletengine.ZkmProverV<major> prove, step and finish.
+  const jni = `Java_money_zk_walletengine_${framework}_prove`
+  const jniStep = `Java_money_zk_walletengine_${framework}_step`
+  const jniFinish = `Java_money_zk_walletengine_${framework}_finish`
   return {
     ...pin,
     name,
     framework,
-    symbol: `zkm_prove_v${major}`,
-    // What Android's System.loadLibrary takes, and the JNI name of the app's
-    // money.zk.walletengine.ZkmProverV<major>.prove.
+    symbol,
+    streamStep,
+    streamFinish,
+    // What Android's System.loadLibrary takes.
     library: `zkm_prover_v${major}`,
-    jni: `Java_money_zk_walletengine_${framework}_prove`,
+    jni,
+    jniStep,
+    jniFinish,
+    // The only symbols each library exports. Android's also exports the C prove, which the
+    // parity test's Linux driver calls.
+    appleExports: [symbol, streamStep, streamFinish],
+    androidExports: [symbol, jni, jniStep, jniFinish],
     // The app's CRS folder, which the prover reads before it downloads what it lacks.
     crsFolder: `zkm-prover-v${major}-crs`,
   }
@@ -378,13 +394,15 @@ function buildBarretenberg(pin, slice) {
 
 const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`
 
-/** Writes the wrapper's header, for the pin's symbol, into `out`. */
+/** Writes the wrapper's header, with the pin's symbols, into `out`. */
 function writeHeader(pin, out) {
   const header = path.join(out, "zkm_prover.h")
   writeFileSync(
     header,
     readFileSync(path.join(pkg, "src/zkm_prover.h.in"), "utf8")
       .replaceAll("@ZKM_PROVE@", pin.symbol)
+      .replaceAll("@ZKM_STREAM_STEP@", pin.streamStep)
+      .replaceAll("@ZKM_STREAM_FINISH@", pin.streamFinish)
       .replaceAll("@AZTEC_VERSION@", pin.aztecVersion),
   )
   return header
@@ -399,7 +417,13 @@ function compileWrapper(pin, bb, out, source, defines = []) {
   const compile = bb.chonkApi.command
     .replaceAll(bb.chonkApi.output, quote(object))
     .replaceAll(bb.chonkApi.file, quote(path.join(pkg, "src", source)))
-  const flags = [`-I${quote(out)}`, `-DZKM_PROVE=${pin.symbol}`, ...defines].join(" ")
+  const flags = [
+    `-I${quote(out)}`,
+    `-DZKM_PROVE=${pin.symbol}`,
+    `-DZKM_STREAM_STEP=${pin.streamStep}`,
+    `-DZKM_STREAM_FINISH=${pin.streamFinish}`,
+    ...defines,
+  ].join(" ")
   run("sh", ["-c", `${compile} ${flags}`], { cwd: bb.chonkApi.directory, env: bb.env })
   return object
 }
@@ -422,7 +446,7 @@ const LIBCXX_SINCE = [
 ]
 
 /**
- * Links one slice's dynamic library into `out`, with only the entry point exported. Zig compiles
+ * Links one slice's dynamic library into `out`, with only the entry points exported. Zig compiles
  * the wrapper, with the command barretenberg's build uses for its own Chonk API file, so both
  * sides of the call agree on every flag. Xcode links, because Zig cannot link for iOS.
  */
@@ -462,7 +486,7 @@ export function linkSlice(pin, slice, installName, out) {
     api,
     bb.library,
     deflate,
-    `-Wl,-exported_symbol,_${pin.symbol}`,
+    ...pin.appleExports.map((name) => `-Wl,-exported_symbol,_${name}`),
     "-Wl,-dead_strip",
     `-Wl,-install_name,${installName}`,
   ])
@@ -470,8 +494,10 @@ export function linkSlice(pin, slice, installName, out) {
   const exported = read("xcrun", ["nm", "-gU", library])
     .split("\n")
     .map((line) => line.split(" ").pop())
-  if (exported.length !== 1 || exported[0] !== `_${pin.symbol}`)
-    throw new Error(`${library} exports ${exported.join(", ")}, not only _${pin.symbol}`)
+    .sort()
+  const expected = pin.appleExports.map((name) => `_${name}`).sort()
+  if (exported.join() !== expected.join())
+    throw new Error(`${library} exports ${exported.join(", ")}, not only ${expected.join(", ")}`)
 
   if (bb.minOs) {
     const imported = read("xcrun", ["nm", "-u", library]).split("\n")
@@ -495,7 +521,7 @@ const PAGE = 0x4000n
 
 /**
  * Checks a shared library that linkShared made, with the NDK's tools, and throws on the first
- * fault: it must export the two entry points and nothing else. An Android library must also need
+ * fault: it must export the pin's Android entry points and nothing else. An Android library must also need
  * no library but Android's system ones, align its segments for 16 KB pages, have no text
  * relocations, and have no ELF TLS segment below API 29. Returns what it read.
  */
@@ -510,9 +536,9 @@ export function checkShared(pin, library, minApi) {
     .split("\n")
     .filter(Boolean)
     .sort()
-  const expected = [pin.jni, pin.symbol].sort()
+  const expected = [...pin.androidExports].sort()
   if (exported.join() !== expected.join())
-    fail(`exports ${exported.join(", ")}, not only ${expected.join(" and ")}`)
+    fail(`exports ${exported.join(", ")}, not only ${expected.join(", ")}`)
   if (!minApi) return { exported }
 
   const dynamic = tool("llvm-readelf", ["--dynamic"])
@@ -556,7 +582,7 @@ export function checkShared(pin, library, minApi) {
  * Zig compiles the wrapper and its JNI entry as linkSlice does, and links against Android's API
  * stubs of the pin's minimum, with no symbol left undefined. Zig's libc++ goes into the library
  * whole: barretenberg compiled against its headers, which the NDK's libc++ does not match. A
- * version script keeps every symbol but the two entry points local, libc++'s with them.
+ * version script keeps every symbol but the entry points local, libc++'s with them.
  */
 export function linkShared(pin, slice, out) {
   const bb = buildBarretenberg(pin, slice)
@@ -569,17 +595,19 @@ export function linkShared(pin, slice, out) {
   cpSync(path.join(ndk.sysroot, "usr/include/jni.h"), path.join(out, "jni.h"))
   const objects = [
     compileWrapper(pin, bb, out, "zkm_prover.cpp"),
-    compileWrapper(pin, bb, out, "zkm_prover_jni.cpp", [`-DZKM_JNI_PROVE=${pin.jni}`]),
+    compileWrapper(pin, bb, out, "zkm_prover_jni.cpp", [
+      `-DZKM_JNI_PROVE=${pin.jni}`,
+      `-DZKM_JNI_STEP=${pin.jniStep}`,
+      `-DZKM_JNI_FINISH=${pin.jniFinish}`,
+    ]),
   ]
   // An archive, so the link takes the Chonk API and leaves the other commands out.
   const api = path.join(out, "libbb-api.a")
   run("zig", ["ar", "rcs", api, ...bb.apiObjects], { env: bb.env })
 
   const exports = path.join(out, "exports.map")
-  writeFileSync(
-    exports,
-    `{\n  global:\n    ${pin.symbol};\n    ${pin.jni};\n  local:\n    *;\n};\n`,
-  )
+  const global = pin.androidExports.map((name) => `    ${name};\n`).join("")
+  writeFileSync(exports, `{\n  global:\n${global}  local:\n    *;\n};\n`)
 
   // Zig has no Android libc of its own. This file points it at the NDK's, at the pin's API level.
   const env = { ...bb.env }

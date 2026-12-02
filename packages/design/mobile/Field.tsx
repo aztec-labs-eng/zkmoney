@@ -15,6 +15,7 @@ export interface FieldProps
     | "keyboardType"
     | "autoFocus"
     | "autoCapitalize"
+    | "editable"
   > {
   label: string
   /** Beside the label, at the other end: "Available: $12.00". */

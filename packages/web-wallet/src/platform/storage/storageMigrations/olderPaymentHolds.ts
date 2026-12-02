@@ -34,9 +34,5 @@ function entries(raw: string): Record<string, unknown> {
 }
 
 export function dropOlderPayments(key: string): void {
-  try {
-    localStorage.removeItem(key)
-  } catch (err) {
-    console.warn("[device] the older payment holds stay until the next load", err)
-  }
+  bestEffortSync("storage.unavailable", () => localStorage.removeItem(key), undefined)
 }

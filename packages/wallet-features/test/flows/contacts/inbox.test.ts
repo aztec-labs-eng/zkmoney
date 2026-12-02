@@ -1,8 +1,9 @@
 /**
- * The account's XMTP inbox over its client: a fresh installation's history import, the catch-up
- * gate, a received request's row, and what stopping the inbox leaves running; then the client
- * Service and the inbox Task over it, in a Runtime, and the sends that wait for the client. The
- * client is an in-memory fake; the stores are the real ones over memory.
+ * The account's XMTP inbox over its client: a fresh installation's history import and a received
+ * request's row, through its driver; then the client Service, the driver over it and the inbox's
+ * Tasks in a Runtime: the catch-up gate, the device-sync Tasks, what hiding the page stops, and the
+ * sends that wait for the client. The client is an in-memory fake; the stores are the real ones
+ * over memory.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -21,13 +22,14 @@ import {
   type IdentityView,
   type InboxConversation,
   type InboxMessage,
+  type InboxState,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
 import {
   messagingClient,
+  openInboxDriver,
   openMessaging,
   requestBroadcaster,
-  startInbox,
   type InboxInput,
   type MessagingClient,
   type MessagingPort,
@@ -141,11 +143,9 @@ const identity = (value: WalletIdentity | null) => ({
   ready: Promise.resolve(),
 })
 
-/** The inbox's input over in-memory stores; `ready` resolves once the inbox reads "ready". */
+/** The inbox's input over in-memory stores. */
 function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
   const db = openDatabase(memoryBackend())
-  let markReady!: () => void
-  const ready = new Promise<void>((resolve) => (markReady = resolve))
   const input: InboxInput = {
     networkId: "aztec-dev",
     identity: identity(BOB),
@@ -156,71 +156,28 @@ function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
     contacts: createContacts({ db, now: () => NOW }),
     xmtpCursors: createXmtpCursors({ db }),
     deviceSync: true,
-    historyImport: () => importHistory(client, console),
+    historyImport: () => importHistory(client),
     verifyTag: async (tag) => (tag === "alice" ? { xmtpAddress: ALICE_XMTP } : null),
     allowNonContactRequests: () => true,
-    onState: (state) => {
-      client.timeline.push(`state:${state}`)
-      if (state === "ready") markReady()
-    },
     now: () => NOW,
     ...overrides,
   }
-  return { input, ready }
+  return { input }
 }
 
-async function start(client: FakeClient, input: InboxInput) {
-  const inbox = await startInbox(client, new AbortController().signal, input)
-  stops.push(() => inbox.close())
-  return inbox
-}
+const open = (client: FakeClient, input: InboxInput) =>
+  openInboxDriver(client, new AbortController().signal, input)
 
-const states = (client: FakeClient) => client.timeline.filter((entry) => entry.startsWith("state:"))
-
-describe("startInbox", () => {
-  it("imports a fresh installation's history before the driver reads, then publishes its own once ready", async () => {
-    const client = fakeClient({ isFirstInstallation: true })
-    const { input, ready } = inputFor(client)
-
-    await start(client, input)
-    await ready
-
-    const order = [
-      "processSyncArchive",
-      "sendSyncRequest",
-      "state:catching-up",
-      "listConversations",
-      "state:ready",
-      "sendSyncArchive",
-    ].map((entry) => client.timeline.indexOf(entry))
-    expect(order).not.toContain(-1)
-    expect(order).toEqual([...order].sort((a, b) => a - b))
-  })
-
-  it.each([
-    { name: "an installation that isn't the first", deviceSync: true, publishes: true },
-    { name: "a network with no history server", deviceSync: false, publishes: false },
-  ])("$name imports no history", async ({ deviceSync, publishes }) => {
-    const client = fakeClient({ isFirstInstallation: !deviceSync })
-    const { input, ready } = inputFor(client, { deviceSync })
-
-    await start(client, input)
-    await ready
-
-    expect(client.timeline).not.toContain("processSyncArchive")
-    expect(client.timeline).not.toContain("sendSyncRequest")
-    expect(client.timeline.includes("sendSyncArchive")).toBe(publishes)
-  })
-
+describe("openInboxDriver", () => {
   it.each([
     { name: "a named account stores it, stamped no later than the device's clock", account: BOB },
     { name: "a nameless account stores nothing", account: { ...BOB, handle: undefined } },
   ])("a request delivered to $name", async ({ account }) => {
     const client = fakeClient({ messages: [aliceRequest] })
-    const { input, ready } = inputFor(client, { identity: identity(account) })
+    const { input } = inputFor(client, { identity: identity(account) })
 
-    await start(client, input)
-    await ready
+    const driver = await open(client, input)
+    await driver.pollOnce()
 
     const stored = await input.requests.get("req-1")
     if (!account.handle) return expect(stored).toBeUndefined()
@@ -233,7 +190,7 @@ describe("startInbox", () => {
     })
   })
 
-  it("a history import that lands after the inbox started reads every conversation again, so an older request in it shows up", async () => {
+  it("a history import that lands after the driver is built reads every conversation again, so an older request in it shows up", async () => {
     vi.useFakeTimers()
     vi.spyOn(console, "warn").mockImplementation(() => {})
     const messages = [aliceRequest]
@@ -248,42 +205,21 @@ describe("startInbox", () => {
       })
     const { input } = inputFor(client)
 
-    const started = start(client, input)
+    const opened = open(client, input)
     await vi.advanceTimersByTimeAsync(XMTP_CREATE_CLIENT_TIMEOUT_MS)
-    await started
+    const driver = await opened
+    await driver.pollOnce()
     expect(await input.requests.get("req-1")).toBeDefined()
     expect(await input.requests.get("req-0")).toBeUndefined()
 
     land()
-    await vi.advanceTimersByTimeAsync(5_000)
+    await vi.advanceTimersByTimeAsync(0)
+    await driver.pollOnce()
 
     expect(await input.requests.get("req-0")).toMatchObject({
       contactTag: "alice",
       status: "pending",
     })
-  })
-
-  it("a history import that lands inside its bound has the inbox read each conversation from its start once", async () => {
-    vi.useFakeTimers()
-    const client = fakeClient({ isFirstInstallation: true, messages: [aliceRequest] })
-    const from: bigint[] = []
-    const { messagesAfter, messagesAfterLocal } = client
-    client.messagesAfter = (conversation, sentNs) => {
-      from.push(BigInt(sentNs))
-      return messagesAfter(conversation, sentNs)
-    }
-    client.messagesAfterLocal = (conversation, sentNs) => {
-      from.push(BigInt(sentNs))
-      return messagesAfterLocal(conversation, sentNs)
-    }
-    const { input } = inputFor(client)
-
-    await start(client, input)
-    await vi.advanceTimersByTimeAsync(3 * 60_000)
-
-    expect(client.timeline).toContain("processSyncArchive")
-    expect(from.length).toBeGreaterThan(2)
-    expect(from.filter((sentNs) => sentNs === 0n)).toHaveLength(1)
   })
 
   it("an abort during the history import throws before the driver reads", async () => {
@@ -292,141 +228,23 @@ describe("startInbox", () => {
     const controller = new AbortController()
     controller.abort()
 
-    await expect(startInbox(client, controller.signal, input)).rejects.toMatchObject({
+    await expect(openInboxDriver(client, controller.signal, input)).rejects.toMatchObject({
       code: "aborted",
     })
 
     expect(client.timeline).not.toContain("listConversations")
-    expect(states(client)).toEqual([])
-  })
-
-  it("an abort while the driver starts reads idle, stops its loops, leaves the client open and throws", async () => {
-    vi.useFakeTimers()
-    const client = fakeClient()
-    const { input } = inputFor(client)
-    const controller = new AbortController()
-    controller.abort()
-
-    await expect(startInbox(client, controller.signal, input)).rejects.toThrow("abandoned")
-    await vi.advanceTimersByTimeAsync(0)
-    const stopped = client.timeline.length
-    await vi.advanceTimersByTimeAsync(20 * 60_000)
-
-    expect(states(client)).toEqual(["state:catching-up", "state:idle"])
-    expect(client.timeline.slice(stopped)).toEqual([])
-    expect(client.closed).toBe(false)
-  })
-
-  it("an abandoned start stops only its own driver, and a later inbox reads its own client", async () => {
-    vi.useFakeTimers()
-    const first = fakeClient()
-    const second = fakeClient()
-    const { input } = inputFor(first, { deviceSync: false })
-    let release!: () => void
-    const loaded = new Promise<void>((resolve) => (release = resolve))
-    const controller = new AbortController()
-
-    const abandoned = startInbox(first, controller.signal, {
-      ...input,
-      xmtpCursors: {
-        load: () => loaded.then(() => input.xmtpCursors.load()),
-        save: (map) => input.xmtpCursors.save(map),
-      },
-    })
-    const later = start(second, inputFor(second, { deviceSync: false }).input)
-    controller.abort()
-    release()
-    await expect(abandoned).rejects.toThrow("abandoned")
-    await later
-    await vi.advanceTimersByTimeAsync(0)
-    const firstCalls = first.timeline.length
-    const secondCalls = second.timeline.length
-    await vi.advanceTimersByTimeAsync(20 * 60_000)
-
-    expect(first.timeline.slice(firstCalls)).toEqual([])
-    expect(second.timeline.slice(secondCalls)).toContain("syncAllConversations")
-  })
-
-  it("a wedged catch-up drain still reads ready after two minutes", async () => {
-    vi.useFakeTimers()
-    const client = fakeClient({ wedged: true })
-    const { input } = inputFor(client)
-
-    await start(client, input)
-    await vi.advanceTimersByTimeAsync(119_000)
-    expect(states(client)).toEqual(["state:catching-up"])
-
-    await vi.advanceTimersByTimeAsync(1_000)
-    expect(states(client)).toEqual(["state:catching-up", "state:ready"])
-  })
-
-  it("closing before the catch-up completes never reads ready or publishes", async () => {
-    vi.useFakeTimers()
-    const client = fakeClient({ wedged: true })
-    const { input } = inputFor(client)
-
-    const inbox = await start(client, input)
-    inbox.close()
-    await vi.advanceTimersByTimeAsync(3 * 60_000)
-
-    expect(states(client)).toEqual(["state:catching-up", "state:idle"])
-    expect(client.timeline).not.toContain("sendSyncArchive")
-    expect(client.closed).toBe(false)
-  })
-
-  it("closing stops every loop it started and leaves the client to its Service", async () => {
-    vi.useFakeTimers()
-    const client = fakeClient()
-    const { input } = inputFor(client)
-
-    const inbox = await start(client, input)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(states(client)).toEqual(["state:catching-up", "state:ready"])
-    const running = client.timeline.length
-    await vi.advanceTimersByTimeAsync(20 * 60_000)
-    expect(client.timeline.slice(running)).toEqual(
-      expect.arrayContaining([
-        "syncAllConversations",
-        "syncAllDeviceSyncGroups",
-        "sendSyncArchive",
-      ]),
-    )
-
-    inbox.close()
-    const closed = client.timeline.length
-    await vi.advanceTimersByTimeAsync(20 * 60_000)
-
-    expect(client.timeline.slice(closed)).toEqual([])
-    expect(client.closed).toBe(false)
-  })
-
-  it("an inbox whose run aborts while it catches up never reads ready, and its catch-up wait ends with the run", async () => {
-    vi.useFakeTimers()
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const client = fakeClient({ wedged: true })
-    const { input } = inputFor(client, { deviceSync: false })
-    const run = new AbortController()
-
-    const inbox = await startInbox(client, run.signal, input)
-    run.abort()
-    await vi.advanceTimersByTimeAsync(0)
-    expect(states(client)).toEqual(["state:catching-up"])
-
-    inbox.close()
-    await vi.advanceTimersByTimeAsync(3 * 60_000)
-    const logged = warn.mock.calls.flat().map(String)
-    expect(logged.some((line) => line.includes("catch-up drain timed out"))).toBe(false)
   })
 })
 
 /**
  * The account's messaging over `builds`, one fake client per build, in a Runtime: `shown` stands for
- * the page showing with the first balance read.
+ * the page showing with the first balance read. Each catch-up state goes onto `timeline`.
  */
 function messagingFor(
   builds: (() => Promise<MessagingClient>)[],
   port: Partial<MessagingPort> = {},
   over: Partial<MessagingSession> = {},
+  timeline: string[] = [],
 ) {
   const first = fakeClient({ messages: [aliceRequest] })
   const { input } = inputFor(first, { deviceSync: false })
@@ -446,7 +264,13 @@ function messagingFor(
       account: fixed("account", {}),
       wallet: fixed("wallet", { networkId: "aztec-dev" }),
       when: shown.readonly,
-      xmtpCatchUp: catchUp,
+      xmtpCatchUp: {
+        ...catchUp,
+        set: (state: InboxState) => {
+          timeline.push(`state:${state}`)
+          catchUp.set(state)
+        },
+      },
       xmtpInbox: createXmtpInbox({ db: openDatabase(memoryBackend()) }),
       identity: input.identity,
       contacts: input.contacts,
@@ -458,13 +282,14 @@ function messagingFor(
     },
   )
   const runtime = sessions(startRuntime)
-  runtime.tasks.push(messaging.inbox)
+  runtime.tasks.push(...messaging.tasks)
   runtime.start()
   stops.push(() => {
     runtime.end()
     messaging.client.close()
   })
-  return { messaging, shown, catchUp: catchUp.readonly, requests: input.requests }
+  const states = () => timeline.filter((entry) => entry.startsWith("state:"))
+  return { messaging, shown, catchUp: catchUp.readonly, requests: input.requests, states }
 }
 
 describe("openMessaging", () => {
@@ -477,6 +302,181 @@ describe("openMessaging", () => {
 
     expect(catchUp.get()).toBe("ready")
     expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
+  })
+
+  it("holds a request whose sender can't be read, and the next probe delivers it", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const client = fakeClient({ messages: [aliceRequest] })
+    client.getDmPeerAddresses = vi
+      .fn(client.getDmPeerAddresses)
+      .mockRejectedValueOnce(new Error("offline"))
+    const { catchUp, requests } = messagingFor([async () => client])
+
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(catchUp.get()).toBe("ready")
+    expect(await requests.get("req-1")).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await requests.get("req-1")).toMatchObject({ contactTag: "alice", status: "pending" })
+  })
+
+  it("imports a fresh installation's history before the inbox reads, then publishes its own once ready", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: true })
+    const { states } = messagingFor([async () => client], { deviceSync: true }, {}, client.timeline)
+
+    await vi.advanceTimersByTimeAsync(0)
+
+    const order = [
+      "processSyncArchive",
+      "sendSyncRequest",
+      "listConversations",
+      "state:ready",
+      "sendSyncArchive",
+    ].map((entry) => client.timeline.indexOf(entry))
+    expect(order).not.toContain(-1)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(states()).toEqual(["state:catching-up", "state:ready"])
+  })
+
+  it.each([
+    { name: "an installation that isn't the first", deviceSync: true, publishes: true },
+    { name: "a network with no history server", deviceSync: false, publishes: false },
+  ])("$name imports no history", async ({ deviceSync, publishes }) => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: !deviceSync })
+    const { catchUp } = messagingFor([async () => client], { deviceSync })
+
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(catchUp.get()).toBe("ready")
+    expect(client.timeline).not.toContain("processSyncArchive")
+    expect(client.timeline).not.toContain("sendSyncRequest")
+    expect(client.timeline.includes("sendSyncArchive")).toBe(publishes)
+  })
+
+  it("syncs device history only once a fresh installation's import has landed and the driver is built", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: true })
+    let land = () => {}
+    client.processSyncArchive = () => new Promise<void>((resolve) => (land = resolve))
+    messagingFor([async () => client], { deviceSync: true })
+    const syncs = () =>
+      client.timeline.filter((entry) => entry === "syncAllDeviceSyncGroups").length
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(syncs()).toBe(1)
+
+    land()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(syncs()).toBe(2)
+  })
+
+  it("a history import that lands inside its bound has the inbox read each conversation from its start once", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient({ isFirstInstallation: true, messages: [aliceRequest] })
+    const from: bigint[] = []
+    const { messagesAfter, messagesAfterLocal } = client
+    client.messagesAfter = (conversation, sentNs) => {
+      from.push(BigInt(sentNs))
+      return messagesAfter(conversation, sentNs)
+    }
+    client.messagesAfterLocal = (conversation, sentNs) => {
+      from.push(BigInt(sentNs))
+      return messagesAfterLocal(conversation, sentNs)
+    }
+    messagingFor([async () => client], { deviceSync: true })
+
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+
+    expect(client.timeline).toContain("processSyncArchive")
+    expect(from.length).toBeGreaterThan(2)
+    expect(from.filter((sentNs) => sentNs === 0n)).toHaveLength(1)
+  })
+
+  it("reads stopped, and starts none of its Tasks, when the saved cursors don't load", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ messages: [aliceRequest] })
+    const { states } = messagingFor(
+      [async () => client],
+      { deviceSync: true },
+      {
+        xmtpCursors: {
+          load: () => Promise.reject(new Error("cursors unreadable")),
+          save: async () => {},
+        },
+      },
+      client.timeline,
+    )
+
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+
+    expect(states()).toEqual(["state:stopped"])
+    expect(client.timeline.filter((entry) => !entry.startsWith("state:"))).toEqual([])
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it("a wedged catch-up drain still reads ready after two minutes", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ wedged: true })
+    const { states } = messagingFor([async () => client])
+
+    await vi.advanceTimersByTimeAsync(119_000)
+    expect(states()).toEqual(["state:catching-up"])
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(states()).toEqual(["state:catching-up", "state:ready"])
+  })
+
+  it("while shown, the inbox probes, sweeps, syncs device history and publishes its own; hiding the page stops all of it", async () => {
+    vi.useFakeTimers()
+    const client = fakeClient()
+    const { catchUp, shown } = messagingFor([async () => client, async () => fakeClient()], {
+      deviceSync: true,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(catchUp.get()).toBe("ready")
+    const running = client.timeline.length
+
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+    const ran = client.timeline.slice(running)
+    expect(ran).toEqual(
+      expect.arrayContaining([
+        "syncAllConversations",
+        "messagesAfter",
+        "syncAllDeviceSyncGroups",
+        "sendSyncArchive",
+      ]),
+    )
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(0)
+    const hidden = client.timeline.length
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
+
+    expect(client.timeline.slice(hidden)).toEqual([])
+  })
+
+  it("hiding the page while the inbox catches up never reads ready or publishes, and the catch-up wait ends with it", async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = fakeClient({ wedged: true })
+    const { shown, states } = messagingFor([async () => client, async () => fakeClient()], {
+      deviceSync: true,
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states()).toEqual(["state:catching-up"])
+
+    shown.set(false)
+    await vi.advanceTimersByTimeAsync(3 * 60_000)
+
+    expect(states()).toEqual(["state:catching-up", "state:idle"])
+    expect(client.timeline).not.toContain("sendSyncArchive")
+    const logged = warn.mock.calls.flat().map(String)
+    expect(logged.some((line) => line.includes("catch-up drain timed out"))).toBe(false)
   })
 
   it("hiding the page stops the inbox and closes the client; showing it builds a new one and a fresh inbox", async () => {
@@ -546,6 +546,29 @@ describe("openMessaging", () => {
     expect(catchUp.get()).toBe("ready")
     expect(second.timeline).toContain("listConversations")
   })
+
+  it.each(["syncAllDeviceSyncGroups", "sendSyncArchive", "syncAllConversations"] as const)(
+    "a %s call that stalls ends with its run when the page hides, and the next client makes it",
+    async (call) => {
+      vi.useFakeTimers()
+      const first = fakeClient()
+      first[call] = () => new Promise<never>(() => {})
+      const second = fakeClient()
+      const { catchUp, shown } = messagingFor([async () => first, async () => second], {
+        deviceSync: true,
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(catchUp.get()).toBe("ready")
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      shown.set(false)
+      await vi.advanceTimersByTimeAsync(0)
+      shown.set(true)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(second.timeline).toContain(call)
+    },
+  )
 
   it("a history import that stalls past its bound is logged, and the inbox starts without it", async () => {
     vi.useFakeTimers()

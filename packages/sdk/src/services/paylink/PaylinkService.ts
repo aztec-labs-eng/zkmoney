@@ -652,6 +652,8 @@ export class PaylinkService extends ServiceBase {
     )
     const contract = Contract.at(instance.address, artifact, this.wallet)
     const deposit = await escrowDepositTx(this.wallet, instance)
+    // The deposit may be newer than this wallet's anchor, and every read of the escrow needs it.
+    if (deposit) await this.wallet.syncPastTx(deposit.txHash)
     return { contract, instance, keys, depositTxHash: deposit?.txHash }
   }
 

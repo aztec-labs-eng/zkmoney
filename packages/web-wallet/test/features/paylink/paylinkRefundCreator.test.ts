@@ -85,9 +85,9 @@ afterEach(closeTestSession)
 
 describe("recoverSponsoredLink", () => {
   it("refuses a refund by an account that did not make the link, before proving or recording", async () => {
-    await expect(recoverSponsoredLink(deps(TWO_KEY), "frag")).rejects.toThrow(
-      "Only the account that made this link can take it back",
-    )
+    await expect(recoverSponsoredLink(deps(TWO_KEY), "frag")).rejects.toMatchObject({
+      code: "paylink.notCreator",
+    })
     expect(refund).not.toHaveBeenCalled()
     expect(await openTestSession().transfers.all()).toHaveLength(1)
   })

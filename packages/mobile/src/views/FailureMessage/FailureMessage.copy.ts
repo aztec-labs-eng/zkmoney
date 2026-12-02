@@ -13,10 +13,17 @@ export const copy: FailureCopy = {
       "This phone has no screen lock, which a passkey needs. Set one in Settings, then try again.",
     "contact.unregistered": "No account uses that @tag.",
     // Proposed copy, pending review: the web wallet's words for a payee who has not upgraded.
-    "contact.notUpgraded": "They haven't upgraded yet. You can pay them once they upgrade.",
+    "contact.notUpgraded": "They haven't upgraded yet. Try again once they do.",
     "contact.unavailable": "Requests need a @tag, and this passkey carries none.",
     "sponsorship.paused": "Payments aren't available on this network yet.",
     "sponsorship.feesTooHigh": "Network fees are too high right now. Your money wasn't sent.",
+    // Proposed copy, pending review: a request to a contact that didn't reach them. No money moves.
+    "contact.cannotReceive":
+      "This contact can't receive requests yet. Share a request link from Receive instead.",
+    "request.undelivered": "Your request didn't reach them. Try again.",
+    "messaging.failed": "zk.money couldn't get ready to send requests yet. Try again in a minute.",
+    "messaging.unsupported":
+      "This phone can't send requests to contacts. Share a request link from Receive instead.",
   },
   unreachable: "zk.money can't reach the network. Check your connection and try again.",
   fallback: "Something went wrong.",

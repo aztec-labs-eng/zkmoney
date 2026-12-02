@@ -25,8 +25,10 @@ export interface L1WalletView {
   /** Connector name for display ("Deposit from Rainbow"). */
   walletName: string | null
   connecting: boolean
-  /** A `connectAnother` dropped the wallet and is opening the connect picker. */
-  reopening: boolean
+  /** The connect picker shows, or a `connectAnother` asked for it and it has not shown yet. */
+  pickerOpen: boolean
+  /** The ask the page opens the connect picker for: set until the picker shows for it. */
+  reopen?: number
 }
 
 /** The wallet a `connectAnother` connected. */
@@ -40,16 +42,14 @@ export interface ConnectedWallet {
 export interface L1Wallet {
   view: ReadonlyStore<L1WalletView>
   /**
-   * Drops the connected wallet and awaits `open`, the connect picker's opener. Resolves with the
-   * next wallet that connects while `pickerOpen()` (the latest render's picker, or the connect it
-   * started); undefined when one connects with the picker closed, a later `connectAnother`
-   * replaced this one, or `signal` aborted.
+   * Drops the connected wallet and asks the page for the connect picker. Resolves with the next
+   * wallet that connects while the picker is asked for, shows, or has a connect out; undefined
+   * when the picker closes with no wallet and no connect out, a later `connectAnother` replaced
+   * this one, or `signal` aborted.
    */
-  connectAnother(
-    open: () => void | Promise<void>,
-    pickerOpen: () => boolean,
-    signal?: AbortSignal,
-  ): Promise<ConnectedWallet | undefined>
+  connectAnother(signal?: AbortSignal): Promise<ConnectedWallet | undefined>
+  /** The page's connect picker opened or closed. */
+  pickerSeen(open: boolean): void
   /** Drops the wagmi session. The wallet itself stays permitted until the user revokes it. */
   disconnect(): void
   /** Switches the wallet to `chainId` (the connector adds it when missing); true once switched. */

@@ -93,6 +93,7 @@ const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: t
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
+  chats: memoryStore({ byTag: {}, complete: true }).readonly,
   madeLink: () => undefined,
 })
 
@@ -142,6 +143,11 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     removeContact: () => Promise.resolve(null),
     renameL1Wallet: () => Promise.resolve(null),
   },
+  requests: {
+    declineRequest: () => Promise.resolve(true),
+    cancelRequest: () => Promise.resolve(true),
+    remindRequest: () => Promise.resolve(true),
+  },
   deposits: {
     tokens: () => Promise.resolve([]),
     address: () => Promise.reject(new Error("no deposit address")),
@@ -154,6 +160,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
   // A claim's Session: no test here opens a link that reads it.
@@ -968,6 +975,7 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       tag,
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
+      askContact: () => Promise.resolve(),
       now: Date.now,
     })
 
@@ -1329,6 +1337,7 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    { method: "requestFromContact", params: '{"amount":"5","tag":"bob"}', value: null },
     { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
     const page = (open = running(holding(account())))
@@ -1340,6 +1349,26 @@ describe("engine payments", () => {
     })
     await page.request("signIn", SIGN_IN)
     expect(await page.request(method, params)).toEqual({ ok: true, value })
+  })
+
+  it("stops a request to a contact once the page that asked it closes", async () => {
+    const page = (open = running(
+      holding(
+        account({
+          requestFromContact: (_request, signal) =>
+            new Promise((_resolve, reject) =>
+              signal.addEventListener("abort", () =>
+                reject(new WalletError("aborted", "the contact page closed")),
+              ),
+            ),
+        }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const asked = page.request("requestFromContact", '{"amount":"5","tag":"bob"}')
+    expect(await page.request("abandonContactRequest", "null")).toEqual({ ok: true, value: null })
+    expect(await asked).toMatchObject({ ok: false, failure: { code: "aborted" } })
   })
 
   it("serves the payment's steps as a Store, beside the Session's Operations", async () => {
@@ -1469,6 +1498,22 @@ describe("engine payments", () => {
     await page.request("signIn", SIGN_IN)
     await page.request("send", JSON.stringify({ amount: "5", tag: " @Bob " }))
     expect(run(page)?.tag).toBe("bob")
+  })
+
+  it("keeps the contact's request a failed send paid, and a queued one's, for Try again", async () => {
+    const db = openDatabase(memoryBackend())
+    const held = account({
+      queued: await openQueued(db),
+      bridged: bridged({ send: () => Promise.reject(new WalletError("tx.failed")) }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const pays = { amount: "5", tag: "bob", requestId: "r1" }
+    expect(await page.request("send", JSON.stringify(pays))).toMatchObject({ ok: false })
+    expect(run(page)).toMatchObject({ ...pays, failure: { code: "tx.failed" } })
+    await page.request("queueAction", JSON.stringify({ action: "hold", kind: "send", ...pays }))
+    expect((await openQueued(db)).dropped.get()).toEqual({ kind: "send", ...pays })
   })
 
   it("carries a paylink's address as soon as its flow names it", async () => {

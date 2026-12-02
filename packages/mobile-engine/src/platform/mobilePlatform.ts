@@ -62,11 +62,8 @@ export function memoryTabStash(): TabStash {
 function pageErrors(usage: Pick<Usage, "report">, origin: string): PlatformErrors {
   return {
     logoutFailed: (error) => log.error(`sign-out failed: ${toFailure(error).code}`),
-    // A page serves one account, and a sign-out reloads it.
-    sessionChanged: () => new WalletError("invariant", "the session changed"),
     passkeyMismatch: () => new WalletError("passkey.unasked", "another passkey answered"),
     report: (error, context) => log.error(`${context}: ${toFailure(error).code}`),
-    notice: ({ title }) => log.warn(title),
     send: (report) => usage.report({ ...report, origin }),
     message: (error) => toFailure(error).code,
     words: () => undefined,

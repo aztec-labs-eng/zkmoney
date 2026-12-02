@@ -1,11 +1,11 @@
 // @vitest-environment node
 // The sign-in's pure readings: the card and code each failure and each pinned miss gets.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import { PasskeyEnvelopeError, StoredAddressMismatchError, WalletError } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
-import { PasskeySetUnreadError } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import {
   classifyEntryFailure,
   pinnedMiss,
@@ -19,7 +19,7 @@ import { browserAuthErrors } from "../../../src/platform/browserPlatform"
 import { testAnalytics } from "../../support/analytics"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 
@@ -75,7 +75,7 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "a passkey set too large to read",
-      () => new PasskeySetUnreadError(),
+      () => new WalletError("passkey.setUnread"),
       "enter",
       { refusal: { name: "PasskeySetUnreadError" } },
     ],

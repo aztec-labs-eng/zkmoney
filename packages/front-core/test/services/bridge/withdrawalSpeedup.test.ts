@@ -251,10 +251,10 @@ describe("WithdrawalSpeedupEstimator", () => {
 
   it("falls back when there are too few partial-proof samples", async () => {
     const node = mockNode(6 * EPOCH_SLOTS + 10, lastOf(5))
-    const estimator = new WithdrawalSpeedupEstimator({
-      node,
-      publicClient: mockClient(FULL_PROOFS),
-    })
+    const estimator = new WithdrawalSpeedupEstimator(
+      { node, publicClient: mockClient(FULL_PROOFS) },
+      { now: () => Math.floor(Date.now() / 1000) },
+    )
     expect(await estimator.calibrate()).toEqual({
       ...DEFAULT_PROOF_LATENCY,
       fullProofSeconds: 900,
@@ -268,7 +268,10 @@ describe("WithdrawalSpeedupEstimator", () => {
       { checkpoint: 5, at: start(1) },
       { checkpoint: 5 + MAX_RPC_CHECKPOINTS_DATA_LEN, at: start(7) },
     ]
-    await new WithdrawalSpeedupEstimator({ node, publicClient: mockClient(proofs) }).calibrate()
+    await new WithdrawalSpeedupEstimator(
+      { node, publicClient: mockClient(proofs) },
+      { now: () => Math.floor(Date.now() / 1000) },
+    ).calibrate()
     expect(node.getCheckpointsData).toHaveBeenCalledWith({
       from: 7,
       limit: MAX_RPC_CHECKPOINTS_DATA_LEN,
@@ -285,7 +288,7 @@ describe("WithdrawalSpeedupEstimator", () => {
     ]
     const estimator = new WithdrawalSpeedupEstimator(
       { node, publicClient: mockClient(proofs) },
-      { minSamples: 1 },
+      { minSamples: 1, now: () => Math.floor(Date.now() / 1000) },
     )
     expect(await estimator.calibrate()).toEqual({
       fullProofSeconds: 1000,

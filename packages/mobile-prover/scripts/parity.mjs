@@ -287,7 +287,7 @@ for (const flow of flows) {
 console.table(results)
 for (const { abi, minimumApi, exported, needed, alignments } of androidChecks)
   console.log(
-    `${abi} (API ${minimumApi}+) exports ${exported.join(" and ")}, needs ${needed.join(
+    `${abi} (API ${minimumApi}+) exports ${exported.join(", ")}, needs ${needed.join(
       " and ",
     )}, and aligns its load segments to ${alignments.join(", ")}`,
   )

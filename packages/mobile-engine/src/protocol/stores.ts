@@ -1,6 +1,6 @@
 // The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
 import type { EngineActivity } from "./activity"
-import type { EngineContacts } from "./contacts"
+import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim } from "./links"
 import type { EngineNotifications } from "./notifications"
@@ -41,6 +41,7 @@ export interface BridgedStores {
    */
   notifications: EngineNotifications
   contacts: EngineContacts
+  chats: EngineChats
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
   /**
@@ -71,9 +72,9 @@ export interface StoreRequests {
 export interface BridgedActions {
   /**
    * wallet-features' `sendToContact`: sends the amount to the account `tag` names, and adds them to
-   * the contact book. It asks the app for one signature.
+   * the contact book. It asks the app for one signature. `requestId` names the request it pays.
    */
-  send: { params: Payment & TagQuery; result: Sent }
+  send: { params: Payment & TagQuery & { requestId?: string }; result: Sent }
   /**
    * wallet-features' `createSponsoredLink`: puts the amount in a link that whoever holds it can
    * claim. It asks for one signature.

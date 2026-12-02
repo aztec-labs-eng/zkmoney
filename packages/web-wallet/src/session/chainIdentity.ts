@@ -9,26 +9,20 @@ import {
   readNodeIdentity,
 } from "@obsidion/front-core"
 import { readPortalChainIdentity } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
 import { assertL1RpcSimulates } from "@obsidion/core/oxide"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { Hex, PublicClient } from "viem"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
-import { NodeUnreachableError } from "../platform/wallet"
+import { nodeUnreachable } from "../platform/wallet"
 
 /**
- * The config profile's rollup version is not the pinned one. The wallet database is named after the
- * profile's version and the PXE store after the pinned identity, so booting would split wallet state.
+ * Refuses a pinned identity the profile disagrees with, and reports the skew. The wallet database is
+ * named after the profile's version and the PXE store after the pinned identity, so booting would
+ * split wallet state.
  */
-export class ProfileRollupSkewError extends Error {
-  constructor(readonly profile: string, readonly pinned: string) {
-    super(`config profile says rollupVersion ${profile}, the wallet is pinned to ${pinned}`)
-    this.name = "ProfileRollupSkewError"
-  }
-}
-
-/** Refuses a pinned identity the profile disagrees with, and reports the skew. */
 function assertProfileAgrees(
   analytics: Analytics,
   config: WebWalletConfig,
@@ -40,18 +34,22 @@ function assertProfileAgrees(
     profile_version: Number(skew.profile),
     l1_version: Number(skew.l1),
   })
-  throw new ProfileRollupSkewError(skew.profile, skew.l1)
+  throw new WalletError(
+    "config.rollupSkew",
+    `config profile says rollupVersion ${skew.profile}, the wallet is pinned to ${skew.l1}`,
+    { data: { profile: skew.profile, pinned: skew.l1 } },
+  )
 }
 
 /**
- * The L1 and node reads `verifiedIdentity` judges, the node's failing as `NodeUnreachableError`.
+ * The L1 and node reads `verifiedIdentity` judges, the node's failing as `node.unreachable`.
  * They fire no events, so a boot can start them before consent is bound.
  */
 export function identityReads(config: WebWalletConfig, l1: PublicClient, node: AztecNode) {
   return Promise.allSettled([
     readPortalChainIdentity(l1, config.oxideProfile.portal as Hex, config.l1ChainId),
     readNodeIdentity(node).catch((cause: unknown) => {
-      throw new NodeUnreachableError(cause)
+      throw nodeUnreachable(cause)
     }),
   ])
 }
