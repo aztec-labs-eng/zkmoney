@@ -25,7 +25,7 @@ import {
   withdrawKind,
   lapTimer,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -231,7 +231,7 @@ export function SwapExitModal({
       }
       if (prompt.cancelled(request) || isPasskeyCancelled(e) || isWalletRejection(e)) return
       const scope = next === "execute" ? "withdrawal:swap-execute" : "withdrawal:swap-recover"
-      analytics.fireEvent("action_failed", { action: scope, code: failureCode(e) })
+      actionFailed(analytics.fireEvent, scope, e)
       session.page.platform.errors.report(
         e,
         next === "execute" ? "withdrawal:swap" : "withdrawal:recovery",
