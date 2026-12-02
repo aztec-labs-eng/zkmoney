@@ -1402,12 +1402,17 @@ describe("stream fast-path (Unit 4)", () => {
 
   it("rejects when the stream fails to open", async () => {
     const xmtp = buildFakeXmtp({ conversations: [] })
+    const offline = new Error("offline")
     xmtp.subscribeAllMessages = async () => {
-      throw new Error("offline")
+      throw offline
     }
     const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
 
-    await expect(driver.stream(new AbortController().signal)).rejects.toThrow("offline")
+    await expect(driver.stream(new AbortController().signal)).rejects.toMatchObject({
+      code: "messaging.failed",
+      detail: "stream",
+      cause: offline,
+    })
   })
 
   it("drops a streamed message with an unresolved topic without throwing", async () => {

@@ -278,13 +278,17 @@ export class XmtpInboxReceiverDriver {
     await this.refreshTopicMap()
     let closed = false
     let ended = () => {}
-    const cancel = await this.opts.xmtp.subscribeAllMessages(
-      (msg) => void this.onStreamMessage(msg),
-      () => {
-        closed = true
-        ended()
-      },
-    )
+    const cancel = await this.opts.xmtp
+      .subscribeAllMessages(
+        (msg) => void this.onStreamMessage(msg),
+        () => {
+          closed = true
+          ended()
+        },
+      )
+      .catch((error: unknown) => {
+        throw new WalletError("messaging.failed", "stream", { cause: error })
+      })
     await new Promise<void>((resolve) => {
       ended = resolve
       if (closed || signal.aborted) return resolve()
