@@ -85,11 +85,11 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const list = derived(
     [read],
     ({ feed, rows, contacts }): EngineActivity => ({
-      items: activityItems(feed.items, (hash) => `${explorer}${hash}`, { rows, contacts }).map(
-        (item) =>
-          item.kind === "paylink" && item.url
-            ? { ...item, url: paylinkRowShareUrl(deps.links, item.url, deps.network) }
-            : item,
+      items: activityItems(
+        feed.items,
+        (hash) => `${explorer}${hash}`,
+        { rows, contacts },
+        (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
       ),
       complete: feed.hydrated,
     }),
@@ -134,6 +134,8 @@ export function activityItems(
     rows: [],
     contacts: [],
   },
+  /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
+  shareUrl: (stored: string) => string = (stored) => stored,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -171,7 +173,7 @@ export function activityItems(
             kind: "paylink",
             state: row.status,
             created: true,
-            ...(row.canShare && row.paylink && { url: row.paylink }),
+            ...(row.canShare && row.paylink && { url: shareUrl(row.paylink) }),
             ...(item.link.untilClaimable !== undefined && {
               claimableUntil: item.link.untilClaimable,
             }),
