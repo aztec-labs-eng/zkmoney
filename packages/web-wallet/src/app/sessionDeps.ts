@@ -316,7 +316,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics, now },
+    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
