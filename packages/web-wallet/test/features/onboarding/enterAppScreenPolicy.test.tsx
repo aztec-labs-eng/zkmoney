@@ -1,4 +1,5 @@
 /** Guards: the signup card's Continue, the committed card's exits, the reserved step's close. */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -17,7 +18,6 @@ const h = vi.hoisted(() => ({
   navigate: vi.fn(),
   enterWithPasskey: vi.fn(),
   /** The payment link waiting in this browser, if any. */
-  showReportableError: vi.fn(),
   fireEvent: vi.fn(),
   saveIdentity: vi.fn(),
   accountServiceTestMode: false,
@@ -41,10 +41,6 @@ vi.mock("react-router-dom", async (importOriginal) => ({
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/oxideOnboarding", async () => ({
   enterWithPasskey: h.enterWithPasskey,
-  // The class the screen matches by instanceof; the real one drags the Aztec stack in.
-  PasskeySetUnreadError: class PasskeySetUnreadError extends Error {
-    name = "PasskeySetUnreadError"
-  },
 }))
 vi.mock("../../../../wallet-features/src/flows/onboarding/tagClaim", async () => {
   const { matchWireNameHash } = await import("@obsidion/front-core")
@@ -80,7 +76,6 @@ vi.mock("../../../src/session/account", async (importOriginal) => ({
 vi.mock("../../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
   decodeLink: vi.fn(),
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/ui/onboarding/InvitationChrome", () => ({
   InvitationChrome: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
 }))
@@ -311,7 +306,7 @@ beforeEach(async () => {
   h.lookup.mockReset().mockResolvedValue({ kind: "notFound" })
   h.getOxideTuple.mockReset().mockResolvedValue({})
   h.recoverFromCache.mockReset().mockResolvedValue(undefined)
-  h.showReportableError.mockClear()
+  vi.mocked(testErrors().report).mockClear()
   h.fireEvent.mockClear()
   h.saveIdentity.mockClear()
   h.reservedNameHashes.mockReset().mockResolvedValue([])

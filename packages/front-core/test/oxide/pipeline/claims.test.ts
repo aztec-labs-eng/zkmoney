@@ -86,6 +86,19 @@ describe("claims", () => {
     expect(await w.get(sipa.address)).toMatchObject({ claimedInboxIndexes: ["9", "7"] })
   })
 
+  it("logs a failed claim with its sweep's inbox index", async () => {
+    const { w } = await twoSweeps()
+    w.l2.claimError = (index) => (index === 7n ? new Error("pxe hiccup") : undefined)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    expect(await w.claim()).toMatchObject({ claimed: 1, failed: 1 })
+    expect(warn).toHaveBeenCalledWith(
+      "[deposit.claimUnfinished]",
+      expect.objectContaining({ code: "deposit.claimUnfinished", detail: "7" }),
+    )
+    warn.mockRestore()
+  })
+
   it("keeps a newer sweep pending when an older one on the same SIPA claims in the run", async () => {
     const { w, sipa, first } = await twoSweeps(false)
     w.l2.settle(first.key)

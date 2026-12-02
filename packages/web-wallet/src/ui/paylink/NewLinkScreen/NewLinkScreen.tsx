@@ -1,3 +1,4 @@
+import { WalletError } from "@obsidion/core/errors"
 import { Modal } from "../../parts/Modal"
 import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
@@ -14,7 +15,6 @@ import {
   PrimaryGradientButton,
   TextField,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
 import { useAnalytics } from "../../../lib/analytics"
 import { SendScreen } from "../../contacts/SendScreen/SendScreen"
 import type { CreateStage, PaymentLink } from "@obsidion/wallet-features/paylink/types"
@@ -72,6 +72,7 @@ export function NewLinkScreen() {
   const navigate = useNavigate()
   const back = useBack("/send")
   const deps = usePaylinkDeps(useSession())
+  const { errors } = useSession().page.platform
   const balance = useStore(useSession().balances.view)
   const device = useStore(useSession().device)
   const main = balance.main
@@ -154,7 +155,7 @@ export function NewLinkScreen() {
     outcome.start("building")
     setPhase("working")
     setStage("building")
-    const cancellation = new Error("Cancelled")
+    const cancellation = new WalletError("aborted", "Cancelled")
     cancelled.current = false
     link.current = null
     try {
@@ -195,7 +196,7 @@ export function NewLinkScreen() {
       analytics.fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
       // Past the hand-off the create's operation row reports it.
       if (left.current) return
-      showReportableError(e, "paylink:create")
+      errors.report(e, "paylink:create")
       setFailedOnce(true)
       setPhase("confirm")
     }

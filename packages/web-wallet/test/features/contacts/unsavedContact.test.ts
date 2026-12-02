@@ -165,4 +165,17 @@ describe("saveUnsavedContact", () => {
     backend.failing.commits = true
     await expect(saveUnsavedContact(session, contacts, grace)).rejects.toThrow()
   })
+
+  it("throws a refused add as a code", async () => {
+    m.commit.mockResolvedValue(resolved())
+    const refusing = {
+      all: async () => [],
+      addEntry: async () => {
+        throw new Error("disk full")
+      },
+    }
+    await expect(saveUnsavedContact(session, refusing, grace)).rejects.toMatchObject({
+      code: "contact.unsaved",
+    })
+  })
 })

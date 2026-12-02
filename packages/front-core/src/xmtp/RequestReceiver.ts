@@ -6,7 +6,7 @@
  * throws — store errors become `deferred` for retry. Idempotency lives in the store.
  */
 
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { plainText } from "@obsidion/core/text"
 import type { TokenTransaction } from "../types/transactions.js"
 import { hasAddress } from "./tagForwardResolver.js"
@@ -64,12 +64,12 @@ export class RequestReceiver {
   ) {}
 
   async process(input: RequestReceiveInput): Promise<RequestReceiveStatus> {
-    try {
-      return await this.run(input)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] store write threw", { cause: describeCause(cause) })
-      return { status: "deferred", reason: "store-write-failure" }
-    }
+    return (
+      (await bestEffort("storage.unavailable", this.run(input))) ?? {
+        status: "deferred",
+        reason: "store-write-failure",
+      }
+    )
   }
 
   private async run({
@@ -113,15 +113,14 @@ export class RequestReceiver {
 
   private async admits(tag: string): Promise<boolean> {
     if (!this.senders) return true
-    try {
-      return await this.senders.admitsRequester(tag)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] sender policy threw — request admitted", {
-        tag,
-        cause: describeCause(cause),
-      })
-      return true
-    }
+    return (
+      (await bestEffort(
+        "contact.unavailable",
+        this.senders.admitsRequester(tag).catch((error: unknown) => {
+          throw new WalletError("contact.unavailable", tag, { cause: error })
+        }),
+      )) ?? true
+    )
   }
 
   /** Tag check for a declined flip: the peer must own the row's `contactTag`. */
@@ -140,16 +139,14 @@ export class RequestReceiver {
     tag: string,
     peers: readonly string[] | undefined,
   ): Promise<RequestReceiveStatus | null> {
-    let published: string | null
-    try {
-      published = await this.binding!.resolveXmtpBinding(tag)
-    } catch (cause) {
-      this.logger.warn("[RequestReceiver] binding resolver threw", {
-        tag,
-        cause: describeCause(cause),
-      })
+    const published = await bestEffort(
+      "contact.unavailable",
+      this.binding!.resolveXmtpBinding(tag).catch((error: unknown) => {
+        throw new WalletError("contact.unavailable", tag, { cause: error })
+      }),
+    )
+    if (published === undefined)
       return { status: "deferred", reason: "binding-resolver-unavailable" }
-    }
     if (!published || !hasAddress(peers ?? [], published)) {
       this.logger.warn("[RequestReceiver] sender binding mismatch — message skipped", {
         tag,
@@ -160,9 +157,4 @@ export class RequestReceiver {
     }
     return null
   }
-}
-
-function describeCause(cause: unknown): string {
-  if (cause instanceof Error) return `${cause.name}: ${cause.message}`
-  return String(cause)
 }

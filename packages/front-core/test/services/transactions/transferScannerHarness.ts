@@ -4,6 +4,7 @@ import type { Transaction } from "../../../src/types/transactions"
 import {
   TransferEventScanner,
   type ScannedTransferEvent,
+  type TransferEventScannerOptions,
   type TransferEventSource,
   type TransferScanPass,
 } from "../../../src/core/services/transactions/TransferEventScanner"
@@ -45,6 +46,8 @@ export function harness(opts: {
   /** Block time read; defaults to `block * 1000`. Undefined means the node could not serve it. */
   blockTime?: (block: number) => number | undefined
   sourceTimeoutMs?: number
+  /** Snapshot reads: events and balances at one anchor, as the wallet's sync source serves them. */
+  readSnapshot?: TransferEventScannerOptions["source"]["readSnapshot"]
 }) {
   const transfers = seededActivity(
     (opts.otherRowHashes ?? []).map((txHash) => ({
@@ -68,15 +71,17 @@ export function harness(opts: {
   const listIncoming = vi.fn(async (a: number, b: number) =>
     opts.list ? opts.list(a, b) : opts.events ?? [],
   )
-  const source: TransferEventSource = {
+  const source: TransferEventScannerOptions["source"] = {
     headBlock: async () => (typeof opts.head === "function" ? opts.head() : opts.head ?? 100),
     listIncoming,
     blockTimestampMs: async (b) => (opts.blockTime ? opts.blockTime(b) : b * 1000),
     ...(opts.anchor ? { anchorBlock: async () => opts.anchor!() } : {}),
+    ...(opts.readSnapshot ? { readSnapshot: opts.readSnapshot } : {}),
   }
   /** The persisted cursor, read straight from storage — call args are not proof of state. */
   const cursor = async () => Number(backend.entries.get(`acct/transferScanCursor/net/${ME}`) ?? 0)
   const scanner = new TransferEventScanner({
+    now: () => Date.now(),
     source,
     db: transfers.db,
     transactionStore: transfers,

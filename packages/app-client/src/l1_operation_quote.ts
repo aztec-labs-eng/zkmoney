@@ -19,7 +19,7 @@ import {
   encodeFunctionData,
 } from 'viem';
 
-import { readUsdPerEth, weiToUSD } from './eth_usd_price_feed.js';
+import { type PriceOracle, readTokenUnitsPerEth } from './price_oracle/price_oracle.js';
 
 /**
  * The most calldata gas that a `uint256` argument adds when it changes from zero to a nonzero value: 32 bytes at 16
@@ -266,24 +266,23 @@ export function relayerGasCost(
 
 /**
  * The least payout for which the relayer executes `operation` now: its gas at the quote price, the base fee of the
- * latest block plus the tip. For a `legacy` executor, its gas at `maxFeePerGas`. The relayer accepts only an operation
- * whose `payoutToken` is the 18-decimal USD underlying of its portal, so `minPayout` is an amount of that token.
+ * latest block plus the tip. For a `legacy` executor, its gas at `maxFeePerGas`.
  *
  * Requires `payout` in the simulation so an inner failure cannot reduce the gas cost. Throws on simulation failure.
- * Returns `minPayout` in 18-decimal USD, gas used after refunds, the fees, and the ETH/USD feed answer with 8 decimals.
+ * Returns `minPayout` in payout-token units, gas used after refunds, the fees, and the `tokenWeiPerEth` it priced with.
  */
 export async function quoteL1Operation(
-  client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks' | 'multicall'>,
+  client: Pick<PublicClient, 'getBlock' | 'estimateMaxPriorityFeePerGas' | 'simulateBlocks'>,
   args: Omit<SimulateL1OperationArgs, 'feeValues' | 'minPayout' | 'quoteBlock'> & {
     payout: bigint;
-    ethUsdFeed: Address;
+    priceOracle: PriceOracle;
   },
 ) {
-  const { payout, ethUsdFeed, ...simulation } = args;
+  const { payout, priceOracle, ...simulation } = args;
   const quoteBlock = await client.getBlock({ blockTag: 'latest' });
-  const [feeValues, usdPerEth] = await Promise.all([
+  const [feeValues, tokenWeiPerEth] = await Promise.all([
     estimateL1OperationFeeValues(client, quoteBlock),
-    readUsdPerEth(client, EthAddress.fromString(ethUsdFeed)),
+    readTokenUnitsPerEth(priceOracle, EthAddress.fromString(args.operation.payoutToken)),
   ]);
   const result = await simulateL1Operation(client, { ...simulation, feeValues, minPayout: payout, quoteBlock });
   if (result.status === 'failure') {
@@ -293,14 +292,8 @@ export async function quoteL1Operation(
     ...feeValues,
     gasUsed: result.gasUsed,
     baseFeePerGas: result.baseFeePerGas,
-    usdPerEth,
-    minPayout: relayerGasCost(
-      executorVersionOf(args),
-      result.gasToCover,
-      quoteBlock,
-      feeValues,
-      weiToUSD(WEI_PER_ETH, usdPerEth),
-    ),
+    tokenWeiPerEth,
+    minPayout: relayerGasCost(executorVersionOf(args), result.gasToCover, quoteBlock, feeValues, tokenWeiPerEth),
   };
 }
 

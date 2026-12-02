@@ -1,4 +1,4 @@
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { AccountServiceClient, DeviceStash } from "@obsidion/front-core/headless"
 
 /** A code's shape; account-service checks the exact format. A tag invite (`@tag`) names none. */
@@ -73,17 +73,22 @@ export async function attributeInboundInvite(
 ): Promise<void> {
   const code = inboundInvite(stash, now)
   if (!code) return
-  try {
-    await client.attributeInvite(code)
-    forget(stash)
-  } catch (err) {
-    // An account-service refusal's status, read by its code alone: main.tsx imports this module, and
-    // the boot bundle stays free of front-core.
-    const refusal = err as { code?: unknown; data?: { status?: unknown } } | undefined
-    if (
-      refusal?.code === "accountService.refused" &&
-      FINAL_REFUSALS.has(Number(refusal.data?.status))
-    )
-      forget(stash)
-  }
+  const settled = await bestEffort(
+    "invite.unattributed",
+    client.attributeInvite(code).then(
+      () => true,
+      (err: unknown) => {
+        // An account-service refusal's status, read by its code alone: main.tsx imports this
+        // module, and the boot bundle stays free of front-core.
+        const refusal = err as { code?: unknown; data?: { status?: unknown } } | undefined
+        if (
+          refusal?.code === "accountService.refused" &&
+          FINAL_REFUSALS.has(Number(refusal.data?.status))
+        )
+          return true
+        throw err
+      },
+    ),
+  )
+  if (settled) forget(stash)
 }

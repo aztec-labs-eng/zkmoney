@@ -4,6 +4,7 @@
  * pointer under record stores already loaded: the document is replaced before anything reads them.
  * The page serves PAGE throughout, as the session module keeps the first account a page served.
  */
+import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import type { Session } from "@obsidion/front-core"
@@ -60,7 +61,7 @@ describe("a sign-in that commits", () => {
   })
 
   it.each([
-    ["a cancel", Object.assign(new Error("cancelled"), { name: "GateCancelledError" })],
+    ["a cancel", gateCancelled()],
     ["a failure", new Error("rpc down")],
   ])(
     "%s that lands after another account was committed still replaces the document",

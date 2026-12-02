@@ -11,7 +11,7 @@
  * is in memory and nothing persistent is touched.
  */
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
-import { bestEffort } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { Database, DatabaseBackend, RangeOptions } from "@obsidion/front-core"
 import { listWalletDatabases, openWalletDatabase } from "@obsidion/front-core/opfs"
 import { isStoreKey } from "./storageKeys"
@@ -279,13 +279,8 @@ function commitEntry(entry: Entry): Promise<void> {
         }
         drop()
         if (current()) {
-          for (const listener of [...commitListeners]) {
-            try {
-              listener(ops)
-            } catch (e) {
-              console.error("[walletStorage] commit listener failed:", e)
-            }
-          }
+          for (const listener of [...commitListeners])
+            bestEffortSync("invariant", () => listener(ops), undefined)
         }
       },
       (e: unknown) => {
@@ -358,8 +353,9 @@ export const walletStorage = {
    * queued before it, to the persistent stores' keys too, is removed with the rest.
    */
   commitRemoveUnder(prefix: string): Promise<void> {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (store.batch) throw new Error("walletStorage.commitRemoveUnder runs outside a batch")
+    if (store.batch) {
+      throw new WalletError("invariant", "walletStorage.commitRemoveUnder runs outside a batch")
+    }
     const shown: WalletOp[] = this.keys()
       .filter((key) => key.startsWith(prefix))
       .map((key) => [key, null])
@@ -397,10 +393,9 @@ export const walletStorage = {
     try {
       const result = write() as unknown
       if (result instanceof Promise) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        result.catch(() => {})
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
+        void bestEffort("storage.unavailable", result)
+        throw new WalletError(
+          "invariant",
           "walletStorage.batch takes a synchronous write: writes after an await would fall outside it",
         )
       }
@@ -561,17 +556,25 @@ async function visitOtherDatabases<T>(
   const others = (await store.backend.list()).filter((version) => version !== store.version)
   const results: T[] = []
   for (const version of others) {
-    let db: WalletDb | undefined
-    try {
-      db = await store.backend.open(version, true)
-      results.push(await visit(version, db))
-    } catch (error) {
-      if (opts.strict) throw error
-      if (!isWalletOpenElsewhere(error))
-        console.warn(`[wallet-store] could not read wallet_${version}:`, error)
-    } finally {
-      if (db) await bestEffort("storage.unavailable", db.close())
+    const visited = store.backend.open(version, true).then(async (db) => {
+      try {
+        return { result: await visit(version, db) }
+      } finally {
+        await bestEffort("storage.unavailable", db.close())
+      }
+    })
+    if (opts.strict) {
+      results.push((await visited).result)
+      continue
     }
+    const read = await bestEffort(
+      "storage.unavailable",
+      visited.catch((error: unknown) => {
+        if (isWalletOpenElsewhere(error)) return undefined
+        throw new WalletError("storage.unavailable", `wallet_${version}`, { cause: error })
+      }),
+    )
+    if (read) results.push(read.result)
   }
   return results
 }

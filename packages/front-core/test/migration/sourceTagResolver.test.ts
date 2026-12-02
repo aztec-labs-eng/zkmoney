@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { PublicClient } from "viem"
 import { sourceTagResolver } from "../../src/core/migration/sourceTagResolver"
@@ -28,5 +28,22 @@ describe("sourceTagResolver", () => {
     const afterFirst = reads
     expect(await resolve("bob")).toBeNull()
     expect(reads).toBe(afterFirst)
+  })
+
+  it("logs a failed tag read with the tag it was for", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const client = {
+      getContractEvents: async () => {
+        throw new Error("RPC unavailable")
+      },
+    } as unknown as PublicClient
+
+    expect(await sourceTagResolver(client, tuple, 200n)!("alice")).toBeNull()
+
+    expect(warn).toHaveBeenCalledWith(
+      "[contact.unavailable]",
+      expect.objectContaining({ code: "contact.unavailable", detail: "alice" }),
+    )
+    warn.mockRestore()
   })
 })

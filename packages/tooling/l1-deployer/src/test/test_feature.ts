@@ -15,6 +15,8 @@ import {
   parseMigrationSubsidyConfig,
   pinVariable,
   readFeatureSeedFile,
+  requireFeePoolSpenderTerms,
+  requireSameFeePoolSpenderTerms,
   withFeatureBridges,
 } from '../feature/feature_seed.js';
 import { root } from '../lib/commands.js';
@@ -152,6 +154,49 @@ test('prepare requires each migration subsidy setting to be a uint128 decimal st
     else changed.minMigratedAmount = value;
     assert.throws(() => parseMigrationSubsidyConfig(changed), message);
   }
+});
+
+test('prepare requires fee-pool spender terms that the pool accepts, with a funder that can fund and expires', () => {
+  const terms = {
+    minFundableBalance: '100000000000000000000',
+    amountPerPeriod: '100000000000000000000',
+    period: '86400',
+    idleTimeout: '31536000',
+    activeUntil: '4102444800',
+    reserve: '0',
+  };
+  requireFeePoolSpenderTerms(terms);
+  for (const [changed, message] of [
+    [{ amountPerPeriod: '99999999999999999999' }, /amountPerPeriod must be at least minFundableBalance/],
+    [{ minFundableBalance: '0', amountPerPeriod: '86400' }, /minFundableBalance must be nonzero/],
+    [{ period: '0' }, /period must be nonzero/],
+    [{ idleTimeout: '0' }, /idleTimeout must be nonzero/],
+    [{ minFundableBalance: '1', amountPerPeriod: '86399' }, /amountPerPeriod must refill at least one wei per second/],
+    [{ activeUntil: (2n ** 64n - 1n).toString() }, /activeUntil must be below the uint64 maximum/],
+    [{ activeUntil: '1' }, /activeUntil must be in the future/],
+    [{ minFundableBalance: undefined }, /minFundableBalance must be a decimal string that fits uint256/],
+    [{ amountPerPeriod: (2n ** 192n).toString() }, /amountPerPeriod must be a decimal string that fits uint192/],
+    [{ activeUntil: (2n ** 64n).toString() }, /activeUntil must be a decimal string that fits uint64/],
+    [{ reserve: (2n ** 192n).toString() }, /reserve must be a decimal string that fits uint192/],
+    [{ period: 86400 }, /period must be a decimal string that fits uint64/],
+  ] as [Record<string, string | number | undefined>, RegExp][]) {
+    const variables: Record<string, string | number> = { ...terms };
+    for (const [name, value] of Object.entries(changed)) {
+      if (value === undefined) delete variables[name];
+      else variables[name] = value;
+    }
+    assert.throws(() => requireFeePoolSpenderTerms(variables), message);
+  }
+});
+
+test("a fee-pool feature keeps its funder's spender terms, which the pool cannot update", () => {
+  const before = { amountPerPeriod: '100', period: '10', idleTimeout: '5', activeUntil: '4102444800', reserve: '0' };
+  requireSameFeePoolSpenderTerms(before, { ...before, minFundableBalance: '7' }, 'fea-fee-pool-v6');
+  for (const name of Object.keys(before))
+    assert.throws(
+      () => requireSameFeePoolSpenderTerms(before, { ...before, [name]: '1' }, 'fea-fee-pool-v6'),
+      new RegExp(`fea-fee-pool-v6 cannot change ${name}`),
+    );
 });
 
 test('every checked-in feature seed parses and sets only variables its module or root consumes', () => {

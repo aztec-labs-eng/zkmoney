@@ -8,7 +8,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
-import { nextOperationId } from "@obsidion/sdk"
+import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
   trackSubmission,
@@ -23,7 +23,6 @@ import {
   type Requests,
   type Session,
   type SponsorParts,
-  RAIL_REGISTERED,
   RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
@@ -73,8 +72,9 @@ export async function recipientUpgraded(session: TagResolutionPage, tag: string)
 
 async function resolveContact(session: Pick<ContactSession, "page">, tag: string) {
   const resolved = await resolveTagForCommit(session.page, tag)
+  // Still on a retired rollup, so funds sent now would not reach them.
   if (resolved.status === "staleRollup")
-    throw new WalletError("contact.notUpgraded", `@${tag}`, { data: { tag } })
+    throw new WalletError("contact.notUpgraded", undefined, { data: { tag } })
   if (resolved.status !== "resolved")
     throw new WalletError("contact.unregistered", `@${tag}`, { data: { tag } })
   return resolved
@@ -107,10 +107,15 @@ export function sendToContact(
      */
     saveContact?: boolean
     walletAsset: WalletAsset
+    /**
+     * Runs the send up to its passkey, then waits for this to resolve: the row shows and the
+     * passkey asks only then. Reject it with `new Error("Cancelled")` to drop the send unseen.
+     */
+    confirmGate?: Promise<unknown>
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
@@ -136,10 +141,11 @@ async function sendToContactFlow(
     requestId?: string
     saveContact?: boolean
     walletAsset: WalletAsset
+    confirmGate?: Promise<unknown>
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
   const resolved = await resolveContact(session, args.tag)
@@ -154,12 +160,17 @@ async function sendToContactFlow(
   let added = false
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
-    added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
+    added =
+      (await bestEffort("contact.unsaved", deps.contacts.addOrMergeContact(unapproved))) ===
+      unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
-      await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
+      await bestEffort(
+        "storage.unavailable",
+        deps.contacts.removeEntry({ address: contact.address }),
+      )
     }
     throw err
   })
@@ -172,7 +183,7 @@ async function sendResolved(
   l2Address: string,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
@@ -183,27 +194,33 @@ async function sendResolved(
   onStage("proving")
   const { operationId } = op
   const { walletAsset } = args
-  await op.transfer({
-    kind: "send",
-    payload: {
-      networkId: deps.wallet.networkId.toLowerCase(),
-      token: {
-        address: token.address,
-        name: token.name,
-        symbol: token.symbol,
-        decimals: token.decimals,
-        logo: walletAsset.logo,
-        price: walletAsset.price,
-        amount: Number(args.amountDisplay),
+  const transfer = () =>
+    op.transfer({
+      kind: "send",
+      payload: {
+        networkId: deps.wallet.networkId.toLowerCase(),
+        token: {
+          address: token.address,
+          name: token.name,
+          symbol: token.symbol,
+          decimals: token.decimals,
+          logo: walletAsset.logo,
+          price: walletAsset.price,
+          amount: Number(args.amountDisplay),
+        },
+        amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
+        to: l2Address,
+        toTag: args.tag,
+        ...(args.note ? { memo: args.note } : {}),
+        // Lets the feed hide the request this send pays while it is pending.
+        ...(args.requestId ? { requestId: args.requestId } : {}),
       },
-      amountAtomic: parseUnits(args.amountDisplay, token.decimals).toString(),
-      to: l2Address,
-      toTag: args.tag,
-      ...(args.note ? { memo: args.note } : {}),
-      // Lets the feed hide the request this send pays while it is pending.
-      ...(args.requestId ? { requestId: args.requestId } : {}),
-    },
-  })
+    })
+  // A prepared send shows its row once the person confirms it.
+  const confirmGate = args.confirmGate?.then(transfer)
+  // A send that fails before its gate leaves the gate's rejection to no one.
+  if (confirmGate) void Promise.allSettled([confirmGate])
+  if (!confirmGate) await transfer()
   const submission = reads.trackSubmission(deps.session.page.prover.progress, operationId)
 
   // Resolves on the L2 receipt: the sponsored rail owns simulate/attest/prove/submit as one step,
@@ -224,6 +241,7 @@ async function sendResolved(
         memo: args.note,
         // The operation is the send's record: one that did not save the hash sends nothing.
         onTxHash: op.sent,
+        ...(confirmGate && { confirmGate, signAfterConfirm: true }),
       },
     )
   } catch (err) {
@@ -240,9 +258,15 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
-  if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
-  else void deps.contacts.approveAutoAdded(l2Address).catch(console.warn)
-  return { txHash }
+  if (!args.saveContact) {
+    void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
+    return { txHash }
+  }
+  const saved = await bestEffort(
+    "contact.unsaved",
+    deps.contacts.addEntry(contact).then(() => true),
+  )
+  return saved ? { txHash } : { txHash, contactUnsaved: true }
 }
 
 /** A payment request to a contact, as its screen typed it. */
@@ -283,9 +307,7 @@ export async function requestFromContact(
     note: args.note,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
-  if (status.status === "failed") {
-    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
-  }
+  if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
   await session.requests.add({
     id: requestId,
@@ -338,9 +360,9 @@ export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash?: string }> {
+): Promise<{ txHash?: string; contactUnsaved?: boolean }> {
   if (args.mode === "send") {
-    const { txHash } = await sendToContact(
+    return sendToContact(
       args.session,
       {
         tag: args.tag,
@@ -355,7 +377,6 @@ export async function runContactPay(
       onStage,
       reads,
     )
-    return { txHash }
   }
   onStage("submitting")
   await requestFromContact(

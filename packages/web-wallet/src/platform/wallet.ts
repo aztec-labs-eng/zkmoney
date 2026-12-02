@@ -7,6 +7,7 @@ import { createLogger } from "@aztec-labs/foundation/log"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
 import type { Pace } from "@obsidion/core/cadence"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import type { OpenWallet, ReadonlyStore } from "@obsidion/front-core"
 import {
@@ -47,12 +48,8 @@ export type CreateWallet = (
 ) => Promise<ObsidionWallet>
 
 /** The node did not answer a request; the transport error rides as `cause`. */
-export class NodeUnreachableError extends Error {
-  constructor(cause: unknown) {
-    super("node did not answer", { cause })
-    this.name = "NodeUnreachableError"
-  }
-}
+export const nodeUnreachable = (cause: unknown) =>
+  new WalletError("node.unreachable", "node did not answer", { cause })
 
 function isNodeFetchFailure(e: unknown): boolean {
   const rpcError = e instanceof Error ? e.cause : undefined
@@ -80,6 +77,7 @@ export const createWallet =
       proverEnabled: config.proverEnabled,
       proveTxPerfLogs: true,
       l1ChainId: l1ChainIdForNetwork(config.network),
+      concurrentContractSyncEnabled: true,
     }
     return ObsidionWallet.create(
       node,
@@ -133,7 +131,7 @@ async function boot(
     return isActiveTab(tab) ? wallet : reloading()
   } catch (e) {
     if (!isActiveTab(tab)) return reloading()
-    const error = isNodeFetchFailure(e) ? new NodeUnreachableError(e) : e
+    const error = isNodeFetchFailure(e) ? nodeUnreachable(e) : e
     if (isModuleDownloadFailure(error) && takeDownloadReload()) {
       void reloadPage()
       return reloading()

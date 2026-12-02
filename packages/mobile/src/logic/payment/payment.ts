@@ -74,13 +74,13 @@ export type EnginePayment = {
 )
 
 /**
- * The page's run's Operation: the newest of the run's flow that began with it. The page runs one
- * payment at a time, so no other of that flow can begin in between.
+ * The page's run's Operation: the first of the run's flow that began with it. A send the pay sheet
+ * prepares next begins its own Operation after it, before any run of its own.
  */
 const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =>
   operations
     .filter((r) => r.flow === run.flow && r.startedAt >= run.startedAt)
-    .sort((a, b) => b.startedAt - a.startedAt)[0]
+    .sort((a, b) => a.startedAt - b.startedAt)[0]
 
 /**
  * The payment from the page's run and its Operation: the run's steps until the Operation holds the

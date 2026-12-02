@@ -93,6 +93,7 @@ function scannerOver(
   events: ScannedTransferEvent[],
 ): TransferEventScanner {
   return new TransferEventScanner({
+    now: () => Date.now(),
     source: {
       headBlock: async () => 10,
       listIncoming: async () => events,

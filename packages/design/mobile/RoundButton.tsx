@@ -1,4 +1,5 @@
 import { Pressable, View } from "react-native"
+import { Glass, liquidGlass } from "./Glass"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { opacity, radius, size, space } from "./tokens"
@@ -17,7 +18,13 @@ export interface RoundButtonProps {
   disabled?: boolean
   /** Something new waits behind it, such as an unread notification: a dot on its corner. */
   dot?: boolean
-  onPress(): void
+  /**
+   * The tile is a `Glass` that answers the touch, as the top bar's buttons are: Liquid Glass in the tile's shape
+   * from iOS 26, and the tile's fill on earlier iOS and Android.
+   */
+  glass?: boolean
+  /** Without it, the face of a button that wraps it, such as a `Menu`'s. */
+  onPress?(): void
 }
 
 /** A round tile with an icon, such as a page's back; `big` is the top bar's square one. */
@@ -30,10 +37,15 @@ export function RoundButton({
   tone = "tile",
   disabled,
   dot,
+  glass,
   onPress,
 }: RoundButtonProps) {
   const styles = useStyles()
   const { color } = usePalette()
+  const shape = [styles.round, { width: diameter, height: diameter }, big && styles.square]
+  const glyph = (
+    <Icon name={icon} size={iconSize} color={tone === "brand" ? color.white : color.textPrimary} />
+  )
   return (
     <Pressable
       accessibilityRole="button"
@@ -42,21 +54,29 @@ export function RoundButton({
       disabled={disabled}
       hitSlop={big ? 0 : space[4]}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.round,
-        { width: diameter, height: diameter },
-        big && styles.square,
-        tone === "brand" && styles.brand,
-        disabled && styles.off,
-        pressed && pressable.pressed,
-      ]}
+      style={({ pressed }) =>
+        glass
+          ? pressed && !liquidGlass && pressable.pressed
+          : [
+              shape,
+              styles.tile,
+              tone === "brand" && styles.brand,
+              disabled && styles.off,
+              pressed && pressable.pressed,
+            ]
+      }
     >
-      <Icon
-        name={icon}
-        size={iconSize}
-        color={tone === "brand" ? color.white : color.textPrimary}
-      />
-      {dot && <View style={styles.dot} />}
+      {glass ? (
+        <Glass fill={color.tile} interactive style={shape}>
+          <View style={disabled && styles.off}>{glyph}</View>
+          {dot && <View style={styles.dot} />}
+        </Glass>
+      ) : (
+        <>
+          {glyph}
+          {dot && <View style={styles.dot} />}
+        </>
+      )}
     </Pressable>
   )
 }
@@ -64,10 +84,10 @@ export function RoundButton({
 const useStyles = themedStyles(({ color, gradient }) => ({
   round: {
     borderRadius: radius.full,
-    backgroundColor: color.tile,
     alignItems: "center",
     justifyContent: "center",
   },
+  tile: { backgroundColor: color.tile },
   square: { borderRadius: radius[12] },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   off: { opacity: opacity.off },
