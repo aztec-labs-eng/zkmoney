@@ -397,6 +397,7 @@ const mobileFront =
       transactions: () => transactions,
       endpointScope: () => undefined,
       secretKey: () => auth.getSecretKey(),
+      lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: sync.linkFor,
     })
     // What the deposit Tasks tell the shown balance: a clean replay, and a read after a claim.

@@ -627,6 +627,7 @@ export function sessionFront(
         mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
+      lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
     })
     const sighted = memoryStore(false)
