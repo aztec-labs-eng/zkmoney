@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import OSLog
 
 /// The page's work held as a continued processing task, on iOS 26 and later. iOS keeps the app
 /// running for it once the person leaves, past the background time an `AppLifecycle.Hold` gets,
@@ -20,6 +21,10 @@ final class ContinuedWork {
   private static let prefix = "\(Bundle.main.bundleIdentifier ?? "money.zk.mobile").work."
   /// The bar's units for each step, which it creeps through while the step runs.
   private static let unit: Int64 = 10_000
+  /// In Release too: what the app told the Live Activity, and the task's start and end, which say
+  /// whether it heard the payment while the app was away. Steps and outcomes only, never the words.
+  nonisolated static let log = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "work")
 
   private var words: Words
   /// The step the bar last started, which it creeps on from.
@@ -54,7 +59,10 @@ final class ContinuedWork {
         work.launched(task)
       }
     }
-    guard registered else { return nil }
+    guard registered else {
+      log.error("the continued task's identifier was not registered")
+      return nil
+    }
     let request = BGContinuedProcessingTaskRequest(
       identifier: identifier, title: words.title, subtitle: words.subtitle)
     // A payment's Live Activity that iOS started later, once its step had moved on, would mislead.
@@ -62,13 +70,16 @@ final class ContinuedWork {
     do {
       try BGTaskScheduler.shared.submit(request)
     } catch {
+      log.error("iOS refused the continued task: \(error.localizedDescription, privacy: .public)")
       return nil
     }
+    log.notice("asked iOS for a continued task")
     return work
   }
 
   private func launched(_ task: BGTask) {
     guard !ended else { return task.setTaskCompleted(success: succeeded) }
+    Self.log.notice("the continued task runs")
     self.task = task
     // iOS may call it on a queue of its own.
     task.expirationHandler = { [weak self] in
@@ -111,16 +122,19 @@ final class ContinuedWork {
     task.progress.completedUnitCount = completed + max(1, (mark - completed) / 100)
   }
 
-  /// The work ended, and the Live Activity goes: its bar fills when the work `succeeded`, and
-  /// stays where it was when it failed. A second call does nothing.
-  func end(succeeded: Bool) {
+  /// The work ended, and the Live Activity goes, saying `last` when the app named how it ended: its
+  /// bar fills when the work `succeeded`, and stays where it was when it failed. A second call does
+  /// nothing.
+  func end(succeeded: Bool, saying last: Words? = nil) {
     guard !ended else { return }
     ended = true
     self.succeeded = succeeded
     creeping?.cancel()
+    Self.log.notice("the continued task ends, succeeded: \(succeeded)")
     guard let task else { return }
-    if succeeded, #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
-      task.progress.completedUnitCount = task.progress.totalUnitCount
+    if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
+      if let last { task.updateTitle(last.title, subtitle: last.subtitle) }
+      if succeeded { task.progress.completedUnitCount = task.progress.totalUnitCount }
     }
     task.setTaskCompleted(success: succeeded)
   }
@@ -128,6 +142,7 @@ final class ContinuedWork {
   /// iOS ended the task, or the person stopped it in the Live Activity.
   private func expire() {
     guard !ended else { return }
+    Self.log.notice("the continued task expired, or the person stopped it")
     ended = true
     creeping?.cancel()
     task?.setTaskCompleted(success: false)

@@ -57,28 +57,33 @@ final class AppLifecycle {
   /// The continued processing task outlives it until the app says how the work ended, which comes
   /// just after. A task the app says nothing more of ends as failed.
   func pageWorkEnded() {
+    let away = UIApplication.shared.applicationState == .background
+    ContinuedWork.log.notice("the page's work ended, in the background: \(away)")
     pageWork?.end()
     pageWork = nil
     guard let ending = continued else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
       guard let self, self.continued === ending, self.pageWork == nil else { return }
-      self.describedWorkEnded(succeeded: false)
+      self.describedWorkEnded(nil, succeeded: false)
     }
   }
 
   /// What the Live Activity says of the work the page runs, from the app. Words that come while the
   /// page's work is held ask iOS to hold it as a continued processing task.
   func describeWork(_ words: ContinuedWork.Words) {
+    let away = UIApplication.shared.applicationState == .background
+    ContinuedWork.log.notice(
+      "the app described step \(words.done) of \(words.total), in the background: \(away)")
     self.words = words
     if let continued { continued.show(words) } else { continueWork() }
   }
 
-  /// The app says the work it described ended: `succeeded` once it did what it set out to. The
-  /// continued processing task ends with it.
-  func describedWorkEnded(succeeded: Bool) {
+  /// The app says the work it described ended: `succeeded` once it did what it set out to, with
+  /// `last`, the words that say so, when it has them. The continued processing task ends with it.
+  func describedWorkEnded(_ last: ContinuedWork.Words?, succeeded: Bool) {
     words = nil
-    continued?.end(succeeded: succeeded)
+    continued?.end(succeeded: succeeded, saying: last)
     continued = nil
     askedToContinue = false
   }
@@ -100,7 +105,7 @@ final class AppLifecycle {
   /// The page loaded again, or its process ended: its work went with it, however it stood.
   func pageReplaced() {
     pageWorkEnded()
-    describedWorkEnded(succeeded: false)
+    describedWorkEnded(nil, succeeded: false)
     told = false
   }
 

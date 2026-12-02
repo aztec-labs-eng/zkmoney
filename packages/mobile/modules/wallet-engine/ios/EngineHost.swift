@@ -166,6 +166,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       lifecycle.pagePosted()
       replyHandler(nil, nil)
     case ("stores", let json?):
+      if UIApplication.shared.applicationState == .background {
+        ContinuedWork.log.notice("the page posted its Stores in the background")
+      }
       onStores(json)
       replyHandler(nil, nil)
     case ("work", "start"):

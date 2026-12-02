@@ -666,7 +666,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
       awayWords(payment),
       {
         title: "Sending $25.00 to @leo",
-        subtitle: "Sending to the network…",
+        subtitle: "Sent",
         done: 4,
         total: 4,
         outcome: "sent",
@@ -675,7 +675,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
     )
   assert.deepEqual(awayWords(failed("proving")), {
     title: "Sending $25.00 to @leo",
-    subtitle: "Proving privately…",
+    subtitle: "Failed",
     done: 2,
     total: 4,
     outcome: "failed",

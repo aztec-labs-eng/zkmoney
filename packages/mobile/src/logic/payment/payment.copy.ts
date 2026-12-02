@@ -23,6 +23,8 @@ export const copy = {
       cancelPaylink: "Canceling a paylink",
       withdraw: "Withdrawing money",
     },
+    /** How the payment ended, as Activity says it, once the node has it or it failed. */
+    outcome: { sent: "Sent", failed: "Failed" },
     /** As the pay sheet says each step. */
     step: {
       landing: "Waiting for your last payment to land…",

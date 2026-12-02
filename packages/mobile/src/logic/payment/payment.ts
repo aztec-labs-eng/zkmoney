@@ -331,8 +331,8 @@ export function awayWords(payment: EnginePayment | undefined): AwayWords | undef
     done: running < 0 ? RUNNING.length : running,
     total: RUNNING.length,
   }
-  if (payment.step === "failed") return { ...words, outcome: "failed" }
-  return running < 0 ? { ...words, outcome: "sent" } : words
+  const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
+  return outcome ? { ...words, subtitle: copy.away.outcome[outcome], outcome } : words
 }
 
 /**

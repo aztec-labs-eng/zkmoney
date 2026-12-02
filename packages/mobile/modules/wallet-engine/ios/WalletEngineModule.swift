@@ -179,7 +179,7 @@ public final class WalletEngineModule: Module {
       Task { @MainActor in
         guard let lifecycle = Self.host?.lifecycle else { return }
         guard let described, outcome == nil else {
-          return lifecycle.describedWorkEnded(succeeded: outcome == "sent")
+          return lifecycle.describedWorkEnded(described, succeeded: outcome == "sent")
         }
         lifecycle.describeWork(described)
       }
