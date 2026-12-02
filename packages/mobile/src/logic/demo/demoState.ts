@@ -191,9 +191,6 @@ export function demoState(now: number): WalletState {
     build: "demo",
     network: copy.network,
     wallet: "ready",
-    store: "memory",
-    threads: false,
-    prover: "wasm",
     account: {
       ...ACCOUNT,
       openedAt: now,
