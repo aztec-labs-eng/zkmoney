@@ -244,11 +244,8 @@ export const size = {
   profileAvatar: 64,
   /** The plain icon in the avatar's place on a detail sheet, such as a deposit's. */
   sheetGlyph: 28,
-  /** A chat's avatars, beside a bubble and in its head. */
+  /** A chat's avatars, beside a bubble. */
   chatAvatar: 40,
-  /** A contact page's rename and delete buttons. */
-  chatAction: 32,
-  chatActionIcon: 14,
   /** A chat bubble's narrowest and widest. */
   bubbleMin: 150,
   bubbleMax: 240,
