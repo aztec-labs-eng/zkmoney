@@ -27,6 +27,13 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 
 Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
 
+## Protocol interface
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `proposal` | [`protocol/README.md`](protocol/README.md) | The zk.money protocol interface: the versioned contract every wallet programs against, its compatibility rules, conformance checks, and why it is TypeScript plus a behavior spec. |
+| `proposal` | [`protocol/v1.md`](protocol/v1.md) | Interface v1: one call per user action (register, change a tag, add a backup passkey, deposit, pay, withdraw, paylinks) on Ethereum and Base, with an injected signer, the legs each action takes, and the guarantees, data contract and errors every implementation keeps. |
+
 ## Accounts and private state
 
 | Lifecycle | Document | Scope |

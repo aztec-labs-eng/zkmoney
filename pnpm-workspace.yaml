@@ -1,5 +1,6 @@
 packages:
   - packages/core
+  - packages/protocol
   - packages/service-runtime
   - packages/metrics-policy
   - packages/config-client
