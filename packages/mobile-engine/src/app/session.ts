@@ -575,7 +575,7 @@ const mobileFront =
           telemetry: page.platform.telemetry,
           markWalletOpened,
         }),
-        ...(messaging ? [messaging.inbox] : []),
+        ...(messaging?.tasks ?? []),
       ],
       named: registration.named,
       parts: {
