@@ -164,7 +164,9 @@ beforeEach(() => {
   getInboxIdForIdentifier.mockResolvedValue(undefined)
   fetchInboxStates.mockResolvedValue([])
   revokeInstallations.mockResolvedValue(undefined)
-  vi.spyOn(console, "warn").mockImplementation(() => {})
+  vi.spyOn(console, "warn")
+    .mockClear()
+    .mockImplementation(() => {})
 })
 
 afterEach(() => {
