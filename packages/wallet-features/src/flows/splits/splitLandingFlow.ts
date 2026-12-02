@@ -194,7 +194,7 @@ export function openSplitLandingFlow(
           request: {
             id: splitShareRequestId(seed, now.picked),
             tag,
-            amount: Number(shareTokens(split, now.picked)),
+            amount: shareTokens(split, now.picked),
             source: "link",
             ...(split.requester.address && { requesterPin: split.requester.address }),
             ...(split.note && { note: split.note }),

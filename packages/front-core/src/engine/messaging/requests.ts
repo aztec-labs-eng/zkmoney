@@ -101,7 +101,8 @@ export interface Requests {
   /** `inserted: false` when a row with the id exists: a re-delivered request is a no-op. */
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
-  cancel(id: string): Promise<{ applied: boolean }>
+  /** With `w`, it joins that transaction. */
+  cancel(id: string, w?: Write): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
@@ -252,10 +253,10 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     await store.ready
     return db.write(fn)
   }
-  const apply = async (id: string, event: RequestEvent) => {
+  const apply = async (id: string, event: RequestEvent, w?: Write) => {
     // The chain's word comes from the loaded view; the user's from the saved row.
     const fulfilled = (await all()).find((r) => r.id === id)?.status === "fulfilled"
-    return writing(undefined, async (w) => {
+    return writing(w, async (w) => {
       const row = await store.get(id, w)
       const paid = row?.status === "paid" || fulfilled
       const next =
@@ -284,7 +285,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
         return { inserted: true }
       }),
     decline: (id) => apply(id, { type: "decline" }),
-    cancel: (id) => apply(id, { type: "cancel" }),
+    cancel: (id, w) => apply(id, { type: "cancel" }, w),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),

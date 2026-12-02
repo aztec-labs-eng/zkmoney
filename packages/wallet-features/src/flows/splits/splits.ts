@@ -8,6 +8,7 @@ import { hexToBytes, type Hex } from "viem"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   encodeSplit,
+  loadRecords,
   readSplit,
   signerKitOf,
   sipaDeploymentTag,
@@ -25,6 +26,7 @@ import {
   type SplitPayer,
   type Splits,
   type Task,
+  type Write,
 } from "@obsidion/front-core/headless"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
@@ -118,12 +120,15 @@ function publish(
 const operationIdOf = (index: number, version: number) =>
   `split_${index}_${version}_${crypto.randomUUID()}`
 
+/** The first index past every split `store` holds: where a read of the chain picks up. */
+async function pastHeld(store: Splits): Promise<number> {
+  const held = await loadRecords(store.view)
+  return held.length ? Math.max(...held.map((r) => r.index)) + 1 : 0
+}
+
 /** The first index past every split this device holds and the chain has. */
 async function nextIndex(session: SplitSession, kit: SignerKit): Promise<number> {
-  const store = storeOf(session)
-  await store.ready
-  const held = store.view.get().records
-  let index = held.length ? Math.max(...held.map((r) => r.index)) + 1 : 0
+  let index = await pastHeld(storeOf(session))
   for (let read = 0; read < MAX_SPLIT_SCAN; read++, index++) {
     const { seed } = await keyAt(session, index)
     if (!(await readSplit(kit.wallet.node, kit.contractService, seed))) return index
@@ -224,52 +229,78 @@ const splitOf = ({
 }: Split & { index?: number; version: number; operationId?: string }): Split => split
 
 /**
- * Publishes split `index` again as its next version with `change` applied to the newest this
- * device or the chain holds, one version past both, so readers never keep an older one.
+ * Split `index`'s next version: `change` applied to the newest this device or the chain holds,
+ * one version past both, so readers never keep an older one. It reads the chain and writes nothing.
  */
-async function republish(
+async function nextVersion(
   session: SplitSession,
   kit: SignerKit,
   index: number,
   change: (split: Split) => Split,
-): Promise<LinkKey> {
-  const store = storeOf(session)
-  await store.ready
-  const held = store.view.get().records.find((r) => r.index === index)
+) {
+  const held = (await loadRecords(storeOf(session).view)).find((r) => r.index === index)
   if (!held) throw new WalletError("unknown", `no split ${index}`)
   const key = await keyAt(session, index)
   const found = await readSplit(kit.wallet.node, kit.contractService, key.seed)
   const split = change(splitOf(found && found.version > held.version ? found : held))
   const version = Math.max(found?.version ?? 0, held.version) + 1
-  const operationId = operationIdOf(index, version)
-  await store.apply({ type: "saved", index, version, operationId, ...split })
-  publish(session, kit, key, version, split, operationId)
-  return key
+  return { index, key, version, split, operationId: operationIdOf(index, version) }
 }
 
-/** The requester confirms share `share` of split `index` was paid another way. */
+type NextVersion = Awaited<ReturnType<typeof nextVersion>>
+
+/** Saves `next` as its split's newest version, in `w` when given; it publishes once committed. */
+const save = (session: SplitSession, next: NextVersion, w?: Write) =>
+  storeOf(session).apply(
+    {
+      type: "saved",
+      index: next.index,
+      version: next.version,
+      operationId: next.operationId,
+      ...next.split,
+    },
+    w,
+  )
+
+/** Publishes split `index` again as its next version, with `change` applied. */
+async function republish(
+  session: SplitSession,
+  kit: SignerKit,
+  index: number,
+  change: (split: Split) => Split,
+): Promise<void> {
+  const next = await nextVersion(session, kit, index, change)
+  await save(session, next)
+  publish(session, kit, next.key, next.version, next.split, next.operationId)
+}
+
+/**
+ * The requester confirms share `share` of split `index` was paid another way. Only its request
+ * changes: `splitsPublish` publishes the share from it, so the two never disagree.
+ */
 export async function confirmSharePaid(
   session: SplitSession,
   index: number,
   share: number,
 ): Promise<void> {
-  const kit = await signerKitOf(session)
-  const key = await republish(session, kit, index, (split) => ({
-    ...split,
-    shares: split.shares.map((s, i) => (i === share ? { ...s, state: "paidOutside" } : s)),
-  }))
-  await session.requests.markPaidOutside(splitShareRequestId(key.seed, share))
+  const { seed } = await keyAt(session, index)
+  await session.requests.markPaidOutside(splitShareRequestId(seed, share))
 }
 
-/** The requester stops asking: nobody pays split `index` any more. */
+/**
+ * The requester stops asking: nobody pays split `index` any more. The cancelled split and its owed
+ * shares' cancelled requests commit in one write, and it publishes once they have.
+ */
 export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
   const kit = await signerKitOf(session)
-  const key = await republish(session, kit, index, (split) => ({ ...split, cancelled: true }))
-  const held = storeOf(session)
-    .view.get()
-    .records.find((r) => r.index === index)
-  for (const [share, s] of (held?.shares ?? []).entries())
-    if (s.state === "owed") await session.requests.cancel(splitShareRequestId(key.seed, share))
+  const next = await nextVersion(session, kit, index, (split) => ({ ...split, cancelled: true }))
+  await session.db.write(async (w) => {
+    await save(session, next, w)
+    for (const [share, s] of next.split.shares.entries())
+      if (s.state === "owed")
+        await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
+  })
+  publish(session, kit, next.key, next.version, next.split, next.operationId)
 }
 
 /** Publishes split `index` again as it stands, for a publish that failed. */
@@ -299,9 +330,12 @@ export async function sendShareAgain(
 const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
 
 /**
- * The account's split Tasks. `splitsRebuild` counts the splits up from the chain once per session,
- * with their share requests: what a new device has never seen. `splitsPublish` publishes a split's
- * next version whenever a share's request reads paid, or unpaid after a reorg, so payers see it.
+ * The account's split Tasks. `splitsRebuild` reads the chain's splits past the highest index the
+ * Store holds once per session, with their share requests, at most 64 a pass: what a new device has
+ * never seen, or a split another device made since. The Store is its cursor, so it never reads a held
+ * split again; `republish` reads the chain's newest version of one before it publishes.
+ * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
+ * after a reorg, so payers see it.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -314,7 +348,8 @@ export function splitTasks(session: SplitSession): Task[] {
     every: "once",
     backoff: BACKOFF,
     run: async ({ wallet, contractService }) => {
-      for (let index = 0; index < MAX_SPLIT_SCAN; index++) {
+      const from = await pastHeld(store)
+      for (let index = from; index < from + MAX_SPLIT_SCAN; index++) {
         const { seed } = await keyAt(session, index)
         const found = await readSplit(wallet.node, contractService, seed)
         if (!found) return
@@ -352,7 +387,7 @@ export function splitTasks(session: SplitSession): Task[] {
 /**
  * A split by the seed its link carries (0x-hex), read through `node`. A browser with no account has
  * no contract service; the bundled locator still finds it. Payers see shares turn paid, so it reads
- * again after a minute.
+ * again every minute while a page shows it.
  */
 export function splitReads(
   query: QueryFactory,
@@ -360,7 +395,7 @@ export function splitReads(
 ) {
   return query<[string], FoundSplit | null>("split", {
     load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
-    stale: 60_000,
+    poll: 60_000,
   })
 }
 

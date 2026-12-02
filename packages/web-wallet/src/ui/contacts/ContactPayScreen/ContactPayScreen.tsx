@@ -67,7 +67,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const balance = useStore(balances.view)
   const main = balance.main
 
-  const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
+  const [amount, setAmount] = useState(request?.amount ?? "")
   const [note, setNote] = useState(request?.note ?? "")
   const outcome = useProvingOutcome("send")
 

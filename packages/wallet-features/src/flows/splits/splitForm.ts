@@ -24,7 +24,7 @@ export type NamedPayer = Exclude<SplitPayer, { open: true }>
 
 export type SplitStep = "form" | "ways" | "payWays"
 
-/** Why the split wasn't created: its error's code, if it had one, and the values its words name. */
+/** Why a split command failed: its error's code, if it had one, and the values its words name. */
 export interface SplitFailure {
   code?: ErrorCode
   data?: Readonly<Record<string, string>>

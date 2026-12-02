@@ -103,7 +103,8 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
 export interface LinkRequest {
   id: string
   tag: string
-  amount: number
+  /** Whole tokens as the link shows it; "" for any amount. */
+  amount: string
   source: "link"
   requesterPin?: string
   note?: string
@@ -146,7 +147,6 @@ export function openSignedInRequestFlow(
             page.now(),
           )
       if (found) return dispatch({ type: "problem", problem: found })
-      const amountDisplay = requestAmountDisplay(packet)
       const { navigate, link } = latest()
       navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
         replace: true,
@@ -154,7 +154,7 @@ export function openSignedInRequestFlow(
           request: {
             id: packet.requestId,
             tag: packet.requesterTag,
-            amount: amountDisplay ? Number(amountDisplay) : 0,
+            amount: requestAmountDisplay(packet),
             source: "link",
             requesterPin: packet.requesterAddress ?? packet.requesterPin,
             note: packet.note,
@@ -206,7 +206,7 @@ export interface AccountlessRequestFlow {
   payMethod(method: number): void
   /** Back from the way on screen to the ways. */
   back(): void
-  /** The payer paid by the way on screen: the requester hears so, and confirms it. */
+  /** The payer paid by the way on screen: the requester hears so, and it reads paid at once. */
   sent(): void
 }
 
@@ -273,7 +273,8 @@ export async function resolvePanel({
 /**
  * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
  * attempt's resolve, and only the latest attempt's answer reaches the panel. A payer who paid by one
- * of the requester's own ways says so, and the requester confirms it.
+ * of the requester's own ways says so, and the request reads paid at once: only a split share waits
+ * for its requester to confirm it.
  */
 export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): AccountlessRequestFlow {
   const { page, packet } = deps

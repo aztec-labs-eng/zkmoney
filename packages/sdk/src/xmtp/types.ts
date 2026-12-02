@@ -86,7 +86,8 @@ export const PAYMENT_REQUEST_NOTE_MAX_LEN = TRANSFER_MEMO_MAX_BYTES
  *   - `request`           — the requester announces a bill to a contact.
  *   - `request-declined`  — the payer signals a decline back.
  *   - `request-paid-another-way` — a payer with no account says they paid with one of the
- *     requester's other ways to pay; the requester confirms it.
+ *     requester's other ways to pay. A plain request reads paid at once; a split share waits for
+ *     its requester to confirm it.
  *   - `request-deposit-address` — a payer with no account names the deposit address they were
  *     shown, so the requester's wallet counts a deposit there as that request's payment.
  *
