@@ -228,16 +228,20 @@ export const shownLink = (payment: EnginePayment | undefined) =>
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
+/** A paylink's claim and its cancel bring money in, and their own sheets follow them. */
+const bringsIn = (payment: EnginePayment) =>
+  payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
+
 /**
  * What the account can still pay: its balance, less the last payment while the page holds the next
- * one, since the balance moves only once that payment is in a block. A paylink's claim takes nothing
- * from it.
+ * one, since the balance moves only once that payment is in a block. A paylink's claim or cancel
+ * takes nothing from it.
  */
 export function spendable(
   balance: Balance | undefined,
   last: EnginePayment | undefined,
 ): Balance | undefined {
-  if (!balance || !last || last.kind === "claimPaylink" || !holdsNext(last)) return balance
+  if (!balance || !last || bringsIn(last) || !holdsNext(last)) return balance
   const [whole = "0", fraction = ""] = last.amount.split(".")
   const paid = BigInt(
     `${whole}${fraction.padEnd(balance.decimals, "0").slice(0, balance.decimals)}`,
@@ -363,8 +367,8 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim, which its
- * own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim or cancel,
+ * which its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
  * background time while the payment ran.
  */
 export function paymentNotice(
@@ -373,7 +377,7 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || payment.kind === "claimPaylink" || !onWallet(payment)) return undefined
+  if (!payment || bringsIn(payment) || !onWallet(payment)) return undefined
   const about = aboutOf(payment)
   switch (payment.step) {
     case "proving":

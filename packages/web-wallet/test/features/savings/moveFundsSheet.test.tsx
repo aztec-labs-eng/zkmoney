@@ -83,7 +83,7 @@ vi.mock("../../../src/ui/parts/hooks", () => ({
   }),
 }))
 const handOff = vi.hoisted(() => vi.fn())
-vi.mock("../../../src/ui/operations/OperationHandOff", () => ({
+vi.mock("../../../src/ui/operations/OperationHandOff/OperationHandOff", () => ({
   OperationHandOff: (props: { until?: string; onCancel?: () => void }) => {
     handOff(props)
     return (

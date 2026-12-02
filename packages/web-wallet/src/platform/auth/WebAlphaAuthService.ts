@@ -25,6 +25,7 @@ import {
   WalletError,
   type SigningReport,
   type StoredRecoveryMetadata,
+  within,
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
@@ -116,14 +117,11 @@ const PROBE_WAIT_MS = 1000
 
 /** `probe`'s answer, or `fallback` when the browser has not given one in time to open the sheet. */
 async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const expired = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), PROBE_WAIT_MS)
-  })
   try {
-    return await Promise.race([probe, expired])
-  } finally {
-    clearTimeout(timer)
+    return await within(probe, "passkey probe", { ms: PROBE_WAIT_MS })
+  } catch (error) {
+    if (error instanceof WalletError && error.code === "timeout") return fallback
+    throw error
   }
 }
 
@@ -242,6 +240,8 @@ export type WebAlphaAuthServiceOptions = {
   sessionLock: SessionLock
   /** Production: `"auth.zk.money"` (via related-origins). Dev/e2e: `"localhost"`. */
   rpId: string
+  /** The page's clock, which stamps when a passkey was saved and last used. */
+  now: () => number
   rpName?: string
   ceremony?: PasskeyCeremony
   /** Hears each transaction signature, which a proof waits for: the page's prover. */
@@ -354,7 +354,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       save: (record) => writeDeviceKeys(options.database, { passkeyEnv: JSON.stringify(record) }),
     }
     this.withSessionLock = options.sessionLock
-    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId)
+    this.identityMap = new WebPasskeyIdentityMap(options.database, options.rpId, options.now)
     this.rpId = options.rpId
     this.rpName = options.rpName ?? PASSKEY_RP_NAME
     this.posture = options.posture ?? currentDevicePosture
@@ -1282,6 +1282,15 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     )
   }
 
+  /** What this page's creation of the passkey learned of where it lives, before any record. */
+  createdFacts(credentialId: string): { securityKey: boolean; backupEligible?: boolean } {
+    const backupEligible = this.backupFlags.get(credentialId)
+    return {
+      securityKey: this.createdSecurityKeys.has(credentialId),
+      ...(backupEligible !== undefined ? { backupEligible } : {}),
+    }
+  }
+
   /** `meta` with what this page's creation of the passkey knew. */
   private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
@@ -1711,6 +1720,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     }
 
     const pubkeyCandidates = await candidatePubkeys(assertion)
+    const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
       if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
@@ -1733,6 +1743,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       credentialId: assertion.credentialId,
       pubkeyCandidates,
       observed: this.observationOf(assertion, steered),
+      ...(userHandle ? { userHandle } : {}),
+      adopt: (account) => this.settleOnAccount(assertion, account, steered),
       settle: async (pubkey?: string, attempt?: AbortSignal, passkeys?: readonly string[]) => {
         if (pubkey !== undefined) {
           const wanted = normalKey(pubkey)
@@ -1796,7 +1808,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     hint: AccountPasskeys & { signal?: AbortSignal; own?: PasskeyRequestScope; phone?: boolean },
   ): Promise<RecoverResult> {
     const posture = this.posture()
-    const { account, keys, chosen } = hint
+    const { keys, chosen } = hint
     const rawIds = candidateCredentialIds(keys)
     if (chosen !== undefined && !rawIds.includes(chosen)) throw new HintedKeyMismatchError()
     const named = chosen !== undefined ? [chosen] : rawIds
@@ -1812,8 +1824,20 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (chosen !== undefined && assertion.credentialId !== chosen) {
       throw new WalletError("passkey.unasked")
     }
+    return this.settleOnAccount(assertion, hint, hint.phone === true)
+  }
+
+  /**
+   * An assertion settled against an account's installed keys: the answering credential must name
+   * one of them and its signature must carry that key. A raw-id key derives the master key from the
+   * PRF, a hash-named one opens its envelope.
+   */
+  private async settleOnAccount(
+    assertion: PasskeyAssertResult,
+    { account, keys }: AccountPasskeys,
+    steered: boolean,
+  ): Promise<RecoverResult> {
     const record = await this.openingRecord(assertion.credentialId)
-    const steered = hint.phone === true
     const answer = answeringKey(keys, assertion.credentialId)
     if (!answer) throw new HintedKeyMismatchError()
     const wanted = normalKey(answer.key.pubkeyHex)

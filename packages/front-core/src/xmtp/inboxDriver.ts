@@ -24,7 +24,8 @@
  *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
  *     (backup-restore rotates the installation), all per-conversation
  *     cursors reset; the in-lock txHash idempotency at the store layer
- *     defends against duplicate rows on the reprocess.
+ *     defends against duplicate rows on the reprocess. A history replay
+ *     (history imported after the cursors moved) resets them the same way.
  *   - Cursor advances on accepted | rejected | duplicate. On deferred
  *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
@@ -39,6 +40,7 @@
  *     cursors would replay the inbox.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
@@ -136,27 +138,6 @@ export interface XmtpInboxReceiverDriverOptions {
 }
 
 export class XmtpInboxReceiverDriver {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1628
-  private static instance: XmtpInboxReceiverDriver | null = null
-
-  /**
-   * Process-wide singleton. The wiring constructs exactly once after PXE +
-   * XMTP are ready. Subsequent calls return the existing instance — useful
-   * for hot-reload scenarios where the layout effect may re-run.
-   */
-  static getOrCreate(opts: XmtpInboxReceiverDriverOptions): XmtpInboxReceiverDriver {
-    if (!XmtpInboxReceiverDriver.instance) {
-      XmtpInboxReceiverDriver.instance = new XmtpInboxReceiverDriver(opts)
-    }
-    return XmtpInboxReceiverDriver.instance
-  }
-
-  /** Test-only escape hatch. */
-  static resetInstance(): void {
-    XmtpInboxReceiverDriver.instance?.stop()
-    XmtpInboxReceiverDriver.instance = null
-  }
-
   private readonly pollIntervalMs: number
   private readonly fullSweepIntervalMs: number
   private readonly requestBudgetPerCycle: number
@@ -171,6 +152,7 @@ export class XmtpInboxReceiverDriver {
   private currentRun: Promise<void> | null = null
   private state: XmtpCursorMap = { installationId: null, cursors: {} }
   private loading: Promise<boolean> | null = null
+  private historyReplayPending = false
 
   // ── Stream-driven dirty drain ──
   private readonly dirtyIds = new Set<string>()
@@ -273,6 +255,14 @@ export class XmtpInboxReceiverDriver {
   async pollNow(): Promise<void> {
     if (this.currentRun) await this.currentRun
     await this.pollOnce()
+  }
+
+  /**
+   * Read every conversation again from its start: history imported after the cursors moved sits
+   * below them. The next cycle resets the cursors as an installation change does.
+   */
+  requestHistoryReplay(): void {
+    this.historyReplayPending = true
   }
 
   /**
@@ -530,14 +520,19 @@ export class XmtpInboxReceiverDriver {
     // installationId mismatch resets all cursors. Bound to the live
     // client so a backup-restore (new installationId, same inboxId)
     // triggers a reset rather than silently skipping unread messages.
+    // A history replay resets them the same way.
     const liveInstallationId = this.opts.xmtp.installationId
-    if (liveInstallationId && this.state.installationId !== liveInstallationId) {
-      this.debug("installationId mismatch — resetting cursor map", {
+    const installationChanged =
+      !!liveInstallationId && this.state.installationId !== liveInstallationId
+    if (installationChanged || this.historyReplayPending) {
+      this.debug("resetting cursor map", {
         was: this.state.installationId,
         now: liveInstallationId,
+        historyReplay: this.historyReplayPending,
       })
+      this.historyReplayPending = false
       this.state = {
-        installationId: liveInstallationId,
+        installationId: liveInstallationId || this.state.installationId,
         cursors: {},
       }
     }
@@ -695,14 +690,10 @@ export class XmtpInboxReceiverDriver {
         unknown.push(c)
         continue
       }
-      try {
-        const state = await c.consentState()
-        if (state === "denied") continue
-        if (state === "allowed") allowed.push(c)
-        else unknown.push(c)
-      } catch {
-        unknown.push(c)
-      }
+      const state = await bestEffort("messaging.failed", (async () => c.consentState?.())())
+      if (state === "denied") continue
+      if (state === "allowed") allowed.push(c)
+      else unknown.push(c)
     }
     return [...allowed, ...unknown]
   }
@@ -725,15 +716,11 @@ export class XmtpInboxReceiverDriver {
         consented.push(c)
         continue
       }
-      try {
-        const state = await c.consentState()
-        if (state === "denied") {
-          deniedCount += 1
-        } else {
-          consented.push(c)
-        }
-      } catch {
-        // Treat throw as unknown — eligible.
+      // A failed read is unknown: eligible.
+      const state = await bestEffort("messaging.failed", (async () => c.consentState?.())())
+      if (state === "denied") {
+        deniedCount += 1
+      } else {
         consented.push(c)
       }
     }

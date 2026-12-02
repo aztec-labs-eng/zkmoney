@@ -13,7 +13,6 @@ import {
   type RegistrationTerms,
   startRuntime,
   stashClaimLink,
-  TimeoutError,
   TxInFlightError,
   WalletError,
   type Withdrawals,
@@ -480,7 +479,7 @@ it("hands a link whose window closed to the review's tap", async () => {
 it("backs off after a failure a later try may get past, kept across a restart, and tries again", async () => {
   vi.useFakeTimers()
   const h = await harness()
-  h.fail(new Error("voucher read", { cause: new TimeoutError(1) }))
+  h.fail(new Error("voucher read", { cause: new WalletError("timeout", "timed out after 1ms") }))
   h.start()
   h.ready()
   await vi.advanceTimersByTimeAsync(0)

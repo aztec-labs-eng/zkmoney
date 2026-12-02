@@ -207,6 +207,8 @@ jobs:
           VITE_BACKUP_PASSKEY_SETTINGS:
             ${{ (needs.guard.outputs.target == 'staging' ||
             vars.WEB_WALLET_PREVIEW_BACKUP_PASSKEY_SETTINGS == 'true') && 'true' || 'false' }}
+          VITE_BACKUP_PASSKEY_SIGNUP:
+            ${{ needs.guard.outputs.target == 'staging' && 'true' || 'false' }}
         run: |
           pnpm --filter @obsidion/web-wallet build
           node scripts/passkeys/assert-target.mjs packages/web-wallet/dist "$VITE_PASSKEY_ENVIRONMENT"

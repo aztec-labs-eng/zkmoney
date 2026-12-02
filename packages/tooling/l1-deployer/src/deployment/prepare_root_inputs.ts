@@ -24,7 +24,6 @@ import {
 import { deployEnvironment, environmentChain, environmentName } from '../lib/environment.js';
 import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
-import { sha256 } from '../lib/s3_catalog_store.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsInputs } from '../names/accounts.js';
@@ -187,25 +186,14 @@ export function operationExecutorRuntimeHash(): string {
   return keccak256(stringField(deployed.object, 'OperationExecutor runtime', /^0x(?:[a-fA-F0-9]{2})+$/) as Hex);
 }
 
-// The forwardingRows variable: one row module for each row plan of each table, keyed by a hash of its table and bridge.
-export function forwardingRowVariables(tables: Record<string, ReturnType<typeof forwardingTableInputs>>) {
-  return Object.fromEntries(
-    Object.entries(tables).flatMap(([table, input]) =>
-      Object.entries(input.rowPlans).map(([bridge, config]) => [
-        sha256(Buffer.from(`${table}/${bridge}`)).slice(0, 12),
-        { table, bridge, ...config },
-      ]),
-    ),
-  );
-}
-
 export async function rootResources(varFile: string) {
   const file = path.join(root, 'etherplan/deployment/main.ethp');
   const { spec } = await loadProject(file, { workspace: 'default', varFiles: [varFile] });
   return { spec, resources: prepareResources(spec, null, await loadArtifacts(spec, file)).resources };
 }
 
-// Selection contains IDs and keys. Bindings contain the bridges file that the run read and the feature pin results.
+// Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
+// results and the address of each forwarding table.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const { selection, environment, factoryId, bridgeIds, tableIds, featureIds, channelId, accountsId, core, coreId } =
@@ -249,14 +237,36 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       ),
     ]),
   );
-  let names: ReturnType<typeof nameCoreInputs> | null = null;
+  let names: Awaited<ReturnType<typeof nameCoreInputs>> | null = null;
   if (core) {
     const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
     requireValue(
       accounts && channelId && tables[tableKey],
       'name-core needs selected accounts, channel and forwarding table',
     );
-    names = nameCoreInputs(environment, coreId!, tableKey, accounts, tables[tableKey], bridges, store);
+    const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
+    const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
+    names = await nameCoreInputs(
+      environment,
+      coreId!,
+      tableKey,
+      accounts,
+      tables[tableKey],
+      bridges,
+      store,
+      tableAddresses[tableKey] === undefined
+        ? undefined
+        : {
+            pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
+            forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
+            depositSubsidies: Object.fromEntries(
+              Object.entries(record(bindings.depositSubsidies, 'deposit-subsidy addresses')).map(([key, at]) => [
+                key,
+                stringField(at, `row ${key} deposit-subsidy address`, address),
+              ]),
+            ),
+          },
+    );
     bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
   }
   const variables: Record<string, unknown> = {
@@ -266,7 +276,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     channels: channelId ? { main: { mixer: etherplanMixer(environment, 'channel', channelId) } } : {},
     accounts: accounts?.variables.accounts ?? {},
     forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
-    forwardingRows: forwardingRowVariables(tables),
+    forwardingRows: names?.forwardingRows ?? {},
     nameCores: names ? { main: names.variables } : {},
     nameRows: names?.nameRows ?? {},
     acrossFeatures: {},
@@ -315,6 +325,55 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   };
 }
 
+// Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
+// measured.
+function requireModulePins(
+  spec: Awaited<ReturnType<typeof rootResources>>['spec'],
+  resources: Awaited<ReturnType<typeof rootResources>>['resources'],
+  module: string,
+  key: string,
+  pins: FeaturePins,
+  what: string,
+): void {
+  const instance = spec.modules?.instances.find(
+    item =>
+      item.path.length === 2 && item.path[0] === module && typeof item.path[1] === 'object' && item.path[1].key === key,
+  );
+  requireValue(instance, `missing module ${module}[${key}]`);
+  const owned = Object.entries(instance.resources.contract ?? {}).map(([name, id]) => ({
+    name,
+    resource: resources.find(item => item.id === id),
+  }));
+  const pinned = owned.filter(
+    item => item.resource?.kind === 'contract' && item.resource.creationProofMode === 'pinned-runtime',
+  );
+  requireValue(pinned.length === Object.keys(pins).length, `${what} has missing or extra runtime pins`);
+  for (const { name, resource } of pinned) {
+    const pin = pins[name];
+    requireValue(pin && resource?.kind === 'contract', `missing runtime pin ${what}.${name}`);
+    requireValue(
+      resource.address.toLowerCase() === pin.address.toLowerCase() &&
+        resource.salt?.toLowerCase() === pin.salt.toLowerCase() &&
+        resource.initcodeHash?.toLowerCase() === pin.initcodeHash.toLowerCase() &&
+        resource.expectedCodeHash?.toLowerCase() === pin.codeHash.toLowerCase(),
+      `${what}.${name} differs from its pin calculation`,
+    );
+    requireValue(
+      resource.createdCode?.length === pin.created.length &&
+        pin.created.every((child, index) => {
+          const actual = resource.createdCode![index]!;
+          return (
+            actual.getter === child.getter &&
+            actual.createNonce === child.createNonce &&
+            actual.address.toLowerCase() === child.address.toLowerCase() &&
+            actual.codeHash.toLowerCase() === child.codeHash.toLowerCase()
+          );
+        }),
+      `${what}.${name} child pins differ`,
+    );
+  }
+}
+
 // prepare_root_inputs SELECTION_JSON BINDINGS_JSON OUTPUT_DIR RELEASES_BUCKET
 export async function prepareRootInputs(args: string[]): Promise<void> {
   const [selectionFile, bindingsFile, directory, bucket, ...extra] = args;
@@ -350,49 +409,17 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     contents = ethpvars(prepared.variables);
     writeFileSync(vars, contents, { mode: 0o600 });
     ({ spec, resources } = await rootResources(vars));
-    for (const [key, feature] of Object.entries(prepared.features)) {
-      const instance = spec.modules?.instances.find(
-        item =>
-          item.path.length === 2 &&
-          item.path[0] === feature.project &&
-          typeof item.path[1] === 'object' &&
-          item.path[1].key === key,
+    for (const [key, feature] of Object.entries(prepared.features))
+      requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
+    if (prepared.evidence.nameCore)
+      requireModulePins(
+        spec,
+        resources,
+        'nameCore',
+        'main',
+        record(record(prepared.evidence.externalBindings.nameCores ?? {}, 'name-core pins').main ?? {}, 'name-core pins') as FeaturePins,
+        'name-core',
       );
-      requireValue(instance, `missing feature module ${feature.project}[${key}]`);
-      const owned = Object.entries(instance.resources.contract ?? {}).map(([name, id]) => ({
-        name,
-        resource: resources.find(item => item.id === id),
-      }));
-      const pinned = owned.filter(
-        item => item.resource?.kind === 'contract' && item.resource.creationProofMode === 'pinned-runtime',
-      );
-      const pins = feature.evidence.pins;
-      requireValue(pinned.length === Object.keys(pins).length, `feature ${key} has missing or extra runtime pins`);
-      for (const { name, resource } of pinned) {
-        const pin = pins[name];
-        requireValue(pin && resource?.kind === 'contract', `missing runtime pin ${key}.${name}`);
-        requireValue(
-          resource.address.toLowerCase() === pin.address.toLowerCase() &&
-            resource.salt?.toLowerCase() === pin.salt.toLowerCase() &&
-            resource.initcodeHash?.toLowerCase() === pin.initcodeHash.toLowerCase() &&
-            resource.expectedCodeHash?.toLowerCase() === pin.codeHash.toLowerCase(),
-          `feature ${key}.${name} differs from its pin calculation`,
-        );
-        requireValue(
-          resource.createdCode?.length === pin.created.length &&
-            pin.created.every((child, index) => {
-              const actual = resource.createdCode![index]!;
-              return (
-                actual.getter === child.getter &&
-                actual.createNonce === child.createNonce &&
-                actual.address.toLowerCase() === child.address.toLowerCase() &&
-                actual.codeHash.toLowerCase() === child.codeHash.toLowerCase()
-              );
-            }),
-          `feature ${key}.${name} child pins differ`,
-        );
-      }
-    }
     writeFileSync(path.join(out, 'root.ethpvars'), contents, { mode: 0o600 });
     writeJson(path.join(out, 'inputs.json'), {
       ...prepared.evidence,

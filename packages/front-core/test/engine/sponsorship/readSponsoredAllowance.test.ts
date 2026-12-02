@@ -4,7 +4,7 @@
  * instance is picked yet, so the current instance answers (it reports no subscription).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { RegistrationPendingError } from "../../../src/engine/sponsorship/registrationRail"
+import { registrationPendingError } from "../../../src/engine/sponsorship/registrationRail"
 import { readSponsoredAllowance } from "../../../src/engine/sponsorship/readAllowance"
 
 const readClaimFpcAllowance = vi.fn(async () => ({
@@ -61,7 +61,7 @@ describe("readSponsoredAllowance", () => {
   })
 
   it("falls back to the current instance while registration is pending", async () => {
-    claimSponsorContext.mockRejectedValueOnce(new RegistrationPendingError({ pending: "message" }))
+    claimSponsorContext.mockRejectedValueOnce(registrationPendingError({ pending: "message" }))
     claimSponsorRail.mockResolvedValueOnce({ sponsor: sponsor("0xcurrent", 1), rail: {} })
     const read = await readSponsoredAllowance(deps, readClaimFpcAllowance)
     expect(claimSponsorRail).toHaveBeenCalledWith(deps, "registered")

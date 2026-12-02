@@ -16,6 +16,7 @@ import {
   isLogoutBlockedByRegistration,
   loadedRegistrations,
   registrationUiState,
+  sponsoredRailPending,
   within,
   type ReadonlyStore,
   type Usage,
@@ -34,6 +35,7 @@ import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
+import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
 import { openDeposits } from "./deposits"
 import type { FoundAccount, OpenedAccount } from "./engine"
@@ -75,7 +77,7 @@ export interface PageDeps {
   rpId: string
   sign?: NativeSign
   /** Hears the account's signer, which moves the payment's stage. */
-  payment: Pick<PaymentStage, "hear">
+  payment: Pick<PaymentStage, "hear" | "holdsTasks">
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -197,11 +199,16 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
+      held: page.payment.holdsTasks,
     })
     const { teeSigner } = session
-    // A sign-in and a balance need none of these, so each exists once a payment asks for it.
+    // The TEE signer connects as the account opens, as the web wallet's does once it boots, so the
+    // first payment does not wait for it between its confirm and its passkey.
+    session.assetsWanted.set(true)
+    // The web's route gate asks this before a payment too. The answer for an account already
+    // subscribed stays known for the session, and the sponsor's contract stays registered.
+    void sponsoredRailPending({ session, wallet, account, contractService: contracts })
     const connected = async () => {
-      session.assetsWanted.set(true)
       // A payment connects now, where the service would wait out its backoff after a failure.
       if (teeSigner.get().status === "failed") teeSigner.retry()
       return within(teeSigner.ready(), "TEE signer", { ms: TEE_READY_MS })
@@ -228,6 +235,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       network,
       nodeUrl: ctx.nodeUrl,
       contacts: book,
+      chainClock: ctx.page.chainClock,
     })
     const contacts = openContacts({
       book,
@@ -236,20 +244,25 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
+    const notifications = openNotifications(session, ctx.page)
     return {
       ...payments,
       running: session.operations.running,
       activity,
+      notifications,
       contacts,
       deposits: openDeposits(session, tag, account.getAddress().toString()),
       bridged: bridgedSession(session, {
         prepare: connected,
+        feesTooHigh: ctx.page.highFees.aboveCap,
         tag,
         networkId: wallet.networkId,
         screener: ctx.page.screener,
         decimals,
         book,
+        madeLink: activity.madeLink,
       }),
+      feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal(
           { chain: ctx.page.chain, withdrawals: session.withdrawals.list, bridge: ctx.page.bridge },
@@ -289,7 +302,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
-      async claimTag(grantToken) {
+      async claimTag(grantToken, onStage) {
         session.signup.stashDrawnGrant(tag, grantToken)
         const keys = {
           account,
@@ -305,7 +318,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           keys,
           ctx.page.config,
           wallet,
-          undefined,
+          onStage,
           true,
           undefined,
           undefined,
@@ -317,7 +330,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         const owed = currentRegistration(loadedRegistrations(session.registrations))
         if (owed) await session.confirmTag(owed)
       },
-      close: session.close,
+      close() {
+        notifications.close()
+        session.close()
+      },
     }
   }
 

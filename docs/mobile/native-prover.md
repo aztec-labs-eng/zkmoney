@@ -19,7 +19,7 @@ int zkm_prove_v6(const char* inputs_path, const char* out_dir, const char* crs_d
 
 The framework's header, built from `src/zkm_prover.h.in`, says what each argument means and what the call leaves behind. Three measurements add to it:
 
-- `crs_dir` grows to what the largest transaction proven needs. For the transactions below, a proof downloads about 17 MB and the folder then holds about 65 MB.
+- `crs_dir` grows to what the largest transaction proven needs. For the transactions below, a proof downloads about 17 MB and the folder then holds about 65 MB. These measurements started from an empty folder, which the app seeds before a proof ([Proving](./README.md#proving)).
 - Low memory mode saves no memory at this pin. Barretenberg 6.0.0 backs each large polynomial with a file under `TMPDIR` that it maps `MAP_PRIVATE`. Every page a proof writes is then a private copy, which counts in the footprint and never reaches the file. In the [parity test](#parity-test) its footprint came out between 18% below and 9% above normal mode's, and on Linux the free space under `TMPDIR` never fell. So the app proves in normal mode on every phone ([Proving](./README.md#proving)).
 
 The framework and the symbol carry the Aztec major version, so a v7 build links beside this one. During a migration the app ships both and calls the one that matches the deployment. Each framework holds its own copy of barretenberg and exports nothing but its entry point, so the symbols of two copies cannot collide. Static libraries cannot do this: two copies of barretenberg in one binary define the same symbols. The copies do share `TMPDIR`, where low memory mode names its files by process, so the app proves with one version at a time.

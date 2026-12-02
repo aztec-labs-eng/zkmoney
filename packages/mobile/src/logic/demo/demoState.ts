@@ -106,7 +106,7 @@ const madeLink =
     state: "success",
     created: true,
     label,
-    ...(label === "Unclaimed" && { url: demoLink("paylink", 0) }),
+    ...(label === "Unclaimed" && { url: demoLink("paylink", 0), cancellable: true as const }),
     claimableUntil: Math.floor((now - ago + until) / 1000),
   })
 
@@ -204,6 +204,7 @@ export function demoState(now: number): WalletState {
         complete: true,
       },
       activity: { items, complete: true },
+      notifications: { items: [] },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
     },
     prefs: { hideBalances: false, biometricUnlock: true },

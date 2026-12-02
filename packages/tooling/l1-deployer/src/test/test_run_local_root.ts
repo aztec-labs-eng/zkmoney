@@ -59,7 +59,8 @@ test('only a local name-core seed may set a registration minimum at or below its
     feeTokenCodeHash: `0x${'22'.repeat(32)}`,
     registrationMin: sandboxMin,
     registrationFee: sandboxFee,
-    sweepGasCeilings: { deposit: '278000', registration: '855000' },
+    sweepGasCeilings: { deposit: '278000', registration: '855000', add_passkey: '820000' },
+    sweepFees: { registration: { dai: { sweepTip: '1', beneficiaryFee: '0' } } },
   };
   assert.throws(() => parseNameCoreSeedDocument({ deployment }), /does not deposit an amount into the Portal/);
   assert.equal(parseNameCoreSeedDocument({ deployment }, { local: true }).registrationMin, sandboxMin);

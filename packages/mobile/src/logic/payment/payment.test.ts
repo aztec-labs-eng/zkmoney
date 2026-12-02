@@ -118,7 +118,8 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
   for (const last of [at("proving"), SENT])
     assert.equal(spendable(balance, last)?.atomic, "75000000")
   const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
-  for (const last of [MINED, failed("sent"), claim, undefined])
+  const cancel = at("proving", {}, { kind: "cancelPaylink", amount: "25", since: NOW })
+  for (const last of [MINED, failed("sent"), claim, cancel, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -339,10 +340,12 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a paylink's claim to the claim sheet", () => {
-  const CLAIM = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 }
-  assert.equal(paymentNotice(at("proving", {}, CLAIM), NOTHING, false, NOW), undefined)
-  assert.equal(paymentNotice(failed("proving", CLAIM), NOTHING, false, NOW), undefined)
+test("Wallet's notice leaves a paylink's claim and its cancel to their own sheets", () => {
+  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
+    const ran = { kind, amount: "25", since: NOW - 1_000 }
+    assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined, kind)
+    assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined, kind)
+  }
 })
 
 test("Wallet's notice says a payment it carried failed", () => {

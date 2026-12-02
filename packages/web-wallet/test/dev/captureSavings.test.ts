@@ -17,7 +17,7 @@ import {
 
 /** The wallet's price read over the fixture's L1. */
 const prices = () => {
-  const handle = savingsRpc(createL1RpcHandler(31337))
+  const handle = savingsRpc(createL1RpcHandler(31337, () => Date.now()))
   const l1 = createPublicClient({
     transport: custom({ request: ({ method, params }) => handle(method, params) }),
   })

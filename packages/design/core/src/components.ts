@@ -56,8 +56,10 @@ export const components = {
   Divider: { native: "Divider" },
   DoubleCheckIcon: { web: "DoubleCheckIcon" },
   EmptyState: { native: "EmptyState" },
+  ExampleChip: { native: "ExampleChip" },
   FactBox: { web: "FactBox" },
   Field: { web: "TextField", native: "Field" },
+  Glass: { native: "Glass" },
   GlassRowCard: { web: "GlassRowCard" },
   GlyphShimmer: {
     native: "GlyphShimmer",
@@ -91,6 +93,7 @@ export const components = {
   NextSteps: { web: "NextSteps" },
   Notice: { native: "Notice" },
   NoticeRow: { native: "NoticeRow" },
+  NotificationRow: { native: "NotificationRow", note: "the web wallet's NotificationsPanel row" },
   NoteLine: {
     native: "NoteLine",
     note: "the redesign's line under Wallet's buttons that says why Send is off",
@@ -114,7 +117,9 @@ export const components = {
   RowChevron: { web: "RowChevron" },
   ScreenHeader: { native: "ScreenHeader" },
   ScreenNavBar: { web: "ScreenNavBar" },
+  SearchBar: { native: "SearchBar" },
   SearchField: { native: "SearchField" },
+  SearchOverlay: { native: "SearchOverlay" },
   SearchResultRow: { web: "SearchResultRow" },
   SettingsGroup: {
     native: "SettingsGroup",
@@ -129,6 +134,7 @@ export const components = {
   SheetShell: { web: "SheetShell" },
   SheetSurface: { web: "SheetSurface" },
   Shimmer: { web: "Shimmer", native: "Shimmer" },
+  ShortcutTile: { native: "ShortcutTile" },
   SkeletonBlock: { web: "SkeletonBlock", native: "SkeletonBlock" },
   Spinner: { web: "Spinner" },
   StatusBadge: { web: "StatusBadge", native: "StatusBadge" },

@@ -29,6 +29,7 @@ function session() {
       operations: operations.readonly,
       paymentRun: paymentRun.readonly,
       activity: memoryStore({ items: [], complete: true }).readonly,
+      notifications: memoryStore({ items: [] }).readonly,
       contacts: memoryStore({ all: [], l1Wallets: [], recent: [], complete: true }).readonly,
       deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
     },
@@ -36,6 +37,7 @@ function session() {
       send: async () => ({ txHash: "0x1" }),
       createPaylink: async () => ({ txHash: "0x2", url: "https://wallet.test/link#a" }),
       claimPaylink: async () => ({ txHash: "0x3" }),
+      cancelPaylink: async () => ({ txHash: "0x5" }),
       withdraw: async () => ({ txHash: "0x4" }),
     },
   }

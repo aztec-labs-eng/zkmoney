@@ -4,16 +4,16 @@
  * node, B gets its own NamePortal, and resolver-service and account-service restart onto B's
  * rollup.
  *
- * Adopts shared L1 (token / registry / factories) from the pinned entry of the live sandbox
+ * Adopts shared L1 (token / registry / accounts) from the pinned entry of the live sandbox
  * manifest, deploys a fresh per-generation stack (TeeRegistry, portal factory, portal, l2Token,
- * broadcaster), appends B to `deployments[]`, snapshots A alone as sandbox.historic.json, registers
+ * broadcaster, forwarding table, SIPA factories, resolver), appends B to `deployments[]`, snapshots A alone as sandbox.historic.json, registers
  * the live mock enclave on B's TeeRegistry, redeploys ClaimFPC, moves the sandbox pin to B, then
  * replaces the running relayer with two detached ones (historic: finalizes burns on A; current:
  * sweeps into B). Does NOT restart mock-oxide-tee (its keys stay registered on A's TeeRegistry).
  *
  * Fund notes on A *before* this runs — fund-asserted / fund-sipa read the pinned tuple. A's stack must
- * be deployed at the current oxide pin: its SIPA factory is adopted as is, and one from before the
- * add-passkey intent cannot bless B's add-passkey implementation.
+ * be deployed at the current oxide pin: its NamePortal and controller are adopted as is, and the
+ * registry then resolves names to B's deposit SIPAs.
  *
  * B deploys on the old path (deployLocalOxideSandbox), not on the roots: Oxide's run_local_bridges
  * cannot yet adopt an earlier generation's shared contracts.
@@ -348,7 +348,7 @@ function restartRelayers(
   const logDir = env("SANDBOX_LOG_DIR", "/tmp/webwallet-sandbox-logs")
   mkdirSync(logDir, { recursive: true })
   try {
-    execFileSync("pkill", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], { stdio: "ignore" })
+    execFileSync("pkill", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], { stdio: "ignore" })
   } catch {
     // nothing running
   }

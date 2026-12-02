@@ -1,0 +1,21 @@
+/* A spinner beside the title, in the column the step list's icons take above. */
+:global(.ww-shell .ww-banner--activate) .lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+:global(.ww-shell .ww-banner--activate) .loader {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+@container (max-width: 420px) {
+  :global(.ww-shell .ww-activation .ww-banner--activate) .loader {
+    height: 22px;
+  }
+}

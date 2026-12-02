@@ -9,7 +9,6 @@ import {
   readInstalledPasskeyKey,
   registryCandidateProbe,
   signIn as verifyAnswer,
-  UnverifiedOxideIdentityError,
   type OxideIdentityDeps,
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
@@ -103,7 +102,7 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     },
   )
   if (step.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  if (step.kind === "unverified") throw new UnverifiedOxideIdentityError(step.accounts)
+  if (step.kind === "unverified") throw unverifiedIdentity(step.accounts)
   if (step.kind !== "claimed") throw new NoWalletForPasskeyError()
   const { key, identity: claim, tag } = step
   const name = (typed: string | undefined) => claimedTag([typed], chain.ensDomain, claim.nameHash)
@@ -111,6 +110,13 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** The key holds a registered account this device cannot confirm, worded as front-core words it. */
+const unverifiedIdentity = (accounts: readonly string[]) =>
+  new WalletError(
+    "identity.unverified",
+    "this passkey holds a registered account this device cannot confirm: " + accounts.join(", "),
+  )
 
 /**
  * A new account this phone holds, which no Registry record names until its @tag registers: a
@@ -158,7 +164,7 @@ async function heldAccount(
   if (opened.length > 1 || opened.some(({ step }) => step.kind === "ambiguous"))
     throw new AmbiguousPasskeyError()
   const [match] = opened
-  if (match?.step.kind === "unverified") throw new UnverifiedOxideIdentityError(match.step.accounts)
+  if (match?.step.kind === "unverified") throw unverifiedIdentity(match.step.accounts)
   // An account the Registry names lists its keys on Ethereum, and this passkey's is not among them.
   if (match?.step.kind !== "unclaimed") throw new NoWalletForPasskeyError()
   const { msk, address } = match.step.key

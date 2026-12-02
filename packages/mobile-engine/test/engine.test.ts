@@ -7,6 +7,7 @@ import {
   memoryStore,
   openDatabase,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
@@ -90,13 +91,17 @@ const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
+const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
+  list,
+  madeLink: () => undefined,
+})
 
 /** The Session's payments, each made at once unless `over` says otherwise. */
 const bridged = (
   over: {
     send?: BridgedSession["payments"]["send"]["run"]
     createPaylink?: BridgedSession["payments"]["createPaylink"]["run"]
+    cancelPaylink?: BridgedSession["payments"]["cancelPaylink"]["run"]
   } = {},
   operations = memoryStore<RecordsView<OperationView>>({
     records: [],
@@ -111,6 +116,11 @@ const bridged = (
       flow: "paylink-create",
       run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
     },
+    cancelPaylink: {
+      flow: "paylink-reclaim",
+      run: over.cancelPaylink ?? (() => Promise.resolve(SENT)),
+      about: () => ({ amount: "5" }),
+    },
     withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
   },
   prepare: () => Promise.resolve(),
@@ -120,6 +130,11 @@ const bridged = (
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
+  notifications: {
+    list: memoryStore({ items: [] }).readonly,
+    action: () => null,
+    close: () => {},
+  },
   contacts: {
     list: memoryStore(NOBODY).readonly,
     addContact: () => Promise.resolve("added"),
@@ -144,6 +159,7 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   // A claim's Session: no test here opens a link that reads it.
   claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
   queued: {
@@ -196,7 +212,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 12, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 16, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -414,6 +430,20 @@ describe("engine account", () => {
     states
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("says while network fees are above what the ClaimFPC pays", async () => {
+    const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
+    const page = (open = running(holding(account({ feesTooHigh: fees.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const said = () => page.states.at(-1)?.account?.feesTooHigh
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.address).toBe(ADDRESS))
+    expect(said()).toBeUndefined()
+    fees.set({ status: "ready", value: true, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBe(true))
+    fees.set({ status: "ready", value: false, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBeUndefined())
+  })
 
   it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
     vi.useFakeTimers()
@@ -1064,6 +1094,96 @@ describe("engine sign-up", () => {
     expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: DRAWN })
   })
 
+  /** The sign-up funnel's events the page posted, each with its props. */
+  const funnel = (sent: { path: string; body: Record<string, unknown> }[]) =>
+    sent
+      .filter(({ path }) => path === "/svc/usage/events")
+      .map(({ body }) => [body.event, body.props as Record<string, unknown> | undefined] as const)
+
+  it("reports each step on the web's sign-up funnel, whatever the consent answer", async () => {
+    const held = account({
+      tag: DRAWN,
+      claimTag: (_grant, onStage) => {
+        onStage("derive")
+        onStage("reserve")
+        onStage("claim")
+        return Promise.resolve()
+      },
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(false)
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    const ms = expect.any(Number) as number
+    expect(funnel(page.sent)).toEqual([
+      ["onboarding_started", { entry: "direct" }],
+      ["onboarding_create_attempted", { attempt: "1" }],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_account_created", { mode: "create", route: "random", duration_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "derive", prev_stage_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "claim", prev_stage_ms: ms }],
+      ["onboarding_completed", { total_duration_ms: ms, named: true, resumed: false }],
+      ["wallet_entered", { entry: "direct" }],
+    ])
+    for (const { body } of page.sent) {
+      expect(body).toMatchObject({ platform: "ios", app_version: "1.0.0+202611271200" })
+      expect(body).not.toHaveProperty("session_id")
+    }
+  })
+
+  it("reports the step each try failed at, but not a closed passkey sheet", async () => {
+    const draws = [() => Promise.reject(new Error("draw failed"))]
+    const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+    const held = account({
+      tag: DRAWN,
+      claimTag: () => claims.shift()?.() ?? Promise.resolve(),
+    })
+    const wallet = booted({
+      drawTag: () => draws.shift()?.() ?? Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    expect(
+      funnel(page.sent).map(([event, props]) => [event, props?.step ?? props?.attempt]),
+    ).toEqual([
+      ["onboarding_create_attempted", "1"],
+      ["onboarding_failed", "draw"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_account_created", undefined],
+      ["onboarding_failed", "claim"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_completed", undefined],
+      ["wallet_entered", undefined],
+    ])
+  })
+
   it("goes on from the claim after the claim failed, with the same tag and passkey", async () => {
     const names: string[] = []
     let draws = 0
@@ -1120,6 +1240,30 @@ describe("engine sign-up", () => {
     ))
     await page.settled()
     expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("fails on a phone with no screen lock by its own code, with nothing to report, and goes on from the tag", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [() => Promise.reject(new WalletError("passkey.noScreenLock"))]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: { code: "passkey.noScreenLock" },
+    })
     expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
     expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
   })
@@ -1441,6 +1585,38 @@ describe("engine payments", () => {
       failure: { code: "aborted" },
     })
     expect(run(page)).toBeUndefined()
+  })
+
+  it.each([
+    { revert: "Existing nullifier", said: { linkCancel: "spent" } },
+    { revert: "Invalid expiration timestamp", said: { linkCancel: "windowClosed" } },
+    { revert: "node said no", said: { report: expect.any(String) } },
+  ] as const)("says a cancel that reverted with $revert moved nothing", async (c) => {
+    const cancelPaylink = () => Promise.reject(new Error(c.revert))
+    const page = (open = running(holding(account({ bridged: bridged({ cancelPaylink }) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const failure = { code: "unknown", detail: c.revert, ...c.said }
+    expect(await page.request("cancelPaylink", '{"id":"link-1"}')).toEqual({ ok: false, failure })
+    expect(run(page)).toMatchObject({ kind: "cancelPaylink", amount: "5", failure })
+  })
+
+  it("runs no flow once the payment's preparation refuses it, as while network fees are high", async () => {
+    const send = vi.fn(() => Promise.resolve(SENT))
+    const refused = new WalletError("sponsorship.feesTooHigh", "network fees are above the cap")
+    const prepare = () => Promise.reject(refused)
+    const page = (open = running(holding(account({ bridged: { ...bridged({ send }), prepare } }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(run(page)).toMatchObject({
+      step: "preparing",
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
   })
 
   it("reads the balance again once an Operation ends, ahead of the scan's cadence", async () => {

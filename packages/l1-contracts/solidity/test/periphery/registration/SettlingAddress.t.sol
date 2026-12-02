@@ -18,17 +18,8 @@ contract SettlingAddressTest is RegistrationTestBase {
     internal
     returns (SIPABase sipa)
   {
-    sipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(registrationData),
-        recovery,
-        ROLLUP_VERSION,
-        resweepable,
-        forwardingTable
-      )
-    );
-    assertTrue(sipaFactory.isBlessed(address(sipa)), "provenance admits it; only the consent does not");
+    sipa = SIPABase(registrationSIPAFactory.deploySIPA(keccak256(registrationData), recovery, resweepable));
+    assertTrue(registrationSIPAFactory.isSIPA(address(sipa)), "provenance admits it; only the consent does not");
     underlying.mint(address(sipa), REGISTRATION_MIN + REGISTRATION_FEE);
   }
 
@@ -43,7 +34,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nonce, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     parallel.sweep(address(underlying), attacker, registrationData, _regProofs(consent, auth, _noTerms()));
 
     assertEq(nameRegistry.ownerOf(NAME_HASH), address(0));
@@ -65,7 +56,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     parallel.sweep(address(underlying), attacker, registrationData, _regProofs(consent, auth, _noTerms()));
   }
 
@@ -78,7 +69,6 @@ contract SettlingAddressTest is RegistrationTestBase {
       NAME_HASH,
       defaultOwner,
       REGISTRATION_FEE,
-      FEE_BENEFICIARY,
       keccak256("attacker-l2-recipient"),
       keccak256("attacker-portal-recipient")
     );
@@ -88,7 +78,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     reRoutedSipa.sweep(address(underlying), attacker, reRouted, _regProofs(consent, auth, _noTerms()));
   }
 
@@ -96,55 +86,17 @@ contract SettlingAddressTest is RegistrationTestBase {
     bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
     bytes memory consent = _consentSig(bootstrapKey, registrationData);
     bytes memory reRouted = _registrationDataRouted(
-      NAME_HASH, defaultOwner, REGISTRATION_FEE, FEE_BENEFICIARY, keccak256("attacker-l2-recipient"), bytes32(0)
+      NAME_HASH, defaultOwner, REGISTRATION_FEE, keccak256("attacker-l2-recipient"), bytes32(0)
     );
 
-    SIPABase reRoutedSipa = SIPABase(
-      sipaFactory.deploySIPA(
-        address(registrationSIPAImplementation),
-        keccak256(reRouted),
-        _recoveryCommitment("attackerRecovery"),
-        ROLLUP_VERSION,
-        true,
-        forwardingTable
-      )
-    );
+    SIPABase reRoutedSipa =
+      SIPABase(registrationSIPAFactory.deploySIPA(keccak256(reRouted), _recoveryCommitment("attackerRecovery"), true));
     underlying.mint(address(reRoutedSipa), DEPOSIT);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
     vm.prank(attacker);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     reRoutedSipa.sweep(address(underlying), attacker, reRouted, _regProofs(consent, auth, _noTerms()));
-  }
-
-  function test_reEncodedBeneficiaryCannotDivertTheFeeToAnotherAllowlistedFunder() external {
-    address rival = makeAddr("rivalFunder");
-    vm.prank(OWNER);
-    registrationController.addBeneficiary(rival);
-
-    bytes memory registrationData = _registrationData(NAME_HASH, defaultOwner);
-    bytes memory consent = _consentSig(bootstrapKey, registrationData);
-
-    bytes memory diverted = _registrationDataRouted(
-      NAME_HASH, defaultOwner, REGISTRATION_FEE, rival, RECIPIENT_COMMITMENT, NAME_PORTAL_RECIPIENT
-    );
-    assertTrue(registrationController.isBeneficiary(rival));
-    assertNotEq(keccak256(diverted), keccak256(registrationData));
-
-    SIPABase divertedSipa = _parallelSIPA(diverted, _recoveryCommitment("rivalRecovery"), true);
-    DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
-
-    vm.prank(rival);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
-    divertedSipa.sweep(address(underlying), rival, diverted, _regProofs(consent, auth, _noTerms()));
-
-    assertEq(underlying.balanceOf(rival), 0, "no fee was diverted");
-
-    underlying.mint(address(divertedSipa), REGISTRATION_MIN + REGISTRATION_FEE);
-    bytes memory forDiverted = _consentSigAt(bootstrapKey, diverted, address(divertedSipa));
-    vm.prank(rival);
-    divertedSipa.sweep(address(underlying), rival, diverted, _regProofs(forDiverted, auth, _noTerms()));
-    assertEq(underlying.balanceOf(rival), REGISTRATION_FEE);
   }
 
   function test_consentThatDoesNotNameTheSIPAReverts() external {
@@ -156,7 +108,7 @@ contract SettlingAddressTest is RegistrationTestBase {
     (uint8 v, bytes32 r, bytes32 s) = vm.sign(bootstrapKey, unbound);
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
 
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(sipa, registrationData, abi.encodePacked(r, s, v), auth, _noTerms());
   }
 
@@ -168,7 +120,7 @@ contract SettlingAddressTest is RegistrationTestBase {
 
     DomainAuth memory auth = _domainAuth(NAME_HASH, defaultOwner, nextNonce++, _deadline());
     bytes memory forFirst = _consentSig(bootstrapKey, registrationData);
-    vm.expectPartialRevert(Errors.RegistrationController__InvalidConsent.selector);
+    vm.expectPartialRevert(Errors.RegistrationSIPA__InvalidConsent.selector);
     _sweepRegistration(second, registrationData, forFirst, auth, _noTerms());
 
     bytes memory forSecond = _consentSigAt(bootstrapKey, registrationData, address(second));

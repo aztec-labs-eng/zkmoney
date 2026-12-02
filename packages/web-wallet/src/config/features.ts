@@ -31,5 +31,8 @@ export const zkMoneyLinkHostEnabled = import.meta.env.VITE_ZK_MONEY_LINK_HOST ==
  */
 export const backupPasskeySettingsEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SETTINGS === "true"
 
+/** Offers a backup passkey at sign-up where the registration controller installs one. */
+export const backupPasskeySignupEnabled = import.meta.env.VITE_BACKUP_PASSKEY_SIGNUP === "true"
+
 /** Shows the ether.fi entry on the withdraw landing; set to false to hide it. */
 export const etherfiEntryShown = false

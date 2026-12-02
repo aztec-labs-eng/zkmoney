@@ -3,6 +3,7 @@ import type { EngineActivity } from "./activity"
 import type { EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim } from "./links"
+import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
 import type { WithdrawTo } from "./withdraw"
 
@@ -34,6 +35,11 @@ export interface BridgedStores {
   /** The payment the page runs, or ran last. Undefined before the first. */
   paymentRun: PaymentRun | undefined
   activity: EngineActivity
+  /**
+   * The bell's list. The page stamps its entries and records its facts whether or not the app
+   * reads it.
+   */
+  notifications: EngineNotifications
   contacts: EngineContacts
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
@@ -78,6 +84,12 @@ export interface BridgedActions {
    * paid by the link's voucher or the account's ClaimFPC rail. It asks for one signature.
    */
   claimPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `recoverSponsoredLink`: takes back the money in the paylink this account made
+   * that the activity lists as `id`, to the balance. Offered while the item is `cancellable`. It
+   * asks for one signature.
+   */
+  cancelPaylink: { params: { id: string }; result: Sent }
   /**
    * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
    * oxide's relayer pays on L1, less its fee, and saves the address as the account's wallet unless

@@ -85,10 +85,13 @@ describe("bootIdentity", () => {
     (field, info, got) => {
       for (const expectations of [defaultNode, customNode]) {
         expect(refusal(read(expected), read(info), expectations)).toMatchObject({
-          name: "NodeIdentityMismatchError",
-          field,
-          got,
-          expected: expected[field as keyof typeof expected],
+          code: "node.identityMismatch",
+          detail: expect.stringContaining(field),
+          data: {
+            field,
+            got: String(got),
+            expected: String(expected[field as keyof typeof expected]),
+          },
         })
       }
     },
@@ -109,7 +112,10 @@ describe("bootIdentity", () => {
       noIdentity,
       nodeInfo({ l1ChainId: 1 }),
       defaultNode,
-      expect.objectContaining({ name: "NodeIdentityMismatchError", field: "l1ChainId", got: 1 }),
+      expect.objectContaining({
+        code: "node.identityMismatch",
+        data: { field: "l1ChainId", expected: String(expected.l1ChainId), got: "1" },
+      }),
     ],
     ["an L1 read that failed some other way", bug, nodeInfo(), defaultNode, bug],
   ])("refuses %s", (_, reason, info, expectations, thrown) => {

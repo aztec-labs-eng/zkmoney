@@ -15,6 +15,7 @@ import type { ContactRequests } from "./protocol/contacts"
 import type { DepositRequests } from "./protocol/deposits"
 import type { EngineBusy } from "./protocol/lifecycle"
 import type { LinkRequests } from "./protocol/links"
+import type { NotificationRequests } from "./protocol/notifications"
 import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
 import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
 import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
@@ -31,6 +32,7 @@ export type * from "./protocol/contacts"
 export type * from "./protocol/deposits"
 export type * from "./protocol/lifecycle"
 export type * from "./protocol/links"
+export type * from "./protocol/notifications"
 export type * from "./protocol/passkeyCreation"
 export type * from "./protocol/payments"
 export type * from "./protocol/prefs"
@@ -55,9 +57,14 @@ export type * from "./protocol/withdraw"
  * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
  * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
  * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
- * wallets, `contacts.l1Wallets`, and `renameL1Wallet`.
+ * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
+ * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
+ * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
+ * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
+ * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
+ * Store and `notificationsAction`.
  */
-export type ProtocolVersion = 12
+export type ProtocolVersion = 16
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
@@ -70,8 +77,15 @@ export interface EngineFailure {
   /** A request to the network got no answer: the phone is offline, or the network too slow. */
   unreachable?: true
   /**
+   * A paylink's cancel that moved nothing, and is no fault to report: `spent` when someone claimed
+   * the link or it was cancelled already, `windowClosed` when the chain's time left its cancel
+   * window first.
+   */
+  linkCancel?: "spent" | "windowClosed"
+  /**
    * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
-   * failure that is no fault to report: a closed sheet, a refusal, or a network out of reach.
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
+   * network out of reach.
    */
   report?: string
 }
@@ -81,6 +95,11 @@ export interface EngineAccount extends SignedInAccount {
   openedAt?: number
   /** Absent until the first read. */
   balance?: EngineBalance
+  /**
+   * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
+   * refuses one before its passkey. Absent while they are not, and until the page has read them.
+   */
+  feesTooHigh?: true
   /**
    * The account's @tag is still registering, which its first deposit does. Until it registers, the
    * passkey can't log back in to the account on a phone without its data. Absent once it has.
@@ -137,6 +156,7 @@ export interface EngineRequests
     ContactRequests,
     DepositRequests,
     LinkRequests,
+    NotificationRequests,
     PasskeyCreationRequests,
     PrefsRequests,
     ReportRequests,
