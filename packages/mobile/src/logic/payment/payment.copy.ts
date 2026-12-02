@@ -18,7 +18,7 @@ export const copy = {
    * withdrawal's `withdrawing`, with its amount and payee, and a paylink's `creating`, with its
    * amount, which the lock screen can show to anyone.
    */
-  away: {
+  liveNotification: {
     title: {
       send: "Sending money",
       claimPaylink: "Claiming a paylink",
