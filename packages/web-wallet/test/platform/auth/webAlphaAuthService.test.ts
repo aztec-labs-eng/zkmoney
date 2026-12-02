@@ -49,7 +49,7 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
+import { testPage, pageOver, testCore, seedDeviceKeys, testCeremony } from "../../support/page"
 import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
@@ -661,6 +661,7 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
     const service = (withdrawnManagers?: readonly LocalManager[]) =>
       new WebAlphaAuthService({
         ...pageOver(openDatabase(memoryBackend())),
+        ceremony: testCeremony(),
         rpId: "localhost",
         posture: () => "laptop",
         laptopCreation: async () => ROW,
@@ -793,6 +794,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const service = (withdrawnManagers?: readonly LocalManager[]) =>
       new WebAlphaAuthService({
         ...pageOver(openDatabase(memoryBackend())),
+        ceremony: testCeremony(),
         rpId: "localhost",
         posture: () => "laptop",
         laptopCreation: async () => ROW,

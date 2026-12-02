@@ -4,6 +4,7 @@ import {
   type BackupAddChoice,
   type BackupPasskeyFacts,
   BrowserPasskeyCeremony,
+  type CeremonyClock,
   type CeremonyObserver,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyAnswerEvidence,
@@ -11,11 +12,11 @@ import {
   type PasskeyRequestHook,
   backupAnswerFacts,
   backupCreationFacts,
-  currentUserAgentInfoSoon,
   isPasskeyCancelled,
   providerSlugFor,
   windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
+import { userAgentInfoSoon } from "../platform/userAgent"
 import type { Analytics } from "./analytics"
 
 /**
@@ -42,11 +43,14 @@ export interface BackupAddContext {
  * response is decoded, so an add that fails on the decode still names the provider. Its requests
  * reach a Proton Pass wrapper the page's lock kept aside, where one exists.
  */
-function backupPasskeyCeremony(saved: (evidence: PasskeyAnswerEvidence) => void): PasskeyCeremony {
+function backupPasskeyCeremony(
+  clock: CeremonyClock,
+  saved: (evidence: PasskeyAnswerEvidence) => void,
+): PasskeyCeremony {
   const hook: PasskeyRequestHook = (signal) => {
     if (signal.phase === "answered" && signal.kind === "create") saved(signal.evidence)
   }
-  return new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, hook)
+  return new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, hook)
 }
 
 export function backupPasskeyOutcomeFor(
@@ -108,6 +112,7 @@ function reportBackupPasskeyAdd(
  */
 export async function trackBackupPasskeyAdd<T>(
   analytics: Analytics,
+  clock: CeremonyClock,
   run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
   context?: BackupAddContext,
 ): Promise<T> {
@@ -115,11 +120,8 @@ export async function trackBackupPasskeyAdd<T>(
   let facts: BackupPasskeyFacts | undefined
   // Read beside the ceremony, so the prompt still opens on the tap. Windows Hello's key material
   // depends on the release; the event keeps the release only, never the build.
-  const windowsRelease = bestEffort(
-    "unknown",
-    currentUserAgentInfoSoon().then(windowsReleaseFromHints),
-  )
-  const ceremony = backupPasskeyCeremony((evidence) => {
+  const windowsRelease = bestEffort("unknown", userAgentInfoSoon().then(windowsReleaseFromHints))
+  const ceremony = backupPasskeyCeremony(clock, (evidence) => {
     saved = evidence
   })
   const observe: CeremonyObserver = (event) => {

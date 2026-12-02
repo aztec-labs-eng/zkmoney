@@ -44,9 +44,10 @@ operation.
 
 You need an AWS account and a machine type that supports Nitro Enclaves. You must build an image
 that measures to the approved version. You must send the registration to Ethereum as a set of
-transactions, because the proof check is too large for one transaction, and you pay the gas for all
-of them. Then you point zk.money Desktop at your own enclave.
+transactions, because the proof check is too large for one transaction, and you pay the network fee
+for all of them. The registry refuses an attestation more than one hour old, so send the
+registration within an hour of starting the enclave. Then you point zk.money Desktop at your own
+enclave.
 
-No registration command is published here, because none has yet been run against the build you
-would register. For how to start the enclave software on your own server, see
-[How to run an enclave](/docs/run-an-enclave).
+For every step, from starting the enclave software to registering it, see [How to run an
+enclave](/docs/run-an-enclave).

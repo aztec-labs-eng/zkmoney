@@ -5,6 +5,7 @@ import {
   BrowserPasskeyCeremony,
   DEFAULT_CEREMONY_TIMING,
 } from "../../src/ceremony/passkeyCeremony.js"
+import { timerClock } from "../support/clock.js"
 import {
   appleRefusedHere,
   backupRefused,
@@ -269,7 +270,7 @@ describe("isExtensionPasskeyError", () => {
       value: { get: vi.fn().mockRejectedValue(thrown) },
     })
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
-    const ceremony = new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, DEFAULT_CEREMONY_TIMING)
     const error = await ceremony
       .assert({ rpId: "localhost", challenge: new Uint8Array(32) })
       .catch((e) => e)

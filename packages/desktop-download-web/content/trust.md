@@ -66,7 +66,8 @@ address: Ethereum verifies the proof behind every resolution. See
 
 **The Aztec node.** Your wallet reads the network and sends transactions through an Aztec node
 hosted by zk.money. If that node is unavailable, your wallet cannot read or send until it uses
-another one, and zk.money Desktop lets you enter a different node address.
+another one. **Endpoints** in Settings, in the web wallet and in zk.money Desktop, lets you enter a
+different node address.
 
 **The account service.** It authorizes new tag registrations, so it can stop a new account but not
 one you already have.
@@ -75,11 +76,14 @@ one you already have.
 list of addresses and accepts a signed withdrawal to any address; the screening is a policy the
 wallet and the relayer apply. See [Limits](/docs/limits).
 
+**The Savings vaults.** Money in Savings sits in a vault that zk.money does not run: Sky's savings
+vault, or the Steakhouse Prime vault on Morpho. Each vault's own rules and risks apply. See
+[Savings](/docs/savings).
+
 **The service that publishes the contract addresses.** It can point your wallet at the wrong
 contracts, and nothing signs that list today.
 
-The portal has no owner. Deploying it approves one enclave software version and renounces
-ownership, so that version is fixed for the life of the portal.
+The portal has no owner and no admin functions. The enclave software version it accepts is fixed when the TEERegistry contract is deployed.
 
 Nobody can freeze the portal on demand. Anyone can freeze it once the Aztec Network has moved to a
 new rollup, and a freeze is permanent. It stops new deposits and fixes the portal to the state it

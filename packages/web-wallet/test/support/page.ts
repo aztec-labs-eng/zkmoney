@@ -1,4 +1,6 @@
 import { createPace } from "@obsidion/core/cadence"
+import { BrowserPasskeyCeremony } from "@obsidion/passkey-web"
+import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
 import { http } from "viem"
@@ -6,6 +8,7 @@ import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
+  createFpcRefuelCursors,
   createPageWallet,
   createProver,
   createTurn,
@@ -188,7 +191,15 @@ export const committed = () => testCore().device.get()
 
 /** An auth service over this test's page, `options` in place of its defaults. */
 export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
-  new WebAlphaAuthService({ ...testCore(), rpId: "localhost", ...options })
+  new WebAlphaAuthService({
+    ...testCore(),
+    rpId: "localhost",
+    ceremony: testCeremony(),
+    ...options,
+  })
+
+/** The browser's ceremony on a clock like the page's, as the page's auth service builds one. */
+export const testCeremony = () => new BrowserPasskeyCeremony(ceremonyClock(testClock))
 
 /** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
@@ -384,6 +395,7 @@ export function testPage(
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
+    fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
   }
   return page
 }
