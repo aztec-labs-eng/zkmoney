@@ -483,10 +483,24 @@ describe("startOxideRegistrationSession", () => {
         credentialId: longId,
         nonDiscoverable: true,
         backup: { ...backup, pointer: await pointer(), nonDiscoverable: true },
+        termsOf: () => ({ ...TICKET_TERMS, paylinkDeposit: true }),
+        passkeyFacts: passkeyFactsOf,
       })
       const out = await startOxideRegistrationSession(deps)
       if (out.status !== "awaiting_deposit") throw new Error("unreachable")
       expect(out.payload.recovery.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+      const record = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+      const [written] = assembleAccountRecords(
+        out.payload.recovery
+          .filter((entry: RecoveryEntry) => entry.tag.equals(record.tag))
+          .map(
+            (entry: RecoveryEntry) =>
+              decodeRecordChunk(openRecoveryPayload(record, entry.payload)!)!,
+          ),
+      )
+      expect(written?.terms?.signed).toBeDefined()
+      expect(written?.terms?.paylink).toEqual({ id: TICKET_TERMS.paylinkId, deposit: true })
+      expect(written?.keys.every((key) => key.facts !== undefined)).toBe(true)
       const key = await recoveryKey(
         RecoveryEntryKind.CredentialList,
         hexToBytes((await at(SIPA))!.nameHash as Hex),
