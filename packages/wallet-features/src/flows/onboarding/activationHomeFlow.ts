@@ -106,11 +106,12 @@ export function openActivationHomeFlow({
       }
       const off = gone.subscribe(drop)
       drop()
-      // The schedule is followed only while the sheet shows: each read costs L1 calls.
+      // The schedule is followed only while the sheet shows: each read costs L1 calls. A quote that
+      // lapses while it shows drops the ask, so it is signed again as when the sheet opened.
       let offAsk: (() => void) | undefined
       const follow = (on: boolean) => {
         offAsk?.()
-        offAsk = on ? session.registrationAsk.subscribe(settleTag) : undefined
+        offAsk = on ? session.registrationAsk.subscribe(() => void opened()) : undefined
       }
       let shown = asked.get()
       const offAsked = asked.subscribe(() => {

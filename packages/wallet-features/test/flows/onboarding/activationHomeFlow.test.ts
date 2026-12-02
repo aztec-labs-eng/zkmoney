@@ -78,6 +78,7 @@ function open(
   path = "/",
   held: PendingRegistrationRecord[] = [],
   ask = memoryStore<RegistrationAskFacts | null>(null),
+  clock = { now: 2_000_000 },
 ) {
   const request = memoryStore(asked)
   const gone = memoryStore(false)
@@ -107,7 +108,7 @@ function open(
     asked: request,
     gone: gone.readonly,
     path: () => at.path,
-    now: () => 2_000_000,
+    now: () => clock.now,
     report,
   })
   return { flow, request, gone, report, at, session }
@@ -196,6 +197,24 @@ describe("Home's deposit step", () => {
     expect(request.get()).toBe(true)
     expect(flow.state.get()).toEqual({ renewing: false })
     expect(report).not.toHaveBeenCalled()
+  })
+
+  it("signs a quote again when it lapses while the sheet shows", async () => {
+    const live = quoted(3_000)
+    const ask = memoryStore<RegistrationAskFacts | null>({
+      record: live,
+      terms: live.terms,
+      chainSchedule: undefined,
+    } as unknown as RegistrationAskFacts)
+    const clock = { now: 2_000_000 }
+    const { flow, report } = open(true, "/", [live], ask, clock)
+    flow.start(new AbortController().signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(flow.state.get()).toEqual({ renewing: false })
+    clock.now = 4_000_000
+    ask.set(null)
+    await vi.waitFor(() => expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }))
+    expect(report).toHaveBeenCalledOnce()
   })
 
   it.each([
