@@ -410,7 +410,7 @@ test("Try again on a failed payment of a contact's request pays it, which settle
   )
   assert.ok(failed?.step === "failed")
   const to = retryOf(failed)
-  assert.ok(to.kind === "tag" && to.request)
+  assert.ok(to?.kind === "tag" && to.request)
   // The send the pay sheet makes as it opens on the request.
   const send = payRequest(
     "send",
