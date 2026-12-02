@@ -651,8 +651,7 @@ export class ObsidionWallet extends BaseWallet {
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
-    await this.syncPXEUnlessPinned()
-    return this.simulateTxAssumingSynced(executionPayload, opts)
+    return this.readStepped(() => this.simulateTxAssumingSynced(executionPayload, opts))
   }
 
   /** `simulateTx` without the entry sync. The caller owns freshness. */
@@ -806,7 +805,8 @@ export class ObsidionWallet extends BaseWallet {
   //
   // STEP: an unpinned read moves the anchor only once the chain is `ANCHOR_STEP_BLOCKS` past it,
   // so the contracts a warm-up synced stay synced for the next send. A read that names a tx moves
-  // it at once when that tx sits in a later block (`syncPastTx`).
+  // it at once when that tx sits in a later block (`syncPastTx`), and a read that fails behind the
+  // newest block moves it and runs again (`readStepped`).
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
@@ -821,6 +821,37 @@ export class ObsidionWallet extends BaseWallet {
 
   private async syncPXEUnlessPinned(readsTx?: TxHash): Promise<void> {
     await this.syncPXEStepped(() => this.anchorPinDepth > 0 || this.snapshotHeld, { readsTx })
+  }
+
+  /**
+   * Runs `read` at the stepped anchor. A read can fail there for want of something a later block
+   * holds, such as an L1-to-L2 message or a contract another wallet deployed. So a read that fails
+   * while the anchor is behind the newest block syncs and runs once more before it reports, as a
+   * send's pre-simulation does at a kept anchor. A read under a send's or a snapshot's anchor
+   * reports at once.
+   */
+  private async readStepped<T>(read: () => Promise<T>): Promise<T> {
+    const pinned = () => this.anchorPinDepth > 0 || this.snapshotHeld
+    await this.syncPXEUnlessPinned()
+    try {
+      return await read()
+    } catch (err) {
+      if (pinned() || !(await this.anchorBehindTip()) || pinned()) throw err
+      this.log.info("Read failed behind the newest block; syncing and reading again", err)
+      await this.pxe.sync()
+      return read()
+    }
+  }
+
+  /** Whether the chain has a block past the anchor. False when the node does not answer. */
+  private async anchorBehindTip(): Promise<boolean> {
+    try {
+      const tip = await this.node.getBlockNumber()
+      const anchor = await this.pxe.getSyncedBlockHeader()
+      return tip > Number(anchor.globalVariables.blockNumber)
+    } catch {
+      return false
+    }
   }
 
   /**
@@ -871,8 +902,7 @@ export class ObsidionWallet extends BaseWallet {
     call: FunctionCall,
     opts: ExecuteUtilityOptions,
   ): Promise<UtilityExecutionResult> {
-    await this.syncPXEUnlessPinned()
-    return super.executeUtility(call, opts)
+    return this.readStepped(() => super.executeUtility(call, opts))
   }
 
   /** Utility read at the current anchor, no entry sync. For callers that just synced. */

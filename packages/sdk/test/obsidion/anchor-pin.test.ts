@@ -209,6 +209,23 @@ describe("anchor step", () => {
     expect(node.getTxReceipt).toHaveBeenCalledWith(txHash)
   })
 
+  it("runs a read that failed behind the newest block once more, after a sync", async () => {
+    const { wallet, stubPxe, setTip } = steppedWallet(100)
+    setTip(101)
+    stubPxe.executeUtility.mockRejectedValueOnce(new Error("No L1 to L2 message found"))
+    await expect(wallet.executeUtility({} as never, {} as never)).resolves.toEqual({})
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    expect(stubPxe.executeUtility).toHaveBeenCalledTimes(2)
+  })
+
+  it("reports a read that failed at the newest block without syncing", async () => {
+    const { wallet, stubPxe } = steppedWallet(100)
+    stubPxe.executeUtility.mockRejectedValueOnce(new Error("Not initialized"))
+    await expect(wallet.executeUtility({} as never, {} as never)).rejects.toThrow("Not initialized")
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    expect(stubPxe.executeUtility).toHaveBeenCalledTimes(1)
+  })
+
   it("syncs past a tx in a later block, and asks nothing when the anchor is the tip", async () => {
     const { wallet, stubPxe, node, setTip } = steppedWallet(100)
     await wallet.syncPastTx({} as never)
