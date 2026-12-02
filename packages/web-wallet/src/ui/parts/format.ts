@@ -101,7 +101,7 @@ export function rowTimestamp(ms: number): string {
 }
 
 /** `Just now` / `5m ago` / `2h ago` / `Yesterday` / `3d ago`; older rows read as a date. */
-export function relativeTimeLabel(ms: number, now = Date.now()): string {
+export function relativeTimeLabel(ms: number, now: number): string {
   const minutes = Math.floor((now - ms) / 60_000)
   if (minutes < 1) return "Just now"
   if (minutes < 60) return `${minutes}m ago`

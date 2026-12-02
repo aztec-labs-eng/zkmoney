@@ -121,6 +121,7 @@ export function DepositExitModal({
   const bridgeMode = isDesktopL1SubmitActive()
   const l1 = useL1Wallet({ expectedChainId: config.l1ChainId, rpcUrl: config.l1RpcUrl })
   const { copied, copy: copyLink } = useCopy(session.page)
+  const now = useStore(session.page.wallClock)
   // Routes the sweep action; see registrationRecordForSipa for why registration SIPAs differ. The
   // submit reads the records again, and holds while they cannot be read.
   const unread = useStore(session.registrations.view, (view) => view.failed)
@@ -368,7 +369,7 @@ export function DepositExitModal({
                 />
                 <ConfirmationSheetDetailRow
                   label={copy.rows.waiting}
-                  value={waitedLabel(Date.now() - record.startTime)}
+                  value={waitedLabel(now - record.startTime)}
                 />
               </>
             )}

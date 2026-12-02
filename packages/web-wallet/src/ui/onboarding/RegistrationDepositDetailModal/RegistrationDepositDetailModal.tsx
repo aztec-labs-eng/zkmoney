@@ -150,6 +150,7 @@ export function RegistrationDepositDetailModal({
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
+  const now = useStore(session.page.wallClock)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
@@ -158,9 +159,7 @@ export function RegistrationDepositDetailModal({
   }
   // Unknown while the withdrawals load; the row that opens this waits for them too.
   if (!stage || !status) return null
-  const holdEnds = isTerminalRegistrationPhase(record.phase)
-    ? undefined
-    : reservedUntil(terms, Date.now())
+  const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
       <div

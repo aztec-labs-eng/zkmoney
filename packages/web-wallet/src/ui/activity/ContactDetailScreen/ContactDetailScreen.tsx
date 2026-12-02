@@ -287,7 +287,7 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
-        Date.now(),
+        session.page.now(),
         requestDraft.note,
       )
       if (!row) {

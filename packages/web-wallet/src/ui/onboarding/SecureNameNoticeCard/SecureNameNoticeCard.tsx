@@ -100,6 +100,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
   // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
   const { state: processing } = useSipaProcessing(session, props.sipaAddress)
+  const now = useStore(page.wallClock)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
   if (exit) {
@@ -118,7 +119,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
     : depositDetailOffer(deposit, {
         processing,
         registration: registrationRecordForSipa(registrations, deposit.sipaAddress) ?? undefined,
-        now: Date.now(),
+        now,
       })
   return (
     <DepositDetailModal

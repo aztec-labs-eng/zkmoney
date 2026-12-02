@@ -434,7 +434,8 @@ function DepositScreenBody({
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(session)
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
+  const now = useStore(session.page.wallClock)
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, now)
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",
@@ -915,7 +916,7 @@ function DepositScreenBody({
         onApproving={(submission) =>
           holds.apply({
             type: "held",
-            send: { address: shown.address, at: Date.now(), submission },
+            send: { address: shown.address, at: session.page.now(), submission },
           })
         }
         onNotApproved={(submission) =>
@@ -924,7 +925,7 @@ function DepositScreenBody({
         }
         onSendUnresolved={() => {
           // The hold was saved before the approval; this page holds even if it is gone now.
-          steps.held({ id: "send", address: shown.address, at: Date.now() })
+          steps.held({ id: "send", address: shown.address, at: session.page.now() })
           steps.shut("fund")
           // That address may already hold the transfer; it is never offered again.
           dropAddress()
