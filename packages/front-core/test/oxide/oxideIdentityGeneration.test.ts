@@ -258,6 +258,42 @@ describe("resolveOxideIdentity", () => {
     expect(reader.readFactoryImplementation).toHaveBeenCalledTimes(1)
   })
 
+  it("reads every generation's admission and name together, so a longer catalog adds no round trip", async () => {
+    vi.useFakeTimers()
+    try {
+      const ROUND_TRIP_MS = 100
+      const reader = readerFor(registeredUnderOld)
+      const later =
+        <A extends unknown[], R>(read: (...args: A) => Promise<R>) =>
+        async (...args: A) => {
+          await new Promise((settle) => setTimeout(settle, ROUND_TRIP_MS))
+          return read(...args)
+        }
+      let outcome: Awaited<ReturnType<typeof resolveOxideIdentity>> | undefined
+      void resolveOxideIdentity(
+        {
+          reader: {
+            readNameOf: later(reader.readNameOf),
+            readAccountMetadataRegistry: later(reader.readAccountMetadataRegistry),
+            readUserRecord: later(reader.readUserRecord),
+            readNamePortalRegistry: later(reader.readNamePortalRegistry),
+            readFactoryImplementation: later(reader.readFactoryImplementation),
+          },
+          registry: REGISTRY,
+          catalog: [CURRENT, OLD],
+          rollupVersion: ROLLUP,
+        },
+        BOOTSTRAP,
+        L2,
+      ).then((resolved) => (outcome = resolved))
+      // Admission, the names, then the named account's metadata registry and record.
+      await vi.advanceTimersByTimeAsync(4 * ROUND_TRIP_MS)
+      expect(outcome).toMatchObject({ kind: "verified", identity: { account: OLD_ACCOUNT } })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("propagates an RPC failure instead of reporting no identity", async () => {
     const reader = readerFor(registeredUnderOld)
     reader.readNameOf.mockRejectedValueOnce(new Error("rpc down"))
