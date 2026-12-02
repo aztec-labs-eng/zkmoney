@@ -16,7 +16,7 @@ export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
-  const scrolled = useRef(new Animated.Value(0)).current
+  const scroll = useRef({ scrolled: new Animated.Value(0), lift: 0 }).current
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
       <ModalBottomSheet
@@ -32,13 +32,13 @@ export function Sheet({ children, onClose }: SheetProps) {
           <Animated.ScrollView
             style={{ maxHeight }}
             keyboardShouldPersistTaps="handled"
-            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll.scrolled } } }], {
               useNativeDriver: true,
             })}
             scrollEventThrottle={16}
             contentContainerStyle={[styles.body, closable && styles.underHandle]}
           >
-            <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+            <SheetScroll.Provider value={scroll}>{children}</SheetScroll.Provider>
           </Animated.ScrollView>
         </RNHostView>
       </ModalBottomSheet>

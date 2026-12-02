@@ -62,7 +62,7 @@ export function Sheet({ children, onClose }: SheetProps) {
   // comes back lays its words out on one line until then. An iPhone sheet spans the window.
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollViewInstance>(null)
-  const scrolled = useRef(new Animated.Value(0)).current
+  const sheetScroll = useRef({ scrolled: new Animated.Value(0), lift: LIFT }).current
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
     return () => shown.remove()
@@ -99,13 +99,16 @@ export function Sheet({ children, onClose }: SheetProps) {
               style={{ maxHeight, width }}
               bounces={false}
               keyboardShouldPersistTaps="handled"
-              onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
-                useNativeDriver: true,
-              })}
+              onScroll={Animated.event(
+                [{ nativeEvent: { contentOffset: { y: sheetScroll.scrolled } } }],
+                {
+                  useNativeDriver: true,
+                },
+              )}
               scrollEventThrottle={16}
               contentContainerStyle={styles.body}
             >
-              <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+              <SheetScroll.Provider value={sheetScroll}>{children}</SheetScroll.Provider>
             </Animated.ScrollView>
           </RNHostView>
         </Group>
@@ -146,6 +149,9 @@ function Presence({ children }: { children?: ReactNode }) {
 }
 
 Sheet.Presence = Presence
+
+/** How far a scrolled sheet's back and close rise into its top padding before they stay put. */
+const LIFT = space[12]
 
 const styles = StyleSheet.create({
   host: { position: "absolute" },

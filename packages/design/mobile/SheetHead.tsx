@@ -1,5 +1,6 @@
 import { useContext, useMemo, type ReactNode } from "react"
 import { Animated, Pressable, StyleSheet, View } from "react-native"
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
@@ -21,23 +22,23 @@ export interface SheetHeadProps {
 
 /**
  * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
- * In a `Sheet`, the row follows the sheet's scroll on a strip of the sheet's color that reaches up to
- * its top, so back and close stay there while the rest scrolls under them out of sight, as when the
- * keyboard scrolls the sheet to its end.
+ * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, on a strip of the
+ * sheet's color that fades out below it, so back and close stay in view while the rest scrolls under
+ * them, as when the keyboard scrolls the sheet to its end.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()
-  const scrolled = useContext(SheetScroll)
+  const scroll = useContext(SheetScroll)
   const pinned = useMemo(
     () =>
-      scrolled && [
+      scroll && [
         styles.pinned,
         {
           backgroundColor: color.sheet,
           transform: [
             {
-              translateY: scrolled.interpolate({
-                inputRange: [0, 1],
+              translateY: scroll.scrolled.interpolate({
+                inputRange: [scroll.lift, scroll.lift + 1],
                 outputRange: [0, 1],
                 extrapolateLeft: "clamp",
               }),
@@ -45,7 +46,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
           ],
         },
       ],
-    [scrolled, color.sheet],
+    [scroll, color.sheet],
   )
   return (
     <View style={styles.head}>
@@ -71,6 +72,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
               onPress={onClose}
             />
           )}
+          {scroll && <Fade color={color.sheet} />}
         </Animated.View>
       )}
       <View style={styles.words}>
@@ -99,10 +101,33 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
   )
 }
 
+/** The sheet's color fading out under its back and close, over what scrolls under them. */
+function Fade({ color }: { color: string }) {
+  return (
+    <View style={styles.fade} pointerEvents="none">
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="sheetHeadFade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor={color} stopOpacity={1} />
+            <Stop offset="1" stopColor={color} stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill="url(#sheetHeadFade)" />
+      </Svg>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   head: { gap: space[24], zIndex: layer.raised },
   corners: { flexDirection: "row", justifyContent: "space-between", zIndex: layer.raised },
-  pinned: { marginTop: -space[24], paddingTop: space[24] },
+  pinned: {
+    marginTop: -space[24],
+    paddingTop: space[24],
+    marginBottom: -space[8],
+    paddingBottom: space[8],
+  },
+  fade: { position: "absolute", left: 0, right: 0, bottom: -space[16], height: space[16] },
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
 })
