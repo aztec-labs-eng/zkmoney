@@ -30,6 +30,8 @@ export interface ActivityClock {
   now(): number
   /** Runs `run` every `ms`. Returns the stop. */
   every(run: () => void, ms: number): () => void
+  /** Runs `run` once, `ms` from now. */
+  after(run: () => void, ms: number): void
 }
 
 /**
@@ -39,6 +41,11 @@ export interface ActivityClock {
 export const CURRENT_MS = 20_000
 /** How often the app tells the activity that its words are still current. */
 export const BEAT_MS = 10_000
+/**
+ * How long a payment that ended while the person was away keeps its activity running, saying how it
+ * ended: iOS takes an activity out of the Dynamic Island once it ends (Niall, 2026-12-02).
+ */
+export const ENDED_HELD_MS = 5_000
 /** How long a payment that ended while the person was away shows how, as Android's notification does. */
 export const ENDED_SHOWN_MS = 60_000
 
@@ -47,6 +54,9 @@ const clock: ActivityClock = {
   every(run, ms) {
     const id = setInterval(run, ms)
     return () => clearInterval(id)
+  },
+  after(run, ms) {
+    setTimeout(run, ms)
   },
 }
 
@@ -58,13 +68,14 @@ const ignore = () => {}
  * live notification copy (docs/mobile/README.md, "Leaving the app"). It starts with the payment's
  * first words, which come while the app is in front, as iOS requires, and it tries again at each
  * new step while iOS refuses it. It ends when the native module says the work ended, as iOS's own
- * card does: at once with the app in front, and otherwise showing how for a minute. Activities a
- * previous run of the app left end at once, since nothing follows them.
+ * card does: at once with the app in front. Otherwise it says how in the Dynamic Island for a few
+ * seconds, and then on the Lock Screen for a minute. Activities a previous run of the app left end
+ * at once, since nothing follows them.
  */
 export function showPaymentActivity(
   factory: Pick<LiveActivityFactory<PaymentActivityProps>, "start" | "getInstances">,
   inFront: () => boolean,
-  { now, every } = clock,
+  { now, every, after } = clock,
 ): PaymentActivity {
   for (const leftover of factory.getInstances()) void leftover.end("immediate").catch(ignore)
   let activity: LiveActivity<PaymentActivityProps> | undefined
@@ -103,9 +114,13 @@ export function showPaymentActivity(
       activity = undefined
       props = undefined
       if (!ending || !last) return
-      const policy = inFront() ? "immediate" : { after: new Date(now() + ENDED_SHOWN_MS) }
       const final = { ...endedCopy(last, sent ? "sent" : "failed"), since: last.since }
-      void ending.end(policy, final).catch(ignore)
+      if (inFront()) return void ending.end("immediate", final).catch(ignore)
+      void ending.update(final).catch(ignore)
+      after(() => {
+        const policy = inFront() ? "immediate" : { after: new Date(now() + ENDED_SHOWN_MS) }
+        void ending.end(policy, final).catch(ignore)
+      }, ENDED_HELD_MS)
     },
   }
 }
