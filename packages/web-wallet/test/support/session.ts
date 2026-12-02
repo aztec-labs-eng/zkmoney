@@ -58,6 +58,9 @@ export interface SessionValues {
   fasterOffer?: unknown
   backupAddRelease?: unknown
   backupPasskeyDeps?: unknown
+  backupRotation?: unknown
+  /** The session's Operations, shared with flow deps that write them. */
+  operations?: unknown
   vaultSwapTargets?: unknown
   vaultSwapQuote?: unknown
   /** The account's XMTP client, built from the start. */
@@ -86,6 +89,8 @@ const PLAIN = new Set([
   "fasterOffer",
   "backupAddRelease",
   "backupPasskeyDeps",
+  "backupRotation",
+  "operations",
   "vaultSwapTargets",
   "vaultSwapQuote",
 ])

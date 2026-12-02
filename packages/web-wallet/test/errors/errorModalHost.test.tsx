@@ -67,23 +67,25 @@ describe("the device a report says it came from", () => {
     const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
     const { captureLanding } = await import("../../src/lib/trafficSource")
     const demo = createDemoMode()
-    const analytics = createAnalytics(captureLanding(), demo)
+    const analytics = createAnalytics(captureLanding(Date.now()), demo)
     const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
     bindEnvironment(() => earlier)
-    const errors = await import("../../src/errors/errorModal")
+    const { createErrorModal, ErrorModalContext } = await import("../../src/errors/errorModal")
+    const errors = createErrorModal(passkeyTelemetry)
     const { ErrorModalHost: Host } = await import("../../src/errors/ErrorModalHost")
     root = (await import("../support/uiRoot")).uiRoot(container)
     act(() =>
       root.render(
         <DemoModeContext.Provider value={demo}>
           <AnalyticsContext.Provider value={analytics}>
-            <Host network={Network.SANDBOX} />
+            <ErrorModalContext.Provider value={errors}>
+              <Host network={Network.SANDBOX} now={() => 0} />
+            </ErrorModalContext.Provider>
           </AnalyticsContext.Provider>
         </DemoModeContext.Provider>,
       ),
     )
-    raise = (title) =>
-      act(() => errors.showErrorModal({ title, message: "failed", showReport: true }))
+    raise = (title) => act(() => errors.report(new Error("failed"), title))
     const fake = new FakePasskeyCeremony({
       aaguid: APPLE_ICLOUD_AAGUID,
       onRequest: passkeyTelemetry.requestHook,
@@ -96,8 +98,11 @@ describe("the device a report says it came from", () => {
 
   /** Reports the modal on screen, then closes it; the device its report sent. */
   async function reportedEnv(): Promise<Record<string, unknown>> {
+    const sent = () => fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports"))
+    const before = sent().length
     await act(async () => button("Report")!.click())
-    const [, init] = fetchMock.mock.calls.filter(([url]) => url.endsWith("/error-reports")).at(-1)!
+    await act(() => vi.waitFor(() => expect(sent()).toHaveLength(before + 1)))
+    const [, init] = sent().at(-1)!
     act(() => button("Close")!.click())
     return JSON.parse(String(init!.body)).env
   }

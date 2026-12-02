@@ -40,7 +40,7 @@ export function operationEntry(record: OperationRecord) {
       upgradePricing: { settled: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [record], running: [] },
+      operations: { ended: [record], running: [], records: [] },
       loaded: true,
     },
     new Map(),

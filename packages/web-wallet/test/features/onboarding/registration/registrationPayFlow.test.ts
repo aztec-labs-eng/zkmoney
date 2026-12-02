@@ -28,7 +28,8 @@ import {
   PAY_IO,
   type PayInputs,
 } from "@obsidion/wallet-features/flows/onboarding/registrationPayFlow"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../../src/errors/errorModal"
+import { onReported } from "../../../support/errors"
 import { closeWalletStore, openWalletStore } from "../../../../src/platform/storage/walletStorage"
 import { sandboxProfile } from "../../../fixtures/sandboxProfile"
 import { tokenOption } from "../../../support/depositTokens"
@@ -74,6 +75,7 @@ const fundingStore = () =>
         txAmountCapAtomic: PLENTY * 10n,
       }),
       policy: { maxHeadAgeMs: Infinity },
+      now: () => Date.now(),
       query: testQuery(),
     },
   )
@@ -185,7 +187,7 @@ beforeEach(async () => {
     pick: DAI,
   }
   modals = []
-  subscribeErrorModal((p) => modals.push(p))
+  onReported((p) => modals.push(p))
   vi.spyOn(console, "error").mockImplementation(() => {})
   await seedDeviceKeys({ storageId: "a1" })
   await openPage()

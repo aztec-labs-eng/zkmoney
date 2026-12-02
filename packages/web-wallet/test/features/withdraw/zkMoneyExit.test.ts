@@ -25,6 +25,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 }))
 const page = {
   now: () => Date.now(),
+  seconds: { get: () => 0, subscribe: () => () => {} },
   chain: { l1Client: () => ({ getBlockNumber: async () => 100n } as never) },
   platform: { storage: { account: {} as never } },
 }
@@ -136,7 +137,10 @@ describe("withdrawing old versions' funds to Ethereum from zk.money", () => {
   })
 
   it("sends nothing when the name claim stops", async () => {
-    m.register.mockResolvedValue({ phase: "needsAttention", error: "The record update failed" })
+    m.register.mockResolvedValue({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "The record update failed" },
+    })
     const main = source("m", false, [3n * TIP])
 
     await expect(exit().run([main.ws], TO, () => {}, usd)).rejects.toMatchObject({

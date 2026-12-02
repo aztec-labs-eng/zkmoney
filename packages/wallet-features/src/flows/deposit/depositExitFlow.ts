@@ -19,7 +19,7 @@ import {
   registrationRecordForSipa,
   lapTimer,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
@@ -237,24 +237,15 @@ export function openDepositExitFlow(
       if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
         return
       const sweep = next === "sweep"
-      platform.telemetry.event("action_failed", {
-        action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: failureCode(e),
-      })
+      actionFailed(platform.telemetry.event, sweep ? "deposit:self-sweep" : "deposit:recover", e)
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
-      if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
-        latest().onClose()
-        return platform.errors.notice({
-          title: copy.errors.alreadySwept,
-          message: platform.errors.message(e),
-        })
-      }
       const scope = !sweep
         ? "deposit:recovery"
         : inputs.registered
         ? "registration:sweep"
         : "deposit:sweep"
+      if (e instanceof WalletError && e.code === "deposit.alreadySwept") latest().onClose()
       platform.errors.report(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
     } finally {
       prompt.settle(request)

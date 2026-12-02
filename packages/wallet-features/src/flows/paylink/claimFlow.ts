@@ -22,7 +22,7 @@ import {
   paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import type { Address } from "viem"
@@ -30,7 +30,7 @@ import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import { claimWindowRevertCode, claimWindowRevertCopy } from "../../paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import {
   LINK_READ_BUDGET_MS,
@@ -178,9 +178,9 @@ export function claimFailureReason(e: unknown, platform: ClaimPlatform): ErrorCo
 
 /** The error sheet for a failed claim. */
 export function showClaimFailure(e: unknown, platform: Pick<WalletPlatform, "errors">): void {
-  const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-  if (windowCopy) {
-    platform.errors.notice(windowCopy)
+  const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
+  if (windowCode) {
+    platform.errors.report(new WalletError(windowCode, undefined, { cause: e }), "paylink:claim")
   } else {
     platform.errors.report(e, "paylink:claim", {
       title: copy.claimFailed,
@@ -215,10 +215,7 @@ async function runClaim(
       clearClaimStash(tabStash, fragment)
     } else if (!cancelled(platform, e)) {
       console.error("paylink claim failed", e)
-      platform.telemetry.event("action_failed", {
-        action: "paylink:claim",
-        code: failureCode(e),
-      })
+      actionFailed(platform.telemetry.event, "paylink:claim", e)
     }
     throw e
   }

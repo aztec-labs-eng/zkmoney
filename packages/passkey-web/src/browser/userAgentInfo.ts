@@ -184,30 +184,6 @@ export function currentUserAgentInfoSync(): UserAgentInfo {
   })
 }
 
-const HINTS_WAIT_MS = 1000
-
-/**
- * The live browser's claims for a request that must go out soon: Client Hints get a bounded wait,
- * and a read that stalls or fails leaves the user-agent string's claims standing alone. A prompt
- * has to open on the tap that asked for it.
- */
-export async function currentUserAgentInfoSoon(): Promise<UserAgentInfo> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const expired = new Promise<UserAgentInfo>((resolve) => {
-    timer = setTimeout(() => resolve(currentUserAgentInfoSync()), HINTS_WAIT_MS)
-  })
-  try {
-    return await Promise.race([
-      bestEffort("invariant", currentUserAgentInfo()).then(
-        (info) => info ?? currentUserAgentInfoSync(),
-      ),
-      expired,
-    ])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /** Compares dotted version strings numerically, missing components counting as zero. */
 export function versionBelow(reported: string, floor: string): boolean {
   if (reported === UNKNOWN) return false

@@ -63,6 +63,8 @@ const h = vi.hoisted(() => ({
   factsRefresh: vi.fn(),
   depsFailures: 0,
   depsBuilt: 0,
+  accountFailures: 0,
+  accountBuilds: 0,
   identity: null as { address: string; handle?: string } | null,
   authenticators: {} as Record<string, AuthenticatorRecord | undefined>,
   obsidionWallet: {},
@@ -105,6 +107,7 @@ import {
   loadRecords,
   memoryBackend,
   memoryStore,
+  service,
   WalletError,
   type AllowanceSnapshot,
   type BackupAddRelease,
@@ -127,12 +130,16 @@ import {
   createdRecord,
   makeBackupAddDeps,
   makeFlowDeps,
+  paid,
   sent,
   signedRecord,
   testRotations,
   word,
+  type SeededRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
+import { later } from "../../../../front-core/test/engine/taskTable"
 import { holdCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import introCopy from "@obsidion/wallet-features/backupPasskey/screens/IntroScreen/IntroScreen.copy"
 import keysCopy from "@obsidion/wallet-features/backupPasskey/screens/KeysScreen/KeysScreen.copy"
@@ -192,6 +199,7 @@ async function mount(node = <PasskeysModal onClose={onClose} onAction={onAction}
   container = document.createElement("div")
   document.body.appendChild(container)
   root = pageRoot(container)
+  unlock.ready(UNLOCKED)
   await act(async () => {
     root.render(node)
   })
@@ -281,7 +289,7 @@ const keysRetry = () => byTestId("backup-keys-retry")
 const readOut = () => !start() && !keysRetry() && rows().length === 0
 
 let backend: MemoryBackend
-let rotations: BackupRotations
+let rotations: SeededRotations
 let rail: Store<QueryState<RegistrationPending | false>>
 /** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>
@@ -289,6 +297,34 @@ let release: Store<QueryState<BackupAddRelease>>
 let releaseReads = 0
 let releaseEntry: ReadonlyStore<QueryState<BackupAddRelease>> & { refresh: () => void }
 let session: ReturnType<typeof openTestSession>
+/** Each test's rotations Task, ended after it. */
+const ends: (() => void)[] = []
+
+/**
+ * The session's rotations part over `store`, as the session builds it for the signed-in account,
+ * its flow's dependencies built by the session's backup deps.
+ */
+/** What the account's unlock gives: the same each time, so opening it again rebuilds nothing. */
+const UNLOCKED = {}
+/** Opens the account's unlock: `mount` does, so a test sets `accountFailures` first. */
+let unlock: ReturnType<typeof later<object>>
+function rotationsOver(store: BackupRotations) {
+  unlock = later<object>("unlock")
+  // As the session's: built once its inputs are, failing `accountFailures` times first, and a
+  // failed one waits for Try again.
+  const account = service("account", { from: [unlock.service], retry: "manual" }, async () => {
+    h.accountBuilds++
+    if (h.accountFailures > 0) {
+      h.accountFailures--
+      throw new WalletError("account.unlockFailed")
+    }
+    return UNLOCKED
+  })
+  const work = rotationWork(store, {} as never, { address: L2_ADDRESS, account })
+  work.flow.mockImplementation(backupPasskeyDeps.flow as never)
+  ends.push(work.end, () => account.close())
+  return work.work
+}
 /** A minute to land and a 10 minute release, or three minutes with Faster's tip. */
 const RELEASE: BackupAddRelease = {
   landingSeconds: 60,
@@ -324,6 +360,7 @@ beforeEach(async () => {
     auth: fakeAuth(),
     ...chain(),
     backupRotations: rotations,
+    backupRotation: rotationsOver(rotations),
     railPending: rail.readonly,
     sponsoredAllowance: { snapshot: allowance.readonly, refresh: h.refresh },
     backupAddRelease: () => {
@@ -345,6 +382,8 @@ beforeEach(async () => {
   h.sessionKeys.mockResolvedValue({ secretKey: {}, authProvider: providerFor(ROOT_KEY) })
   h.depsFailures = 0
   h.depsBuilt = 0
+  h.accountFailures = 0
+  h.accountBuilds = 0
   setAllowance(ready)
   h.facts = FACTS
   h.factsRefresh.mockReset()
@@ -361,6 +400,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  for (const end of ends.splice(0)) end()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -757,7 +797,11 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("closes the sheet from a paid add's Close, and the add goes on", async () => {
-    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    // The session's Operations outlive the test, so its funding's has an id of its own.
+    await paid(session.operations, Date.now(), "withdraw-paid-close")
+    await rotations.put(
+      signedRecord({ phase: "funded", ...sent({ operationId: "withdraw-paid-close" }) }),
+    )
     await mount()
     await flush(2)
     const close = container.querySelector<HTMLButtonElement>('[data-testid="backup-close"]')
@@ -793,7 +837,13 @@ describe("the Passkeys modal's add entry", () => {
       JSON.stringify({ owner: OWNER, phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
+    openTestSession({
+      ...chain(),
+      auth: fakeAuth(),
+      backupRotations: rotations,
+      backupRotation: rotationsOver(rotations),
+      backupPasskeyDeps,
+    })
     h.deps = makeBackupAddDeps({ store: rotations }).deps
     await mount()
     await flush(2)
@@ -807,7 +857,7 @@ describe("the Passkeys modal's add entry", () => {
     let settle: (identity: unknown) => void = () => {}
     h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
-    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
+    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent() }))
     await mount()
     await flush(3)
     // A1's head at once, rather than a loading screen.
@@ -849,6 +899,40 @@ describe("the Passkeys modal's add entry", () => {
     const retry = container.querySelector<HTMLButtonElement>('[data-testid="backup-deps-retry"]')
     await act(async () => retry!.click())
     await flush(2)
+    expect(panel()).not.toBeNull()
+  })
+
+  it("shows an account that failed to unlock as the dependencies' failure, with Try again", async () => {
+    h.accountFailures = 1
+    await rotations.put(createdRecord())
+    await mount()
+    await flush(2)
+    expect(panel()).toBeNull()
+    expect(text()).toContain(unreadableCopy.title.deps)
+    expect(byTestId("backup-deps-retry")).not.toBeNull()
+    expect(h.depsBuilt).toBe(0)
+  })
+
+  it("retries the account's unlock from Try again, and keeps the failure while it fails again", async () => {
+    h.accountFailures = 2
+    await rotations.put(createdRecord())
+    await mount()
+    await flush(2)
+    await act(async () => byTestId("backup-deps-retry")!.click())
+    await flush(2)
+    expect(h.accountBuilds).toBe(2)
+    expect(panel()).toBeNull()
+    expect(text()).toContain(unreadableCopy.title.deps)
+  })
+
+  it("opens the pending record's panel once Try again unlocks the account", async () => {
+    h.accountFailures = 1
+    await rotations.put(createdRecord())
+    await mount()
+    await flush(2)
+    await act(async () => byTestId("backup-deps-retry")!.click())
+    await flush(2)
+    expect(h.depsBuilt).toBe(1)
     expect(panel()).not.toBeNull()
   })
 
@@ -947,7 +1031,7 @@ describe("the Passkeys modal's key read", () => {
     ["removed", {}],
     ["kept while its sweep is watched", { sweep: SWEEP }],
   ])("lists the keys once a finished backup is closed, its record %s", async (_, over) => {
-    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }), ...over }))
+    await rotations.put(signedRecord({ phase: "done", ...sent({ outcome: "swept" }), ...over }))
     await mount()
     await flush(2)
     listKeys(2)
@@ -1086,7 +1170,10 @@ describe("leaving a saved add", () => {
   })
 
   it("closes at once from a step that offers Close, and from a finished add", async () => {
-    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    await paid(session.operations, Date.now(), "withdraw-offers-close")
+    await rotations.put(
+      signedRecord({ phase: "funded", ...sent({ operationId: "withdraw-offers-close" }) }),
+    )
     await mount()
     await flush(2)
     await clickOutside()

@@ -15,12 +15,11 @@ import {
   serviceStatus,
   withdrawKind,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
-import { showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
@@ -128,11 +127,8 @@ export function WithdrawalExitModal({
         })
       }
       onError={(e) => {
-        analytics.fireEvent("action_failed", {
-          action: "withdrawal:self-finalize",
-          code: failureCode(e),
-        })
-        showReportableError(e, "withdrawal:finalize", { title: copy.failed })
+        actionFailed(analytics.fireEvent, "withdrawal:self-finalize", e)
+        session.page.platform.errors.report(e, "withdrawal:finalize", { title: copy.failed })
       }}
       done={
         swap

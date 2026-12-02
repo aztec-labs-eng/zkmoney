@@ -68,7 +68,12 @@ describe("importHistoricContacts", () => {
   })
 
   const run = (dbs: RetiredDatabase[]) =>
-    importHistoricContacts({ storage, readOtherDatabases: readOf(dbs), contacts })
+    importHistoricContacts({
+      now: () => Date.now(),
+      storage,
+      readOtherDatabases: readOf(dbs),
+      contacts,
+    })
 
   it("carries tagged L2 contacts and wallet contacts, and leaves the rest behind", async () => {
     expect(await run([book("5", [alice, wallet, tagless, pending])])).toBe(2)
@@ -111,6 +116,7 @@ describe("importHistoricContacts", () => {
   it("leaves no marker when a database cannot be read", async () => {
     await expect(
       importHistoricContacts({
+        now: () => Date.now(),
         storage,
         readOtherDatabases: () => Promise.reject(new Error("held by another tab")),
         contacts,
@@ -133,6 +139,7 @@ describe("importHistoricContacts", () => {
   it("writes nothing once the account changed", async () => {
     await expect(
       importHistoricContacts({
+        now: () => Date.now(),
         storage,
         readOtherDatabases: readOf([book("5", [alice])]),
         contacts,

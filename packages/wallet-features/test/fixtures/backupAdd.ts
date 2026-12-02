@@ -103,20 +103,17 @@ export const createdRecord = (over: Partial<BackupRotationRecord> = {}): BackupR
 export const signedRecord = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord =>
   createdRecord({ phase: "signed", plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
 
-/** A record whose funding was sent at `sentAt`. */
+/** A record whose funding went out; its withdraw Operation holds its hash. */
 export const sent = (
-  sentAt = 5,
   over: Partial<BackupRotationRecord["fundings"][number]> = {},
 ): Pick<BackupRotationRecord, "fundings"> => ({
   fundings: [
     {
       attemptId: "attempt-1",
       localId: fundingLocalId("attempt-1"),
-      sentAt,
+      operationId: "withdraw-attempt-1",
       session: "life-1",
-      txHash: word(0x101),
       expiresAtMs: 5000,
-      outcome: "pending",
       ...over,
     },
   ],

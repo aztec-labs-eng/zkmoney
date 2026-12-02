@@ -31,7 +31,6 @@ export {
   isPaylinkAlreadySpentRevert,
   isPaylinkWindowRevert,
   isPaylinkWindowNotOpenRevert,
-  PAYLINK_ALREADY_SPENT_MESSAGE,
 } from "./refundRevert"
 export {
   checkSpentViaPaylinkService,

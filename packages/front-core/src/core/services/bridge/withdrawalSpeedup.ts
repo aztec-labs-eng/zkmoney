@@ -179,7 +179,7 @@ export interface WithdrawalSpeedupEstimatorOptions {
   minSamples?: number
   cacheTtlSeconds?: number
   /** Unix seconds; paces the calibration cache. */
-  now?: () => number
+  now: () => number
 }
 
 const MAX_CALIBRATION_BLOCKS = 10_000n
@@ -209,13 +209,13 @@ export class WithdrawalSpeedupEstimator {
 
   constructor(
     private readonly deps: { node: WithdrawalSpeedupNode; publicClient: PublicClient },
-    options: WithdrawalSpeedupEstimatorOptions = {},
+    options: WithdrawalSpeedupEstimatorOptions,
   ) {
     this.fallback = options.fallback ?? DEFAULT_PROOF_LATENCY
     this.calibrationEpochs = options.calibrationEpochs ?? 6
     this.minSamples = options.minSamples ?? 3
     this.cacheTtlSeconds = options.cacheTtlSeconds ?? 300
-    this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
+    this.now = options.now
   }
 
   /** A burn landing within `landing` of now. */

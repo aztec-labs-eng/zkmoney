@@ -13,7 +13,12 @@
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
-import { decodePaylinkInline, exitPaylinkWithVoucher, paylinkVoucherUses } from "@obsidion/sdk"
+import {
+  RAIL_VOUCHER,
+  decodePaylinkInline,
+  exitPaylinkWithVoucher,
+  paylinkVoucherUses,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -23,7 +28,6 @@ import {
   type ChainSession,
   owePaylinkClaim,
   paylinkIdentity,
-  RAIL_VOUCHER,
   type Page,
   reportPaylinkClaims,
   type Session,
@@ -244,8 +248,6 @@ async function cashOutLinkFlow(
   const { record, result } = await runBurn({
     op,
     session: deps.session,
-    // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
-    reportContext: "paylink:claim",
     record: {
       recipient,
       // Whoever held the link typed this address; no contact in this browser stands behind it.

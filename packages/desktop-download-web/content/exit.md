@@ -34,7 +34,8 @@ See [Funds on the old network](/docs/desktop#old-network).
 
 ## 4. If every operator stops operating, including every Oxide enclave
 
-You register your own enclave. The portal contract accepts a registration from any address.
+You register your own enclave. The portal's enclave registry, a contract on Ethereum, accepts a registration from
+any address.
 
 The contract checks a proof from AWS Nitro Enclaves. The proof must show that the software
 measurement of your enclave is one the portal already approves. The contract also refuses debug
@@ -43,9 +44,10 @@ operation.
 
 You need an AWS account and a machine type that supports Nitro Enclaves. You must build an image
 that measures to the approved version. You must send the registration to Ethereum as a set of
-transactions, because the proof check is too large for one transaction, and you pay the gas for all
-of them. Then you point zk.money Desktop at your own enclave.
+transactions, because the proof check is too large for one transaction, and you pay the network fee
+for all of them. The registry refuses an attestation more than one hour old, so send the
+registration within an hour of starting the enclave. Then you point zk.money Desktop at your own
+enclave.
 
-No registration command is published here, because none has yet been run against the build you
-would register. For how to start the enclave software on your own server, see
-[How to run an enclave](/docs/run-an-enclave).
+For every step, from starting the enclave software to registering it, see [How to run an
+enclave](/docs/run-an-enclave).

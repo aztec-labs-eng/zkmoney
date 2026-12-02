@@ -1,5 +1,6 @@
 // @vitest-environment node
 // One `passkey_ceremony` per sign-in, read from what the sign-in returned or threw.
+import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { StoredAddressMismatchError } from "@obsidion/front-core"
 import {
@@ -40,6 +41,7 @@ beforeEach(async () => {
   pageHide = new EventTarget()
   telemetry = createPasskeyTelemetry({
     send: (props) => void events.push(props),
+    now: () => performance.now(),
     pageHideTarget: pageHide,
     // The wallet tracker's reading of its record error (test/lib/passkeyTelemetry.test.ts).
     extraNames: { StoredAddressMismatchError: { outcome: "refused", reason: "passkey_mismatch" } },
@@ -95,7 +97,7 @@ describe("the sign-in's own IO", () => {
     const analytics = testAnalytics()
     const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
     const io = signInIo({
-      ...browserHost(currentSession(), analytics),
+      ...browserHost(currentSession(), analytics, testErrors().report),
       identityMap: browserIdentityMap,
     })
     io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })

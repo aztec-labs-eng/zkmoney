@@ -4,6 +4,7 @@
  */
 import type { ConfirmationOutcome } from "../../core/services/coordination/ReorgMonitor"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
+import { operationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import {
@@ -140,9 +141,15 @@ export interface NotificationSources extends BridgeSources {
   account?: string
   /**
    * Ended operations, dismissed ones included, and the ones still running. An entry another one
-   * covers stays hidden whatever the user did with the cover.
+   * covers stays hidden whatever the user did with the cover. `records` holds every operation,
+   * background ones included. A backup add's step reads its sends there, because a send the version
+   * 2 step carried runs in the background, and a sent withdrawal is not listed as running.
    */
-  operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
+  operations: {
+    ended: readonly OperationRecord[]
+    running: readonly OperationRecord[]
+    records: readonly OperationRecord[]
+  }
   /**
    * Every source above has loaded, so an entry missing from the list is gone, and the history replay
    * is in, so an entry listed later is new. A failed read of the backup adds counts as loaded: the
@@ -265,9 +272,10 @@ const backupAddEnding = (
  */
 function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
   if (sources.rotations === "unread") return []
+  const ops = operationIndex(sources.operations.records)
   return sources.rotations.map((record) => {
     const id = backupAddId(record)
-    const step = rotationStep(record, record.phase)
+    const step = rotationStep(record, record.phase, ops)
     const target = { type: "backup.add" } as const
     const end = backupAddEnd(record)
     if (end) return backupAddEnding(id, step, end, record.updatedAt)
@@ -280,9 +288,11 @@ function backupAddEntries(sources: NotificationSources, now: number): DerivedNot
     }
     const you =
       record.phase === "created" ||
-      (record.phase === "published" && !rotationLanding(record) && !rotationPaying(record)) ||
-      (step === 4 && rotationAsks(record) > 0)
-    const waiting = you ? "you" : backupAddTiming(record, now)?.delayed ? "delayed" : undefined
+      (record.phase === "published" &&
+        !rotationLanding(record, ops) &&
+        !rotationPaying(record, ops)) ||
+      (step === 4 && rotationAsks(record, ops) > 0)
+    const waiting = you ? "you" : backupAddTiming(record, ops, now)?.delayed ? "delayed" : undefined
     return {
       id: `${id}:live`,
       about: { kind: "backupAdd", step, ...(waiting && { waiting }) },
@@ -733,11 +743,12 @@ export function backupAddEndings(
   events: ReadonlyMap<string, NotificationEvent>,
 ): NotificationEvent[] {
   if (sources.rotations === "unread") return []
+  const ops = operationIndex(sources.operations.records)
   return sources.rotations.flatMap((record) => {
     const id = backupAddId(record)
     const outcome = backupAddEnd(record)
     if (!outcome || !state.has(id) || events.has(id)) return []
-    const step = rotationStep(record, record.phase)
+    const step = rotationStep(record, record.phase, ops)
     const at = record.updatedAt
     return [{ id, at, kind: "backupAddEnded" as const, data: { step, outcome, endedAt: at } }]
   })

@@ -25,7 +25,7 @@ zk.money works with a passkey saved in:
   reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
   phone.
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
-  account name on the sign-in screen: it does not appear under **Show passkeys**)
+  tag on the sign-in screen: it does not appear under **Show passkeys**)
 
 It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
@@ -33,6 +33,10 @@ changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
 security key holds the only copy: lose the key and you lose the wallet.
+
+**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
+only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
+through a password manager; **Excellent** when your account has two or more passkeys.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 
@@ -137,6 +141,21 @@ the wallet. Use a password manager that syncs, or a security key.
 
 Your passkey manager did not give zk.money your secret key. Use another one from
 [Which passkeys work](#which-passkeys-work).
+
+### <span id="use-this-phone"></span>"Use this phone or a security key"
+
+You signed up on a phone, and another phone answered. Sign up again and save the passkey on this
+phone, or use a security key you plug in or tap.
+
+### <span id="same-security-key"></span>"Keep using the same security key"
+
+You picked a security key, and the passkey came from somewhere else. Sign up again with the key you
+started with, and keep it in place until it finishes.
+
+### <span id="browser-couldnt-finish"></span>"This browser couldn't finish"
+
+The browser did not return everything zk.money needs from your new passkey. Try again, update Safari
+or use Chrome, or sign up on your phone.
 
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 

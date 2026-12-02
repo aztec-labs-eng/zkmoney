@@ -37,6 +37,7 @@ import {
   walletKeysFor,
 } from "./auth/WebPasskeyIdentityMap"
 import { proverBackend } from "./barretenberg"
+import { wallNow } from "./wallClock"
 import { BrowserContractServiceStorage } from "./contracts/BrowserContractServiceStorage"
 import { browserGoldenTicketProver } from "./goldenTicketProver"
 import type { NoirWasm } from "./noirProver"
@@ -144,7 +145,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     visible: documentVisible,
     pace,
     // The page's clock: every other read of the time on the page goes through the Page's `now`.
-    now: () => Date.now(),
+    now: wallNow,
     // The gate moves the page's active start once the tab is ready; the demo and the tests keep it.
     startedAt: performance.timeOrigin,
     theme: pageTheme(

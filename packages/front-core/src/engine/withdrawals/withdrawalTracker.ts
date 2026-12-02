@@ -78,7 +78,6 @@ import {
   isFailedSubmission,
   trackSubmission,
 } from "../../core/services/transactions/trackSubmission"
-import { logger } from "../../utils/logger"
 import { makeLimiter } from "../../utils/makeLimiter"
 import type { Database, Write } from "../store/database"
 import type { Operations } from "../operations/operations"
@@ -352,31 +351,21 @@ export function withdrawalStepper(
     }
 
     if (!record.withdrawalId) {
-      let derivedId: Hex | undefined
-      try {
-        const [withdrawal] = await withdrawalIds(
-          node,
-          txHash,
-          AztecAddress.fromStringUnsafe(l2Token),
-        )
-        derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
-        // The sender may have lost its receipt after broadcast. Only an indexed burn and
-        // its receipt can advance that durable submitting record to mined.
-        if (withdrawal && record.phase === "submitting") {
-          const receipt = await node.getTxReceipt(txHash)
-          if (receipt.blockNumber === undefined) return
-          const mined = await store.apply(record.localId, {
-            type: "mined",
-            l2TxHash,
-            blockNumber: receipt.blockNumber,
-          })
-          record = mined ?? record
-        }
-      } catch (err) {
-        // Burn effect not yet indexed (or transient RPC) — retryable. Surface
-        // it, then defer the rest of the step to the next pass.
-        logger.warn(`[withdrawalTracker] withdrawalId derivation deferred for ${l2TxHash}:`, err)
-        return
+      // Burn effect not yet indexed (or transient RPC): the throw defers the rest of the step to
+      // the next pass.
+      const [withdrawal] = await withdrawalIds(node, txHash, AztecAddress.fromStringUnsafe(l2Token))
+      const derivedId = withdrawal?.withdrawalId.toString() as Hex | undefined
+      // The sender may have lost its receipt after broadcast. Only an indexed burn and
+      // its receipt can advance that durable submitting record to mined.
+      if (withdrawal && record.phase === "submitting") {
+        const receipt = await node.getTxReceipt(txHash)
+        if (receipt.blockNumber === undefined) return
+        const mined = await store.apply(record.localId, {
+          type: "mined",
+          l2TxHash,
+          blockNumber: receipt.blockNumber,
+        })
+        record = mined ?? record
       }
       if (!derivedId) return // no withdrawal log yet — defer
       record = await patch(l2TxHash, {

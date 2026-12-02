@@ -1,9 +1,18 @@
 import {
+  createBackupRotations,
   fundingLocalId,
   type BackupFunding,
   type BackupRotationRecord,
+  type BackupRotations,
   type BackupRotationStored,
+  type UnreadableRotationRead,
 } from "../../src/engine/backup/backupRotations"
+import type {
+  OperationRecord,
+  OperationState,
+} from "../../src/engine/operations/operationTransition"
+import type { Database } from "../../src/engine/store/database"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 
 export const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 export const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -53,16 +62,38 @@ export const storedRotation = (over: Partial<BackupRotationStored> = {}): Backup
   ...over,
 })
 
+/** A funding sent this life: its hash went out, expiring at 99. */
 export const funding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
-  attemptId: "attempt-1",
-  localId: fundingLocalId("attempt-1"),
-  sentAt: 5,
+  ...unsentFunding(),
   session: "life-1",
-  txHash: word(30),
   expiresAtMs: 99,
-  outcome: "pending",
   ...over,
 })
+
+/** A funding that never went out: no hash, and no life of the wallet left behind it. */
+export const unsentFunding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
+  attemptId: "attempt-1",
+  localId: fundingLocalId("attempt-1"),
+  operationId: "withdraw-attempt-1",
+  ...over,
+})
+
+/** The withdraw Operation of `f`, started at 5: `state`, with its hash once the node took it. */
+export const fundingOp = (
+  f: Pick<BackupFunding, "operationId">,
+  state: OperationState = "sent",
+  over: Partial<OperationRecord> = {},
+): OperationRecord =>
+  ({
+    operationId: f.operationId,
+    flow: "withdraw",
+    summary: "",
+    state,
+    startedAt: 5,
+    ...(state !== "local" && { txHash: word(30) }),
+    ...((state === "settled" || state === "failed") && { endedAt: 6 }),
+    ...over,
+  } as OperationRecord)
 
 export const PLAN = {
   address: TWO_KEY,
@@ -97,3 +128,33 @@ export const signedRecord = (
   over: Partial<BackupRotationRecord> = {},
 ): BackupRotationRecord =>
   rotationRecord({ phase, plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
+
+/** The account's rotations, with a test's writes beside the store's own. */
+export interface SeededRotations extends BackupRotations {
+  /** Writes `record`'s row through the Database, as another writer would: no Transition runs. */
+  put(record: BackupRotationRecord): Promise<void>
+  /** Deletes the owner's row through the Database. */
+  remove(owner: string): Promise<void>
+}
+
+/**
+ * The rotations over `db`. A test seeds any state with `put`, and the store reads the row as a
+ * commit to its records, the same as one it wrote.
+ */
+export function seededRotations(
+  db: Database,
+  onUnreadable?: (row: UnreadableRotationRead) => void,
+): SeededRotations {
+  const store = createBackupRotations({ db, ...(onUnreadable && { onUnreadable }) })
+  const row = async (owner: string, raw?: string) => {
+    // Read first, as the store reads before its own writes, so its view holds the records.
+    await loadRecords(store.view)
+    const key = `acct/backupRotations/${owner.toLowerCase()}`
+    await db.write(async (w) => (raw === undefined ? w.remove(key) : w.put(key, raw)))
+  }
+  return {
+    ...store,
+    put: (record) => row(record.owner, encodeRecord(record)),
+    remove: (owner) => row(owner),
+  }
+}

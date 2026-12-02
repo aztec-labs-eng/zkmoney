@@ -30,6 +30,7 @@ import type {
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
+import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
 import {
   contractServiceFactory,
   manifestGate,
@@ -61,6 +62,7 @@ import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/i
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
+  CHAIN_READS_PREFIX,
   l1PublicClient,
   openPageChain,
   type PageChainConfig,
@@ -365,8 +367,6 @@ export interface PlatformErrors {
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Shows a known failure in the front's own words, with nothing to report. */
-  notice(notice: { title: string; message: string }): void
   /** Sends a bug report with the device's details; whether the reports took it. */
   send(report: { title: string; message: string; context: string }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
@@ -897,6 +897,8 @@ export interface Page extends PageWallet {
   config: PageIdentityConfig
   /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
   chain: PageChainCore
+  /** Where each FPC's next refuel scan starts. */
+  fpcRefuelCursors: FpcRefuelCursors
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
@@ -968,6 +970,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     registrationTurn: createTurn(),
     config,
     chain,
+    fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
     sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
