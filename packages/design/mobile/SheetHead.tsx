@@ -1,13 +1,13 @@
 import { useContext, useMemo, type ReactNode } from "react"
 import { Animated, Pressable, StyleSheet, View } from "react-native"
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
 import { SheetScroll } from "./sheetScroll"
 import { Text } from "./Text"
 import { usePalette } from "./theme"
-import { layer, size, space } from "./tokens"
+import { layer, radius, size, space } from "./tokens"
 
 export interface SheetHeadProps {
   title: string
@@ -23,8 +23,8 @@ export interface SheetHeadProps {
 /**
  * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
  * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, on a strip of the
- * sheet's color that fades out below it, so back and close stay in view while the rest scrolls under
- * them, as when the keyboard scrolls the sheet to its end.
+ * sheet's color that fades out below it with rounded corners, so back and close stay in view while
+ * the rest scrolls under them, as when the keyboard scrolls the sheet to its end.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()
@@ -37,8 +37,8 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
           backgroundColor: color.sheet,
           transform: [
             {
-              translateY: scroll.scrolled.interpolate({
-                inputRange: [scroll.lift, scroll.lift + 1],
+              translateY: scroll.interpolate({
+                inputRange: [LIFT, LIFT + 1],
                 outputRange: [0, 1],
                 extrapolateLeft: "clamp",
               }),
@@ -101,22 +101,37 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
   )
 }
 
-/** The sheet's color fading out under its back and close, over what scrolls under them. */
+/**
+ * The sheet's color fading out under its back and close, over what scrolls under them, with its
+ * corners rounded so a card goes under a rounded edge rather than a square one.
+ */
 function Fade({ color }: { color: string }) {
   return (
     <View style={styles.fade} pointerEvents="none">
-      <Svg width="100%" height="100%">
+      <Svg width="100%" height="100%" viewBox="0 0 1 1" preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="sheetHeadFade" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={color} stopOpacity={1} />
             <Stop offset="1" stopColor={color} stopOpacity={0} />
           </LinearGradient>
         </Defs>
-        <Rect width="100%" height="100%" fill="url(#sheetHeadFade)" />
+        <Rect width={1} height={1} fill="url(#sheetHeadFade)" />
+      </Svg>
+      <Svg width={radius[16]} height={radius[16]} style={styles.cornerStart}>
+        <Path d={CORNER} fill={color} />
+      </Svg>
+      <Svg width={radius[16]} height={radius[16]} style={styles.cornerEnd}>
+        <Path d={CORNER} fill={color} />
       </Svg>
     </View>
   )
 }
+
+/** How far a scrolled sheet's back and close rise into its top padding before they stay put. */
+const LIFT = space[12]
+
+/** A fade's corner: the square outside a card's rounded corner. */
+const CORNER = `M0 0H${radius[16]}A${radius[16]} ${radius[16]} 0 0 0 0 ${radius[16]}Z`
 
 const styles = StyleSheet.create({
   head: { gap: space[24], zIndex: layer.raised },
@@ -128,6 +143,8 @@ const styles = StyleSheet.create({
     paddingBottom: space[8],
   },
   fade: { position: "absolute", left: 0, right: 0, bottom: -space[16], height: space[16] },
+  cornerStart: { position: "absolute", left: 0, top: 0 },
+  cornerEnd: { position: "absolute", right: 0, top: 0, transform: [{ scaleX: -1 }] },
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
 })
