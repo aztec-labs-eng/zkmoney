@@ -67,6 +67,14 @@ describe("WebXmtpClient.getDmPeerAddresses", () => {
     expect(preferences.fetchInboxStates).not.toHaveBeenCalled()
   })
 
+  it("returns no identities for a DM with no peer inbox id", async () => {
+    const { client, preferences } = fixture([messagingIdentity], [messagingIdentity])
+    const dm = { native: { peerInboxId: async () => "" } } as unknown as Conversation
+
+    expect(await client.getDmPeerAddresses(dm)).toEqual([])
+    expect(preferences.fetchInboxStates).not.toHaveBeenCalled()
+  })
+
   it("lets the inbox driver hold a request whose sender it can't read, and deliver it on a later cycle", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const request = {
