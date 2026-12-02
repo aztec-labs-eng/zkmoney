@@ -51,10 +51,11 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as Receive, Send, Contacts, Settings and Notifications have, so the top
- * bar and the tab bar step aside.
+ * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
+ * the top bar and the tab bar step aside.
  */
 const bare = (page: Page) =>
+  page === "activity" ||
   page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
@@ -65,9 +66,9 @@ const bare = (page: Page) =>
 
 const NONE: readonly never[] = []
 
+/** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-  { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 interface Props {
@@ -304,7 +305,12 @@ export function Shell({
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={onTab} hidden={bare(top)}>
+      <TabBar<BarTab>
+        tabs={TABS}
+        activeTab={open}
+        onTabChange={onTab}
+        hidden={TABS.length < 2 || bare(top)}
+      >
         {(holds) =>
           opened.has(holds) && (
             <PageStack

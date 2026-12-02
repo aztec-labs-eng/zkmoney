@@ -702,7 +702,12 @@ export function Root({
                 />
               )}
               {holds === "activity" && (
-                <ActivityScreen activity={account?.activity} limit={shown} onOpen={setDetail} />
+                <ActivityScreen
+                  activity={account?.activity}
+                  limit={shown}
+                  onOpen={setDetail}
+                  onBack={() => open("wallet")}
+                />
               )}
               {holds === "send" && account && (
                 <SendScreen
