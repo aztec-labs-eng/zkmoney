@@ -396,3 +396,7 @@ export const links = {
 
 /** The button a code whose `retry` is `reload` offers. */
 export const reload = "Reload page"
+
+// Proposed copy, pending review.
+/** Labels the passkey snapshot's reference a report carries, so support can find it. */
+export const reportReference = "Reference"

@@ -4,6 +4,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../lib/analytics"
+import { reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
 import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import type { Network } from "@obsidion/core/constants"
@@ -133,6 +134,18 @@ export function ErrorModalHost({ network }: { network: Network }) {
           >
             The report includes your device type, OS, browser and passkey provider.
           </span>
+          {payload.diagnostics && (
+            <span
+              data-testid="error-report-reference"
+              style={{
+                color: "var(--text-secondary)",
+                fontFamily: "var(--font-body)",
+                fontSize: 12,
+              }}
+            >
+              {reportReference} {payload.diagnostics.reference}
+            </span>
+          )}
         </>
       )}
     </Modal>

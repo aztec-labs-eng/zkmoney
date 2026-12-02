@@ -1,11 +1,12 @@
+import { passkeyDiagnosticsText } from "@obsidion/passkey-web"
 import { writeClipboard } from "../ui/parts/hooks"
 import type { Network } from "@obsidion/core/constants"
 import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
-/** Plain-text diagnostic blob for clipboard copy. */
+/** Plain-text diagnostic blob for clipboard copy, the passkey snapshot's text after it. */
 function errorReportText(payload: ErrorModalPayload, network: Network): string {
-  return [
+  const report = [
     "zk.money error report",
     `Title: ${payload.title}`,
     `Message: ${payload.message}`,
@@ -16,6 +17,9 @@ function errorReportText(payload: ErrorModalPayload, network: Network): string {
   ]
     .filter((line): line is string => line !== null)
     .join("\n")
+  return payload.diagnostics
+    ? `${report}\n\n${passkeyDiagnosticsText(payload.diagnostics)}`
+    : report
 }
 
 /** Writes the report to the clipboard. */

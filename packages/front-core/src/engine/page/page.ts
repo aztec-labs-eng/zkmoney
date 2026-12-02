@@ -366,8 +366,16 @@ export interface PlatformErrors {
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Sends a bug report with the device's details; whether the reports took it. */
-  send(report: { title: string; message: string; context: string }): Promise<boolean>
+  /**
+   * Sends a bug report with the device's details; whether the reports took it. With `passkeyError`,
+   * the error a passkey attempt ended with, it also sends that attempt's passkey snapshot.
+   */
+  send(report: {
+    title: string
+    message: string
+    context: string
+    passkeyError?: unknown
+  }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */
   message(error: unknown): string
   /** A `WalletError`'s words, its data filled in; undefined for any other error. */

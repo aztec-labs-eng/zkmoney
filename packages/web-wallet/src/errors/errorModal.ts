@@ -40,7 +40,12 @@ export interface ErrorModal {
   readonly shown: ReadonlyStore<readonly ErrorModalPayload[]>
   /** Closes the failure on screen; the next one waiting takes its place. */
   dismiss(): void
-  report: PlatformErrors["report"]
+  report(error: unknown, context: string, options?: ReportOptions): void
+}
+
+/** What a report adds to its failure: the platform's options, and a passkey sheet's snapshot. */
+type ReportOptions = NonNullable<Parameters<PlatformErrors["report"]>[2]> & {
+  diagnostics?: PasskeyDiagnostics
 }
 
 /**
@@ -67,7 +72,7 @@ export function useErrorModal(): ErrorModal {
 }
 
 /** How a view outside a Session reports a failure. A view inside one reports through its platform. */
-export function useReport(): PlatformErrors["report"] {
+export function useReport(): ErrorModal["report"] {
   return useErrorModal().report
 }
 
@@ -86,7 +91,7 @@ const reloadRetry = { label: reload, run: () => void reloadPage() }
 export function errorPayload(
   raw: unknown,
   context: string,
-  options: Parameters<PlatformErrors["report"]>[2] = {},
+  options: ReportOptions = {},
 ): Omit<ErrorModalPayload, "env"> {
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   const code = toFailure(raw).code
@@ -109,6 +114,7 @@ export function errorPayload(
       showReport: true,
     }),
     ...(retry && { retry }),
+    ...(options.diagnostics && { diagnostics: options.diagnostics }),
   }
 }
 
