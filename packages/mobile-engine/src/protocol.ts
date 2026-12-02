@@ -62,9 +62,10 @@ export type * from "./protocol/withdraw"
  * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
  * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
  * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
- * Store and `notificationsAction`.
+ * Store and `notificationsAction`. Version 18 lands a withdrawal on another chain:
+ * `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
  */
-export type ProtocolVersion = 16
+export type ProtocolVersion = 18
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
