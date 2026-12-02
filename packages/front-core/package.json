@@ -67,6 +67,7 @@
     "@obsidion/sdk": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@sentry/browser": "11.11.0",
+    "@xmtp/browser-sdk": "7.0.0",
     "cbor-x": "^1.6.4",
     "ox": "^0.6.9",
     "ts-essentials": "^10.0.2",
