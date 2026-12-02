@@ -25,6 +25,7 @@ import {
   useWindowDimensions,
   type ScrollViewInstance,
 } from "react-native"
+import { liquidGlass } from "./Glass"
 import { useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
 import { usePalette } from "./theme"
@@ -70,11 +71,12 @@ export function Sheet({ children, onClose }: SheetProps) {
   useEffect(() => hold?.(), [hold])
   const presented = presence?.presented ?? true
   // One list with or without onClose: a list that changes length makes SwiftUI rebuild the sheet's
-  // content, and @expo/ui's RNHostView then loses its touch handler.
+  // content, and @expo/ui's RNHostView then loses its touch handler. From iOS 26 the system draws the
+  // sheet's Liquid Glass, which a background of its own would cover.
   const modifiers = [
     frame({ maxWidth: Infinity, alignment: "topLeading" }),
     presentationDragIndicator(onClose ? "visible" : "hidden"),
-    presentationBackground(color.sheet),
+    ...(liquidGlass ? [] : [presentationBackground(color.sheet)]),
     interactiveDismissDisabled(!onClose),
   ]
   return (
