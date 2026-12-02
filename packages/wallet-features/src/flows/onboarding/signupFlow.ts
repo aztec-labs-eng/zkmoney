@@ -292,10 +292,8 @@ export interface OnboardingMock<P extends CreateTypes = CreateTypes> {
   sheet?: { reach?: P["reach"]; creation?: P["creation"]; reopened?: P["reopen"] }
   busy: boolean
   handle: string
-  /** Set only for the deposit-panel previews: a synthetic record, never the chain's. */
-  depositPhase?: "awaiting_deposit" | "funded"
-  free?: boolean
-  expired?: boolean
+  /** Set only for the funded preview: a synthetic record, never the chain's. */
+  depositPhase?: "funded"
   /** The schedule the previews quote, and a deposit already at the address, in base units. */
   min: bigint
   fee: bigint
@@ -348,7 +346,7 @@ function previewOf(
     claim: {
       signature: "0x00",
       nonce: "1",
-      deadline: String(now + (mock.expired ? -60 : 3600)),
+      deadline: String(now + 3600),
       hold: { deadline: String(now + 7 * 86_400) },
       terms: {
         fee: String(mock.fee),
@@ -356,7 +354,7 @@ function previewOf(
         nonce: "1",
         deadline: "9999999999",
         signature: "0x00",
-        reduced: mock.free === true,
+        reduced: false,
         ticket: false,
       },
     },
@@ -373,7 +371,7 @@ function previewOf(
       phase: mock.depositPhase,
       retries: 0,
       startTime: nowMs,
-      ...(mock.depositPhase === "funded" ? { fundedAt: nowMs } : {}),
+      fundedAt: nowMs,
     } satisfies PendingRegistrationRecord,
   }
 }

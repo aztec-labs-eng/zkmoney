@@ -569,9 +569,9 @@ export function OnboardingScreen({
   })()
   // Once reserved, the deposit gate is dismissible only with a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
-  const gateDismissible = expectedEarned || feeWaived || Boolean(mock?.free)
+  const gateDismissible = expectedEarned || feeWaived
   // The terms frame quotes the stored expectation; the claim after the passkey is what decides.
-  const termsFree = expectedEarned || Boolean(mock?.free)
+  const termsFree = expectedEarned
   const termsBusy = step === "create" && s.modalBusy
   // Cancel hides a spinner without aborting its request; only the initial terms gain a new exit.
   const termsDismissible = !termsBusy && (step === "terms" || gateDismissible)

@@ -259,9 +259,6 @@ const ONBOARDING_MOCKS = {
   "draft-activating": { group: BACKUP, about: "Activate's sheet while the account is made" },
   "claim": { group: CLAIM, about: "The claim" },
   "claiming": { group: CLAIM, about: "The claim running" },
-  "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },
-  "deposit-free": { group: CLAIM, about: "The same for an earned tag" },
-  "deposit-expired": { group: CLAIM, about: "Past the reservation deadline with no deposit" },
   "funded": { group: CLAIM, about: "The deposit arrived" },
 } satisfies Record<string, MockListing>
 
