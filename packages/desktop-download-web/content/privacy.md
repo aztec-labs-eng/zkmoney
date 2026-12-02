@@ -64,8 +64,8 @@ issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-
 by a hashed client identifier, which expire with their window.
 
 It also keeps an invite code for your account, stored beside your messaging address, for the
-**Invite friends** link on Home. When someone signs up through an invite link, it records which code
-they used, keyed by a hash of their address.
+**Invite friends** link on Home. If someone signs up using your link, it records that
+ they were referred by you.
 
 The web wallet is a static site with no server of its own. If you turn analytics on, it sends usage
 events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an
