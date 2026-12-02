@@ -6,6 +6,7 @@ import { foundry } from "viem/chains"
 import { createConfig } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
 import {
+  createFpcRefuelCursors,
   createPageWallet,
   createProver,
   createTurn,
@@ -384,6 +385,7 @@ export function testPage(
     savingsMoveTiming: query<[], never>("savingsMoveTiming", { load: () => new Promise(() => {}) }),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
     fpcRefuel: never("fpcRefuel"),
+    fpcRefuelCursors: createFpcRefuelCursors({ db: testCore().database }),
   }
   return page
 }
