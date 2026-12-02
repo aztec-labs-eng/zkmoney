@@ -62,6 +62,7 @@ import { createAnalytics, type Analytics } from "../lib/analytics"
 import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
+import { sinceLoad, wallNow } from "../platform/wallClock"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -263,7 +264,7 @@ export function openPage(
     pace = pagePace(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
-    analytics = createAnalytics(captureLanding(), demo),
+    analytics = createAnalytics(captureLanding(wallNow()), demo),
     errors,
     l1Wallet: devL1Wallet,
     bridgeInProvider,
@@ -317,7 +318,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics, now },
+    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -461,7 +462,7 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
       visible: page.visible,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      sinceLoad: () => performance.now(),
+      sinceLoad,
       storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
       /** The account's address as this browser's passkey map records it. */
       openedAddress: () => {

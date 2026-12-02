@@ -119,7 +119,7 @@ export async function openSignIn(
   })
   await session.registrations.ready
   const io = {
-    telemetry: () => createPasskeyTelemetry({ send: () => {} }),
+    telemetry: () => createPasskeyTelemetry({ send: () => {}, now: () => performance.now() }),
     fire: vi.fn(),
     fireOnboarding: vi.fn(),
     landing: vi.fn(),
