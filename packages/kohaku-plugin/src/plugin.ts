@@ -1,4 +1,5 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PXECreationOptions } from "@aztec-labs/pxe/client/lazy"
 import {
   InsufficientBalanceError,
@@ -22,7 +23,9 @@ import { l1ChainIdForNetwork } from "@obsidion/core/constants"
 import { loadOxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
-  claimSponsorRail,
+  createSipaDeposits,
+  deriveBootstrapKey,
+  openDatabase,
   portalTokenImmutables,
   sipaRows,
   type SipaRow,
@@ -31,9 +34,9 @@ import {
   ContractService,
   Network,
   ObsidionWallet,
-  RAIL_REGISTERED,
   TokenService,
   loadTeeSigner,
+  predictAccountAddressLocally,
   readDeploymentTable,
   resolveSipaAddress,
   type ContractName,
@@ -54,15 +57,12 @@ import {
 import { mainnet, sepolia } from "viem/chains"
 import { assetIdOf, rowOf, shieldRouteOf } from "./assets"
 import { deferringNode } from "./deferredSubmit"
-import { depositSync } from "./deposits"
+import type { ZkMoneyAccountSource } from "./account"
+import { depositSync, kohakuDatabaseBackend } from "./deposits"
 import { KohakuKvStore } from "./kvStore"
 import { hostL1Client, hostNodeClient } from "./network"
-import {
-  passkeySigner,
-  unlockMasterSecret,
-  type PasskeyPrompt,
-  type ZkMoneyPasskey,
-} from "./passkey"
+import { announceSelfSipa } from "./selfSipa"
+import type { ZkMoneySponsorship } from "./sponsorship"
 import { prepareUnshieldTx, type ZkMoneyPrivateOperation } from "./unshield"
 
 export interface ZkMoneyPluginParams {
@@ -70,11 +70,19 @@ export interface ZkMoneyPluginParams {
   profileUrl: string
   /** Sent on every node request, for a node behind an API gateway. */
   nodeApiKey?: string
-  passkey: ZkMoneyPasskey
-  /** Prompts the passkey in the host's window. */
-  prompt: PasskeyPrompt
-  /** The account's registered name (`alice`), the recipient of a shield that names none. */
-  name?: string
+  /**
+   * The TEE fleet's `/rpc` URL that co-signs an unshield. Defaults to the pinned deployment's. The
+   * signer pins only an enclave that the portal's TeeRegistry holds, so another host can proxy or
+   * mirror the fleet but cannot bring another key.
+   */
+  enclaveUrl?: string
+  /** The account the instance acts for: `passkeyAccount`, `keystoreAccount` or the wallet's own. */
+  account: ZkMoneyAccountSource
+  /**
+   * Who pays the account's L2 txs: `claimFpcSponsorship()` for an account with a zk.money name,
+   * else a fee payment method such as `sponsoredFpcSponsorship()` on testnet.
+   */
+  sponsorship: ZkMoneySponsorship
   /** bb.js options for the PXE's prover. */
   prover?: PXECreationOptions["proverOrOptions"]
   /** Off only where the node takes unproven txs (a sandbox). */
@@ -91,7 +99,10 @@ export type ZkMoneyPublicOperation = Kind<
   }
 >
 
-/** A zk.money name (`alice` or `alice.<domain>`), or the account's own Aztec address. */
+/**
+ * A zk.money name (`alice` or `alice.<domain>`), which the deployment's resolver turns into a
+ * deposit address, or the account's own Aztec address, which receives on its own deposit address.
+ */
 export type ZkMoneyAccountId = string
 
 export type ZkMoneyInstance = PluginInstance<
@@ -124,7 +135,11 @@ interface Tokens {
 }
 
 interface Session extends Tokens {
+  msk: Fr
+  recoveryAccount: Address
+  l1ChainId: number
   tuple: OxideEnvTuple
+  table: Awaited<ReturnType<typeof readDeploymentTable>>
   rows: SipaRow[]
   caps: Map<string, bigint>
   l1: PublicClient
@@ -208,17 +223,21 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       },
     )
 
-    const msk = await unlockMasterSecret(params.prompt, params.passkey)
-    const account = await wallet.createObsidionAccount(
-      msk,
-      passkeySigner(params.prompt, params.passkey),
+    const { masterSecret: msk, signer } = await params.account.open()
+    const account = await wallet.createObsidionAccount(msk, signer)
+    const recoveryAccount = predictAccountAddressLocally(
+      tuple.accountFactory as Address,
+      deriveBootstrapKey(msk).address,
     )
     const tokens: Tokens = { wallet, account, tokens: new Map() }
+    const db = openDatabase(kohakuDatabaseBackend(store, "zkmoney-wallet"))
     const sync = depositSync({
-      store,
+      db,
+      records: createSipaDeposits({ db, account: true, now: Date.now }),
       wallet,
       account,
       msk,
+      recoveryAccount,
       tuple,
       rows,
       txAmountCap: async (row) => caps.get(row.portal.toLowerCase()) ?? 0n,
@@ -228,7 +247,20 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
     })
     // The deposit scan reads events on each row's token, which must be registered first.
     await Promise.all(rows.map((row) => tokenOf(tokens, row.l2Token)))
-    return { ...tokens, tuple, rows, caps, l1, store, deferring, sync }
+    return {
+      ...tokens,
+      msk,
+      recoveryAccount,
+      l1ChainId,
+      tuple,
+      table,
+      rows,
+      caps,
+      l1,
+      store,
+      deferring,
+      sync,
+    }
   }
 
   const session = () => {
@@ -242,11 +274,18 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
   const balanceOf = async (s: Session, row: SipaRow): Promise<bigint> =>
     (await tokenOf(s, row.l2Token)).getBalance()
 
-  const recipientName = (s: Session, to?: ZkMoneyAccountId): string => {
-    const own = s.account.getAddress().toString().toLowerCase()
-    const name = to === undefined || to.toLowerCase() === own ? params.name : to
-    if (!name || name.startsWith("0x")) throw new InvalidAddressError(to ?? "")
-    return name.includes(".") ? name : `${name}.${s.tuple.ensDomain}`
+  /** A name resolves through the resolver; the account's own deposit address derives from its keys. */
+  const depositAddressOf = async (s: Session, to?: ZkMoneyAccountId): Promise<Address> => {
+    if (to === undefined || to.toLowerCase() === s.account.getAddress().toString().toLowerCase()) {
+      return announceSelfSipa({ ...s, masterSecret: s.msk, sponsorship: params.sponsorship })
+    }
+    if (to.startsWith("0x")) throw new InvalidAddressError(to)
+    if (!s.tuple.sipaResolver) throw new Error("the pinned deployment publishes no SIPA resolver")
+    return resolveSipaAddress(
+      s.l1,
+      s.tuple.sipaResolver as Address,
+      to.includes(".") ? to : `${to}.${s.tuple.ensDomain}`,
+    )
   }
 
   return {
@@ -270,12 +309,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       if (cap !== undefined && asset.amount > cap && isAddressEqual(token, row.token.address)) {
         throw new Error(`a deposit moves at most ${cap} of ${row.token.symbol}`)
       }
-      if (!s.tuple.sipaResolver) throw new Error("the pinned deployment publishes no SIPA resolver")
-      const depositAddress = await resolveSipaAddress(
-        s.l1,
-        s.tuple.sipaResolver as Address,
-        recipientName(s, to),
-      )
+      const depositAddress = await depositAddressOf(s, to)
       return {
         __type: "publicOperation" as const,
         depositAddress,
@@ -307,22 +341,21 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       }
       const token = await tokenOf(s, row.l2Token)
       token.setTeeSigner(
-        await loadTeeSigner(s.tuple.enclaveUrl, s.tuple.portal as Address, s.l1 as never),
+        await loadTeeSigner(
+          params.enclaveUrl ?? s.tuple.enclaveUrl,
+          s.tuple.portal as Address,
+          s.l1 as never,
+        ),
       )
       return prepareUnshieldTx(
         {
           deferring: s.deferring,
+          wallet: s.wallet,
           token,
           account: s.account,
           tuple: s.tuple,
           l1: s.l1,
-          sponsor: async () =>
-            (
-              await claimSponsorRail(
-                { wallet: s.wallet, contractService: s.wallet.contractService },
-                RAIL_REGISTERED,
-              )
-            ).sponsor,
+          sponsorship: params.sponsorship,
         },
         asset,
         to,

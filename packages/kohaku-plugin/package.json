@@ -19,6 +19,7 @@
     "@aztec-labs/aztec.js": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
+    "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/pxe": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@kohaku-eth/plugins": "0.0.1-alpha.20",

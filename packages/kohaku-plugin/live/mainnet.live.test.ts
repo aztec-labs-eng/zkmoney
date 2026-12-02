@@ -8,7 +8,7 @@ import { viem } from "@kohaku-eth/provider/viem"
 import { createPublicClient, http } from "viem"
 import { mainnet } from "viem/chains"
 import { describe, expect, it } from "vitest"
-import { createZkMoneyPlugin } from "../src"
+import { claimFpcSponsorship, createZkMoneyPlugin, passkeyAccount } from "../src"
 import { MeteredStorage, softwarePasskey, urlOf } from "../test/support"
 
 const PROFILE = process.env.ZKMONEY_PROFILE_URL ?? "https://cdn.zk.money/profiles/v6/current.json"
@@ -95,8 +95,8 @@ describe("zk.money Kohaku plugin on mainnet", () => {
     const params = {
       profileUrl: PROFILE,
       nodeApiKey: process.env.AZTEC_NODE_API_KEY,
-      passkey: key.passkey,
-      prompt: key.prompt,
+      account: passkeyAccount(key.prompt, key.passkey),
+      sponsorship: claimFpcSponsorship(),
     }
     try {
       let t = performance.now()

@@ -15,6 +15,7 @@ import {
 } from "@obsidion/sdk"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { Buffer } from "buffer"
+import type { ZkMoneyAccountSource } from "./account"
 
 export interface PasskeyAssertionRequest {
   /** 32 bytes. */
@@ -130,4 +131,17 @@ export function passkeySigner(
     },
     passkey.passkeySet,
   )
+}
+
+/** An existing zk.money account, opened by its passkey: one PRF prompt, then one prompt per signature. */
+export function passkeyAccount(
+  prompt: PasskeyPrompt,
+  passkey: ZkMoneyPasskey,
+): ZkMoneyAccountSource {
+  return {
+    open: async () => ({
+      masterSecret: await unlockMasterSecret(prompt, passkey),
+      signer: passkeySigner(prompt, passkey),
+    }),
+  }
 }

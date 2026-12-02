@@ -9,6 +9,20 @@ export type { ZkMoneyPrivateOperation } from "./unshield"
 export { createZkMoneyBroadcaster, type ZkMoneyBroadcastResult } from "./broadcaster"
 export { KohakuKvStore } from "./kvStore"
 export {
+  ZKMONEY_PURPOSE,
+  keystoreAccount,
+  type ZkMoneyAccountKeys,
+  type ZkMoneyAccountSource,
+} from "./account"
+export {
+  claimFpcSponsorship,
+  sponsoredFpcSponsorship,
+  type ClaimFpcSponsorship,
+  type FeePaymentSponsorship,
+  type ZkMoneySponsorship,
+} from "./sponsorship"
+export {
+  passkeyAccount,
   windowPasskeyPrompt,
   type PasskeyAssertion,
   type PasskeyAssertionRequest,

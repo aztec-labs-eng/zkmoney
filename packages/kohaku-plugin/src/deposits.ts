@@ -8,22 +8,20 @@ import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   claimSipaDeposits,
-  createSipaDeposits,
   deploymentScanRange,
-  deriveBootstrapKey,
   deriveStealthKey,
   mapRange,
-  openDatabase,
   scanSipaDeposits,
   setupSipaDiscovery,
+  type Database,
   type DatabaseBackend,
+  type SipaDeposits,
   type SipaClaimResult,
   type SipaRow,
   type SipaScanResult,
 } from "@obsidion/front-core/headless"
 import {
   DEFAULT_CONTRACTS,
-  predictAccountAddressLocally,
   sipaNullifierHidingKey,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -51,10 +49,12 @@ export function kohakuDatabaseBackend(store: KohakuKvStore, name: string): Datab
 }
 
 export interface DepositSyncDeps {
-  store: KohakuKvStore
+  db: Database
+  records: SipaDeposits
   wallet: ObsidionWallet
   account: ObsidionAccount
   msk: Fr
+  recoveryAccount: Address
   tuple: OxideEnvTuple
   rows: readonly SipaRow[]
   txAmountCap: (row: SipaRow) => Promise<bigint>
@@ -64,14 +64,9 @@ export interface DepositSyncDeps {
 }
 
 export function depositSync(deps: DepositSyncDeps) {
-  const db = openDatabase(kohakuDatabaseBackend(deps.store, "zkmoney-wallet"))
-  const records = createSipaDeposits({ db, account: true, now: Date.now })
+  const { db, records } = deps
   const recipient: AztecAddress = deps.account.getAddress()
   const stealthKey = deriveStealthKey(deps.msk)
-  const recoveryAccount = predictAccountAddressLocally(
-    deps.tuple.accountFactory as Address,
-    deriveBootstrapKey(deps.msk).address,
-  )
   let discovery: Promise<unknown> | undefined
 
   return async (): Promise<{ scan: SipaScanResult; claim: SipaClaimResult }> => {
@@ -106,7 +101,7 @@ export function depositSync(deps: DepositSyncDeps) {
       tuple,
       recipient,
       stealthPublicKey: stealthKey.publicKey,
-      recoveryAccount,
+      recoveryAccount: deps.recoveryAccount,
       rows: deps.rows,
       txAmountCap: deps.txAmountCap,
       l1ChainId: deps.l1ChainId,
