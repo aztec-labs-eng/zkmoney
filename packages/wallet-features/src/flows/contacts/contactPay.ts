@@ -280,17 +280,19 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
-  if (signal.aborted) throw new WalletError("aborted", "the request's screen closed")
-  const status = await broadcaster.announce({
-    recipientXmtpAddress: resolved.xmtpAddress,
-    requestId,
-    requesterTag: args.requesterTag,
-    amountAtomic,
-    token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
-    // The wire value a receiver compares: another network's packet is dropped.
-    networkId: wallet.networkId,
-    note: args.note,
-  })
+  const status = await broadcaster.announce(
+    {
+      recipientXmtpAddress: resolved.xmtpAddress,
+      requestId,
+      requesterTag: args.requesterTag,
+      amountAtomic,
+      token: { address: token.address, symbol: token.symbol, decimals: token.decimals },
+      // The wire value a receiver compares: another network's packet is dropped.
+      networkId: wallet.networkId,
+      note: args.note,
+    },
+    signal,
+  )
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
   if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
