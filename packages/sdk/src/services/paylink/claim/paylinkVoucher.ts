@@ -1,4 +1,8 @@
-import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../../withdrawal/plainWithdrawal.js"
+import {
+  nestedWithdrawal,
+  planPayout,
+  type WithdrawalOptions,
+} from "../../withdrawal/plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -29,9 +33,9 @@ import { registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
   assertPaylinkTerms,
-  buildPaylinkNoteView,
   claimTermsArgs,
   type PaylinkNoteView,
+  type RawPaylinkNote,
 } from "../escrow/paylinkNoteData.js"
 import { findEscrowDepositTx } from "../escrow/paylinkRecovery.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
@@ -60,7 +64,7 @@ export async function readPaylinkEscrowNote(
       from: NO_FROM,
       additionalScopes: [instance.address],
     })
-    return buildPaylinkNoteView(sim.result)
+    return sim.result as RawPaylinkNote
   })
   await assertPaylinkTerms(params, note)
   return note
