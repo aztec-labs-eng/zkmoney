@@ -114,7 +114,12 @@ import {
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { chainClock, type ChainClock } from "@obsidion/front-core"
+import {
+  chainClock,
+  checkpointedTip,
+  type ChainClock,
+  type CheckpointedTip,
+} from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
@@ -194,6 +199,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The newest block an L1 checkpoint holds, which a spend or a move send is final at. */
+  checkpointedTip: CheckpointedTip
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -392,6 +399,7 @@ export function openPage(
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet, now),
+    checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),

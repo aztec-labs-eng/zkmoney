@@ -32,6 +32,9 @@ export function strictRecords<R>(
   db: Database,
   spec: {
     prefix: string
+    version: number
+    /** Another store's open that this one's version step reads or writes: this open waits for it. */
+    after?: Promise<unknown>
     /** The field whose lowercased value keys a record. */
     field: keyof R & string
     /** A value as the record under `key`; throws for one that fails the check. */
@@ -55,7 +58,8 @@ export function strictRecords<R>(
   const ids = { prefix: spec.prefix, id: keyOf }
   const store = persistentStore<R>(db, {
     ...ids,
-    version: 1,
+    version: spec.version,
+    after: spec.after,
     // A record checks against the key it is stored under, so one naming another key fails the load.
     decode: (raw, id) => (spec.checkSaved ?? spec.check)(decodeRecord(raw), id),
     migrate: (from, w) => spec.migrate(from, w, ids),

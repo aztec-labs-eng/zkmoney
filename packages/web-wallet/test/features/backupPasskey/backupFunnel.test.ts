@@ -5,6 +5,7 @@ import {
   createBackupFunnel,
   memoryBackend,
   openDatabase,
+  operationIndex,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
@@ -44,12 +45,15 @@ beforeEach(() => {
 const at = (phase: BackupRotationRecord["phase"], updatedAt: number, over = {}) =>
   createdRecord({ phase, createdAt: 1_000, updatedAt, ...over })
 
+/** No Operations: the records' fundings read as they are saved. */
+const NONE = operationIndex([])
+
 const phases = (events: ReturnType<typeof backupTransitions>["events"]) =>
   events.map(({ event, props }) => ({ event, ...props }))
 
 describe("backupTransitions", () => {
   it("reports each step once as it is reached, timed from the start and the step before", () => {
-    const signed = backupTransitions([at("signed", 2_000)], {})
+    const signed = backupTransitions([at("signed", 2_000)], {}, NONE)
     expect(phases(signed.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -58,7 +62,7 @@ describe("backupTransitions", () => {
         prev_phase_ms: 1_000,
       },
     ])
-    const published = backupTransitions([at("published", 5_000)], signed.next)
+    const published = backupTransitions([at("published", 5_000)], signed.next, NONE)
     expect(phases(published.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -67,13 +71,14 @@ describe("backupTransitions", () => {
         prev_phase_ms: 3_000,
       },
     ])
-    expect(backupTransitions([at("published", 9_000)], published.next).events).toEqual([])
+    expect(backupTransitions([at("published", 9_000)], published.next, NONE).events).toEqual([])
   })
 
   it("reports the steps a closed tab missed in order, timing only the one it stands at", () => {
     const { events } = backupTransitions(
       [at("moved", 60_000, { installed: { blockHash: "0x" } })],
       {},
+      NONE,
     )
     expect(phases(events)).toEqual([
       { event: "backup_rotation_phase", phase: "signed" },
@@ -85,9 +90,9 @@ describe("backupTransitions", () => {
   })
 
   it("reports an attention once with its reason, and nothing when the attempt returns", () => {
-    const funded = backupTransitions([at("funded", 3_000)], {}).next
+    const funded = backupTransitions([at("funded", 3_000)], {}, NONE).next
     const parked = at("attention", 4_000, { attention: "route", suspended: "funded" })
-    const attention = backupTransitions([parked], funded)
+    const attention = backupTransitions([parked], funded, NONE)
     expect(phases(attention.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -97,14 +102,14 @@ describe("backupTransitions", () => {
         prev_phase_ms: 1_000,
       },
     ])
-    expect(backupTransitions([at("funded", 5_000)], attention.next).events).toEqual([])
+    expect(backupTransitions([at("funded", 5_000)], attention.next, NONE).events).toEqual([])
   })
 
   it("times the step after an attention from the phase before it", () => {
-    const funded = backupTransitions([at("funded", 3_000)], {}).next
+    const funded = backupTransitions([at("funded", 3_000)], {}, NONE).next
     const parked = at("attention", 4_000, { attention: "route", suspended: "funded" })
-    const paused = backupTransitions([parked], funded).next
-    const { events } = backupTransitions([at("swept", 10_000)], paused)
+    const paused = backupTransitions([parked], funded, NONE).next
+    const { events } = backupTransitions([at("swept", 10_000)], paused, NONE)
     expect(phases(events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -116,15 +121,15 @@ describe("backupTransitions", () => {
   })
 
   it("reports the steps a side path's saved facts show, though no page saw them", () => {
-    const published = backupTransitions([at("published", 2_000)], {}).next
+    const published = backupTransitions([at("published", 2_000)], {}, NONE).next
     const installed = at("installed", 9_000, { ...funding(), installed: { blockHash: "0x" } })
-    expect(phases(backupTransitions([installed], published).events)).toEqual([
+    expect(phases(backupTransitions([installed], published, NONE).events)).toEqual([
       { event: "backup_rotation_phase", phase: "funded" },
       { event: "backup_rotation_phase", phase: "installed", since_start_ms: 8_000 },
     ])
 
     const recovered = at("recovered", 2_000, { publish: { count: 1, history: [] }, ...funding() })
-    expect(phases(backupTransitions([recovered], {}).events)).toEqual([
+    expect(phases(backupTransitions([recovered], {}, NONE).events)).toEqual([
       { event: "backup_rotation_phase", phase: "signed" },
       { event: "backup_rotation_phase", phase: "published" },
       { event: "backup_rotation_phase", phase: "funded" },
