@@ -1,7 +1,7 @@
-/** What the switch needs of the native module (modules/wallet-engine/index.ts). */
+/** What the switch needs of the native module (modules/wallet-engine/index.ts), which may lack it. */
 export interface ShowingWorkNative {
-  canShowWork(): boolean
-  changeShowingWork(): void
+  canShowWork?(): boolean
+  changeShowingWork?(): void
 }
 
 /** Hears the app come to the front and leave it, as React Native's `AppState` tells it. */
@@ -21,14 +21,20 @@ export interface ShowingWork {
 /**
  * Settings' switch for what the phone shows of a payment while the person is away from the app:
  * Live Activities on iOS, notifications on Android. Only the phone's settings change it, so it is
- * read again when something subscribes and each time the app comes back to the front.
+ * read again when something subscribes and each time the app comes back to the front. None when
+ * the native module can't show a payment while the person is away.
  */
-export function followShowingWork(native: ShowingWorkNative, front: AppFront): ShowingWork {
-  let shown = native.canShowWork()
+export function followShowingWork(
+  native: ShowingWorkNative,
+  front: AppFront,
+): ShowingWork | undefined {
+  if (!native.canShowWork || !native.changeShowingWork) return undefined
+  const canShow = () => native.canShowWork?.() ?? false
+  let shown = canShow()
   const listeners = new Set<() => void>()
   let stop: (() => void) | undefined
   const read = () => {
-    const next = native.canShowWork()
+    const next = canShow()
     if (next === shown) return
     shown = next
     for (const listener of listeners) listener()
@@ -51,6 +57,6 @@ export function followShowingWork(native: ShowingWorkNative, front: AppFront): S
         stop = undefined
       }
     },
-    change: () => native.changeShowingWork(),
+    change: () => native.changeShowingWork?.(),
   }
 }

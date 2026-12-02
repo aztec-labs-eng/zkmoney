@@ -7,7 +7,7 @@ import OSLog
 /// and shows its words and progress in a Live Activity, in the Dynamic Island and on the Lock
 /// Screen, where the person can stop it (docs/mobile/README.md, "Leaving the app").
 @MainActor
-final class ContinuedWork {
+final class BackgroundTask {
   /// What the Live Activity says, and how many of the work's steps are done. `stalled` is what it
   /// says in place of `subtitle` once the app can no longer follow the work while it is away.
   struct Words: Equatable {
@@ -25,6 +25,7 @@ final class ContinuedWork {
   private static let unit: Int64 = 10_000
   /// In Release too: what the app told the Live Activity, and the task's start and end, which say
   /// whether it heard the payment while the app was away. Steps and outcomes only, never the words.
+  /// Its lines are in `WorkLogCopy`.
   nonisolated static let log = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "work")
 
@@ -49,9 +50,9 @@ final class ContinuedWork {
   /// Asks iOS to run the work as a continued processing task, which only an app in front may. Nil
   /// before iOS 26, and when iOS won't run it at once: the background time is all the work gets
   /// then. `expired` runs when iOS ends the task first, or the person stops it.
-  static func start(_ words: Words, expired: @escaping @MainActor () -> Void) -> ContinuedWork? {
+  static func start(_ words: Words, expired: @escaping @MainActor () -> Void) -> BackgroundTask? {
     guard #available(iOS 26.0, *) else { return nil }
-    let work = ContinuedWork(words: words, expired: expired)
+    let work = BackgroundTask(words: words, expired: expired)
     let identifier = prefix + UUID().uuidString
     let registered = BGTaskScheduler.shared.register(
       forTaskWithIdentifier: identifier, using: .main
@@ -62,7 +63,7 @@ final class ContinuedWork {
       }
     }
     guard registered else {
-      log.error("the continued task's identifier was not registered")
+      log.error("\(WorkLogCopy.notRegistered, privacy: .public)")
       return nil
     }
     let request = BGContinuedProcessingTaskRequest(
@@ -72,16 +73,16 @@ final class ContinuedWork {
     do {
       try BGTaskScheduler.shared.submit(request)
     } catch {
-      log.error("iOS refused the continued task: \(error.localizedDescription, privacy: .public)")
+      log.error("\(WorkLogCopy.refused(error.localizedDescription), privacy: .public)")
       return nil
     }
-    log.notice("asked iOS for a continued task")
+    log.notice("\(WorkLogCopy.asked, privacy: .public)")
     return work
   }
 
   private func launched(_ task: BGTask) {
     guard !ended else { return task.setTaskCompleted(success: succeeded) }
-    Self.log.notice("the continued task runs")
+    Self.log.notice("\(WorkLogCopy.runs, privacy: .public)")
     self.task = task
     // iOS may call it on a queue of its own.
     task.expirationHandler = { [weak self] in
@@ -132,7 +133,7 @@ final class ContinuedWork {
     ended = true
     self.succeeded = succeeded
     creeping?.cancel()
-    Self.log.notice("the continued task ends, succeeded: \(succeeded)")
+    Self.log.notice("\(WorkLogCopy.ended(succeeded: succeeded), privacy: .public)")
     guard let task else { return }
     if #available(iOS 26.0, *), let task = task as? BGContinuedProcessingTask {
       if let last { task.updateTitle(last.title, subtitle: last.subtitle) }
@@ -144,7 +145,7 @@ final class ContinuedWork {
   /// iOS ended the task, or the person stopped it in the Live Activity.
   private func expire() {
     guard !ended else { return }
-    Self.log.notice("the continued task expired, or the person stopped it")
+    Self.log.notice("\(WorkLogCopy.expired, privacy: .public)")
     ended = true
     creeping?.cancel()
     task?.setTaskCompleted(success: false)
