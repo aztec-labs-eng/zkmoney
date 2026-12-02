@@ -179,14 +179,19 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("new")?.state).toBe("local")
   })
 
-  it("keeps a settled backup move past retention while a send waits on its checkpoint, and sweeps one no send names", async () => {
+  /** A backup move's Operation that settled at `now`, past retention 31 days later. */
+  const settledMove = async (operationId: string) => {
     const ops = testOperations()
-    for (const operationId of ["held", "free"]) {
-      await ops.begin({ operationId, flow: "backup-move", summary: "" }, activeSince + 1)
-      await ops.apply(operationId, { type: "sent", txHash: hash })
-      await ops.apply(operationId, { type: "settled", txHash: hash, at: now })
-      ops.release(operationId)
-    }
+    await ops.begin({ operationId, flow: "backup-move", summary: "" }, activeSince + 1)
+    await ops.apply(operationId, { type: "sent", txHash: hash })
+    await ops.apply(operationId, { type: "settled", txHash: hash, at: now })
+    ops.release(operationId)
+  }
+  const pastRetention = now + 31 * 24 * 60 * 60 * 1000
+
+  it("keeps a settled backup move past retention while a send waits on its checkpoint, and sweeps one no send names", async () => {
+    await settledMove("held")
+    await settledMove("free")
     const backupRotations = seededRotations(openDatabase(memoryBackend()))
     const chunk = { token: "tok", amount: "5", operationId: "held", expiresAtMs: now }
     await backupRotations.put(
@@ -203,12 +208,18 @@ describe("recoverInterrupted", () => {
         },
       }),
     )
-    await recoverInterrupted(
-      { ...sweepStores(), backupRotations },
-      activeSince,
-      now + 31 * 24 * 60 * 60 * 1000,
-    )
+    await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
     expect(operationRecord("held")?.state).toBe("settled")
     expect(operationRecord("free")).toBeUndefined()
+  })
+
+  it("sweeps nothing past retention while the rotations fail to read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {})
+    await settledMove("held")
+    const backend = memoryBackend()
+    backend.failing.reads = true
+    const backupRotations = seededRotations(openDatabase(backend))
+    await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
+    expect(operationRecord("held")?.state).toBe("settled")
   })
 })
