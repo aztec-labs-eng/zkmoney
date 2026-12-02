@@ -46,6 +46,7 @@ async function rotation(over: {
   nonce?: bigint
   createdAt?: number
   backupEligible?: boolean
+  prfAaguid?: string
   expectedKeys?: AuthKeyEntry[]
   facts?: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
 }) {
@@ -67,7 +68,7 @@ async function rotation(over: {
         pubkeyHex: "00",
         userHandle: "aGFuZGxl",
         prfSlot: 0 as never,
-        prfAaguid: LEDGER_NANO_X_AAGUID,
+        prfAaguid: over.prfAaguid ?? LEDGER_NANO_X_AAGUID,
         securityKey: true,
         ...(over.backupEligible !== undefined && { backupEligible: over.backupEligible }),
         ...(pointer && { pointer }),
@@ -161,8 +162,15 @@ describe("rotationRecoveryEntries", () => {
     )
   })
 
+  it("lists the credential id of a Ledger backup an older build saved with no flag", async () => {
+    const entries = await rotation({ tag: "alice" })
+    const nameHash = composeWireNameHash("alice", ENV.ensDomain)
+    const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
+    expect(decodeCredentialList(listed!)).toEqual([BACKUP.credentialId])
+  })
+
   it("lists no credential id when the backup's authenticator stores it", async () => {
-    const entries = await rotation({ tag: "alice", pointer: true })
+    const entries = await rotation({ tag: "alice", pointer: true, prfAaguid: ONEPASSWORD_AAGUID })
     const nameHash = composeWireNameHash("alice", ENV.ensDomain)
     expect(await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))).toEqual(
       [],
