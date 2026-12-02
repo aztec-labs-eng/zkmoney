@@ -194,6 +194,20 @@ export type ErrorCode =
   | "migration.settledUnsaved"
   /** A historic source's migration feature is unusable, so the source has no route; `detail` is its portal. */
   | "migration.routeUnusable"
+  /** An upgrade step failed; the run's record keeps this code, and the cause as `detail`. */
+  | "migration.stepUnfinished"
+  /** The migration subsidy pays no move yet: the old version is not closed. */
+  | "migration.sourceOpen"
+  /** The migration subsidy pays no move this small. */
+  | "migration.amountBelowMinimum"
+  /** The migration subsidy's price feed is out of date. */
+  | "migration.priceStale"
+  /** The migration subsidy's balance is too low to pay a move. */
+  | "migration.subsidyLow"
+  /** The migration subsidy pays nothing now. */
+  | "migration.subsidyPaused"
+  /** The migration subsidy refused a move for another reason. */
+  | "migration.subsidyUnavailable"
   /** An upgrade run stopped for the user; its dialog and the bell say why. `detail` is the run's error. */
   | "migration.stopped"
   /** This build has no source generation bundle that reads the node's Aztec version; `detail` says why. */

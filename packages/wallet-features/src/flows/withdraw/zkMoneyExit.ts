@@ -83,7 +83,10 @@ async function register(
     page: { pace, now: page.now, seconds: page.seconds },
   })
   if (record?.phase !== "done")
-    throw new WalletError("withdraw.oldVersionSetupFailed", record?.error)
+    throw new WalletError(
+      "withdraw.oldVersionSetupFailed",
+      record?.error?.detail ?? record?.error?.code,
+    )
 }
 
 /** What a run reads: the records' page, and its clock. */

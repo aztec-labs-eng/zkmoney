@@ -291,9 +291,7 @@ export async function requestFromContact(
     note: args.note,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
-  if (status.status === "failed") {
-    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
-  }
+  if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
   await session.requests.add({
     id: requestId,

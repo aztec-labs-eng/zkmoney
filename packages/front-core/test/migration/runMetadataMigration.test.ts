@@ -16,7 +16,10 @@ describe("authorized migration run", () => {
     const advance = vi
       .fn()
       .mockResolvedValueOnce({ phase: "awaitingMessages" })
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "source unavailable" })
+      .mockResolvedValueOnce({
+        phase: "needsAttention",
+        error: { code: "migration.stepUnfinished", detail: "source unavailable" },
+      })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       page: page(),
@@ -39,7 +42,10 @@ describe("authorized migration run", () => {
   it("tries a failed step again by itself, a failed start as a start with no prompt", async () => {
     vi.useFakeTimers()
     const onPrepared = vi.fn()
-    const failed = { phase: "needsAttention", error: "relayer unavailable" }
+    const failed = {
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "relayer unavailable" },
+    }
     const advance = vi
       .fn()
       .mockResolvedValueOnce(failed)
@@ -90,7 +96,10 @@ describe("authorized migration run", () => {
     const onPrepared = vi.fn()
     const advance = vi
       .fn()
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "source node down" })
+      .mockResolvedValueOnce({
+        phase: "needsAttention",
+        error: { code: "migration.stepUnfinished", detail: "source node down" },
+      })
       .mockImplementationOnce(async (_start, _signal, opts) => {
         opts.onPrepared()
         return { phase: "broadcasting", plan: "signed" }
@@ -115,7 +124,10 @@ describe("authorized migration run", () => {
   })
 
   it("ends a prepare-only pass on a stop with no retry left", async () => {
-    const advance = vi.fn().mockResolvedValue({ phase: "needsAttention", error: "refused" })
+    const advance = vi.fn().mockResolvedValue({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "refused" },
+    })
     const record = await runMetadataMigration(
       { advance } as unknown as MetadataMigrationController,
       { signal: new AbortController().signal, page: page(), pollMs: 10, prepareOnly: true },
@@ -130,8 +142,14 @@ describe("authorized migration run", () => {
     const advance = vi
       .fn()
       .mockResolvedValueOnce({ phase: "awaitingMessages" })
-      .mockResolvedValueOnce({ phase: "needsAttention", error: "relayer unavailable" })
-      .mockResolvedValueOnce({ phase: "needsApproval", error: "needs you" })
+      .mockResolvedValueOnce({
+        phase: "needsAttention",
+        error: { code: "migration.stepUnfinished", detail: "relayer unavailable" },
+      })
+      .mockResolvedValueOnce({
+        phase: "needsApproval",
+        error: { code: "migration.stepUnfinished", detail: "needs you" },
+      })
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       page: page(),
@@ -161,7 +179,11 @@ describe("authorized migration run", () => {
   it("leaves a closed prompt, a stale plan and a repeating stop to the user", async () => {
     vi.useFakeTimers()
     for (const stop of [{ refused: true }, { stale: true }, { halt: "reverted" }]) {
-      const advance = vi.fn().mockResolvedValue({ phase: "needsAttention", error: "x", ...stop })
+      const advance = vi.fn().mockResolvedValue({
+        phase: "needsAttention",
+        error: { code: "migration.stepUnfinished", detail: "x" },
+        ...stop,
+      })
       const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
         signal: new AbortController().signal,
         page: page(),
@@ -176,7 +198,10 @@ describe("authorized migration run", () => {
 
   it("stops for the user once the retries run out", async () => {
     vi.useFakeTimers()
-    const advance = vi.fn(async () => ({ phase: "needsAttention", error: "node unavailable" }))
+    const advance = vi.fn(async () => ({
+      phase: "needsAttention",
+      error: { code: "migration.stepUnfinished", detail: "node unavailable" },
+    }))
     const run = runMetadataMigration({ advance } as unknown as MetadataMigrationController, {
       signal: new AbortController().signal,
       page: page(),

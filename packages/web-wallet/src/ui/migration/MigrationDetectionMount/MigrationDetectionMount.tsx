@@ -35,6 +35,7 @@ import {
   dataKey,
   hardHalt,
   loadRecords,
+  parseMetadataMigrationRecord,
   retryableStop,
   runMetadataMigration,
   savingsValue,
@@ -146,6 +147,7 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
+  upgradeWaitText,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
 import { sourceChainOpener } from "../../../platform/sourceChain"
@@ -664,7 +666,7 @@ export function MigrationDetectionMount({
         )
         if (cancelled) return
         if (!raw) continue
-        const record = JSON.parse(raw) as MetadataMigrationRecord
+        const record = parseMetadataMigrationRecord(raw)
         if (record.phase !== "done") saved.push({ source, record })
       }
       const onItsOwn = ({ source, record }: (typeof saved)[number]) =>
@@ -1633,7 +1635,7 @@ export function MigrationDetectionMount({
     const raw = await webStorage.getItem(
       webMetadataMigrationKey(current!, current!, obsidionAccount),
     )
-    if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
+    if (!raw || parseMetadataMigrationRecord(raw).phase === "done") return undefined
     return queueJob(current!, signal)
   }
   /** The queue's jobs. An old version's source that can't be opened waits for the next check. */
@@ -1842,7 +1844,10 @@ export function MigrationDetectionMount({
               run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
-                throw new WalletError("migration.stopped", record.error)
+                throw new WalletError(
+                  "migration.stopped",
+                  record.error?.detail ?? record.error?.code,
+                )
               }
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
@@ -2006,7 +2011,7 @@ export function MigrationDetectionMount({
     )
   }
   if (flowRun && !(!runActive && (runStopped || abandoned.current))) {
-    const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
+    const waitReason = upgradeWaitText(metadataRecord)
     const preparing = (signing = false) => (
       <UpgradePreparing
         balance={balance}
@@ -2057,7 +2062,7 @@ export function MigrationDetectionMount({
         balance={balance}
         ring={ring}
         steps={steps}
-        waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
+        waitReason={upgradeWaitText(metadataRecord)}
         updateOnly={updateOnly}
       />
     )
