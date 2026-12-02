@@ -69,7 +69,8 @@ async function under(record: BackupRotationRecord) {
       })
       return held.open
     },
-    chunk: async () => (await h.store.get(OWNER))?.move?.runs.at(-1)?.chunks[0],
+    /** The first chunk of the latest run, as it reads now. */
+    chunk: async () => h.joined((await h.store.get(OWNER))!.move!.runs.at(-1)!.chunks[0]!),
   }
 }
 
@@ -115,7 +116,7 @@ it("resumes the record with no prompt after a step that failed", async () => {
   const r = await under(REROOTED)
   await flush()
   const down = new Error("node down")
-  r.send.mockRejectedValueOnce(down)
+  r.send.mockImplementationOnce(r.failing(down))
   const asked = r.resumes()
   await expect(r.work.approve(OWNER, stays)).rejects.toBe(down)
   await flush()
@@ -147,12 +148,14 @@ it.each([
   async (_label, early) => {
     const r = await under({ ...REROOTED, preauth: COVER })
     const sending = gate()
-    const live = r.send.getMockImplementation()!
-    r.send.mockImplementationOnce(async (...args: Parameters<typeof live>) => {
-      if (early) await sending.opened
-      await live(...args)
-      await sending.opened
-    })
+    r.send.mockImplementationOnce(
+      r.asSend(async (_t, _a, onTxHash) => {
+        if (early) await sending.opened
+        const hash = word(0x100 + ++r.world.hashes)
+        await onTxHash(hash, { expiresAtMs: 5000 })
+        await sending.opened
+      }),
+    )
     await flush()
     expect(r.send).toHaveBeenCalledTimes(1)
     // The Runtime drops the run when the wallet leaves, and runs the Task again once it is back.

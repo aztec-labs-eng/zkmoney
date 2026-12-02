@@ -34,6 +34,8 @@ import {
   useCurrentOperation,
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useOpenSession, useSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
@@ -69,6 +71,7 @@ export function LinkRecoverModal({
   const busy = useUserFlowActive(useSession())
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const { errors } = useSession().page.platform
+  const today = useStore(useSession().page.wallClock, localDay)
   const windowSec = action === "cancel" ? refundableUntilSec : untilClaimableSec
   const [phase, setPhase] = useState<"form" | "working">("form")
   const left = useRef(false)
@@ -130,11 +133,14 @@ export function LinkRecoverModal({
             </p>
             <div>
               <ConfirmationSheetDetailRow label={copy.amount} value={amount} />
-              <ConfirmationSheetDetailRow label={copy.linkCreated} value={whenLabel(createdMs)} />
+              <ConfirmationSheetDetailRow
+                label={copy.linkCreated}
+                value={whenLabel(createdMs, today)}
+              />
               {windowSec != null && (
                 <ConfirmationSheetDetailRow
                   label={words.windowLabel}
-                  value={whenLabel(windowSec * 1000)}
+                  value={whenLabel(windowSec * 1000, today)}
                 />
               )}
             </div>

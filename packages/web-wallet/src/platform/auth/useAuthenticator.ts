@@ -5,6 +5,7 @@ import {
   type AccountRecord,
   type Database,
   WalletError,
+  type Page,
   type Service,
 } from "@obsidion/front-core"
 import { Network } from "@obsidion/core/constants"
@@ -16,6 +17,7 @@ import {
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../storage/deviceKeys"
+import { ceremonyClock } from "./ceremonyClock"
 import {
   WebAlphaAuthService,
   type StoredAccountSnapshot,
@@ -59,7 +61,8 @@ export function createAuthService(
   page: Pick<
     WebAlphaAuthServiceOptions,
     "database" | "device" | "sessionLock" | "signing" | "analytics" | "now"
-  >,
+  > &
+    Pick<Page, "seconds">,
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
@@ -76,7 +79,7 @@ export function createAuthService(
   }
   const { tracker } = page.analytics.passkeys
   const ceremony = tracker.wrap(
-    new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, tracker.requestHook),
+    new BrowserPasskeyCeremony(ceremonyClock(page), DEFAULT_CEREMONY_TIMING, tracker.requestHook),
   )
   return new WebAlphaAuthService({
     ...page,

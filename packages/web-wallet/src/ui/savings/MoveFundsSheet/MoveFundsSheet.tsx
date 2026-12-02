@@ -212,6 +212,7 @@ export function MoveFundsSheet({
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
+  const now = useStore(session.page.wallClock)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol
@@ -711,7 +712,7 @@ export function MoveFundsSheet({
                 </DepositFact>
               )}
               <DepositFact label={copy.estimatedTime}>
-                <b>{moveEstimate(timing, Date.now())}</b>
+                <b>{moveEstimate(timing, now)}</b>
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}

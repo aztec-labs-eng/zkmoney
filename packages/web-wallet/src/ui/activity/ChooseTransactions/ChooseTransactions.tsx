@@ -1,7 +1,7 @@
 /** The transactions sheet over the wallet's activity feed. */
 import { useMemo } from "react"
 import { transferPages, mergedRows, type TransferPages, type FeedItem } from "@obsidion/front-core"
-import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
+import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
@@ -10,10 +10,10 @@ import { ActivityRow } from "../ActivityRow/ActivityRow"
 import { TransactionsSheet, type TransactionGroup } from "../../cutover/TransactionsSheet"
 
 /** Newest-first items under their day label. */
-export function groupByDay(items: readonly FeedItem[]): TransactionGroup[] {
+export function groupByDay(items: readonly FeedItem[], now: number): TransactionGroup[] {
   const groups = new Map<string, FeedItem[]>()
   for (const item of items) {
-    const label = formatDateLabel(item.ts)
+    const label = formatDateLabel(item.ts, now)
     groups.set(label, [...(groups.get(label) ?? []), item])
   }
   return [...groups].map(([label, rows]) => ({
@@ -40,9 +40,10 @@ export function ChooseTransactions({ onClose }: { onClose: () => void }) {
 function Transactions({ pages, onClose }: { pages: TransferPages; onClose: () => void }) {
   const { feed } = useActivityHost()
   const page = useStore(pages.rows)
+  const today = useStore(useSession().page.wallClock, localDay)
   return (
     <TransactionsSheet
-      groups={groupByDay(pagedItems(feed.items, page))}
+      groups={groupByDay(pagedItems(feed.items, page), today)}
       hydrated={feed.hydrated}
       end={page.complete ? undefined : <PageEnd key={page.records.length} onReach={pages.more} />}
       onClose={onClose}

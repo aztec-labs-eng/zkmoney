@@ -661,13 +661,9 @@ test("the name-core seed rows are the bridges of the run, and the table's benefi
     () => requireSeedRows({ ...seed, sweepFees: { ...sweepFees, registration: { dai: tip('21') } } }, { dai }, 'dai'),
     /registration fee is below the registration sweep tip of row dai/,
   );
-  // The FPC funder converts only its bridge's token, so another row cannot charge a beneficiary fee.
-  requireSeedRows({ ...seed, sweepFees: { ...sweepFees, deposit: { dai: tip('1', '5') } } }, { dai }, 'dai');
+  // A row other than the fee token's can charge a beneficiary fee.
   const charged = { ...sweepFees, deposit: { dai: tip('1'), susds: tip('1', '5') } };
-  assert.throws(
-    () => requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } }, 'dai'),
-    /row susds charges a deposit beneficiary fee, but only the beneficiary row dai of the forwarding table can/,
-  );
+  requireSeedRows({ ...seed, sweepFees: charged }, { dai, susds: { token: hex('4', 40) } }, 'dai');
   // The table's beneficiary takes the registration fees, which are in the fee token.
   assert.throws(
     () => requireSeedRows(seed, { dai }, 'susds'),
