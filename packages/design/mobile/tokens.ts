@@ -231,6 +231,11 @@ export const size = {
   iconTileDisc: 56,
   iconTileIcon: 24,
   iconTile: 72,
+  /** A shortcut tile's disc and its icon. */
+  shortcutDisc: 40,
+  shortcutIcon: 20,
+  /** The icon before an example chip's words. */
+  exampleIcon: 14,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
