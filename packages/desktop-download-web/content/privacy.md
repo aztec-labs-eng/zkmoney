@@ -26,14 +26,15 @@ the address, which a browser never sends to a server.
 Those amounts and addresses are public. The tie between a deposit address and you is not, because
 that address comes from a shared secret.
 
-**The tag-to-address link is public.** The AccountRegistry on Ethereum holds your Aztec address,
-your Ethereum account address, and a public key. Your tag is stored as a hash, so an address cannot
-be turned back into a tag. But anyone who knows or guesses your tag can compute that hash and read
+**The tag-to-address link is public.** Two contracts on Ethereum hold it. The NameRegistry pairs
+your tag with your Ethereum account address, and the AccountMetadataRegistry pairs that account
+with your Aztec address and a public key. Your tag is stored as a hash, so an address cannot easily be
+turned back into a tag. But anyone who knows or guesses your tag can compute that hash and read
 your addresses. Treat your tag as public.
 
-**Your messaging address is public and permanent.** zk.money publishes an XMTP binding on Ethereum
-when it creates your account, every time, with no setting to turn it off. You can overwrite the
-value, but you cannot erase the history.
+**Your messaging address is public and permanent.** zk.money writes nothing about XMTP to Ethereum,
+but your messaging address is fixed into your Ethereum account when the account is created. Anyone
+who looks up your tag can read it, and it can never change.
 
 **Two services see slightly more than the chain does.** The Aztec node your wallet reads from can
 tell that one account is behind a set of note requests, which links those requests to each other.
@@ -62,6 +63,10 @@ The account service that signs your tag claim keeps a hash of the name, the acco
 issued to, a nonce, the signature it issued, and timestamps. It also keeps rate-limit counters keyed
 by a hashed client identifier, which expire with their window.
 
+It also keeps an invite code for your account, stored beside your messaging address, for the
+**Invite friends** link on Home. When someone signs up through an invite link, it records which code
+they used, keyed by a hash of their address.
+
 The web wallet is a static site with no server of its own. If you turn analytics on, it sends usage
 events to zk.money's analytics: timings, and paylink activity in amount ranges linked to an
 anonymized ID, never exact amounts, addresses, or tags. The deposit and screening events never carry
@@ -71,3 +76,9 @@ no ID.
 An error report is different. You choose to send one, and it goes whether or not analytics is on. A
 report can quote your tag or an address in its free text, and it travels under its own identifier,
 so it cannot be joined to your usage events.
+
+The wallet sends some Ethereum addresses to Predicate, an outside screening service, through
+zk.money's servers: the address you withdraw to, the address a paylink pays out to on Ethereum, a
+wallet you connect to deposit, and the address a registration deposit came from when you sweep it
+yourself. Predicate checks each address against a sanctions policy, so it learns that the address
+was checked.

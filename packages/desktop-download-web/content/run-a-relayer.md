@@ -18,11 +18,11 @@ out of an account you fund and control, and earns the fees on the work it does f
 - Docker.
 - An Ethereum RPC URL. For `l1-operations` it must support `eth_simulateV1`; the relayer checks at
   startup. Do not use a Flashbots URL here.
-- An Aztec node URL. The Aztec v5 mainnet RPC also needs an API key.
+- An Aztec node URL. The Aztec mainnet RPC also needs an API key.
 - A dedicated Ethereum account, funded with ETH for gas. This account pays the gas and receives the
   rewards.
-- The deployment manifest and the portal address of the deployment you want to serve. Both are
-  given below.
+- The deployment manifest and the portal of one of the deployment's bridges, which pins the
+  deployment you want to serve. Both are given below.
 
 The relayer keeps its cursors and transaction state in `/data/oxide-relayer-{portal}.sqlite3`.
 Always mount `/data`, or replacing the container loses that state.
@@ -34,7 +34,7 @@ A relayer runs one or more **modes**. Enable them with `--modes`, comma-separate
 
 | Mode | What it does | Reward | Who should enable it |
 | --- | --- | --- | --- |
-| `l1-operations` | Executes the Ethereum transactions users request from the Aztec Network, such as sweeping a deposit or releasing a withdrawal. | The payout of each operation, in DAI. | Everyone. |
+| `l1-operations` | Executes the Ethereum transactions users request from the Aztec Network, such as sweeping a deposit or releasing a withdrawal. | The payout of each operation, in DAI or in the token of the bridge it serves. | Everyone. |
 | `fpc-funding` | Converts the fees the portal collects into fee juice for the contract that pays network fees inside zk.money. | A bounty in DAI. | Everyone. |
 | `epoch-proofs` | Asks your Aztec prover node to prove withdrawals early, then claims the prover tips. | Prover tips and the prover subsidy, in DAI. | Operators who run an Aztec prover node. Needs extra prover setup; see below. |
 
@@ -76,39 +76,45 @@ node is set up for it:
 
 ## Run on staging
 
-Staging is Sepolia plus Aztec v5. The current deployment is `v12`, selected by its portal address.
+Staging is Sepolia plus Aztec v6. The wallet uses the deployment `dep-v6b`, selected by the portal
+of one of its bridges.
 
 ```bash
-docker pull azteclabs/oxide-relayer:1.0.0
+docker pull azteclabs/oxide-relayer:3.3.0
 
 docker run --rm -it \
   --name oxide-relayer-staging \
   -v relayer-data:/data \
   -e L1_PRIVATE_KEY=0x<64-hex-character-private-key> \
   -e READ_L1_RPC_URL=https://<your-sepolia-rpc> \
-  -e AZTEC_NODE_URL=https://testnet-v5.rpc2.aztec-labs.com \
+  -e AZTEC_NODE_URL=https://testnet-v6.rpc2.aztec-labs.com \
   -e AZTEC_NODE_API_KEY=<your-aztec-node-api-key> \
-  azteclabs/oxide-relayer:1.0.0 \
+  azteclabs/oxide-relayer:3.3.0 \
   run \
-  --deployment-env-manifest https://d1g9k2awa2mp7i.cloudfront.net/staging.v4.json \
-  --portal 0x12E9Bf217CF5566Bb82253C54400798205E1bE62 \
+  --deployment-env-manifest https://cdn.staging.zk.money/manifest/v6/v6-staging/releases.json \
+  --portal 0x92b3BD276633a4D6f68663356Af80f91c28EFba5 \
   --signer env \
-  --modes l1-operations,fpc-funding \
-  --l1-min-priority-fee-gwei 1
+  --modes l1-operations,fpc-funding
 ```
 
-Set `--l1-min-priority-fee-gwei 1` on Sepolia. The default of `0.1` suits mainnet, but Sepolia
-builders order transactions by tip.
+The relayer has no priority fee option. It uses the `eth_maxPriorityFeePerGas` estimate of your RPC
+and, for L1 operations, caps it at 0.1 gwei, the most the subsidies pay back. When the market tip is
+higher, an L1 operation can wait longer to be included.
 
 ## Run on production
 
-Production is Ethereum mainnet plus Aztec v5. The current deployment is `v6`, selected by its
-portal address. The manifest is `https://d1ylrbyes5g693.cloudfront.net/prod.v4.json`.
+Production is Ethereum mainnet plus Aztec v6. The wallet uses the deployment `dep-v6`; the example
+pins its DAI bridge by the bridge's portal address. The manifest is
+`https://cdn.zk.money/manifest/v6/v6-prod/releases.json`.
+
+With `l1-operations`, the relayer also runs a worker for each other bridge listed in the manifest on
+the same Aztec network, such as the savings bridges, each with its own state file. To skip a bridge,
+pass `--exclude-portals`.
 
 This example uses a keystore signer; the Signer section below says why.
 
 ```bash
-docker pull azteclabs/oxide-relayer:1.0.0
+docker pull azteclabs/oxide-relayer:3.3.0
 
 docker run -d \
   --name oxide-relayer-production \
@@ -117,20 +123,21 @@ docker run -d \
   -v /host/path/keystore.json:/run/secrets/relayer-keystore.json:ro \
   -v /host/path/keystore-password:/run/secrets/relayer-keystore-password:ro \
   -e READ_L1_RPC_URL=https://<your-ethereum-mainnet-rpc> \
-  -e AZTEC_NODE_URL=https://canonical.mainnet.rpc.aztec-labs.com/ \
+  -e AZTEC_NODE_URL=https://mainnet-v6.rpc2.aztec-labs.com \
   -e AZTEC_NODE_API_KEY=<your-aztec-node-api-key> \
-  azteclabs/oxide-relayer:1.0.0 \
+  azteclabs/oxide-relayer:3.3.0 \
   run \
-  --deployment-env-manifest https://d1ylrbyes5g693.cloudfront.net/prod.v4.json \
-  --portal 0xdf410ad448A0f7165181FBdB32f8896f4a0d9449 \
+  --deployment-env-manifest https://cdn.zk.money/manifest/v6/v6-prod/releases.json \
+  --portal 0xCB99C58Fe81Ae6b2cB4835e46F7b703745879042 \
   --signer keystore \
   --keystore /run/secrets/relayer-keystore.json \
   --keystore-password-file /run/secrets/relayer-keystore-password \
   --modes l1-operations,fpc-funding
 ```
 
-The Aztec v5 mainnet RPC requires an API key, set with `AZTEC_NODE_API_KEY`. If you do not have
-one, ask the Oxide team, or run your own Aztec RPC.
+The Aztec mainnet RPC requires an API key, set with `AZTEC_NODE_API_KEY`. If you do not have one,
+ask the Oxide team, or run your own Aztec RPC. At startup the relayer checks that the node serves
+the deployment's Aztec network, and it does not start if the node serves another one.
 
 ## Signer
 
@@ -157,8 +164,8 @@ docker run --rm \
 Never pass a secret as a command-line flag: other processes on the host can read the command line.
 Use a mounted file, or `--env-file`, which keeps the value out of the `docker run` line too.
 
-For production, pin the image. `azteclabs/oxide-relayer:1.0.0` is the current release; to fix the
-exact artifact, pin by digest.
+For production, pin the image. `azteclabs/oxide-relayer:3.3.0` is the current release; to fix the
+exact artifact, pin by digest. Releases before 3.0.0 cannot read the current manifest.
 
 ## Submission policy
 
@@ -176,8 +183,9 @@ It and `--early-proof-min-profit` are USD amounts scaled by 10^18, and
 ## Dry run and emergency stop
 
 Add `--disable-submission`, or set `DISABLE_SUBMISSION=1`, and the relayer signs nothing and
-broadcasts nothing. `fpc-funding` and `epoch-proofs` do not start. `l1-operations` keeps finding and
-recording work, but does not screen, simulate or submit it.
+broadcasts nothing. Every enabled mode still runs and does every check, screening and simulation
+included, then skips the send and carries on as if the transaction was mined. Without a configured
+key, the relayer uses a random key that holds no ETH.
 
 ## Address screening
 
@@ -197,7 +205,7 @@ sets a value, help shows that as the default. Secrets show as `<redacted>`, and 
 their origin, because providers put API keys in the path:
 
 ```bash
-docker run --rm --env-file relayer.env azteclabs/oxide-relayer:1.0.0 run --help
+docker run --rm --env-file relayer.env azteclabs/oxide-relayer:3.3.0 run --help
 ```
 
 At startup the relayer logs its version, then `Starting relayer` with the resolved configuration,
@@ -207,12 +215,15 @@ redacted the same way.
 
 - **`missing required config`.** Check `--deployment-env-manifest`, `--portal`, the Ethereum RPC
   (`--read-l1-rpc` or `READ_L1_RPC_URL`) and the Aztec node (`--aztec-node` or `AZTEC_NODE_URL`).
-- **`no deployment with portal`.** Pick a portal address from the manifest's `deployments` array.
-- **Manifest validation error.** Your portal's entry must conform to schema v4, or the relayer does
-  not start.
-- **`Not watching a deployment`.** The relayer cannot read an older deployment in the manifest, so
-  it does not relay for it. Expected on production, where older deployments use a previous manifest
-  format.
+- **`no deployment with portal`.** The manifest has no bridge with that portal. The relayer reads it
+  again every 60 seconds, so this is expected until a new deployment is published. Otherwise, pick a
+  portal from a `bridges` entry of the manifest; the message lists the ones it has.
+- **Manifest validation error.** The manifest must be schema v5, or the relayer does not start.
+  Releases before 3.0.0 read only schema v4.
+- **`Not watching a deployment`.** The relayer cannot read that entry of the manifest, so it does
+  not relay for it. The other entries still run.
+- **`Not serving deployment`.** Your policy skips that bridge: its portal is in `--exclude-portals`,
+  or its token is not in `--l1-operations-payout-tokens`.
 - **`eth_simulateV1` error at startup.** Use an Ethereum RPC that supports it.
 - **`keystore signer requires --keystore-password-file`.** Mount a password file; Docker cannot
   prompt.
@@ -231,6 +242,7 @@ same list.
 | --- | --- | --- | --- |
 | `--deployment-env-manifest` | `OXIDE_DEPLOYMENT_ENV_MANIFEST_URL` | | Deployment manifest URL. |
 | `--portal` | `OXIDE_PORTAL` | | Portal of the manifest deployment to run. |
+| `--exclude-portals` | `OXIDE_RELAYER_EXCLUDE_PORTALS` | | Comma-separated portals that get no `l1-operations` worker. |
 | `--read-l1-rpc` | `READ_L1_RPC_URL` (fallback `L1_RPC_URL`, `ETHEREUM_HOST`) | | Ethereum read RPC. `l1-operations` needs `eth_simulateV1`; Sepolia also submits here. Must not be Protect. |
 | `--aztec-node` | `AZTEC_NODE_URL` (fallback `OXIDE_AZTEC_NODE_URL`) | | Aztec node URL. |
 | No flag | `AZTEC_NODE_API_KEY` (fallback `OXIDE_AZTEC_NODE_API_KEY`) | | Aztec node API key. Required for the Aztec v5 mainnet RPC. Secret. |
@@ -241,6 +253,8 @@ same list.
 | --- | --- | --- | --- |
 | `--modes` | `OXIDE_RELAYER_MODES` | `l1-operations` | Comma-separated modes. |
 | `--prover-node-url` | `OXIDE_RELAYER_PROVER_NODE_URL` | | Prover node RPC used to request early epoch proofs. Required by `epoch-proofs`. |
+| `--prover-payout-tokens` | `OXIDE_RELAYER_PROVER_PAYOUT_TOKENS` | The token of the pinned portal | Comma-separated tokens the prover collects tips in, from every bridge on the same Aztec network that pays in one of them. |
+| No flag | `OXIDE_RELAYER_PROVER_NODE_API_KEY` | | API key of the prover node's admin API. Secret. |
 
 ### Signer
 
@@ -265,7 +279,8 @@ same list.
 | --- | --- | --- | --- |
 | `--disable-submission` | `DISABLE_SUBMISSION` | `false` | Disable signing and broadcasting. |
 | `--allow-unprofitable` | `OXIDE_RELAYER_ALLOW_UNPROFITABLE` | `false` | Submit L1 operations and FPC funding even when unprofitable. Does not apply to epoch proofs. |
-| `--l1-min-priority-fee-gwei` | `OXIDE_RELAYER_L1_MIN_PRIORITY_FEE_GWEI` | `0.1` | Floor for the priority fee. A higher market tip still wins. |
+| `--l1-max-fee-per-gas-gwei` | `OXIDE_RELAYER_L1_MAX_FEE_PER_GAS_GWEI` | | Cap on `maxFeePerGas`. A transaction whose fee ceiling is above it is not sent; the work is quoted again on the next poll. |
+| `--l1-operations-payout-tokens` | `OXIDE_RELAYER_L1_OPERATIONS_PAYOUT_TOKENS` | The tokens of the served bridges, and DAI on mainnet | Comma-separated tokens that L1 operations may pay out in. A bridge whose token is not listed gets no worker. |
 | `--flashbots-block-range` | `OXIDE_RELAYER_FLASHBOTS_BLOCK_RANGE` | `5` | Protect drop window on mainnet. On Sepolia, the local expiry (12 s per block). |
 
 ### Screening
@@ -293,6 +308,5 @@ The defaults suit most operators. Change these only to reduce RPC load or to deb
 | --- | --- | --- | --- |
 | `--l1-operations-poll-interval-ms` | `OXIDE_RELAYER_L1_OPERATIONS_POLL_INTERVAL_MS` | `10000` | Interval between L1 operation poll cycles. |
 | `--fpc-funding-poll-interval-ms` | `OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS` | `60000` | Interval between FPC funder bounty checks. |
-| `--l1-operations-retry-backoff-ms` | `OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS` | `30000` | Backoff before re-checking a deferred L1 operation. |
-| `--l1-operations-max-retries` | `OXIDE_RELAYER_L1_OPERATIONS_MAX_RETRIES` | `10` | Failed executor simulations before an L1 operation is dropped. |
-| `--log-scan-window` | `OXIDE_RELAYER_LOG_SCAN_WINDOW` | `1000` | Blocks per `eth_getLogs` call in the balance watcher's transfer scan. |
+| `--l1-operations-retry-backoff-ms` | `OXIDE_RELAYER_L1_OPERATIONS_RETRY_BACKOFF_MS` | `30000` | Backoff before re-checking a deferred L1 operation. Doubles on each reverting simulation, up to 15 minutes. |
+| `--l1-operations-max-pending-age-seconds` | `OXIDE_RELAYER_L1_OPERATIONS_MAX_PENDING_AGE_SECONDS` | `1209600` | Age after which a deferred L1 operation is dropped, whatever the cause (14 days). |
