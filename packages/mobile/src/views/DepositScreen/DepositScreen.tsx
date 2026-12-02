@@ -96,7 +96,7 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
   }
 
   const showsAddress = view === "copy" || view === "waiting"
-  const funding = !!wallet && showsAddress
+  const funding = !!wallet && !!offer?.send && showsAddress
   const exiting = view === "stuck" || view === "recovering" || view === "recovered"
   const details: DetailItem[] =
     !offer || funding
@@ -148,11 +148,11 @@ export function DepositScreen({ engine, token, wallet, to, onConnectWallet, onBa
           <GradientSpinner />
         </View>
       )}
-      {offer && wallet && funding && (
+      {offer?.send && wallet && funding && (
         <WalletDeposit
           engine={engine}
           token={token}
-          offer={offer}
+          offer={{ ...offer, send: offer.send }}
           wallet={wallet}
           to={to}
           step={step}

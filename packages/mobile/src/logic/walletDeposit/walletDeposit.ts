@@ -24,7 +24,7 @@ export type SendCheck = "blank" | "number" | "places" | "below" | "over" | "over
 /** How a typed amount reads against the offer's limits and what the wallet holds. */
 export function checkSend(
   text: string,
-  send: DepositOffer["send"],
+  send: NonNullable<DepositOffer["send"]>,
   decimals: number,
   balance?: string,
 ): SendCheck {
@@ -47,7 +47,11 @@ export function youGet(text: string, fee: string, decimals: number): string | un
 }
 
 /** The most the field takes: the balance, or the limit when lower, floored to cents. */
-export function maxSend(send: DepositOffer["send"], decimals: number, balance: string): string {
+export function maxSend(
+  send: NonNullable<DepositOffer["send"]>,
+  decimals: number,
+  balance: string,
+): string {
   const held = atomic(balance, decimals)!
   const limit = send.max === undefined ? held : atomic(send.max, decimals)!
   return decimalText(cents(held < limit ? held : limit, decimals))

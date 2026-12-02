@@ -195,7 +195,7 @@ export function sendLimits(
   token: DepositTokenOption,
   tokens: Pick<DepositTokens, "offered">,
   facts: Pick<DepositDisplayFacts, "fee" | "txAmountCap">,
-): DepositOffer["send"] {
+): NonNullable<DepositOffer["send"]> {
   const least = parseUnits(facts.fee, token.decimals) + parseUnits("1", token.decimals)
   const most = admitSend(token, tokens, facts, 0n).maxLandedAtomic
   return {

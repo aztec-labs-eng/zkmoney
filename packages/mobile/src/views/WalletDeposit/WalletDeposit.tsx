@@ -33,7 +33,7 @@ export type FundingStep = "amount" | "review" | "confirming"
 interface Props {
   engine: EngineClient
   token: DepositToken
-  offer: DepositOffer
+  offer: DepositOffer & { send: NonNullable<DepositOffer["send"]> }
   wallet: Connected
   /** The account's name, where the deposit lands. */
   to?: string

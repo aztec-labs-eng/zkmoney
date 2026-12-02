@@ -19,9 +19,10 @@ export interface DepositOffer {
   minutes: number
   /**
    * The fee, and the least and most a wallet may send, fee included: decimal strings of the token.
-   * `max` is absent while the limit is unknown.
+   * `max` is absent while the limit is unknown. A registration's own address offers no send: the
+   * app shows it to copy.
    */
-  send: { fee: string; min: string; max?: string }
+  send?: { fee: string; min: string; max?: string }
 }
 
 /** A send from the connected wallet to a deposit address the app shows. */
