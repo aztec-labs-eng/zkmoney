@@ -137,10 +137,10 @@ Every acquisition step carries `channel` (the link landed on) and `source` (utm 
 | Panel | Insight | Events |
 | --- | --- | --- |
 | Acquisition steps by week | HogQL table: landings, signup screens, first Create wallet clicks, accounts saved with a new passkey, wallet entries, login screens, logins, and accounts per landing. Each row counted once by `uuid` | `landing_viewed`, `onboarding_started`, `onboarding_create_attempted`, `onboarding_account_created`, `wallet_entered`, `login_opened`, `login_succeeded` |
-| Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel` | `onboarding_account_created` |
+| Accounts by link type | HogQL stacked bars: accounts saved with a new passkey per week by `channel`, `ticket` counted with `paylink` | `onboarding_account_created` |
 | Accounts by source | HogQL stacked bars: accounts saved with a new passkey per week by `source`, X posts and ads together, Telegram, Discord and Reddit as `communities` | `onboarding_account_created` |
 | Link types, landing to account | HogQL table, last 30 days, per `channel` and `source`: landings, signup screens, accounts, logins, accounts per landing | as above |
-| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `pay_page`) | `onboarding_account_created` |
+| Referred share of accounts | HogQL line: the share of each week's accounts that landed on a shared link (`invite`, `paylink`, `ticket`, `request_link`, `split_link`, `pay_page`) | `onboarding_account_created` |
 | Signups and logins by week | HogQL bars: accounts saved with a new passkey and logins on the login screen | `onboarding_account_created`, `login_succeeded` |
 | Login failures | HogQL table, last 30 days, by `method` (`chooser` \| `pinned`) and `code` | `login_failed` |
 
