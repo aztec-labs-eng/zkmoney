@@ -35,6 +35,10 @@ export const copy = {
     byCode: {
       "tx.failed": "The cancel didn't go through.",
       "sponsorship.feesTooHigh": "Network fees are too high right now.",
+      // Proposed copy, pending review: the page that loads next may restore the cancel, so this
+      // takes no `body`.
+      "wallet.lost":
+        "zk.money restarted before the cancel finished, so it may still go through. Check Activity before you try again.",
     },
   },
   close: "Close",

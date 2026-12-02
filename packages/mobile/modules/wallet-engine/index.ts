@@ -9,7 +9,10 @@ type Events = {
 declare class WalletEngineModule extends NativeModule<Events> {
   /** Starts the page if it is not running, and resolves with the last state it posted. */
   start(): Promise<string | null>
-  /** The page's reply to `method`. Rejects when the page cannot answer. */
+  /**
+   * The page's reply to `method`. Rejects when the page cannot answer, with the code
+   * `WalletEnginePageLost` when it took the request and went away before it replied.
+   */
   request(method: string, params: string): Promise<string>
   /**
    * The page's reply to a payment the user has just confirmed. The page may ask the passkey that

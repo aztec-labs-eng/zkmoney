@@ -300,18 +300,48 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/** The node has the payment's transaction, so it may land whatever the page replied. */
+export const atNode = (payment: EnginePayment) =>
+  payment.step === "sent" ||
+  payment.step === "settled" ||
+  (payment.step === "failed" && payment.during === "sent")
+
 /** Where a paylink stands once its sheet shows the link. */
-export type LinkConfirmation = "pending" | "confirmed" | "failed"
+export type LinkStanding =
+  /** Unknown while the page went away before it replied, and the next has not said where it stands. */
+  | { kind: "pending" | "confirmed" | "unknown" }
+  /** It failed before the node had it, or the node dropped it, so its money stayed in the balance. */
+  | { kind: "unsent"; failure: EngineFailure }
 
 /**
- * A paylink's standing, from the payment that made it: pending until its transaction is in a block,
- * also past the five minutes after which the page still watches it, and failed once its Operation
- * failed. Nothing for a payment that is no paylink.
+ * A paylink's standing, from the payment that made it and the page's reply: pending until its
+ * transaction is in a block, also past the five minutes after which the page still watches it.
+ * Once the node has the transaction, a failed reply can't say nothing moved, so its Operation says
+ * how it ends, as a cancel's does. Nor can a reply the page never gave (`wallet.lost`): the page
+ * that loads next restores the payment. Until then the sheet follows the payment as it last saw it,
+ * since a page that goes away empties its Stores.
  */
-export function linkConfirmation(payment: EnginePayment | undefined): LinkConfirmation | undefined {
-  if (payment?.kind !== "createPaylink") return undefined
-  if (payment.step === "failed") return "failed"
-  return payment.step === "settled" && payment.inBlock ? "confirmed" : "pending"
+export function linkStanding({
+  payment,
+  last,
+  failure,
+  linked,
+}: {
+  payment: EnginePayment | undefined
+  /** The payment as the sheet last saw it. */
+  last: EnginePayment | undefined
+  failure: EngineFailure | undefined
+  /** The page replied with the link, which it does once the paylink is in a block. */
+  linked: boolean
+}): LinkStanding {
+  if (!payment && linked) return { kind: "confirmed" }
+  const followed = payment ?? last
+  const link = followed?.kind === "createPaylink" ? followed : undefined
+  if (link?.step === "failed") return { kind: "unsent", failure: link.failure }
+  if (failure && !(link && atNode(link)))
+    return failure.code === "wallet.lost" ? { kind: "unknown" } : { kind: "unsent", failure }
+  if (!link) return { kind: "unknown" }
+  return link.step === "settled" && link.inBlock ? { kind: "confirmed" } : { kind: "pending" }
 }
 
 /** The page lists the payment in its activity: its Operation's row, or its transaction's. */

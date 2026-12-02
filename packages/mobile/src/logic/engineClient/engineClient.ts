@@ -293,8 +293,13 @@ export function createEngineClient(native: EngineNative): EngineClient {
     try {
       return JSON.parse(await native[via](method, JSON.stringify(params)))
     } catch (e) {
-      // The page could not answer: it has not loaded, or iOS ended its process mid-request.
-      return { ok: false, failure: { code: "wallet.notReady", detail: String(e) } }
+      // The page could not take the request: it has not loaded. Or it took it, and the phone ended
+      // its process or a new page replaced it before it replied, so what it ran may still go on.
+      const lost = (e as { code?: unknown } | null)?.code === "WalletEnginePageLost"
+      return {
+        ok: false,
+        failure: { code: lost ? "wallet.lost" : "wallet.notReady", detail: String(e) },
+      }
     } finally {
       // A development build's recorded sign-in goes this way, and a sign-up remembers its account.
       if (method === "signIn" || method === "signUp") reread()

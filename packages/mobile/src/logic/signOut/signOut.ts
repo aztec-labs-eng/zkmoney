@@ -22,8 +22,11 @@ export const SIGNED_IN: SignOut = { leaving: false }
 
 export function afterSignOut(reply: EngineReply<"signOut">): SignOut {
   if (reply.ok) return { leaving: true }
-  // The app's own answer for a page it could not reach. The page never gives this code here.
-  if (reply.failure.code === "wallet.notReady") return { leaving: false, failure: reply.failure }
+  // The app's own answers for a page it could not reach, or that went away before it replied. The
+  // page never gives these codes. A page that went away may not have signed out.
+  const { code } = reply.failure
+  if (code === "wallet.notReady" || code === "wallet.lost")
+    return { leaving: false, failure: reply.failure }
   return { leaving: true, dataStayed: reply.failure }
 }
 

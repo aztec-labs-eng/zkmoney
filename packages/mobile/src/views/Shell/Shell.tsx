@@ -66,6 +66,11 @@ const bare = (page: Page) =>
 
 const NONE: readonly never[] = []
 
+const logOutFailureCopy = {
+  ...failureCopy,
+  byCode: { ...failureCopy.byCode, ...copy.logOutByCode },
+}
+
 /** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
@@ -200,7 +205,8 @@ export function Shell({
   }
   // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
   useEffect(() => {
-    if (signOutFailure) Alert.alert(copy.logOutFailed, failureWords(signOutFailure, failureCopy))
+    if (signOutFailure)
+      Alert.alert(copy.logOutFailed, failureWords(signOutFailure, logOutFailureCopy))
   }, [signOutFailure])
   const menuActions: MenuAction[] = [
     { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },

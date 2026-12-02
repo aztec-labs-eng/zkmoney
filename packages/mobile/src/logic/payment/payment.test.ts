@@ -17,7 +17,7 @@ import {
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
-  linkConfirmation,
+  linkStanding,
   onWallet,
   paymentFigure,
   paymentNotice,
@@ -34,6 +34,7 @@ import {
   slowFor,
   spendable,
   type EnginePayment,
+  type LinkStanding,
 } from "./payment.ts"
 
 const NOW = 1_800_000_000_000
@@ -256,16 +257,70 @@ test("the sheet's beat is the payment's step, and stays on Sending once the node
   assert.equal(sheetBeat(failed("passkey")), "passkey")
 })
 
-test("a paylink's sheet reads it pending until its block, and failed once the node drops it", () => {
-  // The reply with the link can come before the page posts that the node has it.
-  assert.equal(linkConfirmation(at("sending", {}, LINK)), "pending")
-  assert.equal(linkConfirmation(at("sent", { txHash: HASH }, LINK)), "pending")
-  // Past five minutes with no block, the page still watches it.
-  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: false }, LINK)), "pending")
-  assert.equal(linkConfirmation(at("settled", { txHash: HASH, inBlock: true }, LINK)), "confirmed")
-  assert.equal(linkConfirmation(failed("sent", LINK)), "failed")
-  assert.equal(linkConfirmation(MINED), undefined)
-  assert.equal(linkConfirmation(undefined), undefined)
+test("a paylink's sheet follows the node once it has the paylink, and says unsent only when nothing moved", () => {
+  const sending = at("sending", {}, LINK)
+  const sent = at("sent", { txHash: HASH }, LINK)
+  const landed = at("settled", { txHash: HASH, inBlock: true }, LINK)
+  const dropped = failed("sent", LINK)
+  const tx = { code: "tx.failed" }
+  const refused = { code: "sponsorship.feesTooHigh" }
+  // The flow's TxInFlightError: the submit failed after the node took the transaction.
+  const inFlight = { code: "unknown", report: "r1" }
+  // The phone ended the page's process, or a new page replaced it, before the page replied.
+  const lost = { code: "wallet.lost" }
+  // The page that loaded next restored a paylink the last one proved and never sent.
+  const interrupted = at("failed", { during: "proving", failure: { code: "tx.interrupted" } }, LINK)
+  type Given = Partial<Parameters<typeof linkStanding>[0]>
+  const none = { payment: undefined, last: undefined, failure: undefined, linked: false }
+  const cases: [string, Given, LinkStanding][] = [
+    ["sending", { payment: sending }, { kind: "pending" }],
+    ["sent", { payment: sent }, { kind: "pending" }],
+    // Past five minutes with no block, the page still watches it.
+    [
+      "no block yet",
+      { payment: at("settled", { txHash: HASH, inBlock: false }, LINK) },
+      { kind: "pending" },
+    ],
+    ["landed", { payment: landed }, { kind: "confirmed" }],
+    ["dropped", { payment: dropped }, { kind: "unsent", failure: tx }],
+    // The reply with the link can come before the page posts that the node has it.
+    ["replied early", { payment: sending, linked: true }, { kind: "pending" }],
+    // The page replies once the paylink is in a block, and may have emptied its Stores since.
+    ["replied, page emptied", { last: sent, linked: true }, { kind: "confirmed" }],
+    [
+      "refused before the node",
+      { payment: sending, failure: refused },
+      { kind: "unsent", failure: refused },
+    ],
+    [
+      "refused, page emptied",
+      { last: sending, failure: refused },
+      { kind: "unsent", failure: refused },
+    ],
+    ["in flight", { payment: sent, failure: inFlight }, { kind: "pending" }],
+    ["in flight, page emptied", { last: sent, failure: inFlight }, { kind: "pending" }],
+    ["in flight, landed", { payment: landed, failure: inFlight }, { kind: "confirmed" }],
+    [
+      "in flight, dropped",
+      { payment: dropped, failure: inFlight },
+      { kind: "unsent", failure: tx },
+    ],
+    // The page emptied its Stores, and its lost reply has not come yet.
+    ["page emptied", { last: sending }, { kind: "pending" }],
+    ["lost while sending", { last: sending, failure: lost }, { kind: "unknown" }],
+    ["lost, nothing seen", { failure: lost }, { kind: "unknown" }],
+    ["lost at the node", { last: sent, failure: lost }, { kind: "pending" }],
+    ["lost, restored while sending", { payment: sending, failure: lost }, { kind: "unknown" }],
+    ["lost, restored at the node", { payment: sent, failure: lost }, { kind: "pending" }],
+    ["lost, restored and landed", { payment: landed, failure: lost }, { kind: "confirmed" }],
+    [
+      "lost, restored never sent",
+      { payment: interrupted, last: sending, failure: lost },
+      { kind: "unsent", failure: { code: "tx.interrupted" } },
+    ],
+  ]
+  for (const [name, given, standing] of cases)
+    assert.deepEqual(linkStanding({ ...none, ...given }), standing, name)
 })
 
 test("a paylink's sheet shows its link once the passkey answered, until it lands or fails", () => {

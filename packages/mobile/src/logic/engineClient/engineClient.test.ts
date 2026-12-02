@@ -107,13 +107,18 @@ test("start takes the state a running page posted before the app listened", asyn
   assert.deepEqual(current.getState(), READY)
 })
 
-test("a request returns the page's reply, and a page that cannot answer is not ready", async () => {
+test("a request returns the page's reply, a page that cannot answer is not ready, and one that went away is lost", async () => {
   const answered = createEngineClient(fakeNative(null, '{"ok":true,"value":7}').native)
   assert.deepEqual(await answered.request("blockNumber", null), { ok: true, value: 7 })
 
   const silent = createEngineClient(fakeNative(null, new Error("no page")).native)
   const reply = await silent.request("blockNumber", null)
   assert.equal(!reply.ok && reply.failure.code, "wallet.notReady")
+
+  // The page took the paylink, and went away before it replied: the paylink may still go.
+  const gone = createEngineClient(fakeNative(null, coded("WalletEnginePageLost")).native)
+  const paid = await gone.requestSigned("createPaylink", { amount: "5.00" })
+  assert.equal(!paid.ok && paid.failure.code, "wallet.lost")
 })
 
 test("only a confirmed payment or sign-up goes the way that lets iOS sign or create", async () => {

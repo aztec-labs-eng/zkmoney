@@ -76,6 +76,15 @@ export const copy = {
     note: "If it isn't claimed, cancel it from Activity to get your money back.",
     /** Under the buttons in place of `note` until the paylink is in a block, as the web wallet says. */
     pending: "The link can be claimed once the network confirms it.",
+    /**
+     * Proposed copy, pending review. While nobody can say yet whether the paylink went, because the
+     * wallet page went away before it replied: `title` in place of the sheet's, and `line` as a
+     * warning above the buttons in place of the line under them.
+     */
+    unknown: {
+      title: "Checking your paylink",
+      line: "zk.money restarted before this paylink finished. It may still go through, so check Activity before you create another.",
+    },
   },
   /** The demo's words: its payments run on sample funds, and nothing is sent. */
   demo: {
