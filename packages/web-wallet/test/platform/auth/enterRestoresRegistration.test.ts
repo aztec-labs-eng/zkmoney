@@ -189,8 +189,12 @@ async function signedUp(
   return { ceremony, root, backup, owner, backupEntry, original, logs, wallet }
 }
 
-/** A second browser, with nothing stored, signing in with `credentialId`. */
-async function signInWith(up: Awaited<ReturnType<typeof signedUp>>, credentialId: string) {
+/** A second browser, with nothing stored, signing in with `credentialId`, its L1 answering `oxideEnv`. */
+async function signInWith(
+  up: Awaited<ReturnType<typeof signedUp>>,
+  credentialId: string,
+  oxideEnv = async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+) {
   h.service = serviceOver(up.ceremony)
   openTestSession({ auth: h.service })
   up.ceremony.asserts.length = 0
@@ -200,7 +204,7 @@ async function signInWith(up: Awaited<ReturnType<typeof signedUp>>, credentialId
     now: () => Date.now(),
     chain: fakeReads({
       oxideTuple: async () => TUPLE,
-      oxideEnv: async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+      oxideEnv,
     }),
     recoveryLogs: up.logs,
   } as never
@@ -278,6 +282,29 @@ describe("a sign-in into an unfinished registration restores it from the account
       expect(deposit?.broadcast).toBeUndefined()
     },
   )
+
+  it("a browser that holds the open registration restores nothing, and the sign-in resumes it as before", async () => {
+    const up = await signedUp()
+    const first = await signInWith(up, up.root.credentialId)
+    if (first.entered || first.reason !== "unclaimed") throw new Error("not unclaimed")
+    const held = await loadRecords(first.session.registrations.view)
+    const again = await signInWith(up, up.root.credentialId)
+    if (again.entered || again.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(again).toMatchObject({ recordTag: "alice" })
+    expect(again.restored).toBeUndefined()
+    expect(await loadRecords(again.session.registrations.view)).toEqual(held)
+  })
+
+  it("a restore whose L1 read fails restores nothing, and the sign-in goes on as before", async () => {
+    const up = await signedUp()
+    const result = await signInWith(up, up.root.credentialId, async () => {
+      throw new Error("L1 unreachable")
+    })
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(result).toMatchObject({ recordTag: "alice" })
+    expect(result.restored).toBeUndefined()
+    expect(await loadRecords(result.session.registrations.view)).toEqual([])
+  })
 
   it("the deposit screen the sign-in enters on asks for it at the address its broadcast published", async () => {
     const up = await signedUp()
