@@ -168,6 +168,23 @@ public final class WalletEngineModule: Module {
       AppVersion.bundled.fields
     }
 
+    /// What the system's Live Activity says of the page's work while it runs, how it ended once it
+    /// has an `outcome`, or nil once the app has nothing to say (`AppLifecycle.describeWork`).
+    Function("describeWork") { (words: WorkWords?) in
+      let described = words.map {
+        ContinuedWork.Words(
+          title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total))
+      }
+      let outcome = words?.outcome
+      Task { @MainActor in
+        guard let lifecycle = Self.host?.lifecycle else { return }
+        guard let described, outcome == nil else {
+          return lifecycle.describedWorkEnded(succeeded: outcome == "sent")
+        }
+        lifecycle.describeWork(described)
+      }
+    }
+
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
     /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
     /// page may still be loading: the answer waits for it.
@@ -269,4 +286,14 @@ public final class WalletEngineModule: Module {
       .flatMap(\.windows)
       .first(where: \.isKeyWindow)
   }
+}
+
+/// What `describeWork` takes from JavaScript: the Live Activity's words, how many of the work's
+/// `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+struct WorkWords: Record {
+  @Field var title: String = ""
+  @Field var subtitle: String = ""
+  @Field var done: Int = 0
+  @Field var total: Int = 0
+  @Field var outcome: String? = nil
 }

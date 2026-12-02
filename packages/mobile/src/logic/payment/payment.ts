@@ -297,6 +297,61 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
   return step === "sent" || step === "settled" ? "sending" : step
 }
 
+/**
+ * What iOS's Live Activity says of a payment that runs while the person is away from the app, on
+ * iOS 26 and later: the work and its step, and how many of its steps are done for the bar. Once
+ * the page's work for it ended, its `outcome`: `sent` once the node has it, or `failed`.
+ */
+export interface AwayWords {
+  title: string
+  subtitle: string
+  done: number
+  total: number
+  outcome?: "sent" | "failed"
+}
+
+/** The steps a payment runs through, in order, until the node has it. */
+const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving", "sending"]
+
+/**
+ * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
+ * the page's work for it ends there. None without a payment.
+ */
+export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
+  if (!payment) return undefined
+  const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
+  const words: AwayWords = {
+    title: copy.away.title[payment.kind],
+    subtitle: copy.away.step[sheetBeat(payment)],
+    done: running < 0 ? RUNNING.length : running,
+    total: RUNNING.length,
+  }
+  if (payment.step === "failed") return { ...words, outcome: "failed" }
+  return running < 0 ? { ...words, outcome: "sent" } : words
+}
+
+/**
+ * Tells `describe` the payment's Live Activity words each time they change, its outcome once it
+ * ended, and null once the payment goes (docs/mobile/README.md, "Leaving the app"). Nothing until a
+ * payment runs. Returns the stop.
+ */
+export function followAwayWords(
+  payment: EngineStore<EnginePayment>,
+  describe: (words: AwayWords | null) => void,
+): () => void {
+  let told = "null"
+  const update = () => {
+    const words = awayWords(payment.get()) ?? null
+    const text = JSON.stringify(words)
+    if (text === told) return
+    told = text
+    describe(words)
+  }
+  const stop = payment.subscribe(update)
+  update()
+  return stop
+}
+
 /** Where a paylink stands once its sheet shows the link. */
 export type LinkConfirmation = "pending" | "confirmed" | "failed"
 

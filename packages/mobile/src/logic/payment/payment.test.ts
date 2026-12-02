@@ -13,7 +13,9 @@ import { rowTime } from "../time/time.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 import {
+  awayWords,
   droppedNotice,
+  followAwayWords,
   followPayment,
   holdsNext,
   INCLUDED_WAIT_MS,
@@ -615,4 +617,92 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
   assert.equal(payeeOf({ address }), shortAddress(address))
   assert.equal(payeeOf({}), undefined)
+})
+
+test("the Live Activity names the work and its step, never the amount or the payee", () => {
+  const cases: [EnginePayment, string, string, number][] = [
+    [at("preparing"), "Sending money", "Preparing transaction…", 0],
+    [
+      at("preparing", { waitsForLast: true }),
+      "Sending money",
+      "Waiting for your last payment to land…",
+      0,
+    ],
+    [at("passkey"), "Sending money", "Confirm with your passkey", 1],
+    [at("proving"), "Sending money", "Proving privately…", 2],
+    [at("sending"), "Sending money", "Sending to the network…", 3],
+    [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 2],
+    [
+      at("sending", {}, { ...SEND, kind: "withdraw" }),
+      "Withdrawing money",
+      "Sending to the network…",
+      3,
+    ],
+    [
+      at("passkey", {}, { ...SEND, kind: "claimPaylink" }),
+      "Claiming a paylink",
+      "Confirm with your passkey",
+      1,
+    ],
+    [
+      at("proving", {}, { ...SEND, kind: "cancelPaylink" }),
+      "Canceling a paylink",
+      "Proving privately…",
+      2,
+    ],
+  ]
+  for (const [payment, title, subtitle, done] of cases) {
+    const words = awayWords(payment)
+    assert.deepEqual(words, { title, subtitle, done, total: 4 }, `${payment.kind} ${payment.step}`)
+    assert.doesNotMatch(`${words?.title} ${words?.subtitle}`, /25|leo/)
+  }
+})
+
+test("the Live Activity hears the payment sent once the node has it, or failed where it failed", () => {
+  assert.equal(awayWords(undefined), undefined)
+  for (const payment of [SENT, MINED, GAVE_UP])
+    assert.deepEqual(
+      awayWords(payment),
+      {
+        title: "Sending money",
+        subtitle: "Sending to the network…",
+        done: 4,
+        total: 4,
+        outcome: "sent",
+      },
+      payment.step,
+    )
+  assert.deepEqual(awayWords(failed("proving")), {
+    title: "Sending money",
+    subtitle: "Proving privately…",
+    done: 2,
+    total: 4,
+    outcome: "failed",
+  })
+  assert.equal(awayWords(failed("sent"))?.outcome, "failed")
+})
+
+test("the Live Activity hears each new step once, the outcome once, and null once the payment goes", () => {
+  const payment = held<EnginePayment | undefined>(undefined)
+  const told: unknown[] = []
+  const stop = followAwayWords(payment, (words) =>
+    told.push(words ? (words.outcome ?? words.subtitle) : null),
+  )
+  assert.deepEqual(told, [])
+  payment.set(at("preparing"))
+  payment.set(at("preparing", { since: NOW }))
+  payment.set(at("passkey"))
+  payment.set(at("proving"))
+  payment.set(SENT)
+  payment.set(MINED)
+  payment.set(undefined)
+  stop()
+  payment.set(at("preparing"))
+  assert.deepEqual(told, [
+    "Preparing transaction…",
+    "Confirm with your passkey",
+    "Proving privately…",
+    "sent",
+    null,
+  ])
 })

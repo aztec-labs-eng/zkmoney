@@ -80,6 +80,11 @@ const config: ExpoConfig = {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID.
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // On iOS 26 and later a payment runs on past the background time as a continued processing
+      // task, one identifier each. The mode may be unneeded, which a phone has yet to show
+      // (docs/mobile/README.md, "Leaving the app").
+      UIBackgroundModes: ["processing"],
+      BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
     },
     privacyManifests: {
       NSPrivacyTracking: false,

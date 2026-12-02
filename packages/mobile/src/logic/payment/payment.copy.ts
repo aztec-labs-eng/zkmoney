@@ -10,4 +10,25 @@ export const copy = {
   now: "Now",
   /** Once the phone ended the app's background time while the payment ran. */
   paused: "It paused while zk.money was in the background, and goes on now that it's open.",
+  /**
+   * The Live Activity iOS shows while a payment runs and the person is away from the app. It names
+   * the work and its step, never the amount or whom it pays: the Lock Screen shows it to anyone.
+   */
+  away: {
+    title: {
+      send: "Sending money",
+      createPaylink: "Creating a paylink",
+      claimPaylink: "Claiming a paylink",
+      cancelPaylink: "Canceling a paylink",
+      withdraw: "Withdrawing money",
+    },
+    /** As the pay sheet says each step. */
+    step: {
+      landing: "Waiting for your last payment to land…",
+      preparing: "Preparing transaction…",
+      passkey: "Confirm with your passkey",
+      proving: "Proving privately…",
+      sending: "Sending to the network…",
+    },
+  },
 }

@@ -1,13 +1,22 @@
 import UIKit
 
 /// Tells the page when the app leaves and returns to the foreground, and holds background time
-/// while work that iOS would pause runs (docs/mobile/README.md, "Leaving the app").
+/// while work that iOS would pause runs. On iOS 26 and later it also holds that work as a continued
+/// processing task once the app says what its Live Activity shows (docs/mobile/README.md, "Leaving
+/// the app").
 @MainActor
 final class AppLifecycle {
   /// Hears what to tell the page: "foreground", "background" or "expired".
   var tell: (String) -> Void = { _ in }
   /// The page's work, from its "start" to its "end".
   private var pageWork: Hold?
+  /// The work the app described, held as a continued processing task too, until the app says it
+  /// ended.
+  private var continued: ContinuedWork?
+  /// The work the app described asked iOS for that task, which it does once.
+  private var askedToContinue = false
+  /// What the Live Activity says of the work, as the app last told it, until the app says it ended.
+  private var words: ContinuedWork.Words?
   /// Whether the page that loaded last has heard where the app is.
   private var told = false
 
@@ -42,23 +51,66 @@ final class AppLifecycle {
 
   func pageWorkStarted() {
     if pageWork == nil { pageWork = hold("zk.money page work") }
+    continueWork()
   }
 
+  /// The continued processing task outlives it until the app says how the work ended, which comes
+  /// just after. A task the app says nothing more of ends as failed.
   func pageWorkEnded() {
     pageWork?.end()
     pageWork = nil
+    guard let ending = continued else { return }
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      guard let self, self.continued === ending, self.pageWork == nil else { return }
+      self.describedWorkEnded(succeeded: false)
+    }
   }
 
-  /// The page loaded again, or its process ended: its work went with it.
+  /// What the Live Activity says of the work the page runs, from the app. Words that come while the
+  /// page's work is held ask iOS to hold it as a continued processing task.
+  func describeWork(_ words: ContinuedWork.Words) {
+    self.words = words
+    if let continued { continued.show(words) } else { continueWork() }
+  }
+
+  /// The app says the work it described ended: `succeeded` once it did what it set out to. The
+  /// continued processing task ends with it.
+  func describedWorkEnded(succeeded: Bool) {
+    words = nil
+    continued?.end(succeeded: succeeded)
+    continued = nil
+    askedToContinue = false
+  }
+
+  /// Asks iOS, once per piece of work the app describes, to hold the page's work as a continued
+  /// processing task, which only an app in front may ask for. The background time holds it
+  /// whatever iOS answers.
+  private func continueWork() {
+    guard !askedToContinue, pageWork != nil, let words,
+      UIApplication.shared.applicationState != .background
+    else { return }
+    askedToContinue = true
+    continued = ContinuedWork.start(words) { [weak self] in
+      // While the background time still holds the work, its own expiry tells the page, once.
+      if self?.pageWork?.ended == true { self?.tell("expired") }
+    }
+  }
+
+  /// The page loaded again, or its process ended: its work went with it, however it stood.
   func pageReplaced() {
     pageWorkEnded()
+    describedWorkEnded(succeeded: false)
     told = false
   }
 
   /// Holds background time for `name` until the hold ends, or until iOS ends it, which the page
-  /// hears as "expired".
+  /// hears as "expired". While a continued processing task keeps the app running, the work goes on
+  /// and the page hears nothing.
   func hold(_ name: String) -> Hold {
-    Hold(name: name) { [weak self] in self?.tell("expired") }
+    Hold(name: name) { [weak self] in
+      if self?.continued?.running != true { self?.tell("expired") }
+    }
   }
 
   /// Background time held for one piece of work. iOS grants about 30 seconds of it once the app

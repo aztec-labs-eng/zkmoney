@@ -11,6 +11,7 @@ import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
+import { followAwayWords } from "./src/logic/payment/payment"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -23,6 +24,12 @@ const links = createLinks((id) => void engine.request("closeLink", { id }))
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
+
+// What iOS's Live Activity says of a payment that runs while the person is away from the app. On
+// iOS 26 and later the payment runs on past the background time under it (docs/mobile/README.md,
+// "Leaving the app"). Android shows none.
+if (WalletEngine.describeWork)
+  followAwayWords(engine.payment, (words) => WalletEngine.describeWork?.(words))
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
