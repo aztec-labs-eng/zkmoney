@@ -8,7 +8,8 @@ import {
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
+import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
@@ -241,18 +242,18 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           if (cameFrom) setRefusal(cameFrom)
           return
         }
-        if (e instanceof Error && e.name === "NoPasskeySessionError") {
+        if (e instanceof WalletError && e.code === "account.noPasskeySession") {
           setToEnter(true)
           return
         }
         // The session moved while the prompt was open: its owner (a commit here, the guard's reload
         // after another tab's change) settles the screen.
-        if (e instanceof Error && e.name === "SessionChangedError") return
+        if (e instanceof WalletError && e.code === "account.sessionChanged") return
         // A record we hold no longer reproduces from this passkey: our own refusal row, with the
         // verdict that picks the copy.
         const verdict = mismatchVerdictOf(e)
         if (verdict) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
             name: STORED_ADDRESS_MISMATCH,
@@ -265,14 +266,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           refuse({ name: e.name, message: errorMessage(e) })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           refuse({ ...unusable, cause: e })
           return
         }

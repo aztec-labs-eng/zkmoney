@@ -74,7 +74,6 @@ const pageChain = Object.assign(
 )
 const platform = {
   session: { stillCommitted: () => true },
-  errors: { sessionChanged: () => new Error("the session changed") },
   storage: {
     account: new InMemoryStorageAdapter(),
     locks: {
@@ -246,6 +245,17 @@ describe("an unusable migration feature", () => {
     await expect(sourceFor()).rejects.toThrow()
     expect(refundRuntime).not.toHaveBeenCalled()
     expect(h.frozenSource).not.toHaveBeenCalled()
+  })
+
+  it("logs the unusable feature with the source's portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { refundRuntime: vi.fn() } })
+    await expect(sourceFor()).rejects.toThrow()
+    expect(warn).toHaveBeenCalledWith(
+      "[migration.routeUnusable]",
+      expect.objectContaining({ code: "migration.routeUnusable", detail: "0xv5portal" }),
+    )
+    warn.mockRestore()
   })
 })
 

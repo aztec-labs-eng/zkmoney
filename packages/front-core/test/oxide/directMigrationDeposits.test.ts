@@ -83,6 +83,7 @@ function makeDeps(
     store,
     secret,
     deps: {
+      now: () => Date.now(),
       store,
       batches: async () => batches,
       rows: ROWS,
@@ -181,6 +182,21 @@ describe("ensureDirectMigrationDepositRecords", () => {
 
     expect(await ensureDirectMigrationDepositRecords(deps)).toBe(1)
     expect(store.records.has(directDepositKey(COMMITMENT).toLowerCase())).toBe(true)
+  })
+
+  it("logs a batch whose record did not read with its commitment, for the next sync", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { deps, store } = makeDeps()
+    const down = new Error("disk")
+    vi.spyOn(store, "get").mockRejectedValueOnce(down)
+
+    expect(await ensureDirectMigrationDepositRecords(deps)).toBe(0)
+    expect(store.apply).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      "[storage.unavailable]",
+      expect.objectContaining({ code: "storage.unavailable", detail: COMMITMENT, cause: down }),
+    )
+    warn.mockRestore()
   })
 })
 

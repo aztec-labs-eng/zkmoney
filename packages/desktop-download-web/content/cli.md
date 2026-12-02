@@ -79,7 +79,7 @@ Derives the account's addresses and looks up its tag.
 
 ### `zkmoney register <tag> [options]`
 
-Claims a tag. Prints a deposit address and amount (15 DAI on mainnet), payable in DAI, USDC or USDT within the 7-day hold.
+Claims a tag. Prints a deposit address and amount (5 DAI on mainnet, or the deployment's minimum if that is higher), payable in DAI, USDC or USDT within the 7-day hold.
 
 | Option | Description |
 | --- | --- |

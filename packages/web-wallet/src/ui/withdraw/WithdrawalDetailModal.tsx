@@ -28,6 +28,8 @@ import {
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
 import ethIcon from "../../assets/deposit/ethereum.webp"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useSession } from "../../session/session"
 import { ChainIcon } from "../parts/ChainIcon/ChainIcon"
 import backupFunding from "@obsidion/wallet-features/withdraw/backupFunding.copy"
@@ -155,7 +157,8 @@ export function WithdrawalDetailModal({
   onOpenPasskeys?: () => void
   onClose: () => void
 }) {
-  const { config, demo } = useSession().page
+  const { config, demo, wallClock } = useSession().page
+  const today = useStore(wallClock, localDay)
   const { l1TxUrl, l1AddressUrl } = l1Links({ config, demo })
   // A registration's or a backup passkey's burn pays this wallet's own deposit address, not a recipient.
   const registration = intent === "registration"
@@ -351,7 +354,7 @@ export function WithdrawalDetailModal({
         <GradientText size={32} weight={700}>
           {amount}
         </GradientText>
-        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
+        <small>{whenLabel(record.endTime ?? record.startTime, today)}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}

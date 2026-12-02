@@ -52,7 +52,7 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
+import { testPage, pageOver, testCore, seedDeviceKeys, testCeremony } from "../../support/page"
 import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
@@ -236,7 +236,7 @@ describe("metadata consent challenge", () => {
         return result
       })
       await expect(service.signMetadataChallenge(`0x${"42".repeat(32)}`)).rejects.toMatchObject({
-        name: "SessionChangedError",
+        code: "account.sessionChanged",
       })
     } finally {
       restore()
@@ -664,6 +664,7 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
     const service = (withdrawnManagers?: readonly LocalManager[]) =>
       new WebAlphaAuthService({
         ...pageOver(openDatabase(memoryBackend())),
+        ceremony: testCeremony(),
         rpId: "localhost",
         posture: () => "laptop",
         laptopCreation: async () => ROW,
@@ -793,6 +794,7 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     const service = (withdrawnManagers?: readonly LocalManager[]) =>
       new WebAlphaAuthService({
         ...pageOver(openDatabase(memoryBackend())),
+        ceremony: testCeremony(),
         rpId: "localhost",
         posture: () => "laptop",
         laptopCreation: async () => ROW,
@@ -1664,7 +1666,7 @@ describe("WebAlphaAuthService.beginRecovery", () => {
     expect(settled.pubkey).toBe(wrong)
     for (let i = 0; i < 2; i++) {
       await expect(settled.authProvider.createAuthWit(Fr.random())).rejects.toMatchObject({
-        name: "SignerKeyMismatchError",
+        code: "passkey.signerKeyMismatch",
       })
     }
     // Each attempt asked the passkey and got the same signature back; neither passed the check.
@@ -1797,7 +1799,9 @@ describe("WebAlphaAuthService.unlock", () => {
     try {
       const { service, ceremony } = laptop()
       await writeDeviceKeys(deviceDb, { credentialId: "unknown-credential" })
-      await expect(service.unlock(async () => "0x", {})).rejects.toThrow(/enter with your passkey/)
+      await expect(service.unlock(async () => "0x", {})).rejects.toMatchObject({
+        code: "account.noPasskeySession",
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     } finally {
       restore()
@@ -1813,7 +1817,9 @@ describe("WebAlphaAuthService.unlock", () => {
       const b = await service.createPasskey("@bob")
       await record(service, b, "0xb")
       await writeDeviceKeys(deviceDb, { storageId: "storage-of-a" })
-      await expect(service.unlock(async () => "0xb", {})).rejects.toThrow(/enter with your passkey/)
+      await expect(service.unlock(async () => "0xb", {})).rejects.toMatchObject({
+        code: "account.noPasskeySession",
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
       expect(testCore().device.get().storageId).toBe("storage-of-a")
       expect(await service.getSecretKey()).toBeUndefined()
@@ -1867,7 +1873,7 @@ describe("WebAlphaAuthService.unlock", () => {
       await record(service, b, "0xb")
       await service.commitSecret({ secretKey: b.secretKey, authProvider: b.authProvider })
       prompt.release()
-      await expect(pending).rejects.toMatchObject({ name: "SessionChangedError" })
+      await expect(pending).rejects.toMatchObject({ code: "account.sessionChanged" })
       expect((await service.getSecretKey())?.toString()).toBe(b.secretKey.toString())
       expect(cachedMsk(testCore().device.get())?.credentialId).toBe(b.credentialId)
     } finally {
@@ -2009,11 +2015,11 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
     const other = await service.createPasskey("@bob")
     await expect(
       service.adoptAccountPasskey(accountOf({ ...rootKey(created), pubkeyHex: other.pubkey })),
-    ).rejects.toMatchObject({ name: "HintedKeyMismatchError" })
+    ).rejects.toMatchObject({ code: "passkey.hintedKeyMismatch" })
     // A credential the list does not name answers: the same refusal.
     ceremony.opts.assertOverride = () => other.credentialId
     await expect(service.adoptAccountPasskey(accountOf(rootKey(created)))).rejects.toMatchObject({
-      name: "HintedKeyMismatchError",
+      code: "passkey.hintedKeyMismatch",
     })
   })
 
@@ -2109,7 +2115,7 @@ describe("WebAlphaAuthService — one prompt, no picker", () => {
       isMskRoot: true,
     })
     await expect(service.adoptAccountPasskey(hint)).rejects.toMatchObject({
-      name: "HintedKeyMismatchError",
+      code: "passkey.hintedKeyMismatch",
     })
   })
 })
@@ -2648,7 +2654,7 @@ describe("WebAlphaAuthService a chosen key", () => {
     const { service, ceremony, keys } = await twoKeys()
     await expect(
       service.adoptAccountPasskey({ ...keys, chosen: "not-listed" }),
-    ).rejects.toMatchObject({ name: "HintedKeyMismatchError" })
+    ).rejects.toMatchObject({ code: "passkey.hintedKeyMismatch" })
     expect(ceremony.assertRequests).toEqual([])
   })
 
@@ -3622,7 +3628,7 @@ describe("WebAlphaAuthService and the account's key set", () => {
       const asked = service.signMetadataChallenge(`0x${"42".repeat(32)}`)
       hold.release()
       await committing
-      await expect(asked).rejects.toMatchObject({ name: "SessionChangedError" })
+      await expect(asked).rejects.toMatchObject({ code: "account.sessionChanged" })
       expect(ceremony.assertRequests).toHaveLength(asserted)
     } finally {
       hold?.restore()

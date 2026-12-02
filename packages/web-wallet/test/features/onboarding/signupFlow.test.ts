@@ -104,6 +104,70 @@ describe("the signup's passkey attempts", () => {
   })
 })
 
+describe("the signup's failure counts", () => {
+  it("count a create that failed under its label", async () => {
+    const { flow, io } = await open()
+    io.makePasskey.mockRejectedValueOnce(new Error("unreadable answer"))
+    flow.leaveTerms(true)
+    await flush()
+    expect(io.fire).toHaveBeenCalledWith("action_failed", {
+      action: "create_account",
+      code: "unknown",
+    })
+    expect(io.fireOnboarding).toHaveBeenCalledWith("onboarding_failed", {
+      step: "account",
+      code: "unknown",
+    })
+  })
+
+  it("count nothing for a create the session moved under", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { flow, io } = await open()
+    io.makePasskey.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
+    flow.leaveTerms(true)
+    await flush()
+    expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
+    expect(io.fireOnboarding.mock.calls.filter(([name]) => name === "onboarding_failed")).toEqual(
+      [],
+    )
+  })
+
+  it("count nothing for a claim the session moved under", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { flow, io, session } = await open()
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(flow.state.get().modalError).toMatchObject({ kind: "claim" }))
+    expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
+    expect(io.fireOnboarding.mock.calls.filter(([name]) => name === "onboarding_failed")).toEqual(
+      [],
+    )
+  })
+
+  it("count nothing for a draw the session moved under", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { flow, io } = await open(
+      vi.fn(async () => {
+        throw new WalletError("account.sessionChanged")
+      }),
+    )
+    void flow.createDrawnWallet()
+    await vi.waitFor(() => expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" }))
+    expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
+    expect(io.fireOnboarding.mock.calls.filter(([name]) => name === "onboarding_failed")).toEqual(
+      [],
+    )
+  })
+})
+
 describe("the signup's lifecycle", () => {
   it("takes the tap before boot once, in the start a replay keeps, and reports its landing once", async () => {
     openTestSession().page.preBoot.setCreate(true)
@@ -161,6 +225,46 @@ describe("the signup's lifecycle", () => {
     rerender({ draftTag: "shuffled" })
     flow.keepDrawnTag()
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
+  })
+
+  it("says it couldn't pick a tag when a shuffle's draw fails", async () => {
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockResolvedValueOnce({ tag: "drawn", grantToken: "g" })
+      .mockRejectedValueOnce(new Error("offline"))
+    const { flow, rerender } = await open(drawTag)
+    await flow.createDrawnWallet()
+    rerender({ draftTag: "drawn" })
+    expect(flow.state.get().inviteNote).toBeUndefined()
+    await flow.rerollDrawnTag()
+    expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" })
+  })
+
+  it("drops a failed shuffle's note once a later shuffle settles a tag", async () => {
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ tag: "shuffled", grantToken: "g2" })
+    const { flow } = await open(drawTag, "drawn")
+    await flow.rerollDrawnTag()
+    expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" })
+    await flow.rerollDrawnTag()
+    expect(drawTag).toHaveBeenCalledTimes(2)
+    expect(flow.state.get().inviteNote).toBeUndefined()
+  })
+
+  it("says nothing of a failed shuffle that a newer one replaced", async () => {
+    let fail!: (error: Error) => void
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce({ tag: "shuffled", grantToken: "g2" })
+    const { flow } = await open(drawTag, "drawn")
+    const replaced = flow.rerollDrawnTag()
+    await flow.rerollDrawnTag()
+    fail(new Error("offline"))
+    await replaced
+    expect(flow.state.get().inviteNote).toBeUndefined()
   })
 
   it("says a checked tag is taken, and goes on to the terms for a free one", async () => {

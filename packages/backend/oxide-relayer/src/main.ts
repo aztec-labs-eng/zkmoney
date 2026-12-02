@@ -21,6 +21,7 @@ import {
   waitForDeploymentEnvManifest,
 } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
+import { FpcFunderFeePoolCaller } from './fpc_funding/fpc_funder_fee_pool_caller.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { getL1PublicClient } from './l1/client.js';
@@ -30,7 +31,7 @@ import { L1OperationRelayer } from './l1_operations/l1_operation_relayer.js';
 import { L1OperationRouter } from './l1_operations/l1_operation_router.js';
 import { PayoutTokenRegistry } from './l1_operations/payout_token_registry.js';
 import { WithdrawalCompletion } from './l1_operations/withdrawal_completion.js';
-import { RoutedPriceOracle } from './price_oracle/routed_price_oracle.js';
+import { RoutedPriceOracle } from '@obsidion/app-client/price_oracle/routed_price_oracle.js';
 import { startEpochProofs } from './prover/index.js';
 import { RelayerTelemetry } from './relayer_telemetry.js';
 import { createEphemeralSigner, hasSignerKey, loadSigner } from './signers/index.js';
@@ -204,7 +205,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const startupDeployments = [...(pinnedSkip ? [] : [manifest.current]), ...historical];
       for (const deployment of startupDeployments) {
         router.addWorker(deployment);
-        await payoutTokenRegistry.addDeployment({ label: deployment.label, token: deployment.publicConfig.token });
+        await payoutTokenRegistry.addDeployment({
+          label: deployment.label,
+          token: deployment.publicConfig.token,
+          pinned: deployment === manifest.current,
+        });
       }
       log.info(`L1 operations accept payout in ${payoutTokenRegistry.list().join(', ')}`);
       for (const line of priceOracle.describe()) {
@@ -213,7 +218,11 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       const start = async (deployment: ResolvedManifestDeployment, store: SqliteStateStore) => {
         const { publicConfig, label } = deployment;
         const portal = new OxidePortalContract(publicClient, publicConfig.portal);
-        await payoutTokenRegistry.addDeployment({ label, token: publicConfig.token });
+        await payoutTokenRegistry.addDeployment({
+          label,
+          token: publicConfig.token,
+          pinned: deployment === manifest.current,
+        });
         const teeSigner = opts.teeSignerFor?.(publicConfig.portal) ?? opts.teeSigner;
         if (!teeSigner && !publicConfig.enclaveUrl) {
           throw new Error(`no enclave is published for deployment ${label}:${publicConfig.portal}`);
@@ -314,21 +323,41 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
     }
 
     if (config.modes.includes('fpc-funding')) {
-      const fpcFunding = FpcFunderCaller.create({
-        fpcFunder: currentPublicConfig.fpcFunder,
-        executor: currentPublicConfig.operationExecutor,
-        executorVersion: await readOperationExecutorVersion(
-          publicClient,
-          currentPublicConfig.operationExecutor.toString(),
-        ),
-        client: publicClient,
-        l1TxQueue,
-        priceOracle,
-        allowUnprofitable: config.allowUnprofitable,
-        pollIntervalMs: config.fpcFundingPollIntervalMs,
-      });
-      fpcFunding.start();
-      currentServices.push(fpcFunding);
+      const { fpcFunder } = currentPublicConfig;
+      if (fpcFunder !== undefined) {
+        const fpcFunding = FpcFunderCaller.create({
+          fpcFunder,
+          executor: currentPublicConfig.operationExecutor,
+          executorVersion: await readOperationExecutorVersion(
+            publicClient,
+            currentPublicConfig.operationExecutor.toString(),
+          ),
+          client: publicClient,
+          l1TxQueue,
+          priceOracle,
+          allowUnprofitable: config.allowUnprofitable,
+          pollIntervalMs: config.fpcFundingPollIntervalMs,
+        });
+        fpcFunding.start();
+        currentServices.push(fpcFunding);
+      }
+      if (fpcFunder === undefined && !manifest.fpcFunderFeePool) {
+        log.warn(`Bridge ${currentPublicConfig.portal} has no FPC funder and no FPCFunderFeePool to call`);
+      }
+      if (manifest.fpcFunderFeePool) {
+        if (!config.allowUnprofitable) {
+          log.info('Not calling the FPCFunderFeePool: it pays no bounty, so it needs --allow-unprofitable');
+        } else {
+          const feePoolFunding = FpcFunderFeePoolCaller.create({
+            funder: manifest.fpcFunderFeePool,
+            client: publicClient,
+            l1TxQueue,
+            pollIntervalMs: config.fpcFundingPollIntervalMs,
+          });
+          feePoolFunding.start();
+          currentServices.push(feePoolFunding);
+        }
+      }
     }
 
     manifestRefresher?.start();

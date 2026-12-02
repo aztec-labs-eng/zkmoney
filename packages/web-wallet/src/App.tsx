@@ -63,7 +63,6 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
-import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
@@ -220,7 +219,6 @@ function DraftHome({ tag }: { tag: string }) {
 }
 
 function WalletGate() {
-  const demoMode = useDemoMode()
   const location = useLocation()
   const session = useSession()
   const claimPending = useNameClaimPending(session)
@@ -236,8 +234,6 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
-      {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
       <MigrationDetectionMount
@@ -611,8 +607,8 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                   </ScanNavigationProvider>
                 </SheetHost>
               </AppRouter>
-              {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
-              <ErrorModalHost network={page.config.network} />
+              {/* The page's error modal: every report a catch block raises shows here. */}
+              <ErrorModalHost network={page.config.network} now={page.now} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
         </RainbowKitProvider>

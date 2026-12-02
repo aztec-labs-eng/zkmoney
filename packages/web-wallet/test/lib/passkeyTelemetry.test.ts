@@ -38,7 +38,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding(), testDemo())
+  const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
   analytics.bindConsent(() => consent)
   return { analytics, passkeyTelemetry: analytics.passkeys.tracker }
 }
@@ -151,26 +151,22 @@ describe("sending", () => {
 })
 
 describe("the wallet's own errors", () => {
-  it("reads each by its name, and rethrows it unchanged", async () => {
+  it("reads each by its name or code, and rethrows it unchanged", async () => {
     const { passkeyTelemetry } = await load()
     const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
       "@obsidion/front-core"
     )
     const { PasskeyMismatchError } = await import("../../src/platform/auth/passkeyMismatch")
-    const { HintedKeyMismatchError } = await import("../../src/platform/auth/WebAlphaAuthService")
-    const { SignerKeyMismatchError } = await import("../../src/platform/auth/webauthnSigning")
-    const { NoPasskeySessionError, SessionChangedError } = await import(
-      "../../src/platform/auth/sessionErrors"
-    )
+    const { WalletError } = await import("@obsidion/core/errors")
     const { gateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
-      [new HintedKeyMismatchError(), "refused", "passkey_mismatch"],
+      [new WalletError("passkey.hintedKeyMismatch"), "refused", "passkey_mismatch"],
       [new StoredAddressMismatchError(), "refused", "passkey_mismatch"],
-      [new SignerKeyMismatchError(), "failed", "signer_mismatch"],
+      [new WalletError("passkey.signerKeyMismatch"), "failed", "signer_mismatch"],
       [new PasskeyEnvelopeError("decrypt"), "failed", "backup_envelope"],
-      [new NoPasskeySessionError(), "failed", "session_lost"],
-      [new SessionChangedError(), "failed", "session_lost"],
+      [new WalletError("account.noPasskeySession"), "failed", "session_lost"],
+      [new WalletError("account.sessionChanged"), "failed", "session_lost"],
       [gateCancelled(), "cancelled", "in_app_cancel"],
     ]
     const { inner } = await authenticator(passkeyTelemetry.requestHook)

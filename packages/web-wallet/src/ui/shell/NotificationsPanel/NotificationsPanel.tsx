@@ -3,12 +3,13 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp } from "../../parts/format"
 import { Modal } from "../../parts/Modal"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
-import copy from "../notifications.copy"
-import { notificationText } from "../notificationText"
+import copy from "@obsidion/wallet-features/notifications/notifications.copy"
+import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 import { flowCopy } from "@obsidion/wallet-features/operations/operationCopy"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import type { Bell } from "@obsidion/wallet-features/notifications/notifications"
@@ -162,6 +163,7 @@ function EntryRow({
   onDismiss: (id: string) => void
 }) {
   const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
+  const today = useStore(useSession().page.wallClock, localDay)
   return (
     <div className="ww-notifications__item">
       <button
@@ -177,7 +179,7 @@ function EntryRow({
           <span className="ww-notifications__desc">{description}</span>
         </span>
         <span className="ww-notifications__time">
-          {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
+          {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs, today)}
         </span>
         {!entry.read && <span className="ww-notifications__dot" aria-label={copy.panel.unread} />}
       </button>

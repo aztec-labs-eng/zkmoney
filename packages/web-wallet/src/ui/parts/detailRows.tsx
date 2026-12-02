@@ -12,7 +12,8 @@ import { useSession } from "../../session/session"
 import detailCopy from "./detailRows.copy"
 import { useCopy } from "./hooks"
 
-export const whenLabel = (ms: number) => `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
+export const whenLabel = (ms: number, now: number) =>
+  `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`
 
 /**
  * The L1's explorer links, undefined on an L1 with no public explorer: the row then shows the bare

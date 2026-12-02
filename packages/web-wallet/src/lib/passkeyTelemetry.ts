@@ -7,10 +7,21 @@ import {
   createPasskeyTelemetry,
   providerSlugFor,
 } from "@obsidion/passkey-web"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { sinceLoad } from "../platform/wallClock"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }
 const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "session_lost" }
+
+/** The wallet's own passkey failures, by their codes. */
+const CODED = {
+  "passkey.gateCancelled": { outcome: "cancelled", reason: "in_app_cancel" },
+  "passkey.unasked": PASSKEY_MISMATCH,
+  "passkey.hintedKeyMismatch": PASSKEY_MISMATCH,
+  "passkey.signerKeyMismatch": { outcome: "failed", reason: "signer_mismatch" },
+  "account.noPasskeySession": SESSION_LOST,
+  "account.sessionChanged": SESSION_LOST,
+} satisfies Partial<Record<ErrorCode, PasskeyClassification>>
 
 const SIGNING_FLOWS: readonly PasskeyFlow[] = [
   "send",
@@ -45,25 +56,16 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
   return {
     tracker: createPasskeyTelemetry({
       send,
+      now: sinceLoad,
       extraNames: {
         PasskeyMismatchError: PASSKEY_MISMATCH,
-        HintedKeyMismatchError: PASSKEY_MISMATCH,
         StoredAddressMismatchError: PASSKEY_MISMATCH,
         PasskeyEnvelopeError: { outcome: "failed", reason: "backup_envelope" },
-        SignerKeyMismatchError: { outcome: "failed", reason: "signer_mismatch" },
-        NoPasskeySessionError: SESSION_LOST,
-        SessionChangedError: SESSION_LOST,
       },
-      extraPredicates: [
-        {
-          test: (error) => error instanceof WalletError && error.code === "passkey.gateCancelled",
-          classification: { outcome: "cancelled", reason: "in_app_cancel" },
-        },
-        {
-          test: (error) => error instanceof WalletError && error.code === "passkey.unasked",
-          classification: PASSKEY_MISMATCH,
-        },
-      ],
+      extraPredicates: Object.entries(CODED).map(([code, classification]) => ({
+        test: (error) => error instanceof WalletError && error.code === code,
+        classification,
+      })),
       fallbackProvider: () => providerSlugFor(lastEnvironment()?.aaguid),
     }),
     bindEnvironment(read) {

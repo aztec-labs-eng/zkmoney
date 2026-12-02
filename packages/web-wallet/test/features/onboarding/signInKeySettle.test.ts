@@ -125,6 +125,7 @@ const tuple = { accountFactory: FACTORY, registry: REGISTRY, ensDomain: "zkmoney
 const chain = fakeReads({ oxideTuple: async () => tuple })
 const pageFields = {
   config: { rpId: "localhost" },
+  now: () => Date.now(),
   platform: testPlatform(),
   chain,
   oxideGenerations,

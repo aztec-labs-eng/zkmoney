@@ -25,7 +25,6 @@ import {
   type Page,
   type Session,
   type TxOutcome,
-  RAIL_REGISTERED,
   type SponsorParts,
   unlockedSessionKeys,
   getOxideToken,
@@ -34,6 +33,7 @@ import {
   type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   normalizePubkeyHex,
   readSpendShape,
   type AlphaAuthProvider,
@@ -43,18 +43,27 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import { usdAtomicFloor } from "../../format"
+import { flowCancelled } from "../../operations/flowCancelled"
 import { l2TokenService } from "../../token/l2TokenService"
 import { backupMoveTokens, moveCap, type MoveReads } from "./backupMoveTokens"
+import { moveSummary } from "./fundingFigures"
+import { runMoveSend } from "./moveSendOperation"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
 
-/** What the watcher reads of the page beside a sponsored send's: the tokens it moves and its clock. */
+/**
+ * What the watcher reads of the page beside a sponsored send's: the tokens it moves, its clock, and
+ * the prover and the passkey each chunk's Operation runs through.
+ */
 type WatcherPage = SponsoredSendPage &
-  Pick<Page, "oxideGenerations" | "query" | "now"> & { chain: MoveReads }
+  Pick<Page, "oxideGenerations" | "query" | "now" | "prover" | "platform"> & { chain: MoveReads }
 
 /** The session parts a rotated wallet's previous-account watcher reads and saves. */
 export interface PreviousAccountParts {
-  /** The session these parts are of: its keys sign and its record names the account. */
-  session: SponsorParts & Pick<Session, "contractService"> & { page: WatcherPage }
+  /**
+   * The session these parts are of: its keys sign, its record names the account, and its Operations
+   * hold each chunk.
+   */
+  session: SponsorParts & Pick<Session, "contractService" | "operations"> & { page: WatcherPage }
   saved: SavedPreviousAccount
   /** The session's SIPA passes over another account of its key; null for a visitor. */
   pipeline: {
@@ -473,7 +482,6 @@ export class PreviousAccountWatcher {
         wallet: previous.wallet,
         session: auth,
         registering: page.sponsors.registering,
-        errors: page.platform.errors,
       },
       previous.record,
       previous.root,
@@ -702,13 +710,17 @@ async function savingsValue(
  */
 async function moveDeps(
   reads: PreviousAccountReads,
-  { saved, session: { page } }: Pick<PreviousAccountParts, "saved" | "session">,
+  parts: Pick<PreviousAccountParts, "saved" | "session" | "savingsValue">,
   previous: Previous,
   account: ObsidionAccount,
   token: HeldToken,
   cap: bigint | undefined,
   watch: MoveWatch,
 ): Promise<PreviousMoveDeps> {
+  const {
+    saved,
+    session: { page },
+  } = parts
   const { wallet, session } = previous
   const keys = await unlockedSessionKeys(session, wallet)
   if (!keys) throw new WalletError("account.locked", "no unlocked session to move into")
@@ -719,6 +731,7 @@ async function moveDeps(
   let named: Promise<boolean> | undefined
   return {
     saved,
+    operations: session.operations,
     address: previous.address.toString(),
     destination: destination.toString(),
     shape: async () =>
@@ -729,7 +742,8 @@ async function moveDeps(
       ),
     cap: cap ?? (await moveCap(session.page.chain, token.l2Token)),
     dust: await dustOf(previous, account, token),
-    send: async (amount, onTxHash, signal) => {
+    // Only the user's Move tap runs the move, so each chunk is the user's Operation.
+    send: async (amount, operationId, onTxHash, signal) => {
       const [tokenService, sponsor] = await Promise.all([
         sponsoredTokenService(session.page, account, token.l2Token),
         session.page.sponsors.context(
@@ -739,15 +753,31 @@ async function moveDeps(
       ])
       if (signal.aborted) throw new WalletError("aborted", "the move was stopped")
       watch.sending()
-      await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
-        userAccount: account,
-        useRawAmount: true,
-        onTxHash: async (txHash, meta) => {
-          watch.sent(txHash)
-          await onTxHash(txHash, meta)
+      await runMoveSend(
+        session,
+        flowCancelled(session.page.platform),
+        wallet.node,
+        {
+          operationId,
+          prompt: true,
+          onTxHash: async (txHash, meta) => {
+            watch.sent(txHash)
+            await onTxHash(txHash, meta)
+          },
         },
-        signal,
-      })
+        moveSummary(
+          token.kind === "main" ? amount : await savingsValue(parts, token.l2Token, amount),
+          "fromPreviousAccount",
+        ),
+        (sent) =>
+          tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
+            userAccount: account,
+            useRawAmount: true,
+            operationId,
+            onTxHash: sent,
+            signal,
+          }),
+      )
       session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
     },
     // Asked only of a transfer already out, this run's or one an earlier run left in flight.

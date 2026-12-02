@@ -39,6 +39,7 @@ import { BrandLockup } from "../../parts/BrandLockup"
 import { BootSplash } from "../PxeBoot/PxeBoot"
 import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
 import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
@@ -84,7 +85,7 @@ function LeaveHold() {
   return (
     <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
       <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
-        {logoutCopy.failed}
+        {errorCatalog["identity.logoutFailed"].words}
       </span>
       <PrimaryGradientButton
         title={logoutCopy.retry}

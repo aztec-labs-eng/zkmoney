@@ -107,7 +107,9 @@ describe("announceOutgoingRequest", () => {
   })
 
   it("reports a send the broadcaster did not make as not delivered", async () => {
-    const announce = vi.fn().mockResolvedValue({ status: "failed", reason: "offline" })
+    const announce = vi
+      .fn()
+      .mockResolvedValue({ status: "failed", failure: { code: "request.undelivered" } })
     const delivered = await announceOutgoingRequest(row, {
       broadcaster: { announce },
       resolveXmtpAddress: async () => "0xabc",

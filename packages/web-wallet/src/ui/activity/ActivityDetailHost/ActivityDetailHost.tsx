@@ -205,11 +205,20 @@ export function useActivityHost(): ActivityHost {
   return host
 }
 
-/** Share sheet where the browser has one; clipboard otherwise. */
-function shareLink(url: string, text: string): void {
-  const done = (err: unknown) => console.warn("[activity] share failed:", err)
-  if (typeof navigator.share === "function") void navigator.share({ text, url }).catch(done)
-  else void navigator.clipboard?.writeText(url).catch(done)
+/**
+ * Share sheet where the browser has one, and a copy where it has none or refuses one; the person
+ * closing the sheet ends it. False when the link went nowhere.
+ */
+async function shareLink(url: string, text: string): Promise<boolean> {
+  if (typeof navigator.share === "function") {
+    try {
+      await navigator.share({ text, url })
+      return true
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return true
+    }
+  }
+  return writeClipboard(url)
 }
 
 /**
@@ -323,8 +332,11 @@ export function ActivityDetailHost({
       }),
     )
   const decline = (id: string) =>
-    void declineRequestById(session, id).catch((err) =>
-      console.warn("[activity] decline failed:", err),
+    void declineRequestById(session, id).catch((cause: unknown) =>
+      session.page.platform.errors.report(
+        new WalletError("request.undeclined", id, { cause }),
+        "activity:decline",
+      ),
     )
   const savingsEta = (move: MoveRecord, burn?: WithdrawalRecord) =>
     timing ? savingsMoveEta(move, burn, timing, now) : undefined
@@ -356,7 +368,7 @@ export function ActivityDetailHost({
     // Straight to the confirm sheet: the row's own status put the button there. A claim that beat
     // it spends the same nullifier, and that revert has its own copy.
     linkRecovery(item) {
-      const row = rowView(item)
+      const row = rowView(item, session.page.now())
       const fragment = row.paylink ? linkFragmentOf(row.paylink) : null
       const { creatorAction: action, paylinkRow } = row
       if (!action || !fragment || !paylinkRow) return
@@ -379,7 +391,14 @@ export function ActivityDetailHost({
     send,
     remind,
     remindState: stateOf,
-    shareLink,
+    shareLink: (url, text) =>
+      void shareLink(url, text).then((shared) => {
+        if (!shared)
+          session.page.platform.errors.report(
+            new WalletError("share.linkUncopied"),
+            "activity:share",
+          )
+      }),
     copyLink: (id, url) => void copyLink(id, url),
     network: session.network,
     links: session.page.platform.links,
@@ -428,7 +447,7 @@ export function ActivityDetailHost({
               (i.id === detail.item.id ||
                 (!!linkId(detail.item) && linkId(i) === linkId(detail.item))),
           ) ?? detail.item
-        const row = rowView(live)
+        const row = rowView(live, now)
         return (
           <TxDetailModal
             row={row}
@@ -512,6 +531,7 @@ export function ActivityDetailHost({
         return run ? (
           <UpgradeRunDetailModal
             run={run}
+            now={now}
             title={upgradeRunTitle[upgradeRunAccount(session.page.config, run.run)]}
             pricing={upgradePricing}
             onViewDeposit={(deposit) =>
@@ -583,6 +603,7 @@ export function ActivityDetailHost({
         return record && tag ? (
           <TagPurchaseModal
             record={record}
+            now={now}
             tag={tag}
             price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
             onClose={close}
@@ -670,6 +691,7 @@ export function ActivityDetailHost({
         return shown && request ? (
           <IncomingRequestDetailModal
             request={request}
+            now={now}
             onClose={close}
             onDecline={() => {
               close()

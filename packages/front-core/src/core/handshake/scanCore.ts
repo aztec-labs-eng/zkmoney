@@ -1,4 +1,4 @@
-import type { ErrorCode } from "@obsidion/core/errors"
+import { bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "../../engine/contacts/contacts"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
@@ -308,13 +308,7 @@ export async function previewQRHandshake(
   let verified = false
   let resolvedL2Address = resolved.l2Address
   if (resolved.tag && deps.verifyTag) {
-    let record: { l2Address?: string; xmtpAddress?: string } | null = null
-    try {
-      record = await deps.verifyTag(resolved.tag)
-    } catch (err) {
-      log("[useQRHandshakeScan] tag verify unavailable — proceeding unverified", err)
-      record = null
-    }
+    const record = (await bestEffort("contact.unavailable", deps.verifyTag(resolved.tag))) ?? null
     if (record) {
       const match = matchesRegistry(resolved, record)
       if (match === "mismatch") {
@@ -407,12 +401,14 @@ export async function commitQRHandshake(
 
   const content = connectBackContent(deps.connectBackVersion, resolved.uuid, deps.ownTag)
   // XMTP mailbox delivery covers an offline sharer, so only a non-`ok` or throwing send is logged.
-  void deps
-    .sendConnectBack?.(resolved.xmtpHandle, content)
-    .then((res) => {
-      if (isUndeliverable(res)) log("[useQRHandshakeScan] connect-back undeliverable", res)
-    })
-    .catch((err) => log("[useQRHandshakeScan] sendConnectBack threw", err))
+  const sent = deps.sendConnectBack?.(resolved.xmtpHandle, content)
+  if (sent)
+    void bestEffort(
+      "messaging.failed",
+      sent.then((res) => {
+        if (isUndeliverable(res)) log("[useQRHandshakeScan] connect-back undeliverable", res)
+      }),
+    )
 
   if ((contact.addressKind as string | undefined) === "pending-handshake") {
     return { kind: "handshake-pending", contact }

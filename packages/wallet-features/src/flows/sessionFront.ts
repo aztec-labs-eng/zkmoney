@@ -44,7 +44,6 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  holdingUsd,
   settleMoves,
   sponsoredAllowance,
   readSponsoredAllowance,
@@ -91,12 +90,12 @@ import {
   loadFasterWithdrawal,
   rotationView,
   savedRotations,
-  RotationDriver,
   l1PublicClient,
   NO_SAVINGS,
   savingsLine,
   type Page,
   type QueryEntry,
+  type Session,
   type SessionCore,
   type Claims,
   type FundingPage,
@@ -120,7 +119,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
-import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
+import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
@@ -131,6 +130,7 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
+import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
@@ -143,6 +143,7 @@ import { createSipaAddresses } from "./deposit/sipaAddresses"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
+import { backupRotationWork } from "./backupPasskey/backupRotationTask"
 import { receiveOwner, walletCodeDeps } from "./receive/walletCodeDeps"
 import { historicImports } from "./migration/historicActivityImport"
 import { upgradeStatusStore } from "./migration/upgradeStatus"
@@ -323,14 +324,7 @@ const broadcastGate = (
     return result
   },
   busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
+  describe: broadcastOperation,
 })
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
@@ -354,6 +348,7 @@ export type TaskGroup =
   | "notifications"
   | "contacts"
   | "receive"
+  | "backupRotation"
 
 type Listed = readonly [TaskGroup, Task]
 
@@ -417,7 +412,6 @@ interface ReadParts extends RegistrationParts {
   railPending: RailQuery
   subscriptionChecks: ReturnType<typeof createSubscriptionChecks>
   sponsoredAllowance: SponsoredAllowance | null
-  rotationDriver: RotationDriver
   fasterOffer: FasterOffer
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
@@ -498,11 +492,7 @@ export function sessionFront(
         get pipeline() {
           return pipeline
         },
-        savingsValue: async (token, shares) => {
-          const { holdings } = await page.chain.holdings.read()
-          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
-          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
-        },
+        savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -584,6 +574,7 @@ export function sessionFront(
         ? [
             backupReports({
               rotations: session.backupRotations,
+              operations: session.operations,
               funnel: session.backupFunnel,
               telemetry: page.platform.telemetry,
             }),
@@ -689,6 +680,7 @@ export function sessionFront(
       chain: page.chain,
       chainName: (chainId) =>
         page.config.features.across?.chains.find((c) => c.chainId === chainId)?.name,
+      now: page.now,
     }
     const rescan = rescanWithdrawals({ ...rescanDeps, onSighted: () => sighted.set(true) })
     // Move burns stay out: their deposits were paid to the previous account, so nothing here can
@@ -813,6 +805,7 @@ export function sessionFront(
                   contractService,
                 }),
                 db,
+                now: page.now,
                 transactionStore: transfers,
                 tags: createTagForwardResolver((tag) => resolveTagForCommit(page, tag)),
                 contacts: createContactsByL2(contacts),
@@ -840,6 +833,7 @@ export function sessionFront(
                   `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
                 store: transfers,
                 links: session.paylinks,
+                now: page.now,
                 db,
                 token: token.metadata,
               })
@@ -944,6 +938,24 @@ export function sessionFront(
           now: page.now,
         })
       : null
+  /** The session these parts belong to, once `openSession` has built it. */
+  const member = memoryStore<Session | null>(null)
+  const { backupRotations } = core
+  /** The saved backup-passkey rotations the account's Task moves on; a visitor has none. */
+  const rotation =
+    account && backupRotations
+      ? backupRotationWork({
+          rotations: backupRotations,
+          operations: session.operations,
+          identity: session.identity,
+          wallet,
+          contractService,
+          account,
+          session: member.readonly,
+          wake,
+          now: page.now,
+        })
+      : null
   const registration = registrationWork(
     {
       registrationPayloads,
@@ -1025,6 +1037,7 @@ export function sessionFront(
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
+    ...tagged("backupRotation", rotation ? [rotation.work.task] : []),
     ...tagged("reorg", [
       reorg({
         wallet,
@@ -1032,12 +1045,13 @@ export function sessionFront(
         withdrawals,
         operations,
         tracker: session.withdrawalTracker,
+        now: page.now,
         onOutcome: (outcome) =>
           void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    ...tagged("contacts", messaging ? [messaging.inbox] : []),
+    ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(
@@ -1072,10 +1086,14 @@ export function sessionFront(
       ...registration.named,
       settleMoves: work?.settle ?? null,
     },
-    /** Called once the session's runtime runs these tasks. */
-    started() {
+    /** Called with the built session once its runtime runs these tasks. */
+    started(built) {
+      member.set(built)
       // Another account, network or name, or the name turning active, opens Receive's code again.
       if (receive && runs("receive")) stops.push(codeOwner.subscribe(() => void wake(receive.task)))
+      // A record written while the Task waits on its cadence is resumed at once.
+      if (rotation && runs("backupRotation"))
+        stops.push(rotation.resumeKeys.subscribe(() => void wake(rotation.work.task)))
       if (runs("sipa"))
         stops.push(page.prover.state.subscribe(() => gate.busy() || void wake(broadcasts.task)))
       // The ticket claim waits on this page's own state as well as the chain's: the signup's registration and burn
@@ -1143,8 +1161,8 @@ export function sessionFront(
       fasterOffer,
       /** When a backup add's funding is released, by its landing. */
       backupAddRelease,
-      /** The session's driver of its saved rotations, which `BackupRotationMount` starts. */
-      rotationDriver: new RotationDriver(),
+      /** The saved rotations' Task, drives and steps; null for a visitor. */
+      backupRotation: rotation?.work ?? null,
       /** A rotated wallet's previous account; null for a visitor. */
       previousAccount,
       /** The moves' commands; null for a visitor. */
@@ -1219,6 +1237,7 @@ export function sessionFront(
       work?.ports.close()
       work?.moves.close()
       sipaKeys?.close()
+      rotation?.work.deps.close()
       registration.close()
       sipaDiscovery.close()
       messaging?.client.close()

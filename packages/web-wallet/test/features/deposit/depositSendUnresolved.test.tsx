@@ -39,7 +39,6 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
   const tokens = singleToken("0x00000000000000000000000000000000000000bb", "TEST")
   return mockLoadDepositFacts(importOriginal, () => tokens, loadDepositDisplayFacts)
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../src/platform/desktopBridge", () => ({
   isDesktopL1SubmitActive: () => true,
   getDesktopL1Bridge: () => ({ l1SubmitPath: "/desktop/l1-submit" }),
@@ -119,6 +118,8 @@ const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 const noClaim = () => async () => {}
 import { shortL1Addr } from "../../../src/ui/parts/format"
+import { whenLabel } from "../../../src/ui/parts/detailRows"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
@@ -206,16 +207,17 @@ describe("DepositScreen after an unresolved desktop send", () => {
     act(async () =>
       addressSheet()!.querySelector<HTMLButtonElement>("[aria-label='Close']")!.click(),
     )
+  /**
+   * Fakes the timers before the screen renders: its capacity starts the Page clock, which then keeps the timer it
+   * started with. Time still passes as it does for real, so every other wait goes on.
+   */
+  const fakeTimers = () =>
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true })
   /** Copies in the address sheet and waits out the copied feedback, so the sheet waits for funds. */
   const copyAndWait = async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
-    try {
-      await act(async () => byTestId("deposit-copy")!.click())
-      // The copied note ends on the first Page clock second past its two.
-      await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
-    } finally {
-      vi.useRealTimers()
-    }
+    await act(async () => byTestId("deposit-copy")!.click())
+    // The copied note ends on the first Page clock second past its two.
+    await act(async () => void (await vi.advanceTimersByTimeAsync(COPIED_MS + 1_000)))
     expect(addressSheet()!.textContent).toContain("Waiting for your TEST")
   }
   /** Presses one of the funding sheet's buttons by its exact label. */
@@ -281,6 +283,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
     dbs.onApply = undefined
     await act(async () => root.unmount())
     container.remove()
+    vi.useRealTimers()
   })
 
   it("waits on the old address with funding paused, and keeps waiting after a reload", async () => {
@@ -303,6 +306,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("holds from the waiting sheet, and a new deposit's sheet opens ready", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()
@@ -321,6 +325,7 @@ describe("DepositScreen after an unresolved desktop send", () => {
   })
 
   it("opens the next sheet ready once a send made while waiting is reported", async () => {
+    fakeTimers()
     await render()
     await openAddress()
     await copyAndWait()
@@ -510,6 +515,31 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await click("sent")
     await closeTop()
     expect(byTestId("home")).not.toBeNull()
+  })
+
+  it("keeps a registration's sent detail at the time it opened while the Page clock moves on", async () => {
+    fakeTimers()
+    await seedRegistration(
+      pendingRecord({
+        tag: "alice",
+        l2Address: L2_ADDRESS,
+        l1ChainId: defaultConfig.l1ChainId,
+        sipaAddress: SECOND,
+      }),
+    )
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await renderRouted()
+    await act(async () => byTestId("deposit-connect-link")!.click())
+    const opening = Date.now()
+    await click("sent")
+    const opened = Date.now()
+    const started = () => openSheets().at(-1)!.querySelector(".ww-sheet__title small")!.textContent
+    const shown = started()
+    expect([opening, opened].map((at) => whenLabel(at, localDay(at)))).toContain(shown)
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+
+    expect(started()).toBe(shown)
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

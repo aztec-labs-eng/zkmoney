@@ -21,9 +21,14 @@ import {
   lapTimer,
   WalletError,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
-import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
+import {
+  isDesktopRefusal,
+  isFundingRefusal,
+  runFundingPreflight,
+  UNKNOWN_CAPACITY,
+} from "./fundingPreflight"
 import {
   fundStart,
   fundTransition,
@@ -207,7 +212,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      telemetry.event("action_failed", { action: "deposit:send", code: failureCode(e) })
+      actionFailed(telemetry.event, "deposit:send", e)
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")
@@ -231,9 +236,12 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
       // Stopped before any transfer: the form shows the new capacity.
       if (isFundingRefusal(e))
         return dispatch({ type: "failed", at: "form", note: { code: e.code } })
-      if (platform.l1.isTransferRefused(e))
-        return dispatch({ type: "failed", at: "form", note: { error: e } })
-      if (platform.l1.isTransferUnresolved(e)) return latest().onSendUnresolved()
+      if (isDesktopRefusal(e))
+        return dispatch({ type: "failed", at: "form", note: { code: e.code } })
+      // An approved send reported no hash: its wallet prompt may still send.
+      if (e instanceof WalletError && e.code === "desktop.sendUnresolved") {
+        return latest().onSendUnresolved()
+      }
       dispatch({ type: "failed", at: "ready" })
       report(e, "deposit:send")
     } finally {

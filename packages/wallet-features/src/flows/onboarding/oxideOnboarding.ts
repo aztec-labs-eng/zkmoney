@@ -246,7 +246,6 @@ async function withinBudget<T>(
  * cancel is reported by the caller's own check, and any other error ends the attempt.
  */
 async function backupNamedByHandle(
-  authErrors: Pick<WalletPlatform["authErrors"], "isHintedKeyMismatch">,
   recovered: UnsettledRecovery,
   userHandle: string,
   lookup: (tag: string) => Promise<PasskeyByTagLookup>,
@@ -269,7 +268,7 @@ async function backupNamedByHandle(
     const refusal =
       err instanceof PasskeyEnvelopeError
         ? "envelope"
-        : authErrors.isHintedKeyMismatch(err)
+        : err instanceof WalletError && err.code === "passkey.hintedKeyMismatch"
         ? "key-mismatch"
         : undefined
     if (!refusal) throw err
@@ -364,7 +363,7 @@ function signInRequest(
  * keeps its class.
  */
 async function enterKeyMaterial(
-  platform: Pick<WalletPlatform, "passkey" | "errors" | "authErrors">,
+  platform: Pick<WalletPlatform, "passkey" | "errors">,
   options: {
     auth: SignInAuth
     gate: AttemptGate
@@ -392,7 +391,9 @@ async function enterKeyMaterial(
       options.own,
     )
   } catch (err) {
-    if (platform.authErrors.isHintedKeyMismatch(err)) throw platform.errors.passkeyMismatch()
+    if (err instanceof WalletError && err.code === "passkey.hintedKeyMismatch") {
+      throw platform.errors.passkeyMismatch()
+    }
     throw err
   }
 }
@@ -439,7 +440,7 @@ export function claimTag(
       // Settled before anything registers: account-service refuses an invitee who already is.
       await attributeInboundInvite(
         session.page.platform.storage.deviceStash,
-        accountServiceFor(config, keys),
+        accountServiceFor(config, keys, session.page.now),
         session.page.now(),
       )
       return registrationSessionDeps(handle, keys, session.page, wallet.networkId, session, stage)
@@ -476,11 +477,9 @@ export const claimChosenName =
 /** What a passkey sign-in reads of the page. */
 type EnterPage = RegistrationPage &
   Pick<SignInPage, "config" | "oxideGenerations" | "readAuthKeys" | "readInstalledPasskeyKey"> & {
-    platform: Pick<
-      WalletPlatform,
-      "passkey" | "errors" | "authErrors" | "identityMap" | "telemetry"
-    >
-  } & Pick<TagPage, "chain">
+    platform: Pick<WalletPlatform, "passkey" | "errors" | "identityMap" | "telemetry">
+  } & Pick<TagPage, "chain"> &
+  Pick<Page, "now">
 
 /**
  * Returning user, passkey-first: assert the passkey, settle its signing key (the key the L1 account
@@ -599,7 +598,7 @@ async function enterOnce(
     const { userHandle } = begun
     if (installed === "none" && userHandle) {
       const lookup = options.lookup ?? ((tag: string) => lookupPasskeyByTag(tag, { page }))
-      backupKey = await backupNamedByHandle(platform.authErrors, begun, userHandle, lookup, cancels)
+      backupKey = await backupNamedByHandle(begun, userHandle, lookup, cancels)
       throwIfEnded()
     }
   }
@@ -633,7 +632,7 @@ async function enterOnce(
     // A record the chain's list has moved past still picks the key, by the set it was written with;
     // the entry then derives under the chain's set and rewrites the record to it.
     ...(recovered.staleSet ? { recordAddress: deriveAddressWith(wallet, recovered.staleSet) } : {}),
-    tiers: options.tiers ?? enterTiers(config, generations, grant, addressesFor),
+    tiers: options.tiers ?? enterTiers(config, page.now, generations, grant, addressesFor),
     identity: generations,
     retiredAddress: addressesFor,
     ensDomain,

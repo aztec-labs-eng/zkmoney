@@ -6,14 +6,33 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { createBackupRotations, persistedRotation } from "../../../src/engine/backup/backupRotations"
+import {
+  persistedRotation,
+  type BackupFunding,
+  type BackupRotationRecord,
+} from "../../../src/engine/backup/backupRotations"
+import { fundingInFlight, fundingState } from "../../../src/engine/backup/rotationTransition"
+import {
+  createOperations,
+  operationIndex,
+  withOperation,
+} from "../../../src/engine/operations/operations"
+import type { OperationEvent } from "../../../src/engine/operations/operationTransition"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { PLAN, signedRecord, storedRotation, word } from "../../__test-helpers__/backupRotation"
+import { loadRecords } from "../../../src/engine/store/persistentStore"
+import {
+  PLAN,
+  seededRotations,
+  signedRecord,
+  storedRotation,
+  word,
+} from "../../__test-helpers__/backupRotation"
+import { moveTries } from "../../__test-helpers__/moveTries"
 
 /** The rotations over `entries`: a reopen over the same entries is a reload. */
 export const reopen = (entries: Map<string, string>) =>
-  createBackupRotations({ db: openDatabase(memoryBackend(entries)) })
+  seededRotations(openDatabase(memoryBackend(entries)))
 
 export const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 export const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
@@ -35,10 +54,11 @@ export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
 })
 
 /** The deposit address's balance at the latest block and at the settled one. */
-export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint) =>
-  (deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
+export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint): void => {
+  ;(deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
     async (_sipa: string, at?: unknown) => (at === "latest" ? latest : settled),
   )
+}
 
 export interface World {
   clock: { t: number }
@@ -80,14 +100,27 @@ export function harness(over: Partial<World> = {}) {
   }
   const storage = new Map<string, string>()
   const store = reopen(storage)
+  const operations = createOperations({
+    db: openDatabase(memoryBackend(storage)),
+    now: () => world.clock.t,
+  })
   let minted = 1
   const nextHash = () => word(0x100 + ++world.hashes)
+  // The settle Task asks with a TxHash, the flow with its string.
+  const receiptOf = async (hash: unknown) =>
+    world.receipts.get(String(hash)) ?? receipt(TxStatus.DROPPED)
+  const { asSend, asRefund, asFund, stamp, joined, statesOf, failing, failingRefund } = moveTries(
+    operations,
+    { getTxReceipt: receiptOf },
+    () => world.clock.t,
+  )
   const deps: RotationFlowDeps = {
     store,
     now: () => world.clock.t,
     mintAttemptId: () => `attempt-${++minted}`,
     activeSince: 1000,
     session: "life-1",
+    operations,
     verify: vi.fn(async () => VERIFIED),
     fundability: vi.fn(async () => "fundable" as const),
     route: vi.fn(async () => "ok" as const),
@@ -101,25 +134,23 @@ export function harness(over: Partial<World> = {}) {
       releaseSettled: vi.fn(async () => world.releaseSettled),
     },
     node: {
-      getTxReceipt: vi.fn(async (hash: string) => {
-        const r = world.receipts.get(hash)
-        if (r === undefined) return receipt(TxStatus.DROPPED)
-        return r
-      }),
+      getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
     },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
-      stamp: vi.fn(async () => undefined),
+      stamp: vi.fn(stamp),
     },
     sign: vi.fn(async () => "0x26" as const),
     publish: vi.fn(async () => undefined),
     republish: vi.fn(async () => undefined),
-    fund: vi.fn(async (_r, _f, onTxHash) => {
-      const hash = nextHash()
-      world.receipts.set(hash, receipt(TxStatus.PENDING))
-      await onTxHash(hash, { expiresAtMs: 5000 })
-    }),
+    fund: vi.fn(
+      asFund(async (onTxHash) => {
+        const hash = nextHash()
+        world.receipts.set(hash, receipt(TxStatus.PENDING))
+        await onTxHash(hash, { expiresAtMs: 5000 })
+      }),
+    ),
     reroot: vi.fn(async () => ({ switched: true, rebound: true })),
     move: {
       tokens: vi.fn(async () => ["tok"]),
@@ -127,24 +158,66 @@ export function harness(over: Partial<World> = {}) {
       deposits: vi.fn(async () => ({ kind: "exact" as const, amounts: [] })),
       cap: vi.fn(async () => 2n * DAI),
       usesLeft: vi.fn(async () => true),
-      send: vi.fn(async (_t: string, _a: bigint, onTxHash) => {
-        const hash = nextHash()
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        await onTxHash(hash, { expiresAtMs: 5000 })
-      }),
+      send: vi.fn(
+        asSend(async (_t, _a, onTxHash) => {
+          const hash = nextHash()
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          await onTxHash(hash, { expiresAtMs: 5000 })
+        }),
+      ),
       links: vi.fn(async () => world.links),
       refundable: vi.fn(async (link: string) => world.refundable[link] ?? "now"),
-      refund: vi.fn(async (_l: string, onTxHash) => {
-        const hash = nextHash()
-        world.receipts.set(hash, receipt(TxStatus.PENDING))
-        await onTxHash(hash, { expiresAtMs: 5000 })
-      }),
+      refund: vi.fn(
+        asRefund(async (_l, onTxHash) => {
+          const hash = nextHash()
+          world.receipts.set(hash, receipt(TxStatus.PENDING))
+          await onTxHash(hash, { expiresAtMs: 5000 })
+        }),
+      ),
       declined: vi.fn(
         (err: unknown) => err instanceof DOMException && err.name === "NotAllowedError",
       ),
     },
   }
-  return { deps, world, store, storage }
+  /** Writes `f`'s withdraw Operation as an earlier life left it: sent with `txHash`, then `end`. */
+  const payOp = async (
+    f: Pick<BackupFunding, "operationId">,
+    txHash: string,
+    end?: OperationEvent,
+  ) => {
+    await operations.begin({ operationId: f.operationId, flow: "withdraw", summary: "" })
+    await operations.apply(f.operationId, { type: "sent", txHash })
+    operations.release(f.operationId)
+    if (end) await operations.apply(f.operationId, end)
+  }
+  /** Each funding as it reads now: its saved fields, its state as its Operation joins it, and its hash. */
+  const fundingsNow = async (fundings: readonly BackupFunding[]) => {
+    const ops = operationIndex(await loadRecords(operations.view))
+    return fundings.map((f) => {
+      const op = withOperation(f, ops).op
+      return { ...f, state: fundingState(f, ops), ...(op?.txHash && { txHash: op.txHash }) }
+    })
+  }
+  /** Whether a funding of `record` may land, as its Operation joins it now. */
+  const landing = async (record: Pick<BackupRotationRecord, "fundings">) =>
+    fundingInFlight(record, operationIndex(await loadRecords(operations.view)))
+  return {
+    deps,
+    world,
+    fundingsNow,
+    landing,
+    store,
+    storage,
+    operations,
+    payOp,
+    asSend,
+    asRefund,
+    asFund,
+    joined,
+    statesOf,
+    failing,
+    failingRefund,
+  }
 }
 
 export const prepared = (() => {

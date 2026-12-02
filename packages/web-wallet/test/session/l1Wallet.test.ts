@@ -1,3 +1,5 @@
+import { onReported, testErrors } from "../support/errors"
+import type { ErrorModalPayload } from "../../src/errors/errorModal"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { getAddress, http, type Hex } from "viem"
 import { foundry } from "viem/chains"
@@ -30,7 +32,7 @@ beforeEach(async () => {
     transports: { [foundry.id]: http() },
     storage: null,
   })
-  l1 = openL1Wallet({ wagmi })
+  l1 = openL1Wallet({ wagmi, report: testErrors().report })
   unwatch = l1.view.subscribe(() => {})
   await connect(wagmi, { connector: connector() })
 })
@@ -130,6 +132,23 @@ describe("openL1Wallet: connectAnother", () => {
     ended.abort()
     await expect(next).resolves.toBeUndefined()
     expect(l1.view.get().pickerOpen).toBe(false)
+  })
+})
+
+describe("openL1Wallet: a failed switch", () => {
+  it("reports a switch to a chain the wallet lacks, and stays on its chain", async () => {
+    const shown: ErrorModalPayload[] = []
+    const off = onReported((p) => void shown.push(p))
+    expect(await l1.switchNetwork(1)).toBe(false)
+    off()
+    expect(l1.view.get()).toMatchObject({ chainId: foundry.id, connecting: false })
+    expect(shown).toMatchObject([
+      {
+        context: "l1-wallet:network-switch",
+        showReport: true,
+        error: { name: "SwitchChainError" },
+      },
+    ])
   })
 })
 

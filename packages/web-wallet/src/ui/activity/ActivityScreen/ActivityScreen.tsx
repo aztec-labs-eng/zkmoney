@@ -13,7 +13,7 @@ import {
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
-import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
+import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -21,6 +21,8 @@ import { useDemoMode } from "../../../dev/demoFlag"
 import { GradientText, Icon } from "@obsidion/web-ds"
 import { NonContactRequestsEntry } from "../../requests/NonContactRequestsScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
+import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { fmt } from "../../../lib/fmt"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { ActivityRow, SavingsActivityRow } from "../ActivityRow/ActivityRow"
@@ -32,10 +34,10 @@ import styles from "./ActivityScreen.module.css"
 const FILTERS = ["All", "Sent", "Received", "Pending"] as const satisfies readonly ActivityFilter[]
 
 /** Newest-first items bucketed under their day label (Today / Yesterday / date). */
-function groupByDay<T extends { ts: number }>(items: readonly T[]): [string, T[]][] {
+function groupByDay<T extends { ts: number }>(items: readonly T[], now: number): [string, T[]][] {
   const groups = new Map<string, T[]>()
   for (const item of items) {
-    const label = formatDateLabel(item.ts)
+    const label = formatDateLabel(item.ts, now)
     groups.set(label, [...(groups.get(label) ?? []), item])
   }
   return [...groups]
@@ -85,6 +87,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
   const { transfers, reads, page: sessionPage } = useSession()
+  const today = useStore(sessionPage.wallClock, localDay)
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -95,11 +98,11 @@ function Activity({ pages }: { pages: TransferPages }) {
   const hydrated = savings ? feed.savings.hydrated : feed.hydrated
   const total = savings ? feed.savings.items.length : items.length
   const list: [string, ReactNode[]][] = savings
-    ? groupByDay(selectActivity(feed.savings.items, filter)).map(([label, items]) => [
+    ? groupByDay(selectActivity(feed.savings.items, filter), today).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
-    : groupByDay(selectActivity(items, filter)).map(([label, items]) => [
+    : groupByDay(selectActivity(items, filter), today).map(([label, items]) => [
         label,
         items.map((item) => (
           <Fragment key={item.id}>
@@ -130,6 +133,16 @@ function Activity({ pages }: { pages: TransferPages }) {
           ))}
         </div>
         {!savings && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+        {!savings && hydrated && feed.oldVersionWithdrawalsUnread && (
+          <OldVersionWithdrawalsNotice
+            retry={() =>
+              void bestEffort(
+                "storage.unavailable",
+                getOldVersionWithdrawalStore(sessionPage.platform.storage.account).load(),
+              )
+            }
+          />
+        )}
         {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
         {!savings && filter === "Pending" && (
           <NonContactRequestsEntry className={styles.activityRequestsEntry} />
@@ -174,7 +187,10 @@ function Activity({ pages }: { pages: TransferPages }) {
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
-              const name = activityCsvFileName(new Date(), savings ? "savings" : "main")
+              const name = activityCsvFileName(
+                new Date(sessionPage.now()),
+                savings ? "savings" : "main",
+              )
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
               // Every row, read once for the file, and every transfer this device made.
               const csv = transfers.all().then((rows) =>

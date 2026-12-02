@@ -3,7 +3,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { activeNamespace, switchSession } from "../../src/session/session"
 import { testCore, testPage, openedTestSession } from "./page"
 import { listsEnding } from "@obsidion/wallet-features/operations/operationEntries"
-import { notificationText } from "../../src/ui/shell/notificationText"
+import { notificationText } from "@obsidion/wallet-features/flows/notifications/notificationText"
 
 /** A `local` operation this page runs, as a flow's `runOperation` holds it; resolves to its end. */
 export async function startTabBoundOperation(
@@ -39,7 +39,7 @@ export function operationEntry(record: OperationRecord) {
       upgradePricing: { settled: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [record], running: [] },
+      operations: { ended: [record], running: [], records: [] },
       loaded: true,
     },
     new Map(),

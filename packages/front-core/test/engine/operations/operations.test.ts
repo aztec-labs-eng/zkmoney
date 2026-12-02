@@ -17,12 +17,9 @@ const DAY = 24 * 60 * 60 * 1000
 function open(entries = new Map<string, string>(), scope: string | null = "acct") {
   const backend = memoryBackend(entries)
   const page = openDatabase(backend)
-  const operations = createOperations({
-    db: page.scoped(`ns.${scope}.`),
-    legacy: { db: page, scope },
-    now: () => Date.now(),
-  })
-  return { backend, entries, operations }
+  const db = page.scoped(`ns.${scope}.`)
+  const operations = createOperations({ db, legacy: { db: page, scope }, now: () => Date.now() })
+  return { backend, entries, db, operations }
 }
 
 const record = (patch: Partial<OperationRecord> = {}): OperationRecord => ({
@@ -78,10 +75,15 @@ describe("operationTransition", () => {
     [
       "failed keeps the flow's code",
       local,
-      { type: "failed", at: 6, error: "x", failure: { code: "timeout" } },
-      { state: "failed", error: "x", failure: { code: "timeout" }, endedAt: 6 },
+      { type: "failed", at: 6, failure: { code: "timeout" } },
+      { state: "failed", failure: { code: "timeout" }, endedAt: 6 },
     ],
-    ["failed leaves an ended record", settled, { type: "failed", at: 9, error: "x" }, undefined],
+    [
+      "failed leaves an ended record",
+      settled,
+      { type: "failed", at: 9, failure: { code: "timeout" } },
+      undefined,
+    ],
     [
       "resumed runs a resumable record afresh",
       resumable,
@@ -125,6 +127,24 @@ describe("the operations store", () => {
     backend.failing.commits = false
     await operations.begin(record())
     expect(operations.live.get().has("op")).toBe(true)
+  })
+
+  it("begins in a caller's write, so the record commits with that write or not at all", async () => {
+    const { db, operations } = open()
+    await operations.ready
+    await expect(
+      db.write(async (w) => {
+        await operations.begin(record(), 1_000, w)
+        throw new Error("the caller's write failed")
+      }),
+    ).rejects.toThrow()
+    operations.release("op")
+    expect(await operations.get("op")).toBeUndefined()
+    await db.write(async (w) => {
+      await operations.begin(record(), 1_000, w)
+      await operations.apply("op", { type: "sent", txHash: hash }, w)
+    })
+    expect(await operations.get("op")).toMatchObject({ state: "sent", txHash: hash })
   })
 
   it("binds the tab to an operation begun before the view's first load", async () => {
@@ -318,6 +338,22 @@ describe("the move out of the page-wide blob", () => {
       record({ operationId: "mine", state: "sent", txHash: hash }),
     ])
     expect(entries.get(OPERATIONS_STORAGE_KEY)).toBe(blob)
+  })
+
+  it("carries a failure's message as the code the bell read off it, without the message", async () => {
+    const failed = { state: "failed", endedAt: 5, error: "Insufficient fee payer balance" }
+    const raw = JSON.stringify({
+      mine: { ...record({ operationId: "mine" }), ...failed, scope: "acct" },
+    })
+    const { operations } = open(new Map([[OPERATIONS_STORAGE_KEY, raw]]))
+    expect(await loadRecords(operations.view)).toEqual([
+      record({
+        operationId: "mine",
+        state: "failed",
+        endedAt: 5,
+        failure: { code: "sponsorship.paused" },
+      }),
+    ])
   })
 
   it("carries a visitor's records into the anonymous namespace", async () => {

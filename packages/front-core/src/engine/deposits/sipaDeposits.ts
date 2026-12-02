@@ -349,8 +349,7 @@ export interface SipaBroadcast {
   failures: number
   /** Not run again before this time, ms. */
   retryAt?: number
-  txHash?: string
-  /** The operation the attempts report through; none for a pool broadcast. */
+  /** The Operation its attempts run as, which holds the hash of the last one sent. */
   operationId?: string
   /** Paid again after landing: only a broadcast mined at or after this L2 block lands it. */
   republishSince?: number
@@ -362,9 +361,12 @@ export interface SipaBroadcast {
 /** A record's broadcast with its lowercase address: what an executor runs. */
 export type BroadcastJob = SipaBroadcast & { address: string }
 
-/** What owes a broadcast: it starts `queued`, or `sent` when its hash is already known. */
+/**
+ * What owes a broadcast: it starts `queued`, or `sent` under an `operationId` whose Operation
+ * already holds its hash.
+ */
 export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
-  Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "txHash" | "republishSince">>
+  Partial<Pick<SipaBroadcast, "shownAt" | "fundedAt" | "operationId" | "republishSince">>
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {
@@ -518,9 +520,10 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
   const { db } = deps
   const store = persistentStore<SipaDeposit, "recipient">(db, {
     prefix: PREFIX,
-    version: 4,
+    version: 5,
     id: (record) => sipaDepositId(record.sipaAddress),
-    migrate: (from, w) => migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy }),
+    migrate: (from, w) =>
+      migrateSipaDeposits(from, w, { db, prefix: PREFIX, legacy: deps.legacy, now: deps.now }),
     indexes: {
       recipient: (record) =>
         record.recipientL2Address ? [record.recipientL2Address.toLowerCase()] : [],

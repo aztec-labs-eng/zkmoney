@@ -15,7 +15,7 @@ operator in the zk.money system can move your funds without a signature from you
 
 An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in
 your transaction, but no operator can spend funds for you. You may also choose to run your own
-[Oxide enclave](/docs/run-an-enclave), [relayer](/docs/run-a-relayer) and/or an Aztec node.
+[Oxide enclave](/docs/run-an-enclave) and/or an Aztec node.
 
 ## Before you start
 
@@ -24,8 +24,8 @@ no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 
-Each deposit address is single-use. Take a fresh one for every payment you receive, so the
-payments into your wallet cannot be linked to each other.
+Each deposit gets a new address. An address you already shared keeps working, but use each one
+only once, so the payments into your wallet cannot be linked to each other.
 
 ## High-level glossary
 

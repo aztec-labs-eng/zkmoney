@@ -121,17 +121,24 @@ describe("starting a backup add", () => {
     expect(await store.get(OWNER)).toBeNull()
   })
 
-  it("an add ended while the store was being read saves nothing", async () => {
+  it("an add ended before its insert writes nothing", async () => {
     const abort = new AbortController()
     const { deps, store, backend } = makeAddDeps()
     await loadRecords(store.view)
-    const get = backend.get
-    backend.get = async (key) => {
+    const read = deps.masterKey
+    deps.masterKey = () => {
       abort.abort()
-      return get(key)
+      return read()
+    }
+    let writes = 0
+    const apply = backend.apply
+    backend.apply = async (ops) => {
+      writes++
+      return apply(ops)
     }
     await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
-    backend.get = get
+    backend.apply = apply
+    expect(writes).toBe(0)
     expect(await store.get(OWNER)).toBeNull()
   })
 

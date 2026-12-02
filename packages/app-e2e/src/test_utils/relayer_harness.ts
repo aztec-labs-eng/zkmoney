@@ -12,6 +12,7 @@ import {
 import type { RegisteredTeeSigner } from '@oxide/oxide-client/types.js';
 
 import {
+  LogCursorSources,
   type PendingL1Operation,
   type RunConfig,
   type SqliteStateStore,
@@ -50,6 +51,10 @@ export interface RelayerHarnessDeployment {
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
+  /** The bridge's ID, which `features` bind it by. */
+  bridgeId?: string;
+  /** The deployment's features, by ID, in the published manifest shape. */
+  features?: Record<string, unknown>;
 }
 
 export interface RelayerHarnessStartArgs {
@@ -102,7 +107,38 @@ export class RelayerHarness {
     private readonly relayerPromise: Promise<void>,
   ) {}
 
+  /**
+   * Starts the relayer. With the `l1-operations` mode, returns once the relayer has read the deployment's broadcaster.
+   * A new relayer reads broadcasts after the proven tip, and a node that proves each block when it seals it has the
+   * newest block there, so a broadcast before that first read would never reach the relayer.
+   */
   static async start(args: RelayerHarnessStartArgs): Promise<RelayerHarness> {
+    const harness = await RelayerHarness.launch(args);
+    if (!args.config.modes.includes('l1-operations')) {
+      return harness;
+    }
+    const cursorKey = {
+      source: LogCursorSources.l1OperationBroadcaster,
+      address: AztecAddress.fromStringUnsafe(args.deployment.broadcaster),
+    };
+    try {
+      await retryUntil(
+        async () => {
+          harness.assertHealthy();
+          return (await harness.store.getL2Cursor(cursorKey)) !== undefined;
+        },
+        "the relayer's first read of broadcasts",
+        60,
+        0.1,
+      );
+    } catch (err) {
+      await harness.stop();
+      throw err;
+    }
+    return harness;
+  }
+
+  private static async launch(args: RelayerHarnessStartArgs): Promise<RelayerHarness> {
     const dir = await mkdtemp(path.join(os.tmpdir(), args.tempDirPrefix));
     const stateTemplate = path.join(dir, STATE_PATH_TEMPLATE);
     const deploymentEnvManifestPath = path.join(dir, 'deployment-env-manifest.json');
@@ -411,8 +447,10 @@ function manifestDeployment(entry: RelayerManifestInput) {
     depositSIPAFactory: deployment.depositSIPAFactory,
     l2Broadcaster: deployment.broadcaster,
     operationExecutor: deployment.operationExecutor,
+    ...(deployment.features ? { features: deployment.features } : {}),
     bridges: [
       {
+        ...(deployment.bridgeId ? { bridgeId: deployment.bridgeId } : {}),
         portal: deployment.portal,
         l2Token: deployment.l2Token,
         token: deployment.token,

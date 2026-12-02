@@ -1,4 +1,4 @@
-import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
+import { formatUnits, parseUnits } from "viem"
 import {
   requestAmountLabel,
   toCents,
@@ -23,21 +23,7 @@ export function shortAddr(value: string): string {
   return value.length <= 10 ? value : `${value.slice(0, 6)}…${value.slice(-4)}`
 }
 
-/**
- * An L1 address checksummed and split where MetaMask splits it: the first 7 characters (with `0x`)
- * and the last 5, so an address reads the same in both. A value too short to split is all `head`.
- */
-export function l1AddressParts(address: string): { head: string; middle: string; tail: string } {
-  const value = isAddress(address, { strict: false }) ? getAddress(address) : address
-  if (value.length <= 12) return { head: value, middle: "", tail: "" }
-  return { head: value.slice(0, 7), middle: value.slice(7, -5), tail: value.slice(-5) }
-}
-
-/** `0xAbCdE…12345`: an L1 address cut like MetaMask cuts it. */
-export function shortL1Addr(address: string): string {
-  const { head, middle, tail } = l1AddressParts(address)
-  return middle ? `${head}…${tail}` : head
-}
+export { l1AddressParts, shortL1Addr } from "@obsidion/wallet-features/flows/l1Address"
 
 export { normalizeAmountInput as decimalInput, tokenAmount } from "@obsidion/front-core"
 
@@ -110,12 +96,12 @@ export function usdAtomic(atomic: bigint, decimals: number = DEFAULT_DECIMALS): 
 export const HIDDEN_BALANCE = "$••••••"
 
 /** One timestamp shape for every activity row, over front-core's date/time labels. */
-export function rowTimestamp(ms: number): string {
-  return `${formatDateLabel(ms)}, ${formatTimeLabel(ms)}`
+export function rowTimestamp(ms: number, now: number): string {
+  return `${formatDateLabel(ms, now)}, ${formatTimeLabel(ms)}`
 }
 
 /** `Just now` / `5m ago` / `2h ago` / `Yesterday` / `3d ago`; older rows read as a date. */
-export function relativeTimeLabel(ms: number, now = Date.now()): string {
+export function relativeTimeLabel(ms: number, now: number): string {
   const minutes = Math.floor((now - ms) / 60_000)
   if (minutes < 1) return "Just now"
   if (minutes < 60) return `${minutes}m ago`
@@ -123,5 +109,5 @@ export function relativeTimeLabel(ms: number, now = Date.now()): string {
   if (hours < 24) return `${hours}h ago`
   const days = Math.floor(hours / 24)
   if (days === 1) return "Yesterday"
-  return days < 7 ? `${days}d ago` : formatDateLabel(ms)
+  return days < 7 ? `${days}d ago` : formatDateLabel(ms, now)
 }

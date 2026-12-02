@@ -3,7 +3,7 @@
  * forwards to. The active deployment is used only for an address derived from it in this session; a
  * recorded SIPA is keyed by its own forwarding-table row's portal; anything else is unknown.
  */
-import { useCallback, useMemo, useSyncExternalStore } from "react"
+import { useCallback, useMemo } from "react"
 import {
   depositCapacityStore,
   sipaRecordRoute,
@@ -19,15 +19,13 @@ import {
   type PortalCapacityRegistry,
   type QueryEntry,
   type PortalCapacityState,
+  type ReadonlyStore,
   type TargetCapacity,
   type Session,
 } from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 
 const UNPROVEN = unprovenPortal("The portal this address forwards to can't be confirmed.")
-
-const noSubscribe = () => () => {}
-const noState = () => undefined
 
 export function useTargetCapacity(
   {
@@ -36,6 +34,7 @@ export function useTargetCapacity(
   }: Pick<Session, "sipaDeposits"> & {
     page: {
       config: Pick<PageChainConfig, "l1ChainId">
+      seconds: ReadonlyStore<number>
       capacity: PortalCapacityRegistry
       chain: Pick<ChainReads, "sipaPortalTerms"> & {
         capacityKey(rowToken?: string): QueryEntry<PortalCapacityKey>
@@ -59,10 +58,8 @@ export function useTargetCapacity(
   const current = targetKeyRead(activeKey, rowTerms, config.l1ChainId)
   const key = current?.key
   const store = useMemo(() => (key ? depositCapacityStore(page, key) : undefined), [key, page])
-  const state: PortalCapacityState | undefined = useSyncExternalStore(
-    store ? store.subscribe : noSubscribe,
-    store ? store.getState : noState,
-  )
+  useStore(store?.reads ?? UNREAD)
+  const state: PortalCapacityState | undefined = useStore(page.seconds, (at) => store?.state(at))
   const retry = useCallback(() => {
     if (store) void store.retry()
     else read?.refresh()

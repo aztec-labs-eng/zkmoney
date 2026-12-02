@@ -8,7 +8,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
-import { nextOperationId } from "@obsidion/sdk"
+import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
   trackSubmission,
@@ -23,7 +23,6 @@ import {
   type Requests,
   type Session,
   type SponsorParts,
-  RAIL_REGISTERED,
   RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
@@ -108,7 +107,7 @@ export function sendToContact(
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   // Correlates the TEE and prove benchmark legs → one tx_timing analytics event, and keys the
   // operation that is this send's record (there is no txHash until the wallet reaches Mining).
   const operationId = nextOperationId("send")
@@ -137,7 +136,7 @@ async function sendToContactFlow(
   },
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   onStage("resolving")
   const deps = { ...(await accountKitOf(session)), session, contacts: accountContacts(session) }
   const resolved = await resolveContact(session, args.tag)
@@ -152,12 +151,17 @@ async function sendToContactFlow(
   let added = false
   if (args.saveContact) {
     const unapproved = { ...contact, autoAdded: true }
-    added = (await deps.contacts.addOrMergeContact(unapproved).catch(console.warn)) === unapproved
+    added =
+      (await bestEffort("contact.unsaved", deps.contacts.addOrMergeContact(unapproved))) ===
+      unapproved
   }
   return sendResolved(op, deps, args, resolved.l2Address, onStage, reads).catch(async (err) => {
     // A send that may still land keeps the row; one that cannot takes back the row it added.
     if (added && !(err instanceof TxInFlightError)) {
-      await deps.contacts.removeEntry({ address: contact.address }).catch(console.warn)
+      await bestEffort(
+        "storage.unavailable",
+        deps.contacts.removeEntry({ address: contact.address }),
+      )
     }
     throw err
   })
@@ -170,7 +174,7 @@ async function sendResolved(
   l2Address: string,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads,
-): Promise<{ txHash: string }> {
+): Promise<{ txHash: string; contactUnsaved?: boolean }> {
   const contact = { name: args.tag, address: l2Address, verified: true, tag: args.tag }
   const [sponsor, token, resolveSpendMetadata] = await Promise.all([
     deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
@@ -238,9 +242,15 @@ async function sendResolved(
   const txHash = result.txHash
   onStage("submitting")
   // Paying someone makes them a contact whose requests show as a contact's.
-  if (args.saveContact) void deps.contacts.addEntry(contact).catch(console.warn)
-  else void deps.contacts.approveAutoAdded(l2Address).catch(console.warn)
-  return { txHash }
+  if (!args.saveContact) {
+    void bestEffort("contact.unsaved", deps.contacts.approveAutoAdded(l2Address))
+    return { txHash }
+  }
+  const saved = await bestEffort(
+    "contact.unsaved",
+    deps.contacts.addEntry(contact).then(() => true),
+  )
+  return saved ? { txHash } : { txHash, contactUnsaved: true }
 }
 
 /** A payment request to a contact, as its screen typed it. */
@@ -281,9 +291,7 @@ export async function requestFromContact(
     note: args.note,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
-  if (status.status === "failed") {
-    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
-  }
+  if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
   await session.requests.add({
     id: requestId,
@@ -336,9 +344,9 @@ export async function runContactPay(
   args: RunContactPayArgs,
   onStage: (stage: PayStage) => void,
   reads: ContactSendReads = READS,
-): Promise<{ txHash?: string }> {
+): Promise<{ txHash?: string; contactUnsaved?: boolean }> {
   if (args.mode === "send") {
-    const { txHash } = await sendToContact(
+    return sendToContact(
       args.session,
       {
         tag: args.tag,
@@ -353,7 +361,6 @@ export async function runContactPay(
       onStage,
       reads,
     )
-    return { txHash }
   }
   onStage("submitting")
   await requestFromContact(

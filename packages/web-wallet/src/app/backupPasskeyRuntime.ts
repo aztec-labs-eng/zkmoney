@@ -16,6 +16,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import type { ReadonlyStore } from "@obsidion/front-core"
@@ -24,6 +25,7 @@ import {
   type UpgradeStatus,
 } from "@obsidion/wallet-features/migration/upgradeState"
 import { linkFragmentOf } from "../ui/parts/activityView"
+import { handOffAccount } from "../session/session"
 
 /** Whether the user closed the passkey prompt or let it time out. */
 export function passkeyDeclined(error: unknown): boolean {
@@ -55,6 +57,7 @@ export const backupCreate =
   <T>(save: (creation: BackupPasskeyCreation) => Promise<T>, signal?: AbortSignal): Promise<T> =>
     trackBackupPasskeyAdd(
       session.page.analytics,
+      ceremonyClock(session.page),
       async (ceremony, observe) =>
         save(
           await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
@@ -113,9 +116,17 @@ const FRONT: BackupFlowFront = {
   credentialIdBytes: base64UrlToBytes,
 }
 
-/** The rotation flow's dependencies for the session and `owner`, over the web's pieces. */
+/**
+ * The rotation flow's dependencies for the session and `owner`, over the web's pieces: the re-root
+ * hands the page the two-key account.
+ */
 export function buildBackupFlowDeps(
-  input: Omit<BackupFlowInput, "front">,
+  input: Omit<BackupFlowInput, "front" | "switchAccount">,
 ): Promise<BackupFlowDeps> {
-  return backupFlowDeps({ ...input, front: FRONT })
+  const { session } = input
+  return backupFlowDeps({
+    ...input,
+    switchAccount: (account) => handOffAccount(session, account),
+    front: FRONT,
+  })
 }
