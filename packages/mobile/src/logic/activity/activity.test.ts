@@ -11,6 +11,7 @@ import {
   figure,
   groupByDay,
   matches,
+  returnsFromBackground,
   rowView,
   sheetHead,
   sheetStatus,
@@ -308,4 +309,16 @@ test("money received starts over after a read that is not complete, such as a sc
   const back = arrivalsAfter(rebuilding, read([into("b"), into("a")]), since)
   assert.equal(back.batches, 1)
   assert.equal(arrivalsAfter(back, read([into("c"), into("b"), into("a")]), since).batches, 2)
+})
+
+test("Wallet watches again after a return from the background, also through iOS's inactive", () => {
+  const states = (current: string, ...next: string[]) => {
+    const returned = returnsFromBackground(current)
+    return next.map(returned)
+  }
+  assert.deepEqual(states("active", "background", "active"), [false, true])
+  assert.deepEqual(states("active", "background", "inactive", "active"), [false, false, true])
+  // A Face ID prompt or Control Center goes inactive and back without leaving the front.
+  assert.deepEqual(states("active", "inactive", "active"), [false, false])
+  assert.deepEqual(states("background", "active", "inactive", "active"), [true, false, false])
 })

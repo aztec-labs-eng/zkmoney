@@ -2,7 +2,7 @@ import type { EngineActivity } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useState } from "react"
 import { AppState } from "react-native"
 import { useHaptic } from "@obsidion/mobile-ds"
-import { arrivalsAfter, type Arrivals } from "../logic/activity/activity"
+import { arrivalsAfter, returnsFromBackground, type Arrivals } from "../logic/activity/activity"
 
 /**
  * Plays success once for each batch of money received, and only while Wallet shows (`open`). Wallet
@@ -16,10 +16,9 @@ export function useMoneyReceivedHaptic(activity: EngineActivity | undefined, ope
     if (listed) setSince(Date.now())
   }, [listed])
   useEffect(() => {
-    let last = AppState.currentState
+    const returned = returnsFromBackground(AppState.currentState)
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active" && last === "background") setSince(Date.now())
-      last = state
+      if (returned(state)) setSince(Date.now())
     })
     return () => listener.remove()
   }, [])

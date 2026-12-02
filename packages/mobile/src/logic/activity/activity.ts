@@ -217,6 +217,21 @@ export interface Arrivals {
 }
 
 /**
+ * Tells, for each app state the phone reports from `current` on, whether the app just came back from
+ * the background, so Wallet watches from then. iOS can come back through inactive, and an inactive
+ * spell with no background, such as a Face ID prompt or Control Center, is no return.
+ */
+export function returnsFromBackground(current: string | null | undefined) {
+  let away = current === "background"
+  return (state: string) => {
+    if (state === "background") away = true
+    if (state !== "active" || !away) return false
+    away = false
+    return true
+  }
+}
+
+/**
  * The arrivals once the page lists `activity`, for a Wallet that started watching at `since`: its
  * launch, or the app's last return to the front. A transfer whose block is older than that arrived
  * while nobody looked, such as one the first scan after a launch files, so it plays nothing. A read
