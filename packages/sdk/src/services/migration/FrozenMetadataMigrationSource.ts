@@ -14,6 +14,7 @@ import type {
   MigrationSavedOperation,
   OxideEnvTuple,
 } from "@obsidion/core/types"
+import type { ErrorCode } from "@obsidion/core/errors"
 import { keccak256, parseAbi, toHex, type Address, type Hex } from "viem"
 import { sameAddress } from "../../oxide/address.js"
 import { OxideSipaIntent, sipaFactoryOf } from "../sipa/sipaGeneration.js"
@@ -137,28 +138,27 @@ export function refundedDeposits(
   )
 }
 
-/** A short user-facing message for one of oxide's `canMigrate` reasons. It names no amounts. */
-export function migrationSubsidyMessage(reason: string): string {
-  if (reason.includes("not frozen")) return "The old version is not closed yet."
-  if (reason.includes("below the subsidy minimum")) return "This amount is too small to move."
-  if (reason.includes("price feed")) return "Price data is out of date. Try again later."
-  if (reason.includes("balance")) return "The fund that pays for moves is low. Try again later."
-  if (reason.includes("pays nothing")) return "Moves are paused. Try again later."
-  return "Moves are not available now. Try again later."
+/** The code for one of oxide's `canMigrate` reasons; the wallet's catalog words it. */
+export function migrationSubsidyCode(reason: string): ErrorCode {
+  if (reason.includes("not frozen")) return "migration.sourceOpen"
+  if (reason.includes("below the subsidy minimum")) return "migration.amountBelowMinimum"
+  if (reason.includes("price feed")) return "migration.priceStale"
+  if (reason.includes("balance")) return "migration.subsidyLow"
+  if (reason.includes("pays nothing")) return "migration.subsidyPaused"
+  return "migration.subsidyUnavailable"
 }
 
 /**
  * The migration subsidy would not pay the relayer of this refund now, so no relayer is expected to
- * run it. `reasons` are oxide's raw `canMigrate` reasons; `messages` and the error message are
- * their short user-facing forms. It can clear by itself, for example when the price feed updates.
+ * run it. `reasons` are oxide's raw `canMigrate` reasons, which the error message joins; `codes`
+ * are their codes. It can clear by itself, for example when the price feed updates.
  */
 export class MigrationSubsidyNotReadyError extends Error {
-  readonly messages: string[]
+  readonly codes: ErrorCode[]
 
   constructor(readonly reasons: string[]) {
-    const messages = [...new Set(reasons.map(migrationSubsidyMessage))]
-    super(messages.join(" "))
-    this.messages = messages
+    super(reasons.join("; "))
+    this.codes = [...new Set(reasons.map(migrationSubsidyCode))]
     this.name = "MigrationSubsidyNotReadyError"
   }
 }

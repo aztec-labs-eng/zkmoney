@@ -5,6 +5,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./upgradeState"
+import { errorCatalog, type ErrorEntry } from "../errorCatalog"
 import { usdBalance } from "../format"
 
 /** Where a run stands, as the upgrade dialog says it. */
@@ -21,9 +22,20 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
   needsApproval: "Your upgrade needs your approval",
 }
 
+/** Why a waiting run waits, in the subsidy's words; undefined while it waits for registration. */
+export function upgradeWaitText(record: MetadataMigrationRecord | null): string | undefined {
+  if (record?.phase !== "waiting" || !record.waitReason?.length) return undefined
+  return record.waitReason
+    .map((code) => {
+      const entry: ErrorEntry = errorCatalog[code]
+      return entry.words
+    })
+    .join(" ")
+}
+
 /** Where a run stands: a waiting run says why, when it knows. */
 export function upgradePhaseText(record: MetadataMigrationRecord): string {
-  return (record.phase === "waiting" && record.waitReason) || upgradePhaseLabel[record.phase]
+  return upgradeWaitText(record) ?? upgradePhaseLabel[record.phase]
 }
 
 /** An upgrade run's name in activity, by the account it pays into. */

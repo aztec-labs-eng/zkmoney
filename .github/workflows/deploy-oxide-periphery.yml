@@ -373,8 +373,8 @@ jobs:
   resolver_image:
     name: Build and publish the resolver image
     needs: preflight
-    # Oxide's builder runner: the image build runs out of disk on a hosted one.
-    runs-on: [self-hosted, linux, x64, gantry-oxide-builder-6.0.0]
+    # A gantry runner: the image build runs out of disk on a hosted one.
+    runs-on: [self-hosted, linux, x64, gantry-aztec-6.0.0-8cpu-ondemand]
     environment: oxide-periphery-${{ inputs.target }}
     timeout-minutes: 60
     outputs:

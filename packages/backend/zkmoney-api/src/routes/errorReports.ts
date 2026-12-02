@@ -1,4 +1,5 @@
 import { Router, type RequestHandler } from "express"
+import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
 import rateLimit from "express-rate-limit"
 import { z } from "zod"
 
@@ -42,7 +43,7 @@ export const ErrorReportSchema = z.object({
         colno: z.int().min(0).optional(),
       }),
     )
-    .max(64)
+    .max(ERROR_REPORT_MAX_FRAMES)
     .optional(),
   context: z.string().max(64).optional(),
   session_id: z.string().max(64).optional(),

@@ -52,6 +52,7 @@ export class OldVersionWithdrawalStorage extends RecordStorage<OldVersionWithdra
       sortBy: (record) => record.startTime,
       label: "OldVersionWithdrawalStorage",
       strict: true,
+      retryLoadOnReadError: true,
     })
   }
 

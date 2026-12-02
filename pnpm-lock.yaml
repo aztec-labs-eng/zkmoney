@@ -168,6 +168,9 @@ importers:
       '@obsidion/l1-contracts':
         specifier: workspace:*
         version: link:../l1-contracts
+      '@obsidion/l1-sim':
+        specifier: workspace:*
+        version: link:../tooling/l1-sim
       '@obsidion/lint-config':
         specifier: workspace:*
         version: link:../lint-config

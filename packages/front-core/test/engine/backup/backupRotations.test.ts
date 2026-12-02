@@ -5,7 +5,6 @@ import {
   BACKUP_ROTATION_PHASES,
   RotationStrippedError,
   WalletError,
-  createBackupRotations,
   loadRecords,
   memoryBackend,
   openDatabase,
@@ -23,7 +22,9 @@ import {
   type BackupRotationRecord,
   type BackupRotationStored,
   type BackupRotations,
+  type RotationEvent,
 } from "../../../src/index.js"
+import { seededRotations } from "../../__test-helpers__/backupRotation"
 
 const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -124,7 +125,7 @@ function rotationsOver(entries = new Map<string, string>()) {
   return {
     entries,
     backend,
-    store: createBackupRotations({ db: openDatabase(backend).scoped(NS) }),
+    store: seededRotations(openDatabase(backend).scoped(NS)),
   }
 }
 
@@ -235,19 +236,23 @@ async function expectClosed(store: BackupRotations) {
   await expect(loadRecords(store.view)).rejects.toBeInstanceOf(WalletError)
   expect(store.view.get().failed).toBe(true)
   await expect(store.get(OWNER)).rejects.toBeDefined()
-  await expect(store.put(record())).rejects.toBeDefined()
-  await expect(store.update(OWNER, () => record())).rejects.toBeDefined()
-  await expect(store.removeIf(OWNER, () => true)).rejects.toBeDefined()
+  await expect(store.apply(OWNER, { type: "created", record: record() })).rejects.toBeDefined()
+  await expect(store.apply(OWNER, ABANDON)).rejects.toBeDefined()
 }
+
+/** The attempt's add ended while its record was written. */
+const ABANDON = { type: "abandoned", attemptId: "attempt-1", at: 2 } as const
 
 describe("createBackupRotations", () => {
   it("keeps one record per owner, whatever the owner's case", async () => {
     const { store } = rotationsOver()
-    await store.put(record())
-    await store.put(record({ phase: "signed", owner: OWNER.toLowerCase() }))
-    expect((await store.get(OWNER.toUpperCase().replace("0X", "0x")))?.phase).toBe("signed")
+    await store.apply(OWNER, { type: "created", record: record() })
+    const again = record({ attemptId: "attempt-2", owner: OWNER.toLowerCase() })
+    const second = await store.apply(OWNER.toLowerCase(), { type: "created", record: again })
+    expect(second.applied).toBe(false)
+    expect((await store.get(OWNER.toUpperCase().replace("0X", "0x")))?.attemptId).toBe("attempt-1")
     expect(await loadRecords(store.view)).toHaveLength(1)
-    await store.remove(OWNER)
+    await store.apply(OWNER.toLowerCase(), ABANDON)
     expect(await store.get(OWNER)).toBeNull()
   })
 
@@ -374,7 +379,9 @@ describe("createBackupRotations", () => {
     const { backend, store } = rotationsOver()
     await store.ready
     backend.failing.commits = true
-    await expect(store.put(record())).rejects.toBeInstanceOf(WalletError)
+    await expect(store.apply(OWNER, { type: "created", record: record() })).rejects.toBeInstanceOf(
+      WalletError,
+    )
     backend.failing.commits = false
     expect(await store.get(OWNER)).toBeNull()
   })
@@ -383,10 +390,10 @@ describe("createBackupRotations", () => {
     const { backend, store } = rotationsOver()
     await store.put(record())
     backend.failing.commits = true
-    await expect(store.remove(OWNER)).rejects.toBeInstanceOf(WalletError)
+    await expect(store.apply(OWNER, ABANDON)).rejects.toBeInstanceOf(WalletError)
     backend.failing.commits = false
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
-    await store.remove(OWNER)
+    await store.apply(OWNER, ABANDON)
     expect(await store.get(OWNER)).toBeNull()
   })
 
@@ -413,25 +420,36 @@ describe("createBackupRotations", () => {
 
   it("drops a record only while it still passes the check", async () => {
     const { store } = rotationsOver()
-    await store.put(record())
-    expect(await store.removeIf(OWNER, (current) => current.phase === "signed")).toBe(false)
+    await store.put(record({ phase: "signed" }))
+    expect(await store.apply(OWNER, ABANDON)).toMatchObject({
+      applied: false,
+      held: { phase: "signed" },
+    })
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
-    expect(await store.removeIf(OWNER, (current) => current.phase === "created")).toBe(true)
+    await store.put(record())
+    expect(await store.apply(OWNER, ABANDON)).toEqual({ held: null, applied: true })
     expect(await store.get(OWNER)).toBeNull()
-    expect(await store.removeIf(OWNER, () => true)).toBe(false)
+    expect(await store.apply(OWNER, ABANDON)).toEqual({ held: null, applied: false })
   })
 
   it("changes a record over what it holds, in one step", async () => {
     const { store } = rotationsOver()
     await store.put(record())
-    const next = await store.update(OWNER.toLowerCase(), (current) =>
-      current ? { ...current, phase: "signed" } : null,
-    )
-    expect(next?.phase).toBe("signed")
+    const signed = {
+      type: "signed",
+      attemptId: "attempt-1",
+      at: 2,
+      plan: record().plan!,
+      rotation: stored(),
+      fromBlock: 50,
+    } as const
+    const next = await store.apply(OWNER.toLowerCase(), signed)
+    expect(next).toMatchObject({ applied: true, held: { phase: "signed", updatedAt: 2 } })
     expect((await store.get(OWNER))?.phase).toBe("signed")
-    expect(await store.update(`0x${"99".repeat(20)}`, (current) => current)).toBeNull()
-    const kept = await store.update(OWNER, () => null)
-    expect(kept?.phase).toBe("signed")
+    const other = await store.apply(`0x${"99".repeat(20)}`, signed)
+    expect(other).toEqual({ held: null, applied: false })
+    const kept = await store.apply(OWNER, signed)
+    expect(kept).toMatchObject({ applied: false, held: { phase: "signed" } })
   })
 
   const covered = (send: object) => ({
@@ -448,24 +466,26 @@ describe("createBackupRotations", () => {
     ],
   ])("refuses to save a record the next load could not read: %s", async (_, over) => {
     const { entries, store } = rotationsOver()
-    await store.put(record())
     const bad = { ...record({ phase: "signed" }), ...over } as unknown as BackupRotationRecord
-    await expect(store.put(bad)).rejects.toBeInstanceOf(WalletError)
-    await expect(store.update(OWNER, () => bad)).rejects.toBeInstanceOf(WalletError)
-    expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")
+    await expect(store.apply(OWNER, { type: "created", record: bad })).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(await rotationsOver(entries).store.get(OWNER)).toBeNull()
   })
 
-  it("writes nothing when the change throws", async () => {
-    const { store } = rotationsOver()
-    const aborted = new AbortController()
-    aborted.abort()
-    await expect(
-      store.update(OWNER, () => {
-        aborted.signal.throwIfAborted()
-        return record()
-      }),
-    ).rejects.toBeDefined()
-    expect(await store.get(OWNER)).toBeNull()
+  it("refuses a change over a saved record the next load could not read, and keeps the record", async () => {
+    const { entries, store } = rotationsOver()
+    await store.put(record())
+    const signed = {
+      type: "signed",
+      attemptId: "attempt-1",
+      at: 2,
+      plan: record().plan!,
+      rotation: stored(),
+      fromBlock: 50n,
+    } as unknown as RotationEvent
+    await expect(store.apply(OWNER, signed)).rejects.toBeInstanceOf(WalletError)
+    expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")
   })
 
   it("shows each committed change in its view", async () => {
@@ -473,8 +493,8 @@ describe("createBackupRotations", () => {
     await loadRecords(store.view)
     const seen: number[] = []
     store.view.subscribe(() => seen.push(store.view.get().records.length))
-    await store.put(record())
-    await store.remove(OWNER)
+    await store.apply(OWNER, { type: "created", record: record() })
+    await store.apply(OWNER, ABANDON)
     expect(seen).toEqual([1, 0])
   })
 })

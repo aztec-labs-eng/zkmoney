@@ -9,6 +9,7 @@ import {
   type ServiceState,
 } from "@obsidion/front-core"
 import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
@@ -241,13 +242,13 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           if (cameFrom) setRefusal(cameFrom)
           return
         }
-        if (e instanceof Error && e.name === "NoPasskeySessionError") {
+        if (e instanceof WalletError && e.code === "account.noPasskeySession") {
           setToEnter(true)
           return
         }
         // The session moved while the prompt was open: its owner (a commit here, the guard's reload
         // after another tab's change) settles the screen.
-        if (e instanceof Error && e.name === "SessionChangedError") return
+        if (e instanceof WalletError && e.code === "account.sessionChanged") return
         // A record we hold no longer reproduces from this passkey: our own refusal row, with the
         // verdict that picks the copy.
         const verdict = mismatchVerdictOf(e)

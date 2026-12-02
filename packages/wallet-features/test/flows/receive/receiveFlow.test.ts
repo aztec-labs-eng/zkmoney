@@ -239,7 +239,7 @@ it("leaves a contact not sending when the build fails, with the build's code as 
 it("marks a contact still on a retired rollup as not upgraded, with no failure", async () => {
   const work = receiveWork([at(1)])
   const refusing: RequestContact = async ({ tag }) => {
-    throw new WalletError("contact.notUpgraded", `@${tag}`, { data: { tag } })
+    throw new WalletError("contact.notUpgraded", undefined, { data: { tag } })
   }
   const { flow, shown } = receiveScreen(work, undefined, undefined, refusing)
   await vi.advanceTimersByTimeAsync(0)

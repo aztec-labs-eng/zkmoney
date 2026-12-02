@@ -7,12 +7,8 @@
  * shows that itself and holds its code. Withdraw refunds an old version's funds to L1 before
  * anything else, since that needs none of them.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
-import {
-  balanceMovingCopy,
-  linkWaitsCopy,
-  savingsWaitsCopy,
-} from "./backupPasskey/backupPasskeyCopy"
 
 export type WalletAction =
   | "send"
@@ -113,15 +109,16 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
 }
 
 /**
- * What a press says for an action that waits on a backup passkey: the balance move, or an add that
- * has yet to switch the account. Nothing for any other verdict.
+ * The code a press shows for an action that waits on a backup passkey: the balance move, or an add
+ * that has yet to switch the account. Nothing for any other verdict.
  */
-export function actionWaitNotice(
+export function actionWaitCode(
   action: WalletAction,
   verdict: ActionVerdict,
-): { title: string; message: string } | undefined {
-  if (verdict === "moving") return balanceMovingCopy
-  if (verdict === "backup") return action === "savings" ? savingsWaitsCopy : linkWaitsCopy
+): ErrorCode | undefined {
+  if (verdict === "moving") return "backupPasskey.balanceMoving"
+  if (verdict === "backup")
+    return action === "savings" ? "backupPasskey.savingsWaits" : "backupPasskey.linkWaits"
   return undefined
 }
 

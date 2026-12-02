@@ -21,11 +21,18 @@ resolution.
 Anyone with a zk.money account can pay you using your tag. You never have to share a hexadecimal
 `0x` address, just your tag.
 
+On a phone, **Scan QR code** in Contacts opens your camera. Scan someone's zk.money code, or paste a
+link or @tag, and zk.money opens what it points to, such as a request to pay or a person to add as a
+contact. **Show my QR code** opens your own code instead.
+
 ### Ask a contact for a payment
 
 Asking a contact for an amount sends the request to their tag over XMTP, the messaging network
 zk.money uses for requests. They answer it with a normal payment, or they decline. Nothing moves
 until they pay.
+
+While you wait, the request shows in Activity and on the contact's page with **Remind**, which sends
+them a reminder, and **Cancel**, which takes the request back.
 
 Anyone who knows your tag can ask you for funds the same way. Requests from people who are not in
 your contacts go to a separate inbox, never to Activity or notifications, and you can turn them off
@@ -35,6 +42,12 @@ altogether in Settings; see [Settings](/docs/settings).
 
 A request link asks for an amount. You share it anywhere, and whoever opens it can pay, with or
 without a zk.money account. It carries no funds; it only asks.
+
+The Receive screen also shows the request as a QR code. Whoever scans it can pay from zk.money or
+from any Ethereum wallet, which sends to a deposit address the code carries; see
+[Deposit](/docs/deposit). Once it is paid, zk.money makes a new code with a new address.
+**Full screen** fills the screen with the code. **Save** and **Print** make a card for
+`yourtag.zk.money` instead, which never expires.
 
 ## How to send funds
 
@@ -56,13 +69,16 @@ Two things to watch for:
 
 ### To someone who does not have a zk.money wallet
 
-Send a payment link. Whoever opens the link can claim the funds it holds.
+Send a paylink: on the Send screen, choose **Send via paylink**. Whoever opens the link can claim
+the money it holds.
 
 1. **Choose the amount and a claim window** of 1, 7 or 30 days, 30 by default.
 2. **Confirm with your passkey.** The funds move into an escrow on Aztec, and zk.money shows you
    the link once the transaction lands.
-3. **Send the link.** The other person opens it and claims. They do not need a zk.money account:
-   they can claim into a zk.money balance, or straight out to an Ethereum address. A claim to an
+3. **Send the link.** The other person opens it and claims. When the link carries one of your
+   sponsored transactions, they need no zk.money account: they can claim into a zk.money balance,
+   or straight out to an Ethereum address for a fee. Otherwise they log in or sign up to zk.money
+   to claim. The Send screen says which applies before you create the link. A claim to an
    Ethereum address can pay a small tip to arrive sooner; see
    [Faster withdrawals](/docs/withdraw#faster-withdrawals).
 

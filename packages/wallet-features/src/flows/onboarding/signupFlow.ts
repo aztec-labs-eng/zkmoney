@@ -108,12 +108,7 @@ import {
   type SignInPage,
   type SignInSession,
 } from "./oxideOnboarding"
-import {
-  getClaimStatus,
-  isRegistrationStage,
-  NameTakenError,
-  type ClaimTagOutcome,
-} from "./tagClaim"
+import { getClaimStatus, isNameTaken, isRegistrationStage, type ClaimTagOutcome } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
 import {
@@ -776,6 +771,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await dropAccount()
     } catch (err) {
       io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
+      if (!signal.aborted) dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
     }
   }
 
@@ -1484,7 +1480,7 @@ export function openSignupFlow<P extends CreateTypes>(
       steerToInvite()
       return true
     }
-    if (!(err instanceof NameTakenError)) return false
+    if (!isNameTaken(err)) return false
     markAttempts("superseded")
     // The name is gone: the draft reopens the choice, with the refusal, for the account kept.
     choose(undefined)
@@ -1808,7 +1804,7 @@ export function openSignupFlow<P extends CreateTypes>(
       try {
         await replaceWith(keys, { replaced: current })
       } catch (err) {
-        if (!(err instanceof NameTakenError)) throw err
+        if (!isNameTaken(err)) throw err
         await closeRegistration(session, current, { type: "closed", outcome: "taken" })
       }
     })
