@@ -363,3 +363,5 @@ export function splitReads(
     stale: 60_000,
   })
 }
+
+export type SplitReads = ReturnType<typeof splitReads>

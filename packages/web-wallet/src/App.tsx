@@ -38,6 +38,7 @@ import { LinkViewScreen } from "./ui/paylink/LinkViewScreen/LinkViewScreen"
 import { ClaimRoute } from "./ui/paylink/PaylinkOnboardingScreen"
 import { NewLinkScreen } from "./ui/paylink/NewLinkScreen/NewLinkScreen"
 import { RequestLandingScreen } from "./ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { SplitLandingScreen } from "./ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { DonateLanding } from "./ui/donate/DonateLanding/DonateLanding"
 import { DonateScreen } from "./ui/donate/DonateScreen/DonateScreen"
 import { DonationLookup } from "./ui/donate/DonationLookup/DonationLookup"
@@ -428,6 +429,27 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                               path={path}
                               element={
                                 <RequestLandingScreen
+                                  node={services.node}
+                                  chainIdentity={
+                                    activeTab.pxeBoot.kind === "pxe"
+                                      ? activeTab.pxeBoot.identity
+                                      : undefined
+                                  }
+                                />
+                              }
+                            >
+                              <Route element={<BootHold />}>
+                                <Route index element={<OnboardingScreen embedded />} />
+                              </Route>
+                            </Route>
+                          ))}
+                          {/* A split bill's link: a payer picks their share and pays it. */}
+                          {["split", "s"].map((path) => (
+                            <Route
+                              key={path}
+                              path={path}
+                              element={
+                                <SplitLandingScreen
                                   node={services.node}
                                   chainIdentity={
                                     activeTab.pxeBoot.kind === "pxe"

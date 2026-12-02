@@ -54,6 +54,8 @@ import {
   type RegistryTagResolution,
   type TagResolver,
   type DepositTokens,
+  type FoundPayDetails,
+  type FoundSplit,
   depositQuotes,
   loadDepositTokens,
   recordedRowToken,
@@ -386,6 +388,10 @@ export interface PageLoaders {
   donationTotal: (recipient: Address) => Promise<DonationTotal>
   /** A tag's Registry resolution. */
   resolveTag: TagResolver
+  /** A split by the seed its link carries (0x-hex). */
+  split: (seed: string) => Promise<FoundSplit | null>
+  /** A requester's pay-details record by the seed a link carries (0x-hex). */
+  payDetails: (seed: string) => Promise<FoundPayDetails | null>
 }
 
 /** How often a shown donation total is read again. */

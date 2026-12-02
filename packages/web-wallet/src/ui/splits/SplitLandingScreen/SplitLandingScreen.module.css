@@ -1,0 +1,14 @@
+/* A detail's value with its copy button beside it. */
+.value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.copy {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  border-radius: var(--radius-8, 8px);
+}

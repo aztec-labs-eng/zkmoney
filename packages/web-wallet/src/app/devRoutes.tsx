@@ -17,6 +17,7 @@ import { useOpened } from "../ui/parts/useScreenFlow"
 import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
+import { SplitLandingScreen } from "../ui/splits/SplitLandingScreen/SplitLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { onboardingMockLinks } from "./onboardingMockLinks"
@@ -38,6 +39,7 @@ const claimName = claimChosenName(askRules)
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
 const PAY = "Pay a request"
+const SPLIT = "Pay a split"
 
 const DEPOSIT_MOCKS = {
   "landing-empty": { group: "Landing", about: "New address only, no saved wallets" },
@@ -221,6 +223,9 @@ const PAY_MOCKS = {
   "pay-bridge-failed": { group: PAY, about: "The bridge didn't go through: Try again" },
   "pay-bridge-expired": { group: PAY, about: "Expired before it filled: Try again" },
   "pay-bridge-refunded": { group: PAY, about: "Refunded on the origin chain: Try again" },
+  "split": { group: SPLIT, about: "Same amounts, an open place, two paid (try ?tag=)" },
+  "split-own": { group: SPLIT, about: "Own amounts, no open place: ask to be added" },
+  "split-settled": { group: SPLIT, about: "Everyone has paid their share" },
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
@@ -315,6 +320,15 @@ export function DevMock({
   if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
+  if (screens.split)
+    return (
+      <SplitLandingScreen
+        node={node}
+        chainIdentity={screens.split.chainIdentity}
+        seed={screens.split.seed}
+        reports={screens.split.reports}
+      />
+    )
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
 }
 

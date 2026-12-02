@@ -34,13 +34,13 @@ import {
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
-import { l1Transport, type WebWalletConfig } from "../../../config/env"
-import { useAnalytics, type Analytics } from "../../../lib/analytics"
+import { l1Transport } from "../../../config/env"
+import { useAnalytics } from "../../../lib/analytics"
 import { usdBalance } from "../../parts/format"
 import { useBack, useLinkSharing } from "../../parts/hooks"
 import { BootSplash, usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { enteredIdentity } from "../../../session/account"
-import { identityReads, verifiedIdentity } from "../../../session/chainIdentity"
+import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
@@ -53,7 +53,7 @@ import {
   openAccountlessRequestFlow,
   openSignedInRequestFlow,
 } from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
-import { refusesRequester, type PayProblem } from "@obsidion/wallet-features/requests/payProblem"
+import { payProblemCopy, refusesRequester } from "@obsidion/wallet-features/requests/payProblem"
 import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
@@ -63,12 +63,6 @@ import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 
-function problemCopy(problem: PayProblem, tag: string): string {
-  return problem === "notUpgraded"
-    ? recipientNotUpgradedCopy.payPageHint
-    : fmt(copy.problems[problem], { tag })
-}
-
 function tagWarningCopy(warning: TagWarning, tag: string): string {
   return fmt(copy.tagWarning, {
     warning:
@@ -76,21 +70,6 @@ function tagWarningCopy(warning: TagWarning, tag: string): string {
         ? recipientNotUpgradedCopy.title(tag)
         : fmt(copy.tagWarnings[warning], { tag }),
   })
-}
-
-/**
- * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
- * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
- */
-async function rollupAddressOf(
-  analytics: Analytics,
-  { config, chain }: { config: WebWalletConfig; chain: { l1Client(): PublicClient } },
-  node: AztecNode,
-  identity?: ChainIdentity,
-): Promise<string> {
-  if (identity) return identity.rollupAddress
-  const reads = identityReads(config, chain.l1Client(), node)
-  return (await verifiedIdentity(analytics, config, reads)).rollupAddress
 }
 
 /** A short link's fragment is looked up on chain first and replaced by the request it stands for. */
@@ -268,7 +247,7 @@ function SignedInRequest({
         <PaySummary packet={packet} />
         <p className="ww-paylink-summary__caption">
           {landing.kind === "problem"
-            ? problemCopy(landing.problem, packet.requesterTag)
+            ? payProblemCopy(landing.problem, packet.requesterTag)
             : copy.openFailed}
         </p>
       </div>
@@ -449,7 +428,7 @@ function AccountlessRequest({
 
         {state.kind === "problem" ? (
           <p className="ww-paylink-summary__caption">
-            {problemCopy(state.problem, packet.requesterTag)}
+            {payProblemCopy(state.problem, packet.requesterTag)}
           </p>
         ) : (
           <>

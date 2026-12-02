@@ -185,7 +185,7 @@ export interface AccountlessRequestFlow {
 }
 
 /** The packet's payee, token and amount, or why the payer can't pay it. */
-async function resolvePanel({
+export async function resolvePanel({
   page,
   packet,
   standing,
