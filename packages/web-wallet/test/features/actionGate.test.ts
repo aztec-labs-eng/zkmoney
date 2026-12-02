@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
 import { closeTestSession, pageRoot } from "../support/page"
 import { setIdentity } from "../support/identity"
 import type { WalletAction as Action } from "@obsidion/wallet-features/actionGate"
-import { memoryStore } from "@obsidion/front-core"
+import { loadRecords, memoryStore } from "@obsidion/front-core"
 
 vi.mock(
   "../../../wallet-features/src/flows/registration/useOpenRegistration",
@@ -34,6 +34,7 @@ let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   session = openTestSession()
   await setIdentity({ address: "0xabc", handle: "taga" })
+  await loadRecords(session.rotationMarks.view)
 })
 afterEach(closeTestSession)
 
@@ -118,7 +119,8 @@ describe("starting an action from a press", () => {
     "a claim after a failed check, with a record that reads %s, is %s",
     async (record, verdict) => {
       setUpgradeStatus({ state: "failed", registration: false })
-      expect(await claimVerdictNow(lockPage, "0xabc", null, false, record)).toBe(verdict)
+      const lock = { page: lockPage, rotationMarks: session.rotationMarks }
+      expect(await claimVerdictNow(lock, "0xabc", null, false, record)).toBe(verdict)
     },
   )
 

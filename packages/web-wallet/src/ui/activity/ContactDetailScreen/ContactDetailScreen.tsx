@@ -314,7 +314,7 @@ function ContactDetail() {
         requestDraft.note,
       )
       if (!row) {
-        showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
+        showReportableError(new WalletError("request.invalidAmount"), "contact:request-compose")
         return
       }
       await session.requests.add(row)

@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { BackupKeyCreation, PrfSlot } from "@obsidion/core/types"
 import {
   type PasskeyAssertResult,
@@ -17,6 +18,7 @@ import {
   backupCreationFacts,
   backupPrfFrom,
   backupProviderAllowed,
+  sameBackupManager,
 } from "./rules/backupAdmission.js"
 import { prfSalts } from "./derivation.js"
 import type { DevicePosture } from "./browser/devicePosture.js"
@@ -440,6 +442,8 @@ export type BackupPasskeyCreationOptions = {
   userAgent?: UserAgentInfo
   /** Where the settings picker said the backup will live; absent sends a phone's request. */
   choice?: BackupAddChoice
+  /** The sign-up passkey's id: a backup in the same manager is lost with it, so it is refused. */
+  signUpAaguid?: string
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** A test seam; production reads `BACKUP_CANDIDATES`. */
@@ -554,6 +558,10 @@ export async function runBackupPasskeyCreation(
       })
     }
 
+    if (sameBackupManager(options.signUpAaguid, { aaguid: created.aaguid, securityKey })) {
+      throw new BackupPasskeyRefusedError("same-manager", refusal)
+    }
+
     let read = backupPrfFrom(created)
     let userVerified = created.userVerified
     let chained: PasskeyAssertResult | undefined
@@ -607,22 +615,22 @@ export async function runBackupPasskeyCreation(
  */
 function forgetCredential(rpId: string, credentialId: string): void {
   // The lookup is inside the guard too: an accessor-shaped API could throw on the read itself,
-  // and nothing here may replace the refusal the caller is about to see.
-  try {
-    const api = (
-      globalThis as {
-        PublicKeyCredential?: {
-          signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+  // and nothing here may replace the refusal the caller is about to see. The ask goes out at once:
+  // the async wrapper only turns a throw into a logged rejection.
+  void bestEffort(
+    "unknown",
+    (async () => {
+      const api = (
+        globalThis as {
+          PublicKeyCredential?: {
+            signalUnknownCredential?: (o: { rpId: string; credentialId: string }) => Promise<void>
+          }
         }
-      }
-    ).PublicKeyCredential
-    if (typeof api?.signalUnknownCredential !== "function") return
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    void Promise.resolve(api.signalUnknownCredential({ rpId, credentialId })).catch(() => {})
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  } catch {
-    // Nothing to do: the refusal stands on its own.
-  }
+      ).PublicKeyCredential
+      if (typeof api?.signalUnknownCredential !== "function") return
+      await api.signalUnknownCredential({ rpId, credentialId })
+    })(),
+  )
 }
 
 /**

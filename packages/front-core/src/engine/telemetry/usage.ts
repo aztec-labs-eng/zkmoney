@@ -4,7 +4,7 @@
  * `Usage` from where it posts and what it is, and keeps its own events, props and words.
  */
 import { sha256 } from "@noble/hashes/sha2"
-import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, scrubErrorText, WalletError } from "@obsidion/core/errors"
 import type { DeviceStash, TelemetryProps } from "../page/page"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 
@@ -171,21 +171,18 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
   const enabled = () => !!url && live() && consentGranted()
   const sessionId = () => deriveId(SID_DOMAIN, baseId())
 
-  /** Fire-and-forget POST; keepalive survives page unload. Analytics must never break the app. */
+  /** Fire-and-forget POST; keepalive survives page unload. A failed send is logged, never thrown. */
   const post = (path: string, body: Record<string, unknown>, init: RequestInit = {}): void => {
-    try {
-      void fetch(`${url}${path}`, {
+    void bestEffort(
+      "unknown",
+      fetch(`${url}${path}`, {
         method: "POST",
         keepalive: true,
         headers: BODY_TYPE,
         body: JSON.stringify(body),
         ...init,
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      }).catch(() => {})
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Never let analytics break the app.
-    }
+      }),
+    )
   }
 
   return {
@@ -195,43 +192,47 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
     enabled,
     sessionId,
     reportId: () => deriveId(RID_DOMAIN, baseId()),
+    // Optional analytics must never break the wallet action that fired it.
     event(event, props) {
-      try {
-        if (!enabled()) return
-        post("/events", {
-          event,
-          session_id: sessionId(),
-          platform,
-          app_version: appVersion,
-          props,
-        })
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // Optional analytics must never break the wallet action that fired it.
-      }
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/events", {
+            event,
+            session_id: sessionId(),
+            platform,
+            app_version: appVersion,
+            props,
+          })
+        },
+        undefined,
+      )
     },
     signupEvent(event, props) {
-      try {
-        if (!url || !live()) return
-        // The cookie stays off: a ping that must carry nothing identifying.
-        post(
-          "/events",
-          { event, platform: signupPlatform, app_version: appVersion, props },
-          { credentials: "omit" },
-        )
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // Optional analytics must never break the wallet action that fired it.
-      }
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!url || !live()) return
+          // The cookie stays off: a ping that must carry nothing identifying.
+          post(
+            "/events",
+            { event, platform: signupPlatform, app_version: appVersion, props },
+            { credentials: "omit" },
+          )
+        },
+        undefined,
+      )
     },
     paylinkEvent(event) {
-      try {
-        if (!enabled()) return
-        post("/paylink-events", { ...event, app_version: appVersion })
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      } catch {
-        // Same guarantee as `event`.
-      }
+      bestEffortSync(
+        "unknown",
+        () => {
+          if (!enabled()) return
+          post("/paylink-events", { ...event, app_version: appVersion })
+        },
+        undefined,
+      )
     },
     async report({ title, message, error, context, env, origin }) {
       if (!live()) return true

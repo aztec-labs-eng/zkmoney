@@ -6,6 +6,8 @@
 # Registry. AWS-managed material — the key never exists outside KMS, so there is no import ceremony
 # and no offline copy to custody. Registry-authorize the derived address (kms-eoa-address.mjs)
 # before the service runs.
+data "aws_caller_identity" "account_service" {}
+
 locals {
   # One definition: the ALB rule, the CloudFront alias, the DNS record, and the published fact must
   # never disagree about where account-service answers.
@@ -18,6 +20,12 @@ module "account_service_domain_owner" {
 
   name        = "${local.name_prefix}-account-service-domain-owner"
   description = "account-service domainOwner — signs EIP-712 NameClaim. AWS-managed secp256k1; Registry-authorize the derived address (kms-eoa-address.mjs)."
+
+  denied_signing_principal_arns = var.env == "prod" ? [
+    "arn:aws:iam::${data.aws_caller_identity.account_service.account_id}:role/github-actions-oxide-periphery-prod",
+    "arn:aws:iam::${data.aws_caller_identity.account_service.account_id}:role/zkmoney-*",
+    "arn:aws:iam::${data.aws_caller_identity.account_service.account_id}:role/oxide-otel-collector-*",
+  ] : []
 
   tags = { component = "account-service", role = "domain-owner" }
 }

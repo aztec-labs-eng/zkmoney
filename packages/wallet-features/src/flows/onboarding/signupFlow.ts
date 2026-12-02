@@ -14,12 +14,10 @@ import {
   clearTicketSignup,
   closeRegistration,
   collectOnboardingKeys,
-  commitRegistrationProverTip,
   completeTicketSignupAccount,
   createAccount,
   currentRegistration as latestOpenRegistration,
   drawTag,
-  feeField,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
@@ -51,13 +49,12 @@ import {
   type Task,
   type TelemetryProps,
   type TicketDeviceKeys,
-  type TicketSignupStash,
   TxInFlightError,
-  updateTicketSignup,
   valueOf,
   WalletError,
   type WalletPlatform,
   within,
+  STAGE_NOTHING,
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { failureCode } from "../../failureCode"
@@ -88,7 +85,12 @@ import {
   viewLink,
   type SponsoredPaylinkDeps,
 } from "../paylink/sponsoredPaylink"
-import { ticketActivation, ticketSignupRegistration } from "../paylink/ticketContinuation"
+import { linkDeposit } from "../../paylink/linkDeposit"
+import {
+  commitTicketSpeed as commitSpeed,
+  ticketActivation,
+  ticketSignupRegistration,
+} from "../paylink/ticketContinuation"
 import { rememberReissuedClaim } from "../registration/receivedClaims"
 import { abandonPendingRegistration } from "../registration/abandonRegistration"
 import { runDetectionTick, type DetectionDeps } from "../registration/registrationDetection"
@@ -103,7 +105,6 @@ import {
   isRegistrationStage,
   NameTakenError,
   type ClaimTagOutcome,
-  type LinkDeposit,
 } from "./tagClaim"
 import { prewarmGoldenTicket } from "./goldenTicket"
 import { classifyCreateFailure, type CreateAttempt, type CreateTypes } from "./createFailure"
@@ -247,19 +248,6 @@ export interface SignupInputs<P extends CreateTypes = CreateTypes> {
   /** The owner `/enter` checked a bound grant for. */
   boundGrantOwner?: string
   next?: string
-}
-
-/** A `paid` marker's link, with the tip its split committed: it pays the deposit it covers. */
-function linkDeposit(marker: TicketSignupStash | null): LinkDeposit | undefined {
-  if (!marker?.paid || marker.amount === undefined) return undefined
-  return {
-    fragment: marker.fragment,
-    amount: BigInt(marker.amount),
-    proverTip: BigInt(marker.proverTip ?? 0),
-    ...(marker.speed ? { speed: marker.speed } : {}),
-    ...(marker.withdrawalFee !== undefined ? { withdrawalFee: marker.withdrawalFee } : {}),
-    ...(marker.senderTag ? { senderTag: marker.senderTag } : {}),
-  }
 }
 
 /** Dev preview only: a claim and record the deposit panel renders, never written anywhere. */
@@ -556,12 +544,16 @@ export function openSignupFlow<P extends CreateTypes>(
     op = restart(op)
     const { signal } = op
     dispatch({ type: "claiming" })
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1944
-    const timer = setTimeout(() => {
+    const { now, seconds } = session.page
+    const due = now() + 200_000
+    let wait: (() => void) | undefined = seconds.subscribe(() => {
+      if (seconds.get() < due) return
+      wait?.()
+      wait = undefined
       dispatch({ type: "opEnded" })
       enterWallet()
-    }, 200000)
-    signal.addEventListener("abort", () => clearTimeout(timer))
+    })
+    signal.addEventListener("abort", () => wait?.(), { once: true })
   }
 
   const logIn = () => {
@@ -799,6 +791,7 @@ export function openSignupFlow<P extends CreateTypes>(
       // An unreadable attempt leaves the original error, shown below.
       if (fromPaylink)
         bestEffortSync(
+          "unknown",
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
           undefined,
         )
@@ -847,19 +840,8 @@ export function openSignupFlow<P extends CreateTypes>(
       tapped = latest().ticketSpeed?.decision
       return command(...args)
     }
-  /** A tap's speed: the stash keeps it until the terms take it, then the terms. */
-  const commitTicketSpeed = async (decided: SpeedDecision | undefined) => {
-    if (!decided) return
-    const { tip, speed, withdrawalFee } = decided
-    updateTicketSignup(platform.storage.tabStash, {
-      proverTip: tip.toString(),
-      speed,
-      ...feeField(withdrawalFee),
-    })
-    const rec = record()
-    if (rec)
-      await commitRegistrationProverTip(session.registrations, rec, tip, speed, withdrawalFee)
-  }
+  const commitTicketSpeed = async (decided: SpeedDecision | undefined) =>
+    commitSpeed(platform.storage.tabStash, session.registrations, record(), decided)
 
   /**
    * A new ticket signup creates a passkey; an interrupted one recovers only its bound account.
@@ -1113,12 +1095,16 @@ export function openSignupFlow<P extends CreateTypes>(
     }
     const confirmed = rec?.phase === "confirmed"
     try {
-      await platform.session.saveIdentity(session.page, {
-        handle: tag,
-        address,
-        claimedAt: session.page.now(),
-        ...(rec && !confirmed ? { pending: true } : {}),
-      })
+      await platform.session.saveIdentity(
+        session.page,
+        {
+          handle: tag,
+          address,
+          claimedAt: session.page.now(),
+          ...(rec && !confirmed ? { pending: true } : {}),
+        },
+        STAGE_NOTHING,
+      )
     } catch (e) {
       failedEntry = () => enter(tag, live)
       dispatch({ type: "entry", failed: true })
@@ -1552,7 +1538,7 @@ export function openSignupFlow<P extends CreateTypes>(
       return true
     } catch (err) {
       // An unreadable attempt keeps the saved one, and the restart error shows.
-      const attempt = bestEffortSync(readTicketAttempt, s().ticketAttempt)
+      const attempt = bestEffortSync("unknown", readTicketAttempt, s().ticketAttempt)
       fastRefusals = 0
       dispatch({ type: "ticketAttempt", attempt, error: err })
       return false

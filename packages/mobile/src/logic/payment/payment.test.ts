@@ -615,9 +615,9 @@ test("a payment an earlier page left holds the next one and the balance, and giv
 
 test("a payment names its payee by @tag, a saved wallet's name, else the short address", () => {
   const address = "0x2823b9e3b8e5a1c6c0f4d1f6f0b7a9e2d4c552CE"
-  const wallets = [{ address: address.toLowerCase(), name: "Meta Test" }]
-  assert.equal(payeeOf({ tag: "ada" }, wallets), "@ada")
-  assert.equal(payeeOf({ address }, wallets), "Meta Test")
+  const l1Wallets = [{ address: address.toLowerCase(), name: "Meta Test" }]
+  assert.equal(payeeOf({ tag: "ada" }, l1Wallets), "@ada")
+  assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
   assert.equal(payeeOf({ address }), shortAddress(address))
   assert.equal(payeeOf({}), undefined)
 })

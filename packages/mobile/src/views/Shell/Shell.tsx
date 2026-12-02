@@ -10,6 +10,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
@@ -93,6 +94,8 @@ interface Props {
   /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
   remembered?: string
   onForget(): void
+  /** Present for a guest, who has no account: the account button logs in. */
+  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
@@ -132,6 +135,7 @@ export function Shell({
   onSignOut,
   remembered,
   onForget,
+  onLogIn,
   onLeaveDemo,
   menu,
   onMenu,
@@ -162,17 +166,27 @@ export function Shell({
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(copy.logOutConfirm.title, undefined, [
-      { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
-      {
-        text: copy.logOut,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          onSignOut()
+    if (account?.registering) {
+      Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
+        { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    Alert.alert(
+      account?.unregistered ? copy.logOutLost.title : copy.logOutConfirm.title,
+      account?.unregistered ? copy.logOutLost.body(account.tag) : undefined,
+      [
+        { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
+        {
+          text: copy.logOut,
+          style: "destructive",
+          onPress: () => {
+            answered()
+            onSignOut()
+          },
         },
-      },
-    ])
+      ],
+    )
   }
   const topBar = (
     scrolled: boolean,
@@ -183,6 +197,15 @@ export function Shell({
       {searching ? null : !account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
+        ) : onLogIn ? (
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.logIn}
+            onPress={onLogIn}
+          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
@@ -202,7 +225,7 @@ export function Shell({
         key={account?.tag}
         engine={engine}
         contacts={account?.contacts?.all ?? NONE}
-        wallets={account?.contacts?.wallets ?? NONE}
+        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
         recent={account?.contacts?.complete ? account.contacts.recent : undefined}
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
@@ -281,8 +304,9 @@ export function Shell({
 /**
  * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
- * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen without scrolling, so a
- * chat's head and Send stay put while its own list scrolls.
+ * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
+ * rename form over a small phone's keyboard, and then keeps its foot in view.
  */
 function Page({
   bare,
@@ -311,6 +335,8 @@ function Page({
   const [scrolled, setScrolled] = useState(false)
   const [searching, setSearching] = useState(false)
   const endedAt = useRef(0)
+  const fixedScroll = useRef<ScrollViewInstance>(null)
+  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
   const body = [
     styles.pageBody,
     {
@@ -346,7 +372,17 @@ function Page({
           {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
         >
-          <View style={[body, styles.page]}>{content}</View>
+          <ScrollView
+            ref={fixedScroll}
+            style={styles.page}
+            contentContainerStyle={body}
+            alwaysBounceVertical={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={toEnd}
+            onContentSizeChange={toEnd}
+          >
+            {content}
+          </ScrollView>
         </KeyboardAvoidingView>
       ) : (
         <ScrollView

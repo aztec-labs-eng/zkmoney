@@ -24,7 +24,10 @@ contract TokenJarThresholdSetter {
   /// @dev No one can pay this threshold, so the jar is closed.
   uint256 internal constant CLOSED = type(uint256).max;
 
-  uint256 internal constant MAX_CHECKPOINT_AGE = 15 minutes;
+  /// @dev When the jar reopens, one release takes every fee that arrived while it was closed, for one threshold.
+  /// A stale price only makes each release a little wrong. Thus, the limit must be long enough that only an outage
+  /// closes the jar.
+  uint256 internal constant MAX_CHECKPOINT_AGE = 30 minutes;
   uint256 internal constant ETH_USD_HEARTBEAT = 1 hours;
 
   /// @dev Each write cancels the releases that are pending, so the contract does not write a smaller change.

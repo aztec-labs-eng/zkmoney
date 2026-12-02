@@ -24,7 +24,7 @@ import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/us
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { errorCopy } from "../../../errors/catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { PrintedCard, printedCodeHost, useSaveCard } from "../PrintedCard/PrintedCard"
 import { CODE_LOGO, ReceiveCodeCard, ReceivePaid } from "../ReceiveCodeFace"
@@ -32,9 +32,12 @@ import { RequestContactPicker } from "../RequestContactPicker/RequestContactPick
 import { openReceiveFlow } from "@obsidion/wallet-features/flows/receive/receiveFlow"
 import { shownPayment } from "@obsidion/wallet-features/flows/receive/watchRequestPayment"
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
+import copy from "@obsidion/wallet-features/receive/ReceiveScreen/ReceiveScreen.copy"
+import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
+import { reloadPage } from "../../../platform/storage/walletStorage"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Dev demo: Receive's code with no wallet. A production build drops it and its import. */
@@ -56,6 +59,7 @@ export function ReceiveScreen() {
   const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
   const awaitingActivation = useRegistrationDepositOwed(session)
+  const registrationsUnread = useStore(session.registrations.view, (view) => view.failed)
   const contacts = useContactDirectory()
   const tag = useStore(session.identity, (identity) => identity.value?.handle)
   const codes = session.receiveCodes
@@ -75,9 +79,14 @@ export function ReceiveScreen() {
   )
   const shortLink = useShortRequestLink(session, code)
   const publishing = shortLink.status === "publishing"
-  const { copied, copy, share } = useLinkSharing(
+  const {
+    copied,
+    copy: copyLink,
+    share,
+  } = useLinkSharing(
+    session.page,
     shortLink.url,
-    "Pay me",
+    copy.shareTitle,
     requestShareText(code?.amount ?? 0),
   )
   const [full, setFull] = useState(false)
@@ -98,13 +107,12 @@ export function ReceiveScreen() {
   const enterFull = () => {
     handOut()
     setFull(true)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    document.documentElement.requestFullscreen?.().catch(() => {})
+    const entering = document.documentElement.requestFullscreen?.()
+    if (entering) void bestEffort("unknown", entering)
   }
   const exitFull = () => {
     setFull(false)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    if (document.fullscreenElement) void bestEffort("unknown", document.exitFullscreen())
   }
   // A payment closes full screen onto the paid state; the next code shows only after Show code.
   useDomEffect(() => {
@@ -168,10 +176,7 @@ export function ReceiveScreen() {
       if (e instanceof WalletError && e.code === "contact.notUpgraded") {
         setSendHint(recipientNotUpgradedCopy.requestHint(contact))
       } else {
-        setSendError(
-          // eslint-disable-next-line local/message-in-state -- ZKM-1895
-          errorCopy(e) ?? (e instanceof Error ? e.message : "Couldn't send the request"),
-        )
+        setSendError(errorCopy(e) ?? copy.sendFailed)
       }
       setSending(undefined)
     }
@@ -194,20 +199,31 @@ export function ReceiveScreen() {
     <ReceivePaid payment={payment} next={code} onShowCode={flow.showCode} />
   ) : awaitingActivation || !tag ? (
     <div className="ww-receive__card">
-      <span className="ww-receive__eyebrow">Scan to pay</span>
+      <span className="ww-receive__eyebrow">{receiveCodeCopy.scanToPay}</span>
       <button
         type="button"
         className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
         onClick={() => navigate("/deposit")}
       >
-        Your code shows once your name is active.
+        {copy.notActive}
+      </button>
+    </div>
+  ) : registrationsUnread ? (
+    <div className="ww-receive__card">
+      <span className="ww-receive__eyebrow">{receiveCodeCopy.scanToPay}</span>
+      <button
+        type="button"
+        className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
+        onClick={() => void reloadPage()}
+      >
+        {receiveCodeCopy.unread}
       </button>
     </div>
   ) : (
     <>
       <section className="ww-request-form">
         <label className={`zkm-field${amountProblem ? " zkm-field--error" : ""}`}>
-          <span className="zkm-field__label">Amount</span>
+          <span className="zkm-field__label">{copy.amount}</span>
           <span
             className="zkm-field__box ww-request-form__amount"
             data-shake={shake || undefined}
@@ -217,26 +233,26 @@ export function ReceiveScreen() {
             <input
               ref={amountInput}
               className="zkm-field__input"
-              aria-label="Amount"
+              aria-label={copy.amount}
               placeholder="0.00"
               inputMode="decimal"
               value={form.amount}
               onChange={(e) => flow.setAmount(e.target.value.replace(/^\$/, ""))}
             />
-            <span className="ww-request-form__unit">USD</span>
+            <span className="ww-request-form__unit">{copy.unit}</span>
           </span>
           {amountProblem && <span className="zkm-field__error">{amountProblem}</span>}
         </label>
         <label className="zkm-field">
           <span className="zkm-field__label ww-request-form__label">
-            Note <i>Optional</i>
+            {copy.note} <i>{copy.optional}</i>
           </span>
           <span className="zkm-field__box">
             <input
               className="zkm-field__input"
-              aria-label="Note"
+              aria-label={copy.note}
               maxLength={PAYMENT_REQUEST_NOTE_MAX_LEN}
-              placeholder="What's it for?"
+              placeholder={copy.notePlaceholder}
               value={form.note}
               onChange={(e) => flow.setNote(e.target.value)}
             />
@@ -244,10 +260,10 @@ export function ReceiveScreen() {
         </label>
         {form.failed && <span className="ww-receive__error">{receiveCodeCopy.notUpdated}</span>}
       </section>
-      <span className="ww-receive__who">Who from?</span>
-      <div className="ww-request-who" role="tablist" aria-label="Who from" data-who={who}>
-        {tab("contact", "A contact", "person")}
-        {tab("anyone", "Anyone", "link")}
+      <span className="ww-receive__who">{copy.whoFrom}</span>
+      <div className="ww-request-who" role="tablist" aria-label={copy.whoFromLabel} data-who={who}>
+        {tab("contact", copy.aContact, "person")}
+        {tab("anyone", copy.anyone, "link")}
       </div>
       {who === "anyone" ? (
         <div role="tabpanel" className="ww-request-anyone">
@@ -257,7 +273,7 @@ export function ReceiveScreen() {
               className={`zkm-btn-reset ww-request-anyone__qr${
                 code ? "" : " ww-deposit-sheet__qr--pulse"
               }`}
-              aria-label="Fill the screen with your code"
+              aria-label={copy.fillScreen}
               disabled={!code}
               onClick={enterFull}
             >
@@ -266,14 +282,14 @@ export function ReceiveScreen() {
                   value={shortLink.qrUrl ?? code.url}
                   icon={CODE_LOGO}
                   busy={publishing}
-                  label="Your pay code"
+                  label={receiveCodeCopy.payCodeLabel}
                   size={128}
                 />
               )}
             </button>
             <span className="ww-request-anyone__text">
-              <b>Scan or share</b>
-              <span>Pay from zk.money or any Ethereum wallet</span>
+              <b>{copy.scanOrShare}</b>
+              <span>{copy.payFrom}</span>
               <button
                 type="button"
                 className="zkm-btn-reset ww-receive__full"
@@ -281,7 +297,7 @@ export function ReceiveScreen() {
                 onClick={enterFull}
               >
                 <Icon name="qr-code" size={14} />
-                Full screen
+                {copy.fullScreen}
               </button>
             </span>
           </div>
@@ -300,19 +316,17 @@ export function ReceiveScreen() {
       {who === "anyone" && (
         <section className="ww-receive__rows">
           <PrimaryGradientButton
-            title={phone ? "Share link" : copied ? "Copied" : "Copy link"}
+            title={phone ? copy.shareLink : copied ? copy.copied : copy.copyLink}
             leadingIcon={phone ? "share" : copied ? "check" : "copy"}
             isDisabled={!code}
             onClick={() => {
               handOut()
               shortLink.publish()
-              void (phone ? share() : copy())
+              void (phone ? share() : copyLink())
             }}
           />
           {shortLink.status === "failed" && (
-            <span className="ww-receive__error">
-              Your link didn't publish. Share again for a new one.
-            </span>
+            <span className="ww-receive__error">{copy.notPublished}</span>
           )}
         </section>
       )}
@@ -323,11 +337,11 @@ export function ReceiveScreen() {
     <div className="ww-panel ww-receive">
       <div className="ww-panel__head ww-modal__head">
         <span className="ww-modal__head-slot">
-          <TopNavIconButton icon="arrow-left" ariaLabel="Back" onClick={back} />
+          <TopNavIconButton icon="arrow-left" ariaLabel={copy.back} onClick={back} />
         </span>
         <span className="ww-modal__head-title">
           <GradientText size={24} weight={700}>
-            New request
+            {copy.title}
           </GradientText>
         </span>
         <span className="ww-modal__head-slot" />
@@ -339,30 +353,30 @@ export function ReceiveScreen() {
         tag &&
         code &&
         createPortal(
-          <div className="ww-receive-full" role="dialog" aria-label="Your code">
+          <div className="ww-receive-full" role="dialog" aria-label={copy.yourCode}>
             <div className="ww-receive-full__bar">
               <BrandLockup />
-              <TopNavIconButton icon="x" ariaLabel="Close full screen" onClick={exitFull} />
+              <TopNavIconButton icon="x" ariaLabel={copy.closeFullScreen} onClick={exitFull} />
             </div>
             <ReceiveCodeCard tag={tag} code={code} url={shortLink.qrUrl} busy={publishing} />
             <div className="ww-receive-full__print">
               <div className="ww-receive__actions">
                 <PrimaryGradientButton
-                  title="Save"
+                  title={copy.save}
                   buttonStyle="secondary"
                   leadingIcon="download"
                   isLoading={card.saving}
                   onClick={() => void card.save()}
                 />
                 <PrimaryGradientButton
-                  title="Print"
+                  title={copy.print}
                   buttonStyle="secondary"
                   leadingIcon="print"
                   onClick={() => window.print()}
                 />
               </div>
               <span className="ww-receive-full__note">
-                Save and Print use {printedCodeHost(tag)}, which never expires.
+                {fmt(copy.printNote, { host: printedCodeHost(tag) })}
               </span>
             </div>
             <PrintedCard tag={tag} />

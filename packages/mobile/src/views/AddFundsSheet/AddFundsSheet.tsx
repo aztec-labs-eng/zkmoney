@@ -29,16 +29,19 @@ import { copy } from "./AddFundsSheet.copy"
 
 interface Props {
   engine: EngineClient
+  /** The @tag of the account a sign-up just opened, which the sheet greets. */
+  ready?: string
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
-  onBack(): void
+  /** Absent while the account has no money yet, when Receive opens this sheet itself. */
+  onBack?(): void
   onClose(): void
 }
 
 /** Add money: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose }: Props) {
+export function AddFundsSheet({ engine, ready, onPick, onConnectWallet, onBack, onClose }: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -61,6 +64,15 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
   return (
     <Sheet onClose={onClose}>
       <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
+      {ready && (
+        <Notice
+          icon="check"
+          tone="brand"
+          title={copy.ready}
+          body={fill(copy.readyLine, { tag: ready })}
+          compact
+        />
+      )}
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
       )}

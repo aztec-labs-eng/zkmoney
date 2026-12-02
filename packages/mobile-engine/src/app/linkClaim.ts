@@ -26,18 +26,20 @@ import {
   openClaimFlow,
   type ClaimFlowSession,
   type ClaimInputs,
+  type ClaimState,
 } from "@obsidion/wallet-features/flows/paylink/claimFlow"
-import { seededLink, watchLink } from "@obsidion/wallet-features/flows/paylink/linkStatus"
+import {
+  readBefore,
+  seededLink,
+  watchLink,
+} from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import {
   EmailPaylinkUnsupportedError,
   type SponsoredPaylinkDeps,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
-import {
-  claimWaitSeconds,
-  secondsToOpeningBlock,
-  withExpiry,
-} from "@obsidion/wallet-features/paylink/claimWindow"
+import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
+import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { parseUnits } from "viem"
 import type { EngineFailure, LinkClaim, LinkClaimRun, Sent } from "../protocol"
@@ -70,17 +72,19 @@ export interface LinkClaims {
   about(): { amount: string; tag?: string }
   /** Claims the shown paylink `id` to the signed-in account. Resolves once it is in a block. */
   claim(id: string): Promise<Sent>
+  /** Reads the shown paylink `id` again in the account's Session, once the reads missed its note. */
+  readAgain(id: string): void
   close(): void
 }
 
-/** What the reads of the shown link found, before the chain's time places it. */
-export interface LinkRead {
+/**
+ * What the reads of the shown link found, before the chain's time places it: the claim flow's state
+ * once an account is signed in, and the page's own reads before.
+ */
+export interface LinkRead
+  extends Pick<ClaimState, "link" | "seedOnly" | "readSettled" | "noteMissed"> {
   held: HeldLink
   refused?: LinkClaim["refused"]
-  link: PaymentLink | null
-  /** The reads stopped: they answered, failed, or ran out of time. */
-  settled: boolean
-  noteMissed: boolean
   claim?: LinkClaimRun
 }
 
@@ -103,7 +107,10 @@ function openingBlockAt(time: HeardTime, wait: number, grid: ArrivalGrid | undef
   return (now + secondsToOpeningBlock(time.seconds + wait, now, slots, time.lead ?? 0)) * 1000
 }
 
-/** The claim sheet's view of `read`, placed by the chain's time and the rollup's slot `grid`. */
+/**
+ * The claim sheet's view of `read`, placed by the chain's time and the rollup's slot `grid`. What
+ * it offers is wallet-features' `selectClaimOffer`, the web's claim sheet's rules.
+ */
 export function linkClaimView(
   read: LinkRead,
   time: HeardTime | undefined,
@@ -111,15 +118,24 @@ export function linkClaimView(
   network: Network | undefined,
   signedIn: boolean,
 ): LinkClaim {
-  const link = read.link && withExpiry(read.link, time?.seconds)
-  const wait = link && time && claimWaitSeconds(link.claimableFrom, time.seconds)
+  const offer = selectClaimOffer({
+    state: read,
+    chainNow: time?.seconds,
+    // The view takes none of the offer's claim fields: the page claims only on a tap, and its own
+    // claim run says what the claim does.
+    claims: { running: new Set(), declined: new Set(), reasons: new Map() },
+    fragment: read.held.fragment,
+    refused: false,
+  })
+  const { link, offeredWait: wait } = offer
   const decimals = network === undefined ? undefined : tokenDecimalsForNetwork(network)
   const until = link?.claimableUntil
   return {
     id: read.held.id,
     ...(read.refused && { refused: read.refused }),
-    reading: !read.refused && !read.settled,
-    ...(read.noteMissed && { noteMissed: true as const }),
+    // A short link has no link to show until its lookup answers.
+    reading: !read.refused && (offer.loading || (!link && !read.readSettled)),
+    ...(offer.offerRetry && { noteMissed: true as const }),
     ...(link?.amount !== undefined &&
       decimals !== undefined && {
         amount: {
@@ -195,20 +211,6 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     if (r?.held.id === id) read.set({ ...r, ...patch })
   }
 
-  /** Reads the shown link `id` again through `claiming`, until the read settles or the link goes. */
-  const readAgain = (claiming: NonNullable<typeof flow>, id: string) =>
-    new Promise<void>((resolve) => {
-      const done = () => {
-        const r = read.get()
-        if (r?.held.id === id && !r.settled) return false
-        resolve()
-        return true
-      }
-      claiming.retryRead()
-      const off = read.subscribe(() => done() && off())
-      if (done()) off()
-    })
-
   const readLink = async (
     held: HeldLink,
     page: MobilePage,
@@ -222,16 +224,16 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       fragment =
         short.kind === LinkKind.Paylink ? await lookUp(page, short.seed, signal) : undefined
       if (signal.aborted) return
-      if (!fragment) return set({ refused: "unreadable", settled: true })
+      if (!fragment) return set({ refused: "unreadable", readSettled: true })
     }
     let link: PaymentLink
     try {
       link = seededLink(page, fragment)
     } catch (e) {
       const refused = e instanceof EmailPaylinkUnsupportedError ? "emailLocked" : "unreadable"
-      return set({ refused, settled: true })
+      return set({ refused, readSettled: true })
     }
-    set({ link })
+    set({ link, seedOnly: readBefore(page, fragment) })
     const hear = () => {
       const time = page.chainClock.get()
       if (time) chain.set({ ...time, at: deps.now() })
@@ -245,17 +247,14 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     hear()
     place()
     if (!account) {
-      const wallet = await page.wallet.ready(signal)
-      const contractService = await page.contractService.ready(signal)
-      if (signal.aborted) return
       signal.addEventListener(
         "abort",
         watchLink(
-          { session: { page }, wallet, contractService },
+          { linkStatus: page.linkStatus, page },
           fragment,
-          (fresh) => set({ link: fresh }),
+          (fresh) => set({ link: fresh, seedOnly: false }),
           (e) => page.platform.errors.report(e, "paylink:status"),
-          (noteRead) => set({ settled: true, noteMissed: !noteRead }),
+          (noteRead) => set({ readSettled: true, noteMissed: !noteRead }),
         ),
       )
       return
@@ -274,8 +273,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       claim: (...args) => (started = CLAIM_IO.claim(...args)),
     })
     const follow = () => {
-      const s = claiming.state.get()
-      set({ link: s.link, settled: s.readSettled && !s.seedOnly, noteMissed: s.noteMissed })
+      const { link, seedOnly, readSettled, noteMissed } = claiming.state.get()
+      set({ link, seedOnly, readSettled, noteMissed })
     }
     signal.addEventListener("abort", claiming.state.subscribe(follow))
     signal.addEventListener(
@@ -307,14 +306,21 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       return
     }
     const claim = read.get()?.held.id === held.id ? read.get()?.claim : undefined
-    read.set({ held, link: null, settled: false, noteMissed: false, ...(claim && { claim }) })
+    read.set({
+      held,
+      link: null,
+      seedOnly: false,
+      readSettled: false,
+      noteMissed: false,
+      ...(claim && { claim }),
+    })
     if (!page) return
     const controller = new AbortController()
     stop = () => controller.abort()
     void readLink(held, page, account, controller.signal).catch((e: unknown) => {
       if (controller.signal.aborted) return
       page.platform.errors.report(e, "paylink:status")
-      update(held.id, { settled: true })
+      update(held.id, { readSettled: true })
     })
   }
   const stops = [deps.shown, deps.page, deps.account].map((store) => store.subscribe(restart))
@@ -331,11 +337,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
       if (held?.id !== id)
         throw new WalletError("invariant", "the page shows no paylink by that id")
       if (!flow) throw new WalletError("invariant", "no account is signed in to claim to")
-      // The claim flow refuses a link whose escrow read missed until a read finds its note.
-      if (read.get()?.noteMissed) await readAgain(flow, id)
       started = undefined
-      const claiming =
-        read.get()?.held.id === id && flow?.claim(false, Promise.resolve()) ? started : undefined
+      const claiming = flow.claim(false, Promise.resolve()) ? started : undefined
       if (!claiming) throw new WalletError("invariant", "the paylink can't be claimed now")
       update(id, { claim: { state: "running" } })
       try {
@@ -352,6 +355,12 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
         })
         throw e
       }
+    },
+    readAgain(id) {
+      if (read.get()?.held.id !== id)
+        throw new WalletError("invariant", "the page shows no paylink by that id")
+      if (!flow) throw new WalletError("invariant", "the page runs no claim flow of the paylink")
+      flow.retryRead()
     },
     close() {
       stop()

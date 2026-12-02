@@ -1,4 +1,20 @@
-import type { EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type { WalletAccount } from "../engineClient/engineClient.ts"
+
+/**
+ * The account has had no money yet: a $0 balance and no activity, both read in full. A new account's
+ * @tag registers with its first deposit, so until then Receive is Add money, and Wallet says to start
+ * there.
+ */
+export function unfunded(account: WalletAccount | undefined) {
+  const { balance, activity } = account ?? {}
+  return (
+    !!balance?.complete &&
+    BigInt(balance.atomic) === 0n &&
+    !!activity?.complete &&
+    activity.items.length === 0
+  )
+}
 
 /**
  * The build offers Add money's Connect wallet path. Off unless `EXPO_PUBLIC_CONNECT_WALLET=true` at
@@ -45,4 +61,21 @@ export function searchTokens<T extends { symbol: string; name: string }>(
 export function addressParts(address: string) {
   if (address.length <= 12) return { head: address, middle: "", tail: "" }
   return { head: address.slice(0, 7), middle: address.slice(7, -5), tail: address.slice(-5) }
+}
+
+/**
+ * The Activity item that says the request link `id` was paid: the paying transfer once it
+ * succeeded, else the paid link.
+ */
+export function paidRequest(
+  items: readonly ActivityItem[] | undefined,
+  id: string | undefined,
+): ActivityItem | undefined {
+  if (id === undefined) return undefined
+  return items?.find(
+    (item) =>
+      item.id === id &&
+      ((item.kind === "transfer" && item.state === "success") ||
+        (item.kind === "request" && item.paid)),
+  )
 }

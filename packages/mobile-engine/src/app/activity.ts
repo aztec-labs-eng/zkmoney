@@ -96,7 +96,7 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
-/** The feed's items the page has sources for, as the app lists them. */
+/** The feed's items the page has sources for, as the app lists them, newest first. */
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
@@ -109,7 +109,7 @@ export function activityItems(
     contacts: [],
   },
 ): ActivityItem[] {
-  return items.flatMap((item): ActivityItem[] => {
+  const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
@@ -246,4 +246,5 @@ export function activityItems(
         return []
     }
   })
+  return listed.sort((a, b) => b.ts - a.ts)
 }

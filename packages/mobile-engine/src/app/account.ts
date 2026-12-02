@@ -10,16 +10,25 @@ import {
   createOxideL1Reader,
   createOxideTeeSignerSource,
   accountContacts,
+  currentRegistration,
+  derived,
+  drawTag,
+  isLogoutBlockedByRegistration,
+  loadedRegistrations,
+  registrationUiState,
   within,
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
+import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
   WebAuthnAlphaAuthProvider,
+  deriveMskFromPrfOutput,
   readClaimFpcIdentityCatalog,
   type ObsidionWallet,
 } from "@obsidion/sdk"
+import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
@@ -112,8 +121,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   const deriveAddress: SignInChain["deriveAddress"] = async (msk, passkeys) =>
     (await wallet.deriveAccountAddress(msk, passkeys)).toString()
 
-  /** What names an account on Ethereum, for this rollup alone. */
-  const signInChain = async (tuple: OxideEnvTuple): Promise<SignInChain> => {
+  /** What names an account on Ethereum, for this rollup alone, and what this phone already holds. */
+  const signInChain = async (
+    tuple: OxideEnvTuple,
+    held: readonly string[],
+  ): Promise<SignInChain> => {
     const { rollupVersion } = ctx
     const bindings = await readClaimFpcIdentityCatalog(wallet, contracts)
     return {
@@ -130,6 +142,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         })),
       },
       ensDomain: required(tuple, "ensDomain"),
+      held,
     }
   }
 
@@ -261,9 +274,49 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           contacts: await book.all(),
         }),
       balance: session.accountSync.balance,
+      registering: derived([session.registrations.view, session.identity], () =>
+        isLogoutBlockedByRegistration(session),
+      ),
+      unregistered: derived([session.registrations.view, session.identity], () => {
+        if (isLogoutBlockedByRegistration(session)) return false
+        const address = session.identity.get().value?.address.toLowerCase()
+        const now = session.page.now()
+        const records = loadedRegistrations(session.registrations).filter(
+          (r) => r.l2Address.toLowerCase() === address,
+        )
+        return records.length > 0 && records.every((r) => registrationUiState(r, now) !== "none")
+      }),
       refresh: session.accountSync.refresh,
       claim,
       queued: await openQueued(session.db),
+      async claimTag(grantToken) {
+        session.signup.stashDrawnGrant(tag, grantToken)
+        const keys = {
+          account,
+          secretKey: found.msk,
+          authProvider: provider,
+          pubkeyHex: `0x${found.pubkeyHex}`,
+        }
+        const { askRules } = ctx.page.platform.registrationAsks
+        await claimTag(
+          askRules,
+          session,
+          tag,
+          keys,
+          ctx.page.config,
+          wallet,
+          undefined,
+          true,
+          undefined,
+          undefined,
+          null,
+          undefined,
+          "random",
+        )
+        // A drawn tag is settled once claimed, so its registration's address may be broadcast.
+        const owed = currentRegistration(loadedRegistrations(session.registrations))
+        if (owed) await session.confirmTag(owed)
+      },
       close: session.close,
     }
   }
@@ -271,17 +324,36 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
   return {
     async find(assertion: PasskeyAssertion): Promise<FoundAccount> {
       const tuple = await chain.oxideTuple.read()
-      const found = await signIn(await signInChain(tuple), assertion)
+      const held = (await wallet.pxe.getRegisteredAccounts()).map((other) =>
+        other.address.toString(),
+      )
+      const found = await signIn(await signInChain(tuple, held), assertion)
+      return {
+        stale: await holdsOtherAccount(held, found, deriveAddress),
+        ...(found.tag && { tag: found.tag }),
+        name: found.name,
+        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+      }
+    },
+    /** A @tag for a new account, and the grant its claim spends. */
+    drawTag: () => drawTag(ctx.page),
+    /** The new account a sign-up's passkey makes: its PRF derives the master key, and it holds that one passkey. */
+    async created(creation: PasskeyCreation): Promise<FoundAccount> {
+      const tuple = await chain.oxideTuple.read()
+      const msk = deriveMskFromPrfOutput(creation.prfOutput)
+      const pubkeyHex = Buffer.from(creation.created.pubkey).toString("hex")
+      const passkeys = [pubkeyHex]
+      const address = await deriveAddress(msk, passkeys)
       const held = await wallet.pxe.getRegisteredAccounts()
       return {
         stale: await holdsOtherAccount(
           held.map((other) => other.address.toString()),
-          found,
+          { msk, address, passkeys },
           deriveAddress,
         ),
-        ...(found.tag && { tag: found.tag }),
-        name: found.name,
-        open: (tag) => open(tuple, found, tag, assertion.credentialId),
+        name: () => undefined,
+        open: (tag) =>
+          open(tuple, { msk, pubkeyHex, passkeys }, tag, creation.created.credentialId),
       }
     },
     /** The account a sign-in kept: its key derives it again, and it opens without the chain. */

@@ -1,10 +1,4 @@
-import type {
-  EngineFailure,
-  EngineWallet,
-  WithdrawNetwork,
-  WithdrawQuote,
-  WithdrawTo,
-} from "@obsidion/mobile-engine/protocol"
+import type { EngineL1Wallet, WithdrawNetwork } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
@@ -24,9 +18,10 @@ import {
   Text,
   TextButton,
 } from "@obsidion/mobile-ds"
+import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { isEthAddress, shortAddress, walletAt } from "../../logic/withdraw/withdraw"
+import { isEthAddress, shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import chainsCopy from "@obsidion/wallet-features/chains.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./WithdrawScreen.copy"
@@ -36,16 +31,16 @@ interface Props {
   /** Send to yourself offers the account's wallets; Send to an address, from Send, does not. */
   mode: "yourself" | "anyone"
   /** The wallets the account used, the most recent first. */
-  wallets: readonly EngineWallet[]
+  l1Wallets: readonly EngineL1Wallet[]
   onBack(): void
   /** Opens the pay sheet to the address, on the network the funds land on: undefined is Ethereum. */
   onSend(address: string, network?: WithdrawNetwork): void
   /** Opens a saved wallet's page. */
-  onWallet(address: string): void
+  onL1Wallet(address: string): void
 }
 
 /** Send to yourself, or to an address: the address a withdrawal pays, and the network it lands on. */
-export function WithdrawScreen({ engine, mode, wallets, onBack, onSend, onWallet }: Props) {
+export function WithdrawScreen({ engine, mode, l1Wallets, onBack, onSend, onL1Wallet }: Props) {
   const words = mode === "yourself" ? copy.yourself : copy.anyone
   const networks = useWithdrawNetworks(engine)
   const [network, setNetwork] = useState<WithdrawNetwork>()
@@ -119,20 +114,20 @@ export function WithdrawScreen({ engine, mode, wallets, onBack, onSend, onWallet
         }
       />
       {/* A saved wallet is one on Ethereum. */}
-      {mode === "yourself" && !network && !text && wallets.length > 0 && (
-        <View style={styles.wallets}>
+      {mode === "yourself" && !network && !text && l1Wallets.length > 0 && (
+        <View style={styles.l1Wallets}>
           <Text variant="section" accessibilityRole="header">
-            {copy.wallets}
+            {copy.l1Wallets}
           </Text>
           <View style={styles.row}>
-            {wallets.map(({ address, name }) => (
+            {l1Wallets.map(({ address, name }) => (
               <IconTile
                 key={address}
                 icon="wallet"
                 label={name ?? address}
                 accessibilityLabel={name ?? shortAddress(address)}
                 ellipsize={name ? "tail" : "middle"}
-                onPress={() => onWallet(address)}
+                onPress={() => onL1Wallet(address)}
               />
             ))}
           </View>
@@ -153,10 +148,10 @@ export function WithdrawScreen({ engine, mode, wallets, onBack, onSend, onWallet
                   <Disc icon="wallet" tone="control" size={size.rowMark} />
                   <View>
                     <Text variant="label">
-                      {walletAt(wallets, address)?.name ?? shortAddress(address)}
+                      {l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)}
                     </Text>
                     <Text variant="caption" tone="secondary">
-                      {fill(copy.wallet, { network: networkName(network) })}
+                      {fill(copy.l1Wallet, { network: networkName(network) })}
                     </Text>
                   </View>
                 </View>
@@ -201,54 +196,9 @@ function useWithdrawNetworks(engine: EngineClient) {
   return networks
 }
 
-/** How long typing rests before an amount is priced. */
-const PRICE_PAUSE_MS = 400
-
-/**
- * The page's quote for a withdrawal `to`, or its failure, once it replies for that ask. Another
- * chain's is priced for its amount, once typing rests.
- */
-export function useWithdrawQuote(
-  engine: EngineClient,
-  to: (WithdrawTo & { amount?: string }) | undefined,
-): { quote?: WithdrawQuote; failure?: EngineFailure; retry(): void } {
-  const key = to && JSON.stringify(to)
-  const [reply, setReply] = useState<{
-    key: string
-    quote?: WithdrawQuote
-    failure?: EngineFailure
-  }>()
-  const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    if (!key) return
-    let current = true
-    const asked = JSON.parse(key) as WithdrawTo & { amount?: string }
-    const timer = setTimeout(
-      () =>
-        void engine.request("quoteWithdrawal", asked).then((r) => {
-          if (current) setReply(r.ok ? { key, quote: r.value } : { key, failure: r.failure })
-        }),
-      asked.amount ? PRICE_PAUSE_MS : 0,
-    )
-    return () => {
-      current = false
-      clearTimeout(timer)
-    }
-  }, [engine, key, attempt])
-  const mine = reply?.key === key ? reply : undefined
-  return {
-    quote: mine?.quote,
-    failure: mine?.failure,
-    retry: () => {
-      setReply(undefined)
-      setAttempt((n) => n + 1)
-    },
-  }
-}
-
 const styles = StyleSheet.create({
   // The design sets the list 8 points further from the field than the page's gap.
-  wallets: { gap: space[12], marginTop: space[8] },
+  l1Wallets: { gap: space[12], marginTop: space[8] },
   row: { flexDirection: "row", flexWrap: "wrap", gap: space[16] },
   about: { gap: space[12] },
   card: { gap: space[16] },

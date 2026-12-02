@@ -14,8 +14,8 @@ export const copy = {
   clear: "Clear",
   /** Beyond the design. */
   invalid: "Enter a wallet address",
-  wallet: "{network} wallet",
-  wallets: "Your wallets",
+  l1Wallet: "{network} wallet",
+  l1Wallets: "Your wallets",
   private: "Your side stays private",
   firstTime: "First time sending here. Check the address before you send.",
   send: "Send",

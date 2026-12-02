@@ -6,7 +6,6 @@ import {
   encodeRecord,
   fixed,
   memoryBackend,
-  memoryStore,
   openDatabase,
   openSession,
   registrationId,
@@ -18,6 +17,7 @@ import { pageSessionDeps } from "../../src/app/sessionDeps"
 import { webFront, webPorts } from "../../src/app/sessionTasks"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { FrontPorts, TaskGroup } from "@obsidion/wallet-features/flows/sessionFront"
+import { PreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
 import type { WebWalletConfig } from "../../src/config/env"
 import { setUpgradeStatus } from "@obsidion/wallet-features/flows/migration/upgradeStatus"
 import { checkUpgradeLock } from "@obsidion/wallet-features/flows/migration/upgradeLock"
@@ -71,18 +71,10 @@ function open(
     return { ...real, tasks }
   }
   const page = pageSessionDeps(testPage()).open({ id: "a", prefix: "a." })
-  const previous = {
-    state: memoryStore({ checking: false, signs: false, moving: false, refusals: 0 }).readonly,
-    serve: () => () => {},
-    locate: vi.fn(async () => undefined),
-    registeredAddress: async () => undefined,
-    readHistory: async () => true,
-  }
   const deps: SessionDeps = {
     ...page,
     database: openDatabase(memoryBackend()),
     wallet: fixed("wallet", WALLET) as never,
-    signIn: { ...page.signIn!, previousAccount: previous },
     features,
     ...sessionOver,
   }
@@ -92,7 +84,7 @@ function open(
     .mockResolvedValue(secretKey as never)
   const session = openSession(deps)
   ends.push(session.close)
-  return { session, services: services!, tasks, listed, previous, activeSince, getSecretKey }
+  return { session, services: services!, tasks, listed, activeSince, getSecretKey }
 }
 
 describe("an account session's tasks", () => {
@@ -138,6 +130,7 @@ describe("an account session's tasks", () => {
       "backupReports",
       "notificationStamps",
       "claimReversalReports",
+      "backupAddEndingReports",
       "payerApprovals",
       "ensContactNames",
     ])
@@ -200,9 +193,26 @@ describe("an account session's tasks", () => {
     )
   })
 
-  it("look for the previous account through the page's watcher, in the session's wallet", async () => {
-    const { previous } = open(["previousAccountFind"])
-    await vi.waitFor(() => expect(previous.locate).toHaveBeenCalledWith(WALLET))
+  it("look for the previous account through the session's watcher, in the session's wallet", async () => {
+    const locate = vi.spyOn(PreviousAccountWatcher.prototype, "locate").mockResolvedValue(undefined)
+    open(["previousAccountFind"])
+    await vi.waitFor(() => expect(locate).toHaveBeenCalledWith(WALLET))
+  })
+
+  it("give each account session a previous-account watcher of its own", () => {
+    const first = open([]).services.previousAccount
+    const second = open([]).services.previousAccount
+    expect(first).toBeInstanceOf(PreviousAccountWatcher)
+    expect(second).toBeInstanceOf(PreviousAccountWatcher)
+    expect(second).not.toBe(first)
+  })
+
+  it("stop the session's previous-account watcher when the session closes", () => {
+    const stop = vi.spyOn(PreviousAccountWatcher.prototype, "stop")
+    const { session } = open([])
+    expect(stop).not.toHaveBeenCalled()
+    session.close()
+    expect(stop).toHaveBeenCalledTimes(1)
   })
 
   it("end the operations interrupted before the tab became active, as of that time", async () => {

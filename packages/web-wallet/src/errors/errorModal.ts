@@ -7,7 +7,7 @@ import {
 import { LIMITS_DOCS_URL } from "../lib/links"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
 import { reloadPage } from "../platform/storage/walletStorage"
-import { errorCopy } from "./catalog"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /**
  * Module-level emitter for the global error/info modal, callable from any
