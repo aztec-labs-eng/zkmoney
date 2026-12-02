@@ -51,8 +51,8 @@ export interface RelayerHarnessDeployment {
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
-  /** The bridge's ID, which the deployment's `fees` name as the bridge they fund. */
-  bridgeId?: string;
+  /** The L2 address of the bridge's ClaimFPC, which the deployment's `fees` name as the FPC they fund. */
+  fpcBeneficiary?: string;
   /** The deployment's fees, in the published manifest shape. */
   fees?: Record<string, unknown>;
 }
@@ -450,7 +450,7 @@ function manifestDeployment(entry: RelayerManifestInput) {
     ...(deployment.fees ? { fees: deployment.fees } : {}),
     bridges: [
       {
-        ...(deployment.bridgeId ? { bridgeId: deployment.bridgeId } : {}),
+        ...(deployment.fpcBeneficiary ? { fpcBeneficiary: deployment.fpcBeneficiary } : {}),
         portal: deployment.portal,
         l2Token: deployment.l2Token,
         token: deployment.token,

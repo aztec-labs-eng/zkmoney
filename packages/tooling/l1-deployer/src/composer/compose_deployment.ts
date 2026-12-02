@@ -13,7 +13,7 @@ import { type BridgeSeed, parseSeed } from '../bridge/parse_bridge_seed.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeatureRecord, featureUnit } from '../feature/feature_record.js';
 import { createdContractName } from '../feature/feature_seed.js';
-import { type FeesRecord, feesUnit, fundedBridgeRole } from '../fees/fees.js';
+import { type FeesRecord, feesUnit } from '../fees/fees.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
@@ -159,11 +159,11 @@ export type BridgeEntry = {
   fees?: FeesFields;
 };
 
-// The fees of a deployment: the bridge whose FPC the funder bridges to, the fee asset, and the contracts. The relayer
-// calls the funder.
+// The fees of a deployment: the L2 address of the ClaimFPC that the funder bridges to, the fee asset, and the
+// contracts. The relayer of the bridge with that FPC calls the funder.
 export type FeesFields = {
   id: string;
-  fundedBridge: string;
+  fpcBeneficiary: string;
   feeAsset: string;
   feePool: string;
   fpcFunderFeePool: string;
@@ -428,14 +428,14 @@ export function resolveRecords(
     }
     return { ref, feature };
   });
-  // The fees fund a bridge of this deployment on its L2.
+  // The fees fund the ClaimFPC of a bridge of this deployment, so that bridge's relayer calls their funder.
   const fees = request.fees && readRecord(store, feesUnit, request.fees);
   if (fees) {
     requireCurrentRevision(store, feesUnit, fees.id, request.fees!, `fees ${fees.id} reference is not their current revision`);
     requireSameL2(fees, first, `fees ${fees.id} are on another L2 than the bridges`);
     requireValue(
-      bridges.some(item => sameIdentity(item.bridge, fees.requires[fundedBridgeRole])),
-      `fees ${fees.id} fund ${fees.fundedBridge}, which is not a bridge of this deployment`,
+      bridges.some(item => equalHex(item.bridge.claimFpc.beneficiary, fees.fpcBeneficiary)),
+      `fees ${fees.id} fund the FPC ${fees.fpcBeneficiary}, which no bridge of this deployment has`,
     );
   }
   const records: Records = {
@@ -585,7 +585,7 @@ function featureFields(feature: FeatureRecord): FeatureFields {
 function feesFields(fees: FeesRecord): FeesFields {
   return {
     id: fees.id,
-    fundedBridge: fees.fundedBridge,
+    fpcBeneficiary: fees.fpcBeneficiary,
     feeAsset: fees.seed.feeAsset.address,
     feePool: fees.contracts.feePool!.address,
     fpcFunderFeePool: fees.contracts.fpcFunderFeePool!.address,

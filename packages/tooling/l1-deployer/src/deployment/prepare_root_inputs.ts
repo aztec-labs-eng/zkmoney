@@ -73,7 +73,7 @@ export function rootSelection(selectionValue: unknown) {
   const featureIds = selectedIds(selection.features, 'feature');
   const channelId = selection.channel == null ? null : parseUnitId('channel', selection.channel);
   const accountsId = selection.accounts == null ? null : parseUnitId('accounts', selection.accounts);
-  const feesId = selection.fees == null ? null : parseUnitId('fees', selection.fees);
+  const feesId = parseUnitId('fees', selection.fees);
   const core = selection.nameCore == null ? null : record(selection.nameCore, 'name-core selection');
   const coreId = core ? parseUnitId('nameCore', core.id) : null;
   const ids = [
@@ -241,19 +241,16 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
   requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
   const measuredFees = bindings.fees == null ? undefined : record(bindings.fees, 'fees addresses');
-  const fees = feesId
-    ? feesInputs(
-        environment,
-        feesId,
-        common,
-        bridges,
-        store,
-        measuredFees && {
-          thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
-          feePool: stringField(measuredFees.feePool, 'FeePool address', address),
-        },
-      )
-    : null;
+  const fees = await feesInputs(
+    environment,
+    feesId,
+    common,
+    store,
+    measuredFees && {
+      thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
+      feePool: stringField(measuredFees.feePool, 'FeePool address', address),
+    },
+  );
   const tables = Object.fromEntries(
     Object.entries(tableIds).map(([key, id]) => [
       key,
@@ -264,7 +261,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         common.rollupVersion,
         bridges,
         store,
-        fees && { key: 'main', jar: fees.variables.feeJar },
+        fees.variables.feeJar,
       ),
     ]),
   );
@@ -316,7 +313,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
-    fees: fees ? { main: fees.variables } : {},
+    fees: { main: fees.variables },
   };
   const features: Record<string, ReturnType<typeof featureInputs>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
@@ -352,7 +349,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.evidence])),
       forwardingRows: variables.forwardingRows,
       nameCore: names?.evidence ?? null,
-      fees: fees?.evidence ?? null,
+      fees: fees.evidence,
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
   };
@@ -466,16 +463,14 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     for (const [key, feature] of Object.entries(prepared.features))
       requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
     // The fee jar's releaser was found for the setter and the FeePool that the root deploys.
-    if (prepared.evidence.fees) {
-      const measured = prepared.evidence.fees.measured;
-      requireValue(
-        prepared.evidence.fees.releaser !== null &&
-          measured !== null &&
-          measured.thresholdSetter.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main &&
-          measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
-        "the fee jar's releaser was found for other addresses than the root deploys",
-      );
-    }
+    const measured = prepared.evidence.fees.measured;
+    requireValue(
+      prepared.evidence.fees.releaser !== null &&
+        measured !== null &&
+        measured.thresholdSetter.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main &&
+        measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
+      "the fee jar's releaser was found for other addresses than the root deploys",
+    );
     if (prepared.evidence.nameCore)
       requireModulePins(
         spec,

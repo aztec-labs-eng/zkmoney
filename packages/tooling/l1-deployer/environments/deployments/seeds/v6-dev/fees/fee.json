@@ -1,6 +1,10 @@
 {
   "rollupVersion": "679261766",
-  "fundedBridge": "dai",
+  "claimFpc": {
+    "classId": "0x283d2bc372c29215bd0473948a6e4cad92078d685a9a1236be69968734d02a3b",
+    "salt": "0x00bd941d12ea34d8f4d2f762adc1d777762a0c9a37a02eae8b0a20eff99f7bb4",
+    "passwordHash": "0x010fd05bb054c45cef9a0ad319ce211a3db1ef778ceef356e8b845d74b84cd62"
+  },
   "feeAsset": {
     "address": "0x762c132040fda6183066fa3b14d985ee55aa3c18",
     "codeHash": "0x0c5e7ba8cc1b85665b72c1843e9546936973f870a7951c29722018f3f9dcee88"

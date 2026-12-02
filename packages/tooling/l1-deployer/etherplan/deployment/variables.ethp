@@ -48,12 +48,12 @@ variable "accounts" {
 
 variable "fees" {
   type = any
-  description = "Zero or one field, with the variables of the fees module."
+  description = "One field, main, with the variables of the fees module."
 }
 
 variable "forwardingTables" {
   type = any
-  description = "One field for each table, with mixer, owner, initialBeneficiary, previousBeneficiary, beneficiaryBridge and fees. fees is the key of the fees whose jar is the beneficiary, or null. Without fees, beneficiaryBridge is the key of the bridge whose FPC funder is the beneficiary. initialBeneficiary is fixed at the first deployment of the table."
+  description = "One field for each table, with mixer, owner, initialBeneficiary and previousBeneficiary. The beneficiary is the jar of the fees. initialBeneficiary is fixed at the first deployment of the table."
 }
 
 variable "nameCores" {

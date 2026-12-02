@@ -121,17 +121,14 @@ export async function publishRootRecords(args: string[]): Promise<void> {
     ? publishAccounts(bucket, environment, selection.accountsId, evidence('accounts'), unit('accounts', 'main'))
     : undefined;
 
-  const feesRef = selection.feesId
-    ? publishFees({
-        bucket,
-        environment,
-        sourceCommit,
-        evidence: evidence('fees'),
-        rollup: common.rollup,
-        bridges: bridgeRefs,
-        unit: unit('fees', 'main'),
-      })
-    : undefined;
+  const feesRef = publishFees({
+    bucket,
+    environment,
+    sourceCommit,
+    evidence: evidence('fees'),
+    rollup: common.rollup,
+    unit: unit('fees', 'main'),
+  });
 
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {

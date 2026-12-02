@@ -34,9 +34,9 @@ export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 
-// `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. The FPC funder converts only its
-// bridge's token, so only that row can charge a beneficiary fee. Name-core writes the rows and their fees. A table of a
-// deployment with fees pays their jar instead.
+// `beneficiaryRow` names the row whose bridge's FPC funder is the first beneficiary of a new table, and the only row
+// that can charge a beneficiary fee. Name-core writes the rows and their fees. The table then pays the jar of the run's
+// fees.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -48,8 +48,8 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
   return { beneficiaryRow: stringField(document.beneficiaryRow, 'forwarding-table beneficiaryRow', rowKeyPattern) };
 }
 
-// The table beneficiary: the FPC funder of the beneficiary row's bridge. A bridge revision can deploy a new funder, so
-// the beneficiary follows it. Lowercase, as the record gives it: Etherplan hashes the text of an input.
+// The first beneficiary of a new table: the FPC funder of the beneficiary row's bridge. Lowercase, as the record gives
+// it: Etherplan hashes the text of an input.
 export function forwardingTableBeneficiary(bridge: Pick<BridgeReceipt, 'fpcFunder'>): string {
   return bridge.fpcFunder.toLowerCase();
 }
@@ -95,8 +95,8 @@ export type ForwardingTableReceipt = UnitRecord<ForwardingTableBody>;
 // The table that routes the sweeps of every SIPA of the factories that pin it, for one rollup version. The owner, the
 // rollup version and the first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table
 // address. Each SIPA factory of name-core pins the table, and name-core writes a row for each token with the fees of
-// its own factories. A revision can change only the beneficiary: the jar of the fees that the table requires, or else
-// the FPC funder of the beneficiary row's bridge. The table is append-only, so a new Portal for a listed token or a new
+// its own factories. A revision can change only the beneficiary, the jar of the fees that the table requires. A table
+// published before the fees unit requires no fees. The table is append-only, so a new Portal for a listed token or a new
 // fee for a listed factory needs a new table ID, and so new factories.
 export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   kind: 'forwardingTable',
@@ -169,8 +169,8 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
   requireValue(String(actual).toLowerCase() === String(expected).toLowerCase(), `${name} differs: ${String(actual)}`);
 }
 
-// A table uses the selected bridge of its beneficiary row directly. Its Portal is verified by the bridge module.
-// `fees` gives the key and the jar of the run's fees, which the table pays, or null for a run without fees.
+// A table uses the selected bridge of its beneficiary row directly. Its Portal is verified by the bridge module. It
+// pays `jar`, the jar of the run's fees.
 export function forwardingTableInputs(
   environment: string,
   id: string,
@@ -178,7 +178,7 @@ export function forwardingTableInputs(
   rollupVersion: string,
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
-  fees: { key: string; jar: string } | null,
+  jar: string,
 ) {
   parseUnitId('forwardingTable', id);
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
@@ -186,8 +186,7 @@ export function forwardingTableInputs(
   requireValue(bridge, `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`);
   requireValue(bridge.document.deployment.rollupVersion === rollupVersion, 'the beneficiary row serves another L2');
   const current = readCurrent(store, forwardingTableUnit, id);
-  const funder = forwardingTableBeneficiary(bridge);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? funder;
+  const initialBeneficiary = current?.record.initialBeneficiary ?? forwardingTableBeneficiary(bridge);
   requireAnchor(
     forwardingTableUnit,
     current,
@@ -207,9 +206,7 @@ export function forwardingTableInputs(
       mixer: etherplanMixer(environment, 'forwardingTable', id),
       owner,
       initialBeneficiary,
-      previousBeneficiary: current?.record.calls.setBeneficiary ?? zeroAddress,
-      beneficiaryBridge: seed.beneficiaryRow,
-      fees: fees?.key ?? null,
+      previousBeneficiary: current?.record.calls.setBeneficiary ?? initialBeneficiary,
     },
     evidence: {
       id,
@@ -217,7 +214,7 @@ export function forwardingTableInputs(
       seedSha256,
       previous: current?.ref ?? null,
       initialBeneficiary,
-      beneficiary: fees?.jar ?? funder,
+      beneficiary: jar,
     },
   };
 }
@@ -232,7 +229,7 @@ export async function publishForwardingTable(input: {
   evidence: Json;
   owner: string;
   bridges: Record<string, CatalogRef>;
-  fees: CatalogRef | undefined;
+  fees: CatalogRef;
   unit: UnitResult;
 }): Promise<CatalogRef> {
   const { bucket, environment, evidence } = input;
@@ -252,15 +249,15 @@ export async function publishForwardingTable(input: {
     `the forwarding table moved from ${current?.record.table} to ${table}; it is fixed for ${id}`,
   );
   const owner = stringField(input.owner, 'owner', address);
-  const fees = input.fees && readFees(store, input.fees);
-  const beneficiary = fees ? fees.jar : forwardingTableBeneficiary(resolved.bridge);
+  const fees = readFees(store, input.fees);
+  const beneficiary = fees.jar;
   requireValue(
     beneficiary === String(evidence.beneficiary).toLowerCase(),
     `the table pays ${beneficiary}, not the prepared beneficiary ${String(evidence.beneficiary)}`,
   );
   const receipt = {
     stage: 'deployed',
-    requires: fees ? { ...resolved.requires, fees: dependency('identity', input.fees!, fees) } : resolved.requires,
+    requires: { ...resolved.requires, fees: dependency('identity', input.fees, fees) },
     sourceCommit: input.sourceCommit,
     owner,
     rollupVersion: resolved.rollupVersion,

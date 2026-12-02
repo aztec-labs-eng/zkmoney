@@ -7,7 +7,7 @@ import { type FeesBody, feesUnit, parseFeesSeed, readFeesSeed } from '../fees/fe
 import { environmentsDirectory } from '../lib/commands.js';
 import { readCurrent, requireAnchor } from '../lib/unit_record.js';
 import { requirePermanentContracts } from '../names/common.js';
-import { addBridge, feesCandidate, feesContract, feesSeed as seed, hex, memoryStore } from './fixtures.js';
+import { addBridge, dependsOn, feesCandidate, feesContract, feesSeed as seed, hex, memoryStore } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -32,7 +32,9 @@ test('a fees seed gives spender terms that the pool accepts, for a funder that c
     () => parseFeesSeed({ ...seed, converter: { ...seed.converter, targetUsd: '0' } }),
     /targetUsd must be nonzero/,
   );
-  assert.throws(() => parseFeesSeed({ ...seed, fundedBridge: 'brg-tst-v1' }), /fundedBridge/);
+  assert.throws(() => parseFeesSeed({ ...seed, claimFpc: { ...seed.claimFpc, salt: '0x1' } }), /claimFpc salt/);
+  assert.throws(() => parseFeesSeed({ ...seed, claimFpc: { ...seed.claimFpc, beneficiary: hex('d', 64) } }), /exactly/);
+  assert.throws(() => parseFeesSeed({ ...seed, fundedBridge: 'tst' }), /exactly/);
 });
 
 test('every checked-in fees seed parses', () => {
@@ -56,32 +58,32 @@ test('every checked-in fees seed parses', () => {
   assert.ok(count > 0);
 });
 
-test('fees keep their jar, funded bridge, converter and spender terms; a revision can change the minimum', () => {
+test('fees keep their jar, funded FPC, converter and spender terms; a revision can change the minimum', () => {
   const store = memoryStore();
-  const bridge = addBridge(store, 'brg-tst-v1');
-  store.addRecord(feesUnit, 'fee-v1', feesCandidate(store, bridge.ref));
+  store.addRecord(feesUnit, 'fee-v1', feesCandidate());
   const current = readCurrent(store, feesUnit, 'fee-v1')!;
   assert.equal(current.record.jar, hex('8', 40));
   const anchor = (overrides: Json) =>
-    requireAnchor(feesUnit, current, feesCandidate(store, bridge.ref, overrides) as unknown as FeesBody, {});
+    requireAnchor(feesUnit, current, feesCandidate(overrides) as unknown as FeesBody, {});
   anchor({ seed: { ...seed, pool: { ...seed.pool, minFundableBalance: '7' } }, contracts: {} });
   for (const name of ['amountPerPeriod', 'period', 'idleTimeout', 'activeUntil', 'reserve'])
     assert.throws(() => anchor({ seed: { ...seed, pool: { ...seed.pool, [name]: '1' } } }), /fixed/);
   assert.throws(() => anchor({ jar: hex('a', 40) }), /fixed/);
   assert.throws(() => anchor({ seed: { ...seed, converter: { ...seed.converter, targetUsd: '1' } } }), /fixed/);
-  assert.throws(() => anchor({ fundedBridge: 'brg-tst-v2' }), /fixed/);
-  // A record names the bridge that it requires, and requires nothing else.
-  assert.throws(
-    () => store.addRecord(feesUnit, 'fee-v2', feesCandidate(store, bridge.ref, { fundedBridge: 'brg-dai-v1' })),
-    /fees fund brg-dai-v1, but require brg-tst-v1/,
-  );
+  assert.throws(() => anchor({ fpcBeneficiary: hex('e', 64) }), /fixed/);
+  // Fees require no other unit.
+  const bridge = addBridge(store, 'brg-tst-v1');
   assert.throws(
     () =>
       store.addRecord(
         feesUnit,
         'fee-v2',
-        feesCandidate(store, bridge.ref, { contracts: { feePool: feesContract('6') } }),
+        feesCandidate({ requires: { bridge: dependsOn(store, 'identity', bridge.ref) } }),
       ),
+    /fees require no other unit/,
+  );
+  assert.throws(
+    () => store.addRecord(feesUnit, 'fee-v2', feesCandidate({ contracts: { feePool: feesContract('6') } })),
     /fees contracts must be/,
   );
 });

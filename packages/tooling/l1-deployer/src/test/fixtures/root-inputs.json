@@ -247,9 +247,7 @@
       "mixer": "oxide/v6-prod/ftb-v6a",
       "owner": "0x9999999999999999999999999999999999999999",
       "initialBeneficiary": "0x2222222222222222222222222222222222222222",
-      "previousBeneficiary": null,
-      "beneficiaryBridge": "dai",
-      "fees": "main"
+      "previousBeneficiary": null
     }
   },
   "forwardingRows": {

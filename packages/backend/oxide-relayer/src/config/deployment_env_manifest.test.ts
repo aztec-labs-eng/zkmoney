@@ -25,7 +25,8 @@ const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 const FEE_POOL = '0x000000000000000000000000000000000000000d';
 const FPC_FUNDER_FEE_POOL = '0x000000000000000000000000000000000000000b';
-const BRIDGE_ID = 'bri-dai';
+const FPC = '0x00000000000000000000000000000000000000000000000000000000000000f1';
+const OTHER_FPC = '0x00000000000000000000000000000000000000000000000000000000000000f2';
 
 function entry(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -57,6 +58,7 @@ const BRIDGE_FIELDS = [
   'proverSubsidy',
   'plainWithdrawalExecutor',
   'fpcFunder',
+  'fpcBeneficiary',
 ];
 
 /** A schema v5 deployment with one bridge for each entry. The shared fields come from the first entry. */
@@ -246,7 +248,7 @@ describe('FPCFunderFeePool', () => {
   function fees(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
       id: 'fee-v4',
-      fundedBridge: BRIDGE_ID,
+      fpcBeneficiary: FPC,
       feeAsset: TOKEN,
       feePool: FEE_POOL,
       fpcFunderFeePool: FPC_FUNDER_FEE_POOL,
@@ -260,21 +262,21 @@ describe('FPCFunderFeePool', () => {
   const funder = async (body: string) => (await resolve(body)).fpcFunderFeePool?.toString();
 
   it.each([
-    ['fund the bridge', fees(), FPC_FUNDER_FEE_POOL],
-    ['fund another bridge', fees({ fundedBridge: 'bri-weth' }), undefined],
+    ["fund the bridge's FPC", fees(), FPC_FUNDER_FEE_POOL],
+    ['fund another FPC', fees({ fpcBeneficiary: OTHER_FPC }), undefined],
   ])('reads the funder of fees that %s', async (_case, value, expected) => {
-    expect(await funder(document(entry({ bridgeId: BRIDGE_ID, fees: value })))).toBe(expected);
+    expect(await funder(document(entry({ fpcBeneficiary: FPC, fees: value })))).toBe(expected);
   });
 
   it('reads no funder from a deployment without fees', async () => {
-    expect(await funder(document(entry({ bridgeId: BRIDGE_ID })))).toBeUndefined();
+    expect(await funder(document(entry({ fpcBeneficiary: FPC })))).toBeUndefined();
   });
 
-  it('reads the funder of fees that fund one bridge of a deployment with several', async () => {
+  it('reads the funder of fees that fund the FPC of one bridge of a deployment with several', async () => {
     const body = releases(
       deployment(
-        entry({ bridgeId: BRIDGE_ID, fees: fees() }),
-        entry({ bridgeId: 'bri-weth', portal: OTHER_PORTAL, token: OTHER_TOKEN }),
+        entry({ fpcBeneficiary: FPC, fees: fees() }),
+        entry({ fpcBeneficiary: OTHER_FPC, portal: OTHER_PORTAL, token: OTHER_TOKEN }),
       ),
     );
     expect(await funder(body)).toBe(FPC_FUNDER_FEE_POOL);
@@ -282,9 +284,9 @@ describe('FPCFunderFeePool', () => {
   });
 
   it('reads the funder from any deployment that lists the portal', async () => {
-    const withFees = { bridgeId: BRIDGE_ID, fees: fees() };
+    const withFees = { fpcBeneficiary: FPC, fees: fees() };
     const body = document(
-      entry({ bridgeId: BRIDGE_ID }),
+      entry({ fpcBeneficiary: FPC }),
       entry({ label: 'v5', ...withFees }),
       entry({ label: 'v6', ...withFees }),
     );
@@ -296,8 +298,8 @@ describe('FPCFunderFeePool', () => {
     ['name an invalid funder', { fpcFunderFeePool: 'garbage' }],
   ])('skips fees that %s and reads the funder of another deployment', async (_case, overrides) => {
     const body = document(
-      entry({ bridgeId: BRIDGE_ID, fees: fees() }),
-      entry({ label: 'v5', bridgeId: BRIDGE_ID, fees: fees(overrides) }),
+      entry({ fpcBeneficiary: FPC, fees: fees() }),
+      entry({ label: 'v5', fpcBeneficiary: FPC, fees: fees(overrides) }),
     );
     expect(await funder(body)).toBe(FPC_FUNDER_FEE_POOL);
   });
@@ -305,8 +307,8 @@ describe('FPCFunderFeePool', () => {
   it('rejects two different funders for the pinned bridge, naming both', async () => {
     const other = '0x000000000000000000000000000000000000000c';
     const body = document(
-      entry({ bridgeId: BRIDGE_ID, fees: fees() }),
-      entry({ label: 'v5', bridgeId: BRIDGE_ID, fees: fees({ id: 'fee-v5', fpcFunderFeePool: other }) }),
+      entry({ fpcBeneficiary: FPC, fees: fees() }),
+      entry({ label: 'v5', fpcBeneficiary: FPC, fees: fees({ id: 'fee-v5', fpcFunderFeePool: other }) }),
     );
     await expect(resolve(body)).rejects.toThrow(
       `has more than one FPCFunderFeePool (${FPC_FUNDER_FEE_POOL}, ${other})`,
@@ -314,7 +316,7 @@ describe('FPCFunderFeePool', () => {
   });
 
   it('watches a historical portal whatever its fees hold', async () => {
-    const broken = { bridgeId: BRIDGE_ID, fees: fees({ fpcFunderFeePool: undefined }) };
+    const broken = { fpcBeneficiary: FPC, fees: fees({ fpcFunderFeePool: undefined }) };
     const result = await resolve(document(entry(), entry({ label: 'other', portal: OTHER_PORTAL, ...broken })));
     expect(result.historical.map(d => d.label)).toEqual(['other']);
     expect(result.unreadable).toEqual([]);

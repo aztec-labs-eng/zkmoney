@@ -9,6 +9,7 @@ import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { withPinFork } from '../feature/feature_pins.js';
+import { type ClaimFpcSeed, feesInputs } from '../fees/fees.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -45,7 +46,14 @@ const create2Factory = '0x4e59b44847b379578588920ca78fbf26c0b4956c';
 // The local ETH/USD feed of the withdrawal executors: $3,000 with 8 decimals.
 const priceFeedAnswer = 3_000n * 10n ** 8n;
 
-type UnitIds = { bridgeFactory: string; channel: string; accounts: string; forwardingTable: string; nameCore: string };
+type UnitIds = {
+  bridgeFactory: string;
+  channel: string;
+  accounts: string;
+  forwardingTable: string;
+  nameCore: string;
+  fees: string;
+};
 
 // The local name core's terms and the NameRegistry's domain owner, which signs the account service's registration terms.
 // Each one left out keeps v6-dev's seed or the first Anvil account.
@@ -144,7 +152,7 @@ function writeLocalEnvironment(
 ): void {
   const profiles = path.join(directory, 'profiles');
   const seeds = path.join(directory, 'deployments/seeds', environment);
-  for (const dir of [profiles, path.join(seeds, 'forwarding-tables'), path.join(seeds, 'name-cores')]) {
+  for (const dir of [profiles, ...['forwarding-tables', 'name-cores', 'fees'].map(kind => path.join(seeds, kind))]) {
     mkdirSync(dir, { recursive: true });
   }
   writeJson(path.join(profiles, `${environment}.json`), {
@@ -182,9 +190,39 @@ function writeLocalEnvironment(
   });
 }
 
+// The local fees: they pool the rollup's fee asset and fund the local ClaimFPC. The stand-in jar factory creates their
+// jar, and the setter reads the local ETH/USD feed. The pool terms are v6-dev's, active until 2100.
+function writeLocalFees(
+  directory: string,
+  id: string,
+  rollupVersion: string,
+  claimFpc: ClaimFpcSeed,
+  feeAsset: { address: string; codeHash: string },
+  factory: { address: string; codeHash: string },
+  feed: { address: string; codeHash: string },
+): void {
+  const template = record(
+    parseJson(readFileSync(path.join(root, 'environments/deployments/seeds/v6-dev/fees/fee.json')), 'seed'),
+    'v6-dev fees seed',
+  );
+  writeJson(path.join(directory, 'deployments/seeds', environment, 'fees', `${id}.json`), {
+    rollupVersion,
+    claimFpc,
+    feeAsset,
+    pool: { ...record(template.pool, 'v6-dev fees pool'), activeUntil: '4102444800' },
+    converter: {
+      factoryAddress: factory.address,
+      factoryCodeHash: factory.codeHash,
+      ethUsdFeedAddress: feed.address,
+      ethUsdFeedCodeHash: feed.codeHash,
+      targetUsd: record(template.converter, 'v6-dev fee converter').targetUsd,
+    },
+  });
+}
+
 // run_local_root OUTPUT_DIR LOCAL_BRIDGES_JSON: deploys zk.money's Etherplan root on the L1 of a local Aztec network,
 // for the bridges that Oxide's run_local_bridges deployed there (its local-bridges.json): the gadgets of each bridge,
-// the channel, the accounts, a forwarding table that lists every bridge, and a name core. The first Anvil account
+// the channel, the accounts, the fees, a forwarding table that lists every bridge, and a name core. The first Anvil account
 // deploys the contracts and owns them, as in Oxide's local run. ETH_RPC_URL and AZTEC_NODE_URL default to the ports of
 // `aztec start --local-network`. It uses no AWS account, no catalog and no Etherplan backend. A run again with the
 // same local-bridges.json on the same chain deploys nothing new. It writes the local environment it derived and
@@ -263,6 +301,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     accounts: `acc-${tag}`,
     forwardingTable: `ftb-${tag}`,
     nameCore: `nc-${tag}`,
+    fees: `fee-${tag}`,
   };
   const feeKey = keys.includes('dai') ? 'dai' : keys[0]!;
   const environments = path.join(out, 'environments');
@@ -283,6 +322,17 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     passwordHash: await claimFpcPasswordHash('local'),
   };
   const l2 = registryL2(registryAddress, rollupVersion, rpc);
+  const feeAsset = run('cast', ['call', l2.rollup, 'getFeeAsset()(address)', '--rpc-url', rpc]).stdout.trim().toLowerCase();
+  const jarFactory = deployOnce(rpc, 'MockTokenJarFactory', []);
+  writeLocalFees(
+    environments,
+    ids.fees,
+    rollupVersion,
+    claimFpc,
+    { address: feeAsset, codeHash: liveCodeHash(feeAsset, rpc) },
+    { address: jarFactory, codeHash: liveCodeHash(jarFactory, rpc) },
+    { address: priceFeed, codeHash: liveCodeHash(priceFeed, rpc) },
+  );
   const common: RootCommon = {
     chainId: chain.chainId,
     registryAddress,
@@ -361,8 +411,21 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     overrides.domainOwner ?? owner,
     head,
   );
-  const table = forwardingTableInputs(environment, ids.forwardingTable, owner, rollupVersion, bridges, store, null);
-  const rootVariables = (names: Awaited<ReturnType<typeof nameCoreInputs>>): Record<string, unknown> => ({
+  // The jar's releaser depends on the setter and the FeePool, so the first spec measures them.
+  const unmeasuredFees = await feesInputs(environment, ids.fees, common, store, undefined);
+  const table = forwardingTableInputs(
+    environment,
+    ids.forwardingTable,
+    owner,
+    rollupVersion,
+    bridges,
+    store,
+    unmeasuredFees.variables.feeJar,
+  );
+  const rootVariables = (
+    names: Awaited<ReturnType<typeof nameCoreInputs>>,
+    fees: Awaited<ReturnType<typeof feesInputs>>,
+  ): Record<string, unknown> => ({
     ...commonVariables(common),
     operationExecutorCodeHash: operationExecutorRuntimeHash(),
     bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
@@ -378,15 +441,19 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
-    fees: {},
+    fees: { main: fees.variables },
   });
   const vars = path.join(out, 'root.ethpvars');
   // The SIPA factories pin their runtimes, so a first spec measures them on a fork of the local chain. The rows that
   // name-core writes on the table name the factories at their pinned addresses.
   const unpinnedNames = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, undefined);
   bridges[unpinnedNames.variables.feeTokenBridge]!.variables.fpcInputToken = unpinnedNames.variables.feeTokenAddress;
-  writeFileSync(vars, ethpvars(rootVariables(unpinnedNames)), { mode: 0o600 });
+  writeFileSync(vars, ethpvars(rootVariables(unpinnedNames, unmeasuredFees)), { mode: 0o600 });
   const unpinned = await rootResources(vars);
+  const fees = await feesInputs(environment, ids.fees, common, store, {
+    thresholdSetter: moduleContractAddresses(unpinned.spec, unpinned.resources, 'fees', 'feeJarThresholdSetter').main!,
+    feePool: moduleContractAddresses(unpinned.spec, unpinned.resources, 'fees', 'feePool').main!,
+  });
   const rootPins = await withPinFork(rpc, fork => measureRootPins(unpinned.spec, unpinned.resources, owner, fork));
   const names = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, {
     pins: rootPins.nameCores.main ?? {},
@@ -394,7 +461,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       .main!,
     depositSubsidies: moduleContractAddresses(unpinned.spec, unpinned.resources, 'nameRow', 'depositSubsidy'),
   });
-  const variables = rootVariables(names);
+  const variables = rootVariables(names, fees);
   writeFileSync(vars, ethpvars(variables), { mode: 0o600 });
   const prepared = await rootResources(vars);
   await prepareOwnerCallInputs(
@@ -448,6 +515,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     accounts: contracts('accounts'),
     forwardingTable: contracts('forwardingTable'),
     nameCore: { feeTokenBridge: names.variables.feeTokenBridge, ...contracts('nameCore') },
+    fees: { jar: fees.variables.feeJar, releaser: fees.variables.feeJarReleaser, ...contracts('fees') },
   });
   console.log(JSON.stringify({ localRootFile: file }));
 }

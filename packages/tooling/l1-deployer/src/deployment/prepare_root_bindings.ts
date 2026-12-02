@@ -268,10 +268,10 @@ export async function prepareRootBindings(args: string[]): Promise<void> {
     bindings.forwardingTables = moduleContractAddresses(spec, resources, 'forwardingTable', 'forwardingTable');
     bindings.depositSubsidies = moduleContractAddresses(spec, resources, 'nameRow', 'depositSubsidy');
     // The jar's releaser depends on the setter and the FeePool of the fees.
-    const setters = moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter');
-    bindings.fees = setters.main
-      ? { thresholdSetter: setters.main, feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main! }
-      : null;
+    bindings.fees = {
+      thresholdSetter: moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main!,
+      feePool: moduleContractAddresses(spec, resources, 'fees', 'feePool').main!,
+    };
     writeJson(path.join(out, 'bindings.json'), { ...bindings, sourceCommit });
   } finally {
     rmSync(temporary, { recursive: true, force: true });

@@ -452,7 +452,7 @@ test('a forwarding table keeps its address and beneficiary row, and only its ben
     publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate({ beneficiary: hex('c', 40) })).published,
     true,
   );
-  const feesRef = f.store.addRecord(feesUnit, 'fee-v1', feesCandidate(f.store, f.bridge.ref));
+  const feesRef = f.store.addRecord(feesUnit, 'fee-v1', feesCandidate());
   const withFees = f.tableCandidate({ beneficiary: hex('8', 40), calls: { setBeneficiary: hex('8', 40) } });
   assert.equal(
     publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {

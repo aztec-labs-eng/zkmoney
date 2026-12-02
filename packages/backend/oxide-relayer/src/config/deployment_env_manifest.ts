@@ -53,7 +53,7 @@ export interface ResolvedDeploymentEnvManifest {
   skipped: SkippedManifestDeployment[];
   /** Why this relayer cannot read each historical entry that it would watch. */
   unreadable: string[];
-  /** The `FPCFunderFeePool` of the fees that fund the pinned bridge, in any deployment. */
+  /** The `FPCFunderFeePool` of the fees that fund the pinned bridge's ClaimFPC, in any deployment. */
   fpcFunderFeePool?: EthAddress;
 }
 
@@ -126,6 +126,7 @@ interface RawDeployment {
   proverSubsidy?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
+  fpcBeneficiary?: unknown;
   bridgeId?: unknown;
   fees?: unknown;
 }
@@ -291,14 +292,15 @@ function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeploy
 }
 
 /**
- * The funder of the deployment's fees when they fund this listing's bridge. Malformed fees are left out, so that they
+ * The funder of the deployment's fees when they fund this listing's ClaimFPC. Malformed fees are left out, so that they
  * fail no deployment that another relayer serves.
  */
-function feesFpcFunderFeePool({ fees, bridgeId }: RawDeployment): EthAddress | undefined {
+function feesFpcFunderFeePool({ fees, fpcBeneficiary }: RawDeployment): EthAddress | undefined {
   if (
-    typeof bridgeId !== 'string' ||
+    typeof fpcBeneficiary !== 'string' ||
     !isRecord(fees) ||
-    fees.fundedBridge !== bridgeId ||
+    typeof fees.fpcBeneficiary !== 'string' ||
+    fees.fpcBeneficiary.toLowerCase() !== fpcBeneficiary.toLowerCase() ||
     typeof fees.fpcFunderFeePool !== 'string'
   ) {
     return undefined;

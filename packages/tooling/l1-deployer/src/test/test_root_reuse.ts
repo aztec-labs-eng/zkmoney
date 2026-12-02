@@ -118,10 +118,9 @@ test('the NameRegistry points at the controller only after the whitelist and the
   assert.ok(after.includes('call:module2_13_forwardingRow_k11_row2abcdef0_configure'));
 });
 
-test("a forwarding table of a deployment with fees pays their jar, which pays the FeePool", async () => {
+test('the forwarding table pays the jar of the fees, which pays the FeePool', async () => {
   const main = path.join(root, 'etherplan/deployment/main.ethp');
   const id = (name: string) => resourceId('fees', 'main', name);
-  const table = (inputs.forwardingTables as Record<string, Json>).main!;
   const fees = (inputs.fees as Record<string, Json>).main!;
   const feePool = { ref: `contracts.${id('feePool')}.address` };
   const spec = await loadRoot(main);
@@ -161,12 +160,4 @@ test("a forwarding table of a deployment with fees pays their jar, which pays th
   assert.ok(rowFor.length > 0);
   for (const item of rowFor) assert.equal(item.check.equals[1], fees.feeJar);
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
-
-  // Without fees, the root deploys none of their contracts, and the table pays the beneficiary row's FPC funder.
-  const plain = await loadRoot(main, { fees: {}, forwardingTables: { main: { ...table, fees: null } } });
-  const ids = [...[...plain.contracts, ...plain.calls].map(item => item.id), ...Object.keys(plain.externals ?? {})];
-  assert.ok(!ids.some(item => item.includes('_4_fees_')));
-  assert.deepEqual(plain.calls.find(item => item.id === tableId('setBeneficiary'))?.args, [
-    { ref: `contracts.${resourceId('bridge', 'dai', 'fpcFunder')}.address` },
-  ]);
 });

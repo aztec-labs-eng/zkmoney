@@ -60,8 +60,7 @@ module "accounts" {
   existingAccountFactory = each.value.existing.accountFactory
 }
 
-# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. A deployment without fees
-# has none, and each table pays the FPC funder of its beneficiary row's bridge.
+# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. Every deployment has one.
 module "fees" {
   source = "../modules/fees"
   for_each = var.fees
@@ -98,8 +97,7 @@ module "forwardingTable" {
   owner = each.value.owner
   rollupVersion = var.rollupVersion
   initialBeneficiary = each.value.initialBeneficiary
-  beneficiary = each.value.fees == null ? module.bridge[each.value.beneficiaryBridge].fpcFunder : module.fees[each.value.fees].jar
-  paysFees = each.value.fees != null
+  beneficiary = module.fees["main"].jar
   previousBeneficiary = each.value.previousBeneficiary
 }
 

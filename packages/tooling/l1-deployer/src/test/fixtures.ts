@@ -428,10 +428,10 @@ export function addFeature(
   return catalog.addRecord(featureUnit, id, featureCandidate(catalog, id, bridges, overrides));
 }
 
-// A fees seed, and a fees record that funds the bridge at `bridge`.
+// A fees seed, and a fees record.
 export const feesSeed = {
   rollupVersion: onChain.rollupVersion,
-  fundedBridge: 'tst',
+  claimFpc: { classId: hex('a', 64), salt: hex('b', 64), passwordHash: hex('c', 64) },
   feeAsset: { address: hex('1', 40), codeHash: hex('1', 64) },
   pool: {
     minFundableBalance: '100000000000000000000',
@@ -457,14 +457,14 @@ export const feesContract = (digit: string) => ({
   created: [],
 });
 
-export function feesCandidate(catalog: TestCatalog, bridge: CatalogRef, overrides: Json = {}): TestCandidate {
+export function feesCandidate(overrides: Json = {}): TestCandidate {
   return {
     stage: 'deployed',
-    requires: { 'bridge:funded': dependsOn(catalog, 'identity', bridge) },
+    requires: {},
     sourceCommit: 'a'.repeat(40),
     ...onChain,
     owner: hex('4', 40),
-    fundedBridge: String(catalog.read(bridge.path).id),
+    fpcBeneficiary: hex('d', 64),
     seed: feesSeed,
     seedSha256: 'b'.repeat(64),
     contracts: {

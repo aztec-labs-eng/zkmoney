@@ -2,8 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { keccak256, stringToHex } from 'viem';
 
-import { bridgeUnit } from '../bridge/bridge_receipt.js';
-import type { RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { deriveClaimFpcAddress } from '../bridge/derive_claim_fpc_address.js';
+import type { RootCommon } from '../bridge/prepare_bridge_inputs.js';
 import { type FeatureContract, parseFeatureContracts, verifiedContracts } from '../feature/feature_record.js';
 import {
   address,
@@ -25,20 +25,17 @@ import {
   type Store,
   type UnitRecord,
   type UnitSpec,
-  dependency,
   parseRevisionRef,
   publishRevision,
   readCurrent,
   readRecord,
   requireAnchor,
-  requireDependency,
   s3Store,
   sameRef,
   unchangedRevision,
 } from '../lib/unit_record.js';
 import { type UnitResult, liveDeploymentProof } from '../lib/unit_result.js';
 import { liveCall } from '../names/common.js';
-import { rowKeyPattern } from '../names/row_bridges.js';
 
 type Json = Record<string, unknown>;
 
@@ -62,12 +59,14 @@ export type FeeConverterSeed = {
   targetUsd: string;
 };
 
-// The fees of a deployment: the FeePool, its FPCFunderFeePool and the fee converter, whose jar pays the pool.
-// `fundedBridge` names the row whose bridge's FPC the funder bridges to. The fee asset is the rollup's: the pool holds
-// it, and the converter sells the fees for it.
+// The ClaimFPC that the funder bridges to, in the shape of a bridge seed's `claimFpc`: its L2 address derives from them.
+export type ClaimFpcSeed = { classId: string; salt: string; passwordHash: string };
+
+// The fees of a deployment: the FeePool, its FPCFunderFeePool and the fee converter, whose jar pays the pool. The fee
+// asset is the rollup's: the pool holds it, and the converter sells the fees for it.
 export type FeesSeed = {
   rollupVersion: string;
-  fundedBridge: string;
+  claimFpc: ClaimFpcSeed;
   feeAsset: { address: string; codeHash: string };
   pool: FeePoolTerms;
   converter: FeeConverterSeed;
@@ -106,7 +105,8 @@ function uintField(value: unknown, what: string, bits: number): bigint {
 
 // A rate cap below the minimum leaves the funder unable to fund, so a seed with one stops before apply.
 export function parseFeesSeed(value: unknown): FeesSeed {
-  const seed = exactRecord(value, ['rollupVersion', 'fundedBridge', 'feeAsset', 'pool', 'converter'], 'fees seed');
+  const seed = exactRecord(value, ['rollupVersion', 'claimFpc', 'feeAsset', 'pool', 'converter'], 'fees seed');
+  const claimFpc = exactRecord(seed.claimFpc, ['classId', 'salt', 'passwordHash'], 'fees claimFpc');
   const feeAsset = exactRecord(seed.feeAsset, ['address', 'codeHash'], 'fees feeAsset');
   const pool = exactRecord(seed.pool, poolFields, 'fees pool');
   const minimum = uintField(pool.minFundableBalance, 'fees pool minFundableBalance', 256);
@@ -128,7 +128,11 @@ export function parseFeesSeed(value: unknown): FeesSeed {
   );
   return {
     rollupVersion: stringField(seed.rollupVersion, 'fees rollup version', rollupVersionPattern),
-    fundedBridge: stringField(seed.fundedBridge, 'fees fundedBridge', rowKeyPattern),
+    claimFpc: {
+      classId: stringField(claimFpc.classId, 'fees claimFpc classId', bytes32),
+      salt: stringField(claimFpc.salt, 'fees claimFpc salt', bytes32),
+      passwordHash: stringField(claimFpc.passwordHash, 'fees claimFpc passwordHash', bytes32),
+    },
     feeAsset: {
       address: stringField(feeAsset.address, 'fees feeAsset address', address).toLowerCase(),
       codeHash: stringField(feeAsset.codeHash, 'fees feeAsset codeHash', bytes32),
@@ -163,9 +167,6 @@ export function readFeesSeed(environment: string, id: string): { seed: FeesSeed;
   return { seed: parseFeesSeed(parseJson(bytes, 'fees seed')), sha256: sha256(bytes) };
 }
 
-// The requires role of the bridge whose FPC the funder bridges to.
-export const fundedBridgeRole = 'bridge:funded';
-
 // The contracts of the fees module.
 const feesContracts = ['feeJarThresholdSetter', 'feePool', 'fpcFunderFeePool'];
 
@@ -177,8 +178,8 @@ export type FeesBody = Json & {
   rollup: string;
   // The FeePool owner, which also signed the factory call that created the jar.
   owner: string;
-  // The ID of the bridge whose FPC the funder bridges to.
-  fundedBridge: string;
+  // The L2 address of the ClaimFPC that the funder bridges to.
+  fpcBeneficiary: string;
   seed: FeesSeed;
   seedSha256: string;
   // The FeePool, the FPCFunderFeePool and the TokenJarThresholdSetter.
@@ -189,7 +190,7 @@ export type FeesBody = Json & {
 };
 export type FeesRecord = UnitRecord<FeesBody>;
 
-// The fees of a deployment. The jar, the funded bridge, the fee asset, the converter and the funder's spender terms
+// The fees of a deployment. The jar, the funded FPC, the fee asset, the converter and the funder's spender terms
 // are fixed for the ID: the tables pay the jar, the FeePool cannot update a listed spender, and the jar keeps the setter
 // it was created with. A revision can redeploy the funder with another minimum, which the owner appends as a new
 // spender.
@@ -205,7 +206,7 @@ export const feesUnit: UnitSpec<FeesBody> = {
       rollupVersion: body.rollupVersion,
       rollup: body.rollup.toLowerCase(),
       owner: body.owner.toLowerCase(),
-      fundedBridge: body.fundedBridge,
+      fpcBeneficiary: body.fpcBeneficiary,
       feeAsset: body.seed.feeAsset,
       converter: body.seed.converter,
       terms,
@@ -217,10 +218,7 @@ export const feesUnit: UnitSpec<FeesBody> = {
     requireL1Chain(environmentChain(environment), r, 'fees were deployed on another chain than their environment');
     const seed = parseFeesSeed(r.seed);
     requireValue(r.rollupVersion === seed.rollupVersion, 'fees rollup version differs from their seed');
-    const funded = requireDependency(requires, fundedBridgeRole, 'bridge', 'identity');
-    requireValue(Object.keys(requires).length === 1, 'fees require only their funded bridge');
-    const fundedBridge = parseUnitId('bridge', r.fundedBridge, 'funded bridge');
-    requireValue(funded.id === fundedBridge, `fees fund ${fundedBridge}, but require ${funded.id}`);
+    requireValue(Object.keys(requires).length === 0, 'fees require no other unit');
     const contracts = parseFeatureContracts(r.contracts);
     requireValue(
       Object.keys(contracts).join() === feesContracts.join(),
@@ -234,7 +232,7 @@ export const feesUnit: UnitSpec<FeesBody> = {
       rollupVersion: seed.rollupVersion,
       rollup: stringField(r.rollup, 'fees rollup', address),
       owner: stringField(r.owner, 'fees owner', address),
-      fundedBridge,
+      fpcBeneficiary: stringField(r.fpcBeneficiary, 'fees FPC beneficiary', bytes32),
       seed,
       seedSha256: stringField(r.seedSha256, 'fees seed SHA-256', hex64),
       contracts,
@@ -259,18 +257,16 @@ export type FeesMeasured = { thresholdSetter: string; feePool: string };
 // The root variables and evidence of one fees ID. The factory scopes the jar's salt to its caller, the FeePool owner.
 // The salt comes from the fees ID alone, so the jar stays at one address for the ID, whichever tables pay it. The jar's
 // releaser depends on the setter and the FeePool, so it is null until `measured` gives their addresses.
-export function feesInputs(
+export async function feesInputs(
   environment: string,
   id: string,
   common: RootCommon,
-  bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
   measured: FeesMeasured | undefined,
 ) {
   const { seed, sha256: seedSha256 } = readFeesSeed(environment, id);
   requireValue(seed.rollupVersion === common.rollupVersion, `fees ${id} serve another L2`);
-  const funded = bridges[seed.fundedBridge];
-  requireValue(funded, `fees ${id} fund the bridge of row ${seed.fundedBridge}, which the run does not select`);
+  const fpcBeneficiary = await deriveClaimFpcAddress(seed.claimFpc);
   const rpc = l1Rpc();
   const cast = (args: string[]) => run('cast', [...args, '--rpc-url', rpc]).stdout.trim();
   requireValue(
@@ -300,7 +296,7 @@ export function feesInputs(
       rollupVersion: common.rollupVersion,
       rollup: common.rollup,
       owner,
-      fundedBridge: funded.id,
+      fpcBeneficiary,
       seed,
       jar,
     } as FeesBody,
@@ -313,7 +309,7 @@ export function feesInputs(
     variables: {
       mixer,
       rollup: common.rollup,
-      fundedFpcBeneficiary: funded.variables.fpcBeneficiary,
+      fundedFpcBeneficiary: fpcBeneficiary,
       feeAssetAddress: seed.feeAsset.address,
       feeAssetCodeHash: seed.feeAsset.codeHash,
       ...seed.pool,
@@ -328,7 +324,16 @@ export function feesInputs(
       feeJar: jar,
       feeJarReleaser: releaser,
     },
-    evidence: { id, seedSha256, previous: current?.ref ?? null, owner, jar, releaser, measured: measured ?? null },
+    evidence: {
+      id,
+      seedSha256,
+      previous: current?.ref ?? null,
+      owner,
+      fpcBeneficiary,
+      jar,
+      releaser,
+      measured: measured ?? null,
+    },
   };
 }
 
@@ -370,8 +375,8 @@ function requireLive(actual: string, expected: string, name: string): void {
   requireValue(actual.toLowerCase() === expected.toLowerCase(), `${name} differs: ${actual}`);
 }
 
-// Publishes the fees of the completed root. `evidence` is the fees evidence of prepare_root_inputs, `bridges` has the
-// bridge revisions that this run published, by row key, and `unit` is the result of the fees module. A rerun that
+// Publishes the fees of the completed root. `evidence` is the fees evidence of prepare_root_inputs, and `unit` is the
+// result of the fees module. A rerun that
 // verifies the same contracts and jar publishes nothing.
 export function publishFees(input: {
   bucket: string;
@@ -379,7 +384,6 @@ export function publishFees(input: {
   sourceCommit: string;
   evidence: Json;
   rollup: string;
-  bridges: Record<string, CatalogRef>;
   unit: UnitResult;
 }): CatalogRef {
   const { bucket, environment, evidence, unit } = input;
@@ -387,9 +391,6 @@ export function publishFees(input: {
   const store = s3Store(bucket, environment);
   const { seed, sha256: seedSha256 } = readFeesSeed(environment, id);
   requireValue(seedSha256 === evidence.seedSha256, 'fees seed changed since preparation');
-  const ref = input.bridges[seed.fundedBridge];
-  requireValue(ref, `fees ${id} fund row ${seed.fundedBridge}, whose bridge this run did not publish`);
-  const bridge = readRecord(store, bridgeUnit, ref);
   const current = readCurrent(store, feesUnit, id);
   const expected = evidence.previous === null ? null : parseRevisionRef(evidence.previous, environment, 'fees').ref;
   requireValue(sameRef(current?.ref, expected), 'fees current receipt changed since preparation');
@@ -399,14 +400,14 @@ export function publishFees(input: {
   const chain = environmentChain(environment);
   const candidate = {
     stage: 'deployed',
-    requires: { [fundedBridgeRole]: dependency('identity', ref, bridge) },
+    requires: {},
     sourceCommit: input.sourceCommit,
     l1ChainId: chain.chainId,
     l1GenesisHash: chain.genesisHash,
     rollupVersion: seed.rollupVersion,
     rollup: stringField(input.rollup, 'fees rollup', address),
     owner: stringField(evidence.owner, 'fees owner', address),
-    fundedBridge: bridge.id,
+    fpcBeneficiary: stringField(evidence.fpcBeneficiary, 'fees FPC beneficiary', bytes32),
     seed,
     seedSha256,
     contracts,

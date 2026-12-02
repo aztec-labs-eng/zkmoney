@@ -34,7 +34,6 @@ const UNIVERSAL_ROUTER = '0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b' as Address
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 const TOKEN_UNIT = 10n ** 18n;
 const FUNDING_CAP = 500n * TOKEN_UNIT;
-const BRIDGE_ID = 'bri-local';
 const DAY = 86_400n;
 /** A FeePool rate cap that never limits a pull in these tests. */
 const UNLIMITED_AMOUNT_PER_PERIOD = 10n ** 30n;
@@ -280,8 +279,8 @@ describe('e2e_fpc_funding', () => {
         token: inputToken.address,
         operationExecutor: executor,
         fpcFunder: funder.address,
-        bridgeId: BRIDGE_ID,
-        fees: { id: 'fee-local', fundedBridge: BRIDGE_ID, feePool, fpcFunderFeePool },
+        fpcBeneficiary: beneficiary.toString(),
+        fees: { id: 'fee-local', fpcBeneficiary: beneficiary.toString(), feePool, fpcFunderFeePool },
       }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),
