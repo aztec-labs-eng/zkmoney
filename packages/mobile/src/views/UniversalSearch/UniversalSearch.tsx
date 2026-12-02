@@ -426,24 +426,22 @@ function StartSection({
     actions.slice(index * ROW, (index + 1) * ROW),
   )
   return (
-    <View style={styles.start}>
-      <View style={styles.grid}>
-        {rows.map((row) => (
-          <View key={row.join()} style={styles.gridRow}>
-            {row.map((action) => (
-              <ShortcutTile
-                key={action}
-                icon={ICONS[action]}
-                label={copy.actions[action].title}
-                onPress={() => onOpen(action)}
-              />
-            ))}
-            {Array.from({ length: ROW - row.length }, (_, index) => (
-              <View key={index} style={styles.cell} />
-            ))}
-          </View>
-        ))}
-      </View>
+    <View style={styles.grid}>
+      {rows.map((row) => (
+        <View key={row.join()} style={styles.gridRow}>
+          {row.map((action) => (
+            <ShortcutTile
+              key={action}
+              icon={ICONS[action]}
+              label={copy.actions[action].title}
+              onPress={() => onOpen(action)}
+            />
+          ))}
+          {Array.from({ length: ROW - row.length }, (_, index) => (
+            <View key={index} style={styles.cell} />
+          ))}
+        </View>
+      ))}
     </View>
   )
 }
@@ -502,8 +500,7 @@ function IntentRow({
 
 const styles = StyleSheet.create({
   results: { gap: space[4], paddingBottom: space[24] },
-  start: { padding: space[4] },
-  grid: { gap: space[8] },
+  grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
 })

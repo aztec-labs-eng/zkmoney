@@ -314,12 +314,12 @@ export const motion = {
   /** The top bar's search opening over the page, and closing. */
   search: 250,
   /**
-   * The search field's hints: how long its placeholder stays as the search opens, how long each
-   * line stays after that, and the roll from one line to the next.
+   * The search field's hints: how long its placeholder stays as the search opens, counted from the
+   * tap, how long each line stays after that, and the roll from one line to the next.
    */
-  hintFirst: 1500,
-  hintHold: 2400,
-  hintRoll: 400,
+  searchHintFirst: 3000,
+  searchHintHold: 2400,
+  searchHintRoll: 400,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */

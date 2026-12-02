@@ -340,19 +340,25 @@ const HINT_LOOPS = 2
  * always hidden as it changes.
  */
 function Hints({ lines, style }: { lines: readonly string[]; style: StyleProp<TextStyle> }) {
+  // The lines as the field emptied: words that arrive later wait for the next time, rather than
+  // changing a line in view.
+  const [shown] = useState(lines)
   const [slots, setSlots] = useState<readonly [number, number]>([0, -1])
   const step = Math.max(...slots)
   const at = useSharedValue(0)
-  const count = lines.length
+  const count = shown.length
   useEffect(() => {
     if (step > 0) {
-      at.value = withTiming(step, { duration: motion.hintRoll, easing: Easing.out(Easing.cubic) })
+      at.value = withTiming(step, {
+        duration: motion.searchHintRoll,
+        easing: Easing.out(Easing.cubic),
+      })
     }
     if (step >= count * HINT_LOOPS) return
     const next = step + 1
     const timer = setTimeout(
       () => setSlots(([even, odd]) => (next % 2 ? [even, next] : [next, odd])),
-      step ? motion.hintRoll + motion.hintHold : motion.hintFirst,
+      step ? motion.searchHintRoll + motion.searchHintHold : motion.searchHintFirst,
     )
     return () => clearTimeout(timer)
   }, [step, count])
@@ -368,7 +374,7 @@ function Hints({ lines, style }: { lines: readonly string[]; style: StyleProp<Te
           key={slot}
           step={held}
           at={at}
-          line={held < 0 ? "" : lines[held % count]}
+          line={held < 0 ? "" : shown[held % count]}
           style={style}
         />
       ))}
