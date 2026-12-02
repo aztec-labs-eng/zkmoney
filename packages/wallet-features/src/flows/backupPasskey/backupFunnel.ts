@@ -14,6 +14,7 @@ import {
   type BackupFunnelMarks,
   type BackupRotationPhase,
   type BackupRotationRecord,
+  type OperationIndex,
   lap,
   amountBucket,
   type PlatformTelemetry,
@@ -202,8 +203,9 @@ export function reportCancelled(
   telemetry: Telemetry,
   record: BackupRotationRecord,
   from: CancelFrom,
+  ops: OperationIndex,
 ): void {
-  telemetry.event("backup_cancelled", { phase: record.phase, from, charged: charged(record) })
+  telemetry.event("backup_cancelled", { phase: record.phase, from, charged: charged(record, ops) })
 }
 
 export function reportFailureAnswered(
@@ -280,7 +282,7 @@ function pathTo(record: BackupRotationRecord, phase: BackupRotationPhase): Backu
     published: past("published") || installed || record.publish !== undefined,
     funded:
       (past("funded") && !installed) ||
-      record.fundings.some((funding) => funding.txHash !== undefined),
+      record.fundings.some((funding) => funding.expiresAtMs !== undefined),
     swept: (past("swept") && !installed) || record.sweep !== undefined,
     installed,
     rerooted: past("rerooted"),
@@ -310,6 +312,7 @@ const NO_MARK = (attemptId: string): BackupFunnelMark => ({ attemptId, reported:
 export function backupTransitions(
   records: readonly BackupRotationRecord[],
   marks: BackupFunnelMarks,
+  ops: OperationIndex,
 ): { next: BackupFunnelMarks; events: BackupFunnelEvent[] } {
   const next: Record<string, BackupFunnelMark> = { ...marks }
   const events: BackupFunnelEvent[] = []
@@ -340,7 +343,7 @@ export function backupTransitions(
         },
       })
     }
-    const recovery = recoveryState(record)
+    const recovery = recoveryState(record, ops)
     const recoveryStep = recovery && `recovery:${recovery}`
     const recovering = recoveryStep !== undefined && !reported.has(recoveryStep)
     if (recovering)
@@ -368,12 +371,13 @@ export async function reportBackupFunnel(
   telemetry: Telemetry,
   records: readonly BackupRotationRecord[],
   funnel: BackupFunnel,
+  ops: OperationIndex,
 ): Promise<void> {
   const events = await bestEffort(
     "unknown",
     funnel.report(
       records.map((record) => record.attemptId),
-      (marks) => backupTransitions(records, marks),
+      (marks) => backupTransitions(records, marks, ops),
     ),
   )
   for (const { event, props } of events ?? []) telemetry.event(event, props)

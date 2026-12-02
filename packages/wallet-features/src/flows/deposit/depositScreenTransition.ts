@@ -44,8 +44,8 @@ export type DepositSheet =
   | { kind: "address" }
   | { kind: "fund" }
   | { kind: "bridge" }
-  /** A sent deposit's status, tracked from the wallet's broadcast. */
-  | { kind: "sent"; deposit: SentDeposit }
+  /** A sent deposit's status, tracked from the wallet's broadcast; `at`, when the sheet opened, is its start. */
+  | { kind: "sent"; deposit: SentDeposit; at: number }
 
 export interface DepositScreenState {
   /** Where the screen opened: its first showing only, so closing the modal drops it. */
@@ -123,7 +123,7 @@ export function depositScreenStart(
   }: { picking: DepositScreenState["picking"]; token: DepositTokenOption; now: number },
 ): DepositScreenState {
   const sheet: DepositSheet | undefined = start?.sent
-    ? { kind: "sent", deposit: start.sent }
+    ? { kind: "sent", deposit: start.sent, at: now }
     : start?.fund
     ? { kind: "fund" }
     : start?.address

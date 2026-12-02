@@ -21,7 +21,7 @@ import {
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { failureCode, type FailureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import { isCommittedFailure } from "../identity/passkeyAccount"
@@ -192,7 +192,7 @@ export function pinnedMiss(
   platform: SettlePlatform,
   result: Unknown,
   { tag, l2Address, moreKeys }: { tag: string; l2Address: string; moreKeys?: boolean },
-): { code: string; refusal: Refusal } {
+): { code: FailureCode; refusal: Refusal } {
   if (result.storedAddressMismatch && result.verdict)
     return {
       code: BY_TAG_FAILURE_CODES.PASSKEY_KEY_MISMATCH,
@@ -229,7 +229,7 @@ export function classifyEntryFailure(
   e: unknown,
   kind: SignInKind,
   tag: string,
-): { refusal?: Refusal; code?: string; reported?: boolean } {
+): { refusal?: Refusal; code?: FailureCode | null; reported?: boolean } {
   const { passkey, authErrors } = platform
   const pinned = kind === "pinned"
   const unusable = kind === "probe" ? undefined : passkey.inAppRefusal(e)

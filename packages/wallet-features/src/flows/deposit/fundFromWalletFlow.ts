@@ -21,7 +21,7 @@ import {
   lapTimer,
   WalletError,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
 import {
   isDesktopRefusal,
@@ -212,7 +212,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      telemetry.event("action_failed", { action: "deposit:send", code: failureCode(e) })
+      actionFailed(telemetry.event, "deposit:send", e)
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")

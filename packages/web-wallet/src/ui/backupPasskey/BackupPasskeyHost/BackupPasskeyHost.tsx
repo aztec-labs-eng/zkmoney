@@ -5,6 +5,8 @@ import type { DeploymentHoldings } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   cancellable,
+  fundingInFlight,
+  operationIndex,
   cancelRotation,
   dismissRotation,
   fundRotation,
@@ -40,6 +42,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/useBackupAddTime"
 import {
   backupFailure,
+  charged,
   warnFailure,
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
@@ -271,9 +274,11 @@ export function BackupPasskeyScreens({
   const [picked, setPicked] = useState<BackupAddChoice>()
   // Where the Cancel the question asks about was tapped.
   const [asking, setAsking] = useState<Exclude<CancelFrom, "check_passkeys">>()
-  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
-  if (asking && !(record && cancellable(record))) setAsking(undefined)
   const funding = useFundingRow(session, record)
+  const operations = useStore(session.operations.view)
+  const ops = operationIndex(operations.records)
+  // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
+  if (asking && !(record && cancellable(record, fundingInFlight(record, ops)))) setAsking(undefined)
   const addable = backupPasskeySettingsEnabled
   const release = useBackupAddRelease(
     session,
@@ -323,7 +328,7 @@ export function BackupPasskeyScreens({
       warnFailure(step === "add" ? "add failed" : "step failed", err)
       reportStepFailed(
         telemetry,
-        backupFailure(err, step, session.page.platform.passkey, record),
+        backupFailure(err, step, session.page.platform.passkey, charged(record, ops)),
         record,
       )
       setFailure({ step, error: err, ...(record && { attemptId: record.attemptId }) })
@@ -405,7 +410,7 @@ export function BackupPasskeyScreens({
     cancel: (from = "cancel") =>
       onRecord("cancel", async (deps, record) => {
         await cancelRotation(deps, record)
-        reportCancelled(telemetry, record, from)
+        reportCancelled(telemetry, record, from, ops)
         setCancelled(true)
       }),
     askCancel: (from = "cancel") => setAsking(from),
@@ -443,6 +448,7 @@ export function BackupPasskeyScreens({
     deps: flow.state,
     ...(drive && { drive }),
     ...(mainToken && savingsTokens && { tokens: { main: mainToken, savings: savingsTokens } }),
+    operations,
     ...(funding && { funding }),
     ...(release === "unreadable" ? { releaseFailed: true } : release && { release }),
     ...(offer && { offer }),

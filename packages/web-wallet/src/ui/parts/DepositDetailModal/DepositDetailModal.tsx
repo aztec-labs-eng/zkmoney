@@ -35,6 +35,7 @@ import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/D
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { originAddressUrl, originTxUrl } from "../../../lib/explorer"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useL1Links, whenLabel } from "../detailRows"
 import { tokenFigure, usdFigure } from "../format"
 import { coinFigure } from "@obsidion/wallet-features/format"
@@ -133,6 +134,7 @@ export function DepositDetailModal({
   const retired = useStore(session.registrations.view, (view) =>
     depositAddressRetired(view, record),
   )
+  const today = useStore(session.page.wallClock, localDay)
   const settlementSymbol = settledSymbol(depositTokens, record.tokenAddress, record.tokenSymbol)
   const bridged = bridgeIn?.record
   const bridgedFigure = (atomic: string) =>
@@ -186,7 +188,7 @@ export function DepositDetailModal({
         <GradientText size={32} weight={700}>
           {headline}
         </GradientText>
-        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
+        <small>{whenLabel(record.endTime ?? record.startTime, today)}</small>
       </div>
 
       {notice && <p className="ww-txd__notice">{notice}</p>}
@@ -355,10 +357,13 @@ export function TagPurchaseModal({
   record,
   tag,
   price,
+  now,
   onClose,
 }: {
   record: SipaDeposit
   tag: string
+  /** Which day reads as today. */
+  now: number
   /** Display units. */
   price: string
   onClose: () => void
@@ -378,7 +383,7 @@ export function TagPurchaseModal({
         <GradientText size={32} weight={700}>
           -{usdFigure(price)}
         </GradientText>
-        <small>{whenLabel(record.endTime ?? record.startTime)}</small>
+        <small>{whenLabel(record.endTime ?? record.startTime, now)}</small>
       </div>
       <div className="ww-sheet__facts">
         <DepositFact label="Status">

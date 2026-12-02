@@ -44,7 +44,6 @@ import {
   recoverableRails,
   runnableRails,
   replayMoves,
-  holdingUsd,
   settleMoves,
   sponsoredAllowance,
   readSponsoredAllowance,
@@ -120,7 +119,7 @@ import {
 } from "./backupPasskey/accountHistory"
 import { backupAddReleases } from "./backupPasskey/backupAddTime"
 import { accountKeys, readKeysOnDone } from "./backupPasskey/accountKeys"
-import { readOneKeyAccount } from "./backupPasskey/backupMoveTokens"
+import { readOneKeyAccount, sharesUsd } from "./backupPasskey/backupMoveTokens"
 import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
@@ -131,6 +130,7 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
+import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
@@ -324,14 +324,7 @@ const broadcastGate = (
     return result
   },
   busy: () => provingBusy(proving.state.get()),
-  describe: (job) =>
-    job.kind === "pool"
-      ? undefined
-      : {
-          flow: "deposit",
-          summary: job.source.type === "rotation" ? "Backup passkey" : "Deposit address",
-          background: true,
-        },
+  describe: broadcastOperation,
 })
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
@@ -499,11 +492,7 @@ export function sessionFront(
         get pipeline() {
           return pipeline
         },
-        savingsValue: async (token, shares) => {
-          const { holdings } = await page.chain.holdings.read()
-          const holding = holdings.find((h) => h.held.l2Token.toLowerCase() === token.toLowerCase())
-          return holding && holdingUsd(shares, await page.chain.holdingPrice(holding).read())
-        },
+        savingsValue: (token, shares) => sharesUsd(page.chain, token, shares),
       })
     : null
   const registrationPayloads: RegistrationPayloads = new Map()
@@ -585,6 +574,7 @@ export function sessionFront(
         ? [
             backupReports({
               rotations: session.backupRotations,
+              operations: session.operations,
               funnel: session.backupFunnel,
               telemetry: page.platform.telemetry,
             }),
@@ -956,6 +946,7 @@ export function sessionFront(
     account && backupRotations
       ? backupRotationWork({
           rotations: backupRotations,
+          operations: session.operations,
           identity: session.identity,
           wallet,
           contractService,
@@ -1060,7 +1051,7 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    ...tagged("contacts", messaging ? [messaging.inbox] : []),
+    ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(

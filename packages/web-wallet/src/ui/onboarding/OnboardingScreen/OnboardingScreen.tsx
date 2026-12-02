@@ -977,6 +977,7 @@ export function OnboardingScreen({
         ) : (
           <RegistrationSheet
             tag={handle}
+            now={nowMs}
             // The passkey prompt carries its own heading.
             title={
               (termsBusy && gateState.kind === "awaiting-action") || draftBusy || mockSheet
@@ -1090,6 +1091,7 @@ export function OnboardingScreen({
       {step === "pending" && (
         <RegistrationSheet
           tag={pendingTag}
+          now={nowMs}
           title={pendingTitle}
           reservedUntil={reservedUntil(s.freshClaim ? claimTerms(s.freshClaim) : terms, nowMs)}
           note={pendingBody}
