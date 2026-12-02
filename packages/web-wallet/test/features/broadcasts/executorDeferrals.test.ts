@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import type { Address } from "viem"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   fixed,
@@ -25,7 +26,7 @@ import { closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { seedSipaDeposit } from "../../support/sipaDeposits"
 import { OWNER, SIPA, TWO_KEY, signedRecord, testRotations } from "../../support/backupAdd"
-import { pendingRecord, seedRegistration } from "../../support/registrationFixtures"
+import { L2_ADDRESS, pendingRecord, seedRegistration } from "../../support/registrationFixtures"
 
 const TUPLE = {
   portal: "0x00000000000000000000000000000000000000a0",
@@ -36,6 +37,12 @@ const WALLET = { networkId: "0xnet" } as ObsidionWallet
 const attempt = { onTxHash: async () => {} }
 /** A wallet whose keys are not unlocked. */
 const locked = { sessionKeys: async () => undefined }
+const FACTORY = "0x00000000000000000000000000000000000000fa"
+const OTHER_ACCOUNT = "0x00000000000000000000000000000000000000f2"
+
+/** `base` with `extra` in place, keeping the getters its prototype holds. */
+const over = <T extends object>(base: T, extra: object): T =>
+  Object.assign(Object.create(Object.getPrototypeOf(base) as object) as T, base, extra)
 
 afterEach(closeTestSession)
 
@@ -113,8 +120,9 @@ describe("a backup passkey rotation's broadcast", () => {
 })
 
 describe("a registration's broadcast", () => {
-  it("waits for an unlock while the wallet is locked", async () => {
-    const session = openTestSession({ auth: locked })
+  /** The current session over `values`, owing the broadcast of a pending registration. */
+  async function owing(values: Parameters<typeof openTestSession>[0]) {
+    const session = openTestSession(values)
     const record = pendingRecord({ broadcast: false })
     await seedRegistration(record)
     await loadRecords(session.registrations.view)
@@ -123,6 +131,11 @@ describe("a registration's broadcast", () => {
       kind: "registration",
       source: { type: "registration", account: record.account },
     } as BroadcastJobOf<"registration">
+    return { session, job }
+  }
+
+  it("waits for an unlock while the wallet is locked", async () => {
+    const { session, job } = await owing({ auth: locked })
     const executor = registrationExecutor(
       WALLET,
       {} as RegistrationRebuildFront,
@@ -131,6 +144,56 @@ describe("a registration's broadcast", () => {
     )
     expect(await executor.send(job, attempt)).toMatchObject({
       deferred: { until: expect.any(Number), wait: "unlock" },
+    })
+  })
+
+  it("waits while its payload's rebuild must wait", async () => {
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const { session, job } = await owing({
+      auth: { sessionKeys: async () => ({ secretKey: new Fr(123n), authProvider }) },
+      accountRecord: {
+        get: async () => ({ signKeyConfig: { webauthnData: { credentialId: "cred" } } }),
+      },
+    })
+    const wallet = {
+      networkId: "0xnet",
+      createObsidionAccount: async () => ({
+        getAddress: () => ({ toString: () => L2_ADDRESS }),
+        getAuthProvider: () => authProvider,
+      }),
+    } as unknown as ObsidionWallet
+    // The test page reads the env through the resolver record on L1, so the read is replaced.
+    const chain = over(session.page.chain, {
+      oxideEnv: {
+        read: async () => ({
+          tuple: { registrationSIPAFactory: FACTORY, forwardingTable: FACTORY },
+          env: { factory: FACTORY, feeToken: FACTORY, l1ChainId: 31337 },
+          publicClient: {},
+        }),
+      },
+    })
+    const front = {
+      askRules: {},
+      detectionDeps: async () => ({
+        env: { factory: FACTORY },
+        // The unlocked secret predicts another account, so the rebuild waits.
+        l1: { predictAccountAddress: async () => OTHER_ACCOUNT },
+        registrations: session.registrations,
+        deposits: session.sipaDeposits,
+        close: async () => {},
+        turn: <T>(work: () => Promise<T>) => work(),
+      }),
+    } as unknown as RegistrationRebuildFront
+    const executor = registrationExecutor(
+      wallet,
+      front,
+      over(session, {
+        page: over(session.page, { chain }),
+      }) as unknown as RegistrationBroadcastStores,
+      fixed("contractService", {} as never),
+    )
+    expect(await executor.send(job, attempt)).toMatchObject({
+      deferred: { until: expect.any(Number) },
     })
   })
 })
