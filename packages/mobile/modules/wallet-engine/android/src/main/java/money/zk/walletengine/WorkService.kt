@@ -132,8 +132,8 @@ class WorkService : Service() {
 
     /**
      * A notification apart from the service's own, which outlives it: how the payment ended, or that
-     * it stalled, with `text` in place of the step and, from Android 16, the bar in `color` up to
-     * `progress`. It goes once opened, or after `shownMs`.
+     * it stalled, with `text` in place of the step and the bar up to `progress`, in `color` from
+     * Android 16 and on the icon's circle before it. It goes once opened, or after `shownMs`.
      */
     private fun aside(context: Context, words: Words, text: String, color: Int, progress: Int, shownMs: Long?) {
       val notifications = NotificationManagerCompat.from(context)
@@ -156,6 +156,7 @@ class WorkService : Service() {
           .setColor(color)
           .setContentTitle(words.title)
           .setContentText(text)
+          .setProgress(words.total * STEP, progress, false)
           .setSilent(true)
           .setAutoCancel(true)
           .setContentIntent(opening(context))
@@ -282,7 +283,7 @@ class WorkService : Service() {
     return builder
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setProgress(words.total, words.done, false)
+      .setProgress(words.total * STEP, words.done * STEP + STEP / 2, false)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
   }
