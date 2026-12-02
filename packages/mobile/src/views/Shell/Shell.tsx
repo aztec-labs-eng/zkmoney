@@ -5,6 +5,7 @@ import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
+  Animated,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +13,8 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -48,10 +51,11 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as Receive, Send, Contacts, Settings and Notifications have, so the top
- * bar and the tab bar step aside.
+ * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
+ * the top bar and the tab bar step aside.
  */
 const bare = (page: Page) =>
+  page === "activity" ||
   page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
@@ -62,9 +66,9 @@ const bare = (page: Page) =>
 
 const NONE: readonly never[] = []
 
+/** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-  { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 interface Props {
@@ -209,13 +213,9 @@ export function Shell({
           onPress: confirmSignOut,
         },
   ]
-  const topBar = (
-    scrolled: boolean,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ) => (
-    <TopBar scrolled={scrolled}>
-      {searching ? null : !account ? (
+  const topBar = (scroll: Animated.Value) => (
+    <TopBar scroll={scroll}>
+      {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
         ) : onLogIn ? (
@@ -231,9 +231,9 @@ export function Shell({
           <BrandTile size={size.iconButton} />
         )
       ) : (
-        <Menu label={copy.openMenu} actions={menuActions}>
+        <Menu label={copy.openMenu} actions={menuActions} glass>
           {face ? (
-            <Avatar name={face} size={size.iconButton} />
+            <Avatar name={face} size={size.iconButton} glass />
           ) : (
             <RoundButton
               big
@@ -259,47 +259,49 @@ export function Shell({
         onRequest={onRequest}
         onDetail={onDetail}
         onAction={onAction}
-        onOpenChange={onSearching}
         disabled={!account}
       />
-      {!searching && (
-        <RoundButton
-          big
-          icon="qr-code"
-          iconSize={size.menuIcon}
-          label={copy.scan}
-          disabled={!account}
-          onPress={() => {
-            Keyboard.dismiss()
-            onScan()
-          }}
-        />
-      )}
-      {!searching && (
-        <RoundButton
-          big
-          icon="bell"
-          iconSize={size.menuIcon}
-          label={
-            unread > 0
-              ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
-                  count: unread,
-                })}`
-              : notificationsCopy.bell.label
-          }
-          disabled={!account}
-          dot={unread > 0}
-          onPress={() => {
-            Keyboard.dismiss()
-            onNotifications()
-          }}
-        />
-      )}
+      <RoundButton
+        big
+        icon="qr-code"
+        iconSize={size.menuIcon}
+        label={copy.scan}
+        disabled={!account}
+        glass
+        onPress={() => {
+          Keyboard.dismiss()
+          onScan()
+        }}
+      />
+      <RoundButton
+        big
+        icon="bell"
+        iconSize={size.menuIcon}
+        label={
+          unread > 0
+            ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                count: unread,
+              })}`
+            : notificationsCopy.bell.label
+        }
+        disabled={!account}
+        dot={unread > 0}
+        glass
+        onPress={() => {
+          Keyboard.dismiss()
+          onNotifications()
+        }}
+      />
     </TopBar>
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={onTab} hidden={bare(top)}>
+      <TabBar<BarTab>
+        tabs={TABS}
+        activeTab={open}
+        onTabChange={onTab}
+        hidden={TABS.length < 2 || bare(top)}
+      >
         {(holds) =>
           opened.has(holds) && (
             <PageStack
@@ -362,19 +364,14 @@ function Page({
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  topBar?(
-    scrolled: boolean,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ): ReactNode
+  topBar?(scroll: Animated.Value): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
-  const [scrolled, setScrolled] = useState(false)
-  const [searching, setSearching] = useState(false)
+  const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
   const fixedScroll = useRef<ScrollViewInstance>(null)
   const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
@@ -387,11 +384,6 @@ function Page({
       paddingRight: sides.right,
     },
   ]
-  // The search's panel covers the page.
-  const hidden = {
-    accessibilityElementsHidden: searching,
-    importantForAccessibility: searching ? ("no-hide-descendants" as const) : ("auto" as const),
-  }
   const content = (
     <>
       {demo && (
@@ -410,7 +402,6 @@ function Page({
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           // The body's own bottom padding already clears the tab bar the keyboard covers.
           keyboardVerticalOffset={insets.bottom}
-          {...hidden}
           style={[styles.page, { marginBottom: keyboard }]}
         >
           <ScrollView
@@ -426,8 +417,7 @@ function Page({
           </ScrollView>
         </KeyboardAvoidingView>
       ) : (
-        <ScrollView
-          {...hidden}
+        <Animated.ScrollView
           style={[styles.page, { marginBottom: keyboard }]}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
@@ -437,29 +427,24 @@ function Page({
             // A shorter page, such as another page or filter, starts the paging over.
             if (height < endedAt.current) endedAt.current = 0
           }}
-          onScroll={(e) => {
-            const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-            setScrolled(contentOffset.y > 8)
-            // Within a screen of the end, once per length: the rows it adds move the end away.
-            const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-            if (!onEnd || !near || endedAt.current === contentSize.height) return
-            endedAt.current = contentSize.height
-            onEnd()
-          }}
+          // The top bar's fill follows the offset on the UI thread.
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+            useNativeDriver: true,
+            listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+              // Within a screen of the end, once per length: the rows it adds move the end away.
+              const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+              if (!onEnd || !near || endedAt.current === contentSize.height) return
+              endedAt.current = contentSize.height
+              onEnd()
+            },
+          })}
           contentContainerStyle={body}
         >
           {content}
-        </ScrollView>
+        </Animated.ScrollView>
       )}
-      {searching && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={() => Keyboard.dismiss()}
-        />
-      )}
-      {topBar?.(scrolled, searching, setSearching)}
+      {topBar?.(scroll)}
     </>
   )
 }

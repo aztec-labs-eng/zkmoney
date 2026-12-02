@@ -13,7 +13,7 @@ const FREE: Holds = { sheet: false, signingOut: false }
 test("a tab's stack holds the pages opened over its own page, someone's page on top", () => {
   const cases: [string, Where, Page[]][] = [
     ["Wallet", at({}), ["wallet"]],
-    ["Activity", at({ tab: "activity" }), ["activity"]],
+    ["Activity", at({ tab: "activity" }), ["wallet", "activity"]],
     ["Receive", at({ tab: "request" }), ["wallet", "request"]],
     ["Send", at({ tab: "send" }), ["wallet", "send"]],
     ["Settings", at({ tab: "settings" }), ["wallet", "settings"]],
@@ -26,10 +26,14 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
     [
       "Contacts from Activity",
       at({ tab: "contacts", contactsFrom: "activity" }),
-      ["activity", "contacts"],
+      ["wallet", "activity", "contacts"],
     ],
     ["someone over Wallet", at({ person: true }), ["wallet", "person"]],
-    ["someone over Activity", at({ tab: "activity", person: true }), ["activity", "person"]],
+    [
+      "someone over Activity",
+      at({ tab: "activity", person: true }),
+      ["wallet", "activity", "person"],
+    ],
     [
       "someone over Contacts from Send",
       at({ tab: "contacts", contactsFrom: "send", person: true }),
@@ -42,7 +46,7 @@ test("a tab's stack holds the pages opened over its own page, someone's page on 
 test("back leads to the page under the open one, and nowhere from a tab's own page", () => {
   const cases: [string, Where, Where | undefined][] = [
     ["Wallet", at({}), undefined],
-    ["Activity", at({ tab: "activity" }), undefined],
+    ["Activity", at({ tab: "activity" }), at({})],
     ["Receive", at({ tab: "request" }), at({})],
     ["Send", at({ tab: "send" }), at({})],
     ["Settings", at({ tab: "settings" }), at({})],
@@ -77,7 +81,17 @@ test("back leaves a page only when nothing holds it", () => {
   assert.deepEqual(backAction(send, FREE), { kind: "page", to: at({}) })
   // A tab's own page has nowhere to go: the swipe does nothing and Android's back leaves the app.
   assert.equal(backAction(at({}), FREE), undefined)
-  assert.equal(backAction(at({ tab: "activity" }), FREE), undefined)
+})
+
+test("Activity opens over Wallet, so its swipe and Android's back return to Wallet", () => {
+  assert.deepEqual(backAction(at({ tab: "activity" }), FREE), { kind: "page", to: at({}) })
+  let where: Where | undefined = at({ tab: "activity", person: true })
+  const seen: Page[] = []
+  while (where) {
+    seen.push(stackOf(where).at(-1)!)
+    where = back(where)
+  }
+  assert.deepEqual(seen, ["person", "activity", "wallet"])
 })
 
 test("an open sheet takes back first, including one that cannot be closed", () => {
