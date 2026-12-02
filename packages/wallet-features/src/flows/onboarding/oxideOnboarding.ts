@@ -85,8 +85,10 @@ import {
   ceremonyPath,
   deriveAddressWith,
   keySetOf,
+  recordedFacts,
   resolveKeySource,
   settleRecovery,
+  type AdoptedKey,
   type CeremonyRequest,
   type InstalledKey,
   type RecoveryRecord,
@@ -427,10 +429,15 @@ async function recordWithinBudget(
   throw new WalletError("timeout", `account record timed out after ${RECOVERY_READ_BUDGET_MS}ms`)
 }
 
+/** Where `record` says the passkey holding `pubkeyHex` lives, when its writer recorded it. */
+const factsIn = (record: AccountRecord, pubkeyHex: string) =>
+  record.keys.find((entry) => installedPasskeyOf(entry)?.pubkeyHex === normalKey(pubkeyHex))?.facts
+
 /**
  * This browser's records of the backups `record` installs in the account's `set`, as the browser
- * that made them keeps them: a registration resumed from here installs each beside the root, as the
- * address `set` derives was. The answering credential keeps the record its sign-in writes.
+ * that made them keeps them, with where the record says each lives: a registration resumed from
+ * here installs each beside the root, as the address `set` derives was. The answering credential
+ * keeps the record its sign-in writes.
  */
 function recordedBackups(
   record: AccountRecord,
@@ -454,7 +461,7 @@ function recordedBackups(
             isMskRoot: false,
             backup: { account: owner, envelope: bytesToHex(key.parsed.envelope) },
             passkeySet: set,
-            authenticatorType: "platform" as const,
+            ...recordedFacts(factsIn(record, key.pubkeyHex)),
           },
         ]
       : [],
@@ -939,11 +946,11 @@ async function enterOnce(
         }),
       }
     : recovered
-  const adopt = async (beforeCommit?: () => Promise<void>) => {
+  const adopt = async (beforeCommit?: () => Promise<void>, key: AdoptedKey = entry) => {
     const adopted = await adoptRecoveredAccount(
       wallet,
       options.signIn,
-      entry,
+      key,
       msk,
       slot,
       derived,
@@ -973,9 +980,14 @@ async function enterOnce(
           derived,
         )
       : []
-    const adopted = await adopt(async () => {
-      for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
-    })
+    // The answering passkey takes where the record says it lives, under what its assertion proves.
+    const facts = recorded && factsIn(recorded, entry.pubkey)
+    const adopted = await adopt(
+      async () => {
+        for (const backup of backups) await auth.recordRecoveryMetadata(backup, active)
+      },
+      facts ? { ...entry, facts } : entry,
+    )
     // The registration the record's broadcast published, at the address that broadcast named, for
     // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
     const restored = recorded

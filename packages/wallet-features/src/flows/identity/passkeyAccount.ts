@@ -4,6 +4,7 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
+import type { PasskeyFacts } from "@obsidion/sdk"
 import {
   collectingDeriver,
   pubkeyHexFrom,
@@ -41,6 +42,8 @@ export interface AdoptedKey {
   staleSet?: readonly string[]
   /** The address the incoming record names. */
   expectedAddress?: string
+  /** Where the account record says the passkey lives; its own assertion proves the backup flag. */
+  facts?: PasskeyFacts
 }
 
 /** A recovery's result, settled: the key, its account's set, and both candidate master keys. */
@@ -66,9 +69,22 @@ export interface RecoveryRecord {
   isMskRoot: boolean
   backup?: { account: string; envelope: string }
   passkeySet: readonly string[]
-  authenticatorType: "platform"
+  authenticatorType: "platform" | "security-key"
   transports?: readonly string[]
+  prfAaguid?: string
+  securityKey?: true
+  backupEligible?: boolean
 }
+
+/** Where a passkey lives, as the account record names it, in the record an adoption writes. */
+export const recordedFacts = (
+  facts: PasskeyFacts | undefined,
+): Pick<RecoveryRecord, "authenticatorType" | "prfAaguid" | "securityKey" | "backupEligible"> => ({
+  authenticatorType: facts?.securityKey ? "security-key" : "platform",
+  ...(facts?.aaguid && { prfAaguid: facts.aaguid }),
+  ...(facts?.securityKey && { securityKey: true }),
+  ...(facts?.backupEligible !== undefined && { backupEligible: facts.backupEligible }),
+})
 
 /** What an adoption asks the auth service of the session it starts in. */
 export interface AdoptionAuth {
@@ -120,7 +136,10 @@ export interface SignInDeps<
 
 /** The record an adoption writes for its key: the account `derived` under the key's set. */
 export const recoveryRecord = (
-  recovered: Pick<AdoptedKey, "credentialId" | "pubkey" | "passkeys" | "backup" | "transports">,
+  recovered: Pick<
+    AdoptedKey,
+    "credentialId" | "pubkey" | "passkeys" | "backup" | "transports" | "facts"
+  >,
   derived: string,
   slot: PrfSlot,
 ): RecoveryRecord => ({
@@ -131,7 +150,7 @@ export const recoveryRecord = (
   isMskRoot: recovered.backup === undefined,
   ...(recovered.backup ? { backup: recovered.backup } : {}),
   passkeySet: recovered.passkeys ?? [recovered.pubkey],
-  authenticatorType: "platform",
+  ...recordedFacts(recovered.facts),
   transports: recovered.transports,
 })
 
