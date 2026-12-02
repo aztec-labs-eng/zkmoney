@@ -76,7 +76,7 @@ export function PayMethodView({
   )
 }
 
-/** Each detail with its copy button. */
+/** Each detail, with its copy button where it has something to copy. */
 function Details({ details }: { details: readonly MethodDetail[] }) {
   const { page } = useSession()
   const copying = useScreenFlow(page, () => openCopyFlow({ clock: page, write: writeClipboard }))
@@ -88,18 +88,20 @@ function Details({ details }: { details: readonly MethodDetail[] }) {
         value: (
           <span className={styles.value}>
             {shown}
-            <button
-              type="button"
-              className={`zkm-btn-reset zkm-pressable ${styles.copy}`}
-              aria-label={fmt(copy.copy, { label })}
-              onClick={() => copying.copy(label, value)}
-            >
-              <Icon
-                name={copied === label ? "check" : "copy"}
-                size={16}
-                color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
-              />
-            </button>
+            {value !== undefined && (
+              <button
+                type="button"
+                className={`zkm-btn-reset zkm-pressable ${styles.copy}`}
+                aria-label={fmt(copy.copy, { label })}
+                onClick={() => copying.copy(label, value)}
+              >
+                <Icon
+                  name={copied === label ? "check" : "copy"}
+                  size={16}
+                  color={copied === label ? "var(--accent-green)" : "var(--text-secondary)"}
+                />
+              </button>
+            )}
           </span>
         ),
       }))}

@@ -59,6 +59,7 @@ import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLin
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import { useCountryName } from "../../parts/hooks"
 import paid from "../../requests/paidPage.module.css"
 import styles from "./SplitLandingScreen.module.css"
 
@@ -160,6 +161,7 @@ function SplitLanding({
   const session = useSession()
   const { page } = session
   const here = `${pathname}${hash}`
+  const countryName = useCountryName()
   const entered = enteredIdentity(
     useStore(session.identity),
     useStore(session.device).passkeyMap,
@@ -257,7 +259,7 @@ function SplitLanding({
           <PayMethodView
             mark={<GradientInitialAvatar name={tag} size={56} />}
             amount={shareHeading(split, state.share).amount}
-            shown={payMethodPage(shareAsk(split, state.share), method)}
+            shown={payMethodPage(shareAsk(split, state.share), method, countryName)}
             tag={tag}
             onBack={flow.back}
             report={{

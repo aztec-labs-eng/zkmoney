@@ -6,6 +6,7 @@ import {
   defaultBankCountry,
   draftInCountry,
   draftOf,
+  payWayAccount,
   payWayDetail,
   payWayName,
   payWaysSummary,
@@ -92,6 +93,19 @@ it("names each way once in the summary", () => {
 it("prints a sort code with its dashes beside the holder and account", () => {
   const [method] = saved(withPayWay(undefined, gb)).methods
   expect(payWayDetail(method!).split(" · ")).toEqual([gb.name, "60-16-13", "31926819"])
+})
+
+it("prints a Czech account as its banks do, the bank code after a slash", () => {
+  const cz: PayWayDraft = {
+    kind: "bank",
+    country: "CZ",
+    format: "czLocal",
+    name: "Jan Beneš",
+    fields: { account: "2000145399", bankCode: "0800" },
+  }
+  const [method] = saved(withPayWay(undefined, cz)).methods
+  expect(payWayDetail(method!).split(" · ")).toEqual([cz.name, "2000145399/0800"])
+  expect(payWayAccount(method!).split(" · ")).toEqual([cz.name, "2000145399/0800"])
 })
 
 it("defaults a new account to the first locale's country that has banks", () => {

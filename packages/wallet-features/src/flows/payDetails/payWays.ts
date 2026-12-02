@@ -17,6 +17,7 @@ import {
   type PayMethodInput,
   type PayMethodProblems,
 } from "@obsidion/front-core/headless"
+import { fmt } from "../../fmt"
 import copy from "../../payDetails/payWays.copy"
 
 /** What the method is called: "Bank transfer", the app's name, or the label its owner gave it. */
@@ -32,6 +33,12 @@ export function payWayName(method: PayMethod): string {
       return method.label
   }
 }
+
+/** The method on the account's own lists: a bank account with its country, "Bank transfer · Czechia". */
+export const payWayTitle = (method: PayMethod, countryName: (code: string) => string): string =>
+  method.kind === "bank"
+    ? fmt(copy.bankIn, { country: countryName(method.country) })
+    : payWayName(method)
 
 /** The method's name inside a sentence: "bank transfer", or the app's name. */
 export const payWayInline = (method: PayMethod): string =>
@@ -50,17 +57,21 @@ const grouped = (iban: string) => iban.replace(/(.{4})(?=.)/g, "$1 ")
 const shown = (key: BankFieldKey, value: string) =>
   key === "sortCode" ? sortCode(value) : key === "iban" ? grouped(value) : value
 
+/** A bank account's numbers as its banks print them: a Czech or Slovak one as "1020905952/5500". */
+function bankNumbers(method: Extract<PayMethod, { kind: "bank" }>): string[] {
+  const { fields } = method
+  if (method.format === "czLocal") return [`${fields.account}/${fields.bankCode}`]
+  return BANK_FORMATS[method.format].fields.flatMap((field) => {
+    const value = fields[field.key]
+    return value ? [shown(field.key, value)] : []
+  })
+}
+
 /** What a payer needs beside the name: "Joe Andrews · 60-16-13 · 31926819", or the handle. */
 export function payWayDetail(method: PayMethod): string {
   switch (method.kind) {
     case "bank":
-      return [
-        method.name,
-        ...BANK_FORMATS[method.format].fields.flatMap((field) => {
-          const value = method.fields[field.key]
-          return value ? [shown(field.key, value)] : []
-        }),
-      ].join(" · ")
+      return [method.name, ...bankNumbers(method)].join(" · ")
     case "app":
       return method.handle
     case "crypto":
@@ -74,6 +85,7 @@ export function payWayDetail(method: PayMethod): string {
 export function payWayAccount(method: PayMethod): string {
   if (method.kind !== "bank") return payWayDetail(method)
   const { fields } = method
+  if (method.format === "czLocal") return [method.name, ...bankNumbers(method)].join(" · ")
   const account = fields.account ?? fields.iban ?? fields.clabe ?? fields.cbu ?? fields.details
   return account
     ? `${method.name} · ${shown(fields.account ? "account" : "iban", account)}`

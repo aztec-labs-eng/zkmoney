@@ -131,12 +131,14 @@ describe("a share's page for one of the requester's ways", () => {
   const [bank, , , other] = DETAILS.methods
 
   it("leaves out the reference when the split has no note", () => {
-    expect(payMethodPage(shareAsk(splitOf({ note: "" }), 1), bank!).details).toHaveLength(3)
+    expect(
+      payMethodPage(shareAsk(splitOf({ note: "" }), 1), bank!, (code) => code).details,
+    ).toHaveLength(4)
   })
 
   it("copies the share's amount as a payer types it", () => {
     const shares = [{ payer: { name: "Bo" }, amountAtomic: 1_234_500_000n, state: "owed" as const }]
-    const page = payMethodPage(shareAsk(splitOf({ shares }), 0), other!)
+    const page = payMethodPage(shareAsk(splitOf({ shares }), 0), other!, (code) => code)
     expect(page.details.map(({ shown, value }) => [shown, value])).toEqual([
       [CASH, CASH],
       ["$1,234.50", "1234.50"],

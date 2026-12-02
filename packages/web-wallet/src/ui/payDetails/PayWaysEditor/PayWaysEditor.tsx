@@ -9,6 +9,7 @@ import {
   draftOf,
   payWayDetail,
   payWayName,
+  payWayTitle,
   withPayWay,
   withoutPayWay,
   type PayWayDraft,
@@ -16,6 +17,7 @@ import {
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/payDetails/PayWaysEditor/PayWaysEditor.copy"
 import { useSession } from "../../../session/session"
+import { useCountryName } from "../../parts/hooks"
 import { PayWayForm } from "../PayWayForm/PayWayForm"
 import styles from "./PayWaysEditor.module.css"
 
@@ -31,6 +33,7 @@ interface Editing {
  */
 export function PayWaysEditor() {
   const session = useSession()
+  const countryName = useCountryName()
   const { details } = usePayWays(session)
   const [editing, setEditingState] = useState<Editing | null>(null)
   const [problems, setProblems] = useState<PayMethodProblems>({})
@@ -108,7 +111,7 @@ export function PayWaysEditor() {
                     <GradientInitialAvatar name={payWayName(method)} size={40} />
                   )
                 }
-                label={payWayName(method)}
+                label={payWayTitle(method, countryName)}
                 description={payWayDetail(method)}
                 disabled={!draft}
                 trailing={draft && <span className={styles.edit}>{copy.edit}</span>}

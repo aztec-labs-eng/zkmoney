@@ -19,7 +19,11 @@ import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
-import { payWayDetail, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import {
+  payWayDetail,
+  payWayName,
+  payWayTitle,
+} from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { openSplitFlow, tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
 import { shownWays, splitFormView } from "@obsidion/wallet-features/flows/splits/splitForm"
@@ -32,7 +36,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { useContactDirectory } from "../../../session/contacts"
 import type { SplitFormLocationState, SplitLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
-import { useBack } from "../../parts/hooks"
+import { useBack, useCountryName } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { PayWaysEditor } from "../../payDetails/PayWaysEditor/PayWaysEditor"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
@@ -48,6 +52,7 @@ export function SplitFormScreen() {
   const leave = useBack(REQUESTS_PATH)
   const session = useSession()
   const { contacts } = useContactDirectory()
+  const countryName = useCountryName()
   const ownTag = useStore(session.identity, (identity) => identity.value?.handle)
   const { details } = usePayWays(session)
   const methods = useMemo(() => details?.methods ?? [], [details])
@@ -140,12 +145,12 @@ export function SplitFormScreen() {
                     <GradientInitialAvatar name={payWayName(method)} size={40} />
                   )
                 }
-                label={payWayName(method)}
+                label={payWayTitle(method, countryName)}
                 labelSize={15}
                 description={payWayDetail(method)}
                 trailing={
                   <Checkbox
-                    label={payWayName(method)}
+                    label={payWayTitle(method, countryName)}
                     checked={shown.includes(method.id)}
                     onChange={(on) => flow.setWay(method.id, on)}
                   />
@@ -244,6 +249,16 @@ export function SplitFormScreen() {
     if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
   }
   const query = typed.trim()
+  const addButton = (entry: string) => (
+    <button
+      type="button"
+      className="zkm-btn-reset zkm-pressable ww-activity__chip"
+      disabled={s.checking !== undefined}
+      onClick={() => void add(entry)}
+    >
+      {copy.add}
+    </button>
+  )
   const listed = (tag: string) => s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)
   const suggestions = query
     ? filterContacts(contacts, query.replace(/^@/, ""))
@@ -264,45 +279,21 @@ export function SplitFormScreen() {
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && void add(typed)}
         />
+        {query && addButton(typed)}
       </div>
-      {query && (
+      {suggestions.length > 0 && (
         <div className={styles.suggestions}>
-          {suggestions.length > 0 && (
-            <span className="ww-contacts__label">{copy.yourContacts}</span>
-          )}
-          {[
-            ...suggestions.map((tag): { tag?: string; entry: string } => ({
-              tag,
-              entry: `@${tag}`,
-            })),
-            ...(suggestions.includes(query.replace(/^@/, "").toLowerCase())
-              ? []
-              : [{ entry: query }]),
-          ].map(({ tag, entry }) => {
-            const title = tag ? taggedPayerName(tag, contacts) : entry
+          <span className="ww-contacts__label">{copy.yourContacts}</span>
+          {suggestions.map((tag) => {
+            const title = taggedPayerName(tag, contacts)
             return (
               <SettingsRow
-                key={entry}
+                key={tag}
                 leading={avatar(title, tag)}
                 label={title}
                 labelSize={15}
-                description={
-                  tag
-                    ? fmt(copy.tag, { tag })
-                    : entry.startsWith("@")
-                    ? fmt(copy.tag, { tag: entry.slice(1) })
-                    : copy.nameOnly
-                }
-                trailing={
-                  <button
-                    type="button"
-                    className="zkm-btn-reset zkm-pressable ww-activity__chip"
-                    disabled={s.checking !== undefined}
-                    onClick={() => void add(entry)}
-                  >
-                    {copy.add}
-                  </button>
-                }
+                description={fmt(copy.tag, { tag })}
+                trailing={addButton(`@${tag}`)}
               />
             )
           })}

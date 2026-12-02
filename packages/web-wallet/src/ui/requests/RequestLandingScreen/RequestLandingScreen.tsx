@@ -39,7 +39,7 @@ import {
 import { l1Transport } from "../../../config/env"
 import { useAnalytics } from "../../../lib/analytics"
 import { usdBalance } from "../../parts/format"
-import { useBack, useLinkSharing } from "../../parts/hooks"
+import { useBack, useCountryName, useLinkSharing } from "../../parts/hooks"
 import { PaidPill } from "../../parts/PaidPill/PaidPill"
 import { BootSplash, usePxeBoot } from "../../shell/PxeBoot/PxeBoot"
 import { enteredIdentity } from "../../../session/account"
@@ -323,6 +323,7 @@ function AccountlessRequest({
   const { config } = page
   const here = `${pathname}${hash}`
   const back = useBack("/")
+  const countryName = useCountryName()
   const { copied, share } = useLinkSharing(
     page,
     `${window.location.origin}${here}`,
@@ -475,7 +476,7 @@ function AccountlessRequest({
               </span>
             }
             amount={amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
-            shown={payMethodPage(ask, method)}
+            shown={payMethodPage(ask, method, countryName)}
             tag={packet.requesterTag}
             onBack={flow.back}
             report={

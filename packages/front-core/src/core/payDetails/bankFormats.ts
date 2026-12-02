@@ -5,7 +5,14 @@
  * Czechia and Slovakia also take their local "prefix-number/bank" form, and the United Kingdom
  * takes a sort code and account number before an IBAN.
  */
-import { electronicFormatIBAN, getCountrySpecifications, isValidBIC, isValidIBAN } from "ibantools"
+import {
+  composeIBAN,
+  electronicFormatIBAN,
+  getCountrySpecifications,
+  isSEPACountry,
+  isValidBIC,
+  isValidIBAN,
+} from "ibantools"
 
 export type BankFormatId =
   | "iban"
@@ -246,6 +253,26 @@ const SPECS = getCountrySpecifications()
 export const BANK_COUNTRIES: readonly string[] = Object.keys(SPECS).sort()
 
 export const isBankCountry = (country: string): boolean => Object.hasOwn(SPECS, country)
+
+/** Whether banks in `country` take a SEPA payment, which is always in euros. */
+export const isSepaCountry = (country: string): boolean => isSEPACountry(country)
+
+/**
+ * The IBAN a bank account takes: its own, or the one a Czech or Slovak account converts to, the
+ * bank code then the prefix and the number, each padded with zeros. None for any other format.
+ */
+export function bankIban(account: {
+  country: string
+  format: BankFormatId
+  fields: Partial<Record<BankFieldKey, string>>
+}): string | undefined {
+  const { country, format, fields } = account
+  if (format === "iban") return fields.iban
+  if (format !== "czLocal" || !fields.account || !fields.bankCode) return undefined
+  const [, prefix = "", number = ""] = /^(?:(\d+)-)?(\d+)$/.exec(fields.account) ?? []
+  const bban = fields.bankCode + prefix.padStart(6, "0") + number.padStart(10, "0")
+  return composeIBAN({ countryCode: country, bban }) ?? undefined
+}
 
 /** The formats a bank account in "country" can take, the one its banks use first. */
 export function bankFormatsFor(country: string): readonly BankFormatId[] {

@@ -3,6 +3,8 @@ export default {
   bank: "Bank transfer",
   /** The same, inside a sentence: "by bank transfer". */
   bankInline: "bank transfer",
+  /** A bank account on a list, with its country. */
+  bankIn: "Bank transfer · {country}",
   apps: {
     pix: "Pix",
     upi: "UPI",

@@ -4,6 +4,8 @@
  */
 import {
   BANK_FORMATS,
+  bankIban,
+  isSepaCountry,
   methodsFor,
   payAppLink,
   type PayDetails,
@@ -50,11 +52,28 @@ export function linkPayMethods(
   return ref && details ? methodsFor(details, ref.methods) : []
 }
 
-/** A way's row on the payer's list of ways to pay. */
-export function payMethodRow(method: PayMethod): { title: string; body: string } {
+type BankMethod = Extract<PayMethod, { kind: "bank" }>
+
+/**
+ * How a bank account takes a payment, as far as its details prove it: SEPA for an IBAN in a SEPA
+ * country, Local for a country's own format, nothing for an IBAN elsewhere or details as text.
+ */
+function bankBody(method: BankMethod): string {
+  if (bankIban(method) && isSepaCountry(method.country)) return copy.bankSepa
+  return method.format === "iban" || method.format === "local" ? copy.bankBody : copy.bankLocal
+}
+
+/** A way's row on the payer's list of ways to pay; a bank account names its country. */
+export function payMethodRow(
+  method: PayMethod,
+  countryName: (code: string) => string,
+): { title: string; body: string } {
   switch (method.kind) {
     case "bank":
-      return { title: copy.bankTransfer, body: copy.bankBody }
+      return {
+        title: fmt(copy.bankIn, { country: countryName(method.country) }),
+        body: bankBody(method),
+      }
     case "app":
       return { title: copy.apps[method.app], body: method.handle }
     case "crypto":
@@ -64,11 +83,11 @@ export function payMethodRow(method: PayMethod): { title: string; body: string }
   }
 }
 
-/** One detail of a way to pay: what it is, what it shows, and what its copy button copies. */
+/** One detail of a way to pay: what it is, what it shows, and what its copy button copies, if any. */
 export interface MethodDetail {
   label: string
   shown: string
-  value: string
+  value?: string
 }
 
 export interface MethodPage {
@@ -92,8 +111,15 @@ function printed(key: string, value: string): string {
   return value
 }
 
-/** The page that pays `ask` by `method`. */
-export function payMethodPage(ask: PayAsk, method: PayMethod): MethodPage {
+/**
+ * The page that pays `ask` by `method`. A bank account shows its country first, and a Czech or
+ * Slovak one also the IBAN it converts to, for a payer abroad.
+ */
+export function payMethodPage(
+  ask: PayAsk,
+  method: PayMethod,
+  countryName: (code: string) => string,
+): MethodPage {
   const { tag, decimals, amountAtomic, note } = ask
   const amount =
     amountAtomic === undefined
@@ -112,12 +138,15 @@ export function payMethodPage(ask: PayAsk, method: PayMethod): MethodPage {
         const value = method.fields[key]
         return value ? [detail(copy.bankFields[key], value, printed(key, value))] : []
       })
+      const iban = method.format === "czLocal" ? bankIban(method) : undefined
       return {
         title: fmt(copy.method.bank, { tag }),
         how: copy.method.bankHow,
         details: [
+          { label: copy.method.country, shown: countryName(method.country) },
           detail(copy.method.name, method.name),
           ...fields,
+          ...(iban ? [detail(copy.bankFields.iban, iban, printed("iban", iban))] : []),
           ...(note ? [detail(copy.method.reference, note)] : []),
         ],
       }

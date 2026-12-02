@@ -3,6 +3,7 @@ import type { PayMethod } from "@obsidion/front-core"
 import { Icon, type IconName } from "@obsidion/web-ds"
 import { payMethodRow } from "@obsidion/wallet-features/flows/requests/payMethods"
 import copy from "@obsidion/wallet-features/requests/payMethods.copy"
+import { useCountryName } from "../../parts/hooks"
 
 interface Way {
   icon: IconName
@@ -27,6 +28,7 @@ export function OtherWays({
   methods: readonly PayMethod[]
   onOpen: (method: number) => void
 }) {
+  const countryName = useCountryName()
   if (!lead && methods.length === 0) return null
   return (
     <>
@@ -36,7 +38,7 @@ export function OtherWays({
         <WayRow
           key={method.id}
           icon={METHOD_ICON[method.kind]}
-          {...payMethodRow(method)}
+          {...payMethodRow(method, countryName)}
           onOpen={() => onOpen(method.id)}
         />
       ))}
