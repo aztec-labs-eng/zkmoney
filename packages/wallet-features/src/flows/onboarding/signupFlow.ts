@@ -1404,6 +1404,15 @@ export function openSignupFlow<P extends CreateTypes>(
   /** Claim retry. A cancel stops the spinner; a submission that lands anyway still routes. */
   const claimTagStep = async () => {
     if (mock) return mockAdvance()
+    // Only the sign-up passkey may open this account's registration, and this session holds
+    // another: its sign-in picks the registration up instead of claiming again.
+    const { modalError } = s()
+    if (
+      modalError?.kind === "claim" &&
+      modalError.error instanceof WalletError &&
+      modalError.error.code === "account.firstPasskeyRequired"
+    )
+      return logIn()
     const held = s().keys
     if (!held) return dispatch({ type: "to", step: "create" })
     op = restart(op)

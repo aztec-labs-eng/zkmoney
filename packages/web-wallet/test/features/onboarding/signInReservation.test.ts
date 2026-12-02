@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { WalletError } from "@obsidion/front-core"
 import { savedIdentity } from "../../support/identity"
+import { pendingRecord } from "../../support/registrationFixtures"
 import { seedDeviceKeys } from "../../support/page"
 import { confirmResult, flush, L2, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
@@ -103,6 +104,19 @@ describe("the tag the account record names", () => {
     const { flow, io } = await arrive("", hashes("cris"), false, { recordTag: "dana" })
     expect(flow.state.get()).toMatchObject({ confirming: true })
     expect(io.claimTag).not.toHaveBeenCalled()
+  })
+})
+
+describe("a registration the sign-in restored from the account record", () => {
+  it("goes to the signup, which opens on it, and claims nothing", async () => {
+    const { flow, io, navigate } = await arrive("", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana" }),
+    })
+    expect(navigate).toHaveBeenCalledWith("/claim", { replace: true })
+    expect(io.reservedNameHashes).not.toHaveBeenCalled()
+    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(flow.state.get()).toMatchObject({ confirming: false, refusal: undefined })
   })
 })
 
