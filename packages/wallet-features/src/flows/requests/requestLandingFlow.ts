@@ -206,7 +206,7 @@ export interface AccountlessRequestFlow {
   payMethod(method: number): void
   /** Back from the way on screen to the ways. */
   back(): void
-  /** The payer paid by the way on screen: the requester hears so, and confirms it. */
+  /** The payer paid by the way on screen: the requester hears so, and it reads paid at once. */
   sent(): void
 }
 
@@ -273,7 +273,8 @@ export async function resolvePanel({
 /**
  * An accountless payer's landing. Each attempt resolves once: a replayed start shares the
  * attempt's resolve, and only the latest attempt's answer reaches the panel. A payer who paid by one
- * of the requester's own ways says so, and the requester confirms it.
+ * of the requester's own ways says so, and the request reads paid at once: only a split share waits
+ * for its requester to confirm it.
  */
 export function openAccountlessRequestFlow(deps: AccountlessLandingDeps): AccountlessRequestFlow {
   const { page, packet } = deps
