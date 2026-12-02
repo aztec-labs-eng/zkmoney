@@ -14,7 +14,9 @@ import {
   registrationFloor,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
+import copy from "@obsidion/wallet-features/onboarding/steps/SignupBackup/SignupBackup.copy"
 import { selectAccountPasskeys } from "../../../src/app/signupBackup"
+import { signupPasskeyRow } from "../../../src/ui/onboarding/steps/SignupBackup/signupPasskeyRow"
 import { backupRecordFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import {
@@ -448,9 +450,18 @@ describe("a restored account names where each passkey lives, as its record does"
       // Home's rows, the sign-up passkey first: the 1Password passkey syncs, the Ledger lives on
       // the key.
       if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
-      expect(selectAccountPasskeys(result.session.device.get(), "localhost", "alice")).toEqual({
+      const rows = selectAccountPasskeys(result.session.device.get(), "localhost", "alice")
+      expect(rows).toEqual({
         root: { aaguid: ONEPASSWORD_AAGUID, securityKey: false, deviceBound: false },
         backup: { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true, deviceBound: true },
+      })
+      expect(signupPasskeyRow(rows.root!)).toEqual({
+        name: "1Password",
+        detail: copy.passkey.synced,
+      })
+      expect(signupPasskeyRow(rows.backup!)).toEqual({
+        name: copy.passkey.securityKey,
+        detail: copy.passkey.securityKeyDetail,
       })
     },
   )
@@ -493,5 +504,9 @@ describe("a restored account names where each passkey lives, as its record does"
       expect(stored(result, passkey.credentialId)?.prfAaguid).toBeUndefined()
       expect(stored(result, passkey.credentialId)?.securityKey).toBeUndefined()
     }
+    // Home names the backup plainly, never as this device.
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    const { backup } = selectAccountPasskeys(result.session.device.get(), "localhost", "alice")
+    expect(signupPasskeyRow(backup!)).toEqual({ name: copy.passkey.unknown })
   })
 })
