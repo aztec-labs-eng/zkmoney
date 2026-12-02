@@ -8,12 +8,14 @@ import OSLog
 /// Screen, where the person can stop it (docs/mobile/README.md, "Leaving the app").
 @MainActor
 final class ContinuedWork {
-  /// What the Live Activity says, and how many of the work's steps are done.
+  /// What the Live Activity says, and how many of the work's steps are done. `stalled` is what it
+  /// says in place of `subtitle` once the app can no longer follow the work while it is away.
   struct Words: Equatable {
     let title: String
     let subtitle: String
     let done: Int64
     let total: Int64
+    var stalled: String? = nil
   }
 
   /// Each task's identifier is this and a new suffix, which `BGTaskSchedulerPermittedIdentifiers`

@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
@@ -29,8 +30,11 @@ import androidx.core.os.bundleOf
  * (docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
  */
 class WorkService : Service() {
-  /** What the notification says of the payment, as the app describes it, and its steps done. */
-  data class Words(val title: String, val subtitle: String, val done: Int, val total: Int)
+  /**
+   * What the notification says of the payment, as the app describes it, and its steps done.
+   * `stalled` is what to say once the app can no longer follow the payment while it is away.
+   */
+  data class Words(val title: String, val subtitle: String, val done: Int, val total: Int, val stalled: String?)
 
   companion object {
     private const val CHANNEL = "work"
@@ -55,11 +59,13 @@ class WorkService : Service() {
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
       wanted = true
+      Log.i(WORK_TAG, "asked Android for the work service")
       return try {
         ContextCompat.startForegroundService(context, Intent(context, WorkService::class.java))
         true
       } catch (e: IllegalStateException) {
         wanted = false
+        Log.i(WORK_TAG, "Android refused the work service")
         if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the work service: ${e.message}")
         false
       }
@@ -84,20 +90,52 @@ class WorkService : Service() {
     fun ended(context: Context, last: Words, away: Boolean) {
       words = null
       val notifications = NotificationManagerCompat.from(context)
-      if (!away || !notifications.areNotificationsEnabled()) return
-      val outcome = NotificationCompat.Builder(context, channel(context))
+      // In front, the app says how it ended, and a notification that said it stalled goes.
+      if (!away) return notifications.cancel(OUTCOME)
+      aside(context, last.title, last.subtitle, OUTCOME_SHOWN_MS)
+    }
+
+    /**
+     * Asks the person to let the app post notifications while Android still lets the app ask, from
+     * Android 13 until they refused twice. Otherwise opens the app's notification settings, where
+     * only the person turns them on or off.
+     */
+    fun changeNotifying(activity: Activity) {
+      val allowed = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+      if (!allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val mayAsk = !preferences.getBoolean(ASKED_TO_NOTIFY, false) ||
+          ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        if (mayAsk) {
+          preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+          ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+          return
+        }
+      }
+      activity.startActivity(
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
+      )
+    }
+
+    /**
+     * A notification apart from the service's own, which outlives it: how the payment ended, or that
+     * it stalled. It goes once opened, or after `shownMs`.
+     */
+    private fun aside(context: Context, title: String, text: String, shownMs: Long?) {
+      val notifications = NotificationManagerCompat.from(context)
+      if (!notifications.areNotificationsEnabled()) return
+      val builder = NotificationCompat.Builder(context, channel(context))
         .setSmallIcon(context.applicationInfo.icon)
-        .setContentTitle(last.title)
-        .setContentText(last.subtitle)
+        .setContentTitle(title)
+        .setContentText(text)
         .setSilent(true)
         .setAutoCancel(true)
-        .setTimeoutAfter(OUTCOME_SHOWN_MS)
         .setContentIntent(opening(context))
-        .build()
+      shownMs?.let { builder.setTimeoutAfter(it) }
       try {
-        notifications.notify(OUTCOME, outcome)
+        notifications.notify(OUTCOME, builder.build())
       } catch (e: SecurityException) {
-        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the outcome's notification: ${e.message}")
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the payment's notification: ${e.message}")
       }
     }
 
@@ -151,6 +189,7 @@ class WorkService : Service() {
       timeOut()
       return START_NOT_STICKY
     }
+    Log.i(WORK_TAG, "the work service runs")
     if (wanted) running = this else stopSelf()
     return START_NOT_STICKY
   }
@@ -160,6 +199,7 @@ class WorkService : Service() {
   override fun onTimeout(startId: Int, fgsType: Int) = timeOut()
 
   override fun onDestroy() {
+    Log.i(WORK_TAG, "the work service stopped")
     limit.removeCallbacksAndMessages(null)
     if (running === this) running = null
     super.onDestroy()
@@ -171,6 +211,9 @@ class WorkService : Service() {
   private fun timeOut() {
     if (over) return
     over = true
+    Log.i(WORK_TAG, "the work service's time ran out, with a payment running: ${words != null}")
+    // Nothing updates the payment's words once the service goes, so they say to open the app.
+    words?.let { left -> left.stalled?.let { aside(this, left.title, it, null) } }
     stopSelf()
     timedOut()
   }

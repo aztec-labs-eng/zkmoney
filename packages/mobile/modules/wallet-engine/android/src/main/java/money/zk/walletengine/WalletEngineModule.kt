@@ -3,11 +3,11 @@ package money.zk.walletengine
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ProcessLifecycleOwner
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
@@ -239,17 +239,39 @@ class WalletEngineModule : Module() {
       val app = context.applicationContext
       val activity = appContext.currentActivity
       ContextCompat.getMainExecutor(app).execute {
-        val described = words?.let { WorkService.Words(it.title, it.subtitle, it.done, it.total) }
+        val described = words?.let { WorkService.Words(it.title, it.subtitle, it.done, it.total, it.stalled) }
         val outcome = words?.outcome
-        val away = !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val away = appAway()
         when {
-          described == null -> WorkService.describe(null)
-          outcome != null -> WorkService.ended(app, described, away)
+          described == null -> {
+            Log.i(WORK_TAG, "the app has nothing more to describe")
+            WorkService.describe(null)
+          }
+          outcome != null -> {
+            Log.i(WORK_TAG, "the app said the payment ended, sent: ${outcome == "sent"}, in the background: $away")
+            WorkService.ended(app, described, away)
+          }
           else -> {
+            Log.i(WORK_TAG, "the app described step ${described.done} of ${described.total}, in the background: $away")
             WorkService.describe(described)
             WorkService.askToNotify(app, activity)
           }
         }
+      }
+    }
+
+    /** Whether Android lets the app post notifications, so a payment shows while the app is away. */
+    Function("canShowWork") {
+      NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    /**
+     * Asks the person to let the app post notifications while Android still lets the app ask, and
+     * otherwise opens the app's notification settings, where only the person turns them on or off.
+     */
+    Function("changeShowingWork") {
+      appContext.currentActivity?.let { activity ->
+        ContextCompat.getMainExecutor(activity).execute { WorkService.changeNotifying(activity) }
       }
     }
 
@@ -316,4 +338,5 @@ class WorkWords : Record {
   @Field val done: Int = 0
   @Field val total: Int = 0
   @Field val outcome: String? = null
+  @Field val stalled: String? = null
 }

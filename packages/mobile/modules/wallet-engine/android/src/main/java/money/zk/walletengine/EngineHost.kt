@@ -40,6 +40,16 @@ import org.json.JSONObject
 internal const val TAG = "WalletEngine"
 
 /**
+ * In release builds too: the payment's steps the app described, the work service's start and end,
+ * the page's work, its Store posts and the native proof's end while the app is away. Steps and
+ * outcomes only, never the words (docs/mobile/android.md, "Leaving the app").
+ */
+internal const val WORK_TAG = "WalletEngineWork"
+
+/** Whether the app is away from the front: no activity of it started. */
+internal fun appAway() = !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+/**
  * The wallet page in a web view that never shows. It relays the page's state to the app and the
  * app's requests to the page, both as JSON text, so nothing is converted on the way. Used on the
  * main thread only.
@@ -259,14 +269,17 @@ internal class EngineHost(activity: Activity) {
         answer(null, null)
       }
       kind == "stores" && text != null -> {
+        if (appAway()) Log.i(WORK_TAG, "the page posted its Stores in the background")
         onStores(text)
         answer(null, null)
       }
       kind == "work" && text == "start" -> {
+        Log.i(WORK_TAG, "the page's work started, in the background: ${appAway()}")
         lifecycle.pageWorkStarted()
         answer(null, null)
       }
       kind == "work" && text == "end" -> {
+        Log.i(WORK_TAG, "the page's work ended, in the background: ${appAway()}")
         lifecycle.pageWorkEnded()
         answer(null, null)
       }
@@ -335,6 +348,7 @@ internal class EngineHost(activity: Activity) {
       } catch (e: Exception) {
         answer(null, e.message ?: e.toString())
       } finally {
+        Log.i(WORK_TAG, "the native proof ended, in the background: ${appAway()}")
         hold.end()
       }
     }

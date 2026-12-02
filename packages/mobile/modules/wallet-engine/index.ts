@@ -86,7 +86,9 @@ declare class WalletEngineModule extends NativeModule<Events> {
    * or null once the app has nothing to say. On iOS 26 and later the app holds that work as a
    * continued processing task, which iOS shows in the Dynamic Island and on the Lock Screen with
    * these words, until it ends. On Android the work's notification says them, and the first
-   * payment asks the person to let the app post notifications.
+   * payment asks the person to let the app post notifications. `stalled` is what they say once the
+   * app can no longer follow the work while it is away: on iOS when no step follows the native
+   * proof, on Android when the work's service ran out of time.
    */
   describeWork?(
     words: {
@@ -95,8 +97,19 @@ declare class WalletEngineModule extends NativeModule<Events> {
       done: number
       total: number
       outcome?: "sent" | "failed"
+      stalled?: string
     } | null,
   ): void
+  /**
+   * Whether the phone lets the app show a payment while the person is away from it, read at once:
+   * Live Activities on iOS, notifications on Android.
+   */
+  canShowWork?(): boolean
+  /**
+   * Lets the person change that. On Android it asks to post notifications while Android still lets
+   * the app ask; otherwise, and always on iOS, it opens the app's page in the phone's settings.
+   */
+  changeShowingWork?(): void
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

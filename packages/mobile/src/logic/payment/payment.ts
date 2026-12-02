@@ -300,7 +300,8 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
- * runs while the person is away from the app: the work, which for a send names its amount and payee as the pay sheet does,
+ * runs while the person is away from the app: the work, which for a send or a withdrawal names its
+ * amount and payee as the pay sheet does,
  * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
  * `outcome`: `sent` once the node has it, or `failed`.
  */
@@ -310,6 +311,8 @@ export interface AwayWords {
   done: number
   total: number
   outcome?: "sent" | "failed"
+  /** What they say once the app can no longer follow the payment while the person is away. */
+  stalled: string
 }
 
 /** The steps a payment runs through, in order, until the node has it. */
@@ -322,14 +325,19 @@ const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving
 export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
   if (!payment) return undefined
   const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
-  const payee = payment.kind === "send" ? payeeOf(payment) : undefined
+  const payee = payeeOf(payment)
+  const amount = paymentFigure(payment.amount)
   const words: AwayWords = {
-    title: payee
-      ? fill(copy.sending, { amount: paymentFigure(payment.amount), tag: payee })
-      : copy.away.title[payment.kind],
+    title:
+      payment.kind === "send" && payee
+        ? fill(copy.sending, { amount, tag: payee })
+        : payment.kind === "withdraw" && payee
+        ? fill(copy.withdrawing, { amount, address: payee })
+        : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
     done: running < 0 ? RUNNING.length : running,
     total: RUNNING.length,
+    stalled: copy.away.stalled,
   }
   const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
   return outcome ? { ...words, subtitle: copy.away.outcome[outcome], outcome } : words

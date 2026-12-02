@@ -172,6 +172,7 @@ extension EngineHost {
       defer { hold.end() }
       do {
         let proof = try await ChonkProver.prove(steps)
+        lifecycle.proofEnded()
         reply(
           [
             "proof": proof.fields.base64EncodedString(),
