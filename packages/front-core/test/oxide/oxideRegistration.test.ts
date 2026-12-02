@@ -60,6 +60,7 @@ import {
   RESOLVER,
   SIPA,
   TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   sessionDeps,
@@ -446,6 +447,20 @@ describe("startOxideRegistrationSession", () => {
       .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
     expect(assembleAccountRecords(chunks)).toEqual([
       expect.objectContaining({ fee: 1n, terms: recorded }),
+    ])
+  })
+
+  it("writes where each passkey lives to the account record", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
     ])
   })
 

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { LEDGER_NANO_X_AAGUID } from "@obsidion/core/constants"
 import {
   assembleAccountRecords,
   openAccountRecord,
@@ -25,6 +26,11 @@ import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFak
 
 const PRF = new Uint8Array(32).fill(7)
 const ROOT = { key: R1KEY, metadata: "0x0134" as Hex }
+/** The backup as the rotation's record writes it: on a Ledger, as its creation reported. */
+const LEDGER_BACKUP = {
+  ...backupKeyEntry(BACKUP),
+  facts: { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true },
+}
 const CREATED_AT = 1_764_590_000_000
 /** The account nonce the rotation was signed at: it moves the account to the next one. */
 const NONCE = 2n
@@ -54,7 +60,8 @@ async function rotation(over: {
         pubkeyHex: "00",
         userHandle: "aGFuZGxl",
         prfSlot: 0 as never,
-        securityKey: false,
+        prfAaguid: LEDGER_NANO_X_AAGUID,
+        securityKey: true,
         ...(pointer && { pointer }),
         ...(over.nonDiscoverable && { nonDiscoverable: true }),
       },
@@ -88,7 +95,7 @@ describe("rotationRecoveryEntries", () => {
         factory: getAddress(ENV.factory),
         tag: "alice",
         fee: 0n,
-        keys: [ROOT, backupKeyEntry(BACKUP)],
+        keys: [ROOT, LEDGER_BACKUP],
       },
     ])
     const [pointer] = await opened(entries, RecoveryEntryKind.BackupPointer, PRF)
@@ -137,13 +144,11 @@ describe("the account record's order", () => {
       },
       env: ENV,
       keys: [ROOT],
+      facts: () => undefined,
       salt: `0x${"11".repeat(32)}`,
     })
     const rotated = await rotation({ tag: "alice", nonce: 0n })
-    expect((await newest([...registered, ...rotated]))?.keys).toEqual([
-      ROOT,
-      backupKeyEntry(BACKUP),
-    ])
+    expect((await newest([...registered, ...rotated]))?.keys).toEqual([ROOT, LEDGER_BACKUP])
   })
 
   it("a later rotation outranks an earlier one built on a clock that ran ahead", async () => {

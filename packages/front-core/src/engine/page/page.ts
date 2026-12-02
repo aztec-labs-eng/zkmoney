@@ -504,6 +504,7 @@ export type AuthenticatorRecord = Pick<
   | "prfAaguid"
   | "authenticatorType"
   | "securityKey"
+  | "backupEligible"
   | "transports"
   | "inferredTransports"
   | "nonDiscoverable"

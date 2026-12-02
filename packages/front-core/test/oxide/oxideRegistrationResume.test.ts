@@ -32,6 +32,7 @@ import {
   REGISTRY,
   SIPA,
   TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   resumeDeps,
@@ -304,6 +305,28 @@ describe("rebuildRegistrationBroadcast", () => {
       signed: { minDeposit: 0n, reduced: true },
       paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
     })
+    expect(result.payload.recovery).toEqual(out.payload.recovery)
+  })
+
+  it("writes where each passkey lives to the account record, as the session did", async () => {
+    const session = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(session.deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { deps, record } = resumeDeps((await session.at(SIPA))!)
+    const result = await rebuildRegistrationBroadcast(
+      deps,
+      record,
+      signDeps(undefined, [], passkeyFactsOf),
+    )
+    if (result.kind !== "payload") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = result.payload.recovery
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
     expect(result.payload.recovery).toEqual(out.payload.recovery)
   })
 

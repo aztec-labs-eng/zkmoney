@@ -1,5 +1,7 @@
 // The registration machine's collaborators, faked at their boundaries, over a real store.
 import { createPace } from "@obsidion/core/cadence"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import type { PasskeyFacts } from "@obsidion/sdk"
 import { vi } from "vitest"
 import { type Address, type Hex, zeroAddress } from "viem"
 import { openDatabase } from "../../src/engine/store/database"
@@ -73,6 +75,13 @@ export const BACKUP = {
   credentialId: `0x${"c3".repeat(20)}` as Hex,
   envelope: `0x01${"e4".repeat(61)}` as Hex,
 }
+/** Where the device recorded the fakes' passkeys: the sign-up key in 1Password, the backup on a Ledger. */
+export const passkeyFactsOf = (key: typeof R1KEY): PasskeyFacts | undefined =>
+  key.qx === R1KEY.qx
+    ? { aaguid: ONEPASSWORD_AAGUID, securityKey: false, backupEligible: true }
+    : key.qx === BACKUP.pubkey.qx
+    ? { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true, backupEligible: false }
+    : undefined
 /** The backup's credential id as its own session names it (base64url). */
 export const BACKUP_CREDENTIAL = Buffer.from(BACKUP.credentialId.slice(2), "hex").toString(
   "base64url",
@@ -196,6 +205,7 @@ export function sessionDeps(over: Partial<Record<string, unknown>> = {}) {
     scheduleFee: async () => 1n,
     r1Key: R1KEY,
     credentialId: CREDENTIAL_ID,
+    passkeyFacts: () => undefined,
     l1,
     deriveRegistrationSipa: vi.fn(async () => DERIVATION),
     registrations: store.registrations,
@@ -240,6 +250,7 @@ export function resumeDeps(
 export function signDeps(
   signDomain = vi.fn(async (): Promise<unknown> => CLAIM),
   nonDiscoverable: readonly (typeof R1KEY)[] = [],
+  passkeyFacts: (key: typeof R1KEY) => PasskeyFacts | undefined = () => undefined,
 ) {
   return {
     masterSecret: MSK,
@@ -248,6 +259,7 @@ export function signDeps(
     credentialId: CREDENTIAL_ID,
     nonDiscoverable: (key: typeof R1KEY) =>
       nonDiscoverable.some((k) => k.qx === key.qx && k.qy === key.qy),
+    passkeyFacts,
     l1: {
       readAccountMetadataRegistry: vi.fn(async () => AMR),
       readR1InstallGas: vi.fn(async () => EARLIER_R1_GAS),
