@@ -58,8 +58,6 @@ const TONES: Readonly<Record<string, BadgeTone>> = {
   "Migrated": "pending",
   "Unclaimed": "awaitingClaim",
   "Claimed": "paid",
-  "Unpaid": "request",
-  "Payment detected": "pending",
   "Paid": "paid",
 }
 
@@ -67,6 +65,12 @@ const badge = (label: string | undefined): Badge | undefined => {
   const tone = label === undefined ? undefined : TONES[label]
   return tone && label ? { label, tone } : undefined
 }
+
+/** A request's badge, colored by its fields: paid, its payment seen, or still owed. */
+const requestStatus = ({ label, paid, detected }: Of<"request">): Badge | undefined =>
+  label === undefined
+    ? undefined
+    : { label, tone: paid ? "paid" : detected ? "pending" : "request" }
 
 /** A transfer's word on its row: where its funds stand, from the account's side. */
 function transferStatus({ state, direction }: Of<"transfer">): Badge {
@@ -94,10 +98,10 @@ export interface RowView {
 /** The tones whose item still waits on something: its row's disc reads as on its way. */
 const WAITING: readonly BadgeTone[] = ["pending", "awaitingClaim", "request"]
 
-/** The row's disc: which way the funds moved, or a link, colored by where they stand. */
+/** The row's disc: which way the funds moved or would move, or a link, colored by where they stand. */
 function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] {
   const icon =
-    item.kind === "paylink" || item.kind === "request"
+    item.kind === "paylink" || (item.kind === "request" && item.link)
       ? "link"
       : item.direction === "in"
       ? "arrow-down-left"
@@ -120,8 +124,14 @@ export function rowView(item: ActivityItem): RowView {
           avatar: item.state === "pending" ? { icon: "clock-outline" } : { name: counterparty },
         }
       case "paylink":
-      case "request":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "link" } }
+      case "request":
+        return {
+          counterparty,
+          amount,
+          status: requestStatus(item),
+          avatar: item.link ? { icon: "link" } : { name: counterparty },
+        }
       case "deposit":
         return {
           counterparty,
@@ -169,7 +179,12 @@ export function sheetHead(item: ActivityItem): SheetHead {
 
 /** A detail sheet's status: a link's or a deposit's own badge, else the transaction's state. */
 export function sheetStatus(item: ActivityItem): Badge {
-  const own = item.kind === "transfer" ? undefined : badge(item.label)
+  const own =
+    item.kind === "transfer"
+      ? undefined
+      : item.kind === "request"
+      ? requestStatus(item)
+      : badge(item.label)
   if (own) return own
   if ((item.kind === "transfer" || item.kind === "paylink") && item.state === "failed")
     return badge(copy.status.failed)!

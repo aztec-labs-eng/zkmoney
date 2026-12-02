@@ -14,10 +14,14 @@ import {
   Pressable,
   StatusBar,
   StyleSheet,
+  Text,
   TextInput,
   View,
   useWindowDimensions,
   type LayoutRectangle,
+  type StyleProp,
+  type TextInputChangeEvent,
+  type TextStyle,
 } from "react-native"
 import type { SharedValue } from "react-native-reanimated"
 import Animated, {
@@ -27,6 +31,7 @@ import Animated, {
   runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
+  useEvent,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
@@ -42,6 +47,7 @@ import { usePageSides } from "./usePageSides"
 
 const android = Platform.OS === "android"
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView)
+const AnimatedInput = Animated.createAnimatedComponent(TextInput)
 
 export interface SearchOverlayProps {
   open: boolean
@@ -49,7 +55,14 @@ export interface SearchOverlayProps {
   onChangeText(text: string): void
   /** What VoiceOver calls the field. */
   label: string
+  /** What the empty field shows, and all that VoiceOver and TalkBack read of it. */
   placeholder: string
+  /**
+   * What the empty field shows in turn after `placeholder`, such as what the search takes, as it
+   * would be typed. Each rolls up and out as the next rises in, twice through, then the field rests
+   * on `placeholder`.
+   */
+  hints?: readonly string[]
   /** Closes the search: iOS's round button beside the field, Android's back button in it, and the system's back. */
   close: { label: string; onPress(): void }
   /** Empties the field: a cross at its end while it holds text. */
@@ -85,6 +98,7 @@ export function SearchOverlay({
   onChangeText,
   label,
   placeholder,
+  hints = [],
   close,
   clear,
   onSubmit,
@@ -179,6 +193,8 @@ export function SearchOverlay({
         onChangeText={onChangeText}
         label={label}
         placeholder={placeholder}
+        hints={hints}
+        reduce={reduce}
         close={close}
         clear={clear}
         onSubmit={onSubmit}
@@ -204,6 +220,8 @@ function OpenSearch({
   onChangeText,
   label,
   placeholder,
+  hints,
+  reduce,
   close,
   clear,
   onSubmit,
@@ -212,6 +230,9 @@ function OpenSearch({
 }: Omit<SearchOverlayProps, "onClosed"> & {
   shown: SharedValue<number>
   input: RefObject<ComponentRef<typeof TextInput> | null>
+  hints: readonly string[]
+  /** The phone asks for less motion. */
+  reduce: boolean
 }) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -263,23 +284,41 @@ function OpenSearch({
     opacity: interpolate(shown.value, [0.4, 1], [0, 1], Extrapolation.CLAMP),
     transform: [{ translateY: (1 - shown.value) * space[16] }],
   }))
+  // The hints are drawn over the field, so the system's placeholder stays the one line read aloud.
+  const hinting = open && value === "" && !reduce && hints.length > 0
+  // Set on the UI thread as a key lands, so the hints leave in the frame that draws it.
+  const filled = useSharedValue(value !== "")
+  useEffect(() => {
+    filled.value = value !== ""
+  }, [value])
+  const typed = useEvent<TextInputChangeEvent>(
+    (event) => {
+      "worklet"
+      filled.value = event.text !== ""
+    },
+    ["onChange"],
+  )
   const field = (
-    <TextInput
-      ref={input}
-      value={value}
-      onChangeText={onChangeText}
-      onSubmitEditing={onSubmit}
-      accessibilityLabel={label}
-      placeholder={placeholder}
-      placeholderTextColor={color.textSecondary}
-      maxFontSizeMultiplier={1.3}
-      selectionColor={color.fieldFocus}
-      autoCapitalize="none"
-      autoCorrect={false}
-      spellCheck={false}
-      returnKeyType="search"
-      style={styles.input}
-    />
+    <View style={styles.entry}>
+      <AnimatedInput
+        ref={input}
+        value={value}
+        onChange={typed}
+        onChangeText={onChangeText}
+        onSubmitEditing={onSubmit}
+        accessibilityLabel={label}
+        placeholder={placeholder}
+        placeholderTextColor={hinting ? "transparent" : color.textSecondary}
+        maxFontSizeMultiplier={1.3}
+        selectionColor={color.fieldFocus}
+        autoCapitalize="none"
+        autoCorrect={false}
+        spellCheck={false}
+        returnKeyType="search"
+        style={styles.input}
+      />
+      {hinting && <Hints lines={[placeholder, ...hints]} filled={filled} style={styles.hint} />}
+    </View>
   )
   const emptier = value !== "" && (
     <Pressable
@@ -289,7 +328,7 @@ function OpenSearch({
       onPress={clear.onPress}
       style={({ pressed }) => [styles.clear, pressed && pressable.pressed]}
     >
-      <Icon name="x-bold" size={size.exampleIcon} color={color.textSecondary} />
+      <Icon name="x-bold" size={size.clearIcon} color={color.textSecondary} />
     </Pressable>
   )
   return (
@@ -374,6 +413,100 @@ function OpenSearch({
   )
 }
 
+/** How many times the field goes through its hints before it rests on its placeholder. */
+const HINT_LOOPS = 2
+
+/**
+ * The empty field's lines over its input, its placeholder first: each holds, then rolls up and
+ * fades as the next rises in. Two lines take turns on screen, so the one taking the next line is
+ * always hidden as it changes.
+ */
+function Hints({
+  lines,
+  filled,
+  style,
+}: {
+  lines: readonly string[]
+  /** The field holds text, which hides the lines at once. */
+  filled: SharedValue<boolean>
+  style: StyleProp<TextStyle>
+}) {
+  // The lines as the field emptied: words that arrive later wait for the next time, rather than
+  // changing a line in view.
+  const [shown] = useState(lines)
+  const [slots, setSlots] = useState<readonly [number, number]>([0, -1])
+  const step = Math.max(...slots)
+  const at = useSharedValue(0)
+  const count = shown.length
+  useEffect(() => {
+    if (step > 0) {
+      at.value = withTiming(step, {
+        duration: motion.searchHintRoll,
+        easing: Easing.out(Easing.cubic),
+      })
+    }
+    if (step >= count * HINT_LOOPS) return
+    const next = step + 1
+    const timer = setTimeout(
+      () => setSlots(([even, odd]) => (next % 2 ? [even, next] : [next, odd])),
+      step ? motion.searchHintRoll + motion.searchHintHold : motion.searchHintFirst,
+    )
+    return () => clearTimeout(timer)
+  }, [step, count])
+  const hidden = useAnimatedStyle(() => ({ opacity: filled.value ? 0 : 1 }))
+  return (
+    <Animated.View
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[hintStyles.hints, hidden]}
+    >
+      {slots.map((held, slot) => (
+        <Hint
+          key={slot}
+          step={held}
+          at={at}
+          line={held < 0 ? "" : shown[held % count]}
+          style={style}
+        />
+      ))}
+    </Animated.View>
+  )
+}
+
+/** One of the field's lines: in view at its own step, rising in before it and rolling out after. */
+function Hint({
+  step,
+  at,
+  line,
+  style,
+}: {
+  step: number
+  at: SharedValue<number>
+  line?: string
+  style: StyleProp<TextStyle>
+}) {
+  const moving = useAnimatedStyle(() => {
+    const past = Math.min(1, Math.max(-1, at.value - step))
+    return {
+      opacity: interpolate(past, [-0.8, 0, 0.6], [0, 1, 0], Extrapolation.CLAMP),
+      transform: [{ translateY: -past * space[12] }],
+    }
+  })
+  return (
+    <Animated.View style={[hintStyles.line, moving]}>
+      <Text numberOfLines={1} maxFontSizeMultiplier={1.3} style={style}>
+        {line}
+      </Text>
+    </Animated.View>
+  )
+}
+
+const hintStyles = StyleSheet.create({
+  hints: { ...StyleSheet.absoluteFill, overflow: "hidden" },
+  line: { ...StyleSheet.absoluteFill, justifyContent: "center" },
+})
+
 const useStyles = themedStyles(({ color }) => ({
   layer: { flex: 1 },
   surface: { backgroundColor: color.canvas },
@@ -406,12 +539,18 @@ const useStyles = themedStyles(({ color }) => ({
     gap: space[16],
   },
   hairline: { height: StyleSheet.hairlineWidth, backgroundColor: color.divider },
+  entry: { flex: 1, alignSelf: "stretch" },
   input: {
     flex: 1,
-    alignSelf: "stretch",
+    padding: 0,
     fontFamily: type.bodyMed.fontFamily,
     fontSize: type.bodyMed.fontSize,
     color: color.textPrimary,
+  },
+  hint: {
+    fontFamily: type.bodyMed.fontFamily,
+    fontSize: type.bodyMed.fontSize,
+    color: color.textSecondary,
   },
   clear: { padding: space[4] },
   body: { flex: 1 },

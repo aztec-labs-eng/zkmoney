@@ -21,6 +21,8 @@ export interface AmountFieldProps {
   /** A chip beside the note, such as Max. */
   action?: { label: string; onPress(): void }
   error?: string
+  /** False holds the amount, as a request fixes what paying it sends. */
+  editable?: boolean
 }
 
 /** An amount to pay, large on its own tile, with what there is to spend under it. */
@@ -34,6 +36,7 @@ export function AmountField({
   noteLabel,
   action,
   error,
+  editable,
 }: AmountFieldProps) {
   const styles = useStyles()
   const { color } = usePalette()
@@ -48,6 +51,7 @@ export function AmountField({
           placeholder={placeholder}
           keyboardType="decimal-pad"
           autoFocus={autoFocus}
+          editable={editable}
           autoCorrect={false}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
