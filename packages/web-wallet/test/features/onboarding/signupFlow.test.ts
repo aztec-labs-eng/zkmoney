@@ -163,6 +163,46 @@ describe("the signup's lifecycle", () => {
     expect(flow.state.get()).toMatchObject({ handle: "shuffled", chosenTag: "shuffled" })
   })
 
+  it("says it couldn't pick a tag when a shuffle's draw fails", async () => {
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockResolvedValueOnce({ tag: "drawn", grantToken: "g" })
+      .mockRejectedValueOnce(new Error("offline"))
+    const { flow, rerender } = await open(drawTag)
+    await flow.createDrawnWallet()
+    rerender({ draftTag: "drawn" })
+    expect(flow.state.get().inviteNote).toBeUndefined()
+    await flow.rerollDrawnTag()
+    expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" })
+  })
+
+  it("drops a failed shuffle's note once a later shuffle settles a tag", async () => {
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ tag: "shuffled", grantToken: "g2" })
+    const { flow } = await open(drawTag, "drawn")
+    await flow.rerollDrawnTag()
+    expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" })
+    await flow.rerollDrawnTag()
+    expect(drawTag).toHaveBeenCalledTimes(2)
+    expect(flow.state.get().inviteNote).toBeUndefined()
+  })
+
+  it("says nothing of a failed shuffle that a newer one replaced", async () => {
+    let fail!: (error: Error) => void
+    const drawTag = vi
+      .fn<() => Promise<{ tag: string; grantToken: string }>>()
+      .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
+      .mockResolvedValueOnce({ tag: "shuffled", grantToken: "g2" })
+    const { flow } = await open(drawTag, "drawn")
+    const replaced = flow.rerollDrawnTag()
+    await flow.rerollDrawnTag()
+    fail(new Error("offline"))
+    await replaced
+    expect(flow.state.get().inviteNote).toBeUndefined()
+  })
+
   it("says a checked tag is taken, and goes on to the terms for a free one", async () => {
     const { flow, io } = await open()
     io.getClaimStatus.mockResolvedValueOnce("claimed")

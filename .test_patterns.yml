@@ -62,3 +62,19 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2384: the laptop case stayed on "Create your passkey" after Continue, and its passkey-ready card never showed in
+  # 180 s, on one CI run of #4848 (CI3 cd5b11bc06beaa19). The same onboarding code passed it on #4835, #4853 and main.
+  # Remove this entry once the deflake finds why the sheet stalled.
+  - regex: 'web-wallet e2e/onboarding/passkey-policy\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]
+  # ZKM-2405: the creator's paylink fails in the sandbox, so the recipient's claim never shows "$20" within 60 s, on
+  # #4882 at 6060c393a9 (CI3 8515af8cb6f0a2ff), whose change since its last green head only re-codes a failed XMTP
+  # subscribe. Remove this entry once the deflake finds why the paylink fails.
+  - regex: 'web-wallet e2e/paylink-swap/claim\.spec\.ts'
+    error_regex: 'getByRole\(''dialog'', \{ name: ''Claim your payment'' \}\)\.getByText\(''\$20'''
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]

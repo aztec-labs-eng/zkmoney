@@ -144,7 +144,9 @@ const {
   recoverSponsoredLink,
   PUBLISH_SETTLE_MS,
 } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { TxInFlightError, fixed, paylinkWindowRevert } = await import("@obsidion/front-core")
+const { TxInFlightError, fixed, paylinkWindowRevert, registrationPendingError } = await import(
+  "@obsidion/front-core"
+)
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
@@ -618,7 +620,7 @@ describe("a sponsored claim's preparation", () => {
   })
 
   it("fails with a step's own error inside the budget", async () => {
-    const refused = new Error("rail refused")
+    const refused = registrationPendingError({ pending: "message" })
     const d = deps()
     const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
     Object.assign(page, { now: () => Date.now() })

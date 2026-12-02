@@ -422,6 +422,25 @@ describe("probeAccountResiduals — another Aztec generation", () => {
     ])
   })
 
+  it("logs a live source's failed balance read with its portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    h.detect.mockResolvedValue({ current, historic: [tuple], destinations: new Map() })
+    h.isReadableSource.mockResolvedValue(false)
+    const balance = vi.fn(async () => {
+      throw new Error("node down")
+    })
+    h.sourceChain.mockResolvedValue({ kind: "generation", session: { ...migration, balance } })
+    const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
+    expect(found?.residuals).toEqual([
+      expect.objectContaining({ balance: 0n, awaitingFreeze: true, incomplete: true }),
+    ])
+    expect(warn).toHaveBeenCalledWith(
+      "[balance.unread]",
+      expect.objectContaining({ code: "balance.unread", detail: tuple.portal }),
+    )
+    warn.mockRestore()
+  })
+
   describe("a frozen source of another generation", () => {
     const frozen = { ...lockedSummary, frozen: true, balance: 5n, incomplete: false }
     beforeEach(() => {
@@ -436,6 +455,20 @@ describe("probeAccountResiduals — another Aztec generation", () => {
       })
       const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
       expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+    })
+
+    it("logs the unusable feature with the source's portal", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      h.route.mockImplementation(() => {
+        throw new Error("More than one migration feature serves the portal")
+      })
+      const found = await probeAccountResiduals(session, wallet, account, undefined, steps)
+      expect(found?.residuals).toEqual([expect.objectContaining({ awaitingFeature: true })])
+      expect(warn).toHaveBeenCalledWith(
+        "[migration.routeUnusable]",
+        expect.objectContaining({ code: "migration.routeUnusable", detail: tuple.portal }),
+      )
+      warn.mockRestore()
     })
 
     it("is ready once the manifest lists a usable feature", async () => {

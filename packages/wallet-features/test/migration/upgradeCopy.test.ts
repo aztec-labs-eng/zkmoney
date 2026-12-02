@@ -6,9 +6,12 @@ import {
   continueLabel,
   recipientNotUpgradedCopy,
   reopenScreen,
+  upgradePhaseLabel,
+  upgradePhaseText,
   upgradeStopText,
 } from "../../src/migration/upgradeCopy"
 import { errorCopy } from "../../src/cutover/cutoverCopy"
+import catalogCopy from "../../src/errorCatalog.copy"
 
 describe("recipientNotUpgradedCopy.payHint", () => {
   it("names the recipient by tag", () => {
@@ -47,5 +50,21 @@ describe("a halted upgrade", () => {
       upgradeStopText(stopped({ stale: true }), false),
     )
     expect(continueLabel(record)).toBe(continueLabel(stopped({})))
+  })
+})
+
+describe("a waiting upgrade", () => {
+  it("says why it waits, in the subsidy's words", () => {
+    const record = stopped({
+      phase: "waiting",
+      waitReason: ["migration.priceStale", "migration.subsidyLow"],
+    })
+    expect(upgradePhaseText(record)).toBe(
+      [catalogCopy["migration.priceStale"], catalogCopy["migration.subsidyLow"]].join(" "),
+    )
+  })
+
+  it("says where it stands while it waits for registration", () => {
+    expect(upgradePhaseText(stopped({ phase: "waiting" }))).toBe(upgradePhaseLabel.waiting)
   })
 })

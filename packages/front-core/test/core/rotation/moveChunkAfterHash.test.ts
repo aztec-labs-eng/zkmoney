@@ -5,17 +5,16 @@ import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
 import type { TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation, type RotationFlowDeps } from "../../../src/core/rotation/backupRotationFlow"
-import { createBackupRotations } from "../../../src/engine/backup/backupRotations"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
+import { OWNER, seededRotations, signedRecord, word } from "../../__test-helpers__/backupRotation"
 
 const DAI = 10n ** 18n
 const NODE_DOWN = new Error("node down")
 
 /** The deps a move from `rerooted` reads; `send` takes its hash, then fails. */
 function moveDeps() {
-  const store = createBackupRotations({ db: openDatabase(memoryBackend()) })
+  const store = seededRotations(openDatabase(memoryBackend()))
   const clock = { t: 2000 }
   let sends = 0
   const send = vi.fn(async (_token: string, _amount: bigint, onTxHash: TxHashCallback) => {

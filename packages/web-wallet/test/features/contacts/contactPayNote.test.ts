@@ -6,6 +6,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { closeTestSession } from "../../support/page"
 import { TxInFlightError, WalletError } from "@obsidion/core/errors"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 import {
   createPageWallet,
   memoryStore,
@@ -376,6 +378,29 @@ describe("contact pay note", () => {
     expect(h.addOrMergeContact).toHaveBeenCalledWith({ ...contact, autoAdded: true })
     expect(h.addEntry).toHaveBeenCalledWith(contact)
     expect(order).toEqual(["contact, no row", "send, send", "approval"])
+  })
+})
+
+describe("an undelivered request", () => {
+  it("words it from its code and keeps the transport's text as detail only", async () => {
+    vi.spyOn(xmtpClient, "sendRequest").mockRejectedValueOnce(new Error("closed"))
+    const failure = await runContactPay(
+      {
+        mode: "request",
+        session,
+        tag: "alice",
+        senderTag: "bob",
+        amountDisplay: "5",
+        signal: new AbortController().signal,
+      },
+      () => {},
+    ).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "request.undelivered", detail: "closed" })
+    expect((failure as WalletError).data).toBeUndefined()
+    const words = errorCopy(failure)
+    expect(words).toBe(catalogCopy["request.undelivered"])
+    expect(words).not.toContain("{")
+    expect(h.requestAdd).not.toHaveBeenCalled()
   })
 })
 
