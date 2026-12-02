@@ -383,7 +383,7 @@ export function splitTasks(session: SplitSession): Task[] {
 /**
  * A split by the seed its link carries (0x-hex), read through `node`. A browser with no account has
  * no contract service; the bundled locator still finds it. Payers see shares turn paid, so it reads
- * again after a minute.
+ * again every minute while a page shows it.
  */
 export function splitReads(
   query: QueryFactory,
@@ -391,7 +391,7 @@ export function splitReads(
 ) {
   return query<[string], FoundSplit | null>("split", {
     load: (seed) => readSplit(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
-    stale: 60_000,
+    poll: 60_000,
   })
 }
 
