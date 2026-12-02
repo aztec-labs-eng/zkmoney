@@ -601,6 +601,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       return dispatch({ type: "confirm" })
     }
     if (result.reason !== "unclaimed") return
+    // The registration the account record names picks up on the signup's own pending step.
+    if (result.restored) return claimRoute("")
     // A bound grant resumes only with the passkey that first used it.
     const { grantToken } = route()
     if (grantToken && !config.accountServiceTestMode) {
