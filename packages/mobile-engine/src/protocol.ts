@@ -63,8 +63,13 @@ export type * from "./protocol/withdraw"
  * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
  * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
  * Store and `notificationsAction`.
+ * Version 17 lists the requests the account sent its contacts beside its request links, told apart
+ * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
+ * web's contact page builds it, requests both ways included, which `declineRequest`,
+ * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
+ * a queued payment keep the `requestId` their send pays.
  */
-export type ProtocolVersion = 16
+export type ProtocolVersion = 17
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

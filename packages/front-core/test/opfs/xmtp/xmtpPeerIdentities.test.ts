@@ -1,13 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import { ConsentState, IdentifierKind } from "@xmtp/browser-sdk"
-import {
-  XmtpInboxReceiverDriver,
-  createXmtpCursors,
-  memoryBackend,
-  openDatabase,
-  type RequestReceiverLike,
-} from "@obsidion/front-core/headless"
-import { WebXmtpClient } from "../../../src/platform/xmtp/WebXmtpClient"
+import { createXmtpCursors } from "../../../src/engine/messaging/xmtpCursors"
+import { openDatabase } from "../../../src/engine/store/database"
+import { memoryBackend } from "../../../src/engine/store/memoryBackend"
+import { WebXmtpClient } from "../../../src/opfs/xmtp/WebXmtpClient"
+import { XmtpInboxReceiverDriver, type RequestReceiverLike } from "../../../src/xmtp/inboxDriver"
 
 const messagingIdentity = {
   identifierKind: IdentifierKind.Ethereum,

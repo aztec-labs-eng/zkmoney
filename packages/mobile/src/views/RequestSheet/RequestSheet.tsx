@@ -1,0 +1,181 @@
+import type { ChatLine, ChatRequest, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
+import requestCopy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
+import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
+import { useRef, useState } from "react"
+import { Alert, StyleSheet, View } from "react-native"
+import {
+  Announced,
+  Avatar,
+  Button,
+  type DetailItem,
+  DetailRows,
+  Sheet,
+  SheetHead,
+  size,
+  space,
+} from "@obsidion/mobile-ds"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { FailureMessage } from "../FailureMessage/FailureMessage"
+import type { PaidRequest } from "../PaySheet/PaySheet"
+import { copy } from "./RequestSheet.copy"
+
+/** The request a bubble opened: whose chat it is in, and what the sheet needs of the page. */
+export interface OpenedRequest {
+  tag: string
+  id: string
+  /** How the page names the contact, and their avatar's letter. */
+  who: { title: string; initial: string }
+  /** False while the contact has no address to pay. */
+  canPay: boolean
+}
+
+/**
+ * An open request's detail, which its bubble opens: what it asks for and when, then the web's
+ * answers to it. Decline or Send one the contact sent; Cancel or Remind one the user sent.
+ */
+export function RequestSheet({
+  engine,
+  line,
+  request,
+  who,
+  canPay,
+  onPay,
+  onClose,
+}: {
+  engine: EngineClient
+  /** The request's bubble, for its amount, day and time. */
+  line: ChatLine
+  request: ChatRequest
+  who: OpenedRequest["who"]
+  canPay: boolean
+  /** Opens the pay sheet on the request. */
+  onPay(request: PaidRequest): void
+  onClose(): void
+}) {
+  const [busy, setBusy] = useState<"answer" | "remind">()
+  const [reminded, setReminded] = useState<"sent" | "failed">()
+  const [problem, setProblem] = useState<string | EngineFailure>()
+  // One question at a time: a second tap before the first shows would ask twice.
+  const asking = useRef(false)
+
+  const answer = async (method: "declineRequest" | "cancelRequest") => {
+    if (busy) return
+    setBusy("answer")
+    setProblem(undefined)
+    const reply = await engine.request(method, { id: request.id })
+    setBusy(undefined)
+    if (!reply.ok) return setProblem(reply.failure)
+    if (!reply.value)
+      return setProblem(
+        method === "declineRequest" ? copy.errors.declineFailed : copy.errors.cancelFailed,
+      )
+    onClose()
+  }
+
+  const remind = async () => {
+    if (busy) return
+    setBusy("remind")
+    setReminded(undefined)
+    const reply = await engine.request("remindRequest", { id: request.id })
+    setBusy(undefined)
+    setReminded(reply.ok && reply.value ? "sent" : "failed")
+  }
+
+  const confirmCancel = () => {
+    if (asking.current) return
+    asking.current = true
+    const answered = () => {
+      asking.current = false
+    }
+    Alert.alert(requestCopy.cancel.title, undefined, [
+      { text: copy.cancelConfirm.keep, style: "cancel", onPress: answered },
+      {
+        text: requestCopy.cancel.action,
+        style: "destructive",
+        onPress: () => {
+          answered()
+          void answer("cancelRequest")
+        },
+      },
+    ])
+  }
+
+  const remindState =
+    busy === "remind"
+      ? "sending"
+      : reminded === "failed"
+      ? "failed"
+      : request.reminded || reminded === "sent"
+      ? "sent"
+      : "idle"
+  const rows: DetailItem[] = [
+    [requestCopy.rows.amount, line.amount],
+    ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
+    [requestCopy.rows.date, `${line.day}, ${line.time}`],
+    [requestCopy.rows.status, requestCopy.status.pending],
+  ]
+  const [quiet, main] = request.incoming
+    ? [
+        {
+          title: detailCopy.actions.decline,
+          busy: busy === "answer",
+          isDisabled: !!busy,
+          onPress: () => void answer("declineRequest"),
+        },
+        {
+          title: detailCopy.actions.send,
+          isDisabled: !!busy || !canPay,
+          onPress: () =>
+            onPay({
+              id: request.id,
+              amount: request.amount,
+              ...(request.note && { note: request.note }),
+            }),
+        },
+      ]
+    : [
+        {
+          title: detailCopy.actions.cancel,
+          busy: busy === "answer",
+          isDisabled: !!busy,
+          onPress: confirmCancel,
+        },
+        {
+          title: remindCopy[remindState],
+          busy: remindState === "sending",
+          isDisabled: !!busy || remindState === "sent",
+          onPress: () => void remind(),
+        },
+      ]
+  return (
+    <Sheet onClose={onClose}>
+      <SheetHead
+        title={requestCopy.title}
+        subtitle={who.title}
+        mark={<Avatar name={who.initial} size={size.sheetAvatar} />}
+        onClose={onClose}
+      />
+      <DetailRows rows={rows} />
+      {problem &&
+        (typeof problem === "string" ? (
+          <Announced tone="bad">{problem}</Announced>
+        ) : (
+          <FailureMessage failure={problem} reports={engine.reports} />
+        ))}
+      <View style={styles.buttons}>
+        <View style={styles.half}>
+          <Button buttonStyle="secondary" {...quiet} />
+        </View>
+        <View style={styles.half}>
+          <Button {...main} />
+        </View>
+      </View>
+    </Sheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  buttons: { flexDirection: "row", gap: space[12] },
+  half: { flex: 1 },
+})

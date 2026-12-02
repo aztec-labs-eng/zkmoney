@@ -11,6 +11,7 @@ export type PaymentEvent =
       flow: string
       amount: string
       tag?: string
+      requestId?: string
       address?: string
       /** When a prepared send began, before its request: its Operation began then. */
       startedAt?: number
@@ -54,12 +55,13 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, address, startedAt = at } = event
+    const { work, flow, amount, tag, requestId, address, startedAt = at } = event
     return {
       kind: work,
       flow,
       amount,
       ...(tag && { tag }),
+      ...(requestId && { requestId }),
       ...(address && { address }),
       startedAt,
       step: "preparing",

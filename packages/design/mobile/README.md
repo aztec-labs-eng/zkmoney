@@ -25,7 +25,8 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
   `useHaptic(key, kind)` for a moment a Store drives, once for each key. `hapticPlay.ts` gives each
   haptic one meaning, success, failure, caught or held, plus a switch on Android. iOS plays UIKit's
   feedback generators and Android its `HapticFeedbackConstants`, so both follow the phone's haptics
-  setting. Android plays nothing below a constant's API level.
+  setting. Android plays nothing below a constant's API level, and neither plays while the app is in
+  the background.
 
 ## Rules
 

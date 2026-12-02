@@ -39,6 +39,8 @@ export type EnginePayment = {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays. */
+  requestId?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A paylink's address, once its flow names it. */
@@ -96,6 +98,7 @@ export function paymentOf(
     kind: run.kind,
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
+    ...(run.requestId && { requestId: run.requestId }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
@@ -408,10 +411,23 @@ export function noticeHaptic(
   }
 }
 
-/** Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount. */
-export const retryOf = ({ amount, tag, address }: Payee) =>
+/**
+ * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
+ * A send that paid a contact's request pays that request again, for the amount it sent.
+ */
+export const retryOf = ({
+  amount,
+  tag,
+  address,
+  requestId,
+}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId">) =>
   tag
-    ? ({ kind: "tag", tag, amount } as const)
+    ? ({
+        kind: "tag",
+        tag,
+        amount,
+        ...(requestId && { request: { id: requestId, amount } }),
+      } as const)
     : address
     ? ({ kind: "address", address, amount } as const)
     : ({ kind: "link", amount } as const)
