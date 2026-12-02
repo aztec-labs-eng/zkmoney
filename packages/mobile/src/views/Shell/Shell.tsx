@@ -22,12 +22,13 @@ import {
   Avatar,
   Backdrop,
   BrandTile,
+  GradientSpinner,
   layer,
   layout,
-  MenuItem,
+  Menu,
+  type MenuAction,
   PageStack,
   Pill,
-  radius,
   RoundButton,
   Sheet,
   size,
@@ -40,11 +41,11 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { failureWords } from "../../logic/failure/failure"
 import { unreadCount } from "../../logic/notifications/notifications"
-import type { Reports } from "../../logic/report/report"
 import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
@@ -112,9 +113,6 @@ interface Props {
   onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
-  /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
-  menu: boolean
-  onMenu(open: boolean): void
   /**
    * A page: the open tab's pages, and each other tab's own page, which it keeps from the first time it opens. A page
    * stays while the pages opened over it are open.
@@ -152,8 +150,6 @@ export function Shell({
   remembered,
   onLogIn,
   onLeaveDemo,
-  menu,
-  onMenu,
   children,
   sheet,
   onEnd,
@@ -164,14 +160,6 @@ export function Shell({
   // A tab's page mounts when the tab first opens.
   const [opened, setOpened] = useState<ReadonlySet<BarTab>>(() => new Set([open]))
   if (!opened.has(open)) setOpened(new Set(opened).add(open))
-  const go = (next: Tab) => {
-    onMenu(false)
-    onTab(next)
-  }
-  const openMenu = () => {
-    Keyboard.dismiss()
-    onMenu(true)
-  }
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
@@ -210,6 +198,21 @@ export function Shell({
       ],
     )
   }
+  // The system's menu closes once an item is picked, so a sign-out that could not start says why here.
+  useEffect(() => {
+    if (signOutFailure) Alert.alert(copy.logOutFailed, failureWords(signOutFailure, failureCopy))
+  }, [signOutFailure])
+  const menuActions: MenuAction[] = [
+    { icon: "gearshape", label: copy.settings, onPress: () => onTab("settings") },
+    onLeaveDemo
+      ? { icon: "rectangle.portrait.and.arrow.right", label: copy.leaveDemo, onPress: onLeaveDemo }
+      : {
+          icon: "rectangle.portrait.and.arrow.right",
+          label: copy.logOut,
+          destructive: true,
+          onPress: confirmSignOut,
+        },
+  ]
   const topBar = (scroll: Animated.Value) => (
     <TopBar scroll={scroll}>
       {!account ? (
@@ -227,17 +230,20 @@ export function Shell({
         ) : (
           <BrandTile size={size.iconButton} />
         )
-      ) : face ? (
-        <Avatar name={face} size={size.iconButton} label={copy.openMenu} onPress={openMenu} />
       ) : (
-        <RoundButton
-          big
-          tone="brand"
-          icon="person"
-          iconSize={size.menuIcon}
-          label={copy.openMenu}
-          onPress={openMenu}
-        />
+        <Menu label={copy.openMenu} actions={menuActions} glass>
+          {face ? (
+            <Avatar name={face} size={size.iconButton} glass />
+          ) : (
+            <RoundButton
+              big
+              tone="brand"
+              icon="person"
+              iconSize={size.menuIcon}
+              label={copy.openMenu}
+            />
+          )}
+        </Menu>
       )}
       <UniversalSearch
         key={account?.tag}
@@ -261,6 +267,7 @@ export function Shell({
         iconSize={size.menuIcon}
         label={copy.scan}
         disabled={!account}
+        glass
         onPress={() => {
           Keyboard.dismiss()
           onScan()
@@ -279,6 +286,7 @@ export function Shell({
         }
         disabled={!account}
         dot={unread > 0}
+        glass
         onPress={() => {
           Keyboard.dismiss()
           onNotifications()
@@ -291,7 +299,7 @@ export function Shell({
       <TabBar<BarTab>
         tabs={TABS}
         activeTab={open}
-        onTabChange={go}
+        onTabChange={onTab}
         hidden={TABS.length < 2 || bare(top)}
       >
         {(holds) =>
@@ -321,17 +329,16 @@ export function Shell({
         }
       </TabBar>
       <Sheet.Presence>{sheet}</Sheet.Presence>
-      {menu && account && (
-        <Menu
-          onSettings={() => go("settings")}
-          signingOut={signingOut}
-          failure={signOutFailure}
-          reports={engine.reports}
-          onSignOut={confirmSignOut}
-          onLeaveDemo={onLeaveDemo}
-          // Signing out keeps the menu up: nothing else may start while the page wipes the account.
-          onClose={() => !signingOut && onMenu(false)}
-        />
+      {signingOut && account && (
+        // Nothing else may start while the page wipes the account.
+        <View
+          style={styles.leaving}
+          accessible
+          accessibilityLabel={copy.loggingOut}
+          accessibilityViewIsModal
+        >
+          <GradientSpinner />
+        </View>
       )}
     </View>
   )
@@ -462,81 +469,16 @@ function useAndroidKeyboardOverlap() {
   return top === undefined ? 0 : Math.max(0, frame.y + frame.height - top)
 }
 
-/**
- * The menu, dropped from its button: Settings and Log out. Log out keeps the account on the log-in
- * sheet, which removes it. The demo offers to leave it in place of Log out.
- */
-function Menu({
-  onSettings,
-  signingOut,
-  failure,
-  reports,
-  onSignOut,
-  onLeaveDemo,
-  onClose,
-}: {
-  onSettings(): void
-  signingOut: boolean
-  failure?: EngineFailure
-  reports: Reports
-  onSignOut(): void
-  onLeaveDemo?(): void
-  onClose(): void
-}) {
-  const styles = useStyles()
-  const insets = useSafeAreaInsets()
-  const sides = usePageSides()
-  return (
-    <View style={styles.menuLayer} accessibilityViewIsModal onAccessibilityEscape={onClose}>
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        accessibilityRole="button"
-        accessibilityLabel={copy.closeMenu}
-        onPress={onClose}
-      />
-      <View
-        style={[
-          styles.menu,
-          { top: insets.top + layout.topBarInset + size.iconButton + space[10], left: sides.left },
-        ]}
-      >
-        <MenuItem
-          icon="settings"
-          label={copy.settings}
-          disabled={signingOut}
-          onPress={onSettings}
-        />
-        {onLeaveDemo ? (
-          <MenuItem icon="logout" label={copy.leaveDemo} onPress={onLeaveDemo} />
-        ) : (
-          <>
-            <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-            {failure && (
-              <FailureMessage failure={failure} reports={reports} style={styles.menuFailure} />
-            )}
-          </>
-        )}
-      </View>
-    </View>
-  )
-}
-
-const useStyles = themedStyles(({ color, shadow }) => ({
+const useStyles = themedStyles(({ color }) => ({
   screen: { flex: 1, backgroundColor: color.canvas, overflow: "hidden" },
   page: { flex: 1 },
   pageBody: { flexGrow: 1, gap: space[24] },
   demo: { alignItems: "center" },
-  menuLayer: { ...StyleSheet.absoluteFill, zIndex: layer.overlay },
-  menu: {
-    position: "absolute",
-    width: size.menu,
-    gap: space[4],
-    padding: space[8],
-    borderRadius: radius[12],
-    borderWidth: 1,
-    borderColor: color.menuRim,
-    backgroundColor: color.menu,
-    boxShadow: shadow.float,
+  leaving: {
+    ...StyleSheet.absoluteFill,
+    zIndex: layer.overlay,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: color.overlay,
   },
-  menuFailure: { padding: space[12] },
 }))

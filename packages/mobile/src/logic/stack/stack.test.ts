@@ -8,7 +8,7 @@ const at = (over: Partial<Where>): Where => ({
   person: false,
   ...over,
 })
-const FREE: Holds = { menu: false, sheet: false, signingOut: false }
+const FREE: Holds = { sheet: false, signingOut: false }
 
 test("a tab's stack holds the pages opened over its own page, someone's page on top", () => {
   const cases: [string, Where, Page[]][] = [
@@ -97,19 +97,9 @@ test("Activity opens over Wallet, so its swipe and Android's back return to Wall
 test("an open sheet takes back first, including one that cannot be closed", () => {
   for (const where of [at({ tab: "send" }), at({ person: true }), at({})]) {
     assert.equal(backAction(where, { ...FREE, sheet: true }), undefined)
-    assert.equal(backAction(where, { ...FREE, sheet: true, menu: true }), undefined)
   }
-})
-
-test("the menu closes before the page under it goes, even on a tab's own page", () => {
-  assert.deepEqual(backAction(at({ person: true }), { ...FREE, menu: true }), { kind: "menu" })
-  assert.deepEqual(backAction(at({}), { ...FREE, menu: true }), { kind: "menu" })
 })
 
 test("nothing goes back while the account signs out", () => {
   assert.equal(backAction(at({ person: true }), { ...FREE, signingOut: true }), undefined)
-  assert.equal(
-    backAction(at({ person: true }), { ...FREE, signingOut: true, menu: true }),
-    undefined,
-  )
 })
