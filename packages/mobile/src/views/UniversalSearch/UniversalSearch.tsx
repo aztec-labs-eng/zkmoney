@@ -22,15 +22,18 @@ import {
   registryRow,
 } from "@obsidion/wallet-features/search/searchView"
 import { useEffect, useState } from "react"
-import { Keyboard, ScrollView, StyleSheet } from "react-native"
+import { Keyboard, ScrollView, StyleSheet, View } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
 import {
+  ChipRow,
   Disc,
+  ExampleChip,
   GroupLabel,
   type IconName,
   layout,
   ListRow,
   SearchField,
+  ShortcutTile,
   size,
   space,
 } from "@obsidion/mobile-ds"
@@ -40,6 +43,7 @@ import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
 import { fill } from "../../logic/fill/fill"
+import { exampleL1WalletName, exampleTag } from "../../logic/search/search"
 import {
   shortAddress,
   l1WalletNameAsWord,
@@ -64,6 +68,8 @@ const ICONS: Record<SearchAction, IconName> = {
   settings: "settings",
 }
 const NO_TARGETS = { people: [], activity: [] }
+/** The empty search's pages, three to a row. */
+const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 
 interface Props {
@@ -152,6 +158,7 @@ export function UniversalSearch({
       ? l1Wallets
       : []
   const matched = found.people.length + found.activity.length + found.actions.length > 0
+  const awaitingTag = intent?.kind === "send" && !intent.tag && !withdrawal
   const registry = registryRow({
     query,
     intent,
@@ -240,17 +247,27 @@ export function UniversalSearch({
           onOpen={(person) => leaveTo(() => onOpen(person))}
         />
       )}
-      {registry === "noResults" && <ListRow size="large" title={copy.noResults} announce />}
+      {registry === "noResults" && !awaitingTag && (
+        <ListRow size="large" title={copy.noResults} announce />
+      )}
       <ActivitySection
         items={found.activity}
         now={now}
         onOpen={(item) => leaveTo(() => onDetail(item))}
       />
-      <PagesSection
-        actions={found.actions}
-        labelled={typed}
-        onOpen={(action) => leaveTo(() => onAction(action))}
-      />
+      {typed ? (
+        <PagesSection
+          actions={found.actions}
+          onOpen={(action) => leaveTo(() => onAction(action))}
+        />
+      ) : (
+        <StartSection
+          actions={found.actions}
+          examples={examplesOf({ contacts, recent, l1Wallets, activity, now })}
+          onOpen={(action) => leaveTo(() => onAction(action))}
+          onTry={setQuery}
+        />
+      )}
     </ScrollView>
   )
 
@@ -261,7 +278,7 @@ export function UniversalSearch({
       focused={focused}
       onFocusChange={setFocused}
       label={copy.label}
-      placeholder={copy.placeholder}
+      placeholder={searchCopy.placeholder}
       cancel={open ? { label: copy.cancel, onPress: leave } : undefined}
       onSubmit={submit}
       fill={
@@ -334,20 +351,18 @@ function ActivitySection({
   )
 }
 
-/** The pages a query names. With no query, every page, under no heading. */
+/** The pages a query names. */
 function PagesSection({
   actions,
-  labelled,
   onOpen,
 }: {
   actions: readonly SearchAction[]
-  labelled: boolean
   onOpen(action: SearchAction): void
 }) {
   if (actions.length === 0) return null
   return (
     <>
-      {labelled && <GroupLabel>{copy.sections.actions}</GroupLabel>}
+      <GroupLabel>{copy.sections.actions}</GroupLabel>
       {actions.map((action) => (
         <ListRow
           key={action}
@@ -358,6 +373,101 @@ function PagesSection({
         />
       ))}
     </>
+  )
+}
+
+interface Example {
+  icon: IconName
+  label: string
+  /** What a tap types into the field. */
+  typed: string
+}
+
+/**
+ * The commands the empty search offers, in the person's own words: a send to the contact they last
+ * paid, a withdrawal to their first named wallet, and a week that finds some of their activity.
+ */
+function examplesOf({
+  contacts,
+  recent,
+  l1Wallets,
+  activity,
+  now,
+}: {
+  contacts: readonly EngineContact[]
+  recent?: readonly string[]
+  l1Wallets: readonly EngineL1Wallet[]
+  activity: readonly ActivityItem[]
+  now: number
+}): Example[] {
+  const tag = exampleTag(contacts, recent)
+  const name = exampleL1WalletName(l1Wallets)
+  const week = [copy.lastWeek, copy.thisWeek].find(
+    (words) => searchResults(words, { people: [], activity }, now).activity.length > 0,
+  )
+  const send = tag ? fill(searchCopy.examples.send, { tag }) : undefined
+  const examples: Example[] = [
+    send
+      ? { icon: ICONS.send, label: send, typed: send }
+      : { icon: ICONS.send, ...searchCopy.examples.sendAnyone },
+  ]
+  if (name) {
+    const withdraw = fill(searchCopy.examples.withdraw, { name })
+    examples.push({ icon: ICONS.send, label: withdraw, typed: withdraw })
+  }
+  if (week) examples.push({ icon: "search-field", label: week, typed: week })
+  return examples
+}
+
+/** The empty search: every page as a square tile, then commands to try, which a tap types in. */
+function StartSection({
+  actions,
+  examples,
+  onOpen,
+  onTry,
+}: {
+  actions: readonly SearchAction[]
+  examples: readonly Example[]
+  onOpen(action: SearchAction): void
+  onTry(typed: string): void
+}) {
+  const rows = Array.from({ length: Math.ceil(actions.length / ROW) }, (_, index) =>
+    actions.slice(index * ROW, (index + 1) * ROW),
+  )
+  return (
+    <View style={styles.start}>
+      <View style={styles.grid}>
+        {rows.map((row) => (
+          <View key={row.join()} style={styles.gridRow}>
+            {row.map((action) => (
+              <ShortcutTile
+                key={action}
+                icon={ICONS[action]}
+                label={copy.actions[action].title}
+                onPress={() => onOpen(action)}
+              />
+            ))}
+            {Array.from({ length: ROW - row.length }, (_, index) => (
+              <View key={index} style={styles.cell} />
+            ))}
+          </View>
+        ))}
+      </View>
+      <View style={styles.examples}>
+        <GroupLabel>{searchCopy.tryTyping}</GroupLabel>
+        <ChipRow>
+          {examples.map((example) => (
+            <ExampleChip
+              key={example.typed}
+              icon={example.icon}
+              label={example.label}
+              accessibilityHint={searchCopy.exampleHint}
+              onPress={() => onTry(example.typed)}
+            />
+          ))}
+        </ChipRow>
+      </View>
+    </View>
   )
 }
 
@@ -413,4 +523,11 @@ function IntentRow({
   )
 }
 
-const styles = StyleSheet.create({ results: { gap: space[4] } })
+const styles = StyleSheet.create({
+  results: { gap: space[4] },
+  start: { gap: space[16], padding: space[4] },
+  grid: { gap: space[8] },
+  gridRow: { flexDirection: "row", gap: space[8] },
+  cell: { flex: 1 },
+  examples: { gap: space[8] },
+})
