@@ -137,25 +137,26 @@ describe("recoverInterrupted", () => {
     backupRotations: null,
   })
 
+  /** A withdrawal that started before this tab became active, sent when it holds `l2TxHash`. */
+  const seedWithdrawal = (localId: string, l2TxHash?: string) =>
+    stores.withdrawals.create({
+      localId,
+      networkId: "0xnet",
+      recipient: `0x${"22".repeat(20)}`,
+      recipientProvenance: "saved-recipient",
+      amount: "12.1",
+      tokenSymbol: "DAI",
+      phase: "submitting",
+      startTime: activeSince - 5_000,
+      ...(l2TxHash ? { l2TxHash } : {}),
+    } as Parameters<typeof stores.withdrawals.create>[0])
+
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
-    const withdrawals = stores.withdrawals
-    const seed = (localId: string, l2TxHash?: string) =>
-      withdrawals.create({
-        localId,
-        networkId: "0xnet",
-        recipient: `0x${"22".repeat(20)}`,
-        recipientProvenance: "saved-recipient",
-        amount: "12.1",
-        tokenSymbol: "DAI",
-        phase: "submitting",
-        startTime: activeSince - 5_000,
-        ...(l2TxHash ? { l2TxHash } : {}),
-      } as Parameters<typeof withdrawals.create>[0])
-    await seed("cut-off")
-    await seed("sent", hash)
+    await seedWithdrawal("cut-off")
+    await seedWithdrawal("sent", hash)
     await recoverInterrupted(sweepStores(), activeSince, now)
-    expect((await withdrawals.get("cut-off"))?.phase).toBe("failed")
-    expect((await withdrawals.get("sent"))?.phase).toBe("submitting")
+    expect((await stores.withdrawals.get("cut-off"))?.phase).toBe("failed")
+    expect((await stores.withdrawals.get("sent"))?.phase).toBe("submitting")
   })
 
   it("fails every operation from before this tab became active, never this tab's", async () => {
@@ -213,13 +214,26 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("free")).toBeUndefined()
   })
 
-  it("sweeps nothing past retention while the rotations fail to read", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => {})
-    await settledMove("held")
-    const backend = memoryBackend()
-    backend.failing.reads = true
-    const backupRotations = seededRotations(openDatabase(backend))
-    await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
-    expect(operationRecord("held")?.state).toBe("settled")
-  })
+  it.each([
+    { read: "fails", fails: true },
+    { read: "succeeds", fails: false },
+  ])(
+    "ends what an earlier tab cut off when the rotations' read $read, keeping every Operation past retention only when it fails",
+    async ({ fails }) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      await settledMove("settled")
+      const ops = testOperations()
+      await ops.begin({ operationId: "cut-off", flow: "send", summary: "$1" }, activeSince - 1)
+      await ops.apply("cut-off", { type: "proving", at: activeSince - 1 })
+      ops.release("cut-off")
+      await seedWithdrawal("cut-off")
+      const backend = memoryBackend()
+      backend.failing.reads = fails
+      const backupRotations = seededRotations(openDatabase(backend))
+      await recoverInterrupted({ ...sweepStores(), backupRotations }, activeSince, pastRetention)
+      expect(operationRecord("settled")?.state).toBe(fails ? "settled" : undefined)
+      expect(operationRecord("cut-off")).toMatchObject({ state: "failed", cause: "interrupted" })
+      expect((await stores.withdrawals.get("cut-off"))?.phase).toBe("failed")
+    },
+  )
 })

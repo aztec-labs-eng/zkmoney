@@ -126,7 +126,7 @@ export function interruptedSweep({
  * active tab, so a record that started by then and holds no hash can never be sent. A flow saves
  * its hash on its operation and its own record in one write, so the two never disagree. An
  * operation a backup move send still names outlives retention, since the move reads the send's
- * fate by its hash until a checkpoint holds it.
+ * fate by its hash until a checkpoint holds it; every one does while the rotations fail to read.
  */
 export async function recoverInterrupted(
   { withdrawals, operations, backupRotations }: Stores,
@@ -134,15 +134,23 @@ export async function recoverInterrupted(
   now: number,
 ): Promise<void> {
   // A store that did not open is not empty, so nothing is failed until a later boot reads it.
-  const held = await bestEffort(
-    "unknown",
-    withdrawals.ready.then(async () =>
-      backupRotations
-        ? new Set((await loadRecords(backupRotations.view)).flatMap(sendOperations))
-        : new Set<string>(),
-    ),
+  if (
+    !(await bestEffort(
+      "unknown",
+      withdrawals.ready.then(() => true),
+    ))
   )
-  if (!held) return
+    return
+  const named = backupRotations
+    ? await bestEffort(
+        "unknown",
+        loadRecords(backupRotations.view).then(
+          (records) => new Set(records.flatMap(sendOperations)),
+        ),
+      )
+    : new Set<string>()
+  // Rotations that did not read may name any operation, so every one past retention stays.
+  const held = named ? (operationId: string) => named.has(operationId) : () => true
   await Promise.all([
     bestEffort("storage.unavailable", operations.sweep(activeSince, now, held)),
     bestEffort("storage.unavailable", withdrawals.failInterrupted(now, now - activeSince)),
