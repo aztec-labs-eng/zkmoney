@@ -209,7 +209,7 @@ export function mobilePage(
     async (_args, _inputs, signal) =>
       trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
   )
-  const speedupEstimator = pageSpeedupEstimator(wallet, config)
+  const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   const mobile = {
     ...page,
     // The page holds no Savings and reads no retired rollup.
@@ -507,6 +507,7 @@ const mobileFront =
       chain: page.chain,
       // The page bridges no withdrawal to another chain.
       chainName: () => undefined,
+      now: page.now,
     })
     const stops: (() => void)[] = []
     return {
@@ -527,6 +528,7 @@ const mobileFront =
           tracker: core.withdrawalTracker,
           onOutcome: (outcome) =>
             void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
+          now: page.now,
         }),
         notificationStamps(bellSources, page.wallClock, notifications, page.now),
         claimReversalReports(bellSources, notifications, page.now),
