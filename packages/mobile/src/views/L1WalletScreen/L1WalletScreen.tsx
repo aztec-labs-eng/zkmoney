@@ -47,9 +47,9 @@ export function L1WalletScreen({ engine, account, address, onBack, onSend, onOpe
       <ChatHeader
         title={name ?? short}
         subtitle={name ? short : copy.l1Wallet}
-        avatar={{ name: name ?? copy.l1Wallet }}
         backLabel={copy.back}
         onBack={onBack}
+        actionsLabel={copy.actions}
         rename={
           saved || chat.length > 0
             ? {
