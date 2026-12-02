@@ -207,9 +207,7 @@ console.log(responses[key]);
       identity: { kind: accounts.kind, id: accounts.id, anchorSha256: accounts.anchorSha256 },
       selection: { previous: f.accountsRef },
     } as Parameters<typeof nameCoreInputs>[3],
-    { id: 'ftb-v1', seed: { beneficiaryRow: 'dai' }, variables: { owner } } as unknown as Parameters<
-      typeof nameCoreInputs
-    >[4],
+    { id: 'ftb-v1', variables: { owner } } as unknown as Parameters<typeof nameCoreInputs>[4],
     {
       dai: { id: 'brg-dai-v1', document, variables: { underlyingAddress: seed.feeTokenAddress, portal } },
     } as unknown as Parameters<typeof nameCoreInputs>[5],
