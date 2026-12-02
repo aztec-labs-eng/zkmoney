@@ -9,6 +9,7 @@ import { useCallback } from "react"
 import { useNavigate } from "react-router-dom"
 import type { NotificationEntry, OperationRecord } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
 import { rowTimestamp } from "../../parts/format"
 import { Modal } from "../../parts/Modal"
@@ -170,6 +171,7 @@ function EntryRow({
   const { title, description } = notificationText(entry, acrossBridge(useSession().page.config))
   // A split share names its requester, and an owed one is paid from its row.
   const share = entry.about.kind === "splitShare" ? entry.about.request : undefined
+  const today = useStore(useSession().page.wallClock, localDay)
   return (
     <div className="ww-notifications__item">
       <button
@@ -194,7 +196,7 @@ function EntryRow({
         </span>
         {!share && (
           <span className="ww-notifications__time">
-            {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs)}
+            {entry.pending ? <Spinner size={14} /> : rowTimestamp(entry.timestampMs, today)}
           </span>
         )}
         {!share && !entry.read && (

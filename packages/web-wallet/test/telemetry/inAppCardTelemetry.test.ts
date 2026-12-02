@@ -35,7 +35,7 @@ const load = async () => {
   const { createDemoMode } = await import("../../src/dev/demoFlag")
   const { captureLanding } = await import("../../src/lib/trafficSource")
   const telemetry = await import("../../src/telemetry/inAppCardTelemetry")
-  return { ...telemetry, analytics: createAnalytics(captureLanding(), createDemoMode()) }
+  return { ...telemetry, analytics: createAnalytics(captureLanding(Date.now()), createDemoMode()) }
 }
 const as = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent)
 const sent = () =>

@@ -15,6 +15,7 @@ import {
 import { useBack } from "../parts/hooks"
 import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
@@ -138,7 +139,7 @@ export function NonContactRequestsScreen() {
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
-  const now = Date.now()
+  const now = useStore(session.page.wallClock)
 
   const declineFailed = (cause: unknown, context: string) =>
     session.page.platform.errors.report(
@@ -237,6 +238,7 @@ export function NonContactRequestsScreen() {
       {detail && (
         <IncomingRequestDetailModal
           request={detail}
+          now={now}
           fromNonContact
           onClose={() => setDetailId(null)}
           onDecline={() => {

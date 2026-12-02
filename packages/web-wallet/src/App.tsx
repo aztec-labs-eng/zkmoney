@@ -636,7 +636,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                 </SheetHost>
               </AppRouter>
               {/* The page's error modal: every report a catch block raises shows here. */}
-              <ErrorModalHost network={page.config.network} />
+              <ErrorModalHost network={page.config.network} now={page.now} />
             </PxeBootProvider>
           </RainbowKitModalLayer>
         </RainbowKitProvider>

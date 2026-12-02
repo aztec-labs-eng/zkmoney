@@ -1,7 +1,10 @@
 import { Icon, IconCircle, PrimaryGradientButton, Spinner, StatusBadge } from "@obsidion/web-ds"
 import { formatUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { backupPasskeySettingsEnabled } from "../../config/features"
+import { useSession } from "../../session/session"
 import { useL1Links, whenLabel } from "../parts/detailRows"
 import { shortAddr, toCents, usdFigure } from "../parts/format"
 import { DepositFact } from "../parts/DepositFact"
@@ -214,6 +217,7 @@ function RecoveryCard({
   onDone: () => void
 }) {
   const { l1TxUrl, l1AddressUrl } = useL1Links()
+  const today = useStore(useSession().page.wallClock, localDay)
   const { state, extra, busy, empty, recoveryTx, sipa } = screen
   const line =
     state !== "held"
@@ -232,7 +236,9 @@ function RecoveryCard({
             {extra ? recoveryCopy.extraTitle : recoveryCopy.title}
           </span>
           <span className="zkm-activity-row__time">
-            {extra ? recoveryCopy.extraSubtitle : recoveryCopy.started(whenLabel(screen.startedAt))}
+            {extra
+              ? recoveryCopy.extraSubtitle
+              : recoveryCopy.started(whenLabel(screen.startedAt, today))}
           </span>
         </div>
         <StatusBadge label={recoveryCopy.badge[state]} badgeStyle={RECOVERY_BADGE[state]} />

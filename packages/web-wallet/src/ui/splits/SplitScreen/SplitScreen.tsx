@@ -13,6 +13,7 @@ import {
 } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
@@ -56,6 +57,7 @@ export function SplitScreen() {
     (latest) => openSplitPageFlow({ session, index, unsent }, latest),
   )
   const s = useStore(flow.state)
+  const today = useStore(session.page.wallClock, localDay)
   const failedLine = (kind: SplitPageFailure["kind"], line: string) =>
     s.failed?.kind === kind
       ? (s.failed.code &&
@@ -110,7 +112,7 @@ export function SplitScreen() {
     )
 
   const paidRow = (row: SplitShareRow) => {
-    const at = row.at === undefined ? undefined : rowTimestamp(row.at)
+    const at = row.at === undefined ? undefined : rowTimestamp(row.at, today)
     const how =
       row.status === "paidOutside"
         ? line(row.method && payWayName(row.method), copy.confirmedByYou)
