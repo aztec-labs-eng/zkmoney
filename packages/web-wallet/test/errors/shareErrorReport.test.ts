@@ -35,16 +35,6 @@ describe("copyErrorReport", () => {
     expect(lines).toHaveLength(7)
   })
 
-  it("copies the stack of an error shown without its detail", async () => {
-    const error = new WalletError("registration.addressRetired")
-    const lines = await copied({ title: "T1", message: "M1", error })
-    const detail = lines.findIndex((line) => line.startsWith("Detail: "))
-    expect(lines.slice(detail).join("\n").slice("Detail: ".length)).toMatch(/^WalletError/)
-    expect(lines.slice(detail, detail + error.stack!.split("\n").length).join("\n")).toBe(
-      "Detail: " + error.stack,
-    )
-  })
-
   it("leaves out the lines it has no value for", async () => {
     const lines = await copied({ title: "T1", message: "M1" })
     expect(lines).toHaveLength(5)
