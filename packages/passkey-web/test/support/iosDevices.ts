@@ -20,7 +20,8 @@ export const IPADS: Record<string, DeviceSnapshot> = {
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/154 Version/11.1.1 Safari/605.1.15",
     maxTouchPoints: TOUCH,
   },
-  // Firefox's desktop string for an iPad (firefox-ios UserAgent.swift) names Safari alone.
+  // Firefox's desktop string for an iPad (firefox-ios UserAgent.swift) names Safari alone, with Safari's
+  // Version token, so it reads as Safari does.
   "Firefox, desktop mode": { userAgent: MAC_SAFARI("26.4"), maxTouchPoints: TOUCH },
   // The same desktop string with Firefox's token, which it sends to Google's domains.
   "Firefox, desktop mode with FxiOS": {
