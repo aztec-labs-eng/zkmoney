@@ -18,6 +18,7 @@ import type {
 import type { SignupPasskey } from "@obsidion/wallet-features/flows/onboarding/signupTransition"
 import {
   accountBackupFor,
+  accountRootFor,
   backupRecordFor,
   recordAddress,
   type BackupRecord,
@@ -48,8 +49,10 @@ export function selectAccountPasskeys(
   const named = backup?.userHandle
     ? decodeUserHandle(base64UrlToBytes(backup.userHandle))
     : undefined
+  // The sign-up passkey first, as the account record orders them, whichever of them signed in.
+  const root = (record.backup && address && accountRootFor(passkeyMap, rpId, address)) || undefined
   return {
-    root: passkeyOf(record),
+    root: passkeyOf(root ? backupRecordFor(passkeyMap, root) : record),
     ...(backup && {
       backup: passkeyOf(
         backupRecordFor(passkeyMap, bytesToBase64Url(hexToBytes(backup.credentialId))),
@@ -69,7 +72,8 @@ const createdPasskey = ({
 }): SignupPasskey => ({
   ...(created.aaguid && { aaguid: created.aaguid }),
   securityKey,
-  deviceBound: !created.backupEligible,
+  deviceBound: recordProtection({ securityKey, backupEligible: created.backupEligible })
+    .deviceBound,
 })
 
 /**

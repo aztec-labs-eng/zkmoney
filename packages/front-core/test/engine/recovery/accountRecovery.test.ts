@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import {
   assembleAccountRecords,
   openAccountRecord,
@@ -12,19 +14,27 @@ import {
   recoveryEntryToHex,
   recoveryKey,
   RecoveryEntryKind,
+  type PasskeyFacts,
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { getAddress, hexToBytes, type Hex } from "viem"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
 import {
+  devicePasskeyFacts,
   recoverySecret,
   registrationRecoveryEntries,
   rotationRecoveryEntries,
 } from "../../../src/engine/recovery/accountRecovery"
+import { memoryStore } from "../../../src/engine/store/store"
 import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFakes"
 
 const PRF = new Uint8Array(32).fill(7)
 const ROOT = { key: R1KEY, metadata: "0x0134" as Hex }
+/** The backup as the rotation's record writes it: on a Ledger, as its creation reported. */
+const LEDGER_BACKUP = {
+  ...backupKeyEntry(BACKUP),
+  facts: { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true },
+}
 const CREATED_AT = 1_764_590_000_000
 /** The account nonce the rotation was signed at: it moves the account to the next one. */
 const NONCE = 2n
@@ -35,6 +45,9 @@ async function rotation(over: {
   tag?: string
   nonce?: bigint
   createdAt?: number
+  backupEligible?: boolean
+  expectedKeys?: AuthKeyEntry[]
+  facts?: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
 }) {
   const pointer = over.pointer
     ? recoveryEntryToHex(
@@ -54,7 +67,9 @@ async function rotation(over: {
         pubkeyHex: "00",
         userHandle: "aGFuZGxl",
         prfSlot: 0 as never,
-        securityKey: false,
+        prfAaguid: LEDGER_NANO_X_AAGUID,
+        securityKey: true,
+        ...(over.backupEligible !== undefined && { backupEligible: over.backupEligible }),
         ...(pointer && { pointer }),
         ...(over.nonDiscoverable && { nonDiscoverable: true }),
       },
@@ -62,10 +77,11 @@ async function rotation(over: {
     rotation: {
       intent: { rollupVersion: ENV.rollupVersion } as never,
       nonce: over.nonce ?? NONCE,
-      expectedKeys: [ROOT],
+      expectedKeys: over.expectedKeys ?? [ROOT],
       add: BACKUP,
     },
     env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+    facts: over.facts ?? (() => undefined),
     ...(over.tag && { tag: over.tag }),
   })
 }
@@ -88,7 +104,7 @@ describe("rotationRecoveryEntries", () => {
         factory: getAddress(ENV.factory),
         tag: "alice",
         fee: 0n,
-        keys: [ROOT, backupKeyEntry(BACKUP)],
+        keys: [ROOT, LEDGER_BACKUP],
       },
     ])
     const [pointer] = await opened(entries, RecoveryEntryKind.BackupPointer, PRF)
@@ -100,6 +116,49 @@ describe("rotationRecoveryEntries", () => {
     const nameHash = composeWireNameHash("alice", ENV.ensDomain)
     const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
     expect(decodeCredentialList(listed!)).toEqual([BACKUP.credentialId])
+  })
+
+  it("names where each key it carries over lives, as the device's identity map records it", async () => {
+    const stranger = {
+      key: { qx: `0x${"d1".repeat(32)}` as Hex, qy: `0x${"d2".repeat(32)}` as Hex },
+      metadata: "0x" as Hex,
+    }
+    const signUpKey = `${R1KEY.qx.slice(2)}${R1KEY.qy.slice(2)}`
+    const page = {
+      platform: {
+        identityMap: {
+          authenticatorFor: (map: string | null, pubkeyHex: string) =>
+            map === "map" && pubkeyHex === signUpKey
+              ? { prfAaguid: ONEPASSWORD_AAGUID, backupEligible: true }
+              : undefined,
+        },
+      },
+    } as never
+    const device = memoryStore({ passkeyMap: "map" as string | null }).readonly
+    const entries = await rotation({
+      tag: "alice",
+      expectedKeys: [ROOT, stranger],
+      facts: (key) => devicePasskeyFacts(page, device, key),
+    })
+    const chunks = await opened(entries, RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))[0]?.keys).toEqual(
+      [
+        {
+          ...ROOT,
+          facts: { aaguid: ONEPASSWORD_AAGUID, securityKey: false, backupEligible: true },
+        },
+        stranger,
+        LEDGER_BACKUP,
+      ],
+    )
+  })
+
+  it("names whether the backup can sync, as its creation reported", async () => {
+    const entries = await rotation({ tag: "alice", backupEligible: false })
+    const chunks = await opened(entries, RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))[0]?.keys).toEqual(
+      [ROOT, { ...LEDGER_BACKUP, facts: { ...LEDGER_BACKUP.facts, backupEligible: false } }],
+    )
   })
 
   it("lists no credential id when the backup's authenticator stores it", async () => {
@@ -137,13 +196,11 @@ describe("the account record's order", () => {
       },
       env: ENV,
       keys: [ROOT],
+      facts: () => undefined,
       salt: `0x${"11".repeat(32)}`,
     })
     const rotated = await rotation({ tag: "alice", nonce: 0n })
-    expect((await newest([...registered, ...rotated]))?.keys).toEqual([
-      ROOT,
-      backupKeyEntry(BACKUP),
-    ])
+    expect((await newest([...registered, ...rotated]))?.keys).toEqual([ROOT, LEDGER_BACKUP])
   })
 
   it("a later rotation outranks an earlier one built on a clock that ran ahead", async () => {

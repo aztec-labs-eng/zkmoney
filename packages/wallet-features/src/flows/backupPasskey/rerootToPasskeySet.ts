@@ -89,6 +89,7 @@ export function passkeySetRecords(input: {
       ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
       authenticatorType: backup.securityKey ? "security-key" : "platform",
       ...(backup.securityKey ? { securityKey: true } : {}),
+      ...(backup.backupEligible !== undefined && { backupEligible: backup.backupEligible }),
       ...(backup.transports ? { transports: backup.transports } : {}),
       ...(backup.nonDiscoverable && { nonDiscoverable: true }),
       userHandle: backup.userHandle,

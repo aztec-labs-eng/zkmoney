@@ -136,6 +136,7 @@ export async function sealBackup(
     prfSlot: creation.slot,
     prfAaguid: created.aaguid,
     securityKey: creation.securityKey,
+    ...(created.backupEligible !== undefined && { backupEligible: created.backupEligible }),
     transports: created.transports,
     ...(creation.nonDiscoverable && { nonDiscoverable: true }),
   }

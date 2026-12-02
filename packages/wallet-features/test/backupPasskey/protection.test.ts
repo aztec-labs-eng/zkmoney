@@ -27,12 +27,12 @@ describe("protectionLevel", () => {
 })
 
 describe("recordProtection", () => {
-  it.each<[string, ProtectionRecord, number, boolean]>([
+  it.each<[string, ProtectionRecord, number, boolean | undefined]>([
     ["a passkey on one device", { backupEligible: false }, 1, true],
     ["a synced passkey", { backupEligible: true }, 1, false],
     ["a synced security key by its flag", { backupEligible: true, securityKey: true }, 1, false],
     ["a record without the flag, by the security-key verdict", { securityKey: true }, 1, true],
-    ["a record without the flag or the verdict", {}, 1, false],
+    ["a record without the flag or the verdict", {}, 1, undefined],
     [
       "a one-device passkey whose set is one key",
       { backupEligible: false, passkeySet: ["ab"] },
