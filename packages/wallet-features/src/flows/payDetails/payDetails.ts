@@ -146,3 +146,5 @@ export function payDetailsReads(
     load: (seed) => readPayDetails(node(), bundledLinkLocator, hexToBytes(seed as Hex)),
   })
 }
+
+export type PayDetailsReads = ReturnType<typeof payDetailsReads>

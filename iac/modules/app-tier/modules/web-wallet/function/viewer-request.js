@@ -33,12 +33,12 @@ function isLinkPreview(request) {
   const uri = request.uri;
   return (request.method === 'GET' || request.method === 'HEAD') &&
     (uri === '/og.png' || uri === '/favicon.png' || uri === '/link' || uri === '/request' ||
-      PAY_PAGE.test(uri) || HOME_SCREEN_FILE.test(uri));
+      uri === '/split' || PAY_PAGE.test(uri) || HOME_SCREEN_FILE.test(uri));
 }
 
 function spaPage(uri) {
   if (PAY_PAGE.test(uri)) return '/pay.html';
-  return uri === '/link' || uri === '/request' ? uri + '.html' : '/index.html';
+  return uri === '/link' || uri === '/request' || uri === '/split' ? uri + '.html' : '/index.html';
 }
 
 function isTwitterCardRequest(request, host) {

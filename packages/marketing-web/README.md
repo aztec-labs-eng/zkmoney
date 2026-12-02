@@ -33,7 +33,7 @@ Claims on the page are restricted to what the product docs in `packages/desktop-
 
 ## Hosting
 
-The apex distribution serves `dist/` from an S3 bucket (`iac/apex`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
+The apex distribution serves `dist/` from an S3 bucket (`iac/apex`): `zk.money` and `www.zk.money` on prod, `staging.zk.money` on staging. Short links (`/p`, `/r`, `/s`, `/connect`, `/pay/<tag>`) never reach the site; the distribution redirects them to the wallet. A donation link's share page (`/d?to=…&title=…`) is written by the distribution too, and frames the site's own donation card, `/xcard/donate/` (`src/xcard/`): the total a link has raised and a Donate button that opens the tier's wallet. Unknown paths 404.
 
 Deploy with the `Deploy Marketing Web` workflow (`.github/workflows/deploy-marketing-web.yml`), which builds and runs `.github/scripts/marketing-web-publish.sh <target>`. A push to `main` that touches the site deploys staging; prod is a manual dispatch. By hand:
 

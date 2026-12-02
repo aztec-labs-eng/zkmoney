@@ -4,7 +4,7 @@
  * wallet, the bridge quotes and the bridge's status.
  */
 import { parseUnits, type Hex } from "viem"
-import type { RequestInlinePacket } from "@obsidion/front-core"
+import type { FoundPayDetails, FoundSplit, RequestInlinePacket, Split } from "@obsidion/front-core"
 import type { WebWalletConfig } from "../config/env"
 import { buildErc20TransferUri } from "@obsidion/wallet-features/eip681"
 import type { AccountlessResolveResult } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
@@ -30,6 +30,8 @@ const PAYEE = "brave-otter-42"
 const REQUEST_ID = `0x00${"5a".repeat(31)}` as Hex
 
 interface MockDef {
+  /** A split's link in place of the request: its shares as the list shows them. */
+  split?: "open" | "own" | "settled"
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
@@ -64,6 +66,49 @@ export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   "pay-bridge-refunded": {
     bridge: { step: "status", status: "refunded" },
   },
+  "split": { split: "open" },
+  "split-own": { split: "own" },
+  "split-settled": { split: "settled" },
+}
+
+const SPLIT_SEED = `0x${"5b".repeat(16)}` as Hex
+const PAY_DETAILS_SEED = `0x${"5c".repeat(16)}` as Hex
+const SHARE = parseUnits("31", 18)
+
+/** The split's shares: Ada and someone off the list have paid, Bo and Sam owe, one place is open. */
+function splitShares(kind: NonNullable<MockDef["split"]>): Split["shares"] {
+  if (kind === "own")
+    return [
+      { payer: { name: "Ada" }, amountAtomic: parseUnits("24", 18), state: "paid" },
+      { payer: { name: "Kit" }, amountAtomic: SHARE, state: "paidOutside" },
+      { payer: { name: "Bo" }, amountAtomic: SHARE, state: "owed" },
+      { payer: { name: "Sam" }, amountAtomic: parseUnits("28.5", 18), state: "owed" },
+    ]
+  const state = kind === "settled" ? "paid" : "owed"
+  return [
+    { payer: { name: "Ada" }, amountAtomic: SHARE, state: "paid" },
+    { payer: { name: "Bo" }, amountAtomic: SHARE, state },
+    { payer: { name: "Sam" }, amountAtomic: SHARE, state },
+    { payer: { open: true }, amountAtomic: SHARE, state: "paidOutside" },
+    { payer: { open: true }, amountAtomic: SHARE, state },
+  ]
+}
+
+/** The requester's ways to be paid: a UK bank account and Revolut. */
+const PAY_DETAILS: FoundPayDetails = {
+  version: 1,
+  lastId: 2,
+  methods: [
+    {
+      id: 1,
+      kind: "bank",
+      country: "GB",
+      name: "Joe Andrews",
+      format: "gb",
+      fields: { sortCode: "601613", account: "31926819" },
+    },
+    { id: 2, kind: "app", app: "revolut", handle: "@joeandrews" },
+  ],
 }
 
 /** The mock named `name`; undefined for no such mock. */
@@ -84,19 +129,54 @@ export function payMock(
     tokenDecimals: 18,
     networkId: "",
   }
-  const resolved: AccountlessResolveResult = {
+  const resolve = (amount: bigint): AccountlessResolveResult => ({
     sipaAddress: SIPA,
     token: DEMO_L1_TOKEN,
     decimals: 18,
     feeAtomic: FEE,
-    grossAtomic: REQUESTED + FEE,
+    grossAtomic: amount + FEE,
     paymentUri: buildErc20TransferUri({
       token: DEMO_L1_TOKEN,
       chainId: config.l1ChainId,
       to: SIPA,
-      rawAmount: REQUESTED + FEE,
+      rawAmount: amount + FEE,
     }),
     deployment: "active",
+  })
+  if (def.split) {
+    const split: FoundSplit = {
+      version: 1,
+      // The mock is built before its page, so the page's clock can't date it.
+      createdAt: Date.UTC(2026, 7, 31, 20),
+      note: "Dinner at Taberna",
+      token: { address: `0x${"1b".repeat(32)}`, ...LANDING },
+      requester: { tag },
+      mineAtomic: SHARE,
+      shares: splitShares(def.split),
+      payDetails: { seed: PAY_DETAILS_SEED, methods: [1, 2] },
+      cancelled: false,
+    }
+    return {
+      connected: false,
+      loaders: {
+        ...originLoaders(config),
+        accountlessRequest: async (packet) => resolve(packet.amountAtomic),
+        split: async () => split,
+        payDetails: async () => PAY_DETAILS,
+      },
+      seed: async () => ({
+        split: {
+          seed: SPLIT_SEED,
+          reports: { depositAddress: async () => undefined, paidAnotherWay: async () => undefined },
+          chainIdentity: {
+            l1ChainId: config.l1ChainId,
+            rollupVersion: "1",
+            rollupAddress: `0x${"5d".repeat(20)}`,
+            inboxAddress: `0x${"5e".repeat(20)}`,
+          },
+        },
+      }),
+    }
   }
   const chainId = chainFor(query.get("network"), true, config)
   const symbol = query.get("coin")?.toUpperCase() ?? LANDING.symbol
@@ -107,7 +187,7 @@ export function payMock(
       ...mockBridgeIn(config, now),
       status: async () => ({ status: "pending" }),
     },
-    loaders: { ...originLoaders(config), accountlessRequest: async () => resolved },
+    loaders: { ...originLoaders(config), accountlessRequest: async () => resolve(REQUESTED) },
     async seed(session) {
       const { page } = session
       if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock", page.now())

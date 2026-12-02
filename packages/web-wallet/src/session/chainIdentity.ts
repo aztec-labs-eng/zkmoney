@@ -101,6 +101,21 @@ export async function verifiedIdentity(
   return assertProfileAgrees(analytics, config, identityFromNode(info.value))
 }
 
+/**
+ * The rollup the active tab verified before the app mounted. Without one (demo mode) it reads the
+ * identity the boot would: L1's, with the default node standing in when L1 gives no answer.
+ */
+export async function rollupAddressOf(
+  analytics: Analytics,
+  { config, chain }: { config: WebWalletConfig; chain: { l1Client(): PublicClient } },
+  node: AztecNode,
+  identity?: ChainIdentity,
+): Promise<string> {
+  if (identity) return identity.rollupAddress
+  const reads = identityReads(config, chain.l1Client(), node)
+  return (await verifiedIdentity(analytics, config, reads)).rollupAddress
+}
+
 /** The profile's RPC is checked when the profile is published; a custom RPC must pass at boot. */
 export async function assertCustomL1RpcSimulates(config: WebWalletConfig): Promise<void> {
   if (config.endpoints.l1Rpc.isDefault || !networkHasSwapStack(config.network)) return

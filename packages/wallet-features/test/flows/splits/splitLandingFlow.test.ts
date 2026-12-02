@@ -1,0 +1,323 @@
+// @vitest-environment node
+/**
+ * A payer on a split's link: the share they pick, the hand-off with an account, and without one the
+ * deposit address the requester hears of before the payer sees it.
+ */
+import type { PublicClient } from "viem"
+import { WalletError } from "@obsidion/core/errors"
+import {
+  splitShareRequestId,
+  type RequestInlinePacket,
+  type Split,
+} from "@obsidion/front-core/headless"
+import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { describe, expect, it } from "vitest"
+import type {
+  AccountlessResolveResult,
+  resolveAccountlessRequest,
+} from "../../../src/flows/requests/accountlessRequest"
+import type { LinkRequest } from "../../../src/flows/requests/requestLandingFlow"
+import {
+  openSplitLandingFlow,
+  splitSeed,
+  type ShareReports,
+  type SplitLandingDeps,
+} from "../../../src/flows/splits/splitLandingFlow"
+import type { ShareReport } from "../../../src/flows/splits/splitReports"
+
+const ROLLUP = "0xrollup"
+const L2_TOKEN = `0x${"1b".repeat(32)}`
+const SEED = new Uint8Array(16).fill(7)
+const SPLIT_ADDRESS = `0x${"aa".repeat(20)}`
+const FRESH = `0x${"bb".repeat(20)}`
+const NOW = 1_800_000_000_000
+const NOTE = "Dinner at Taberna"
+
+const SPLIT: Split = {
+  createdAt: NOW,
+  note: NOTE,
+  token: { address: L2_TOKEN, decimals: 6, symbol: "USDC" },
+  requester: { tag: "honktheg00se", address: `0x${"2c".repeat(32)}` },
+  mineAtomic: 31_000_000n,
+  shares: [
+    { payer: { name: "Bo" }, amountAtomic: 31_000_000n, state: "owed" },
+    { payer: { open: true }, amountAtomic: 24_500_000n, state: "owed" },
+  ],
+  deposit: { address: SPLIT_ADDRESS, deployment: "0x01020304" },
+  cancelled: false,
+}
+
+const quote = (
+  sipaAddress: string,
+  deployment: AccountlessResolveResult["deployment"] = "active",
+) =>
+  ({ sipaAddress, paymentUri: `ethereum:${sipaAddress}`, deployment } as AccountlessResolveResult)
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+const landingPage = () =>
+  ({
+    config: { l1ChainId: 31337 },
+    chain: {
+      oxideTuple: { read: async () => ({ l2Token: L2_TOKEN }) },
+      resolveTag: async () => ({ status: "resolved" }),
+    },
+    now: () => NOW,
+    loaders: {},
+    platform: {},
+  } as unknown as SplitLandingDeps["page"])
+
+interface Held<T> {
+  input: T
+  answer(): void
+  fail(e: unknown): void
+}
+
+/** A landing whose payee resolves and reports each wait until the test answers them. */
+function landing({
+  signedIn = false,
+  reports,
+}: { signedIn?: boolean; reports?: ShareReports } = {}) {
+  const resolves: { packet: RequestInlinePacket; answer(r: AccountlessResolveResult): void }[] = []
+  const sent: Held<{ report: ShareReport; address?: string; method?: number }>[] = []
+  const handedOff: { to: string; request: LinkRequest }[] = []
+  const hold = (key: "address" | "method") => (report: ShareReport, value: string | number) =>
+    new Promise<void>((answer, fail) =>
+      sent.push({ input: { report, [key]: value }, answer: () => answer(), fail }),
+    )
+  const flow = openSplitLandingFlow(
+    {
+      page: landingPage(),
+      seed: SEED,
+      rollupAddress: async () => ROLLUP,
+      publicClient: () => ({} as PublicClient),
+      acceptedTokens: async () => [],
+      resolveRequest: ((packet: RequestInlinePacket) =>
+        new Promise((answer) =>
+          resolves.push({ packet, answer }),
+        )) as unknown as typeof resolveAccountlessRequest,
+      reports: reports ?? {
+        depositAddress: hold("address") as ShareReports["depositAddress"],
+        paidAnotherWay: hold("method") as ShareReports["paidAnotherWay"],
+      },
+    },
+    () => ({
+      split: SPLIT,
+      signedIn,
+      navigate: (to, { state }) => void handedOff.push({ to, request: state.request }),
+      link: "/split#fragment",
+    }),
+  )
+  flow.start(new AbortController().signal)
+  return { flow, resolves, sent, handedOff }
+}
+
+/** On the ways to pay share `share`. */
+function onRoute(share: number, options?: Parameters<typeof landing>[0]) {
+  const opened = landing(options)
+  opened.flow.pick(share)
+  opened.flow.next()
+  return opened
+}
+
+describe("a split's link", () => {
+  it("reads a split's seed from its fragment, and no other kind of link's", () => {
+    expect(splitSeed(encodeLinkFragment(LinkKind.Split, SEED))).toEqual(SEED)
+    expect(splitSeed(encodeLinkFragment(LinkKind.Request, SEED))).toBeUndefined()
+    expect(splitSeed("not-a-link")).toBeUndefined()
+  })
+})
+
+describe("picking a share", () => {
+  it("goes nowhere until a share is picked, and back keeps the pick", () => {
+    const { flow } = landing()
+    flow.next()
+    expect(flow.state.get()).toEqual({ step: "pick" })
+    flow.pick(1)
+    flow.next()
+    expect(flow.state.get()).toEqual({ step: "route", share: 1 })
+    flow.back()
+    expect(flow.state.get()).toEqual({ step: "pick", picked: 1 })
+  })
+
+  it("hands a payer with an account to the send screen with the share's request", () => {
+    const { flow, handedOff } = landing({ signedIn: true })
+    flow.pick(0)
+    flow.next()
+    expect(handedOff).toEqual([
+      {
+        to: "/contacts/honktheg00se/send",
+        request: {
+          id: splitShareRequestId(SEED, 0),
+          tag: "honktheg00se",
+          amount: 31,
+          source: "link",
+          requesterPin: SPLIT.requester.address,
+          note: NOTE,
+          link: "/split#fragment",
+          standing: false,
+        },
+      },
+    ])
+    expect(flow.state.get()).toEqual({ step: "pick", picked: 0 })
+  })
+})
+
+describe("paying by crypto wallet", () => {
+  it("tells the requester of a named share's fresh address before it shows", async () => {
+    const { flow, resolves, sent } = onRoute(0)
+    flow.payCrypto()
+    await settle()
+    expect(resolves[0]!.packet).toMatchObject({
+      requestId: splitShareRequestId(SEED, 0),
+      requesterTag: "honktheg00se",
+      amountAtomic: 31_000_000n,
+      networkId: ROLLUP,
+    })
+    expect(resolves[0]!.packet.sipaAddress).toBeUndefined()
+    resolves[0]!.answer(quote(FRESH))
+    await settle()
+    expect(flow.state.get()).toMatchObject({ crypto: { kind: "preparing" } })
+    expect(sent.map((s) => s.input)).toEqual([
+      {
+        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
+        address: FRESH,
+      },
+    ])
+    sent[0]!.answer()
+    await settle()
+    expect(flow.state.get()).toMatchObject({ crypto: { kind: "ready", result: quote(FRESH) } })
+  })
+
+  it("never shows an address the requester didn't hear of, and tries both again", async () => {
+    const { flow, resolves, sent } = onRoute(0)
+    flow.payCrypto()
+    await settle()
+    resolves[0]!.answer(quote(FRESH))
+    await settle()
+    const refused = new WalletError("request.undelivered", "offline")
+    sent[0]!.fail(refused)
+    await settle()
+    expect(flow.state.get()).toMatchObject({ crypto: { kind: "failed", error: refused } })
+    flow.retryCrypto()
+    await settle()
+    expect(resolves).toHaveLength(2)
+  })
+
+  it("pays the open place at the split's own address, which the requester already holds", async () => {
+    const { flow, resolves, sent } = onRoute(1)
+    flow.payCrypto()
+    await settle()
+    expect(resolves[0]!.packet).toMatchObject({
+      sipaAddress: SPLIT_ADDRESS,
+      sipaDeployment: "0x01020304",
+    })
+    resolves[0]!.answer(quote(SPLIT_ADDRESS))
+    await settle()
+    expect(sent).toEqual([])
+    expect(flow.state.get()).toMatchObject({
+      crypto: { kind: "ready", result: quote(SPLIT_ADDRESS) },
+    })
+  })
+
+  it("gives the open place a fresh address when the split's is from a gone deployment", async () => {
+    const { flow, resolves, sent } = onRoute(1)
+    flow.payCrypto()
+    await settle()
+    resolves[0]!.answer(quote(SPLIT_ADDRESS, "expired"))
+    await settle()
+    expect(resolves[1]!.packet.sipaAddress).toBeUndefined()
+    resolves[1]!.answer(quote(FRESH))
+    await settle()
+    expect(sent.map((s) => s.input.address)).toEqual([FRESH])
+  })
+
+  it("shows only the latest attempt, and goes to the paid page once a paid sheet closes", async () => {
+    const { flow, resolves } = onRoute(1)
+    flow.payCrypto()
+    await settle()
+    flow.retryCrypto()
+    await settle()
+    resolves[1]!.answer(quote(SPLIT_ADDRESS))
+    await settle()
+    resolves[0]!.answer(quote(FRESH))
+    await settle()
+    expect(flow.state.get()).toMatchObject({
+      crypto: { kind: "ready", result: quote(SPLIT_ADDRESS) },
+    })
+    flow.cryptoPaid()
+    flow.closeCrypto()
+    expect(flow.state.get()).toEqual({ step: "paid", share: 1 })
+  })
+
+  it("closes an unpaid sheet back to the ways to pay", async () => {
+    const { flow, resolves } = onRoute(1)
+    flow.payCrypto()
+    await settle()
+    resolves[0]!.answer(quote(SPLIT_ADDRESS))
+    await settle()
+    flow.closeCrypto()
+    expect(flow.state.get()).toEqual({ step: "route", share: 1 })
+  })
+})
+
+describe("paying another way", () => {
+  it("tells the requester which way the payer used, then shows the share paid", async () => {
+    const { flow, sent } = onRoute(0)
+    flow.payMethod(2)
+    flow.sent()
+    flow.sent()
+    await settle()
+    expect(sent.map((s) => s.input)).toEqual([
+      {
+        report: { seed: SEED, share: 0, requesterTag: "honktheg00se", networkId: ROLLUP },
+        method: 2,
+      },
+    ])
+    flow.back()
+    expect(flow.state.get()).toMatchObject({ step: "method", report: { kind: "sending" } })
+    sent[0]!.answer()
+    await settle()
+    expect(flow.state.get()).toEqual({ step: "paid", share: 0 })
+  })
+
+  it("keeps the payer on the way's page when the report fails, to send it again", async () => {
+    const { flow } = onRoute(0, {
+      reports: {
+        depositAddress: async () => {},
+        paidAnotherWay: async () => {
+          throw new WalletError("contact.cannotReceive", "honktheg00se")
+        },
+      },
+    })
+    flow.payMethod(2)
+    flow.sent()
+    await settle()
+    expect(flow.state.get()).toMatchObject({
+      step: "method",
+      report: { kind: "failed", error: expect.objectContaining({ code: "contact.cannotReceive" }) },
+    })
+  })
+
+  it("refuses to report from a front with no throwaway messaging client", async () => {
+    const opened = openSplitLandingFlow(
+      {
+        page: landingPage(),
+        seed: SEED,
+        rollupAddress: async () => ROLLUP,
+        publicClient: () => ({} as PublicClient),
+        resolveRequest: (async () => quote(FRESH)) as unknown as typeof resolveAccountlessRequest,
+      },
+      () => ({ split: SPLIT, signedIn: false, navigate: () => {}, link: "/split#fragment" }),
+    )
+    opened.start(new AbortController().signal)
+    opened.pick(0)
+    opened.next()
+    opened.payMethod(2)
+    opened.sent()
+    await settle()
+    expect(opened.state.get()).toMatchObject({
+      report: { kind: "failed", error: expect.objectContaining({ code: "messaging.unsupported" }) },
+    })
+  })
+})

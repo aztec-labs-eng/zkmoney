@@ -1,0 +1,98 @@
+/** A payer's way through a split's link: pick a share, pick a way to pay, pay it. */
+import type { RequestInlinePacket } from "@obsidion/front-core/headless"
+import type { PayProblem } from "../../requests/payProblem"
+import type { AccountlessResolveResult } from "../requests/accountlessRequest"
+
+/**
+ * Paying by crypto wallet. Each attempt resolves an address and tells the requester of it before
+ * the pay sheet shows it; `failed` holds the error when one was raised, `final` when trying again
+ * can't help. `paid`: the sheet saw the payment confirm.
+ */
+export type CryptoPay = { attempt: number } & (
+  | { kind: "preparing" }
+  | { kind: "problem"; problem: PayProblem }
+  | { kind: "failed"; error?: unknown; final?: boolean }
+  | { kind: "ready"; packet: RequestInlinePacket; result: AccountlessResolveResult; paid?: boolean }
+)
+
+/** Telling the requester the payer paid another way: `failed` holds why the last try didn't. */
+export type Report = { kind: "idle" } | { kind: "sending" } | { kind: "failed"; error: unknown }
+
+export type SplitLanding =
+  | { step: "pick"; picked?: number }
+  /** The ways to pay share `share`, with the crypto wallet's pay sheet when `crypto` is set. */
+  | { step: "route"; share: number; crypto?: CryptoPay }
+  /** Paying with zk.money: an account first. */
+  | { step: "account"; share: number }
+  /** Paying share `share` by the requester's way `method`. */
+  | { step: "method"; share: number; method: number; report: Report }
+  | { step: "paid"; share: number }
+
+export type SplitLandingEvent =
+  | { type: "pick"; share: number }
+  | { type: "continue" }
+  | { type: "back" }
+  /** Attempt `attempt` starts. A requote keeps the last address on the open sheet. */
+  | { type: "crypto"; attempt: number }
+  | { type: "cryptoSettled"; crypto: CryptoPay }
+  | { type: "cryptoPaid" }
+  | { type: "cryptoClosed" }
+  | { type: "zkMoney" }
+  | { type: "method"; method: number }
+  | { type: "reporting" }
+  | { type: "reportFailed"; error: unknown }
+  | { type: "reported" }
+
+export function splitLandingTransition(s: SplitLanding, e: SplitLandingEvent): SplitLanding {
+  switch (e.type) {
+    case "pick":
+      return s.step === "pick" ? { step: "pick", picked: e.share } : s
+    case "continue":
+      return s.step === "pick" && s.picked !== undefined ? { step: "route", share: s.picked } : s
+    case "back":
+      if (s.step === "route") return { step: "pick", picked: s.share }
+      if (s.step === "account") return { step: "route", share: s.share }
+      if (s.step === "method" && s.report.kind !== "sending")
+        return { step: "route", share: s.share }
+      return s
+    case "crypto":
+      if (s.step !== "route") return s
+      return {
+        ...s,
+        crypto:
+          s.crypto?.kind === "ready"
+            ? { ...s.crypto, attempt: e.attempt }
+            : { attempt: e.attempt, kind: "preparing" },
+      }
+    case "cryptoSettled":
+      return s.step === "route" && s.crypto?.attempt === e.crypto.attempt
+        ? { ...s, crypto: e.crypto }
+        : s
+    case "cryptoPaid":
+      return s.step === "route" && s.crypto?.kind === "ready"
+        ? { ...s, crypto: { ...s.crypto, paid: true } }
+        : s
+    case "cryptoClosed":
+      if (s.step !== "route") return s
+      if (s.crypto?.kind === "ready" && s.crypto.paid) return { step: "paid", share: s.share }
+      return { step: "route", share: s.share }
+    case "zkMoney":
+      return s.step === "route" ? { step: "account", share: s.share } : s
+    case "method":
+      return s.step === "route"
+        ? { step: "method", share: s.share, method: e.method, report: { kind: "idle" } }
+        : s
+    case "reporting":
+      return s.step === "method" && s.report.kind !== "sending"
+        ? { ...s, report: { kind: "sending" } }
+        : s
+    case "reportFailed":
+      return s.step === "method" && s.report.kind === "sending"
+        ? { ...s, report: { kind: "failed", error: e.error } }
+        : s
+    case "reported":
+      return s.step === "method" && s.report.kind === "sending"
+        ? { step: "paid", share: s.share }
+        : s
+  }
+}

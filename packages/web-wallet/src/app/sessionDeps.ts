@@ -49,7 +49,7 @@ import {
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
-import { createPublicClient, type Address } from "viem"
+import { createPublicClient, type Address, type Hex } from "viem"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
@@ -136,11 +136,19 @@ import {
   type PageReads,
 } from "@obsidion/wallet-features/flows/pageChain"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
+import { splitReads, type SplitReads } from "@obsidion/wallet-features/flows/splits/splits"
+import {
+  payDetailsReads,
+  type PayDetailsReads,
+} from "@obsidion/wallet-features/flows/payDetails/payDetails"
+import type { FoundPayDetails, FoundSplit } from "@obsidion/front-core"
 import { phoneReach, userAgentClaims } from "../platform/userAgent"
 import type { NoirWasm } from "../platform/noirProver"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import type { WithdrawStart } from "@obsidion/wallet-features/flows/withdraw/withdrawStart"
 import type { PayStart } from "@obsidion/wallet-features/requests/payStart"
+import type { ShareReports } from "@obsidion/wallet-features/flows/splits/splitLandingFlow"
+import type { ChainIdentity } from "@obsidion/core/types"
 import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
@@ -195,6 +203,10 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   chainClock: ChainClock
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
+  /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
+  splitOf: SplitReads
+  /** A requester's pay-details record by the seed a link carries (0x-hex). */
+  payDetailsOf: PayDetailsReads
   /** What a SIPA of the pinned table accepts for each intent. */
   depositTokens: (intent: SipaIntentName) => QueryEntry<DepositTokens>
   /** This browser's claims, probed when a view first reads them. */
@@ -248,6 +260,8 @@ export interface PageScreens {
   deposit?: DepositStart
   withdraw?: WithdrawStart
   pay?: PayStart
+  /** A split's link: its seed (0x-hex), and what stands in for the payer's reports and rollup. */
+  split?: { seed: Hex; reports: ShareReports; chainIdentity: ChainIdentity }
 }
 
 /** The boot's result: the resolved config and the page built over it. */
@@ -331,6 +345,7 @@ export function openPage(
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
+  const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
   const page: Page = {
     ...engine,
     config,
@@ -390,7 +405,13 @@ export function openPage(
     chainClock: chainClock(query, wallet, now),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
-      : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
+      : slotGrids(query, pageNode),
+    splitOf: loaders?.split
+      ? query<[string], FoundSplit | null>("split", { load: loaders.split })
+      : splitReads(query, pageNode),
+    payDetailsOf: loaders?.payDetails
+      ? query<[string], FoundPayDetails | null>("payDetails", { load: loaders.payDetails })
+      : payDetailsReads(query, pageNode),
     depositTokens: depositTokenReads(query, { config, chain }),
     userAgent: userAgentClaims(query),
     phoneReach: phoneReach(query, auth),
