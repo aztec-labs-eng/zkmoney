@@ -29,7 +29,8 @@ export const ReportEnvSchema = z.strictObject({
 
 const label = z.string().regex(/^[\w:.+-]{1,64}$/)
 const flag = z.boolean()
-const version = z.string().regex(/^(?:\d{1,4}(?:\.\d{1,4}){0,3}|unknown)$/)
+// ChromeOS numbers its builds in five digits, as 14541.0.0; six leaves room.
+const version = z.string().regex(/^(?:\d{1,6}(?:\.\d{1,6}){0,3}|unknown)$/)
 const small = z.int().min(0).max(255)
 const capability = <T extends z.ZodType>(value: T) =>
   z.union([

@@ -1652,7 +1652,7 @@ export function openSignupFlow<P extends CreateTypes>(
               })
               return dispatch({
                 type: "pendingRefusal",
-                refusal: { name: err.name, message: platform.errors.message(err) },
+                refusal: { name: err.name, message: platform.errors.message(err), cause: err },
               })
             }
           }

@@ -5,6 +5,7 @@
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import { NoPrfError, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
+import { reportIncludesPasskey } from "@obsidion/wallet-features/errorCatalog.copy"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -191,6 +192,7 @@ describe("the device a report says it came from", () => {
       act(() => report(thrown, "passkey", { title: "Passkey refused", diagnostics }))
 
       expect(reference()?.textContent).toContain(diagnostics.reference)
+      expect(container.textContent).toContain(reportIncludesPasskey)
       await act(async () => button("Copy")!.click())
       expect(copied).toHaveLength(1)
       expect(copied[0]).toContain(passkeyDiagnosticsText(diagnostics))
@@ -206,6 +208,7 @@ describe("the device a report says it came from", () => {
       raise("Plain")
 
       expect(reference()).toBeNull()
+      expect(container.textContent).not.toContain(reportIncludesPasskey)
       await act(async () => button("Copy")!.click())
       expect(copied[0]).not.toMatch(/^reference: /m)
       expect(await reported()).not.toHaveProperty("diagnostics")

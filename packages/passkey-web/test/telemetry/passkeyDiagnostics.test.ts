@@ -16,6 +16,7 @@ import { NoPrfError } from "../../src/refusals/passkeyErrors.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   type PasskeyCapabilities,
+  passkeyDiagnosticsFor,
   passkeyDiagnosticsText,
   readPasskeyCapabilities,
 } from "../../src/telemetry/passkeyDiagnostics.js"
@@ -416,5 +417,86 @@ describe("readPasskeyCapabilities", () => {
       clientCapabilities: { state: "absent" },
       platformAuthenticator: { state: "failed" },
     })
+  })
+})
+
+describe("the values a snapshot holds", () => {
+  const snapshotOf = (userAgent: string, error: unknown, transports?: string[]) =>
+    passkeyDiagnosticsFor({
+      reference: "ABCD-2345",
+      takenAt: Date.UTC(2026, 11, 2),
+      environment: {
+        posture: "laptop",
+        userAgent: parseUserAgent({ userAgent }),
+        device: { userAgent, maxTouchPoints: 0 },
+      },
+      call: {
+        kind: "assert",
+        route: "same_device",
+        request: { rpId: "zk.money", challenge: new Uint8Array(32), transports },
+        evidence: { transports },
+      },
+      error,
+      classification: { outcome: "refused", reason: "no_prf" },
+      sameError: true,
+      capabilities: {
+        clientCapabilities: { state: "absent" },
+        platformAuthenticator: { state: "absent" },
+      },
+    })
+
+  it("keeps the first 512 characters of a longer user agent", () => {
+    const userAgent = `${IPHONE_27_3} ${"Extension/1.0 ".repeat(50)}`
+    expect(snapshotOf(userAgent, undefined).device.userAgent).toBe(userAgent.slice(0, 512))
+  })
+
+  it("names an error and a refusal in letters, digits and :.+-_ only, and drops a name with none", () => {
+    const named = (name: string) => Object.assign(new Error("refused"), { name })
+    expect(snapshotOf(IPHONE_27_3, named("Passkey Error!")).outcome).toMatchObject({
+      error: { name: "Passkey_Error_" },
+      refusal: { class: "Passkey_Error_" },
+    })
+    const unnamed = snapshotOf(IPHONE_27_3, named("")).outcome
+    expect(unnamed).not.toHaveProperty("error")
+    expect(unnamed).not.toHaveProperty("refusal")
+  })
+
+  it("keeps up to 8 transports, each named as a label", () => {
+    const transports = ["smart card", "", ...Array.from({ length: 9 }, (_, i) => `t${i}`)]
+    const { request, response } = snapshotOf(IPHONE_27_3, undefined, transports)
+    const kept = ["smart_card", "t0", "t1", "t2", "t3", "t4", "t5", "t6"]
+    expect(request?.transports).toEqual(kept)
+    expect(response?.transports).toEqual(kept)
+  })
+
+  it("keeps a touch point count of up to 255 and drops a larger one", () => {
+    const touches = (maxTouchPoints: number) =>
+      passkeyDiagnosticsFor({
+        reference: "ABCD-2345",
+        takenAt: 0,
+        environment: {
+          posture: "laptop",
+          userAgent: parseUserAgent({ userAgent: IPHONE_27_3 }),
+          device: { userAgent: IPHONE_27_3, maxTouchPoints },
+        },
+        sameError: false,
+        capabilities: {
+          clientCapabilities: { state: "absent" },
+          platformAuthenticator: { state: "absent" },
+        },
+      }).device
+    expect(touches(255).maxTouchPoints).toBe(255)
+    expect(touches(256)).not.toHaveProperty("maxTouchPoints")
+  })
+
+  it("keeps a version of up to four parts of up to six digits, and says unknown for any other", () => {
+    const chromeOs = (version: string) =>
+      snapshotOf(
+        `Mozilla/5.0 (X11; CrOS x86_64 ${version}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.235 Safari/537.36`,
+        undefined,
+      ).device.osVersion
+    expect(chromeOs("14541.0.0")).toBe("14541.0.0")
+    expect(chromeOs("1.2.3.4.5")).toBe("1.2.3.4")
+    expect(chromeOs("1234567.0")).toBe("unknown")
   })
 })

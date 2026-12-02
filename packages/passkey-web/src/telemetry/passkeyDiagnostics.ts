@@ -129,6 +129,23 @@ export type PasskeyDiagnosticsInput = {
 }
 
 const MESSAGE_MAX = 300
+const USER_AGENT_MAX = 512
+const TRANSPORTS_MAX = 8
+
+/**
+ * A name as the report route takes one: letters, digits and `:.+-_`, each run of anything else as
+ * one `_`, at most 64 characters. Undefined for an empty one, so the snapshot drops that field
+ * alone instead of the route dropping the snapshot.
+ */
+const labelOf = (name: string): string | undefined =>
+  name.replace(/[^\w:.+-]+/g, "_").slice(0, 64) || undefined
+
+/** A version as the report route takes one: up to four parts of up to six digits, else unknown. */
+const versionOf = (version: string): string =>
+  /^\d{1,6}(?:\.\d{1,6}){0,3}(?!\d)/.exec(version)?.[0] ?? "unknown"
+
+const transportsOf = (transports: readonly string[]): string[] =>
+  transports.flatMap((t) => labelOf(t) ?? []).slice(0, TRANSPORTS_MAX)
 /** Whether a name is one a browser's WebAuthn exception carries; only those send their message. */
 const browserError = (name: string): boolean =>
   name !== "other" &&
@@ -138,10 +155,11 @@ const browserError = (name: string): boolean =>
 function errorOf(error: unknown): PasskeyDiagnostics["outcome"]["error"] {
   if (typeof error !== "object" || error === null) return undefined
   const { name, message } = error as { name?: unknown; message?: unknown }
-  if (typeof name !== "string") return undefined
+  const label = typeof name === "string" ? labelOf(name) : undefined
+  if (!label) return undefined
   return {
-    name: name.slice(0, 64),
-    ...(browserError(name) && typeof message === "string"
+    name: label,
+    ...(browserError(name as string) && typeof message === "string"
       ? { message: message.slice(0, MESSAGE_MAX) }
       : {}),
   }
@@ -149,11 +167,10 @@ function errorOf(error: unknown): PasskeyDiagnostics["outcome"]["error"] {
 
 function refusalOf(error: unknown): PasskeyDiagnostics["outcome"]["refusal"] {
   const { name, kind } = (error ?? {}) as { name?: unknown; kind?: unknown }
-  if (typeof name !== "string") return undefined
-  return {
-    class: name.slice(0, 64),
-    ...(typeof kind === "string" ? { kind: kind.slice(0, 64) } : {}),
-  }
+  const label = typeof name === "string" ? labelOf(name) : undefined
+  if (!label) return undefined
+  const kindLabel = typeof kind === "string" ? labelOf(kind) : undefined
+  return { class: label, ...(kindLabel ? { kind: kindLabel } : {}) }
 }
 
 function requestOf(
@@ -168,7 +185,7 @@ function requestOf(
     ...(create?.authenticatorAttachment ? { attachment: create.authenticatorAttachment } : {}),
     ...(create ? { residentKey: create.residentKey ?? "required" } : {}),
     hints: [...(request.hints ?? [])],
-    transports: [...(assert?.transports ?? [])],
+    transports: transportsOf(assert?.transports ?? []),
     allowCredentials: assert?.credentialIds?.length ?? 0,
     prf: prfRequestedFor(request),
   }
@@ -180,7 +197,7 @@ function responseOf(evidence: PasskeyAnswerEvidence): PasskeyDiagnostics["respon
     provider: providerSlugFor(evidence.aaguid),
     ...(evidence.aaguid ? { aaguid: evidence.aaguid } : {}),
     ...(evidence.authenticatorAttachment ? { attachment: evidence.authenticatorAttachment } : {}),
-    ...(evidence.transports ? { transports: [...evidence.transports] } : {}),
+    ...(evidence.transports ? { transports: transportsOf(evidence.transports) } : {}),
     ...(flags
       ? {
           flags: {
@@ -208,17 +225,21 @@ export function passkeyDiagnosticsFor(input: PasskeyDiagnosticsInput): PasskeyDi
     reference: input.reference,
     takenAt: new Date(input.takenAt).toISOString(),
     device: {
-      userAgent: touch.userAgent,
+      userAgent: touch.userAgent.slice(0, USER_AGENT_MAX),
       os: userAgent.osFamily,
-      osVersion: userAgent.osVersionReported,
+      osVersion: versionOf(userAgent.osVersionReported),
       browser: userAgent.browserFamily,
-      browserVersion: userAgent.browserVersionReported,
+      browserVersion: versionOf(userAgent.browserVersionReported),
       clientHints: !!(
         userAgent.platformFromHints ||
         userAgent.osVersionFromHints ||
         userAgent.browserFromHints
       ),
-      ...(touch.maxTouchPoints === undefined ? {} : { maxTouchPoints: touch.maxTouchPoints }),
+      ...(Number.isInteger(touch.maxTouchPoints) &&
+      touch.maxTouchPoints! <= 255 &&
+      touch.maxTouchPoints! >= 0
+        ? { maxTouchPoints: touch.maxTouchPoints }
+        : {}),
       posture,
       isIosDevice: isIosDevice(touch),
       iosBehindMacUserAgent: iosBehindMacUserAgent(touch),

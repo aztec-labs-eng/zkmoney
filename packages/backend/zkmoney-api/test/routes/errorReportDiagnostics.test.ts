@@ -57,8 +57,10 @@ const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
 const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 
+type SnapshotInput = Parameters<typeof passkeyDiagnosticsFor>[0]
+
 /** A creation iCloud Keychain answered without PRF, refused for it. */
-const diagnostics: PasskeyDiagnostics = passkeyDiagnosticsFor({
+const input = {
   reference: "ABCD-2345",
   takenAt: Date.UTC(2026, 11, 2, 9, 30),
   environment: {
@@ -95,7 +97,8 @@ const diagnostics: PasskeyDiagnostics = passkeyDiagnosticsFor({
     clientCapabilities: { state: "read", value: { hybridTransport: true } },
     platformAuthenticator: { state: "timeout" },
   },
-} as Parameters<typeof passkeyDiagnosticsFor>[0])
+} as SnapshotInput
+const diagnostics: PasskeyDiagnostics = passkeyDiagnosticsFor(input)
 
 const report = { title: "Passkey refused", message: "no prf", context: "passkey:onboarding" }
 const stored = () => {
@@ -180,5 +183,79 @@ describe("POST /error-reports with passkey diagnostics", () => {
     const sent = event()
     expect(sent).not.toHaveProperty("contexts")
     expect(sent.tags).not.toHaveProperty("passkey.reference")
+  })
+})
+
+describe("POST /error-reports with the snapshot of a real device", () => {
+  const CHROMEOS =
+    "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.235 Safari/537.36"
+  const LINUX_CHROME =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+  /** The builder's snapshot of a laptop that reads its device from `snapshot`, with `overrides`. */
+  const laptop = (
+    snapshot: Parameters<typeof parseUserAgent>[0],
+    overrides: Partial<SnapshotInput> = {},
+  ): PasskeyDiagnostics =>
+    passkeyDiagnosticsFor({
+      ...input,
+      environment: {
+        posture: "laptop",
+        userAgent: parseUserAgent(snapshot),
+        device: { userAgent: snapshot.userAgent, maxTouchPoints: 0 },
+      },
+      ...overrides,
+    })
+
+  const named = (name: string) => Object.assign(new Error("refused"), { name })
+
+  it.each([
+    ["ChromeOS, by its user agent", laptop({ userAgent: CHROMEOS })],
+    [
+      "ChromeOS, by Client Hints",
+      laptop({
+        userAgent: LINUX_CHROME,
+        userAgentData: {
+          platform: "Chrome OS",
+          platformVersion: "16093.68.0",
+          brands: [{ brand: "Google Chrome", version: "131" }],
+        },
+      }),
+    ],
+    [
+      "a user agent longer than the route keeps",
+      laptop({ userAgent: `${LINUX_CHROME} ${"Extension/1.0 ".repeat(50)}` }),
+    ],
+    [
+      "an error and a refusal whose name has a space",
+      laptop({ userAgent: LINUX_CHROME }, { error: named("Passkey Error") }),
+    ],
+    [
+      "transports the route cannot name",
+      laptop(
+        { userAgent: LINUX_CHROME },
+        {
+          call: {
+            ...input.call!,
+            evidence: {
+              ...input.call!.evidence!,
+              transports: ["smart card", ...Array.from({ length: 9 }, (_, i) => `t${i}`)],
+            },
+          },
+        },
+      ),
+    ],
+  ])("stores the snapshot of %s", async (_case, snapshot) => {
+    expect((await post({ ...report, diagnostics: snapshot })).status).toBe(204)
+    expect(JSON.parse(stored() as string)).toEqual(snapshot)
+  })
+
+  it("sends Sentry the snapshot of a ChromeOS laptop", async () => {
+    const snapshot = laptop({ userAgent: CHROMEOS })
+    expect((await post({ ...report, diagnostics: snapshot }, "/sentry")).status).toBe(204)
+    expect(event().contexts.passkey.device).toMatchObject({
+      os: "chromeos",
+      osVersion: "14541.0.0",
+    })
   })
 })
