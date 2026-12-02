@@ -326,17 +326,22 @@ export async function confirmSharePaid(
 
 /**
  * The requester stops asking: nobody pays split `index` any more. Each share keeps the paid state
- * its request holds, a confirm not published yet included. The cancelled split and its owed shares'
+ * its request holds, a confirm not published yet included, read after the chain so a payment that
+ * lands meanwhile is kept. The cancelled split and its owed shares'
  * cancelled requests commit in one write, with a newer version another device published, and it
  * publishes once they have.
  */
 export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
   const kit = await signerKitOf(session)
+  const read = await nextVersion(session, kit, index, (split) => split)
   const requests = await session.requests.all()
-  const next = await nextVersion(session, kit, index, (split) => ({
-    ...(splitWithRequestStates(split, index, requests) ?? split),
-    cancelled: true,
-  }))
+  const next = {
+    ...read,
+    split: {
+      ...(splitWithRequestStates(read.split, index, requests) ?? read.split),
+      cancelled: true,
+    },
+  }
   await session.db.write(async (w) => {
     if (next.ahead) await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
     await save(session, next, w)

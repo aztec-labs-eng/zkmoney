@@ -56,10 +56,11 @@ const CONFIRMED_THERE: Split = {
 type Node = { getPrivateLogsByTags(args: { tags: unknown[] }): Promise<unknown[][]> }
 const noSplits: Node = { getPrivateLogsByTags: async ({ tags }) => tags.map(() => []) }
 
-/** A chain holding `split` as version `version` of split 0, sealed under its real key. */
-function chainWith(split: Split, version: number): Node {
+/** A chain holding `split` as version `version` of split `index`, sealed under its real key. */
+function chainWith(split: Split, version: number, index = 0): Node {
+  const key = splitLinkKey(SECRET, index)
   const logs = linkRecordPayloads({ version, bytes: encodeSplit(split) }).map((part) => ({
-    logData: [Fr.ZERO, ...sealLinkPayload(LinkKind.Split, KEY, part)],
+    logData: [Fr.ZERO, ...sealLinkPayload(LinkKind.Split, key, part)],
     txHash: "0x" + "01".repeat(32),
     blockNumber: 10,
   }))
@@ -222,4 +223,18 @@ it("cancels with every confirm kept, this device's unpublished one and another d
     { status: "fulfilled", paidOutside: true },
     { status: "fulfilled", paidOutside: true },
   ])
+})
+
+it("reads a split another device made, past more owed splits than one pass re-reads", async () => {
+  const { session, splits } = await seeded(chainWith(SPLIT, 1, 70))
+  await session.db.write(async (w) => {
+    for (let index = 1; index < 70; index++)
+      await splits.apply(
+        { type: "saved", index, version: 1, operationId: `split_${index}_1`, ...SPLIT },
+        w,
+      )
+  })
+  run(session, "splitsRebuild")
+
+  await vi.waitFor(() => expect(splits.view.get().records.map((r) => r.index)).toContain(70))
 })
