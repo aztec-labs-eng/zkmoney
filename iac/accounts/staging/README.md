@@ -34,7 +34,7 @@ Before applying the feature-config publisher role, restrict the `cdn-staging` Gi
 
 Before applying the preview role, restrict the `preview-deployments` GitHub environment to `main`.
 
-Before applying the marketing role, restrict the `marketing-staging` GitHub environment to `main`. Follow the [staging marketing cutover](../../apex/README.md#staging-marketing-cutover): finish review and required CI, then provision the role and environment variable before merging the workflow change, which triggers staging publication.
+Before applying the marketing role, restrict the `marketing-staging` GitHub environment to `main`. Provision the role and environment variable before merging a workflow change that triggers staging publication.
 
 ```sh
 cd iac/accounts/staging

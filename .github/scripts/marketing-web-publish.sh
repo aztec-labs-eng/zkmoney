@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publishes packages/marketing-web/dist to the tier's apex bucket (iac/apex). Hashed assets go
+# Publishes packages/marketing-web/dist to the tier's apex bucket (iac/websites). Hashed assets go
 # first and index.html last, so a live page never references a missing file. Old assets are kept
 # for pages still open. With a handle, publishes a PR preview to previews/<handle>/ on staging,
 # built with --base=/previews/<handle>/.
@@ -46,7 +46,7 @@ read -r BUCKET DIST_ID < <(
   packages/tooling/deployctl/bash/shared/read_ssm_facts.sh -o "${TARGET}" apex/bucket apex/distribution-id | paste -sd' ' -
 )
 [ "${BUCKET}" != NONE ] && [ "${DIST_ID}" != NONE ] || {
-  echo "${TARGET} has no apex site facts — apply iac/apex for it first" >&2
+  echo "${TARGET} has no apex site facts — apply iac/websites for it first" >&2
   exit 1
 }
 
