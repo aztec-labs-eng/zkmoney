@@ -8,9 +8,9 @@ const meta = {
   args: {
     title: "Ada",
     subtitle: "@ada.zk.money",
-    avatar: { name: "Ada" },
     backLabel: "Back",
     onBack: action("back"),
+    actionsLabel: "Contact options",
     rename: { label: "Rename contact", onPress: action("rename") },
     remove: { label: "Delete contact", onPress: action("remove") },
   },
@@ -25,7 +25,6 @@ export const NotSaved: Story = {
   args: {
     title: "@bo",
     subtitle: ".zk.money",
-    avatar: { name: "bo" },
     rename: undefined,
     remove: undefined,
   },
