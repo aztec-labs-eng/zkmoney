@@ -18,7 +18,7 @@ import { givenName, headWords, personOf, type Person } from "../../logic/contact
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { amountProblem, amountText, contactRequest, shownAmount } from "../../logic/pay/pay"
+import { amountProblem, amountText, contactRequest } from "../../logic/pay/pay"
 import type { Reports } from "../../logic/report/report"
 import { ChatScroll } from "../ChatList/ChatList"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -82,8 +82,6 @@ export function ContactScreen({
   /** The request being written, while its form is open. */
   const [ask, setAsk] = useState<{ amount: string; note: string }>()
   const [requesting, setRequesting] = useState(false)
-  /** What the last request asked, once the contact has it. */
-  const [requested, setRequested] = useState<string>()
   const asked = ask && contactRequest(ask, tag)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
@@ -100,25 +98,22 @@ export function ContactScreen({
 
   const startRename = () => {
     setProblem(undefined)
-    setRequested(undefined)
     setDraft((contact && givenName(contact)) ?? "")
   }
 
   const startRequest = () => {
     setProblem(undefined)
-    setRequested(undefined)
     setAsk({ amount: "", note: "" })
   }
 
   const request = async () => {
-    if (!ask || !asked || requesting) return
+    if (!asked || requesting) return
     setRequesting(true)
     setProblem(undefined)
     const reply = await engine.request("requestFromContact", asked)
     setRequesting(false)
     if (!reply.ok) return setProblem(reply.failure)
     setAsk(undefined)
-    setRequested(fill(copy.requestForm.sent, { amount: shownAmount(ask.amount), tag }))
   }
 
   const rename = async () => {
@@ -291,7 +286,6 @@ export function ContactScreen({
         </View>
       ) : draft === undefined ? (
         <>
-          {requested && <Announced tone="good">{requested}</Announced>}
           {problem && <ProblemLine problem={problem} reports={engine.reports} />}
           {address && !account.tag && (
             <Text variant="caption" tone="secondary">

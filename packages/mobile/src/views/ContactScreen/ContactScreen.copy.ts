@@ -21,8 +21,6 @@ export const copy = {
     currency: "USD",
     cancel: "Cancel",
     sending: "Sending…",
-    /** Once the contact has the request: what was asked, and of whom. */
-    sent: "Requested {amount} from @{tag}.",
     amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
     /** Under a disabled Request, as Receive says it. */
     noTag: "Requests need a @tag, and this passkey carries none.",
