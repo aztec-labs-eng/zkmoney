@@ -6,7 +6,7 @@
 import { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionWallet, anchorReusable } from "../../src/obsidion/ObsidionWallet.js"
 import { BaseWallet } from "@aztec-labs/wallet-sdk/base-wallet"
 
 function header(block: number) {
@@ -127,5 +127,25 @@ describe("ObsidionWallet anchor pin", () => {
     stubPxe.sync.mockClear()
     await wallet.executeUtility({} as never, {} as never)
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("anchorReusable", () => {
+  const now = 1_000_000_000
+  const anchor = (blockNumber: number, ageMs: number) => ({
+    globalVariables: { blockNumber, timestamp: BigInt(Math.floor((now - ageMs) / 1000)) },
+  })
+
+  it("keeps a recent anchor that holds the last send's block", () => {
+    expect(anchorReusable(anchor(20, 30_000), 20, now)).toBe(true)
+    expect(anchorReusable(anchor(20, 30_000), 0, now)).toBe(true)
+  })
+
+  it("syncs when the anchor predates the last send's block", () => {
+    expect(anchorReusable(anchor(19, 30_000), 20, now)).toBe(false)
+  })
+
+  it("syncs when the anchor is minutes old", () => {
+    expect(anchorReusable(anchor(20, 10 * 60_000), 0, now)).toBe(false)
   })
 })

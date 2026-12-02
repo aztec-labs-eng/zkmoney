@@ -270,6 +270,37 @@ const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
 /** How long a failed receipt read of the last send's tx waits before it reads again. */
 const RECEIPT_RETRY_MS = 1_000
 
+/**
+ * The age at which a send stops keeping the PXE's anchor and syncs. A node keeps state for 64
+ * checkpoints behind its finalized tip (over an hour at 72 s slots), and a tx stays valid for a day
+ * after its anchor, so 5 minutes is well inside both. Tune it from device runs.
+ */
+const ANCHOR_REUSE_MAX_AGE_MS = 5 * 60_000
+
+/**
+ * Whether a send can keep the PXE's anchor instead of syncing. Syncing to a newer block wipes the
+ * PXE's per-contract sync cache, so every contract the send touches syncs its notes again.
+ *
+ * The anchor must be recent, and it must include the block of this wallet's last payment. At an
+ * older anchor, the notes that payment spent still read as unspent, and the send would spend them
+ * again.
+ */
+export function anchorReusable(
+  anchor: { globalVariables: { blockNumber: number | bigint; timestamp: number | bigint } },
+  lastPaymentBlock: number,
+  nowMs: number,
+): boolean {
+  const { blockNumber, timestamp } = anchor.globalVariables
+  const includesLastPayment = Number(blockNumber) >= lastPaymentBlock
+  const isRecent = nowMs - Number(timestamp) * 1000 < ANCHOR_REUSE_MAX_AGE_MS
+  return includesLastPayment && isRecent
+}
+
+/** The block that included a tx, or `undefined` when there is no receipt or it names no block. */
+function includedBlock(receipt: TxReceipt | undefined): number | undefined {
+  return receipt?.blockNumber === undefined ? undefined : Number(receipt.blockNumber)
+}
+
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
@@ -882,6 +913,13 @@ export class ObsidionWallet extends BaseWallet {
     })
   }
 
+  /**
+   * The block that included this wallet's last payment. A send keeps its anchor only if the anchor
+   * includes this block. `undefined` means the block is unknown, so the next send syncs. A new
+   * wallet cannot see a payment made before it opened, and a payment's wait can end without a block.
+   */
+  private lastPaymentBlock: number | undefined = undefined
+
   /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
   private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
 
@@ -889,15 +927,17 @@ export class ObsidionWallet extends BaseWallet {
    * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
    * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
    * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
-   * A failed receipt read is no answer, so it is read again.
+   * A failed receipt read is no answer, so it is read again. Records the block that included the
+   * tx in `lastPaymentBlock`.
    */
   private async lastSendIncluded(progress: SendProgress): Promise<void> {
     const last = this.submitted
     const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
+    let receipt: TxReceipt | undefined
     if (last && waitMs > 0) {
       const deadline = Date.now() + waitMs
       progress.lastSendWait(true)
-      await waitForTx(
+      receipt = await waitForTx(
         { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
         last.txHash,
         { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
@@ -905,7 +945,16 @@ export class ObsidionWallet extends BaseWallet {
       ).catch(() => undefined)
       progress.lastSendWait(false)
     }
+    if (last) this.lastPaymentBlock = includedBlock(receipt)
     this.submitted = undefined
+  }
+
+  /** Whether this send can keep the PXE's current anchor. See {@link anchorReusable}. */
+  private async canKeepAnchor(): Promise<boolean> {
+    const lastPaymentBlock = this.lastPaymentBlock
+    if (lastPaymentBlock === undefined) return false
+    const anchor = await this.pxe.getSyncedBlockHeader().catch(() => undefined)
+    return anchor !== undefined && anchorReusable(anchor, lastPaymentBlock, Date.now())
   }
 
   /** `txHash`'s receipt. A failed read is read again on the page's cadence until `deadline`. */
@@ -942,12 +991,22 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
-    // execute at this anchor.
+    // execute at this anchor. A recent anchor is kept, so the contracts the last read synced stay
+    // synced.
     let entrySyncMs = 0
+    let keptAnchor = false
     try {
       const t_entrySync = timingBench ? benchNow() : 0
-      await this.pxe.sync()
+      keptAnchor = await this.canKeepAnchor()
+      if (!keptAnchor) {
+        await this.pxe.sync()
+        // The synced anchor includes every payment this wallet has seen.
+        this.lastPaymentBlock ??= 0
+      }
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
+      this.log.info(`sendTx entry anchor: ${keptAnchor ? "kept" : "synced"}`, {
+        lastPaymentBlock: this.lastPaymentBlock,
+      })
     } catch (err) {
       releaseAnchorPin()
       throw err
@@ -996,26 +1055,35 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(
-        executionPayload,
-        {
-          from: opts.from,
-          additionalScopes: opts.additionalScopes,
-          sendMessagesAs: opts.sendMessagesAs,
-          skipTxValidation: true,
-          skipFeeEnforcement: true,
-          // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
-          // defaults, which sit an order of magnitude above any real tx.
-          fee: opts.fee,
-          // The stub's `authorize_intents` writes the real one's note without its signature check.
-          ...(opts.signAtGate &&
-            opts.sendMessagesAs && {
-              overrides: await this.buildAccountOverrides([opts.sendMessagesAs]),
-            }),
-        },
-        // Estimation pass: completeFeeOptions loosens gas for the sim.
-        true,
-      )
+      const preSimulate = async () =>
+        this.simulateTxAssumingSynced(
+          executionPayload,
+          {
+            from: opts.from,
+            additionalScopes: opts.additionalScopes,
+            sendMessagesAs: opts.sendMessagesAs,
+            skipTxValidation: true,
+            skipFeeEnforcement: true,
+            // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
+            // defaults, which sit an order of magnitude above any real tx.
+            fee: opts.fee,
+            // The stub's `authorize_intents` writes the real one's note without its signature check.
+            ...(opts.signAtGate &&
+              opts.sendMessagesAs && {
+                overrides: await this.buildAccountOverrides([opts.sendMessagesAs]),
+              }),
+          },
+          // Estimation pass: completeFeeOptions loosens gas for the sim.
+          true,
+        )
+      // A kept anchor can miss notes received since, such as the ones a short balance needs, so a
+      // failed pre-simulation syncs and runs once more before it reports.
+      const simResult = await preSimulate().catch(async (err) => {
+        if (!keptAnchor) throw err
+        this.log.info("sendTx pre-simulation failed at a kept anchor; syncing and retrying", err)
+        await this.pxe.sync()
+        return preSimulate()
+      })
       if (timingBench || proveTxPerfLogs) simulationMs = benchNow() - t_simulation
       if (timingBench) {
         try {
@@ -1307,6 +1375,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pace,
       )
       this.submitted = undefined
+      this.lastPaymentBlock = includedBlock(receipt)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
