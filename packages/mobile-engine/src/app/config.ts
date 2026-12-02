@@ -1,5 +1,6 @@
 import { Network } from "@obsidion/core/constants"
 import type { PredicateScreeningConfig } from "@obsidion/front-core/headless"
+import type { MobilePlatformDeps } from "../platform/mobilePlatform"
 
 /** The build's settings, under the web wallet's variable names. */
 export interface EngineConfig {
@@ -19,6 +20,8 @@ export interface EngineConfig {
    * reports to (`vite.config.ts`). Without it the page sends none.
    */
   usageUrl?: string
+  /** The registration asks, under the web wallet's `VITE_REGISTRATION_*` names. */
+  registrationAsks?: MobilePlatformDeps["registrationAsks"]
 }
 
 export type Env = Partial<
@@ -33,7 +36,9 @@ export type Env = Partial<
     | "VITE_PREDICATE_CHAIN"
     | "VITE_PREDICATE_API_KEY"
     | "VITE_PREDICATE_BASE_URL"
-    | "VITE_ZKMONEY_API_URL",
+    | "VITE_ZKMONEY_API_URL"
+    | "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL"
+    | "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL",
     string
   >
 >
@@ -56,5 +61,12 @@ export function readEngineConfig(env: Env): EngineConfig {
       },
     }),
     usageUrl: env.VITE_ZKMONEY_API_URL?.replace(/\/$/, "") || undefined,
+    ...((env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL ||
+      env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL) && {
+      registrationAsks: {
+        earned_tag: env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL || undefined,
+        standard: env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL || undefined,
+      },
+    }),
   }
 }

@@ -106,6 +106,7 @@ export async function bootWallet(
       linkOrigin,
       usage: page.usage,
       origin: page.origin,
+      registrationAsks: config.registrationAsks,
     }),
     {
       network,

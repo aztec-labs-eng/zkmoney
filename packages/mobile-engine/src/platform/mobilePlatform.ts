@@ -94,16 +94,17 @@ function pageTelemetry(usage: Usage): PlatformTelemetry {
 }
 
 /** This build's registration asks: the build's figures, else core's constants. */
-const registrationAsks = frontAskRules({
-  earned_tag: {
-    name: "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL",
-    read: () => import.meta.env.VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL,
-  },
-  standard: {
-    name: "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL",
-    read: () => import.meta.env.VITE_REGISTRATION_ASK_DEPOSIT_TOTAL,
-  },
-})
+const registrationAsks = (asks: MobilePlatformDeps["registrationAsks"]) =>
+  frontAskRules({
+    earned_tag: {
+      name: "VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL",
+      read: () => asks?.earned_tag,
+    },
+    standard: {
+      name: "VITE_REGISTRATION_ASK_DEPOSIT_TOTAL",
+      read: () => asks?.standard,
+    },
+  })
 
 /**
  * The web's passkey records, which the page keeps none of. Each member is named, so a member a
@@ -136,6 +137,8 @@ export interface MobilePlatformDeps {
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
   origin: string
+  /** The build's registration asks, in base units, each in place of core's constant. */
+  registrationAsks?: { earned_tag?: string; standard?: string }
 }
 
 /** The engine's platform in the app's web view. */
@@ -179,6 +182,6 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     authErrors: absent("authErrors"),
     l1Wallet: absent("l1Wallet"),
     l1: absent("l1"),
-    registrationAsks,
+    registrationAsks: registrationAsks(deps.registrationAsks),
   }
 }

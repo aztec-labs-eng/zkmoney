@@ -23,6 +23,9 @@ const env = {
   VITE_PREDICATE_API_KEY: process.env.EXPO_PUBLIC_PREDICATE_API_KEY,
   VITE_PREDICATE_BASE_URL: process.env.EXPO_PUBLIC_PREDICATE_BASE_URL,
   VITE_ZKMONEY_API_URL: process.env.EXPO_PUBLIC_ZKMONEY_API_URL,
+  VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
+    process.env.EXPO_PUBLIC_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL,
+  VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: process.env.EXPO_PUBLIC_REGISTRATION_ASK_DEPOSIT_TOTAL,
 }
 const rpId = selectWebPasskeyRpId({
   VITE_PASSKEY_ENVIRONMENT: process.env.EXPO_PUBLIC_PASSKEY_ENVIRONMENT,
@@ -69,11 +72,13 @@ export async function startHermesEngine() {
     JSON.stringify(signedRequests),
   )
   WalletEngine.addListener("onEngineRequest", ({ id, method, params }) => {
-    engine.then((opened) => opened.request(method, params)).then(
-      (reply) => WalletEngine.engineReply(id, reply, null),
-      (e: unknown) =>
-        WalletEngine.engineReply(id, null, e instanceof Error ? e.message : String(e)),
-    )
+    engine
+      .then((opened) => opened.request(method, params))
+      .then(
+        (reply) => WalletEngine.engineReply(id, reply, null),
+        (e: unknown) =>
+          WalletEngine.engineReply(id, null, e instanceof Error ? e.message : String(e)),
+      )
   })
   WalletEngine.addListener("onEngineLifecycle", ({ event }) => {
     void engine.then((opened) => opened.lifecycle(event as never))
