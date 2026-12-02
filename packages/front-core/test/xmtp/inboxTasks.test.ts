@@ -23,7 +23,7 @@ function harness() {
   const h = sessions(startRuntime)
   const driver = later<Driver>("xmtpInboxDriver")
   const runs = { probe: 0, sweep: 0, stream: 0 }
-  const stalled = new Set<"probe" | "sweep">()
+  const stalled = new Set<keyof typeof runs>()
   let opens = true
   let close = () => {}
   const cycle = (name: "probe" | "sweep") => {
@@ -35,6 +35,7 @@ function harness() {
     pollOnce: () => cycle("sweep"),
     stream: (signal) => {
       runs.stream++
+      if (stalled.has("stream")) return new Promise<void>(() => {})
       if (!opens) return Promise.reject(new Error("offline"))
       return new Promise<void>((resolve) => {
         close = resolve
@@ -50,7 +51,7 @@ function harness() {
     ready: () => driver.ready(fake),
     close: () => close(),
     opening: (works: boolean) => void (opens = works),
-    stall: (name: "probe" | "sweep") => void stalled.add(name),
+    stall: (name: keyof typeof runs) => void stalled.add(name),
   }
 }
 
@@ -64,7 +65,7 @@ it("sweeps every 2 min while shown, and pauses while hidden", async () => {
   await table(periodicSteps(h, ready, INBOX_SWEEP_MS), () => runs.sweep)
 })
 
-it.each(["probe", "sweep"] as const)(
+it.each(["probe", "sweep", "stream"] as const)(
   "a %s that stalls lets go when the page hides, and showing runs the next at once",
   async (name) => {
     const { h, runs, ready, stall } = harness()

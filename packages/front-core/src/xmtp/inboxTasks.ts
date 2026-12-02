@@ -35,7 +35,7 @@ export function inboxTasks(
       ...gate,
       every: INBOX_REOPEN_MS,
       backoff: INBOX_BACKOFF,
-      run: ({ driver, signal }) => driver.stream(signal),
+      run: ({ driver, signal }) => within(driver.stream(signal), "xmtp stream", { signal }),
     }),
     task("xmtpProbe", {
       needs: { driver },
