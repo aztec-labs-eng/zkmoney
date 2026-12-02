@@ -53,11 +53,9 @@ export default {
     held: "Reserved until {date}, {time}.",
     free: "The tag is free.",
     title: {
-      stale: "Refresh your deposit",
       paused: "Activation is paused",
       unpublished: "Activate account",
     },
-    stale: "The deposit amount needs a refresh. Open it to get the current amount.",
     unpublished: "{held}Your deposit address was not published. Check on it to try again.",
   },
   registerName: {
