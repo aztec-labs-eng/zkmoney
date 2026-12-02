@@ -244,15 +244,15 @@ class WalletEngineModule : Module() {
         val away = appAway()
         when {
           described == null -> {
-            Log.i(WORK_TAG, "the app has nothing more to describe")
+            Log.i(WORK_TAG, WorkLogCopy.nothingToDescribe)
             WorkService.describe(null)
           }
           outcome != null -> {
-            Log.i(WORK_TAG, "the app said the payment ended, sent: ${outcome == "sent"}, in the background: $away")
+            Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
             WorkService.ended(app, described, outcome == "sent", away)
           }
           else -> {
-            Log.i(WORK_TAG, "the app described step ${described.done} of ${described.total}, in the background: $away")
+            Log.i(WORK_TAG, WorkLogCopy.described(described.done, described.total, away))
             WorkService.describe(described)
             WorkService.askToNotify(app, activity)
           }

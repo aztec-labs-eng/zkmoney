@@ -270,17 +270,17 @@ internal class EngineHost(activity: Activity) {
         answer(null, null)
       }
       kind == "stores" && text != null -> {
-        if (appAway()) Log.i(WORK_TAG, "the page posted its Stores in the background")
+        if (appAway()) Log.i(WORK_TAG, WorkLogCopy.storesWhileAway)
         onStores(text)
         answer(null, null)
       }
       kind == "work" && text == "start" -> {
-        Log.i(WORK_TAG, "the page's work started, in the background: ${appAway()}")
+        Log.i(WORK_TAG, WorkLogCopy.pageWorkStarted(appAway()))
         lifecycle.pageWorkStarted()
         answer(null, null)
       }
       kind == "work" && text == "end" -> {
-        Log.i(WORK_TAG, "the page's work ended, in the background: ${appAway()}")
+        Log.i(WORK_TAG, WorkLogCopy.pageWorkEnded(appAway()))
         lifecycle.pageWorkEnded()
         answer(null, null)
       }
@@ -372,7 +372,7 @@ internal class EngineHost(activity: Activity) {
 
   /** The proof's reply. The native proof ended, which the `WalletEngineWork` log records. */
   private fun proofReply(proof: ChonkProver.Proof): JSONObject {
-    Log.i(WORK_TAG, "the native proof ended, in the background: ${appAway()}")
+    Log.i(WORK_TAG, WorkLogCopy.proofEnded(appAway()))
     val encoder = Base64.getEncoder()
     return JSONObject()
       .put("proof", encoder.encodeToString(proof.fields))

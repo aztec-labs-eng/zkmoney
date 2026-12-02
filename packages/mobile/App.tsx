@@ -42,17 +42,8 @@ if (WalletEngine.describeWork)
   })
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
-// only the phone's settings change.
-const showingWork =
-  WalletEngine.canShowWork && WalletEngine.changeShowingWork
-    ? followShowingWork(
-        {
-          canShowWork: () => WalletEngine.canShowWork?.() ?? false,
-          changeShowingWork: () => WalletEngine.changeShowingWork?.(),
-        },
-        AppState,
-      )
-    : undefined
+// only the phone's settings change (src/logic/payment/showingWork.ts).
+const showingWork = followShowingWork(WalletEngine, AppState)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.

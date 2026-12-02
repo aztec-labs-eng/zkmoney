@@ -70,14 +70,14 @@ class WorkService : Service() {
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
       wanted = true
-      Log.i(WORK_TAG, "asked Android for the work service")
+      Log.i(WORK_TAG, WorkLogCopy.askedForService)
       return try {
         ContextCompat.startForegroundService(context, Intent(context, WorkService::class.java))
         true
       } catch (e: IllegalStateException) {
         wanted = false
-        Log.i(WORK_TAG, "Android refused the work service")
-        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the work service: ${e.message}")
+        Log.i(WORK_TAG, WorkLogCopy.serviceRefused)
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.serviceRefusedBecause(e.message))
         false
       }
     }
@@ -166,7 +166,7 @@ class WorkService : Service() {
       try {
         notifications.notify(OUTCOME, notification)
       } catch (e: SecurityException) {
-        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the payment's notification: ${e.message}")
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.notificationRefused(e.message))
       }
     }
 
@@ -233,11 +233,11 @@ class WorkService : Service() {
     try {
       ServiceCompat.startForeground(this, NOTIFICATION, notification(), type)
     } catch (e: Exception) {
-      if (WalletEngineModule.debuggable(this)) Log.w(TAG, "the work service could not come to the foreground: ${e.message}")
+      if (WalletEngineModule.debuggable(this)) Log.w(TAG, WorkLogCopy.notInForeground(e.message))
       timeOut()
       return START_NOT_STICKY
     }
-    Log.i(WORK_TAG, "the work service runs")
+    Log.i(WORK_TAG, WorkLogCopy.serviceRuns)
     if (wanted) running = this else stopSelf()
     return START_NOT_STICKY
   }
@@ -247,7 +247,7 @@ class WorkService : Service() {
   override fun onTimeout(startId: Int, fgsType: Int) = timeOut()
 
   override fun onDestroy() {
-    Log.i(WORK_TAG, "the work service stopped")
+    Log.i(WORK_TAG, WorkLogCopy.serviceStopped)
     limit.removeCallbacksAndMessages(null)
     if (running === this) running = null
     super.onDestroy()
@@ -259,7 +259,7 @@ class WorkService : Service() {
   private fun timeOut() {
     if (over) return
     over = true
-    Log.i(WORK_TAG, "the work service's time ran out, with a payment running: ${words != null}")
+    Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
     // Nothing updates the payment's words once the service goes, so they say to open the app.
     words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, halfway(left), null) } }
     stopSelf()
