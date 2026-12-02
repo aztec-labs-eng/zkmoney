@@ -102,9 +102,9 @@ export interface Requests {
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
-  /** The requester confirmed a split share was paid another way. */
+  /** The requester confirmed an outgoing request was paid another way. */
   markPaidOutside(id: string): Promise<{ applied: boolean }>
-  /** A split share's payer said they paid with pay method `method`: recorded once. */
+  /** An outgoing request's payer said they paid with pay method `method`: recorded once. */
   claimPaidAnotherWay(id: string, method: number, at: number): Promise<{ applied: boolean }>
   /** A split share's payer was shown `sipaAddress`: a deposit there pays the share. */
   setDepositAddress(id: string, sipaAddress: string): Promise<{ applied: boolean }>
@@ -180,8 +180,9 @@ export type RequestEvent =
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
  * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded. Only an outgoing split share is marked paid another way, claimed so once, or given the
- * deposit address its payer was shown.
+ * is reminded. Only an outgoing request the feed lists is marked paid another way or claimed so,
+ * once: a Receive code minted without an amount is kept out of it, so nobody would see the claim.
+ * Only an outgoing split share is given the deposit address its payer was shown.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -203,7 +204,7 @@ export function requestTransition(
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
   }
-  if (row.direction !== "outgoing" || !row.split) return undefined
+  if (row.direction !== "outgoing" || row.unlisted) return undefined
   switch (event.type) {
     case "paidOutside":
       return { ...row, paidOutside: true }
@@ -212,7 +213,7 @@ export function requestTransition(
         ? undefined
         : { ...row, claimedPaid: { method: event.method, at: event.at } }
     case "depositAddress":
-      return lower(row.sipaAddress) === lower(event.sipaAddress)
+      return !row.split || lower(row.sipaAddress) === lower(event.sipaAddress)
         ? undefined
         : { ...row, sipaAddress: event.sipaAddress }
   }

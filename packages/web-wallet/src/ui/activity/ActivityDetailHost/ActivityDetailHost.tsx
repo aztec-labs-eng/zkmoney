@@ -40,6 +40,7 @@ import {
   type UpgradePricing,
   type WithdrawalExit,
   type WithdrawalRecord,
+  type PayMethod,
   type ReadonlyStore,
   type RecordSet,
   type Transaction,
@@ -74,6 +75,7 @@ import {
 import { LinkRecoverModal } from "../../paylink/LinkRecoverModal"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
+import { ConfirmShareModal } from "../../payDetails/ConfirmShareModal/ConfirmShareModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
 import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
@@ -87,7 +89,11 @@ import { useWithdrawals } from "@obsidion/wallet-features/flows/withdraw/useWith
 import { WithdrawalExitModal } from "../../withdraw/WithdrawalExitModal"
 import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import { usdFigure } from "../../parts/format"
+import { requestAmountLabel, usdFigure } from "../../parts/format"
+import { openConfirmPaidFlow } from "@obsidion/wallet-features/flows/requests/confirmPaidFlow"
+import { payWayInline } from "@obsidion/wallet-features/flows/payDetails/payWays"
+import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
+import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
 import {
   DepositDetailModal,
@@ -319,6 +325,9 @@ export function ActivityDetailHost({
   )
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
+  const { details: payWays } = usePayWays(session)
+  const claimedWay = (request: PaymentRequest) =>
+    payWays?.methods.find((m) => m.id === request.claimedPaid?.method)
   const send = (request: PaymentRequest) =>
     // A split share pays in its own sheet. ContactPayScreen prefills the amount, works for an
     // unsaved requester tag, and the send's meta pays the request.
@@ -662,14 +671,23 @@ export function ActivityDetailHost({
       }
       case "requestLink": {
         const request = requestById(detail.id)
+        const way = request && claimedWay(request)
         return request ? (
           <SharePaylinkModal
             request={request}
             requesterTag={handle ?? ""}
             payer={payerForPaidLink(request, feed.csv.transactions, contacts)}
+            claimedMethod={way && payWayInline(way)}
             onCancel={() => open({ kind: "cancelLink", id: request.id })}
+            onConfirm={() => open({ kind: "confirmPaid", id: request.id })}
             onClose={close}
           />
+        ) : null
+      }
+      case "confirmPaid": {
+        const request = requestById(detail.id)
+        return request ? (
+          <ConfirmPaidSheet request={request} method={claimedWay(request)} onClose={close} />
         ) : null
       }
       case "bridgeIn":
@@ -800,5 +818,34 @@ export function ActivityDetailHost({
         />
       )}
     </HostContext.Provider>
+  )
+}
+
+/** S6 over a request link whose payer said they paid another way: Yes marks the request paid. */
+function ConfirmPaidSheet({
+  request,
+  method,
+  onClose,
+}: {
+  request: PaymentRequest
+  method?: PayMethod
+  onClose: () => void
+}) {
+  const session = useSession()
+  const flow = useScreenFlow({ done: onClose }, (latest) =>
+    openConfirmPaidFlow({ requests: session.requests, id: request.id }, latest),
+  )
+  const { busy, failed } = useStore(flow.state)
+  return (
+    <ConfirmShareModal
+      name={paidCopy.someone}
+      amount={requestAmountLabel(request.amount)}
+      method={method}
+      note={request.note ?? ""}
+      busy={busy}
+      failed={failed}
+      onConfirm={() => void flow.confirm()}
+      onClose={onClose}
+    />
   )
 }

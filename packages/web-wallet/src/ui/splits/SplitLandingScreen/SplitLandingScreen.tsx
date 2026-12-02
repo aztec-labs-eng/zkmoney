@@ -18,7 +18,6 @@ import {
   GradientInitialAvatar,
   GradientText,
   Icon,
-  LiquidGlassPill,
   PrimaryGradientButton,
   PrivacyFlipCard,
   PrivatePaymentCard,
@@ -33,6 +32,7 @@ import { enteredIdentity } from "../../../session/account"
 import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
+import { PaidPill } from "../../parts/PaidPill/PaidPill"
 import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { ExternalWalletPayModal } from "../../requests/ExternalWalletPayModal"
 import { OtherWays } from "../../requests/OtherWays/OtherWays"
@@ -57,7 +57,9 @@ import {
 import type { CryptoPay } from "@obsidion/wallet-features/flows/splits/splitLandingTransition"
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
+import requestCopy from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import paid from "../../requests/paidPage.module.css"
 import styles from "./SplitLandingScreen.module.css"
 
 interface LandingProps {
@@ -115,28 +117,6 @@ function Notice({
         {retry && <PrimaryGradientButton title={copy.tryAgain} onClick={retry} />}
       </div>
     </InvitationChrome>
-  )
-}
-
-/** The pill over a paid page: a tick, and what was paid. */
-function PaidPill({ label, mine }: { label: string; mine: boolean }) {
-  return (
-    <LiquidGlassPill
-      className={styles.pill}
-      label={label}
-      iconLeading
-      customIcon={
-        <span className={mine ? styles.mineTick : styles.allTick}>
-          <Icon name="check" size={14} />
-        </span>
-      }
-      foreground="var(--text-primary)"
-      fallbackFill="var(--surface-raised)"
-      labelFontSize={15}
-      horizontalPadding={16}
-      verticalPadding={8}
-      style={{ paddingLeft: 8 }}
-    />
   )
 }
 
@@ -292,14 +272,14 @@ function SplitLanding({
         return (
           <>
             <PaidPill label={paidTitle(split, state.share)} mine />
-            <h1 className={styles.heading}>{copy.payPrivately}</h1>
+            <h1 className={paid.heading}>{requestCopy.payPrivately}</h1>
             <PrivatePaymentCard
-              fromLabel={copy.from}
-              toLabel={copy.to}
-              caption={copy.privatePayment}
-              note={copy.onlyYouSee}
+              fromLabel={requestCopy.from}
+              toLabel={requestCopy.to}
+              caption={requestCopy.privatePayment}
+              note={requestCopy.onlyYouSee}
             />
-            {accountFoot && <div className={styles.foot}>{accountFoot}</div>}
+            {accountFoot && <div className={paid.foot}>{accountFoot}</div>}
           </>
         )
     }
@@ -356,7 +336,7 @@ function Picker({
       <>
         <PaidPill label={copy.settled} mine={false} />
         <div className={styles.lead}>
-          <h1 className={styles.heading}>
+          <h1 className={paid.heading}>
             {copy.yourMoneyIs}
             <br />
             <GradientText gradient="brand" style={{ fontSize: "inherit", fontWeight: "inherit" }}>
@@ -369,7 +349,7 @@ function Picker({
             publicLabel={copy.blockchainSees}
           />
         </div>
-        {foot && <div className={styles.foot}>{foot}</div>}
+        {foot && <div className={paid.foot}>{foot}</div>}
       </>
     )
   return (

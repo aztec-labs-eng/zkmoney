@@ -17,6 +17,7 @@ import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDet
 import type { ShareWho, SplitShareRow } from "@obsidion/wallet-features/flows/splits/splitPage"
 import { openSplitPageFlow } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
+import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
 import copy from "@obsidion/wallet-features/splits/SplitScreen/SplitScreen.copy"
@@ -30,8 +31,9 @@ import { useBack, useLinkSharing } from "../../parts/hooks"
 import { StyledQr } from "../../parts/StyledQr"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { CODE_LOGO } from "../../receive/ReceiveCodeFace"
+import { ConfirmShareModal } from "../../payDetails/ConfirmShareModal/ConfirmShareModal"
+import chips from "../../requests/rowAction.module.css"
 import { CancelSplitModal } from "../CancelSplitModal/CancelSplitModal"
-import { ConfirmShareModal } from "../ConfirmShareModal/ConfirmShareModal"
 import styles from "./SplitScreen.module.css"
 
 /**
@@ -82,7 +84,7 @@ export function SplitScreen() {
       ? who.name
       : "address" in who
       ? shortL1Addr(who.address)
-      : copy.someone
+      : paidCopy.someone
   const line = (first: string | undefined, second: string | undefined) =>
     first && second ? fmt(copy.line, { first, second }) : first ?? second
   const tagLine = (who: ShareWho) => ("tag" in who ? fmt(copy.tag, { tag: who.tag }) : undefined)
@@ -122,7 +124,7 @@ export function SplitScreen() {
   const chip = (title: string, onClick: () => void) => (
     <button
       type="button"
-      className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral ${styles.rowAction}`}
+      className={`zkm-btn-reset zkm-pressable zkm-activity-action zkm-activity-action--neutral ${chips.rowAction}`}
       disabled={s.busy}
       onClick={onClick}
     >
@@ -136,15 +138,15 @@ export function SplitScreen() {
       row.status === "claimed"
         ? method
           ? view.even
-            ? fmt(copy.saysPaid, { method: payWayInline(method) })
+            ? fmt(paidCopy.saysPaid, { method: payWayInline(method) })
             : fmt(copy.saysPaidAmount, { amount: usd(row.amount), method: payWayInline(method) })
-          : copy.saysPaidAnotherWay
+          : paidCopy.saysPaidAnotherWay
         : s.unsent.includes(row.share)
         ? copy.notSent
         : line(tagLine(row.who), copy.hasntPaid)
     const trailing =
       row.status === "claimed" ? (
-        chip(copy.confirm, () => flow.openConfirm(row.share))
+        chip(paidCopy.confirm, () => flow.openConfirm(row.share))
       ) : s.unsent.includes(row.share) ? (
         chip(copy.sendAgain, () => void flow.resend(row.share))
       ) : view.even ? undefined : (
