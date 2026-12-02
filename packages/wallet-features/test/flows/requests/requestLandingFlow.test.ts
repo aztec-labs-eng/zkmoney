@@ -282,7 +282,7 @@ describe("a signed-in payer's landing", () => {
         request: {
           id: packetFor().requestId,
           tag: "alice",
-          amount: 1,
+          amount: "1",
           source: "link",
           requesterPin: packetFor().requesterAddress,
           note: packetFor().note,

@@ -77,6 +77,7 @@ import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDet
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
 import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   contactLookupFlowDeps,
   openContactLookupFlow,
@@ -332,7 +333,12 @@ function ContactDetail() {
     guard("send", () =>
       navigate(`/contacts/${idOrTag}/send`, {
         state: {
-          request: { id: row.id, tag: entry?.tag, amount: row.amount, note: row.note },
+          request: {
+            id: row.id,
+            tag: entry?.tag,
+            amount: savedRequestAmountDisplay(row),
+            note: row.note,
+          },
           from: "detail",
           contact: entry,
           saved,

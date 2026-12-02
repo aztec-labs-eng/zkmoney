@@ -150,7 +150,7 @@ describe("picking a share", () => {
         request: {
           id: splitShareRequestId(SEED, 0),
           tag: "honktheg00se",
-          amount: 31,
+          amount: "31",
           source: "link",
           requesterPin: SPLIT.requester.address,
           note: NOTE,

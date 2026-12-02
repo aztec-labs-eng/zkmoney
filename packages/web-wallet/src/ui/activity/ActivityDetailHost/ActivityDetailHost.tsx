@@ -122,6 +122,7 @@ import {
   type RouterState,
 } from "@obsidion/wallet-features/flows/activity/routedDetail"
 import { Opened } from "../../parts/useScreenFlow"
+import { savedRequestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 
 export function detailNoticeFor(
   notice: DetailNotice | undefined,
@@ -333,7 +334,7 @@ export function ActivityDetailHost({
               request: {
                 id: request.id,
                 tag: request.contactTag,
-                amount: request.amount,
+                amount: savedRequestAmountDisplay(request),
                 note: request.note,
               },
             },

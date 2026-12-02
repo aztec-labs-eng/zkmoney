@@ -103,7 +103,8 @@ async function standingProblem(payee: Promise<RegistryTagResolution>): Promise<P
 export interface LinkRequest {
   id: string
   tag: string
-  amount: number
+  /** Whole tokens as the link shows it; "" for any amount. */
+  amount: string
   source: "link"
   requesterPin?: string
   note?: string
@@ -146,7 +147,6 @@ export function openSignedInRequestFlow(
             page.now(),
           )
       if (found) return dispatch({ type: "problem", problem: found })
-      const amountDisplay = requestAmountDisplay(packet)
       const { navigate, link } = latest()
       navigate(`/contacts/${encodeURIComponent(packet.requesterTag)}/send`, {
         replace: true,
@@ -154,7 +154,7 @@ export function openSignedInRequestFlow(
           request: {
             id: packet.requestId,
             tag: packet.requesterTag,
-            amount: amountDisplay ? Number(amountDisplay) : 0,
+            amount: requestAmountDisplay(packet),
             source: "link",
             requesterPin: packet.requesterAddress ?? packet.requesterPin,
             note: packet.note,
