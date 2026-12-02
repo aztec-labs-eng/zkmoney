@@ -309,7 +309,7 @@ function views(
  * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
  * local proving is single-flight, so an attempt never starts under another proof.
  */
-const broadcastGate = (
+export const broadcastGate = (
   proving: Prover,
   now: () => number,
 ): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({

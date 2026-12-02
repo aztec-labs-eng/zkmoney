@@ -31,6 +31,10 @@ function unreadable() {
 }
 
 describe("the rotation executor over records that do not read", () => {
+  it("answers that the broadcast has not landed rather than failing the check", async () => {
+    await expect(unreadable().landed(job)).resolves.toBe(false)
+  })
+
   it("defers the send rather than failing it", async () => {
     const attempt = { onTxHash: async () => {} }
     await expect(unreadable().send(job, attempt)).resolves.toMatchObject({
