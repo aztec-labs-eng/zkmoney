@@ -42,6 +42,8 @@ export interface ShareChoice {
 export interface SplitPicker {
   /** Nobody owes anything: every share is paid, or the requester stopped asking. */
   settled: boolean
+  /** The requester cancelled the split, so nobody can pay it. */
+  cancelled: boolean
   /** Every share asks for the same amount. */
   sameAmount: boolean
   /** The owed shares on the list, then the open place when one is owed. */
@@ -95,6 +97,7 @@ export function splitPicker(split: Split): SplitPicker {
     .join(" ")
   return {
     settled: choices.length === 0,
+    cancelled: split.cancelled,
     sameAmount: split.shares.every((s) => s.amountAtomic === first),
     choices,
     ...(foot && { foot }),

@@ -315,7 +315,9 @@ function Picker({
     return (
       <>
         <Hero tag={tag} title={splitting} amount={split.note || copy.title} />
-        <p className="ww-paylink-summary__caption">{copy.settled}</p>
+        <p className="ww-paylink-summary__caption">
+          {picker.cancelled ? fmt(copy.cancelled, { tag }) : copy.settled}
+        </p>
         {foot}
       </>
     )

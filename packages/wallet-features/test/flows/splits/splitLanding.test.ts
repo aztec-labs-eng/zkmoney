@@ -88,6 +88,7 @@ describe("the list a payer picks from", () => {
   ])("is settled when %s", (_, shares, cancelled) => {
     const picker = splitPicker(splitOf({ shares, cancelled }))
     expect(picker.settled).toBe(true)
+    expect(picker.cancelled).toBe(cancelled)
     expect(picker.choices).toEqual([])
   })
 })

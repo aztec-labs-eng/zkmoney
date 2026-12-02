@@ -20,6 +20,7 @@ export default {
   askToAdd: "Not on the list? Ask {tag} to add you.",
   continue: "Continue",
   settled: "Everyone has paid their share",
+  cancelled: "{tag} cancelled this request.",
   payNamed: "{name}, pay {tag}",
   payTag: "Pay {tag}",
   yourShareOf: "Your share of {note}",
