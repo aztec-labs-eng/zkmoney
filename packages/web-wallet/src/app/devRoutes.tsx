@@ -214,6 +214,7 @@ const PAY_MOCKS = {
     group: PAY,
     about: "The pay flow: network and coin, then the address or a wallet",
   },
+  "pay-ways": { group: PAY, about: "Names a bank account and Revolut: Other ways to pay" },
   "pay-unresolved": { group: PAY, about: "A payment may already be on its way: Pay again" },
   "pay-bridge-amount": { group: PAY, about: "Bridge amount: $26 from Base" },
   "pay-bridge-review": { group: PAY, about: "Review before approving" },

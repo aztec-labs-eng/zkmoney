@@ -47,6 +47,10 @@ import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import type { TagWarning } from "@obsidion/wallet-features/flows/requests/accountlessRequest"
 import { ExternalWalletPayModal } from "../ExternalWalletPayModal"
+import { OtherWays } from "../OtherWays/OtherWays"
+import { PayMethodView } from "../PayMethodView/PayMethodView"
+import { payMethodPage, requestAsk } from "@obsidion/wallet-features/flows/requests/payMethods"
+import { usePayMethods } from "@obsidion/wallet-features/flows/requests/usePayMethods"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import {
   landingPacket,
@@ -317,6 +321,9 @@ function AccountlessRequest({
   const [payOpen, setPayOpen] = useState(!!start)
   // The start holds for the sheet's first showing only.
   const [opening, setOpening] = useState(start)
+  // The requester's own way to be paid the payer opened, by its id.
+  const [way, setWay] = useState<number>()
+  const methods = usePayMethods(page, packet.payDetails)
   const { startBoot } = usePxeBoot(page)
   const flow = useScreenFlow({}, () =>
     openAccountlessRequestFlow({
@@ -409,6 +416,27 @@ function AccountlessRequest({
     )
   }
 
+  const method = methods.find((m) => m.id === way)
+  if (method) {
+    return (
+      <InvitationChrome page={page}>
+        <div className="ww-invite__content ww-invite__content--landing ww-invite__content--pay">
+          <PayMethodView
+            mark={
+              <span className="ww-invite-modal-badge">
+                <Icon name="arrow-down" size={32} color="#fff" />
+              </span>
+            }
+            amount={amountDisplay ? usdBalance(amountDisplay) : copy.anyAmount}
+            shown={payMethodPage(requestAsk(packet), method)}
+            tag={packet.requesterTag}
+            onBack={() => setWay(undefined)}
+          />
+        </div>
+      </InvitationChrome>
+    )
+  }
+
   const externalCaption = () => {
     if (state.kind === "error") return copy.prepareFailed
     if (!result) return copy.preparing
@@ -487,6 +515,7 @@ function AccountlessRequest({
                   <Icon name="chevron-right" size={16} color="var(--text-secondary)" />
                 ) : null}
               </button>
+              <OtherWays methods={methods} onOpen={setWay} />
             </div>
 
             {state.kind === "error" &&

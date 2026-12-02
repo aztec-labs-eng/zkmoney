@@ -35,10 +35,13 @@ interface MockDef {
   bridge?: { step: "amount" | "progress" | "status"; sending?: boolean; status?: BridgeStatus }
   /** A payment from this browser may still land. */
   unresolved?: boolean
+  /** The request names the requester's ways to be paid outside zk.money. */
+  ways?: boolean
 }
 
 export const PAY_MOCKS: Record<PayMockName, MockDef> = {
   "pay-sheet": {},
+  "pay-ways": { ways: true },
   "pay-unresolved": {
     unresolved: true,
   },
@@ -128,6 +131,10 @@ export function payMock(
     tokenSymbol: "DAI",
     tokenDecimals: 18,
     networkId: "",
+    ...(def.ways && {
+      note: "Rent for March",
+      payDetails: { seed: PAY_DETAILS_SEED, methods: [1, 2] },
+    }),
   }
   const resolve = (amount: bigint): AccountlessResolveResult => ({
     sipaAddress: SIPA,
@@ -187,7 +194,11 @@ export function payMock(
       ...mockBridgeIn(config, now),
       status: async () => ({ status: "pending" }),
     },
-    loaders: { ...originLoaders(config), accountlessRequest: async () => resolve(REQUESTED) },
+    loaders: {
+      ...originLoaders(config),
+      accountlessRequest: async () => resolve(REQUESTED),
+      payDetails: async () => PAY_DETAILS,
+    },
     async seed(session) {
       const { page } = session
       if (def.unresolved) await holdPayment(page.database, config.network, SIPA, "mock", page.now())
