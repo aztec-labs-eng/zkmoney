@@ -270,6 +270,8 @@ export const layout = {
   topBarInset: 16,
   /** From the safe area's top to a page's first line, clear of the top bar. */
   pageInset: 80,
+  /** From the safe area's top to a pushed page's first line, clear of its head pinned over it (`PinnedHead`). */
+  pinnedHeadInset: 84,
   /** A page's inset from the safe area's sides. */
   pageSide: 16,
   /**
