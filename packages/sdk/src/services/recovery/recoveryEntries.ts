@@ -99,8 +99,8 @@ export interface AccountRecord {
   fee: bigint
   /** The shared secret salt the pending deposit address was derived under. */
   salt?: Hex
-  /** Every passkey as L1 will hold it: its key and its metadata. */
-  keys: AuthKeyEntry[]
+  /** Every passkey as L1 will hold it, its key and its metadata, with where it lives. */
+  keys: RecordedKey[]
   /** The terms the pending registration was signed on, which a restored sign-up quotes. A rotation
    *  writes none, and a record written before terms holds none. */
   terms?: RecordedTerms
@@ -117,6 +117,31 @@ export interface RecordedTerms {
    *  `deposit`, it pays the quoted deposit. */
   paylink?: { id: string; deposit: boolean }
 }
+
+/** A passkey of the record, with where it lives when the writer's device recorded it. */
+export type RecordedKey = AuthKeyEntry & { facts?: PasskeyFacts }
+
+/** Where a passkey lives, as its creation reported it: what a restored device names it by. */
+export interface PasskeyFacts {
+  /** The authenticator's AAGUID, a lowercase hyphenated UUID, all zeros where it named none. Absent
+   *  where the creation reported no attested data. */
+  aaguid?: string
+  /** The creation was judged a security key. */
+  securityKey: boolean
+  /** The authenticator's backup-eligible flag: false means the passkey lives on one device. Absent
+   *  where it is unknown. */
+  backupEligible?: boolean
+}
+
+// A key's facts follow its metadata when the top bit of its metadata length is set: flags naming
+// what they carry, then the AAGUID when it is not all zeros.
+const KEY_FACTS = 0x8000
+const FACT_SECURITY_KEY = 1
+const FACT_BACKUP_KNOWN = 2
+const FACT_BACKUP_ELIGIBLE = 4
+const FACT_AAGUID = 8
+const FACT_AAGUID_ZERO = 16
+const AAGUID_BYTES = 16
 
 // The terms follow the keys when a record holds them: flags naming the parts that follow, the
 // deadline, the signed floor, then the link's identity.
@@ -283,11 +308,13 @@ export function encodeAccountRecord(record: AccountRecord): Uint8Array {
   writer.u8(record.keys.length)
   for (const entry of record.keys) {
     const metadata = hexToBytes(entry.metadata)
+    if (metadata.length >= KEY_FACTS) throw new Error("recovery entry: key metadata too long")
     writer
       .bytes(exact(entry.key.qx, 32))
       .bytes(exact(entry.key.qy, 32))
-      .u16(metadata.length)
+      .u16(metadata.length | (entry.facts ? KEY_FACTS : 0))
       .bytes(metadata)
+    if (entry.facts) writeFacts(writer, entry.facts)
   }
   if (!record.terms) return writer.done()
   const { deadline, signed, paylink } = record.terms
@@ -302,6 +329,53 @@ export function encodeAccountRecord(record: AccountRecord): Uint8Array {
   if (signed) writer.uint(signed.minDeposit)
   if (paylink) writer.short(new TextEncoder().encode(paylink.id))
   return writer.done()
+}
+
+function writeFacts(writer: Writer, { aaguid, securityKey, backupEligible }: PasskeyFacts): void {
+  const id =
+    aaguid === undefined ? undefined : exact(`0x${aaguid.replaceAll("-", "")}`, AAGUID_BYTES)
+  const zero = id?.every((byte) => byte === 0) === true
+  writer.u8(
+    (securityKey ? FACT_SECURITY_KEY : 0) |
+      (backupEligible === undefined ? 0 : FACT_BACKUP_KNOWN) |
+      (backupEligible ? FACT_BACKUP_ELIGIBLE : 0) |
+      (id && !zero ? FACT_AAGUID : 0) |
+      (zero ? FACT_AAGUID_ZERO : 0),
+  )
+  if (id && !zero) writer.bytes(id)
+}
+
+function readFacts(reader: Reader): PasskeyFacts {
+  const flags = reader.u8()
+  if (
+    flags >= FACT_AAGUID_ZERO * 2 ||
+    ((flags & FACT_BACKUP_ELIGIBLE) !== 0 && (flags & FACT_BACKUP_KNOWN) === 0) ||
+    ((flags & FACT_AAGUID) !== 0 && (flags & FACT_AAGUID_ZERO) !== 0)
+  ) {
+    throw new RangeError("recovery entry: bad key facts flags")
+  }
+  const id =
+    (flags & FACT_AAGUID) !== 0
+      ? reader.bytes(AAGUID_BYTES)
+      : (flags & FACT_AAGUID_ZERO) !== 0
+      ? new Uint8Array(AAGUID_BYTES)
+      : undefined
+  const hex = id && bytesToHex(id).slice(2)
+  return {
+    ...(hex && {
+      aaguid: [
+        hex.slice(0, 8),
+        hex.slice(8, 12),
+        hex.slice(12, 16),
+        hex.slice(16, 20),
+        hex.slice(20),
+      ].join("-"),
+    }),
+    securityKey: (flags & FACT_SECURITY_KEY) !== 0,
+    ...((flags & FACT_BACKUP_KNOWN) !== 0 && {
+      backupEligible: (flags & FACT_BACKUP_ELIGIBLE) !== 0,
+    }),
+  }
 }
 
 function readTerms(reader: Reader): RecordedTerms {
@@ -340,10 +414,13 @@ export function decodeAccountRecord(data: Uint8Array): AccountRecord | undefined
     const tag = new TextDecoder("utf-8", { fatal: true }).decode(reader.short())
     const fee = reader.uint()
     const salt = reader.u8() === 1 ? bytesToHex(reader.bytes(32)) : undefined
-    const keys = Array.from({ length: reader.u8() }, (): AuthKeyEntry => {
+    const keys = Array.from({ length: reader.u8() }, (): RecordedKey => {
       const qx = bytesToHex(reader.bytes(32))
       const qy = bytesToHex(reader.bytes(32))
-      return { key: { qx, qy }, metadata: bytesToHex(reader.bytes(reader.u16())) }
+      const length = reader.u16()
+      const metadata = bytesToHex(reader.bytes(length & ~KEY_FACTS))
+      const facts = length & KEY_FACTS ? readFacts(reader) : undefined
+      return { key: { qx, qy }, metadata, ...(facts && { facts }) }
     })
     const terms = reader.atEnd() ? undefined : readTerms(reader)
     return {

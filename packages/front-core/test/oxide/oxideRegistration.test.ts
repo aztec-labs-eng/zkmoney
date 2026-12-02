@@ -60,6 +60,7 @@ import {
   RESOLVER,
   SIPA,
   TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   sessionDeps,
@@ -449,6 +450,20 @@ describe("startOxideRegistrationSession", () => {
     ])
   })
 
+  it("writes where each passkey lives to the account record", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+  })
+
   describe("with WebAuthn's longest credential id", () => {
     // WebAuthn's longest credential id on the non-discoverable passkey, and the longest a backup
     // may carry.
@@ -510,6 +525,7 @@ describe("startOxideRegistrationSession", () => {
           add: backup,
         },
         env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+        facts: passkeyFactsOf,
         tag: "alice",
       })
       expect(entries.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)

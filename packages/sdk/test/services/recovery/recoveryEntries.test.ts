@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { type Hex, bytesToHex, getAddress, hexToBytes } from "viem"
 import {
@@ -170,6 +171,78 @@ describe("account record", () => {
     expect(decodeAccountRecord(old)).toEqual(
       record([{ key: { qx: hex(32, 1), qy: hex(32, 2) }, metadata: hex(8, 3) }], hex(32, 4)),
     )
+  })
+
+  it("round-trips where each passkey lives: a password manager's and a security key's", async () => {
+    const onePassword = {
+      ...authKey(1, 64),
+      facts: {
+        aaguid: ONEPASSWORD_AAGUID,
+        securityKey: false,
+        backupEligible: true,
+      },
+    }
+    const ledger = {
+      ...authKey(9, 33 + 62 + 128),
+      facts: {
+        aaguid: LEDGER_NANO_X_AAGUID,
+        securityKey: true,
+        backupEligible: false,
+      },
+    }
+    const written = record([onePassword, ledger], hex(32, 4))
+    const entries = await accountRecordEntries(masterSecret, written)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+  })
+
+  it("round-trips iCloud's zero AAGUID, an absent one and an unknown backup flag", async () => {
+    const written = record(
+      [
+        {
+          ...authKey(1, 64),
+          facts: {
+            aaguid: ZERO_AAGUID,
+            securityKey: false,
+            backupEligible: true,
+          },
+        },
+        { ...authKey(5, 64), facts: { securityKey: false } },
+        authKey(9, 64),
+      ],
+      hex(32, 4),
+    )
+    const entries = await accountRecordEntries(masterSecret, written)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+  })
+
+  it("decodes a record written with terms and before each passkey's facts, with none", () => {
+    const old = hexToBytes(
+      "0x06019ad9c2978004aee18d8f00000000000000000000000000000000000000aa05616c696365034c4b4001040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dd0101080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4db0008030a11181f262d340704692da8c0000430786162",
+    )
+    expect(decodeAccountRecord(old)).toEqual({
+      ...record([{ key: { qx: hex(32, 1), qy: hex(32, 2) }, metadata: hex(8, 3) }], hex(32, 4)),
+      terms: {
+        deadline: 1_764_600_000,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: "0xab", deposit: false },
+      },
+    })
+  })
+
+  it("refuses a passkey's facts that name a part they do not carry, or a part it does not know", () => {
+    const withFacts = (flags: number, aaguid = 0) => {
+      const body = encodeAccountRecord(record([authKey(1, 8)]))
+      const lengthAt = body.length - 8 - 2
+      body[lengthAt] = body[lengthAt]! | 0x80
+      return Uint8Array.from([...body, flags, ...Array<number>(aaguid).fill(7)])
+    }
+    expect(decodeAccountRecord(withFacts(1 | 2 | 4))?.keys[0]?.facts).toEqual({
+      securityKey: true,
+      backupEligible: true,
+    })
+    expect(decodeAccountRecord(withFacts(4))).toBeUndefined()
+    expect(decodeAccountRecord(withFacts(8 | 16, 16))).toBeUndefined()
+    expect(decodeAccountRecord(withFacts(32))).toBeUndefined()
   })
 
   it("refuses terms that name a part they do not carry, or a part it does not know", () => {
