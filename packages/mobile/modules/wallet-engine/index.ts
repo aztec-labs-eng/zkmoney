@@ -3,6 +3,11 @@ import { requireNativeModule, type NativeModule } from "expo"
 type Events = {
   /** The wallet page's state, as JSON; null when iOS ended the page's process. */
   onState(event: { state: string | null }): void
+  /**
+   * On iOS, the app can no longer follow the work it described while the person is away: no step
+   * followed the native proof (`AppLifecycle.proofEnded`).
+   */
+  onWorkStalled(event: Record<string, never>): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */

@@ -12,7 +12,9 @@ import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followAwayWords } from "./src/logic/payment/payment"
+import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
 import { followShowingWork } from "./src/logic/payment/showingWork"
+import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -28,9 +30,16 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 
 // What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
-// under it (docs/mobile/README.md and android.md, "Leaving the app").
+// under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
+// design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
+const paymentActivity =
+  PaymentActivity && showPaymentActivity(PaymentActivity, () => AppState.currentState === "active")
+if (paymentActivity) WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
 if (WalletEngine.describeWork)
-  followAwayWords(engine.payment, (words) => WalletEngine.describeWork?.(words))
+  followAwayWords(engine.payment, (words) => {
+    WalletEngine.describeWork?.(words)
+    paymentActivity?.describe(words)
+  })
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change.

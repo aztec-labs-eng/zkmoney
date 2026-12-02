@@ -8,6 +8,9 @@ import UIKit
 final class AppLifecycle {
   /// Hears what to tell the page: "foreground", "background" or "expired".
   var tell: (String) -> Void = { _ in }
+  /// Hears that the app can no longer follow the work it described while it is away, so the app's
+  /// own Live Activity says so too.
+  var stalled: () -> Void = {}
   /// The page's work, from its "start" to its "end".
   private var pageWork: Hold?
   /// The work the app described, held as a continued processing task too, until the app says it
@@ -80,8 +83,8 @@ final class AppLifecycle {
   }
 
   /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
-  /// app is away, a step that doesn't follow within 10 seconds has the Live Activity say to open the
-  /// app, which then sends.
+  /// app is away, a step that doesn't follow within 10 seconds has the Live Activities say to open
+  /// the app, which then sends.
   func proofEnded() {
     let away = UIApplication.shared.applicationState == .background
     ContinuedWork.log.notice("the native proof ended, in the background: \(away)")
@@ -93,6 +96,7 @@ final class AppLifecycle {
       continued.show(
         ContinuedWork.Words(
           title: proving.title, subtitle: stalled, done: proving.done, total: proving.total))
+      self.stalled()
     }
   }
 

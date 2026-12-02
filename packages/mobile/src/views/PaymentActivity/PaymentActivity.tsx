@@ -1,6 +1,8 @@
 // The payment's Live Activity on iOS: in the Dynamic Island and on the Lock Screen while it runs
 // and the person is away from the app (docs/mobile/README.md, "Leaving the app"). expo-widgets runs
-// the layout in the widget extension's own runtime, so it reads nothing but its props.
+// the layout in the widget extension's own runtime, so it reads nothing but its props. Android has
+// no Live Activities, so there is none there.
+import { Platform } from "react-native"
 import {
   Capsule,
   Circle,
@@ -27,20 +29,7 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers"
 import { createLiveActivity, type LiveActivityEnvironment } from "expo-widgets"
-
-export interface PaymentActivityProps {
-  /** The work, which for a send names its amount and payee: "Sending $25.00 to @leo". */
-  title: string
-  /** The step as the pay sheet says it, or how the payment ended. */
-  step: string
-  /** What the activity says once the app stopped telling it, as when iOS suspended the app. */
-  stale: string
-  done: number
-  total: number
-  outcome?: "sent" | "failed"
-  /** When the payment began, in ms since the epoch: the activity counts up from it by itself. */
-  since: number
-}
+import type { PaymentActivityProps } from "../../logic/payment/paymentActivity"
 
 const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityEnvironment) => {
   "widget"
@@ -196,4 +185,6 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
   }
 }
 
-export default createLiveActivity("PaymentActivity", PaymentActivity)
+export default Platform.OS === "ios"
+  ? createLiveActivity("PaymentActivity", PaymentActivity)
+  : undefined
