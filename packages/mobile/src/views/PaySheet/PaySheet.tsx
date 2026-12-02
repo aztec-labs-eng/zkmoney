@@ -105,9 +105,22 @@ interface Props {
 
 const IDLE: TagCheck = { status: "idle" }
 
+/** A request's amount is what paying it sends, as on the web; one that names none is typed. */
+const fixedAmount = (to: PayTo) => {
+  const asked = to.kind === "tag" ? to.request : undefined
+  return asked && Number(asked.amount) > 0 ? asked.amount : undefined
+}
+
+/** The form the sheet opens with: a request's amount and message, or the amount `to` names. */
+export const openingForm = (to: PayTo) => ({
+  amount: fixedAmount(to) ?? to.amount ?? "",
+  note: (to.kind === "tag" && to.request?.note) || "",
+})
+
 /**
  * Tells the page the send `form` makes to `to`, which it prepares once the form holds still, or that
- * the form makes none, which drops the send it prepared.
+ * the form makes none, which drops the send it prepared. A request's send carries its id, as its
+ * confirm does.
  */
 export function draftSend(
   engine: EngineClient,
@@ -116,9 +129,10 @@ export function draftSend(
   balance: WalletAccount["balance"],
 ) {
   const tag = to.kind === "tag" ? to.tag : ""
+  const requestId = to.kind === "tag" ? to.request?.id : undefined
   const request = payRequest(
     "send",
-    { ...form, target: to.kind, tag },
+    { ...form, target: to.kind, tag, ...(requestId && { requestId }) },
     to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
     spendable(balance, engine.payment.get()),
   )
@@ -158,10 +172,10 @@ export function PaySheet({
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
   const asked = to.kind === "tag" ? to.request : undefined
-  // A request's amount is what paying it sends, as on the web; one that names none is typed.
-  const fixed = asked && Number(asked.amount) > 0 ? asked.amount : undefined
-  const [amount, setAmount] = useState(fixed ?? to.amount ?? "")
-  const [note, setNote] = useState(asked?.note ?? "")
+  const fixed = fixedAmount(to)
+  const opening = openingForm(to)
+  const [amount, setAmount] = useState(opening.amount)
+  const [note, setNote] = useState(opening.note)
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   /** The link this ask showed, kept should iOS end the page, which empties its Stores. */

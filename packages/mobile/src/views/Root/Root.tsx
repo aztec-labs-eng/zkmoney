@@ -57,7 +57,7 @@ import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
-import { PaySheet, draftSend, type PayTo } from "../PaySheet/PaySheet"
+import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
@@ -481,7 +481,7 @@ export function Root({
     if (!account) return
     setPaying({ to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
-    draftSend(engine, to, { amount: to.amount ?? "", note: "" }, account.balance)
+    draftSend(engine, to, openingForm(to), account.balance)
   }
   /** iOS or Android ended the app's background time while the payment ran. */
   const paused = !!state?.busy?.interrupted
