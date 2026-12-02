@@ -898,9 +898,8 @@ export class ObsidionWallet extends BaseWallet {
 
   /** Syncs the PXE to the newest block. */
   private async moveAnchor(): Promise<void> {
-    const dbgFrom = Number((await this.pxe.getSyncedBlockHeader().catch(() => undefined))?.globalVariables.blockNumber)
     await this.pxe.sync()
-    console.warn("[dbg-anchor] moved", JSON.stringify({ t: Date.now() % 1e6, from: dbgFrom, to: Number((await this.pxe.getSyncedBlockHeader()).globalVariables.blockNumber) }))
+    console.warn("[dbg-anchor] moved", Date.now() % 1e6)
     this.anchorMovedAt = Date.now()
   }
 
