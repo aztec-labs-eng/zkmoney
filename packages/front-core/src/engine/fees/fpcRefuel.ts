@@ -1,9 +1,4 @@
-import {
-  claimFpcRefuelMaxFee,
-  FpcRefuelService,
-  type FpcRefuelTarget,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { FpcRefuelService, type FpcRefuelTarget, type ObsidionWallet } from "@obsidion/sdk"
 import type { PublicClient } from "viem"
 import type { ChainFacts } from "../../oxide/chainFacts"
 import { rollupScanFloor } from "../../oxide/deploymentScanRange"
@@ -38,7 +33,6 @@ export const pageFpcRefuel = (
         const { rollupVersion } = await w.getNodeIdentity()
         return rollupScanFloor(chain, publicClient, String(rollupVersion))
       },
-      minAmount: claimFpcRefuelMaxFee(),
     })
     return {
       async refuel(fpc, cursor) {

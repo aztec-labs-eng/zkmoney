@@ -73,10 +73,11 @@ export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
 }
 
 /**
- * The most a `refuel` send can pay: its declared gas at its max fees. `refuel` caps the fee at
- * the deposit it claims, so it can never claim a deposit smaller than this.
+ * The most a `refuel` send can pay, as the contract's `_assert_fee_within_max` counts it: its
+ * declared gas and teardown gas, both DA and L2, at its max fees. `refuel` caps the fee at the
+ * deposit it claims, so it can never claim a deposit smaller than this.
  */
 export function claimFpcRefuelMaxFee(): bigint {
-  const { gasLimits, maxFeesPerGas } = claimFpcRefuelFee().gasSettings
-  return gasLimits.computeFee(maxFeesPerGas).toBigInt()
+  const { gasLimits, teardownGasLimits, maxFeesPerGas } = claimFpcRefuelFee().gasSettings
+  return gasLimits.add(teardownGasLimits).computeFee(maxFeesPerGas).toBigInt()
 }

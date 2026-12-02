@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
+import { claimFpcRefuelMaxFee } from "@obsidion/sdk"
 import type { FpcRefuelCursor } from "../../../src/engine/fees/fpcRefuelCursors"
 import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefuelDeposits"
 
@@ -10,7 +11,7 @@ const FPC = { address: AztecAddress.fromBigIntUnsafe(0xfcn), artifact: {} as nev
 const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
 /** The least a deposit holds for `refuel` to claim it. */
-const MIN_AMOUNT = 100n
+const MIN_AMOUNT = claimFpcRefuelMaxFee()
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
 
@@ -215,10 +216,7 @@ function scanner(fixture: ReturnType<typeof chain>, floor: () => Promise<bigint 
     fixture.l1 as never,
     fixture.node as never,
     fixture.claims,
-    {
-      scanFloor: floor,
-      minAmount: MIN_AMOUNT,
-    },
+    { scanFloor: floor },
   )
   let cursor: FpcRefuelCursor | undefined
   return async () => {

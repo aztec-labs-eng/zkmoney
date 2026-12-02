@@ -10,6 +10,7 @@ import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortal
 import { chunk } from "@aztec-labs/foundation/collection"
 import {
   chunkedContractEvents,
+  claimFpcRefuelMaxFee,
   type FpcRefuelService,
   type FpcRefuelTarget,
   type RefuelDeposit,
@@ -40,8 +41,6 @@ export class FpcRefuelDeposits {
     private readonly options: {
       /** The first L1 block a deposit to the FPC can be in; undefined when unknown. */
       scanFloor: () => Promise<bigint | undefined>
-      /** The least a deposit holds for `refuel` to claim it. */
-      minAmount: bigint
     },
   ) {}
 
@@ -116,16 +115,17 @@ export class FpcRefuelDeposits {
 
   /**
    * The deposits `refuel` can claim. Only skim deposits carry the hash of the FPC's claim secret,
-   * and `refuel` caps its fee at the deposit it claims, so a deposit below `minAmount` can never
-   * pay for its own claim. No other deposit holds the cursor.
+   * and `refuel` caps its fee at the deposit it claims, so a deposit below the most a `refuel`
+   * send can pay can never pay for its own claim. No other deposit holds the cursor.
    */
   private async refuelable(fpc: FpcRefuelTarget, logs: DepositLog[]) {
+    const minAmount = claimFpcRefuelMaxFee()
     const secret = await this.claims.claimSecret(fpc)
     const skimSecretHash = (await computeSecretHash(secret)).toString().toLowerCase()
     const claimable = logs.filter(
       (entry): entry is SkimLog =>
         entry.args.amount !== undefined &&
-        entry.args.amount >= this.options.minAmount &&
+        entry.args.amount >= minAmount &&
         entry.args.key !== undefined &&
         entry.args.index !== undefined &&
         entry.args.secretHash?.toLowerCase() === skimSecretHash,
