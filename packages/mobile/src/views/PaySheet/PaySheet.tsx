@@ -34,18 +34,14 @@ import {
   checkAmount,
   payRequest,
   shownAmount,
-  type PayOutcome,
   type PayRequest,
   type TagCheck,
 } from "../../logic/pay/pay"
 import {
   holdsNext,
-  linkConfirmation,
   onWallet,
   payeeOf,
-  paymentSince,
   queuePayment,
-  shownLink,
   sheetBeat,
   slowFor,
   spendable,
@@ -53,6 +49,7 @@ import {
   type SheetBeat,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { runState, type PayRunStore } from "../../logic/payment/run"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
@@ -95,6 +92,10 @@ interface Props {
   hidden: boolean
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
+  /** What the sheet asked the page for, which Root keeps while the sheet is open. */
+  run: PayRunStore
+  /** Holds the links the phone opens the app with, until the returned release. */
+  holdLinks(): () => void
   onClose(): void
   /**
    * Wallet carries a send from the passkey's answer on, so the sheet closes. Its request goes on
@@ -151,6 +152,8 @@ export function PaySheet({
   signedOut,
   hidden,
   paused,
+  run,
+  holdLinks,
   onClose,
   onWallet: toWallet,
 }: Props) {
@@ -164,32 +167,23 @@ export function PaySheet({
   const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
-  /** When the sheet asked the page for the payment, while the page pays. */
-  const [askedAt, setAskedAt] = useState<number>()
-  /** The page replied, so the sheet waits no longer: it follows the payment, or shows the form. */
-  const [replied, setReplied] = useState(false)
-  const working = askedAt !== undefined && !replied
-  /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
-  const attempt = useRef(0)
+  /** What the sheet asked the page for, and the reply, which a sheet that mounts again picks up. */
+  const asking = useSyncExternalStore(run.subscribe, run.get)
+  const { failure, outcome } = asking
+  const { ours, working, link, confirmation } = runState(asking, payment)
   const asked = to.kind === "tag" ? to.request : undefined
   const fixed = fixedAmount(to)
   const opening = openingForm(to)
-  const [amount, setAmount] = useState(opening.amount)
-  const [note, setNote] = useState(opening.note)
-  const [failure, setFailure] = useState<EngineFailure>()
-  const [outcome, setOutcome] = useState<PayOutcome>()
-  /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
-  const [shown, setShown] = useState<string>()
-  // A send's reply can come after the sheet closed, which is no time to set its state. A payment
-  // still waiting for the last one never goes.
-  const mounted = useRef(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-      queue.current?.cancel()
-    }
-  }, [])
+  const [amount, setAmount] = useState(asking.form?.amount ?? opening.amount)
+  const [note, setNote] = useState(asking.form?.note ?? opening.note)
+  // A payment still waiting for the last one never goes once the sheet closes, and the page forgets it.
+  useEffect(
+    () => () => {
+      if (queue.current?.cancel() && kept.current)
+        void engine.request("queueAction", { action: "forget" })
+    },
+    [engine],
+  )
   // The passkey asks only while the app is in front.
   const [inFront, setInFront] = useState(AppState.currentState === "active")
   useEffect(() => {
@@ -227,56 +221,43 @@ export function PaySheet({
     draftSend(engine, to, next, account.balance)
   }
   const figure = shownAmount(amount)
-  const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
   const carried = to.kind !== "link" && !!ours && onWallet(ours)
-  // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
-  const early = shownLink(ours)
+  // The link stays should iOS end the page, which empties its Stores.
   useEffect(() => {
-    if (early) setShown(early)
-  }, [early])
-  const link = outcome?.kind === "link" ? outcome.url : early ?? shown
+    if (link) run.show(link)
+  }, [link, run])
+  // While the sheet holds a payment the person confirmed, rather than its form, a link the phone opens
+  // the app with waits until it closes, so its claim sheet never takes this sheet's place.
+  const confirmed = waitingSince !== undefined || working || !!link
+  useEffect(() => (confirmed ? holdLinks() : undefined), [confirmed, holdLinks])
   // A form has nothing to send from. A link stays, since the person may have shared it already.
   useEffect(() => {
     if (signedOut && !outcome && !working && !link) onClose()
   }, [signedOut, outcome, working, link, onClose])
+  // Wallet carries a send once its passkey answered, or once the page said it went.
+  const sent = carried || outcome?.kind === "sent"
   useEffect(() => {
-    if (carried) toWallet()
-  }, [carried, toWallet])
+    if (sent) toWallet()
+  }, [sent, toWallet])
 
   const send = async (confirmed: PayRequest) => {
     // The page takes the queued payment out once it hears the request.
     kept.current = false
-    const mine = ++attempt.current
     setWaitingSince(undefined)
-    setReplied(false)
-    setShown(undefined)
-    setAskedAt(Date.now())
+    const mine = run.ask({ amount, note })
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
         ? await engine.request(confirmed.method, confirmed.params)
         : await engine.requestSigned(confirmed.method, confirmed.params)
-    if (!mounted.current || attempt.current !== mine) return
-    const next = afterPay(confirmed, reply)
-    if (next.outcome?.kind === "sent") return toWallet()
-    setFailure(next.failure)
-    setOutcome(next.outcome)
-    // A paylink's sheet follows its payment on to the block, or to its failure once the link showed.
-    setReplied(true)
-  }
-  // The paylink didn't go through after its link showed: the form again, with its amount and note.
-  const retry = () => {
-    attempt.current++
-    setOutcome(undefined)
-    setFailure(undefined)
-    setShown(undefined)
-    setAskedAt(undefined)
-    setReplied(false)
+    // Kept while the sheet is away: a paylink's sheet follows its payment on to the block, or to its
+    // failure once the link showed.
+    run.reply(mine, afterPay(confirmed, reply))
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
     if (!request) return
-    setFailure(undefined)
+    run.restart()
     setHeld(false)
     setWaitingSince(Date.now())
     queue.current = queuePayment(() => void send(request))
@@ -312,7 +293,6 @@ export function PaySheet({
   }
 
   if (link) {
-    const confirmation = linkConfirmation(ours)
     // A failed reply after the link showed: the page failed it, or iOS ended the page.
     if (confirmation === "failed" || failure) {
       return (
@@ -320,7 +300,7 @@ export function PaySheet({
           <Unsent
             failure={ours?.step === "failed" ? ours.failure : failure}
             reports={engine.reports}
-            onRetry={retry}
+            onRetry={run.restart}
             onClose={onClose}
           />
         </Sheet>
@@ -377,12 +357,12 @@ export function PaySheet({
       </Sheet>
     )
   }
-  if (working) {
+  if (working && asking.askedAt !== undefined) {
     return (
       <Sheet>
         <Wait
           beat={sheetBeat(ours)}
-          since={ours?.since ?? askedAt}
+          since={ours?.since ?? asking.askedAt}
           what={what}
           paused={paused}
           demo={demo}

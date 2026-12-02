@@ -15,6 +15,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
+import { payRun, type PayRunStore } from "../../logic/payment/run"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
@@ -122,7 +123,8 @@ type PageSheet =
   | { kind: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "request"; request: OpenedRequest }
-  | { kind: "pay"; to: PayTo; account: WalletAccount }
+  /** `run` is what the sheet asked the page for, which it picks up should it mount again. */
+  | { kind: "pay"; to: PayTo; account: WalletAccount; run: PayRunStore }
 
 /**
  * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
@@ -489,7 +491,7 @@ export function Root({
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
-    openSheet({ kind: "pay", to, account })
+    openSheet({ kind: "pay", to, account, run: payRun() })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
   }
@@ -548,6 +550,8 @@ export function Root({
         signedOut={!state?.account}
         hidden={hidden}
         paused={paused}
+        run={paying.run}
+        holdLinks={openedLinks.hold}
         onClose={closePay}
         onWallet={payOnWallet}
       />

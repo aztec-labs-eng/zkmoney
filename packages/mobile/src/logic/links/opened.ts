@@ -25,8 +25,11 @@ export interface OpenedLinks {
   done(): void
   /** Opens the link in the phone's browser, and the phone forgets it. */
   openInBrowser(): void
-  /** While held, as while the demo runs, a link waits on the phone, and opens once released. */
-  hold(held: boolean): void
+  /**
+   * Holds links, as the demo does while it runs and the pay sheet while it follows a payment: a link
+   * waits on the phone until every hold is released, then opens. Returns the release.
+   */
+  hold(): () => void
 }
 
 /**
@@ -85,12 +88,12 @@ export function followOpenedLinks(
     }
   }
 
-  let held = false
+  let holds = 0
   let opening = false
   let again = false
   const open = async () => {
     // The page's next load asks again.
-    if (held || !engine.getState()) return
+    if (holds > 0 || !engine.getState()) return
     if (opening) {
       again = true
       return
@@ -106,7 +109,7 @@ export function followOpenedLinks(
       opening = false
     }
     // A link the demo started over waits on the phone, which hands it over again once released.
-    if (reply?.ok && !held) route(reply.value)
+    if (reply?.ok && holds === 0) route(reply.value)
     if (again) {
       again = false
       void open()
@@ -136,11 +139,17 @@ export function followOpenedLinks(
       show(undefined)
       void native.openInBrowser()
     },
-    hold(on) {
-      held = on
+    hold() {
+      holds++
       // The phone keeps the link, which opens again once released.
-      if (on) show(undefined)
-      else void open()
+      show(undefined)
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        holds--
+        if (holds === 0) void open()
+      }
     },
   }
 }

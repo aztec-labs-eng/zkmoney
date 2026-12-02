@@ -1,5 +1,5 @@
 import { StatusBar } from "expo-status-bar"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Appearance } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
@@ -46,6 +46,8 @@ function App() {
   const [demo, setDemo] = useState<DemoSession>()
   /** Back from the demo, the way in waits for a tap before it asks the remembered account's passkey. */
   const [left, setLeft] = useState(false)
+  /** Lets go of the links the demo holds. */
+  const releaseLinks = useRef<() => void>(undefined)
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <Root
@@ -61,14 +63,14 @@ function App() {
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.
-            openedLinks.hold(true)
+            releaseLinks.current = openedLinks.hold()
             setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
           },
           leave: () => {
             show(appearance.get())
             setDemo(undefined)
             setLeft(true)
-            openedLinks.hold(false)
+            releaseLinks.current?.()
           },
         }}
       />
