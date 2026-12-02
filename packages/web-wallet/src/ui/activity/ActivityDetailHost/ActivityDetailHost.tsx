@@ -76,6 +76,7 @@ import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePayli
 import { CancelRequestLinkModal } from "../../requests/CancelRequestLinkModal"
 import { ConfirmShareModal } from "../../requests/ConfirmShareModal/ConfirmShareModal"
 import { IncomingRequestDetailModal } from "../../requests/IncomingRequestDetailModal"
+import { SharePaySheet } from "../../splits/SharePaySheet/SharePaySheet"
 import { SharePaylinkModal } from "../../requests/SharePaylinkModal"
 import { SavingsMoveDetailModal } from "../../savings/SavingsMoveDetailModal/SavingsMoveDetailModal"
 import { moveFinalizeDeployment } from "@obsidion/wallet-features/flows/savings/movesSession"
@@ -162,6 +163,8 @@ type Sheet =
    * it reopens the sheet it came from, if any.
    */
   | { passkeys: { back?: DetailTarget } }
+  /** A split share's pay sheet, which its Send opens in place of the contact send screen. */
+  | { sharePay: string }
   | null
 
 export interface ActivityHost {
@@ -321,19 +324,21 @@ export function ActivityDetailHost({
   const requests = feed.csv.requests
   const requestById = (id: string) => requests.find((r) => r.id === id)
   const send = (request: PaymentRequest) =>
-    // ContactPayScreen prefills the amount, works for an unsaved requester tag, and the send's
-    // meta pays the request.
+    // A split share pays in its own sheet. ContactPayScreen prefills the amount, works for an
+    // unsaved requester tag, and the send's meta pays the request.
     guard("send", () =>
-      navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
-        state: {
-          request: {
-            id: request.id,
-            tag: request.contactTag,
-            amount: request.amount,
-            note: request.note,
-          },
-        },
-      }),
+      request.splitShare
+        ? setSheet({ sharePay: request.id })
+        : navigate(`/contacts/${encodeURIComponent(request.contactTag ?? "")}/send`, {
+            state: {
+              request: {
+                id: request.id,
+                tag: request.contactTag,
+                amount: request.amount,
+                note: request.note,
+              },
+            },
+          }),
     )
   const decline = (id: string) =>
     void declineRequestById(session, id).catch((cause: unknown) =>
@@ -428,6 +433,8 @@ export function ActivityDetailHost({
 
   const modal = (): ReactNode => {
     if (exit) return exitModal(exit)
+    if (sheet && "sharePay" in sheet)
+      return <SharePaySheet requestId={sheet.sharePay} onClose={close} />
     // A bell entry opens the sheet through router state, which closing it clears, so a back or
     // refresh doesn't reopen it.
     const passkeys = sheet && "passkeys" in sheet ? sheet.passkeys : openPasskeys ? {} : undefined

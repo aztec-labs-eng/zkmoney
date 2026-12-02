@@ -63,6 +63,8 @@ export interface IncomingRequestInput {
   networkId: string
   note?: string
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
   /** When the requester sent the message (ms), from the XMTP envelope. */
   sentAt?: number
 }

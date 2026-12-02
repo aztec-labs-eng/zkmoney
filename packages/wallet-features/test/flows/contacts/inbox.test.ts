@@ -166,7 +166,7 @@ function inputFor(client: FakeClient, overrides: Partial<InboxInput> = {}) {
     contacts: createContacts({ db, now: () => NOW }),
     xmtpCursors: createXmtpCursors({ db }),
     deviceSync: true,
-    historyImport: () => importHistory(client, console),
+    historyImport: () => importHistory(client),
     verifyTag: async (tag) => (tag === "alice" ? { xmtpAddress: ALICE_XMTP } : null),
     allowNonContactRequests: () => true,
     onState: (state) => {

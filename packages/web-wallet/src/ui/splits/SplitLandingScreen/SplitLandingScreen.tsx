@@ -33,7 +33,7 @@ import { rollupAddressOf } from "../../../session/chainIdentity"
 import { useSession } from "../../../session/session"
 import { InvitationChrome } from "../../onboarding/InvitationChrome"
 import { PaidPill } from "../../parts/PaidPill/PaidPill"
-import { useScreenFlow } from "../../parts/useScreenFlow"
+import { useOpened, useScreenFlow } from "../../parts/useScreenFlow"
 import { ExternalWalletPayModal } from "../../requests/ExternalWalletPayModal"
 import { OtherWays } from "../../requests/OtherWays/OtherWays"
 import { PayMethodView } from "../../requests/PayMethodView/PayMethodView"
@@ -168,6 +168,9 @@ function SplitLanding({
   // The requester on their own link sees it as a payer with no account does.
   const own = !!entered?.handle && normalizeTag(entered.handle) === split.requester.tag
   const signedIn = entered !== null && !own && !visitor
+  useOpened(() => {
+    if (entered === null && !visitor) analytics.reportLanding("split_link")
+  })
   const [signup, setSignup] = useState(false)
   const flow = useScreenFlow({ split, signedIn, navigate, link: here }, (latest) =>
     openSplitLandingFlow(

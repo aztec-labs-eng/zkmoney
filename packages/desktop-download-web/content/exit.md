@@ -34,7 +34,8 @@ See [Funds on the old network](/docs/desktop#old-network).
 
 ## 4. If every operator stops operating, including every Oxide enclave
 
-You register your own enclave. The portal contract accepts a registration from any address.
+You register your own enclave. The portal's enclave registry, a contract on Ethereum, accepts a registration from
+any address.
 
 The contract checks a proof from AWS Nitro Enclaves. The proof must show that the software
 measurement of your enclave is one the portal already approves. The contract also refuses debug

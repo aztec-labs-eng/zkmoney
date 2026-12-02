@@ -300,15 +300,13 @@ export class TransferEventScanner {
     signal: AbortSignal | undefined,
   ): Promise<boolean> {
     if (!this.opts.onSynced || signal?.aborted) return true
-    try {
-      await this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal)
-      return true
-    } catch (err) {
-      if (signal?.aborted) throw err
-      logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
-      this.lastScannedHead = undefined
-      return false
-    }
+    const ok = await bestEffort(
+      "balance.unread",
+      this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal).then(() => true),
+    )
+    if (ok || signal?.aborted) return true
+    this.lastScannedHead = undefined
+    return false
   }
 
   private readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
@@ -353,21 +351,24 @@ export class TransferEventScanner {
       const action = this.direction(event, ctx)
       if (!action) continue
       const attempts = this.ingestAttempts.get(event.txHash) ?? 0
-      try {
-        const degraded = attempts >= MAX_INGEST_ATTEMPTS
-        const write = await this.ingest(event, ctx, action, degraded, filed, signal)
-        if (write) writes.push(write)
-        this.ingestAttempts.delete(event.txHash)
-      } catch (err) {
-        if (signal?.aborted) throw err
+      const degraded = attempts >= MAX_INGEST_ATTEMPTS
+      const ingested = await bestEffort(
+        "scan.incomplete",
+        this.ingest(event, ctx, action, degraded, filed, signal)
+          .then((write) => ({ write }))
+          .catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", event.txHash, { cause: error })
+          }),
+      )
+      if (!ingested) {
+        if (signal?.aborted) return { complete: false, writes: [] }
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
         this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
-        logger.warn(
-          `${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`,
-          err,
-        )
+        continue
       }
+      if (ingested.write) writes.push(ingested.write)
+      this.ingestAttempts.delete(event.txHash)
     }
     return { complete, writes }
   }

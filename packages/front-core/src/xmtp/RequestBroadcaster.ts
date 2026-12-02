@@ -15,6 +15,7 @@
  * adapter; tests use a hand-rolled fake.
  */
 
+import { toFailure } from "@obsidion/core/errors"
 import {
   buildPaymentRequest,
   buildPaymentRequestDeclined,
@@ -46,6 +47,8 @@ export interface AnnounceRequestInput {
   note?: string
   /** Optional soft expiry (epoch ms). */
   expiresAt?: number
+  /** The payer's share of a split bill. */
+  splitShare?: boolean
 }
 
 /** Inputs to `signalDeclined` — sent by the payer back to the requester. */
@@ -78,6 +81,7 @@ export class RequestBroadcaster {
         networkId: input.networkId,
         note: input.note,
         expiresAt: input.expiresAt,
+        splitShare: input.splitShare,
       }),
     )
   }
@@ -157,6 +161,5 @@ function isReachable(map: Record<string, boolean>, address: string): boolean {
 }
 
 function failedFrom(cause: unknown): BroadcastStatus {
-  const reason = cause instanceof Error ? cause.message : String(cause)
-  return { status: "failed", reason, cause }
+  return { status: "failed", failure: toFailure(cause, "request.undelivered") }
 }

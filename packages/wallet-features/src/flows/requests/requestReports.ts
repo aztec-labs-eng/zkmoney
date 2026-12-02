@@ -29,9 +29,7 @@ export async function sendReport(
     const status = await send(new RequestBroadcaster(client), recipient)
     if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
     if (status.status === "failed")
-      throw new WalletError("request.undelivered", status.reason, {
-        data: { reason: status.reason },
-      })
+      throw new WalletError(status.failure.code, status.failure.detail)
   } finally {
     await client.close()
   }

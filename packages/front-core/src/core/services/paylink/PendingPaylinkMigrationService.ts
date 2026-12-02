@@ -14,7 +14,6 @@ import {
   type PaylinkTransaction,
   type Transaction,
 } from "../../../types/transactions"
-import { logger } from "../../../utils/logger"
 import { bestEffort, WalletError } from "../../../engine/errors"
 import { notElsewhere } from "../../../types/networkStamp"
 import type { Notifications } from "../../../engine/notifications/notifications"
@@ -144,13 +143,7 @@ export class PendingPaylinkMigrationService {
   ): Promise<PendingPaylinkMigrationRecord[]> {
     const { store } = this.deps
     await store.load()
-    let transactions: readonly Transaction[] | null
-    try {
-      transactions = await this.deps.accountTransactions()
-    } catch (err) {
-      logger.warn("[PendingPaylinkMigrationService] account read failed:", err)
-      return store.list()
-    }
+    const transactions = await bestEffort("storage.unavailable", this.deps.accountTransactions())
     if (!transactions) return store.list()
     const rowsByHash = new Map(
       transactions.filter(isPaylinkTransaction).map((row) => [row.txHash?.toLowerCase(), row]),
@@ -181,12 +174,7 @@ export class PendingPaylinkMigrationService {
     if (await notifications.has(id)) return
     // No check, no notice: the entry is fire-once, so it must never precede the nullifier read.
     if (!checkSpent) return
-    let spent: boolean | undefined
-    try {
-      spent = (await checkSpent([row])).get(row.txHash)
-    } catch (err) {
-      logger.warn("[PendingPaylinkMigrationService] spent check failed:", err)
-    }
+    const spent = (await bestEffort("paylink.statusUnread", checkSpent([row])))?.get(row.txHash)
     // Unknown: no notice this run; the next reconcile asks again.
     if (spent === undefined) return
     // Every spend path consumes the same nullifier; with no local refund signal it was a claim.

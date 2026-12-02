@@ -45,6 +45,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgrades: { items: [], recipients: new Set(), loaded: true },
   processing: new Map(),
   registrations: [],
+  requests: [],
   operations: { ended: [], running: [] },
   moves: [],
   loaded: true,

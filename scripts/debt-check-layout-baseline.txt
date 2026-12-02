@@ -62,7 +62,6 @@ folder ui/allowance/SponsoredActionNotice.tsx no-css  # ZKM-1668
 folder ui/allowance/SponsoredActionNotice.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/BackupPasskeyPanel.tsx no-css  # ZKM-1668
 folder ui/backupPasskey/BackupPasskeyPanel.tsx no-folder  # ZKM-1668
-folder ui/backupPasskey/BackupRotationMount.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668

@@ -111,6 +111,7 @@ describe("an account session's tasks", () => {
       "payDetailsRebuild",
       "splitsRebuild",
       "splitsPublish",
+      "backupRotation",
       "reorg",
       "operationsSettle",
       "interruptedSweep",

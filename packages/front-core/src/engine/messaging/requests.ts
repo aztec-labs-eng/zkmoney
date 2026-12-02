@@ -68,6 +68,8 @@ export interface StoredRequest {
   paidOutside?: boolean
   /** Its payer said they paid with the requester's pay method `method`, at `at`. */
   claimedPaid?: { method: number; at: number }
+  /** An incoming request for this account's share of someone's split bill. */
+  splitShare?: boolean
 }
 
 /** A request as screens read it: its status with the payment folded in. */

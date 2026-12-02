@@ -169,6 +169,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     upgradePricing,
     processing: new Map(),
     registrations: [],
+    requests: [],
     operations: { ended: [], running: [] },
     loaded: true,
   })
