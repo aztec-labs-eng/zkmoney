@@ -15,7 +15,7 @@ import {
   isPaylinkWindowRevert,
   TxInFlightError,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
   ConfirmationSheetDetailRow,
@@ -92,7 +92,7 @@ export function LinkRecoverModal({
       }
       // At the node already: back to the form is an invitation to send it twice.
       if (e instanceof TxInFlightError) return
-      analytics.fireEvent("action_failed", { action: ACTION_TAG[action], code: failureCode(e) })
+      actionFailed(analytics.fireEvent, ACTION_TAG[action], e)
       if (left.current) return
       setPhase("form")
       const code = isPaylinkAlreadySpentRevert(e)
