@@ -63,7 +63,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
@@ -454,11 +454,11 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {paused ? copy.deposit.title.paused : copy.deposit.title.unpublished}
+          {paused ? pausedCopy.title : copy.deposit.title.unpublished}
         </span>
         <span className="ww-banner__body">
           {paused
-            ? REGISTRATIONS_PAUSED_NOTICE
+            ? pausedCopy.notice
             : fmt(copy.deposit.unpublished, { held: heldLine ? `${heldLine} ` : "" })}
         </span>
       </span>

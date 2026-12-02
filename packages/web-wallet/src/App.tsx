@@ -47,7 +47,7 @@ import {
   NON_CONTACT_REQUESTS_PATH,
   REQUESTS_PATH,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { DepositRoute } from "./ui/deposit/DepositRoute"
+import { DepositRoute } from "./ui/deposit/DepositRoute/DepositRoute"
 import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"

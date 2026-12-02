@@ -23,8 +23,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { ContactRow, GradientText, Icon, RowChevron, Spinner } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
-import noticeCopy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
@@ -171,7 +170,7 @@ export function DepositScreen(props: {
   const intent = owed ? "registration" : "deposit"
   const { tokens, failed, retry } = useDepositTokensRead(session, intent)
   if (known && tokens?.offered.length) return <DepositScreenBody {...props} tokens={tokens} />
-  const title = owed ? depositCopy.titleActivate : depositCopy.title
+  const title = owed ? depositCopy.titleActivate : depositCopy.landing.title
   // A table that offers Main no token has nothing to deposit, as when it cannot be read.
   const status = (
     <DepositTokensStatus failed={failed || (!!tokens && !tokens.offered.length)} onRetry={retry} />
@@ -762,8 +761,8 @@ function DepositScreenBody({
   // Paused registrations ask for nothing: no coin to pick and no address to send to.
   const pausedBlock = paused && (
     <div className="ww-deposit__unresolved" role="status" data-testid="deposit-paused-status">
-      <b>{noticeCopy.deposit.title.paused}</b>
-      <p>{REGISTRATIONS_PAUSED_NOTICE}</p>
+      <b>{pausedCopy.title}</b>
+      <p>{pausedCopy.notice}</p>
     </div>
   )
   const shownCoin = (!owed || tagConfirmed) && !claimingBlock && !holdBlock && !pausedBlock
@@ -1039,7 +1038,7 @@ function DepositScreenBody({
       )}
       {flowStep === "coin" && (
         <DepositCoinModal
-          title={owed ? depositCopy.titleActivate : depositCopy.title}
+          title={owed ? depositCopy.titleActivate : depositCopy.landing.title}
           subtitle={owed ? undefined : fmt(depositCopy.coinSubtitle, { chain: chainName })}
           coins={coins}
           coinName={coinName}

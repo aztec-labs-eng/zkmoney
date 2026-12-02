@@ -9,7 +9,6 @@ export default {
   /** What to do when the fee read failed and the funding controls are held. */
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
-  title: "Deposit funds",
   limits: {
     minimum: "Minimum deposit",
     aboutLimit: "About the deposit limit",

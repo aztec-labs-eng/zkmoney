@@ -65,8 +65,8 @@ const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
-const { REGISTRATIONS_PAUSED_NOTICE } = await import(
-  "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+const { default: pausedCopy } = await import(
+  "@obsidion/wallet-features/registration/registrationPaused.copy"
 )
 const { default: addressCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
@@ -343,7 +343,7 @@ describe("DepositAddressSheet over a paused registration", () => {
       ),
     )
     const paused = byTestId("deposit-paused")
-    expect(paused?.textContent).toContain(REGISTRATIONS_PAUSED_NOTICE)
+    expect(paused?.textContent).toContain(pausedCopy.notice)
     expect(byTestId("deposit-address")).toBeNull()
     expect(byTestId("deposit-copy")).toBeNull()
     expect(byTestId("deposit-pay-with-wallet")).toBeNull()

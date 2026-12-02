@@ -25,8 +25,7 @@ import {
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 import copy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
-import noticeCopy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import styles from "./DepositAddressSheet.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 
@@ -264,7 +263,7 @@ export function DepositAddressSheet({
   const copiedNow = copied && phase === "ready"
 
   const title = paused
-    ? noticeCopy.deposit.title.paused
+    ? pausedCopy.title
     : phase === "creating"
     ? copy.title.creating
     : phase === "ready"
@@ -405,7 +404,7 @@ export function DepositAddressSheet({
             {title}
           </GradientText>
           {paused ? (
-            <p data-testid="deposit-paused">{REGISTRATIONS_PAUSED_NOTICE}</p>
+            <p data-testid="deposit-paused">{pausedCopy.notice}</p>
           ) : (
             <>
               <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>

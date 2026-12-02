@@ -2,10 +2,10 @@ import { Navigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
 import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { useOpenRegistration } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useSession } from "../../session/session"
-import { Opened } from "../parts/useScreenFlow"
-import { BootSplash } from "../shell/PxeBoot/PxeBoot"
-import { DepositScreen } from "./DepositScreen/DepositScreen"
+import { useSession } from "../../../session/session"
+import { Opened } from "../../parts/useScreenFlow"
+import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
+import { DepositScreen } from "../DepositScreen/DepositScreen"
 
 /**
  * The deposit page, which never shows an owed registration: its way in leads where

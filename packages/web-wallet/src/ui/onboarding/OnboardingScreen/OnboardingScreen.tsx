@@ -61,10 +61,8 @@ import { CreateWalletStep } from "../steps/CreateWalletStep/CreateWalletStep"
 import { LostRegistrationNoticeCard } from "../LostRegistrationNoticeCard/LostRegistrationNoticeCard"
 import { ConnectPendingNotice } from "../../contacts/ConnectPendingNotice"
 import { OnboardingCard, OnboardingSpinnerBody } from "../OnboardingCard"
-import {
-  onboardingErrors,
-  REGISTRATIONS_PAUSED_NOTICE,
-} from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { passkeysSupported, UNSUPPORTED_BROWSER_MESSAGE } from "@obsidion/passkey-web"
 import { formatTokenAmount, swapAssetsLabel } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import {
@@ -632,7 +630,7 @@ export function OnboardingScreen({
       )}
       {step === "terms" && registrationsPaused && (
         <p className={styles.feedback} data-testid="registrations-paused">
-          {REGISTRATIONS_PAUSED_NOTICE}
+          {pausedCopy.notice}
         </p>
       )}
       {fromPaylink &&

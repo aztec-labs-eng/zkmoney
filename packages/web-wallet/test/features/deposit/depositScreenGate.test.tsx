@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import {
   type PendingRegistrationRecord,
   type RegistrationTerms,
+  derived,
   passThroughScreener,
 } from "@obsidion/front-core"
 import { ScreeningProvider } from "@obsidion/front-core/react"
@@ -56,37 +57,15 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
   )
 })
 
-// The deployment's schedule as read on L1; `pricesNothing` reads a deployment that prices none.
-const pricesNothing = vi.hoisted(() => ({ on: false }))
-vi.mock(
-  "../../../../front-core/src/engine/registration/registrationPricing",
-  async (importOriginal) => {
-    const own = await importOriginal<
-      typeof import("../../../../front-core/src/engine/registration/registrationPricing")
-    >()
-    return {
-      ...own,
-      chainPricing: (page: Parameters<typeof own.chainPricing>[0]) => {
-        const reads = own.chainPricing(page)
-        return {
-          sweepFee: () => (pricesNothing.on ? Promise.resolve(1n) : reads.sweepFee()),
-          schedule: () =>
-            pricesNothing.on ? Promise.resolve({ min: 0n, fee: 0n }) : reads.schedule(),
-        }
-      },
-    }
-  },
-)
-
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
-const { REGISTRATIONS_PAUSED_NOTICE } = await import(
-  "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+const { default: pausedCopy } = await import(
+  "@obsidion/wallet-features/registration/registrationPaused.copy"
 )
 const { backToMethod, openDepositSheet } = await import("../../support/depositFlow")
 const { setIdentity } = await import("../../support/identity")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { defaultConfig, openedTestSession } = await import("../../support/page")
-const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute")
+const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
 const { useOpenDeposit } = await import("../../../src/ui/deposit/useOpenDeposit")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
@@ -227,7 +206,6 @@ describe("DepositScreen — claiming gate", () => {
   let check: ReturnType<typeof provideFakeDepositRail>
   beforeEach(() => {
     vi.clearAllMocks()
-    pricesNothing.on = false
     held.mockResolvedValue(0n)
     check = provideFakeDepositRail({
       addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
@@ -357,15 +335,20 @@ describe("DepositScreen — claiming gate", () => {
   })
 
   it("shows paused registrations on Home's sheet instead of sending them to the pending step", async () => {
-    pricesNothing.on = true
     await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
     // A claim signed without a schedule leaves the price to the deployment, which prices none.
     await saveTerms({ deadline: Math.floor(Date.now() / 1000) + 3600 })
+    const session = openedTestSession()!
+    const facts = session.registrationAsk
+    Object.defineProperty(session, "registrationAsk", {
+      configurable: true,
+      value: derived([facts], (f) => f && { ...f, chainSchedule: null }),
+    })
     await renderSheet()
 
     const paused = () => byId("deposit-paused-status")
-    await vi.waitFor(() => expect(paused()?.textContent).toContain(REGISTRATIONS_PAUSED_NOTICE))
-    expect(paused()?.textContent).toContain("Activation is paused")
+    await vi.waitFor(() => expect(paused()?.textContent).toContain(pausedCopy.notice))
+    expect(paused()?.textContent).toContain(pausedCopy.title)
     expect(byId("deposit-claiming")).toBeNull()
     expect(byId("deposit-coin-continue")).toBeNull()
     expect(byId("deposit-address")).toBeNull()
