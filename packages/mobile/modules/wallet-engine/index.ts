@@ -5,7 +5,7 @@ type Events = {
   onState(event: { state: string | null }): void
   /**
    * On iOS, the app can no longer follow the work it described while the person is away: no step
-   * followed the native proof (`AppLifecycle.proofEnded`).
+   * followed the native proof, or the page stopped answering (`AppLifecycle.stall`).
    */
   onWorkStalled(event: Record<string, never>): void
 }

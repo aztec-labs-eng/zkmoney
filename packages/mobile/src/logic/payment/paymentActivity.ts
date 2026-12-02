@@ -1,18 +1,13 @@
 import type { LiveActivity, LiveActivityFactory } from "expo-widgets"
 import type { AwayWords } from "./payment.ts"
 
-/** What the payment's Live Activity shows (src/views/PaymentActivity/PaymentActivity.tsx). */
-export interface PaymentActivityProps {
-  /** The work, which for a send names its amount and payee: "Sending $25.00 to @leo". */
-  title: string
-  /** The step as the pay sheet says it, or how the payment ended. */
-  step: string
-  /** What the activity says once the app stopped telling it, as when iOS suspended the app. */
-  stale: string
-  done: number
-  total: number
-  outcome?: "sent" | "failed"
-  /** When the activity began, in ms since the epoch: it counts up from then by itself. */
+/**
+ * What the payment's Live Activity shows (src/views/PaymentActivity/PaymentActivity.tsx): the
+ * payment's away words, and `since`, when the activity began, in ms since the epoch, which it
+ * counts up from by itself. It says `stalled` once the app stopped telling it, as when iOS
+ * suspended the app.
+ */
+export interface PaymentActivityProps extends AwayWords {
   since: number
 }
 
@@ -62,53 +57,42 @@ export function showPaymentActivity(
   inFront: () => boolean,
   { now, every } = clock,
 ): PaymentActivity {
-  for (const left of factory.getInstances()) void left.end("immediate").catch(ignore)
+  for (const leftover of factory.getInstances()) void leftover.end("immediate").catch(ignore)
   let activity: LiveActivity<PaymentActivityProps> | undefined
   let props: PaymentActivityProps | undefined
-  let stopBeat: (() => void) | undefined
-  const quiet = () => {
-    stopBeat?.()
-    stopBeat = undefined
+  /** Stops the beat that tells the activity its words are still current, while it beats. */
+  let beating: (() => void) | undefined
+  const stopBeating = () => {
+    beating?.()
+    beating = undefined
   }
-  const current = () => new Date(now() + CURRENT_MS)
+  const staleDate = () => new Date(now() + CURRENT_MS)
   return {
     describe(words) {
-      quiet()
+      stopBeating()
       if (!words || words.outcome) {
-        if (activity) {
-          const policy =
-            words && !inFront() ? { after: new Date(now() + ENDED_SHOWN_MS) } : "immediate"
-          const ended =
-            words && props
-              ? { ...props, step: words.subtitle, done: words.done, outcome: words.outcome }
-              : undefined
-          void activity.end(policy, ended).catch(ignore)
-        }
+        const policy =
+          words && !inFront() ? { after: new Date(now() + ENDED_SHOWN_MS) } : "immediate"
+        const ended = words && props ? { ...words, since: props.since } : undefined
+        void activity?.end(policy, ended).catch(ignore)
         activity = undefined
         props = undefined
         return
       }
-      props = {
-        title: words.title,
-        step: words.subtitle,
-        stale: words.stalled,
-        done: words.done,
-        total: words.total,
-        since: props?.since ?? now(),
-      }
+      props = { ...words, since: props?.since ?? now() }
       try {
-        if (activity) void activity.update(props, current()).catch(ignore)
-        else activity = factory.start(props, undefined, current())
+        if (activity) void activity.update(props, staleDate()).catch(ignore)
+        else activity = factory.start(props, undefined, staleDate())
       } catch {
         return
       }
-      stopBeat = every(() => {
-        if (activity && props) void activity.update(props, current()).catch(ignore)
+      beating = every(() => {
+        if (activity && props) void activity.update(props, staleDate()).catch(ignore)
       }, BEAT_MS)
     },
     stalled() {
       if (!activity || !props) return
-      quiet()
+      stopBeating()
       void activity.update(props, new Date(now() - 1)).catch(ignore)
     },
   }

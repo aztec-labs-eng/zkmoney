@@ -19,7 +19,7 @@ public final class WalletEngineModule: Module {
       if let window { host.attach(to: window) }
       host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
       host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
-      host.lifecycle.stalled = { [weak self] in self?.sendEvent("onWorkStalled") }
+      host.lifecycle.onStalled = { [weak self] in self?.sendEvent("onWorkStalled") }
       return host.state
     }
 

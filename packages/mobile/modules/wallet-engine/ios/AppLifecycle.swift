@@ -10,10 +10,13 @@ final class AppLifecycle {
   var tell: (String) -> Void = { _ in }
   /// Hears that the app can no longer follow the work it described while it is away, so the app's
   /// own Live Activity says so too.
-  var stalled: () -> Void = {}
+  var onStalled: () -> Void = {}
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
   var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
+  /// How long a step may take to follow the native proof while the app is away before the Live
+  /// Activities say to open the app.
+  static let proofSilence: Duration = .seconds(10)
   /// How long the page may take to answer while the app is away before the Live Activities say to
   /// open the app.
   static let pageSilence: Duration = .seconds(15)
@@ -99,14 +102,14 @@ final class AppLifecycle {
   }
 
   /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
-  /// app is away, a step that doesn't follow within 10 seconds has the Live Activities say to open
-  /// the app, which then sends.
+  /// app is away, a step that doesn't follow within `proofSilence` has the Live Activities say to
+  /// open the app, which then sends.
   func proofEnded() {
     let away = UIApplication.shared.applicationState == .background
     ContinuedWork.log.notice("the native proof ended, in the background: \(away)")
     guard away, let proving = words else { return }
     Task { @MainActor [weak self] in
-      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      try? await Task.sleep(for: Self.proofSilence)
       guard let self, self.words == proving else { return }
       self.stall(because: "no step followed the proof")
     }
@@ -146,7 +149,7 @@ final class AppLifecycle {
     continued?.show(
       ContinuedWork.Words(
         title: running.title, subtitle: stalled, done: running.done, total: running.total))
-    self.stalled()
+    onStalled()
   }
 
   /// The app says the work it described ended: `succeeded` once it did what it set out to, with

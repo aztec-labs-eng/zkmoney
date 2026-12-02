@@ -69,8 +69,8 @@ test("the Live Activity starts with the payment's first words and says each step
       kind: "start",
       props: {
         title: "Sending $25.00 to @leo",
-        step: "Proving privately…",
-        stale: "Open zk.money to finish",
+        subtitle: "Proving privately…",
+        stalled: "Open zk.money to finish",
         done: 0,
         total: 2,
         since,
@@ -81,8 +81,8 @@ test("the Live Activity starts with the payment's first words and says each step
       kind: "update",
       props: {
         title: "Sending $25.00 to @leo",
-        step: "Sending to the network…",
-        stale: "Open zk.money to finish",
+        subtitle: "Sending to the network…",
+        stalled: "Open zk.money to finish",
         done: 1,
         total: 2,
         since,
@@ -132,8 +132,8 @@ test("a payment that ends while the person is away shows how for a minute, and i
       policy: { after: new Date(NOW + ENDED_SHOWN_MS) },
       props: {
         title: "Sending $25.00 to @leo",
-        step: "Sent",
-        stale: "Open zk.money to finish",
+        subtitle: "Sent",
+        stalled: "Open zk.money to finish",
         done: 2,
         total: 2,
         outcome: "sent",
@@ -171,7 +171,7 @@ test("activities a previous run left end at once, and a refused start tries agai
   state.refuse = false
   shown.describe(words("Sending to the network…", 1))
   assert.deepEqual(
-    calls.slice(2).map((call) => call.kind === "start" && [call.props.step, call.props.since]),
+    calls.slice(2).map((call) => call.kind === "start" && [call.props.subtitle, call.props.since]),
     [["Sending to the network…", NOW]],
   )
 })

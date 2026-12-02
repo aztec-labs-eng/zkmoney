@@ -331,7 +331,7 @@ const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
 export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
   if (!payment) return undefined
   const step = reached(payment)
-  const running = RUNNING.indexOf(step as PaymentRunningStep)
+  const sent = !RUNNING.includes(step as PaymentRunningStep)
   const payee = payeeOf(payment)
   const amount = paymentFigure(payment.amount)
   const words: AwayWords = {
@@ -344,11 +344,11 @@ export function awayWords(payment: EnginePayment | undefined): AwayWords | undef
         ? fill(copy.creating, { amount })
         : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
-    done: running < 0 ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
+    done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
     total: AWAY.length,
     stalled: copy.away.stalled,
   }
-  const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
+  const outcome = payment.step === "failed" ? "failed" : sent ? "sent" : undefined
   return outcome ? { ...words, subtitle: copy.away.outcome[outcome], outcome } : words
 }
 
