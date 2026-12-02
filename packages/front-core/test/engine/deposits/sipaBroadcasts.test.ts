@@ -10,9 +10,10 @@ import { memoryBackend, type MemoryBackend } from "../../../src/engine/store/mem
 import { fixed } from "../../../src/engine/runtime/service"
 import { startRuntime, type Runtime } from "../../../src/engine/runtime/runtime"
 import {
-  broadcastDeferredError,
+  broadcastDeferral,
   broadcastJob,
   sipaBroadcasts,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastTxState,
 } from "../../../src/engine/deposits/sipaBroadcasts"
@@ -44,8 +45,11 @@ class FakeProver implements BroadcastExecutor {
   /** Each landing its owner recorded, with the hash the chain included when the task sent it. */
   readonly recorded: (BroadcastJob & { txHash?: string })[] = []
   private count = 0
-  /** An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it. */
-  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error
+  /**
+   * An error fails the build, before any hash; `fail-after-hash` fails once the node may hold it.
+   * A deferral sends nothing.
+   */
+  next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error | BroadcastDeferral
   /** Owner writes still to fail. */
   failRecords = 0
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
@@ -69,6 +73,7 @@ class FakeProver implements BroadcastExecutor {
     this.next = undefined
     if (next === "hang") return new Promise<string>(() => {})
     if (next instanceof Error) throw next
+    if (typeof next === "object") return next
     await attempt.onTxHash(txHash)
     this.hashDurable.push((await this.saved(job.address)) === txHash)
     if (next === "hang-after-hash") return new Promise<string>(() => {})
@@ -329,7 +334,7 @@ describe("sipaBroadcasts", () => {
     const p = page()
     await p.owe(1)
     for (let i = 0; i < 3; i++) {
-      p.prover.next = broadcastDeferredError(clock + 60_000, "unlock")
+      p.prover.next = broadcastDeferral(clock + 60_000, "unlock")
       await p.drain()
       expect(p.job(1)).toMatchObject({ state: "queued", failures: 0, wait: "unlock" })
       clock += 60_000

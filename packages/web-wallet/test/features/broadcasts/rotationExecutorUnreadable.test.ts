@@ -29,6 +29,8 @@ describe("the rotation executor over records that do not read", () => {
       } as ExecutorSession,
     )
     const attempt = { onTxHash: async () => {} }
-    await expect(executor.send(job, attempt)).rejects.toMatchObject({ code: "broadcast.deferred" })
+    await expect(executor.send(job, attempt)).resolves.toMatchObject({
+      deferred: { until: expect.any(Number) },
+    })
   })
 })

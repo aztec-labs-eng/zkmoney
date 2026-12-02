@@ -226,18 +226,11 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
-  /** A broadcast cannot run yet; `data.until` is when to retry (ms) and `data.wait` what for. */
-  | "broadcast.deferred"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
   | "deposit.addressesPublishing"
   | "deposit.belowFee"
-  /**
-   * The L1 wallet holds less than the deposit. `data` holds the balance's `raw` units, `display`,
-   * `symbol` and `decimals`.
-   */
-  | "deposit.insufficientBalance"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
