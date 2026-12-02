@@ -42,6 +42,7 @@ import {
   passkeyRouteFor,
   phoneReachFor,
   promptsBucketFor,
+  reportedRkFor,
 } from "./passkeyTelemetry.js"
 import {
   PASSKEY_CEREMONIES,
@@ -55,6 +56,7 @@ import {
   type PasskeyCeremonyKind,
   type PasskeyCredentialCreated,
   type PasskeyElapsed,
+  type PasskeyReportedRk,
   type PasskeyErrorName,
   type PasskeyExtension,
   type PasskeyFlow,
@@ -78,6 +80,8 @@ export type PasskeyCeremonyProps = {
   reason?: PasskeyReason
   provider: PasskeyProvider
   credential_created?: PasskeyCredentialCreated
+  /** On a row whose creation answered: the `credProps.rk` it reported. */
+  reported_rk?: PasskeyReportedRk
   backup_eligible: PasskeyBackupEligible
   route: PasskeyRoute
   prompts: PasskeyPrompts
@@ -423,6 +427,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       outcome,
       ...(reason ? { reason } : {}),
       provider: created ? providerSlugFor(created.evidence?.aaguid) : "unknown",
+      ...(created ? { reported_rk: reportedRkFor(created.evidence) } : {}),
       ...(created
         ? { credential_created: "yes" as const }
         : createIssued

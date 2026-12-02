@@ -1094,6 +1094,27 @@ describe("runPasskeyCreation", () => {
     expect(ceremony.creates[0]!.hints).toEqual(["client-device", "security-key"])
   })
 
+  it("reads a zero-id platform passkey as stored on an Apple device only", async () => {
+    const zeroId = async (userAgent: string) =>
+      (
+        await create(
+          "phone",
+          { route: "local", aaguid: ZERO_AAGUID },
+          { userAgent: parseUserAgent({ userAgent }) },
+        ).run
+      ).nonDiscoverable
+    expect(
+      await zeroId(
+        "Mozilla/5.0 (iPad; CPU OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBeUndefined()
+    expect(
+      await zeroId(
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(true)
+  })
+
   it("gives a laptop's phone five minutes to answer, and names no timeout on a phone", async () => {
     const laptop = create("laptop", { route: "cross-device" })
     await laptop.run
