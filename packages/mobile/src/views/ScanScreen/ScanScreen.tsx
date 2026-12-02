@@ -16,6 +16,7 @@ import {
   Button,
   Field,
   GradientSpinner,
+  haptic,
   ScreenHeader,
   space,
   Text,
@@ -77,6 +78,15 @@ export function ScanScreen({
     return () => listener.remove()
   }, [recheck])
 
+  // A reading that ends after the scanner closed plays nothing.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   // The camera reports a code many times a second: one reading at a time.
   const reading = useRef(false)
   const read = async (scanned: string) => {
@@ -88,8 +98,16 @@ export function ScanScreen({
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
     else if (next.kind === "paylink") onPaylink(next.id)
-    else if (next.kind === "missing") setShown(next)
-    else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
+    else {
+      if (mounted.current) haptic("failure")
+      if (next.kind === "missing") setShown(next)
+      else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
+    }
+  }
+  // The camera's catch, not a pasted code's: the person holds the phone up and can stop.
+  const scanned = (data: string) => {
+    if (!reading.current) haptic("caught")
+    void read(data)
   }
   const submit = (value: string) => {
     if (value.trim()) void read(value)
@@ -180,7 +198,7 @@ export function ScanScreen({
                 facing="back"
                 active={scanning}
                 barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                onBarcodeScanned={scanning ? ({ data }) => void read(data) : undefined}
+                onBarcodeScanned={scanning ? ({ data }) => scanned(data) : undefined}
                 onMountError={() => setBroken(true)}
               />
             )}
