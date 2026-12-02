@@ -4,11 +4,12 @@
  * Released, the account is current on this version. Both are keyed to the
  * deployment the profile pins.
  */
+import { WalletError } from "@obsidion/core/errors"
 import {
   UpgradeActivity,
   memoryStore,
   movedFrom,
-  type MetadataMigrationRecord,
+  parseMetadataMigrationRecord,
   type PageChainConfig,
   type RotationMarks,
   type WalletPlatform,
@@ -136,8 +137,10 @@ export function releaseUpgradeLock(page: UpgradeLockPage, account: string): Prom
   if (lock.state === "released") return Promise.resolve()
   const saved = (async () => {
     if (await unfinishedRun(page, account))
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("An upgrade run on this version is unfinished")
+      throw new WalletError(
+        "migration.runUnfinished",
+        "An upgrade run on this version is unfinished",
+      )
     await page.platform.storage.wallet.commitTransaction([
       [lockKey(account), null],
       [versionKey(account), pin(page)],
@@ -158,7 +161,7 @@ async function unfinishedRun(page: UpgradeLockPage, account: string): Promise<bo
     if (!key.startsWith(prefix) || !key.endsWith(`/${account.toLowerCase()}`)) continue
 
     const raw = await page.platform.storage.account.getItem(run)
-    const record = raw ? (JSON.parse(raw) as MetadataMigrationRecord) : undefined
+    const record = raw ? parseMetadataMigrationRecord(raw) : undefined
     if (record && record.phase !== "done") return true
   }
   return false

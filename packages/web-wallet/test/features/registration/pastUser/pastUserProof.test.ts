@@ -10,11 +10,7 @@ import { Barretenberg, BarretenbergSync, UltraHonkVerifierBackend } from "@aztec
 import { ELIGIBILITY_SIGN_MESSAGE, ELIGIBILITY_VK_BASE64 } from "@obsidion/core/constants"
 import circuit from "../../../../../contracts/src/artifacts/target/eligibility/eligibility.json"
 import { initNoirWasm, proveNoirCircuit } from "../../../../src/platform/noirProver"
-import {
-  isPastUserAddress,
-  NotPastUserError,
-  pastUserInputs,
-} from "../../../../src/platform/pastUser/pastUserProof"
+import { isPastUserAddress, pastUserInputs } from "../../../../src/platform/pastUser/pastUserProof"
 
 const require = createRequire(import.meta.url)
 const wasm = (path: string) => ({ module_or_path: readFileSync(require.resolve(path)) })
@@ -70,9 +66,9 @@ describe("past-user proof", () => {
   it("refuses a wallet that is not on the list", async () => {
     const stranger = privateKeyToAccount(`0x${"22".repeat(32)}`)
     const signature = await stranger.signMessage({ message: ELIGIBILITY_SIGN_MESSAGE })
-    await expect(pastUserInputs({ signature, owner: OWNER, leaves })).rejects.toBeInstanceOf(
-      NotPastUserError,
-    )
+    await expect(pastUserInputs({ signature, owner: OWNER, leaves })).rejects.toMatchObject({
+      code: "pastUser.notListed",
+    })
   })
 
   it("finds a listed address without a signature", async () => {

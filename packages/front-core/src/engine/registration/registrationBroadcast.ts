@@ -31,6 +31,7 @@ import {
   sipaFactoryOf,
   type ContractService,
   ensureContractRegisteredInPXE,
+  RAIL_REGISTRATION_BROADCAST,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -42,7 +43,6 @@ import type {
 } from "../../oxide/oxideRegistration"
 
 import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST } from "../sponsorship/rails"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
 import { bridgeUnderlying } from "@obsidion/core/oxide"

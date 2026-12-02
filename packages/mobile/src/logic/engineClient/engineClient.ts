@@ -3,6 +3,7 @@ import type {
   CreatingMethod,
   EngineAccount,
   EngineActivity,
+  EngineChats,
   EngineContacts,
   EngineMethod,
   EngineNotifications,
@@ -28,6 +29,8 @@ export interface WalletAccount extends EngineAccount {
   activity?: EngineActivity
   /** Absent until the page lists it. */
   contacts?: EngineContacts
+  /** Absent until the page lists it. */
+  chats?: EngineChats
   /** The bell. Absent until the page lists it. */
   notifications?: EngineNotifications
 }
@@ -36,7 +39,7 @@ export interface WalletAccount extends EngineAccount {
 export type WalletState = Omit<EngineState, "account"> & { account?: WalletAccount }
 
 /** The Stores the client folds into the account. */
-const FOLDED: readonly StoreName[] = ["activity", "contacts", "notifications"]
+const FOLDED: readonly StoreName[] = ["activity", "contacts", "chats", "notifications"]
 
 /** The page's own Stores, which it serves with no account signed in (`PageStoreName`). */
 const PAGE_STORES: readonly string[] = ["linkClaim"] satisfies readonly PageStoreName[]
@@ -326,6 +329,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
     if (!state?.account) return state
     const activity = value("activity")
     const contacts = value("contacts")
+    const chats = value("chats")
     const notifications = value("notifications")
     return {
       ...state,
@@ -333,6 +337,7 @@ export function createEngineClient(native: EngineNative): EngineClient {
         ...state.account,
         ...(activity && { activity }),
         ...(contacts && { contacts }),
+        ...(chats && { chats }),
         ...(notifications && { notifications }),
       },
     }

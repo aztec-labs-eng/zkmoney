@@ -237,9 +237,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
   }
 
   /// Replies with what `work` gives, or with why it failed.
-  private func answer(
+  func answer(
     _ replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void,
-    _ work: @escaping @MainActor () async throws -> String
+    _ work: @escaping @MainActor () async throws -> Any?
   ) {
     Task {
       do {

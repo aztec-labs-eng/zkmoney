@@ -1,4 +1,5 @@
 /** Guards: the pay row pays in the fee token and holds while a payment or token read is pending. */
+import { testErrors } from "../../../support/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
@@ -47,10 +48,6 @@ vi.mock("../../../../../front-core/src/engine/deposits/l1DepositTokenBalance", (
 vi.mock("../../../../src/ui/parts/screening", () => ({
   useScreenedAddress: () => ({ cleared: true, verdict: null, rescreen: vi.fn() }),
   ScreeningNotice: () => null,
-}))
-vi.mock("../../../../src/errors/errorModal", () => ({
-  showReportableError: h.report,
-  showErrorModal: vi.fn(),
 }))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
@@ -180,7 +177,7 @@ const cancel = () => act(async () => note()!.querySelector("button")!.click())
 beforeEach(async () => {
   h.writeContract.mockReset()
   h.receipt.mockReset().mockResolvedValue({ status: "success" })
-  h.report.mockReset()
+  vi.mocked(testErrors().report).mockClear()
   h.account = ACCOUNT
   h.tokens = "single"
   h.failed = false
@@ -235,7 +232,7 @@ it("offers a way back after 30 seconds; Cancel closes the sheet and holds the ro
   expect(h.writeContract).toHaveBeenCalledTimes(1)
   // The wallet's late rejection reports nothing and frees the row.
   await act(async () => held.reject(new Error("wallet closed")))
-  expect(h.report).not.toHaveBeenCalled()
+  expect(testErrors().report).not.toHaveBeenCalled()
   expect(row().disabled).toBe(false)
   expect(reason()).toBeNull()
   await confirm()

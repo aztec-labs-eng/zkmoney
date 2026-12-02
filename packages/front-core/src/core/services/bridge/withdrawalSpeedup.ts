@@ -24,8 +24,7 @@ import {
 import { MAX_RPC_CHECKPOINTS_DATA_LEN } from "@aztec-labs/stdlib/interfaces/api-limit"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
 import type { Address, PublicClient } from "viem"
-
-import { logger } from "../../../utils/logger"
+import { bestEffort } from "@obsidion/core/errors"
 
 export type SpeedupRollupConstants = Pick<
   L1RollupConstants,
@@ -180,7 +179,7 @@ export interface WithdrawalSpeedupEstimatorOptions {
   minSamples?: number
   cacheTtlSeconds?: number
   /** Unix seconds; paces the calibration cache. */
-  now?: () => number
+  now: () => number
 }
 
 const MAX_CALIBRATION_BLOCKS = 10_000n
@@ -210,13 +209,13 @@ export class WithdrawalSpeedupEstimator {
 
   constructor(
     private readonly deps: { node: WithdrawalSpeedupNode; publicClient: PublicClient },
-    options: WithdrawalSpeedupEstimatorOptions = {},
+    options: WithdrawalSpeedupEstimatorOptions,
   ) {
     this.fallback = options.fallback ?? DEFAULT_PROOF_LATENCY
     this.calibrationEpochs = options.calibrationEpochs ?? 6
     this.minSamples = options.minSamples ?? 3
     this.cacheTtlSeconds = options.cacheTtlSeconds ?? 300
-    this.now = options.now ?? (() => Math.floor(Date.now() / 1000))
+    this.now = options.now
   }
 
   /** A burn landing within `landing` of now. */
@@ -260,20 +259,12 @@ export class WithdrawalSpeedupEstimator {
   calibrate(): Promise<ProofCalibration> {
     if (this.cached && this.now() - this.cached.at < this.cacheTtlSeconds)
       return Promise.resolve(this.cached.value)
-    this.inflight ??= this.measure()
-      .then(
-        (value) => {
-          this.cached = { at: this.now(), value }
-          return value
-        },
-        (err) => {
-          logger.warn(
-            "[WithdrawalSpeedupEstimator] calibration failed, using fallback latencies",
-            err,
-          )
-          return { ...this.fallback, confidence: "fallback" as const }
-        },
-      )
+    this.inflight ??= bestEffort("withdraw.calibrationUnread", this.measure())
+      .then((value) => {
+        if (!value) return { ...this.fallback, confidence: "fallback" as const }
+        this.cached = { at: this.now(), value }
+        return value
+      })
       .finally(() => {
         this.inflight = undefined
       })

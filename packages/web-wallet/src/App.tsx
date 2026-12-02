@@ -63,7 +63,6 @@ import { OldVersionWithdrawScreen } from "./ui/withdraw/OldVersionWithdrawScreen
 import { ChooseTransactions } from "./ui/activity/ChooseTransactions/ChooseTransactions"
 import { MigrationDetectionMount } from "./ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 import { useSession, useSessionKey } from "./session/session"
-import { BackupRotationMount } from "./ui/backupPasskey/BackupRotationMount"
 import { getDesktopSettingsPath } from "./platform/desktopBridge"
 import { AppShell, SidebarLayout } from "./ui/shell/AppShell/AppShell"
 import { BakedProfileNotice, CustomProfileNotice } from "./ui/shell/ConfigNotice"
@@ -75,7 +74,7 @@ import { Opened } from "./ui/parts/useScreenFlow"
 import { WagmiProvider } from "wagmi"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RainbowKitProvider } from "@rainbow-me/rainbowkit"
-import { RainbowKitModalLayer } from "./ui/deposit/RainbowKitModalLayer"
+import { RainbowKitModalLayer } from "./ui/shell/RainbowKitModalLayer/RainbowKitModalLayer"
 import "@rainbow-me/rainbowkit/styles.css"
 import "./ui/deposit/rainbowkit.css"
 import { rainbowkitLightCss, rainbowkitTheme } from "./session/wagmi"
@@ -220,7 +219,6 @@ function DraftHome({ tag }: { tag: string }) {
 }
 
 function WalletGate() {
-  const demoMode = useDemoMode()
   const location = useLocation()
   const session = useSession()
   const claimPending = useNameClaimPending(session)
@@ -236,8 +234,6 @@ function WalletGate() {
   }
   return (
     <UnlockGate>
-      {/* Not behind the backup flag: a saved rotation keeps moving with the flag off. */}
-      {!demoMode.active() && <BackupRotationMount />}
       <Outlet />
       {/* Last so the upgrade dialog stacks above route-level sheets. */}
       <MigrationDetectionMount
@@ -382,7 +378,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
       <QueryClientProvider client={page.queryClient}>
         <RainbowKitProvider theme={rainbowkitTheme} modalSize="compact">
           <style>{rainbowkitLightCss}</style>
-          <RainbowKitModalLayer>
+          <RainbowKitModalLayer l1Wallet={page.l1Wallet}>
             <LeaveGuard tab={page.tabState} />
             <KeepOpenNotice />
             {ProfilePanel && (
@@ -611,7 +607,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                   </ScanNavigationProvider>
                 </SheetHost>
               </AppRouter>
-              {/* Global error/info modal — any catch block surfaces it via showErrorModal(). */}
+              {/* The page's error modal: every report a catch block raises shows here. */}
               <ErrorModalHost network={page.config.network} />
             </PxeBootProvider>
           </RainbowKitModalLayer>

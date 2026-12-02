@@ -8,6 +8,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
+import { bestEffortSync } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -16,7 +17,6 @@ import { PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
 import { App, type ActiveTabBoot } from "../App"
 import { useDemoMode } from "../dev/demoFlag"
 import { ErrorModalHost } from "../errors/ErrorModalHost"
-import { showReportableError } from "../errors/errorModal"
 import { discardIncompatiblePasskeyState } from "../platform/auth/discardIncompatiblePasskeyState"
 import { bindSavedConsent } from "../lib/bootConsent"
 import { warmSyncBackend } from "../platform/barretenberg"
@@ -149,11 +149,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     // After both opens, so an older-build tab still holding the PXE store keeps its state meanwhile.
     // Nothing reads those keys, so a failed removal is left to the next activation or logout.
     prepare: async (opened) => {
-      try {
-        removeOldWalletKeys()
-      } catch (e) {
-        console.warn("[ActiveTabGate] could not remove old wallet keys:", e)
-      }
+      bestEffortSync("storage.unavailable", removeOldWalletKeys, undefined)
       await discardIncompatiblePasskeyState(
         page.database,
         page.device,
@@ -310,7 +306,7 @@ function TabNotice({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function BootFailure({ error, page }: { error: unknown; page: Page }) {
-  const { config, activeTab, analytics, now } = page
+  const { config, activeTab, analytics, now, platform } = page
   return (
     <>
       {/* A failed boot ends this page's run as the active tab for good, so a retry is a new page. */}
@@ -324,7 +320,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
       <ErrorModalHost network={config.network} />
       <Opened
         fire={() =>
-          reportBootFailure(analytics, error, config, activeTab, now, showReportableError)
+          reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)
         }
       />
     </>

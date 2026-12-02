@@ -1,0 +1,15 @@
+{
+  "project": "fee-pool",
+  "rollupVersion": "2070860440",
+  "bridges": { "funded": "dai" },
+  "variables": {
+    "feeAssetAddress": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
+    "feeAssetCodeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f",
+    "minFundableBalance": "1000000000000000000000",
+    "amountPerPeriod": "100000000000000000000000",
+    "period": "86400",
+    "idleTimeout": "31536000",
+    "activeUntil": "1799150400",
+    "reserve": "100000000000000000000000"
+  }
+}

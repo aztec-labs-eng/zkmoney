@@ -199,7 +199,7 @@ function bridgeQuote(amountAtomic: bigint, proverTip: bigint, decimals: number):
       minPayout: dai("0.04"),
       gasUsed: 180_000n,
       maxFeePerGas: 2_000_000_000n,
-      usdPerEth: USD_PER_ETH * 10n ** 8n,
+      tokenWeiPerEth: dai(String(USD_PER_ETH)),
       baseFee: 1_500_000_000n,
       priorityFee: 500_000_000n,
     },

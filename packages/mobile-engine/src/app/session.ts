@@ -72,7 +72,9 @@ import {
 import { absent, accountPrefix, refuse } from "../platform/mobilePlatform"
 import { markWalletOpened } from "../platform/walletStore"
 import { walletOpenedReport } from "@obsidion/wallet-features/flows/identity/walletOpenedReport"
+import { openMessaging } from "@obsidion/wallet-features/flows/contacts/inbox"
 import { createContactsByL2 } from "@obsidion/wallet-features/flows/contacts/inboxPorts"
+import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import { broadcastGate } from "@obsidion/wallet-features/flows/broadcasts/broadcastGate"
 import type { RegistrationPayloads } from "@obsidion/wallet-features/flows/broadcasts/registrationExecutor"
 import { slotExecutor } from "@obsidion/wallet-features/flows/broadcasts/slotExecutor"
@@ -124,7 +126,9 @@ import {
   type RecoveryMetadata,
   type TokenService,
 } from "@obsidion/sdk"
+import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { EngineBalance } from "../protocol"
+import { pageMessaging } from "./messaging"
 
 /** Front-core's page, with what a Session reads of it beside. */
 export type MobilePage = ReturnType<typeof mobilePage>
@@ -209,7 +213,7 @@ export function mobilePage(
     async (_args, _inputs, signal) =>
       trackerRails(page.chain.l1Client(), await page.chain.oxideTuple.read(signal), () => null),
   )
-  const speedupEstimator = pageSpeedupEstimator(wallet, config)
+  const speedupEstimator = pageSpeedupEstimator(wallet, config, now)
   const mobile = {
     ...page,
     // The page holds no Savings and reads no retired rollup.
@@ -336,12 +340,14 @@ const mobileFront =
     /** Main, and the account's scope of the balance store, where the scan writes Main's read. */
     main: { token: TokenService; scope: string },
     sync: AccountSyncDeps,
+    /** The XMTP network the config profile names, which the account's client joins. */
+    xmtpEnv: WebXmtpEnv,
   ): SessionFront =>
   (core, accountScan, { fees, operations }) => {
     const { account, balanceStore, contacts, transfers, milestones } = core
     if (!account || !balanceStore || !contacts)
       throw new WalletError("invariant", "the Session has no account")
-    // Built already: the Session's token waits for a payment, which connects the TEE signer.
+    // Built already: the Session's token waits until a payment or a request to a contact asks for it.
     const token = fixed("scanToken", main.token)
     // The web Session's wiring in wallet-features' sessionFront.ts `views()`, which is private to it.
     const reads = activityReads(transfers, core.paylinks, core.operations)
@@ -397,6 +403,7 @@ const mobileFront =
       transactions: () => transactions,
       endpointScope: () => undefined,
       secretKey: () => auth.getSecretKey(),
+      lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: sync.linkFor,
     })
     // What the deposit Tasks tell the shown balance: a clean replay, and a read after a claim.
@@ -506,8 +513,33 @@ const mobileFront =
       chain: page.chain,
       // The page bridges no withdrawal to another chain.
       chainName: () => undefined,
+      now: page.now,
     })
     const stops: (() => void)[] = []
+    const xmtpCatchUp = createXmtpCatchUp()
+    /** Whether the account's first balance is read: the client's build waits for it, as the web's does. */
+    const balanceRead = memoryStore(false)
+    // The account's XMTP client and its inbox, while the app is in front and once the first balance
+    // is read.
+    const messaging =
+      core.xmtpCursors && core.xmtpInbox
+        ? openMessaging(
+            pageMessaging({ env: xmtpEnv, clock: page, secretKey: () => auth.getSecretKey() }),
+            {
+              account,
+              wallet: core.wallet,
+              when: derived([page.visible, balanceRead.readonly], (front, read) => front && read),
+              xmtpCatchUp,
+              xmtpInbox: core.xmtpInbox,
+              identity: core.identity,
+              contacts,
+              xmtpCursors: core.xmtpCursors,
+              requests,
+              verifyTag: (tag) => verifyTag(page, tag),
+              now: page.now,
+            },
+          )
+        : null
     return {
       tasks: [
         scan.task,
@@ -526,6 +558,7 @@ const mobileFront =
           tracker: core.withdrawalTracker,
           onOutcome: (outcome) =>
             void bestEffort("unknown", recordReorgOutcome(notifications, outcome, page.now)),
+          now: page.now,
         }),
         notificationStamps(bellSources, page.wallClock, notifications, page.now),
         claimReversalReports(bellSources, notifications, page.now),
@@ -542,6 +575,7 @@ const mobileFront =
           telemetry: page.platform.telemetry,
           markWalletOpened,
         }),
+        ...(messaging?.tasks ?? []),
       ],
       named: registration.named,
       parts: {
@@ -555,9 +589,8 @@ const mobileFront =
         linkStatus: page.linkStatus,
         // The app's claim funds no registration, so no claim holds its broadcast.
         holdBroadcast: refuse("registration broadcast"),
-        // The page runs no XMTP client, so a contact request fails as messaging.unsupported.
-        xmtpClient: null,
-        xmtpCatchUp: createXmtpCatchUp().readonly,
+        xmtpClient: messaging?.client ?? null,
+        xmtpCatchUp: xmtpCatchUp.readonly,
         reads,
         feedBase: base,
         homeRows,
@@ -605,6 +638,11 @@ const mobileFront =
       started: () => {
         milestones.mark("movesReplayed")
         milestones.mark("oldVersionsRead")
+        const closed = new AbortController()
+        stops.push(() => closed.abort())
+        void milestones.after({ firstBalance: true }, closed.signal).then((read) => {
+          if (read) balanceRead.set(true)
+        })
         // A fresh PXE misses the notes of the senders discovery registers until it has them.
         void bestEffort("scan.incomplete", sipaDiscovery().ready())
         // A broadcast waits out the user's own proof, then runs.
@@ -617,6 +655,7 @@ const mobileFront =
         sipaKeys.close()
         sipaDiscovery.close()
         registration.close()
+        messaging?.client.close()
       },
     }
   }
@@ -636,6 +675,8 @@ export interface AccountSessionDeps {
   passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
+  /** The XMTP network the config profile names, which the account's client joins. */
+  xmtpEnv: WebXmtpEnv
   /** While true, the Session's background tasks hold: a payment is sending. */
   held: ReadonlyStore<boolean>
 }
@@ -722,6 +763,7 @@ export async function openAccountSession(
     sync,
     passkey,
     signerOver,
+    xmtpEnv,
     held,
   }: AccountSessionDeps,
 ): Promise<Session> {
@@ -778,6 +820,7 @@ export async function openAccountSession(
           scope: balanceScope(page.config.network, account.getCompleteAddress().toString()),
         },
         sync,
+        xmtpEnv,
       ),
     ),
     page,

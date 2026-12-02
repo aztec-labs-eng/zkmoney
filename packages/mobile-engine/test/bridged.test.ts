@@ -134,8 +134,8 @@ describe("the payment an earlier page left", () => {
       book: { upsertL1WalletContact: async () => ({} as never) },
       madeLink: () => undefined,
     })
-    /** A $25 send to @bob begun at `at`, then moved by `events`. */
-    const send = async (at: number, ...events: OperationEvent[]) => {
+    /** A $25 send to @bob begun at `at`, paying the request `requestId`, then moved by `events`. */
+    const pays = async (requestId: string | undefined, at: number, ...events: OperationEvent[]) => {
       await operations.begin(
         { operationId: `send-${at}`, flow: "send", summary: "$25 to @bob" },
         at,
@@ -150,11 +150,14 @@ describe("the payment an earlier page left", () => {
             amountAtomic: units(25n).toString(),
             to: "0xb0b",
             toTag: "bob",
+            ...(requestId && { requestId }),
           },
         },
       })
       for (const event of events) await operations.apply(`send-${at}`, event)
     }
+    /** A $25 send to @bob begun at `at`, then moved by `events`. */
+    const send = (at: number, ...events: OperationEvent[]) => pays(undefined, at, ...events)
     /** A $25 withdrawal to `RECIPIENT` begun at `at`, then moved by `events`. */
     const withdraw = async (at: number, ...events: OperationEvent[]) => {
       const operationId = `withdraw-${at}`
@@ -171,7 +174,7 @@ describe("the payment an earlier page left", () => {
       } as OnNetwork<WithdrawalRecord>)
       for (const event of events) await operations.apply(operationId, event)
     }
-    return { operations, paylinks, send, withdraw, lastPayment: () => lastPayment(PAGE) }
+    return { operations, paylinks, send, pays, withdraw, lastPayment: () => lastPayment(PAGE) }
   }
   const RECIPIENT = `0x${"ab".repeat(20)}`
   const SEND = { kind: "send", flow: "send", amount: "25", tag: "bob", startedAt: 1_000 }
@@ -184,6 +187,16 @@ describe("the payment an earlier page left", () => {
       step: "sending",
       since: 2_000,
       restored: true,
+    })
+  })
+
+  it("rebuilds the contact's request a send paid, so Try again pays it again", async () => {
+    const earlier = account()
+    await earlier.pays("r1", 1_000, PROVED)
+    expect(await earlier.lastPayment()).toMatchObject({
+      ...SEND,
+      requestId: "r1",
+      failure: { code: "tx.interrupted" },
     })
   })
 

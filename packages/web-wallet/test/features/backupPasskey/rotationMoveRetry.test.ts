@@ -1,15 +1,25 @@
 // @vitest-environment node
-/** A move retried by the user, over the real driver and flow, still reaches done. */
+/** A move retried by the user, over the session's Task and the real flow, still reaches done. */
 import { createPace } from "@obsidion/core/cadence"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import { RotationDriver, type BackupRotationRecord } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@obsidion/front-core"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { OWNER, makeFlowDeps, receipt, sent, signedRecord, word } from "../../support/backupAdd"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
+import {
+  OWNER,
+  TWO_KEY,
+  makeFlowDeps,
+  receipt,
+  sent,
+  signedRecord,
+  word,
+} from "../../support/backupAdd"
 
 type Made = ReturnType<typeof makeFlowDeps>
 
-const driver = new RotationDriver()
-afterEach(() => driver.stop())
+const ends: (() => void)[] = []
+afterEach(() => ends.splice(0).forEach((end) => end()))
+const stays = new AbortController().signal
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await new Promise((r) => setTimeout(r, 0))
@@ -23,22 +33,23 @@ const rerooted = (): BackupRotationRecord =>
     sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
   })
 
+/** The session's Task over the made store, polling as soon as each run ends. */
 function start(made: Made) {
-  driver.start({
-    store: made.store,
-    deps: async () => made.deps,
-    owns: () => true,
-    pollMs: 0,
-    pace: createPace(),
+  const work = rotationWork(made.store, made.deps, {
+    address: TWO_KEY,
+    pace: createPace({ maxMs: 0 }),
   })
+  ends.push(work.end)
+  return work
 }
 
-/** Finalizes every transaction and approves each chunk the driver waits on, until the record is done. */
-async function settleMove(made: Made, cap = 40) {
+/** Finalizes every transaction and approves each chunk the Task waits on, until the record is done. */
+async function settleMove(made: Made, work: ReturnType<typeof start>, cap = 40) {
   for (let i = 0; i < cap; i++) {
     if ((await made.store.get(OWNER))?.phase === "done") return
-    const drive = driver.drive(OWNER)
-    if (drive?.resume?.wait === "approval" && !drive.approving) void driver.approve(OWNER)
+    const drive = work.drive(OWNER)
+    if (drive?.resume?.wait === "approval" && !drive.approving)
+      void work.work.approve(OWNER, stays).catch(() => {})
     for (const hash of made.world.receipts.keys()) {
       made.world.receipts.set(hash, receipt(TxStatus.FINALIZED))
     }
@@ -58,14 +69,14 @@ describe("a retried backup move", () => {
       throw new Error("wait timed out")
     })
     await made.store.put(rerooted())
-    start(made)
+    const work = start(made)
     await flush(5)
-    expect(driver.drive(OWNER)?.resume?.wait).toBe("approval")
-    await driver.approve(OWNER).catch(() => {})
+    expect(work.drive(OWNER)?.resume?.wait).toBe("approval")
+    await work.work.approve(OWNER, stays).catch(() => {})
     await flush(5)
-    await driver.retry(OWNER).catch(() => {})
+    await work.work.retry(OWNER, stays).catch(() => {})
     expect(send).toHaveBeenCalledTimes(2)
-    await settleMove(made)
+    await settleMove(made, work)
     expect((await made.store.get(OWNER))?.phase).toBe("done")
   })
 
@@ -98,14 +109,14 @@ describe("a retried backup move", () => {
       attention: "move",
       suspended: "rerooted",
     })
-    start(made)
+    const work = start(made)
     await flush(5)
-    const retried = driver.retry(OWNER).catch(() => {})
+    const retried = work.work.retry(OWNER, stays).catch(() => {})
     retryPlans()
     await flush(10)
     sends()
     await retried
-    await settleMove(made)
+    await settleMove(made, work)
     expect((await made.store.get(OWNER))?.phase).toBe("done")
     expect(shapes).toBeGreaterThanOrEqual(2)
   })
