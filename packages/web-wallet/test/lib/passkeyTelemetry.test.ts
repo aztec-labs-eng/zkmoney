@@ -153,18 +153,16 @@ describe("sending", () => {
 describe("the wallet's own errors", () => {
   it("reads each by its name or code, and rethrows it unchanged", async () => {
     const { passkeyTelemetry } = await load()
-    const { PasskeyEnvelopeError, StoredAddressMismatchError } = await import(
-      "@obsidion/front-core"
-    )
+    const { envelopeUnopened } = await import("@obsidion/front-core")
     const { PasskeyMismatchError } = await import("../../src/platform/auth/passkeyMismatch")
     const { WalletError } = await import("@obsidion/core/errors")
     const { gateCancelled } = await import("@obsidion/wallet-features/flows/identity/ceremonyGate")
     const cases: [Error, string, string][] = [
       [new PasskeyMismatchError(), "refused", "passkey_mismatch"],
       [new WalletError("passkey.hintedKeyMismatch"), "refused", "passkey_mismatch"],
-      [new StoredAddressMismatchError(), "refused", "passkey_mismatch"],
+      [new WalletError("passkey.storedAddressMismatch"), "refused", "passkey_mismatch"],
       [new WalletError("passkey.signerKeyMismatch"), "failed", "signer_mismatch"],
-      [new PasskeyEnvelopeError("decrypt"), "failed", "backup_envelope"],
+      [envelopeUnopened("decrypt"), "failed", "backup_envelope"],
       [new WalletError("account.noPasskeySession"), "failed", "session_lost"],
       [new WalletError("account.sessionChanged"), "failed", "session_lost"],
       [gateCancelled(), "cancelled", "in_app_cancel"],

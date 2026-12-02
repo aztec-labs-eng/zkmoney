@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import {
   saveTicketSignupAccount,
   stashClaimLink,
-  StoredAddressMismatchError,
+  judgedMismatch,
   WalletError,
 } from "@obsidion/front-core"
 import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
@@ -30,7 +30,7 @@ import { asBrowser, deferred, MAC_CHROME, signInSuite } from "../../support/sign
 
 const open = signInSuite()
 const closed = () => new DOMException("closed", "NotAllowedError")
-const PLATFORM = { credentialId: "cred-alice", attachment: "platform" }
+const PLATFORM = { credentialId: "cred-alice", attachment: "platform" as const }
 const CROSS = { credentialId: "cred-alice", attachment: "cross-platform" }
 /** The screen, shown after an arrival probe that found no cached key, with no failure counted. */
 const toScreen = async (search = "") => {
@@ -127,17 +127,17 @@ describe("a refusal or a failed read", () => {
     },
   )
 
-  it.each(["wrong-key", "not-reproduced"])(
+  it.each(["wrong-key", "not-reproduced"] as const)(
     "a record mismatch read as %s keeps its verdict and a retry; Show passkeys runs the chooser",
     async (verdict) => {
       const { flow, io, lastEntry } = await toScreen()
       io.enterWithPasskey.mockRejectedValueOnce(
-        Object.assign(new StoredAddressMismatchError(), { verdict }),
+        judgedMismatch(new WalletError("passkey.storedAddressMismatch"), verdict, undefined),
       )
       flow.showPasskeys()
       await flush()
       const { refusal } = flow.state.get()
-      expect(refusal).toMatchObject({ name: "StoredAddressMismatchError", verdict })
+      expect(refusal).toMatchObject({ name: "passkey.storedAddressMismatch", verdict })
       expect(flow.retryable(refusal!)).toBe(true)
       io.enterWithPasskey.mockRejectedValueOnce(closed())
       flow.showPasskeys()
@@ -281,7 +281,7 @@ describe("on a Mac", () => {
     const opened = await toScreen()
     const { flow, io } = opened
     io.enterWithPasskey.mockRejectedValueOnce(
-      Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key", observed: PLATFORM }),
+      judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", PLATFORM),
     )
     flow.showPasskeys()
     await flush()

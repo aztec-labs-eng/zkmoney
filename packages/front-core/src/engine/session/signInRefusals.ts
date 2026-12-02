@@ -2,9 +2,26 @@
  * The names the sign-in keys its refusals by. Each front's refusal card renders its own words for
  * them; the engine only raises and compares the names.
  */
+import { WalletError } from "../errors"
+import type { MismatchVerdict, Observation } from "../page/page"
 
-/** This browser holds the account's record and the passkey no longer reproduces it. */
-export const STORED_ADDRESS_MISMATCH = "StoredAddressMismatchError"
+/**
+ * A stored-address mismatch as the screens read it: the verdict that picks its card, and how the
+ * passkey that answered was reached.
+ */
+export const judgedMismatch = (
+  err: WalletError,
+  verdict: MismatchVerdict,
+  observed: Pick<Observation, "attachment" | "recordAaguid"> | undefined,
+): WalletError =>
+  new WalletError(err.code, err.detail, {
+    cause: err,
+    data: {
+      verdict,
+      ...(observed?.attachment && { attachment: observed.attachment }),
+      ...(observed?.recordAaguid && { recordAaguid: observed.recordAaguid }),
+    },
+  })
 
 /**
  * The name the sign-in screen keys a signup whose turn has come but which was never finished.
@@ -45,9 +62,6 @@ export const DIFFERENT_PASSKEY = "DifferentPasskeyError"
 
 /** The tag's account holds more keys than could be read, so membership cannot be settled. */
 export const INCONCLUSIVE = "InconclusiveError"
-
-/** A backup passkey answered, but its envelope did not open: wrong key material, layout, or no user verification. */
-export const BACKUP_ENVELOPE = "PasskeyEnvelopeError"
 
 /** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
 export const SET_UNREAD = "PasskeySetUnreadError"

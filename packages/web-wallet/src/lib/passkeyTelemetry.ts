@@ -18,6 +18,8 @@ const CODED = {
   "passkey.unasked": PASSKEY_MISMATCH,
   "passkey.hintedKeyMismatch": PASSKEY_MISMATCH,
   "passkey.signerKeyMismatch": { outcome: "failed", reason: "signer_mismatch" },
+  "passkey.storedAddressMismatch": PASSKEY_MISMATCH,
+  "passkey.envelopeUnopened": { outcome: "failed", reason: "backup_envelope" },
   "account.noPasskeySession": SESSION_LOST,
   "account.sessionChanged": SESSION_LOST,
 } satisfies Partial<Record<ErrorCode, PasskeyClassification>>
@@ -57,8 +59,6 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
       send,
       extraNames: {
         PasskeyMismatchError: PASSKEY_MISMATCH,
-        StoredAddressMismatchError: PASSKEY_MISMATCH,
-        PasskeyEnvelopeError: { outcome: "failed", reason: "backup_envelope" },
       },
       extraPredicates: Object.entries(CODED).map(([code, classification]) => ({
         test: (error) => error instanceof WalletError && error.code === code,

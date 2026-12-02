@@ -2,7 +2,12 @@
 // The sign-in's pure readings: the card and code each failure and each pinned miss gets.
 import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
-import { PasskeyEnvelopeError, StoredAddressMismatchError, WalletError } from "@obsidion/front-core"
+import {
+  envelopeUnopened,
+  judgedMismatch,
+  type MismatchVerdict,
+  WalletError,
+} from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
 import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
@@ -27,8 +32,8 @@ const L2 = `0x${"ac".repeat(32)}`
 const OTHER = `0x${"bd".repeat(32)}`
 const closed = () => new DOMException("closed", "NotAllowedError")
 const committed = () => Object.assign(new Error("disk full"), { committed: true })
-const mismatch = (verdict: string) =>
-  Object.assign(new StoredAddressMismatchError(), { verdict, observed: undefined })
+const mismatch = (verdict: MismatchVerdict) =>
+  judgedMismatch(new WalletError("passkey.storedAddressMismatch"), verdict, undefined)
 const MAC =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) " +
   "Chrome/155.0.0.0 Safari/537.36"
@@ -53,7 +58,7 @@ describe("classifyEntryFailure", () => {
       "a record that no longer reproduces",
       () => mismatch("not-reproduced"),
       "probe",
-      { refusal: { name: "StoredAddressMismatchError", verdict: "not-reproduced" } },
+      { refusal: { name: "passkey.storedAddressMismatch", verdict: "not-reproduced" } },
     ],
     [
       "a pinned answer from another account's passkey",
@@ -69,9 +74,9 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "a backup envelope that did not open",
-      () => new PasskeyEnvelopeError("unverified"),
+      () => envelopeUnopened("unverified"),
       "pinned",
-      { code: "backup_envelope_failed", refusal: { name: "PasskeyEnvelopeError" } },
+      { code: "backup_envelope_failed", refusal: { name: "passkey.envelopeUnopened" } },
     ],
     [
       "a passkey set too large to read",
@@ -87,7 +92,7 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "a probe's backup envelope, which no prompt opened",
-      () => new PasskeyEnvelopeError("unverified"),
+      () => envelopeUnopened("unverified"),
       "probe",
       { code: "backup_envelope_failed", refusal: undefined },
     ],
@@ -138,7 +143,7 @@ describe("pinnedMiss", () => {
       false,
       {
         code: "bytag_local_copy_wrong_key",
-        refusal: { name: "StoredAddressMismatchError", verdict: "wrong-key" },
+        refusal: { name: "passkey.storedAddressMismatch", verdict: "wrong-key" },
       },
     ],
     [
@@ -159,7 +164,7 @@ describe("pinnedMiss", () => {
       false,
       {
         code: "passkey_key_mismatch",
-        refusal: { name: "StoredAddressMismatchError", verdict: "not-reproduced" },
+        refusal: { name: "passkey.storedAddressMismatch", verdict: "not-reproduced" },
       },
     ],
   ])("%s", (_l, result, moreKeys, expected) => {

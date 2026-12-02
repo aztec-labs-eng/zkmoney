@@ -34,7 +34,6 @@ import { errorMessage } from "../../../errors/catalog"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/identity/UnlockGate/UnlockGate.copy"
 import { PasskeyRefusal, isPasskeyNotOffered, type RouteRefusal } from "../PasskeyRefusal"
-import { BACKUP_ENVELOPE, STORED_ADDRESS_MISMATCH } from "@obsidion/front-core"
 import { KeyCards } from "../KeyCards"
 import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
 import { useSession } from "../../../session/session"
@@ -256,7 +255,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
-            name: STORED_ADDRESS_MISMATCH,
+            name: "passkey.storedAddressMismatch",
             message: "",
             verdict,
             ...(mac ? { macUpdate: true } : {}),
@@ -265,9 +264,10 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           return
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
-        if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
+        const envelope = e instanceof WalletError && e.code === "passkey.envelopeUnopened"
+        if (isPasskeyPolicyError(e) || envelope) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
-          refuse({ name: e.name, message: errorMessage(e) })
+          refuse({ name: envelope ? e.code : e.name, message: errorMessage(e) })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.

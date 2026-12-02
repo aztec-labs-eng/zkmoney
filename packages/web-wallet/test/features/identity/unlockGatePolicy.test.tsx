@@ -268,11 +268,10 @@ describe("UnlockGate", () => {
     })
 
     it("a chosen key's wrong-key card keeps that key: the phone asks for it, and the exit hides it", async () => {
-      const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+      const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
       const wrongKey = () =>
-        Object.assign(new StoredAddressMismatchError(), {
-          verdict: "wrong-key",
-          observed: { credentialId: "spare", attachment: "platform" },
+        judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", {
+          attachment: "platform",
         })
       const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
       Object.defineProperty(navigator, "userAgent", {
@@ -411,12 +410,12 @@ describe("UnlockGate", () => {
   })
 
   it("a backup record whose envelope did not open shows the wallet's card by name, with a retry", async () => {
-    const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
+    const { envelopeUnopened } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()
     await render()
-    h.unlock.mockRejectedValueOnce(new PasskeyEnvelopeError("decrypt"))
+    h.unlock.mockRejectedValueOnce(envelopeUnopened("decrypt"))
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("PasskeyEnvelopeError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.envelopeUnopened")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
@@ -426,14 +425,14 @@ describe("UnlockGate", () => {
   })
 
   it("a certain wrong-key mismatch shows the wrong-key card: Show passkeys, no retry, the failing credential avoided", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(
-      Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key" }),
+      judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", undefined),
     )
     await render()
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.storedAddressMismatch")
     // This copy would answer a retry again; the way on is another device, picked on the sign-in
     // screen with this credential's row hidden.
     expect(byTestId("unlock-retry")).toBeNull()

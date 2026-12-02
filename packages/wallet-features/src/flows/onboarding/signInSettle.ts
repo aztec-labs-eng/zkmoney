@@ -1,8 +1,6 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
 import { WalletError } from "@obsidion/core/errors"
 import {
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
   type ExtensionAdvice,
   type MismatchVerdict,
   type Observation,
@@ -19,7 +17,6 @@ import {
   REGISTRY_UNANCHORED,
   RESERVED_REGISTRATION,
   SET_UNREAD,
-  STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core/headless"
 import { failureCode, type FailureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
@@ -91,7 +88,7 @@ export const refusalOf = (
   e: Error,
   extra?: Partial<Refusal>,
 ): Refusal => ({
-  name: e.name,
+  name: e instanceof WalletError ? e.code : e.name,
   message: platform.errors.message(e),
   extensionAdvice: extensionAdviceFor(platform, e),
   ...extra,
@@ -103,7 +100,7 @@ export const refusalOf = (
  */
 export const macHelpFor = (
   platform: SettlePlatform,
-  observed: Observation | undefined,
+  observed: Pick<Observation, "attachment" | "recordAaguid"> | undefined,
   lead = false,
 ): Partial<Refusal> =>
   platform.passkey.macCopyMayBeWrong(observed)
@@ -114,9 +111,9 @@ export const macHelpFor = (
 const mismatchCard = (
   platform: SettlePlatform,
   verdict: MismatchVerdict | undefined,
-  observed?: Observation,
+  observed?: Pick<Observation, "attachment" | "recordAaguid">,
 ): Refusal => ({
-  name: STORED_ADDRESS_MISMATCH,
+  name: "passkey.storedAddressMismatch",
   message: "",
   verdict,
   ...macHelpFor(platform, observed, verdict === "wrong-key"),
@@ -243,7 +240,7 @@ export function classifyEntryFailure(
         : { name: PASSKEY_NOT_OFFERED, message: copy.notOffered },
     }
   // A record this browser holds no longer reproduces from this passkey: its verdict picks the copy.
-  if (e instanceof StoredAddressMismatchError)
+  if (e instanceof WalletError && e.code === "passkey.storedAddressMismatch")
     return {
       code: failureCode(e),
       refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
@@ -258,7 +255,8 @@ export function classifyEntryFailure(
   const setUnread = e instanceof WalletError && e.code === "passkey.setUnread"
   if (
     passkey.isRefusal(e) ||
-    (kind !== "probe" && (e instanceof PasskeyEnvelopeError || setUnread))
+    (kind !== "probe" &&
+      ((e instanceof WalletError && e.code === "passkey.envelopeUnopened") || setUnread))
   )
     return {
       code: failureCode(e),

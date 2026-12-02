@@ -21,7 +21,6 @@ import {
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
   SET_UNREAD,
-  STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core"
 import { GateStep } from "../../identity/PhoneSteps"
 import { hasConnectStash } from "@obsidion/wallet-features/connectStash"
@@ -120,7 +119,8 @@ export function EnterAppScreen() {
   if (refusal && !confirming) {
     const notOffered = refusal.name === PASSKEY_NOT_OFFERED
     const laptop = currentDevicePosture() === "laptop"
-    const wrongKey = refusal.name === STORED_ADDRESS_MISMATCH && refusal.verdict === "wrong-key"
+    const wrongKey =
+      refusal.name === "passkey.storedAddressMismatch" && refusal.verdict === "wrong-key"
     const resumeTag = refusal.resumeTag
     // The "what went wrong" list stays where it is the only guidance: a phone's closed prompt (a
     // laptop's own account chooser is the guidance there), or a pinned prompt that matched nothing.

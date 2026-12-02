@@ -459,7 +459,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
       }),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({ code: "passkey.envelopeUnopened", data: { reason: "decrypt" } })
     nothingAdopted(wallet)
     expect(service.isUnlocked()).toBe(false)
   })

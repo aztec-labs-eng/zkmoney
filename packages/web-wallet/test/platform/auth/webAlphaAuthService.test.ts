@@ -4,8 +4,6 @@ import { APPLE_ICLOUD_AAGUID, GPM_AAGUID } from "@obsidion/core/constants"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   type InstalledPasskey,
-  PasskeyEnvelopeError,
-  StoredAddressMismatchError,
   credentialIdHash,
   credentialIdToMetadata,
   parseKeyMetadata,
@@ -2232,9 +2230,9 @@ describe("WebAlphaAuthService backup passkeys", () => {
     const err = await service
       .adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, envelope)))
       .catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(PasskeyEnvelopeError)
     expect(err).toMatchObject({
-      reason: "unverified",
+      code: "passkey.envelopeUnopened",
+      data: { reason: "unverified" },
       observed: { credentialId: backup.credentialId, attachment: "platform" },
     })
     expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
@@ -2259,12 +2257,18 @@ describe("WebAlphaAuthService backup passkeys", () => {
     ceremony.opts.assertOverride = () => backup.credentialId
     await expect(
       service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, elsewhere))),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({
+      code: "passkey.envelopeUnopened",
+      data: { reason: "decrypt" },
+    })
     const rootsPrf = await sealFor(ceremony, root, root.secretKey)
     ceremony.opts.assertOverride = () => backup.credentialId
     await expect(
       service.adoptAccountPasskey(accountOf(rootKey(root), backupKey(backup, rootsPrf))),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({
+      code: "passkey.envelopeUnopened",
+      data: { reason: "decrypt" },
+    })
     expect(h.noteBackupSignIn).toHaveBeenCalledTimes(2)
   })
 
@@ -2409,8 +2413,8 @@ describe("WebAlphaAuthService backup passkeys", () => {
       await recordBackup(await sealFor(ceremony, root, root.secretKey))
       await session()
       await expect(service.unlock(derive, {})).rejects.toMatchObject({
-        name: "PasskeyEnvelopeError",
-        reason: "decrypt",
+        code: "passkey.envelopeUnopened",
+        data: { reason: "decrypt" },
       })
       expect(service.isUnlocked()).toBe(false)
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
@@ -2483,7 +2487,7 @@ describe("WebAlphaAuthService backup passkeys", () => {
       h.noteBackupSignIn.mockClear()
       await expect(
         service.unlock(deriveFor(root, "0xelsewhere", passkeys), {}),
-      ).rejects.toBeInstanceOf(StoredAddressMismatchError)
+      ).rejects.toMatchObject({ code: "passkey.storedAddressMismatch" })
       expect(h.noteBackupSignIn).toHaveBeenCalledTimes(1)
       expect(h.noteBackupSignIn).toHaveBeenCalledWith(testCore().analytics, "failed", {
         backupEligible: true,
@@ -4095,8 +4099,10 @@ describe("WebAlphaAuthService.unlock — verdicts and flights", () => {
       })
       service.clear()
       const err = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect(err).toBeInstanceOf(StoredAddressMismatchError)
-      expect((err as { verdict?: string }).verdict).toBe("not-reproduced")
+      expect(err).toMatchObject({
+        code: "passkey.storedAddressMismatch",
+        data: { verdict: "not-reproduced" },
+      })
     } finally {
       restore()
     }
@@ -4193,14 +4199,11 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      expect(local).toMatchObject({ data: { verdict: "wrong-key" } })
       const steered = await service
         .unlock(deriveFor(created, "0xacct"), { phone: true })
         .catch((e) => e)
-      expect((steered as { verdict?: string }).verdict).toBe("not-reproduced")
-      expect((steered as { observed?: unknown }).observed).toEqual({
-        credentialId: created.credentialId,
-      })
+      expect((steered as { data?: unknown }).data).toEqual({ verdict: "not-reproduced" })
     } finally {
       restore()
     }
@@ -4224,10 +4227,8 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const err = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((err as { observed?: unknown }).observed).toEqual({
-        credentialId: created.credentialId,
-        attachment: "platform",
-        recordAaguid: APPLE_ICLOUD_AAGUID,
+      expect(err).toMatchObject({
+        data: { attachment: "platform", recordAaguid: APPLE_ICLOUD_AAGUID },
       })
     } finally {
       restore()
@@ -4258,7 +4259,7 @@ describe("WebAlphaAuthService steered to the phone", () => {
       })
       service.clear()
       const local = await service.unlock(deriveFor(created, "0xacct")).catch((e) => e)
-      expect((local as { verdict?: string }).verdict).toBe("wrong-key")
+      expect(local).toMatchObject({ data: { verdict: "wrong-key" } })
       await service.unlock(deriveFor(created, "0xacct"), { phone: true })
       expect((await service.getSecretKey())?.toString()).toBe(created.secretKey.toString())
     } finally {

@@ -2,7 +2,7 @@
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { PasskeyEnvelopeError } from "@obsidion/front-core"
+import { envelopeUnopened } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
@@ -245,7 +245,7 @@ describe("the cards' ways on", () => {
   it.each([
     ["an unconfirmed record", unknownResult({ addresses: [FOUND.l2Address] })],
     ["a policy refusal", new PhoneRequiredError()],
-    ["a backup envelope that did not open", new PasskeyEnvelopeError("unverified")],
+    ["a backup envelope that did not open", envelopeUnopened("unverified")],
   ])("%s keeps a retry that pins again with no second read", async (_l, outcome) => {
     const { flow, io, lastEntry, entered } = await found()
     if (outcome instanceof Error) io.enterWithPasskey.mockRejectedValueOnce(outcome)

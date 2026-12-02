@@ -25,6 +25,7 @@ import {
   generationAddresses,
   generationFactories,
   isUnsettled,
+  judgedMismatch,
   type MismatchVerdict,
   type Observation,
   type OnboardingKeys,
@@ -32,7 +33,6 @@ import {
   type KeyedSession,
   type PageChainCore,
   type PageIdentityConfig,
-  PasskeyEnvelopeError,
   type RegistrationConfig,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -45,7 +45,6 @@ import {
   type SignInAuth,
   type SignInChain,
   type SignInStep,
-  StoredAddressMismatchError,
   type SignupStash,
   type TicketDeviceKeys,
   type TicketSignupStash,
@@ -266,7 +265,7 @@ async function backupNamedByHandle(
     return await recovered.adopt({ account, l2Address, keys })
   } catch (err) {
     const refusal =
-      err instanceof PasskeyEnvelopeError
+      err instanceof WalletError && err.code === "passkey.envelopeUnopened"
         ? "envelope"
         : err instanceof WalletError && err.code === "passkey.hintedKeyMismatch"
         ? "key-mismatch"
@@ -644,10 +643,10 @@ async function enterOnce(
     step = await signIn(chain, { ...recovered, names }, active)
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
-    if (!(err instanceof StoredAddressMismatchError)) throw err
+    if (!(err instanceof WalletError && err.code === "passkey.storedAddressMismatch")) throw err
     verdict = auth.mismatchVerdict(recovered)
     // The plain path shows the card from the thrown error; the hinted path from the result.
-    if (!options.hints) throw Object.assign(err, { verdict, observed })
+    if (!options.hints) throw judgedMismatch(err, verdict, observed)
     step = { kind: "unknown" }
     storedAddressMismatch = true
   }

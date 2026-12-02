@@ -1065,11 +1065,11 @@ ids a prompt names come from `candidateCredentialIds`, and the credential that a
 raw id first, then by hash (`answeringKey`). The sdk composes the bytes behind the prefix in one
 place (`backupKeyPayload`), so the install, the intent check and the record verification agree.
 
-The opener refuses with `PasskeyEnvelopeError`: `version` for an unknown layout, `decrypt` for a
-wrong key, account or credential, `unverified` for an assertion without user verification. The
-wallet shows "This passkey can't open the wallet on this device. Use another one.", keeps no
-record, and reports the attempt with the reason `backup_envelope` on the passkey ceremony event and
-the failure code `backup_envelope_failed`.
+The opener refuses with `passkey.envelopeUnopened`, its reason in `data.reason`: `version` for an
+unknown layout, `decrypt` for a wrong key, account or credential, `unverified` for an assertion
+without user verification. The wallet shows "This passkey can't open the wallet on this device.
+Use another one.", keeps no record, and reports the attempt with the reason `backup_envelope` on
+the passkey ceremony event and the failure code `backup_envelope_failed`.
 
 **The ciphertext is public and permanent.** Anyone can read every envelope on the account, and
 nothing removes one. Three things stay apart: removing a backup key from the L1 account (no removal

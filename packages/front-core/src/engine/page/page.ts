@@ -692,8 +692,8 @@ export interface SignupAuth extends AlphaAuthService {
 export interface AuthErrors {
   /** A stored-address mismatch's verdict. */
   mismatchVerdict(error: unknown): MismatchVerdict | undefined
-  /** The observation a recovery's error carries. */
-  observed(error: unknown): Observation | undefined
+  /** How the passkey behind a stored-address mismatch was reached. */
+  observed(error: unknown): Pick<Observation, "attachment" | "recordAaguid"> | undefined
 }
 
 /** A signing client over the front's connected L1 wallet, on the chain a call asked for. */

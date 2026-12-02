@@ -21,7 +21,6 @@ import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useStore } from "@obsidion/front-core/react"
 import {
-  STORED_ADDRESS_MISMATCH,
   GRANTED_REGISTRATION,
   RESERVED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
@@ -32,7 +31,6 @@ import {
   NOT_REPRODUCED_HERE,
   DIFFERENT_PASSKEY,
   INCONCLUSIVE,
-  BACKUP_ENVELOPE,
   SET_UNREAD,
   type RouteRefusal,
 } from "@obsidion/front-core"
@@ -108,9 +106,9 @@ export const isPasskeyNotOffered = (error: unknown): boolean =>
 /** The wallet's own refusals beside the shared rows: raised by onboarding, keyed by name like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
-  PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  "PasskeyMismatchError": { title: "This passkey opens a different account", retry: true },
   // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
-  NotAllowedError: { title: "The passkey prompt was closed", retry: true },
+  "NotAllowedError": { title: "The passkey prompt was closed", retry: true },
   // The screen writes the messages of the by-tag rows: they name the tag and the device.
   [PASSKEY_NOT_OFFERED]: { title: "Your passkey wasn't offered", retry: true },
   [NO_PASSKEY_RECORDED]: { title: "No passkey recorded for this tag", retry: false },
@@ -121,7 +119,7 @@ const WALLET_ROWS: Record<string, RefusalRow> = {
   // Retry reopens the browser's prompt, where the right passkey or another device is picked.
   [DIFFERENT_PASSKEY]: { title: "This passkey opens a different account", retry: true },
   [INCONCLUSIVE]: { title: "Couldn't confirm this passkey", retry: true },
-  [BACKUP_ENVELOPE]: {
+  "passkey.envelopeUnopened": {
     title: "Couldn't open the wallet with this passkey",
     retry: true,
     message: "This passkey can't open the wallet on this device. Use another one.",
@@ -147,7 +145,7 @@ export function refusalFor(
   error: { name: string; macPhone?: boolean },
   verdict?: MismatchVerdict,
 ): RefusalRow {
-  if (error.name === STORED_ADDRESS_MISMATCH && verdict) {
+  if (error.name === "passkey.storedAddressMismatch" && verdict) {
     return verdict === "wrong-key" && error.macPhone ? MAC_WRONG_KEY_COPY : MISMATCH_COPY[verdict]
   }
   return sharedRefusalFor(error, WALLET_ROWS)
