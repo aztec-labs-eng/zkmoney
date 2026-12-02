@@ -1273,6 +1273,9 @@ importers:
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
