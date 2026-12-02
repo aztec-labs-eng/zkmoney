@@ -11,6 +11,7 @@ import { getAddress, type Address, type Hex, type PublicClient } from "viem"
 import { sipaFactoryFor, sipaGenerationOf } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  RAIL_REGISTERED,
   assertSubsidySweepsSipa,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -42,7 +43,6 @@ import {
   predictSipaCandidate,
   type SipaDiscovery,
   type SipaKeys,
-  RAIL_REGISTERED,
   noteSubscribed,
   getOxideToken,
   requireTupleField,

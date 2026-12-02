@@ -1,4 +1,5 @@
 /** Guards: sponsored spends wait out a backup passkey's switch and balance move. */
+import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -31,11 +32,6 @@ vi.mock("../../../../wallet-features/src/flows/registration/useSponsoredRailPend
 }))
 vi.mock("../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen", () => ({
   ContactDetailScreen: () => <div>contact page</div>,
-}))
-const { showErrorModal } = vi.hoisted(() => ({ showErrorModal: vi.fn() }))
-vi.mock("../../../src/errors/errorModal", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/errors/errorModal")>()),
-  showErrorModal,
 }))
 
 const { ActionGate, ContactRoute } = await import("../../../src/App")
@@ -74,7 +70,7 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     openTestSession({ backupRotations: rotations })
     await setIdentity({ address: TWO_KEY, handle: "taga" })
     setUpgradeStatus({ state: "none", registration: false })
-    showErrorModal.mockReset()
+    vi.mocked(testErrors().report).mockClear()
     host = document.createElement("div")
     document.body.appendChild(host)
     root = pageRoot(host)
@@ -160,9 +156,10 @@ describe("sponsored spends during a backup passkey's balance move", () => {
       act(() => guard(action, run))
     }
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledTimes(5)
-    expect(showErrorModal).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledTimes(5)
+    expect(testErrors().report).toHaveBeenLastCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     act(() => guard("deposit", run))
     expect(run).toHaveBeenCalledOnce()
@@ -185,8 +182,9 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     const run = vi.fn()
     act(() => guard("savings", run))
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Finish adding your backup passkey" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.savingsWaits" }),
+      "action:wait",
     )
     await save(record({ phase: "rerooted", reroot: { switched: true } }))
     await setIdentity({ address: TWO_KEY, handle: "taga" })
@@ -206,8 +204,9 @@ describe("sponsored spends during a backup passkey's balance move", () => {
     const run = vi.fn()
     act(() => pause(run))
     expect(run).not.toHaveBeenCalled()
-    expect(showErrorModal).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Moving your balance" }),
+    expect(testErrors().report).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "backupPasskey.balanceMoving" }),
+      "action:wait",
     )
     await save(record({ phase: "done" }))
     act(() => pause(run))

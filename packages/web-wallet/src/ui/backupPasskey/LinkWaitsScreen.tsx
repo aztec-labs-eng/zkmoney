@@ -1,7 +1,9 @@
 import { useNavigate } from "react-router-dom"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { ActionWaitScreen } from "../parts/ActionWaitScreen"
-import { linkWaitsCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+
+const { title, words } = errorCatalog["backupPasskey.linkWaits"]
 
 /** Shown in place of a new paylink while a backup passkey add has yet to switch the account. */
 export function LinkWaitsScreen() {
@@ -9,8 +11,8 @@ export function LinkWaitsScreen() {
   return (
     <ActionWaitScreen
       testId="link-waits"
-      title={linkWaitsCopy.title}
-      message={linkWaitsCopy.message}
+      title={title}
+      message={words}
       action={<PrimaryGradientButton title="Open Settings" onClick={() => navigate("/settings")} />}
     />
   )

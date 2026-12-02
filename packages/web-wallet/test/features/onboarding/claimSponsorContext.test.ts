@@ -38,14 +38,12 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { getContractAddress, type Address } from "viem"
 import {
-  RAIL_REGISTRATION_BROADCAST,
-  RAIL_REGISTERED,
   buildClaimSubscribeWitness,
   deriveBootstrapKey,
   registrationKeyProof,
   claimSponsorContext,
 } from "@obsidion/front-core"
-import { railByName } from "@obsidion/sdk"
+import { RAIL_REGISTRATION_BROADCAST, RAIL_REGISTERED, railByName } from "@obsidion/sdk"
 import { errorMessage } from "../../../src/errors/catalog"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
