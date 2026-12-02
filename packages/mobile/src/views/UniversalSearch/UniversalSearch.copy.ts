@@ -14,14 +14,14 @@ export const copy = {
     send: "send 10 to @{tag}",
     /** With no contact yet, the tag is left to the person. */
     sendAnyone: "send 10 to @…",
-    /** Proposed: a typed request, which makes a request link. */
+    /** A typed request, which makes a request link. */
     request: "request 20",
     withdraw: "withdraw 20 to {name}",
-    /** Proposed: with saved wallets but none with a name to type. It lists them all. */
+    /** With saved wallets but none with a name to type. It lists them all. */
     withdrawAny: "withdraw 20",
-    /** Proposed: finds the contact. */
+    /** Finds the contact. */
     person: "@{tag}",
-    /** Proposed: a setting's words, which find Settings. */
+    /** A setting's words, which find Settings. */
     setting: "hide balance",
   },
 }
