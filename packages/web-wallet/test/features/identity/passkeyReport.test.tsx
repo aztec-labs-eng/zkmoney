@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { pageRoot } from "../../support/page"
 import { testAnalytics } from "../../support/analytics"
+import { passkeyDiagnosticsText } from "@obsidion/passkey-web"
 
 // Before the report's endpoint is read.
 vi.hoisted(() => vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.zk.test"))
@@ -59,15 +60,24 @@ const refusal = (): RouteRefusal => {
 
 describe("a passkey refusal's report actions", () => {
   it("copy the snapshot and send it under the reference the sheet shows, with no account and no analytics answer", async () => {
-    await act(async () => root.render(<PasskeyRefusal error={refusal()} onRetry={() => {}} />))
+    const shownRefusal = refusal()
+    await act(async () => root.render(<PasskeyRefusal error={shownRefusal} onRetry={() => {}} />))
     expect(byTestId("passkey-report-reference")).toBeNull()
 
     await act(async () => byTestId("passkey-copy-details")!.click())
     const shown = byTestId("passkey-report-reference")!.textContent!
     const reference = /[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}/.exec(shown)![0]
-    expect(copied).toHaveLength(1)
-    expect(copied[0]).toContain(`reference: ${reference}`)
-    expect(copied[0]).toContain("outcome.error.name: NotAllowedError")
+    const snapshot = testAnalytics().passkeys.tracker.diagnostics(shownRefusal)
+    expect(snapshot.reference).toBe(reference)
+    expect(snapshot.outcome.error).toMatchObject({ name: "NotAllowedError" })
+    // Copied at once: the capability reads had not answered yet, so the text says pending.
+    const pending = { state: "pending" } as const
+    expect(copied).toEqual([
+      passkeyDiagnosticsText({
+        ...snapshot,
+        capabilities: { clientCapabilities: pending, platformAuthenticator: pending },
+      }),
+    ])
 
     await act(async () => byTestId("passkey-send-report")!.click())
     // The report reads its frames before it posts.

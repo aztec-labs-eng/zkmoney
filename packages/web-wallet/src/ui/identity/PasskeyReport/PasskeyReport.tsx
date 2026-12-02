@@ -5,6 +5,7 @@ import { useAnalytics } from "../../../lib/analytics"
 import { reportEnv } from "../../../errors/errorModal"
 import { sendErrorReport } from "../../../errors/shareErrorReport"
 import { useSubmit, writeClipboard } from "../../parts/hooks"
+import styles from "./PasskeyReport.module.css"
 
 /**
  * Copy details and Send report under a passkey refusal or failure: the passkey snapshot of the
@@ -36,8 +37,8 @@ export function PasskeyReport({
     sendErrorReport({ ...report, env: reportEnv(tracker), diagnostics: snapshot() }, analytics),
   )
   return (
-    <div className="ww-passkey-report" data-testid="passkey-report-actions">
-      <div className="ww-passkey-report__actions">
+    <div className={styles.report} data-testid="passkey-report-actions">
+      <div className={styles.actions}>
         <button
           type="button"
           className="zkm-btn-reset ww-invite__link ww-escape__report"
