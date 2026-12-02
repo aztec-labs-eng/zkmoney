@@ -29,3 +29,15 @@ resource "aws_ssm_parameter" "auth_web_fact" {
   type  = "String"
   value = each.value
 }
+
+resource "aws_ssm_parameter" "desktop_download_web_fact" {
+  for_each = {
+    "bucket"              = module.desktop_download_web.bucket_id
+    "distribution-id"     = module.desktop_download_web.distribution_id
+    "distribution-domain" = module.desktop_download_web.distribution_domain
+  }
+
+  name  = "/obsidion/${var.environment}/facts/static-sites/desktop-download-web/${each.key}"
+  type  = "String"
+  value = each.value
+}

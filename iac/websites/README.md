@@ -24,6 +24,12 @@ The certificate covers every apex host. A name and its wildcard share one ACM va
 
 Auth is production-only; a staging plan proposes no auth resources. It serves the WebAuthn related-origins document and the app association files from a private versioned bucket. It reads the existing issued `*.zk.money` certificate in `us-east-1` without managing it; HTTP/2 matches the other distributions sharing it. The response headers policy keeps public CORS and HSTS. The `auth_web` output is null on staging.
 
+## Download and docs
+
+`desktop-download-web.tf` hosts `packages/desktop-download-web` on both tiers through `static-site`: `download.<domain>` and `docs.<domain>` share one bucket and distribution, under the tier's existing wildcard certificate. `function/desktop-download-web.js` maps the docs host's `/` to `/docs/index.html`, a path ending in `/` to its `index.html`, and a last segment without a `.` to its `/index.html`. Any missing key, a hashed asset included, serves `/not-found.html` with HTTP 404. DNS still points at Vercel; this root creates no records for these hosts.
+
+Run the state migration below from the consolidation commit, before these resources exist in code; its no-change acceptance plans do not hold here. After it, this root's first plan on each tier adds only the download and docs resources.
+
 ## State migration
 
 This root replaces the `apex` and `static-sites` roots and takes the `auth` CNAME from `accounts/prod`. Do not apply this root or `accounts/prod` until state ownership has been transferred. Before starting:
