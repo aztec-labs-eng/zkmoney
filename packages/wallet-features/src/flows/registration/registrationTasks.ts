@@ -4,12 +4,17 @@
  */
 import { WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
+import { TransactionReceiptNotFoundError, type PublicClient } from "viem"
 import {
   currentRegistration,
+  derived,
   isRegistrationEscalated,
+  L1_RECEIPT_POLL_MS,
   loadRecords,
+  registrationPayment,
   selectPendingEntry,
   selectSipaDeposit,
+  submissionGone,
   task,
   valueOf,
   within,
@@ -24,6 +29,7 @@ import {
   type Session,
   type SipaDeposit,
   type SipaDeposits,
+  type SubmittedTx,
   type Task,
   type TransferScanDeps,
   type WalletIdentity,
@@ -172,6 +178,51 @@ export function registrationRefunds(own: {
         loadRecords(own.sipaDeposits.view),
       ]).then(([records]) => Promise.all(records.map((r) => own.recovery.reconcile(r))))
       await within(reconciled, "registrationRefunds", { signal })
+    },
+  })
+}
+
+/** A funding transfer the record saved and still checks: not yet funded, swept or refunded. */
+const savedFunding = (record: PendingRegistrationRecord) =>
+  registrationPayment(record.sipaAddress, record, { status: "none" }) === "check"
+
+/**
+ * Clears each funding transfer an earlier build saved once the chain shows it never lands: replaced,
+ * dropped or reverted. That build's pay block saved the hash and dropped its send hold before the
+ * receipt, so Home's sheet holds new funding while one is saved. It reads L1 only while one is.
+ */
+export function registrationSavedFunding(own: {
+  registrations: Pick<RegistrationStore, "view" | "apply">
+  l1Client(): Pick<PublicClient, "getTransaction" | "getTransactionCount" | "getTransactionReceipt">
+  now(): number
+}): Task {
+  const { registrations } = own
+  const settle = async (record: PendingRegistrationRecord, tx: SubmittedTx) => {
+    const client = own.l1Client()
+    const learned = (known: SubmittedTx) =>
+      registrations.apply(record.sipaAddress, { type: "fundingSubmitted", tx: known })
+    const gone =
+      (await submissionGone(client, tx, learned, own.now())) ||
+      (await client.getTransactionReceipt({ hash: tx.txHash }).then(
+        (receipt) => receipt.status !== "success",
+        (e: unknown) => {
+          if (e instanceof TransactionReceiptNotFoundError) return false
+          throw e
+        },
+      ))
+    if (gone)
+      await registrations.apply(record.sipaAddress, { type: "submissionFailed", txHash: tx.txHash })
+  }
+  return task("registrationSavedFunding", {
+    needs: {},
+    when: derived([registrations.view], ({ records }) => records.some(savedFunding)),
+    every: L1_RECEIPT_POLL_MS,
+    whenHidden: "pause",
+    backoff: { baseMs: L1_RECEIPT_POLL_MS, maxMs: 300_000 },
+    async run({ signal }) {
+      const saved = registrations.view.get().records.filter(savedFunding)
+      const settled = Promise.all(saved.map((r) => settle(r, r.submittedFunding!)))
+      await within(settled, "registrationSavedFunding", { signal })
     },
   })
 }

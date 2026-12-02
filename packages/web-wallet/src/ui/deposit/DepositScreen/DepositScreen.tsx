@@ -115,6 +115,7 @@ import { fmt, fmtNodes } from "../../../lib/fmt"
 import { spottedFunds } from "@obsidion/wallet-features/deposit/DepositScreen/spottedFunds"
 import depositCopy from "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
+import walletSendCopy from "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
 import styles from "./DepositScreen.module.css"
 import type { DepositStart } from "@obsidion/wallet-features/deposit/depositStart"
 import { useDepositTokensRead } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
@@ -284,8 +285,10 @@ function DepositScreenBody({
   const shown = target ? target.address : deposit
   const withheld = !!shown?.withheld
   const paused = !!shown?.paused
-  // Nothing copies, scans or funds an address that waits on its broadcast or on paused registrations.
-  const unoffered = withheld || paused
+  const sending = !!shown?.sending
+  // Nothing copies, scans or funds an address that waits on its broadcast, on paused registrations,
+  // or on a transfer this wallet sent it.
+  const unoffered = withheld || paused || sending
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [refreshing, setRefreshing] = useState(false)
@@ -304,7 +307,7 @@ function DepositScreenBody({
   // ends the hold. A close whose clear failed still closes; the saved hold reopens it on the next visit.
   const { hold, unresolved, arrived: arrivedShown } = selectDepositHold(screen, saved, records)
   // Nothing new is offered while the saved holds are still being read.
-  const offering = depositsOffered(hold)
+  const offering = depositsOffered(hold) && !sending
   const stored = sent
     ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
     : undefined
@@ -765,7 +768,15 @@ function DepositScreenBody({
       <p>{pausedCopy.notice}</p>
     </div>
   )
-  const shownCoin = (!owed || tagConfirmed) && !claimingBlock && !holdBlock && !pausedBlock
+  // A transfer this wallet sent the address may still land: nothing new is asked until it does.
+  const sendingBlock = sending && (
+    <div className="ww-deposit__unresolved" role="status" data-testid="deposit-transfer-pending">
+      <b>{walletSendCopy.stages.confirming}</b>
+      <p>{depositCopy.hold.paused}</p>
+    </div>
+  )
+  const shownCoin =
+    (!owed || tagConfirmed) && !claimingBlock && !holdBlock && !pausedBlock && !sendingBlock
 
   /** In the deposit modal the sheet goes back to the step before it and closes the modal. */
   type InFlow = {
@@ -1093,7 +1104,7 @@ function DepositScreenBody({
               </button>
             )
           }
-          status={claimingBlock || holdBlock || pausedBlock || undefined}
+          status={claimingBlock || holdBlock || pausedBlock || sendingBlock || undefined}
           canContinue={shownCoin && offering && !(busy && !shown)}
           onContinue={() => openSheet(token)}
           onClose={closeFlow}
@@ -1292,7 +1303,7 @@ function DepositScreenBody({
           intent={entry.intent}
           fundReady={fee != null && !(claiming && !target) && !unoffered}
           addressReady={!(busy && !shown)}
-          status={claimingBlock || holdBlock || pausedBlock || undefined}
+          status={claimingBlock || holdBlock || pausedBlock || sendingBlock || undefined}
           privacyRows={
             <>
               {feeRow}
