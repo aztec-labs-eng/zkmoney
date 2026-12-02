@@ -8,11 +8,10 @@ import android.util.Log
 import java.io.File
 import java.util.Locale
 import java.util.UUID
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
+import java.util.concurrent.Executors
 import kotlinx.coroutines.suspendCancellableCoroutine
 
-/** The native prover's one entry point, in `libzkm_prover_v6.so` (packages/mobile-prover). */
+/** The native prover's entry points, in `libzkm_prover_v6.so` (packages/mobile-prover). */
 internal object ZkmProverV6 {
   /** Null when the proof was written, else the reason it was not. */
   @JvmStatic external fun prove(
@@ -21,6 +20,12 @@ internal object ZkmProverV6 {
     crsDir: String,
     lowMemory: Boolean,
   ): String?
+
+  /** Adds one step to a streamed proof. Null on success, else the reason, which ends the proof. */
+  @JvmStatic external fun step(stepPath: String, crsDir: String, first: Boolean): String?
+
+  /** Proves a streamed proof's steps into `outDir`, and ends it. Null on success, else the reason. */
+  @JvmStatic external fun finish(outDir: String): String?
 }
 
 /**
@@ -58,9 +63,10 @@ internal object ChonkProver {
   /**
    * Normal mode on every phone: barretenberg 6.0.0's low memory mode takes as much memory as normal
    * mode, and more time (docs/mobile/native-prover.md, "Parity test"). A debug build takes
-   * `--ez ZKMProverLowMemory true` on the launch intent instead.
+   * `--ez ZKMProverLowMemory true` on the launch intent instead. Streamed proofs take normal mode,
+   * so the page proves in one go while low memory mode is on.
    */
-  private fun lowMemory(context: Context, launch: android.content.Intent?): Boolean =
+  fun lowMemory(context: Context, launch: android.content.Intent?): Boolean =
     WalletEngineModule.debuggable(context) &&
       launch?.getBooleanExtra("ZKMProverLowMemory", false) == true
 
@@ -80,14 +86,12 @@ internal object ChonkProver {
   suspend fun prove(context: Context, launch: android.content.Intent?, steps: ByteArray): Proof {
     val low = lowMemory(context, launch)
     return suspendCancellableCoroutine { continuation ->
-      // A thread the runtime makes has about 1 MB of stack; barretenberg's command line proves on 8.
-      Thread(null, {
-        runCatching { proveLogged(context, steps, low) }
-          .onSuccess { continuation.resume(it) }
-          .onFailure { continuation.resumeWithException(it) }
-      }, "zkm-prover", 8L shl 20).start()
+      proverThread { continuation.resumeWith(runCatching { proveLogged(context, steps, low) }) }.start()
     }
   }
+
+  /** A thread the runtime makes has about 1 MB of stack. Barretenberg's command line proves on 8. */
+  private fun proverThread(body: Runnable) = Thread(null, body, "zkm-prover", 8L shl 20)
 
   /** A release build logs how each proof went, as iOS does, and never what it proved. */
   private fun proveLogged(context: Context, steps: ByteArray, low: Boolean): Proof {
@@ -130,7 +134,7 @@ internal object ChonkProver {
       val inputs = File(run, "steps.msgpack").apply { writeBytes(steps) }
       val out = File(run, "out")
       ZkmProverV6.prove(inputs.path, out.path, crs.path, low)?.let { throw Failed("framework", it) }
-      return Proof(File(out, "proof").readBytes(), File(out, "proof.compressed").readBytes())
+      return readProof(out)
     } finally {
       run.deleteRecursively()
     }
@@ -150,6 +154,74 @@ internal object ChonkProver {
       }
     }
   }
+
+  /** Runs a streamed proof's steps and its finish one at a time, in the order they were sent. */
+  private val streamThread = Executors.newSingleThreadExecutor { proverThread(it) }
+
+  /** The open streamed proof's folder, and when its first step arrived. Only `streamThread` touches them. */
+  private var streamFolder: File? = null
+  private var streamStarted = 0L
+
+  /** Adds one step, which the page's `serializePrivateExecutionSteps` wrote as a list of one. */
+  suspend fun step(context: Context, step: ByteArray, first: Boolean): Unit = onStreamThread {
+    val crs = crs(context)
+    if (first) {
+      streamFolder?.deleteRecursively()
+      streamFolder = File(work(context), UUID.randomUUID().toString()).apply { mkdirs() }
+      streamStarted = SystemClock.elapsedRealtime()
+      seed(context, crs.apply { mkdirs() })
+      Log.i(TAG, "streamed proof started")
+    }
+    val folder = streamFolder ?: throw Failed("stream", "no streamed proof is open")
+    try {
+      val file = File(folder, "step.msgpack").apply { writeBytes(step) }
+      val reason = ZkmProverV6.step(file.path, crs.path, first)
+      file.delete()
+      if (reason != null) throw Failed("stream step", reason)
+    } catch (e: Exception) {
+      // A failed step ends the streamed proof, as it does in the library.
+      streamFolder = null
+      folder.deleteRecursively()
+      throw e
+    }
+  }
+
+  /** Proves the streamed steps, after every step sent before this call. */
+  suspend fun finish(context: Context): Proof = onStreamThread {
+    val folder = streamFolder ?: throw Failed("stream", "no streamed proof is open")
+    streamFolder = null
+    try {
+      val started = SystemClock.elapsedRealtime()
+      val out = File(folder, "out")
+      ZkmProverV6.finish(out.path)?.let { throw Failed("stream finish", it) }
+      val now = SystemClock.elapsedRealtime()
+      Log.i(
+        TAG,
+        String.format(
+          Locale.ROOT,
+          "streamed proof ok, finish took %.2f s, %.2f s since the first step",
+          (now - started) / 1000.0,
+          (now - streamStarted) / 1000.0,
+        ),
+      )
+      readProof(out)
+    } finally {
+      folder.deleteRecursively()
+    }
+  }
+
+  /** Runs `body` on `streamThread`, after every streamed message before it, and logs a failure. */
+  private suspend fun <T> onStreamThread(body: () -> T): T = suspendCancellableCoroutine { continuation ->
+    streamThread.execute {
+      val result = runCatching(body)
+      result.exceptionOrNull()?.let { Log.w(TAG, "streamed proof failed at ${(it as? Failed)?.step ?: "files"}") }
+      continuation.resumeWith(result)
+    }
+  }
+
+  /** The proof the library wrote to `out`, in its two forms. */
+  private fun readProof(out: File) =
+    Proof(File(out, "proof").readBytes(), File(out, "proof.compressed").readBytes())
 
   /** The CRS folder's files by name, with their sizes. */
   private fun files(folder: File): Map<String, Long> =

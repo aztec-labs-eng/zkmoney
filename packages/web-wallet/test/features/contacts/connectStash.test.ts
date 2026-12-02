@@ -269,23 +269,31 @@ describe("confirmConnect", () => {
   })
 
   it.each([
-    ["an undeliverable", async () => ({ ok: false, reason: "recipient-not-reachable" })],
+    [
+      "an undeliverable",
+      async () => ({ ok: false, reason: "recipient-not-reachable" }),
+      /connect-?back undeliverable/i,
+    ],
     [
       "a throwing",
       async () => {
         throw new Error("network down")
       },
+      /^\[messaging\.failed\]$/,
     ],
-  ])("%s send still reports the contact as added, and is logged", async (_, sendConnectBack) => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-    const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
-    const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
-    await settle()
-    expect(result.kind).toBe("added")
-    expect(contacts).toHaveLength(1)
-    expect(warn.mock.calls.some(([msg]) => /connect-?back/i.test(String(msg)))).toBe(true)
-    warn.mockRestore()
-  })
+  ])(
+    "%s send still reports the contact as added, and is logged",
+    async (_, sendConnectBack, logged) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const preview = await previewOf(stashToPayload({ hash: `#${packet()}` }))
+      const result = await confirmConnect(preview, confirmDeps({ sendConnectBack }))
+      await settle()
+      expect(result.kind).toBe("added")
+      expect(contacts).toHaveLength(1)
+      expect(warn.mock.calls.some(([msg]) => logged.test(String(msg)))).toBe(true)
+      warn.mockRestore()
+    },
+  )
 
   it("a pending-handshake confirm navigates by the pending row's id", async () => {
     const preview = await previewOf(

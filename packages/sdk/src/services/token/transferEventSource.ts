@@ -12,7 +12,11 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import type {
+  LazySyncTarget,
+  ObsidionWallet,
+  SnapshotOpts,
+} from "../../obsidion/ObsidionWallet.js"
 import type { PrivateEvent } from "@aztec-labs/aztec.js/wallet"
 import {
   decodeTransferMeta,
@@ -66,14 +70,20 @@ export interface WalletSyncSnapshot extends WalletBalanceRead {
 }
 
 export interface WalletSyncSource extends TransferEventSource {
-  /** `assumeSynced` reads at PXE's current anchor, for a later range of an already-synced pass. */
+  /** Reads at one anchor; see `SnapshotOpts` for how the read syncs first. */
   readSnapshot(
     fromBlock: number,
     toBlockExclusive: number,
-    opts?: { assumeSynced?: boolean },
+    opts?: SnapshotOpts,
   ): Promise<WalletSyncSnapshot>
-  /** The balances alone, on one sync. */
+  /** The balances alone, at the newest block: a caller asks after a change it expects to see. */
   readBalanceSnapshot(): Promise<WalletBalanceRead & { anchorBlock: number }>
+  /**
+   * Syncs a payment's other contracts in the background at the current anchor, once per anchor
+   * (see `ObsidionWallet.warmContractSyncs`). Call it once a pass ends: the PXE runs one operation
+   * at a time, so a warm-up mid-pass delays the pass's own reads.
+   */
+  warm?(): void
 }
 
 export interface TransferEventSource {
@@ -148,6 +158,8 @@ export function createWalletSyncSource(deps: {
   readBalances: () => Promise<WalletBalanceRead>
   /** Stores the token's immutables in this PXE. Reading its events runs its sync, which needs them. */
   prepareToken: () => Promise<void>
+  /** What `warm` syncs: the contracts a payment runs beyond the token the scan syncs, in order. */
+  warmContracts?: () => readonly LazySyncTarget[]
 }): WalletSyncSource {
   return {
     ...createTransferEventSource(deps),
@@ -174,8 +186,13 @@ export function createWalletSyncSource(deps: {
       }
     },
     async readBalanceSnapshot() {
-      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances)
+      const { value, anchorBlock } = await deps.wallet.getSnapshot(deps.readBalances, {
+        fresh: true,
+      })
       return { ...value, anchorBlock }
+    },
+    warm() {
+      if (deps.warmContracts) void deps.wallet.warmContractSyncs(deps.warmContracts())
     },
   }
 }

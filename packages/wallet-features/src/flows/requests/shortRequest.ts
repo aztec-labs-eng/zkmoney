@@ -5,13 +5,13 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
   type Page,
   type ReceiveCode,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   base64UrlToBytes,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -126,7 +126,8 @@ export async function publishCode(
   } catch (e) {
     if (!(e instanceof TxInFlightError)) throw e
     const ended = await operationEnded(operations, (r) => r.operationId === operationId)
-    if (ended.state === "failed") throw new WalletError("tx.failed", ended.error ?? "dropped")
+    if (ended.state === "failed")
+      throw new WalletError("tx.failed", ended.failure?.code ?? ended.cause ?? "dropped")
   }
 }
 

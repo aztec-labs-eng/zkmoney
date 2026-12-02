@@ -6,14 +6,20 @@ import type {
   RotationFlowDeps,
   SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { createBackupRotations, persistedRotation } from "../../../src/engine/backup/backupRotations"
+import { persistedRotation } from "../../../src/engine/backup/backupRotations"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
-import { PLAN, signedRecord, storedRotation, word } from "../../__test-helpers__/backupRotation"
+import {
+  PLAN,
+  seededRotations,
+  signedRecord,
+  storedRotation,
+  word,
+} from "../../__test-helpers__/backupRotation"
 
 /** The rotations over `entries`: a reopen over the same entries is a reload. */
 export const reopen = (entries: Map<string, string>) =>
-  createBackupRotations({ db: openDatabase(memoryBackend(entries)) })
+  seededRotations(openDatabase(memoryBackend(entries)))
 
 export const VERIFIED = { verdict: "verified" } as unknown as PersistedRotationVerdict
 export const CORRUPT: PersistedRotationVerdict = { verdict: "corrupt", reason: "the signature" }
@@ -35,10 +41,11 @@ export const receipt = (status: TxStatus, reverted = false, block = 9) => ({
 })
 
 /** The deposit address's balance at the latest block and at the settled one. */
-export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint) =>
-  (deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
+export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint): void => {
+  ;(deps.l1.sipaBalance as ReturnType<typeof vi.fn>).mockImplementation(
     async (_sipa: string, at?: unknown) => (at === "latest" ? latest : settled),
   )
+}
 
 export interface World {
   clock: { t: number }

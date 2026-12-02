@@ -234,6 +234,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       tag,
       network,
       nodeUrl: ctx.nodeUrl,
+      links: ctx.page.platform.links,
       contacts: book,
       chainClock: ctx.page.chainClock,
     })
@@ -248,6 +249,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       running: session.operations.running,
+      seconds: ctx.page.seconds,
       activity,
       notifications,
       contacts,

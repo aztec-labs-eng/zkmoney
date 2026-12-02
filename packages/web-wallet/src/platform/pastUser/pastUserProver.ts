@@ -6,7 +6,6 @@ import { WalletError } from "@obsidion/core/errors"
 import { zeroAddress } from "viem"
 import type { PageIdentityConfig } from "@obsidion/front-core"
 import { iosSettings } from "../barretenberg"
-import { NotPastUserError } from "./pastUserProof"
 import type { PastUserProofReply, PastUserProofRequest } from "./pastUserProof.worker"
 
 type ServiceConfig = Pick<PageIdentityConfig, "accountServiceUrl">
@@ -36,7 +35,7 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
       if (data.ok) resolve(data)
       else {
         console.error("[past-user] worker failed:", data.error)
-        reject(data.notPastUser ? new NotPastUserError() : new WalletError("unknown", data.error))
+        reject(new WalletError(data.notPastUser ? "pastUser.notListed" : "unknown", data.error))
       }
     }
     worker.onerror = (event) => {
@@ -80,7 +79,7 @@ export async function pastUserListing<P extends object>(
   try {
     return { listed: true, ...(await proving) }
   } catch (err) {
-    if (err instanceof NotPastUserError) return { listed: false }
+    if (err instanceof WalletError && err.code === "pastUser.notListed") return { listed: false }
     throw err
   }
 }

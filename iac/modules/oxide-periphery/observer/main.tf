@@ -82,10 +82,6 @@ variable "otel_metrics_endpoint_url" {
   description = "OTLP/HTTP metrics URL of the environment's collector."
   type        = string
 }
-variable "schedule_enabled" {
-  description = "Whether the 5-minute schedule invokes the observer."
-  type        = bool
-}
 
 locals {
   prefix   = var.ssm_prefix
@@ -140,8 +136,6 @@ resource "aws_cloudwatch_event_rule" "schedule" {
   count               = var.image == null ? 0 : 1
   name                = "${local.name}-schedule"
   schedule_expression = "rate(5 minutes)"
-  # Off until the switch-over has copied the cursor and the state files of the observer it replaces.
-  state = var.schedule_enabled ? "ENABLED" : "DISABLED"
 }
 
 resource "aws_cloudwatch_event_target" "observer" {

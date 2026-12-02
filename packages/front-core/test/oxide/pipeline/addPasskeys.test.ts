@@ -3,8 +3,9 @@
  * Add-passkey SIPAs (a backup passkey rotation's funding): their event reads as a registration
  * until the clone of a blessed implementation is swept, and a stray deposit is filed by the factory.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
+import type { WalletError } from "@obsidion/core/errors"
 import { sipaCursorKey } from "../../../src/engine/deposits/sipaDeposits"
 import {
   DAI,
@@ -429,6 +430,25 @@ describe("strays", () => {
     w.l1.head += 1n
     expect(await w.scan()).toMatchObject({ failed: 0 })
     expect(await w.get(earlier.address)).toMatchObject({ intent: "add-passkey" })
+  })
+
+  it("logs a stray it could not track with its deposit's index", async () => {
+    const w = await pipelineWorld()
+    const { earlier } = await stray(w)
+    w.l1.intentOf.set(earlier.address.toLowerCase(), 4)
+    let failures = 1
+    w.l1.failing = (c) => c.fn === "sipaIntentOf" && failures-- > 0
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+
+    expect(await w.scan()).toMatchObject({ failed: 0 })
+    expect(await w.get(earlier.address)).toBeUndefined()
+    const untracked = warn.mock.calls
+      .filter(([label]) => label === "[scan.incomplete]")
+      .map(([, error]) => (error as WalletError).detail)
+      .filter((detail) => detail?.startsWith("deposit"))
+    expect(untracked.map((detail) => Number(detail?.match(/\d+$/)?.[0]))).toEqual([3])
+    warn.mockRestore()
   })
 
   it("adopts the stray's clone the factory vouches for, past a forged sweep log ahead of it", async () => {

@@ -24,7 +24,7 @@ function world(state: Partial<ActionState>) {
   const openMigrationDialog = vi.fn<ActionGuardInputs["openMigrationDialog"]>()
   const flow = openActionGuard(() => ({
     state: { ...ready, ...state },
-    page: { platform: { errors: { notice: () => {} } } },
+    page: { platform: { errors: { report: () => {} } } },
     openMigrationDialog,
   }))
   let shown = new AbortController()

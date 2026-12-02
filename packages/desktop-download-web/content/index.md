@@ -24,8 +24,8 @@ no escrow. No one can restore your account if the passkey is lost.
 
 Every deposit, payment, and withdrawal will initially be restricted to be below $5,000.
 
-Each deposit address is single-use. Take a fresh one for every payment you receive, so the
-payments into your wallet cannot be linked to each other.
+Each deposit gets a new address. An address you already shared keeps working, but use each one
+only once, so the payments into your wallet cannot be linked to each other.
 
 ## High-level glossary
 

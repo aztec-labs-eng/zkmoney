@@ -31,7 +31,6 @@ Every difference is in [`services.tf`](services.tf).
 | Gateway API rate and burst | 5/s, 10 | 5/s, 10 | 5/s, 10 | 5/s, 50 |
 | Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
-| Observer schedule | off | off | off | off |
 | Metrics forwarded to the global Aztec collector | yes | no | yes | no |
 
 The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
@@ -89,7 +88,7 @@ The resolver comes up in four runs. Each run's output is `terraform output -json
 
 ### Switch the observer on
 
-The observer's schedule is off for every target. At a target's switch-over, stop oxide's observer, copy its cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Then set the target's `l1_observer_schedule_enabled` to true in `services.tf` and apply.
+A target's first observer release is its switch-over: the release creates the Lambda with its 5-minute schedule on. Before you run it, disable oxide's schedule (`oxide-l1-observer-<oxide environment>-schedule`) and wait for its last run to finish, at most the Lambda's 2-minute timeout. Then copy oxide's cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Run the release right after: the observer resumes from the copied cursor and catches up on the blocks it missed. A release without the copy starts from an empty cursor and loses oxide's counts and its sweep and withdrawal tracking.
 
 ## Check the root offline
 

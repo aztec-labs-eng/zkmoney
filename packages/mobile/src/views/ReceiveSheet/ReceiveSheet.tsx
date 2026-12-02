@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native"
-import { Disc, ListRow, Sheet, SheetHead, space } from "@obsidion/mobile-ds"
+import { Disc, ListRow, Sheet, SheetHead, size, space } from "@obsidion/mobile-ds"
 import { copy } from "./ReceiveSheet.copy"
 
 interface Props {
@@ -17,13 +17,13 @@ export function ReceiveSheet({ onYourself, onSomeoneElse, onClose }: Props) {
       <SheetHead title={copy.title} onClose={onClose} />
       <View style={styles.rows}>
         <ListRow
-          leading={<Disc icon="person" tone="control" size={40} />}
+          leading={<Disc icon="person" shape="tile" size={size.optionMark} />}
           title={copy.yourself.title}
           subtitle={copy.yourself.line}
           onPress={onYourself}
         />
         <ListRow
-          leading={<Disc icon="share-forward" tone="control" size={40} />}
+          leading={<Disc icon="users" shape="tile" size={size.optionMark} />}
           title={copy.someoneElse.title}
           subtitle={copy.someoneElse.line}
           onPress={onSomeoneElse}

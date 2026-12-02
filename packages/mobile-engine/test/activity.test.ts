@@ -16,6 +16,7 @@ import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems, openActivity } from "../src/app/activity"
 
@@ -432,6 +433,7 @@ describe("openActivity", () => {
       account: { getAddress: () => ({ toString: () => ME }) } as never,
       network: "testnet" as never,
       nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       chainClock: chainClock.readonly,
     })
@@ -479,6 +481,17 @@ describe("openActivity", () => {
     const sent = { ...made, refundTxHash: "0xr1", refundKind: "cancel" } as PaylinkRecord
     expect(cancellableWith(sent, refund("sent", "0xr1"))).not.toHaveProperty("cancellable")
     expect(cancellableWith(sent, refund("failed", "0xr1"))).toMatchObject({ cancellable: true })
+  })
+
+  it("lists a made link by its short link, not the full link it stores", () => {
+    // A full link the SDK's codec encoded with seed 0..15.
+    const full =
+      "https://wallet.test/link#2QEDqAECAgAEWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwUBB1ggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0IBwNYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCdhAUAABAgMEBQYHCAkKCwwNDg8"
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    const { activity } = opened([{ ...made, paylink: full }])
+    expect(linkItem(activity)).toMatchObject({
+      url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
+    })
   })
 
   it("finds the link a cancel names by its activity id, and no other", () => {

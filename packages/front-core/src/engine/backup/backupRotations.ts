@@ -10,6 +10,12 @@ import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { SipaOrigin } from "../deposits/sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 import { strictRecords, type StrictRecords } from "../store/strictRecords"
+import {
+  fundingLanding,
+  rotationTransition,
+  withReadBalances,
+  type RotationEvent,
+} from "./rotationTransition"
 
 /**
  * Where a backup-passkey rotation stands: the backup is created and sealed (`created`), the account
@@ -752,13 +758,6 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   return isNum(v.createdAt) && isNum(v.updatedAt)
 }
 
-/** Whether a funding can still land: sent, or seeded and not yet known to be aborted. */
-export const fundingOpen = (funding: BackupFunding): boolean => funding.outcome === "pending"
-
-/** Whether a funding's money may reach the deposit address with no sweep to take it: open, or on L2 and not swept. */
-export const fundingLanding = (funding: BackupFunding): boolean =>
-  fundingOpen(funding) || funding.outcome === "mined"
-
 /** Whether the add's pay is sent and may still land: a funding with its hash out that may land. */
 export const rotationLanding = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
   record.fundings.some((f) => f.txHash !== undefined && fundingLanding(f))
@@ -807,19 +806,6 @@ export function rotationAsks({
   return [...(refunds?.links ?? []), ...(move?.runs.at(-1)?.chunks ?? [])].filter(asking).length
 }
 
-/** Whether a funding entry was ever appended; the next send mints its own id. */
-export const fundingStarted = (record: Pick<BackupRotationRecord, "fundings">): boolean =>
-  record.fundings.length > 0
-
-/** Whether the sweep is still re-read from the chain: it has a block to compare and is not yet deep or lost. */
-export const sweepWatched = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
-  record.sweep?.blockNumber !== undefined &&
-  (record.sweep.recheck === undefined || record.sweep.recheck === "gone")
-
-/** Whether a reorg dropped the sweep and the relayer's re-sweep has yet to settle. */
-export const sweepGone = (record: Pick<BackupRotationRecord, "sweep">): boolean =>
-  record.sweep?.recheck === "gone"
-
 /**
  * Whether the rotation has yet to switch the wallet onto the two-key account. Until then the wallet
  * acts as the one-key account, so a paylink made now could be refunded only to that account.
@@ -867,13 +853,6 @@ export function refundProgress(
   return landed < links.length ? { landed, total: links.length } : undefined
 }
 
-/** Whether the move waits for the user to ask again after they closed a refund's or a chunk's prompt. */
-export const moveDeclined = (
-  record: Pick<BackupRotationRecord, "phase" | "move" | "refunds">,
-): boolean =>
-  (record.phase === "rerooted" || record.phase === "moved") &&
-  (!!record.move?.runs.at(-1)?.declined || !!record.refunds?.declined)
-
 /**
  * Whether the balance move can be spending now: from the re-root's switch until the move ends. Its
  * chunks pay with the one-key account's subscription note, the same note the two-key account's
@@ -890,25 +869,6 @@ export function movesBalance(record: Pick<BackupRotationRecord, "phase" | "reroo
     default:
       return false
   }
-}
-
-/**
- * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
- * the salt too once no funding can land unswept, nothing is held and the sweep is no longer re-read.
- * A record whose funding resolves later is stripped again by the same function.
- */
-export function stripSettled(settled: BackupRotationRecord): BackupRotationRecord {
-  const { preauth: _preauth, ...record } = settled
-  const { envelopeHex: _envelope, ...backup } = record.backup
-  if (!record.rotation) return { ...record, backup }
-  const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
-  const { envelope: _sealed, ...addRest } = add
-  const rotation: BackupRotationStored = { ...rest, add: addRest }
-  const held = record.fundings.some(fundingLanding) || record.unswept || sweepWatched(record)
-  if (held && sharedSecretSalt) {
-    rotation.sharedSecretSalt = sharedSecretSalt
-  }
-  return { ...record, backup, rotation }
 }
 
 /**
@@ -1002,18 +962,6 @@ export function balanceToMove(
 }
 
 /**
- * `read` over `saved`, token by token: a token read takes its read figure, a zero included, and
- * one whose read failed keeps its saved figure.
- */
-export const withReadBalances = (
-  saved: readonly TokenAmount[],
-  read: readonly TokenAmount[],
-): TokenAmount[] => [
-  ...saved.filter((b) => !read.some((r) => r.token.toLowerCase() === b.token.toLowerCase())),
-  ...read,
-]
-
-/**
  * {@link balanceMoving} once the records have loaded, for callers outside React that defer while it
  * holds. Records that do not read count as moving: a rotation may resume over them after a reload.
  */
@@ -1027,9 +975,16 @@ export async function balanceMovingNow(
 }
 
 /** The account's pending rotations, one per L1 owner, kept until each is done or cancelled. */
-export interface BackupRotations extends StrictRecords<BackupRotationRecord> {
-  put(record: BackupRotationRecord): Promise<void>
-  remove(owner: string): Promise<void>
+export interface BackupRotations
+  extends Pick<StrictRecords<BackupRotationRecord>, "ready" | "view" | "get"> {
+  /**
+   * `event` over the record under `owner`, through {@link rotationTransition} in one write: what
+   * the store holds afterwards, and whether the event applied.
+   */
+  apply(
+    owner: string,
+    event: RotationEvent,
+  ): Promise<{ held: BackupRotationRecord | null; applied: boolean }>
 }
 
 /**
@@ -1090,8 +1045,9 @@ export function createBackupRotations({
     migrate: (from, w, store) => migrateBackupRotations(from, w, store, saved),
   })
   return {
-    ...records,
-    put: async (record) => void (await records.update(record.owner, () => record)),
-    remove: async (owner) => void (await records.removeIf(owner, () => true)),
+    ready: records.ready,
+    view: records.view,
+    get: records.get,
+    apply: (owner, event) => records.apply(owner, (current) => rotationTransition(current, event)),
   }
 }

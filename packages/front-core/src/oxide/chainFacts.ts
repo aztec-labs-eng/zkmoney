@@ -17,8 +17,8 @@ import {
 } from "@obsidion/core/oxide"
 import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
-import { withTimeout } from "../utils/withTimeout"
-import { bridgeOfToken, portalContract, readTokenImmutables, readWithRetry } from "./oxideToken"
+import { within } from "../engine/runtime/runtime"
+import { bridgeOfToken, portalContract, readTokenImmutables } from "./oxideToken"
 import { isNativeEth, NATIVE_ETH } from "./sipaFunding"
 
 /** How long one manifest tuple fetch may take before a later read fetches again. */
@@ -26,6 +26,9 @@ export const ASSET_TUPLE_TIMEOUT_MS = 20_000
 
 /** How long a read of the table's rows is reused. The owner can change a row at any time. */
 export const DEPLOYMENT_TABLE_TTL_MS = 30_000
+
+/** A portal read a view subscribes to is tried again on this backoff while it stays subscribed. */
+const PORTAL_READ_RETRY = { baseMs: 1_000, maxMs: 30_000 }
 
 /** What the chain facts read: the network, the pinned manifest and the rollups a cutover left. */
 export interface ChainFactsConfig {
@@ -123,15 +126,16 @@ export function createChainFacts(
     stale: DEPLOYMENT_TABLE_TTL_MS,
   })()
   const otherManifestSources = query<[], OxideEnvTuple[]>("otherManifestSources", {
-    load: () => {
+    load: (signal) => {
       const pins = (config.sourceRollups ?? []).flatMap((rollup) =>
         rollup.manifestUrl === config.oxideProfile.manifestUrl
           ? []
           : rollup.pins.map((pin) => ({ ...pin, manifestUrl: rollup.manifestUrl })),
       )
-      return withTimeout(
+      return within(
         Promise.all(pins.map((pin) => loadOxideManifestTuple({ ...pin, network }))),
-        ASSET_TUPLE_TIMEOUT_MS,
+        "otherManifestSources",
+        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
       )
     },
   })()
@@ -139,29 +143,28 @@ export function createChainFacts(
   const partial = new WeakSet<OxideEnvTuple[]>()
   const bridges = query<[], OxideEnvTuple[]>("manifestBridges", {
     load: async (signal) => {
-      let listedAll = true
-      const [listed, others] = await withTimeout(
+      const [listed, [others]] = await within(
         Promise.all([
           loadManifestBridges(config.oxideProfile.manifestUrl),
-          otherManifestSources.read(signal).catch(() => {
-            listedAll = false
-            return []
-          }),
+          Promise.allSettled([otherManifestSources.read(signal)]),
         ]),
-        ASSET_TUPLE_TIMEOUT_MS,
+        "manifestBridges",
+        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
       )
-      const list = [...listed, ...others]
-      if (!listedAll) partial.add(list)
+      const list = [...listed, ...(others.status === "fulfilled" ? others.value : [])]
+      if (others.status === "rejected") partial.add(list)
       return list
     },
     stale: 0,
     final: (list) => !partial.has(list),
   })()
   const txAmountCap = query<[Address], bigint>("txAmountCap", {
-    load: (portal) => readWithRetry(() => portalContract(client(), portal).getTxAmountCap()),
+    load: (portal) => portalContract(client(), portal).getTxAmountCap(),
+    retry: PORTAL_READ_RETRY,
   })
   const tokenImmutables = query<[Address], OxideTokenImmutables>("tokenImmutables", {
     load: (portal) => readTokenImmutables(reads, client, portal),
+    retry: PORTAL_READ_RETRY,
   })
   const bridgeOf = query<[string], OxideEnvTuple>("bridgeOfToken", {
     load: (token) => bridgeOfToken(reads, token),
@@ -200,15 +203,16 @@ export function createChainFacts(
   })
 
   const portalTuples = query<[string, string | undefined], OxideEnvTuple>("portalTuple", {
-    load: (portal, expectedGitSha) =>
-      withTimeout(
+    load: (portal, expectedGitSha, signal) =>
+      within(
         loadOxideManifestTuple({
           manifestUrl: config.oxideProfile.manifestUrl,
           portal,
           ...(expectedGitSha ? { expectedGitSha } : {}),
           network,
         }),
-        ASSET_TUPLE_TIMEOUT_MS,
+        "portalTuple",
+        { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
       ),
   })
 
@@ -250,7 +254,7 @@ export function createChainFacts(
      */
     retiredRollupSources: query<[], OxideEnvTuple[]>("retiredRollupSources", {
       load: (signal) =>
-        withTimeout(
+        within(
           Promise.all([
             loadRetiredRollupSources({ ...config.oxideProfile, network }),
             otherManifestSources.read(signal),
@@ -259,14 +263,19 @@ export function createChainFacts(
             const pinned = await tuple.read(signal)
             return [...listed, ...others.filter((source) => isRetiredRollupSource(source, pinned))]
           }),
-          ASSET_TUPLE_TIMEOUT_MS,
+          "retiredRollupSources",
+          { ms: ASSET_TUPLE_TIMEOUT_MS, signal },
         ),
     })(),
     /** Each other manifest's pinned entry for its version's portal: an earlier generation's. */
     otherManifestSources,
     manifestBridges: bridges,
     manifestDeployments: query<[], OxideDeployment[]>("manifestDeployments", {
-      load: () => withTimeout(loadManifestDeployments(config), ASSET_TUPLE_TIMEOUT_MS),
+      load: (signal) =>
+        within(loadManifestDeployments(config), "manifestDeployments", {
+          ms: ASSET_TUPLE_TIMEOUT_MS,
+          signal,
+        }),
     })(),
     portalTuple: (portal, expectedGitSha) => portalTuples(portal, expectedGitSha),
     tokenImmutables,
@@ -286,6 +295,7 @@ export function createChainFacts(
     currentTxAmountCap: query<[], bigint>("currentTxAmountCap", {
       load: async (signal) =>
         txAmountCap((await tuple.read(signal)).portal as Address).read(signal),
+      retry: PORTAL_READ_RETRY,
     })(),
     portalDomain: query<[Address], PortalDomain>("portalDomain", {
       load: (portal) => portalContract(client(), portal).getPortalDomain(),

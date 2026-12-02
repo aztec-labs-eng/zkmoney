@@ -1,9 +1,14 @@
 import {
+  createBackupRotations,
   fundingLocalId,
   type BackupFunding,
   type BackupRotationRecord,
+  type BackupRotations,
   type BackupRotationStored,
+  type UnreadableRotationRow,
 } from "../../src/engine/backup/backupRotations"
+import type { Database } from "../../src/engine/store/database"
+import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 
 export const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 export const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -97,3 +102,33 @@ export const signedRecord = (
   over: Partial<BackupRotationRecord> = {},
 ): BackupRotationRecord =>
   rotationRecord({ phase, plan: PLAN, rotation: storedRotation(), fromBlock: 50, ...over })
+
+/** The account's rotations, with a test's writes beside the store's own. */
+export interface SeededRotations extends BackupRotations {
+  /** Writes `record`'s row through the Database, as another writer would: no Transition runs. */
+  put(record: BackupRotationRecord): Promise<void>
+  /** Deletes the owner's row through the Database. */
+  remove(owner: string): Promise<void>
+}
+
+/**
+ * The rotations over `db`. A test seeds any state with `put`, and the store reads the row as a
+ * commit to its records, the same as one it wrote.
+ */
+export function seededRotations(
+  db: Database,
+  onUnreadable?: (row: UnreadableRotationRow) => void,
+): SeededRotations {
+  const store = createBackupRotations({ db, ...(onUnreadable && { onUnreadable }) })
+  const row = async (owner: string, raw?: string) => {
+    // Read first, as the store reads before its own writes, so its view holds the records.
+    await loadRecords(store.view)
+    const key = `acct/backupRotations/${owner.toLowerCase()}`
+    await db.write(async (w) => (raw === undefined ? w.remove(key) : w.put(key, raw)))
+  }
+  return {
+    ...store,
+    put: (record) => row(record.owner, encodeRecord(record)),
+    remove: (owner) => row(owner),
+  }
+}
