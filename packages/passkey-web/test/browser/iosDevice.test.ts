@@ -116,6 +116,12 @@ describe("an iPad", () => {
     expect(parseUserAgent(IPADS[name]!).osVersionReported).toBe(version)
   })
 
+  it("in Firefox's desktop string without FxiOS reads Safari's version, as Safari's string does", () => {
+    const firefox = parseUserAgent(IPADS["Firefox, desktop mode"]!)
+    expect(firefox.osVersionReported).toBe("26.4")
+    expect(firefox).toEqual(parseUserAgent(IPADS["Safari, desktop mode"]!))
+  })
+
   it("on an iOS below 18.4 gets the iPhone's warning, read from Safari's version", () => {
     const ipad = {
       ...IPADS["Safari, desktop mode"]!,

@@ -9,6 +9,7 @@ import {
   extensionAnswersPasskeys,
 } from "./ceremony/passkeyCeremony.js"
 import { bytesToBase64Url } from "./ceremony/bytes.js"
+import { decodeUserHandle } from "./ceremony/userHandle.js"
 import type { BackupAddChoice } from "./options/backupAddOptions.js"
 import {
   BACKUP_CANDIDATES,
@@ -30,12 +31,12 @@ import type { LocalManager } from "./rules/laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./browser/passkeyCapabilities.js"
 import {
   BackupPasskeyRefusedError,
+  ExistingBackupRefusedError,
   IncompleteCreationError,
   LaptopPasskeyRefusedError,
   NoPrfError,
   RelatedOriginPasskeyError,
   SecurityKeyNoPrfError,
-  SignUpPasskeyAsBackupError,
   UnsupportedProviderError,
   markPasskeyWritten,
 } from "./refusals/passkeyErrors.js"
@@ -622,6 +623,8 @@ export type ExistingBackupAssertionOptions = {
   rpId: string
   /** The sign-up passkey's credential id: the backup picked must be another passkey. */
   signUpCredentialId: string
+  /** The account's tag, which a backup made for it carries in its user handle. */
+  tag: string
   /** A fresh challenge for each of the two assertions. */
   challenge: () => Promise<Uint8Array> | Uint8Array
   observe?: CeremonyObserver
@@ -642,7 +645,8 @@ export type ExistingBackupPasskey = BackupKeyCreation & {
  * sealing the master key to it needs: its PRF output, and its public key, which the two assertions'
  * signatures share. An assertion carries no provider id, so the provider and same-manager gates a
  * new backup passes have nothing to read here; the PRF and user-verified gates apply as they do to a
- * new backup. The sign-up passkey is refused: it can't back itself up.
+ * new backup. The sign-up passkey is refused, since it can't back itself up, and so is a passkey
+ * whose user handle names another account: the master key is never sealed to it.
  */
 export async function runExistingBackupAssertion(
   ceremony: PasskeyCeremony,
@@ -657,10 +661,13 @@ export async function runExistingBackupAssertion(
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: asserted })
-  if (asserted.credentialId === options.signUpCredentialId) throw new SignUpPasskeyAsBackupError()
+  if (asserted.credentialId === options.signUpCredentialId)
+    throw new ExistingBackupRefusedError("sign-up")
+  if (decodeUserHandle(asserted.userHandle) !== options.tag)
+    throw new ExistingBackupRefusedError("other-account")
   const read = backupPrfFrom(asserted)
-  if (!read) throw new BackupPasskeyRefusedError("no-prf")
-  if (asserted.userVerified !== true) throw new BackupPasskeyRefusedError("unverified")
+  if (!read) throw new ExistingBackupRefusedError("no-prf")
+  if (asserted.userVerified !== true) throw new ExistingBackupRefusedError("unverified")
   const settled = await ceremony.assert({
     rpId,
     challenge: await options.challenge(),

@@ -104,16 +104,19 @@ async function signedUp() {
   const root = await serviceOver(ceremony).createPasskey("@cris")
   const backup = await serviceOver(ceremony).createPasskey("@cris")
   const other = await serviceOver(ceremony).createPasskey("@cris")
+  const otherAccount = await serviceOver(ceremony).createPasskey("@dana")
   const first = await registration(root.secretKey, [root.pubkey, backup.pubkey])
   /** The restart's pick on a browser that holds nothing, answered by `credentialId`. */
   const pick = async (credentialId: string) => {
     ceremony.opts.assertOverride = () => credentialId
-    const picked = await serviceOver(ceremony).pickExistingBackup(runExistingBackupAssertion, {
-      signUpCredentialId: root.credentialId,
-    })
+    const picked = await serviceOver(ceremony).pickExistingBackup(
+      runExistingBackupAssertion,
+      ceremony,
+      { signUpCredentialId: root.credentialId, tag: "@cris" },
+    )
     return registration(root.secretKey, [root.pubkey, bytesToHex(picked.created.pubkey)])
   }
-  return { root, backup, other, first, pick }
+  return { root, backup, other, otherAccount, first, pick }
 }
 
 describe("a restarted sign-up's existing backup", () => {
@@ -127,5 +130,13 @@ describe("a restarted sign-up's existing backup", () => {
     const restarted = await pick(other.credentialId)
     expect(restarted.l2Address).not.toBe(first.l2Address)
     expect(restarted.sipaAddress).not.toBe(first.sipaAddress)
+  })
+
+  it("is never another account's passkey: the master key is not sealed to it", async () => {
+    const { otherAccount, pick } = await signedUp()
+    await expect(pick(otherAccount.credentialId)).rejects.toMatchObject({
+      name: "ExistingBackupRefusedError",
+      kind: "other-account",
+    })
   })
 })

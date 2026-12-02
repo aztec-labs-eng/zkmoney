@@ -64,6 +64,7 @@ export function registrationDepositTarget(
           withheld: selectRegistrationAddressWithheld(
             record,
             selectSipaDeposit(deposits, record.sipaAddress),
+            deposits.loaded,
           ),
           paused: selectRegistrationsPaused(facts),
         },

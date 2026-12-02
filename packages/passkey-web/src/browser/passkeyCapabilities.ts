@@ -79,8 +79,9 @@ const MISLABEL_CEILING = "26"
 
 /**
  * Whether the browser reports a version inside that window. A window on the reported version,
- * not proof of the browser: a desktop-mode iPad or a WebKit-family browser sending Safari's UA
- * lands inside it too, and the evidence gates on the response carry the safety.
+ * not proof of the browser: a WebKit-family browser sending Safari's Mac string lands inside it
+ * too, and the evidence gates on the response carry the safety. A desktop-mode iPad reads as iOS,
+ * so it stays outside.
  */
 export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
   if (ua.osFamily !== "macos" || ua.browserFamily !== "safari") return false

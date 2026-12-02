@@ -57,16 +57,20 @@ describe("selectRegistrationAddressWithheld", () => {
     ["a sign-up passkey that stores nothing", NON_DISCOVERABLE],
   ])("holding %s, withholds the address until its broadcast lands", (_, over) => {
     expect(
-      selectRegistrationAddressWithheld(pendingRecord({ broadcast: false, ...over }), undefined),
+      selectRegistrationAddressWithheld(
+        pendingRecord({ broadcast: false, ...over }),
+        undefined,
+        true,
+      ),
     ).toBe(true)
     const sent = pendingRecord({ broadcast: true, ...over })
     for (const state of ["queued", "proving", "sent"] satisfies BroadcastState[])
-      expect(selectRegistrationAddressWithheld(sent, rail(state))).toBe(true)
-    expect(selectRegistrationAddressWithheld(sent, rail("landed"))).toBe(false)
+      expect(selectRegistrationAddressWithheld(sent, rail(state), true)).toBe(true)
+    expect(selectRegistrationAddressWithheld(sent, rail("landed"), true)).toBe(false)
   })
 
   it("offers an address whose passkeys any authenticator returns before its broadcast", () => {
-    expect(selectRegistrationAddressWithheld(record, undefined)).toBe(false)
+    expect(selectRegistrationAddressWithheld(record, undefined, true)).toBe(false)
   })
 
   it("offers a discoverable sign-up with a discoverable backup while the job is queued", () => {
@@ -74,6 +78,7 @@ describe("selectRegistrationAddressWithheld", () => {
       selectRegistrationAddressWithheld(
         pendingRecord({ broadcast: true, ...BACKUP }),
         rail("queued"),
+        true,
       ),
     ).toBe(false)
   })
@@ -81,8 +86,8 @@ describe("selectRegistrationAddressWithheld", () => {
   it("offers an address an older build published, with no broadcast job", () => {
     for (const over of [NON_DISCOVERABLE_BACKUP, NON_DISCOVERABLE]) {
       const published = pendingRecord({ broadcast: true, ...over })
-      expect(selectRegistrationAddressWithheld(published, undefined)).toBe(false)
-      expect(selectRegistrationAddressWithheld(published, {})).toBe(false)
+      expect(selectRegistrationAddressWithheld(published, undefined, true)).toBe(false)
+      expect(selectRegistrationAddressWithheld(published, {}, true)).toBe(false)
     }
   })
 
@@ -92,6 +97,23 @@ describe("selectRegistrationAddressWithheld", () => {
       ...NON_DISCOVERABLE_BACKUP,
       replaced: { sipaAddress: record.sipaAddress, refunded: false, broadcastSpent: true },
     })
-    expect(selectRegistrationAddressWithheld(spent, undefined)).toBe(false)
+    expect(selectRegistrationAddressWithheld(spent, undefined, true)).toBe(false)
+  })
+
+  it("keeps offering an address whose broadcast landed once when the address is paid again", () => {
+    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
+      const sent = pendingRecord({ broadcast: true, ...over })
+      const republished = { broadcast: { ...rail("queued").broadcast, republishSince: 7 } }
+      expect(selectRegistrationAddressWithheld(sent, republished, true)).toBe(false)
+    }
+  })
+
+  it("withholds the address of a passkey that stores nothing until the deposits have loaded", () => {
+    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
+      const sent = pendingRecord({ broadcast: true, ...over })
+      expect(selectRegistrationAddressWithheld(sent, undefined, false)).toBe(true)
+      expect(selectRegistrationAddressWithheld(sent, undefined, true)).toBe(false)
+    }
+    expect(selectRegistrationAddressWithheld(pendingRecord(BACKUP), undefined, false)).toBe(false)
   })
 })

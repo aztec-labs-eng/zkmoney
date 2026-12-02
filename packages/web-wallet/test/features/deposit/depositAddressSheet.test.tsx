@@ -256,7 +256,7 @@ describe("DepositAddressSheet over a withheld address", () => {
   } as const
   const qr = () => document.querySelector(`[aria-label='${addressCopy.qr}']`)
 
-  it("shows its broadcast's status in place of the address, code, copy and wallet funding until it lands", async () => {
+  it("shows its broadcast's status in place of the address, code, copy, wallet funding and limits until it lands", async () => {
     const container = document.createElement("div")
     document.body.appendChild(container)
     const root = pageRoot(container)
@@ -279,6 +279,8 @@ describe("DepositAddressSheet over a withheld address", () => {
               checking={false}
               onCheck={() => {}}
               limitNow="$1"
+              limits={<span />}
+              capacityNote="capacity"
               onPayWithWallet={() => {}}
               onClose={() => {}}
             />
@@ -292,12 +294,20 @@ describe("DepositAddressSheet over a withheld address", () => {
     expect(byTestId("deposit-copy")).toBeNull()
     expect(byTestId("deposit-pay-with-wallet")).toBeNull()
     expect(qr()).toBeNull()
+    // It reads as an address still being made: the creating head, and no limits to fund within.
+    expect(byTestId("deposit-coin-spin")).not.toBeNull()
+    expect(sheet()!.textContent).toContain(addressCopy.title.creating)
+    expect(byTestId("address-limits")).toBeNull()
+    expect(byTestId("deposit-capacity-note")).toBeNull()
 
     await show(false)
     expect(byTestId("broadcast-status")).toBeNull()
     expect(byTestId("deposit-address")).not.toBeNull()
     expect(byTestId("deposit-copy")).not.toBeNull()
     expect(qr()).not.toBeNull()
+    expect(byTestId("deposit-coin-spin")).toBeNull()
+    expect(byTestId("address-limits")).not.toBeNull()
+    expect(byTestId("deposit-capacity-note")).not.toBeNull()
 
     await act(async () => root.unmount())
     container.remove()

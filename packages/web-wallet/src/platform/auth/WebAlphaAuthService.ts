@@ -1263,19 +1263,28 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   }
 
   /**
-   * Pick a backup passkey the account already has from the browser's list, and read the PRF output
-   * and the public key the master key is sealed to it under. `signUpCredentialId`, the passkey the
-   * session signed in with, is refused: it can't be its own backup.
+   * Pick a backup passkey the account already has from the browser's list on `ceremony`, and read
+   * the PRF output and the public key the master key is sealed to it under. `signUpCredentialId`,
+   * the passkey the session signed in with, is refused: it can't be its own backup. So is a passkey
+   * made for any account but `tag`'s.
    */
   async pickExistingBackup(
     driver: ExistingBackupDriver,
-    opts: { signUpCredentialId: string; signal?: AbortSignal },
+    ceremony: PasskeyCeremony,
+    opts: {
+      signUpCredentialId: string
+      tag: string
+      observe?: CeremonyObserver
+      signal?: AbortSignal
+    },
   ): Promise<ExistingBackupPasskey> {
     opts.signal?.throwIfAborted()
-    return driver(this.asking(), {
+    return driver(ceremony, {
       rpId: this.rpId,
       signUpCredentialId: opts.signUpCredentialId,
+      tag: opts.tag,
       challenge: () => new Uint8Array(randomChallenge()),
+      ...(opts.observe ? { observe: opts.observe } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     })
   }

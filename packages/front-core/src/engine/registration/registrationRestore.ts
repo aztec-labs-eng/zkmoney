@@ -4,7 +4,7 @@
  * broadcast published, at the fee that address commits to, instead of claiming the tag again.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { Address, Hex } from "viem"
+import { bytesToHex, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { backupKeyEntry, type AccountRecord } from "@obsidion/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
@@ -44,7 +44,7 @@ function recordedBackup(
   const backup = {
     pubkey: entry.key,
     credentialId: credentialIdToMetadata(parsed.credentialId),
-    envelope: `0x${Buffer.from(parsed.envelope).toString("hex")}` as Hex,
+    envelope: bytesToHex(parsed.envelope),
   }
   // Only a backup whose install rebuilds the record's own entry.
   return backupKeyEntry(backup).metadata.toLowerCase() === entry.metadata.toLowerCase()
@@ -58,7 +58,8 @@ function recordedBackup(
  * record's order, the sign-up passkey first. Its terms are the record's: the hold's end, the signed
  * schedule at the recorded fee, and the link that funds it, each only where the record kept it, and
  * none for a record written before terms. A record a rotation wrote names no address, and one whose
- * keys this wallet would not install the same way restores nothing.
+ * keys this wallet would not install the same way restores nothing; nor does a browser that holds the
+ * account's open registration already, which its sign-in resumes the way it always has.
  */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
@@ -73,11 +74,11 @@ export async function restoreRecordedRegistration(
     deriveBootstrapKey(deps.masterSecret).address as Address,
   )
   const { registrations } = deps
-  const held = (await loadRecords(registrations.view)).find(
+  const held = (await loadRecords(registrations.view)).some(
     (r) =>
       r.account.toLowerCase() === account.toLowerCase() && !isTerminalRegistrationPhase(r.phase),
   )
-  if (held) return held
+  if (held) return undefined
   const { tuple, env, publicClient } = await deps.page.chain.oxideEnv.read()
   const nameHash = composeWireNameHash(record.tag, env.ensDomain)
   const { derivation, seed } = await deriveRegistrationAddress(
