@@ -7,11 +7,8 @@ import {
   retryMove,
   RotationFlowError,
 } from "../../../src/core/rotation/backupRotationFlow"
-import {
-  moveDeclined,
-  moveProgress,
-  type BackupRotationRecord,
-} from "../../../src/engine/backup/backupRotations"
+import { moveProgress, type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
+import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
 import { DAI, harness, receipt } from "./rotationFlowHarness"

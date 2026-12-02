@@ -1,7 +1,6 @@
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import { MSK_PRF_SALT } from "@obsidion/core/constants"
 import {
-  createBackupRotations,
   fundingFits,
   fundingLocalId,
   memoryBackend,
@@ -10,7 +9,6 @@ import {
   persistedRotation,
   unreadDeposits,
   type BackupRotationRecord,
-  type BackupRotations,
   type BackupRotationStored,
   type MemoryBackend,
   type FundingRow,
@@ -35,6 +33,12 @@ import type { BackupScreenPasskey } from "@obsidion/wallet-features/flows/backup
 import type { EntryConditions } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { backupRefusal, type BackupCreationDriver } from "../../src/platform/auth/backupCreation"
 import { FakePasskeyCeremony } from "./fakePasskeyCeremony"
+import {
+  seededRotations,
+  type SeededRotations,
+} from "../../../front-core/test/__test-helpers__/backupRotation"
+
+export type { SeededRotations }
 
 export const OWNER = `0x${"11".repeat(20)}` as Address
 export const MASTER_KEY = new Uint8Array(32).fill(7)
@@ -63,8 +67,8 @@ export const ENTRY_READY: EntryConditions = {
 }
 
 /** An account's rotations over `backend`: a store over the same backend is a reload. */
-export const testRotations = (backend: MemoryBackend = memoryBackend()): BackupRotations =>
-  createBackupRotations({ db: openDatabase(backend) })
+export const testRotations = (backend: MemoryBackend = memoryBackend()): SeededRotations =>
+  seededRotations(openDatabase(backend))
 
 /** Creates on the fake and hands back the PRF the creation returned, kept aside for the test. */
 export const fakeDriver =
@@ -93,7 +97,7 @@ export function makeBackupAddDeps(
     driver?: BackupCreationDriver
     seal?: BackupAddDeps["seal"]
     backend?: MemoryBackend
-    store?: BackupRotations
+    store?: SeededRotations
     upgradeUnfinished?: boolean
   } = {},
 ) {
@@ -287,7 +291,7 @@ export function fasterQuote(offer?: FasterWithdrawal): FasterWithdrawalQuote {
  * asked and move the world on; the re-root succeeds at once and the move sends over the fake node.
  */
 export function makeFlowDeps(
-  opts: { backend?: MemoryBackend; store?: BackupRotations; world?: Partial<World> } = {},
+  opts: { backend?: MemoryBackend; store?: SeededRotations; world?: Partial<World> } = {},
 ) {
   const world: World = {
     clock: { t: 2000 },

@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   cancelRotation,
-  cancellable,
   finishRotation,
   resumeRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
+import { cancellable } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { BACKUP_ROTATION_KEY } from "../../../src/storageMigrations/backupRotations"
 import {

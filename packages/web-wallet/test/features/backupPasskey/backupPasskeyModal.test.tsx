@@ -134,6 +134,7 @@ import {
   signedRecord,
   testRotations,
   word,
+  type SeededRotations,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
@@ -287,7 +288,7 @@ const keysRetry = () => byTestId("backup-keys-retry")
 const readOut = () => !start() && !keysRetry() && rows().length === 0
 
 let backend: MemoryBackend
-let rotations: BackupRotations
+let rotations: SeededRotations
 let rail: Store<QueryState<RegistrationPending | false>>
 /** The release read for the add's funding; read at once unless a test holds it. */
 let release: Store<QueryState<BackupAddRelease>>

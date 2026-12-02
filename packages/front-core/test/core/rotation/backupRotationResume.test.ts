@@ -3,12 +3,12 @@ import { BackupSetConflictError, VerificationUnavailableError } from "@obsidion/
 import { describe, expect, it, vi } from "vitest"
 import {
   cancelRotation,
-  cancellable,
   fundRotation,
   publishRotation,
   resumeRotation,
   type FundingRow,
 } from "../../../src/core/rotation/backupRotationFlow"
+import { cancellable } from "../../../src/engine/backup/rotationTransition"
 import {
   funding,
   OWNER,

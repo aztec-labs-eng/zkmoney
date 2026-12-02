@@ -11,7 +11,7 @@ import {
   txOutcome,
   watchRotation,
 } from "../../../src/core/rotation/backupRotationFlow"
-import { moveDeclined } from "../../../src/engine/backup/backupRotations"
+import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import {
   funding,
   OWNER,
