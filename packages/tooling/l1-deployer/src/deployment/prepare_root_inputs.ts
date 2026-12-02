@@ -8,7 +8,7 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { feesInputs } from '../fees/fees.js';
+import { feesInputs, feesJar } from '../fees/fees.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
   address,
@@ -225,9 +225,11 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
   const file = rootBridgesFile(environment, bindings);
   const root = rootCommonInputs(parsed, file);
   const { common } = root;
+  // The bridges' withdrawal executors pay the jar of the fees, as the forwarding tables do.
+  const { jar } = feesJar(environment, feesId, common);
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
   for (const [key, id] of Object.entries(bridgeIds)) {
-    bridges[key] = await bridgeInputs(environment, id, factoryId, common, root.bridges[key]!, store);
+    bridges[key] = await bridgeInputs(environment, id, factoryId, common, root.bridges[key]!, store, jar);
   }
   const operationExecutorCodeHash = operationExecutorRuntimeHash();
   const previousChannel = channelId ? readCurrent(store, channelUnit, channelId) : undefined;
@@ -261,7 +263,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         common.rollupVersion,
         bridges,
         store,
-        fees.variables.feeJar,
+        jar,
       ),
     ]),
   );

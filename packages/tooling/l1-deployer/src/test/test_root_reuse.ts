@@ -102,12 +102,25 @@ test("zk.money's root and oxide's slim root hold every resource of oxide's earli
 test("every contract of zk.money's root keeps the salt and the constructor arguments of oxide's earlier root", async () => {
   const zk = await rootIds(path.join(root, 'etherplan/deployment/main.ethp'));
   assert.ok(Object.keys(zk.contracts).length > 0);
+  // The withdrawal executors pay the jar of the fees, which oxide's earlier root did not have, so only their
+  // beneficiary, the third argument, differs.
+  const executors = new Set(
+    bridgeKeys.flatMap(key =>
+      ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'].map(name => resourceId('bridge', key, name)),
+    ),
+  );
+  const args = (id: string, list: unknown) =>
+    executors.has(id) ? (list as unknown[]).map((arg, index) => (index === 2 ? null : arg)) : list;
   for (const [id, contract] of Object.entries(zk.contracts)) {
     const earlier = oxide.contracts[id];
     assert.ok(earlier, `${id} is not a contract of oxide's root`);
     assert.deepEqual(contract.saltDerivation, earlier.saltDerivation, `${id} salt derivation`);
     assert.equal(contract.salt, earlier.salt, `${id} salt`);
-    assert.deepEqual(withListedPortals(contract.args), withListedPortals(earlier.args), `${id} arguments`);
+    assert.deepEqual(
+      withListedPortals(args(id, contract.args)),
+      withListedPortals(args(id, earlier.args)),
+      `${id} arguments`,
+    );
   }
 });
 
@@ -160,4 +173,15 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.ok(rowFor.length > 0);
   for (const item of rowFor) assert.equal(item.check.equals[1], fees.feeJar);
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
+});
+
+test("each bridge's withdrawal executors pay the jar of the fees once the factory has created it", async () => {
+  const fees = (inputs.fees as Record<string, Json>).main!;
+  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));
+  for (const key of bridgeKeys)
+    for (const name of ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor']) {
+      const executor = spec.contracts.find(item => item.id === resourceId('bridge', key, name));
+      assert.equal(executor?.args?.[2], fees.feeJar, `${key} ${name}`);
+      assert.ok(executor?.after?.includes(`call:${resourceId('fees', 'main', 'deployFeeJar')}`));
+    }
 });

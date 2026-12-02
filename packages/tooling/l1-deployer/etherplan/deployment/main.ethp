@@ -8,7 +8,7 @@
 chain_id = var.chainId
 
 # Bridges. Each bridge key has one Portal, which Oxide deploys, and one set of gadgets, which this root deploys. The
-# gadgets of a bridge give the other modules its Portal.
+# gadgets of a bridge give the other modules its Portal. The withdrawal executors pay the jar of the fees.
 module "bridge" {
   source = "../modules/bridge"
   for_each = var.bridges
@@ -30,6 +30,7 @@ module "bridge" {
   plainWithdrawalExecutorFee = each.value.plainWithdrawalExecutorFee
   fpcBeneficiary = each.value.fpcBeneficiary
   fpcInputToken = each.value.fpcInputToken
+  withdrawalFeeBeneficiary = module.fees["main"].jar
   flowPricing = each.value.flowPricing
   stablecoinPricing = each.value.stablecoinPricing
   previousStablecoinPricing = each.value.previousStablecoinPricing

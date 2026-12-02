@@ -9,7 +9,7 @@ import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { withPinFork } from '../feature/feature_pins.js';
-import { type ClaimFpcSeed, feesInputs } from '../fees/fees.js';
+import { type ClaimFpcSeed, feesInputs, feesJar } from '../fees/fees.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -342,6 +342,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     portalOwner: owner,
   };
   const store = emptyStore();
+  const { jar } = feesJar(environment, ids.fees, common);
   // The caps of Oxide's local bridges: those of the v6-prod bridges, for a token with 18 decimals.
   const txAmountCap = '5166000000000000000000';
   const bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>> = {};
@@ -399,7 +400,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       unprocessedDepositRefundVkSha256: '0'.repeat(64),
       published: {},
     };
-    bridges[key] = await bridgeInputs(environment, id, ids.bridgeFactory, common, oxide, store, document);
+    bridges[key] = await bridgeInputs(environment, id, ids.bridgeFactory, common, oxide, store, jar, document);
   }
   // A local run publishes nothing, so it may run from a checkout with changes.
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();
@@ -420,7 +421,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     rollupVersion,
     bridges,
     store,
-    unmeasuredFees.variables.feeJar,
+    jar,
   );
   const rootVariables = (
     names: Awaited<ReturnType<typeof nameCoreInputs>>,
