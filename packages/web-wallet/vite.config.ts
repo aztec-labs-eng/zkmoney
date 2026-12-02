@@ -15,6 +15,7 @@ import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { BASIC_AUTH_CHALLENGE, gateBasicAuth, isPublicPath } from "./basicAuth.js"
 import { bakedConfigProfile } from "./bakedConfigProfile.js"
 import { bbWasmAsset } from "./bbWasmAsset.js"
+import { bootPrefetch } from "./bootPrefetch.js"
 import { resolveBuildCommit } from "./buildCommit.js"
 import { desktopSettingsGuard } from "./desktopSettingsGuard.js"
 import { nativePasskeyLock } from "./nativePasskeyLock.js"
@@ -225,6 +226,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       desktopSettingsGuard(),
       startupImages(env),
       socialPreview(env),
+      bootPrefetch(env),
       nativePasskeyLock(),
       sourceGenerations(),
       ...(origin ? [publicOrigin(origin, mounts)] : []),

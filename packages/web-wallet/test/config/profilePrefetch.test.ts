@@ -32,6 +32,18 @@ describe("prefetchProfile", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
+  it("takes over the requests the page's HTML started instead of starting its own", async () => {
+    const started = Object.fromEntries(
+      [URL, FEATURES_URL].map((url) => [
+        url,
+        { response: Promise.resolve(new Response(url)), controller: new AbortController() },
+      ]),
+    )
+    const profileFetch = prefetchProfile(env, started)!
+    for (const url of [URL, FEATURES_URL]) expect(await (await profileFetch(url)).text()).toBe(url)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it("prefetches no features for a profile URL none derives from", () => {
     prefetchProfile({ VITE_CONFIG_PROFILE_URL: "https://cdn.example.test/elsewhere.json" })
     expect(fetchMock).toHaveBeenCalledTimes(1)
