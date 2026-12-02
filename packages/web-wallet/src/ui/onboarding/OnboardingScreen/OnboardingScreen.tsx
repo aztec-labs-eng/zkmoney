@@ -12,13 +12,11 @@ import {
   normalizeTag,
   peekTicketSignup,
   pendingRecordState,
-  registrationAddressPublished,
   reservedUntil,
   selectPendingEntry,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { selectRegistrationAddressWithheld } from "@obsidion/wallet-features/registration/registrationAddress"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
@@ -43,10 +41,7 @@ import { walletInAppUpFront } from "../../../platform/auth/inAppUpFront"
 import { enteredIdentity } from "../../../session/account"
 import { tabStash } from "../../../platform/storage/tabStash"
 import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
-import {
-  boundTicketSignup,
-  claimPublishesAddress,
-} from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+import { boundTicketSignup } from "@obsidion/wallet-features/flows/paylink/ticketContinuation"
 import { ticketHoldNotice } from "@obsidion/wallet-features/paylink/ticketHold"
 import type { PaylinkKit } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
@@ -76,7 +71,7 @@ import {
   formatDepositDue,
   formatDepositSeen,
 } from "@obsidion/wallet-features/registration/depositAmounts"
-import { RegistrationSheet, type RegistrationCheck } from "../RegistrationSheet/RegistrationSheet"
+import { RegistrationSheet } from "../RegistrationSheet/RegistrationSheet"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { RegistrationRefundAction } from "../RegistrationRefundAction/RegistrationRefundAction"
 import { ManualSweepAction } from "../RegistrationDepositDetailModal/RegistrationDepositDetailModal"
@@ -91,10 +86,7 @@ import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
-import {
-  useDepositWatch,
-  useSipaRecord,
-} from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import {
   quotedRegistrationKind,
@@ -105,9 +97,8 @@ import {
   termsUnpriced,
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { pastUserPickFree } from "@obsidion/wallet-features/registration/pastUser"
-import { admissionRules, askedTotal, askRules } from "../../../app/askRules"
+import { askedTotal, askRules } from "../../../app/askRules"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { pendingEntry } from "@obsidion/wallet-features/flows/registration/registrationTasks"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
@@ -457,9 +448,6 @@ export function OnboardingScreen({
       ? (record.sipaAddress as Address)
       : null,
   )
-  // Until its broadcast lands, a withheld address is offered nowhere.
-  const railRecord = useSipaRecord(rendered, record?.sipaAddress ?? null)
-  const addressWithheld = !!record && selectRegistrationAddressWithheld(record, railRecord)
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   const shown = useDepositShown(rendered, record)
@@ -471,7 +459,6 @@ export function OnboardingScreen({
     quoteMismatch,
     replaceUnfunded,
     paylinkPending,
-    settles,
   } = selectPendingEntry({
     record,
     terms,
@@ -580,20 +567,6 @@ export function OnboardingScreen({
       </>
     )
   })()
-  // The sheet's pill: the step's forced tick, and the watcher's read for the balance line.
-  const check: RegistrationCheck | undefined =
-    record === null
-      ? undefined
-      : {
-          lastCheckedAt: s.checkedAt,
-          busy: busy || s.reading,
-          onCheck: () => {
-            checkStatus()
-            flow.reading(true)
-            void watchedDeposit.read().finally(() => flow.reading(false))
-          },
-          action: retryButton("ww-deposit-sheet__check"),
-        }
   // Once reserved, the deposit gate is dismissible only with a waiver.
   // Before the ceremony starts, anyone can return to the invitation and choose another tag.
   const gateDismissible = expectedEarned || feeWaived || Boolean(mock?.free)
@@ -924,18 +897,6 @@ export function OnboardingScreen({
       </div>
     )
 
-  // One "scan this code" at a time: the deposit address steps aside for the phone steps. A stashed
-  // paylink funds the SIPA — never offer an L1 send beside it.
-  // The address shows where the `registrationEntry` task owes its broadcast.
-  const entrySettles = mock
-    ? settles
-    : record !== null &&
-      pendingEntry(admissionRules, rendered, record, nowMs, (r) =>
-        claimPublishesAddress(tabStash, r),
-      ).settles
-  const pendingAddressShown =
-    step === "pending" && entrySettles && gateState.kind !== "awaiting-action"
-
   // The terms and passkey sheet close like their X: outside, Escape, or the X itself.
   const sheetClose =
     fromPaylink || (step !== "terms" && step !== "create")
@@ -1003,7 +964,6 @@ export function OnboardingScreen({
                     total: termsQuote.total,
                     fee: termsQuote.fee,
                     sweepFee: relayerFee,
-                    floor: termsQuote.floor,
                     scheduleUnavailable,
                     kind: termsKind,
                     tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
@@ -1103,36 +1063,6 @@ export function OnboardingScreen({
               ? flow.closeToInvite
               : undefined
           }
-          payment={
-            pendingAddressShown && record
-              ? {
-                  address: record.sipaAddress as Address,
-                  publishing: !registrationAddressPublished(record),
-                  withheld: addressWithheld,
-                  token: record.depositToken as Address,
-                  chainId: record.l1ChainId,
-                  chainLabel,
-                  total: pendingQuote.total,
-                  fee: pendingQuote.fee,
-                  sweepFee: relayerFee,
-                  floor: pendingQuote.floor,
-                  scheduleUnavailable,
-                  kind: quotedKind,
-                  tokenSymbol: mock?.tokenSymbol ?? WALLET_TOKEN_SYMBOL,
-                  swapAssets: swapAssetsLabel(registrationTokens),
-                  tokenDecimals: tokenDecimalsForNetwork(config.network),
-                  received: depositSeenAny ? depositSeen : undefined,
-                  receivedToken: !depositSeenAny
-                    ? undefined
-                    : mock
-                    ? registrationTokens?.options.find((t) => t.symbol === mock.tokenSymbol)
-                        ?.address ?? (record.depositToken as Address)
-                    : watchedDeposit.token,
-                  funded: custodyHeld,
-                  check,
-                }
-              : undefined
-          }
           settlement={
             paylinkPending && !ticketBlocked
               ? {
@@ -1160,12 +1090,6 @@ export function OnboardingScreen({
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) && record && (
                 <section aria-label={copy.existing.label}>
-                  {!addressWithheld && (
-                    <>
-                      <p>{copy.existing.address}</p>
-                      <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
-                    </>
-                  )}
                   {depositSeenAny && (
                     <p>
                       {copy.existing.detected}{" "}

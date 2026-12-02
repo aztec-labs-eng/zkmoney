@@ -276,7 +276,6 @@ describe("DepositScreen — claiming gate", () => {
     await render()
     await dismissDisclaimer()
 
-    expect(container.textContent).not.toContain("Registration needs a check")
     expect(container.querySelector("[data-testid='deposit-claiming']")).toBeNull()
     expect(navigate).not.toHaveBeenCalledWith("/claim/alice")
   })

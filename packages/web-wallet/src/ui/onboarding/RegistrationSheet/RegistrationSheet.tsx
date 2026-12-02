@@ -1,23 +1,10 @@
 import { useState, type ReactNode } from "react"
-import type { Address } from "viem"
 import type { RegistrationKind } from "@obsidion/core/types"
 import { Icon } from "@obsidion/web-ds"
-import { registrationOverLimit } from "@obsidion/front-core"
 import { formatDateLabel, formatTimeLabel } from "@obsidion/wallet-features/dateLabels"
 import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { OnboardingCard } from "../OnboardingCard"
-import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import {
-  DepositAddressRow,
-  DepositPayBlock,
-  useRegistrationFunding,
-} from "../steps/DepositAddress/DepositAddress"
-import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
-import { CheckAgainPill } from "../../parts/CheckAgainPill/CheckAgainPill"
-import { WaitingBlock } from "../../deposit/WaitingBlock/WaitingBlock"
 import { WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
 import { InfoButton } from "../../parts/InfoButton/InfoButton"
 import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import {
@@ -25,12 +12,8 @@ import {
   formatDepositAmount,
   fundingAssetsLabel,
 } from "../../deposit/DepositTermsRows/DepositTermsRows"
-import {
-  formatDepositDue,
-  formatDepositSeen,
-} from "@obsidion/wallet-features/registration/depositAmounts"
+import { formatDepositDue } from "@obsidion/wallet-features/registration/depositAmounts"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
-import { useRowTxAmountCap } from "@obsidion/wallet-features/flows/token/useTxAmountCap"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { fmt, fmtNodes } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationSheet/RegistrationSheet.copy"
@@ -38,16 +21,6 @@ import styles from "./RegistrationSheet.module.css"
 import { useSession } from "../../../session/session"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
-
-/** The caller's check of the registration, run from the pill under the address. */
-export interface RegistrationCheck {
-  /** When the registration was last checked, unix ms. */
-  lastCheckedAt?: number
-  busy: boolean
-  onCheck: () => void
-  /** Sits beside the pill: the claim's retry, when the caller offers one. */
-  action?: ReactNode
-}
 
 export interface RegistrationSheetProps {
   /** Bare tag, rendered as the @tag pill. */
@@ -58,15 +31,13 @@ export interface RegistrationSheetProps {
   reservedUntil?: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
-  /** What to send. The address half is absent until the claim returns one. */
+  /** What the registration costs, before the claim returns an address. */
   payment?: {
     chainLabel: string
     /** The deposit to ask for. Unknown while the schedule it is quoted on is still being settled. */
     total?: bigint
     fee?: bigint
     sweepFee?: bigint
-    /** The least deposit the chain accepts; at or above it the sheet stops asking. */
-    floor?: bigint
     /** No schedule is being read: the sheet asks the total alone, with no fee or balance rows. */
     scheduleUnavailable?: boolean
     /** The schedule this registration is quoted on. */
@@ -75,22 +46,6 @@ export interface RegistrationSheetProps {
     /** The funding tokens the sweep swaps into the settlement token; unset where none are. */
     swapAssets?: string
     tokenDecimals: number
-    /** The reserved address, once the claim has returned one. */
-    address?: Address
-    /** The address's broadcast has not landed. Shown only once funds wait on it. */
-    publishing?: boolean
-    /** The address is offered only once its broadcast lands: the publishing row stands in for it. */
-    withheld?: boolean
-    token?: Address
-    chainId?: number
-    /** Already at the address, in base units; drives the shortfall line. */
-    received?: bigint
-    /** The token already at the address: a top-up stays in it, since balances are not summed. */
-    receivedToken?: Address
-    /** The machine has the deposit: report rather than ask. */
-    funded?: boolean
-    /** The waiting block under the address: the balance there, the last check, the pill. */
-    check?: RegistrationCheck
   }
   /** Paylink-funded signup: split the note instead of asking for an L1 deposit. The quote is
    *  absent while the figures that price it are unread. */
@@ -111,8 +66,8 @@ export interface RegistrationSheetProps {
 
 /**
  * The one registration sheet (Figma 10788:26927 / 10788:27111). Every surface that shows a
- * reservation opens this: the terms step before the address exists and the pending step after it
- * does. A fixed sheet whose card scrolls, so the close button always sits in
+ * reservation opens this: the terms step with what it costs before the address exists, and the
+ * pending step, whose notices resolve a registration that needs attention. A fixed sheet whose card scrolls, so the close button always sits in
  * the same corner.
  */
 export function RegistrationSheet({
@@ -166,93 +121,21 @@ export function RegistrationSheet({
   )
 }
 
-/** What to send and where: the summary line, the address, the amounts, and the network warning. */
+/** What the registration costs before the claim: the summary line, the amounts, and the network. */
 function RegistrationSheetPayment({
-  address: reserved,
-  publishing,
-  withheld,
-  token,
-  chainId,
   chainLabel,
-  received,
-  receivedToken,
-  funded,
-  check,
-  floor,
   ...terms
 }: NonNullable<RegistrationSheetProps["payment"]>) {
   const { total, sweepFee, tokenSymbol, tokenDecimals, kind, scheduleUnavailable } = terms
   const session = useSession()
   const fundingTokens = useDepositTokens(session, "registration")
-  const address = reserved
   const free = kind === "earned_tag"
   const figure = (v: bigint) => formatDepositAmount(v, tokenDecimals)
   const due = (v: bigint) => formatDepositDue(v, tokenDecimals)
-  const got = (v: bigint) => formatDepositSeen(v, tokenDecimals)
-  const seen = received !== undefined && received > 0n ? received : undefined
-  const remaining =
-    seen !== undefined && total !== undefined && total > seen ? total - seen : undefined
-  // A registration settles on the fee token's row, whichever token funds it.
-  const txAmountCap = useRowTxAmountCap(session, fundingTokens?.settlement.address)
-  const overLimit = registrationOverLimit({
-    token,
-    chainId,
-    decimals: tokenDecimals,
-    askAtomic: total,
-    scheduleFeeAtomic: terms.fee,
-    txAmountCap,
-  })
-
-  // Covered: the machine has what it needs, so the sheet stops asking and reports. A deposit at the
-  // whole ask covers any floor the ask was priced to, so it reports while the floor is still unread;
-  // below the ask an unknown floor is no verdict and the sheet keeps asking.
-  const covered =
-    seen !== undefined &&
-    ((floor !== undefined && seen >= floor) || (total !== undefined && seen >= total))
-  // Once nothing more is asked, the address's capacity is not read.
-  const registration = useRegistrationFunding({
-    address: funded || covered || withheld ? undefined : address,
-    askAtomic: total,
-    decimals: tokenDecimals,
-    tokenSymbol,
-  })
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
-  if (funded || covered) {
-    return (
-      <>
-        <div className={`${styles.panel} ${styles.funded}`}>
-          <Icon name="check-circle" size={20} color="var(--accent-green)" />
-          <span>{seen ? fmt(copy.receivedAmount, { amount: got(seen) }) : copy.received}</span>
-        </div>
-        {/* Funds wait at the address until its broadcast lands. */}
-        {publishing && address && (
-          <div data-testid="registration-address-publishing">
-            <BroadcastStatusRow address={address} fallback={copy.publishing} />
-          </div>
-        )}
-        {check && (
-          <div className="ww-send-to__note">
-            <CheckAgainPill
-              clock={session.page}
-              checking={check.busy}
-              onClick={check.onCheck}
-              testId="deposit-check-again"
-            />
-            {check.action}
-          </div>
-        )}
-      </>
-    )
-  }
 
   // A swapped token's arrival sets the opening balance at the market rate.
   const swapped = fundingTokens?.options.find((t) => t.symbol === tokenSymbol)?.swapped
-  const warning = swapped && (
-    <p className={styles.warn} data-testid="registration-swap-warning">
-      <Icon name="info-circle" size={16} color="var(--text-secondary)" />
-      <span>{fmt(copy.openingBalance, { symbol: tokenSymbol })}</span>
-    </p>
-  )
 
   return (
     <>
@@ -262,15 +145,8 @@ function RegistrationSheetPayment({
           {total === undefined ? (
             <>
               {free ? copy.summary.tagFree : ""}
-              {seen !== undefined ? fmt(copy.summary.seen, { amount: got(seen) }) : ""}
               {copy.summary.confirming}
             </>
-          ) : remaining ? (
-            fmtNodes(copy.summary.remaining, {
-              seen: got(seen!),
-              total: due(total),
-              remaining: <strong>{due(remaining)}</strong>,
-            })
           ) : scheduleUnavailable ? (
             // No schedule, so no fee to name: the ask alone, and whether the tag is paid for.
             free ? (
@@ -315,45 +191,6 @@ function RegistrationSheetPayment({
       </p>
 
       <div className={styles.details}>
-        {address && withheld && (
-          <div data-testid="registration-address-withheld">
-            <BroadcastStatusRow address={address} fallback={copy.publishing} />
-          </div>
-        )}
-        {address && !withheld && (
-          <>
-            <DepositAddressRow
-              address={address}
-              note={
-                check && (
-                  <WaitingBlock
-                    line={
-                      remaining
-                        ? fmt(copy.waitingRemaining, {
-                            seen: got(seen!),
-                            total: due(total!),
-                            remaining: due(remaining),
-                          })
-                        : fmt(copy.balance, { amount: got(seen ?? 0n) })
-                    }
-                    lastReadAt={check.lastCheckedAt}
-                    checking={check.busy}
-                    onCheck={check.onCheck}
-                    action={check.action}
-                  />
-                )
-              }
-              overLimit={overLimit}
-              capacityHold={registration.hold}
-              capacityWarning={registration.capacityWarning}
-            />
-            <AddressCapacityPanel
-              view={registration.view}
-              onRetry={registration.capacity.retry}
-              onAboutLimits={() => setAboutLimits("capacity")}
-            />
-          </>
-        )}
         <div className={styles.amounts}>
           <DepositTermsRows
             {...terms}
@@ -363,38 +200,20 @@ function RegistrationSheetPayment({
             }
           />
         </div>
-        {/* The pay block encodes a figure to send: it waits for one rather than naming a guess. */}
-        {address && !withheld && token && chainId !== undefined && total !== undefined ? (
-          <DepositPayBlock
-            address={address}
-            token={token}
-            chainId={chainId}
-            total={remaining ?? total}
-            ask={total}
-            heldToken={remaining !== undefined ? receivedToken : undefined}
-            terms={remaining === undefined ? terms : undefined}
-            overLimit={overLimit}
-            funding={registration.funding}
-            note={warning}
-          />
-        ) : (
-          warning
+        {swapped && (
+          <p className={styles.warn} data-testid="registration-swap-warning">
+            <Icon name="info-circle" size={16} color="var(--text-secondary)" />
+            <span>{fmt(copy.openingBalance, { symbol: tokenSymbol })}</span>
+          </p>
         )}
       </div>
       {aboutLimits && (
         <WalletAboutLimitsSheet
           topic={aboutLimits}
-          details={{
-            capacity: address && <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p>,
-          }}
           // Before the claim: no account yet, and the address will come from the active deployment.
-          capacity={
-            address
-              ? sourceFromTarget(registration.capacity)
-              : { kind: "active", token: fundingTokens?.settlement.address }
-          }
+          capacity={{ kind: "active", token: fundingTokens?.settlement.address }}
           settlementSymbol={fundingTokens?.settlement.symbol}
-          account={!!address}
+          account={false}
           onClose={() => setAboutLimits(undefined)}
         />
       )}

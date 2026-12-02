@@ -94,7 +94,6 @@ export default {
   draftTitle: "Create account for",
   existing: {
     label: "Existing deposit status",
-    address: "Original deposit address",
     detected: "Deposit detected:",
     processing: "Your deposit is being processed.",
   },
