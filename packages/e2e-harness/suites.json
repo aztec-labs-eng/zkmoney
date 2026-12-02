@@ -19,6 +19,12 @@
     "phase": "ordinary"
   },
   {
+    "id": "onboarding-registration-restore",
+    "runner": "playwright",
+    "path": "onboarding/registration-restore.spec.ts",
+    "phase": "ordinary"
+  },
+  {
     "id": "onboarding-recovery",
     "runner": "playwright",
     "path": "onboarding/recovery.spec.ts",
