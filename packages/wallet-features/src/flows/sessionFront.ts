@@ -1087,7 +1087,7 @@ export function sessionFront(
       }),
     ]),
     ...tagged("operations", [operationTasks.settle, operationTasks.interruptedSweep]),
-    ...tagged("contacts", messaging ? [messaging.inbox] : []),
+    ...tagged("contacts", messaging ? messaging.tasks : []),
     ...(work?.tasks ?? []),
   ]
   const fasterOffer = fasterOffers(

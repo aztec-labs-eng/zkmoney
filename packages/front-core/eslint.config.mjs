@@ -12,6 +12,8 @@ const lint = migrated({
     "src/core/**/*.ts",
     "src/oxide/**/*.ts",
     "src/storageMigrations/**/*.ts",
+    "src/xmtp/**/*.ts",
+    "src/utils/**/*.ts",
   ],
   // One poll in core/ keeps its own wait until its owner replaces it: the migration run's, with
   // ZKM-1625's Task.
@@ -22,6 +24,8 @@ const lint = migrated({
     "src/core/migration/!(runMetadataMigration).ts",
     "src/oxide/**/*.ts",
     "src/storageMigrations/**/*.ts",
+    "src/xmtp/**/*.ts",
+    "src/utils/**/*.ts",
   ],
   // The Runtime and its Queries, Services, Milestones and `debounced`, and the Page clock, own the
   // engine's timers.
