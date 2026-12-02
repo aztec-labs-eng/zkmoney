@@ -48,7 +48,7 @@ class WorkService : Service() {
     private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
-    /** The colors of iOS's Live Activity, from design-core: the brand's blue, then each ending's. */
+    /** iOS's Live Activity's colors, from design-core: blue while it runs, then green, pink or amber once sent, failed or stalled. */
     private const val BLUE = 0xFF2E6DFE.toInt()
     private const val GREEN = 0xFF56E79D.toInt()
     private const val PINK = 0xFFFE708B.toInt()
@@ -104,8 +104,8 @@ class WorkService : Service() {
       val notifications = NotificationManagerCompat.from(context)
       // In front, the app says how it ended, and a notification that said it stalled goes.
       if (!away) return notifications.cancel(OUTCOME)
-      if (sent) aside(context, last, last.subtitle, GREEN, last.total * STEP, OUTCOME_SHOWN_MS)
-      else aside(context, last, last.subtitle, PINK, last.done * STEP, OUTCOME_SHOWN_MS)
+      val (color, progress) = if (sent) GREEN to last.total * STEP else PINK to halfway(last)
+      aside(context, last, last.subtitle, color, progress, OUTCOME_SHOWN_MS)
     }
 
     /**
@@ -205,6 +205,9 @@ class WorkService : Service() {
         .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
     }
 
+    /** Where the bar stands while the step in `words` runs, or when it stalled or failed there. */
+    private fun halfway(words: Words) = words.done * STEP + STEP / 2
+
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
         PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
@@ -258,7 +261,7 @@ class WorkService : Service() {
     over = true
     Log.i(WORK_TAG, "the work service's time ran out, with a payment running: ${words != null}")
     // Nothing updates the payment's words once the service goes, so they say to open the app.
-    words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, left.done * STEP + STEP / 2, null) } }
+    words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, halfway(left), null) } }
     stopSelf()
     timedOut()
   }
@@ -283,7 +286,7 @@ class WorkService : Service() {
     return builder
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setProgress(words.total * STEP, words.done * STEP + STEP / 2, false)
+      .setProgress(words.total * STEP, halfway(words), false)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
   }
@@ -301,7 +304,7 @@ class WorkService : Service() {
       .setColor(BLUE)
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setStyle(bar(this, words, BLUE, words.done * STEP + STEP / 2))
+      .setStyle(bar(this, words, BLUE, halfway(words)))
       .setWhen(since)
       .setShowWhen(true)
       .setUsesChronometer(true)
