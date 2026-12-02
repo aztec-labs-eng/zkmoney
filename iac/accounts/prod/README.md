@@ -18,6 +18,7 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | --- | --- | --- | --- |
 | `github-actions-admin-prod` | AdministratorAccess limited by the deployment boundary | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
 | `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
+| `github-actions-static-sites-prod` | Publish the prod websites (apex, download and docs, auth), read their hosting facts, invalidate prod distributions | `environment:sites-production` | Variable `AWS_ROLE_ARN` in env `sites-production` |
 | `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
 | `github-actions-oxide-periphery-prod` | AdministratorAccess limited by the periphery boundary, 2 h sessions | `environment:oxide-periphery-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-prod` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
@@ -90,6 +91,7 @@ Finish the marketing-role handoff from a checkout before the website consolidati
 | --- | --- |
 | `deploy_role_arn` | Secret `AWS_DEPLOY_ROLE_PROD` in GitHub environment `production` |
 | `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
+| `static_sites_role_arn` | Variable `AWS_ROLE_ARN` in GitHub environment `sites-production` |
 | `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-production` |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
 | `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-prod` |
