@@ -135,6 +135,8 @@ export type ErrorCode =
   | "request.deploymentUnread"
   /** No ready deposit address could be read for a receive code, so the code has none yet. */
   | "receive.addressUnread"
+  /** The printable code's image couldn't be drawn or downloaded, so no file was saved. */
+  | "receive.cardUnsaved"
   /** Neither the share sheet nor a copy took a link, so nothing was shared. */
   | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */

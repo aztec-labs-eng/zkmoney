@@ -826,14 +826,18 @@ export class XmtpInboxReceiverDriver {
 
         requestBudgetRemaining -= 1
 
-        // Authenticated sender for the receiver's tag check; empty when unresolvable
-        // (the receiver then skips the message rather than trusting its content).
-        let requestSenders: string[]
-        try {
-          requestSenders = await this.opts.xmtp.getDmPeerAddresses(conv)
-        } catch (err) {
-          this.warn("getDmPeerAddresses threw for payment-request", { convId, msgId: msg.id, err })
-          requestSenders = []
+        // Authenticated sender for the receiver's tag check. A read that fails holds the cursor,
+        // as a receiver that throws does, so a later cycle delivers the request instead of the
+        // binding gate ignoring it for good.
+        const requestSenders = await bestEffort(
+          "messaging.failed",
+          this.opts.xmtp.getDmPeerAddresses(conv).catch((error: unknown) => {
+            throw new WalletError("messaging.failed", msg.id, { cause: error })
+          }),
+        )
+        if (!requestSenders) {
+          this.state.cursors[convId] = advancedTo
+          return { requestBudgetRemaining, exhaustedMidConversation: false }
         }
 
         const requestResult = await bestEffort(

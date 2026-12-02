@@ -363,18 +363,15 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    const read = async () => {
-      const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      if (typeof native.peerInboxId !== "function") return []
-      const peerInboxId = await native.peerInboxId()
-      if (!peerInboxId) return []
-      // Sender verification must see identities linked or revoked since the inbox was cached.
-      const states = await this.client.preferences.fetchInboxStates([peerInboxId])
-      return (states?.[0]?.accountIdentifiers ?? [])
-        .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
-        .map((identity) => identity.identifier)
-    }
-    return (await bestEffort("messaging.failed", read())) ?? []
+    const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
+    if (typeof native.peerInboxId !== "function") return []
+    const peerInboxId = await native.peerInboxId()
+    if (!peerInboxId) return []
+    // Sender verification must see identities linked or revoked since the inbox was cached.
+    const states = await this.client.preferences.fetchInboxStates([peerInboxId])
+    return (states?.[0]?.accountIdentifiers ?? [])
+      .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
+      .map((identity) => identity.identifier)
   }
 
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─

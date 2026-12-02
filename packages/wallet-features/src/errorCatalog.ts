@@ -119,6 +119,7 @@ export const errorCatalog = {
   "request.linkInvalid": failure,
   "request.deploymentUnread": failure,
   "receive.addressUnread": failure,
+  "receive.cardUnsaved": { ...failure, words: copy["receive.cardUnsaved"] },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
   "amount.belowUnit": failure,
   "receive.cardUnrendered": failure,

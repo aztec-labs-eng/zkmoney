@@ -89,8 +89,9 @@ export interface XmtpClientManagerLike {
   ): Promise<() => void>
   /**
    * Every Ethereum-format address associated with the authenticated DM peer's inbox; empty when
-   * the peer isn't resolvable. Receivers accept a claimed tag when the tag's bootstrap address
-   * is among them.
+   * the conversation has no peer inbox. Rejects when the peer's inbox can't be read, so the
+   * caller holds the message instead of reading its sender as unbound. Receivers accept a
+   * claimed tag when the tag's bootstrap address is among them.
    */
   getDmPeerAddresses(conversation: InboxConversation): Promise<string[]>
 }
