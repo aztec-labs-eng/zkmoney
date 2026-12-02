@@ -210,7 +210,7 @@ button("deposit").onclick = () =>
     log("Waiting for Oxide's relayer to move it into the account")
     const t = performance.now()
     for (;;) {
-      const now = await readBalance()
+      const now = await readBalance().catch(() => before)
       if (now > before) {
         log(
           `Received ${tst(now - before)} (${((performance.now() - t) / 1000).toFixed(
@@ -238,7 +238,7 @@ button("send").onclick = () =>
     log(`Aztec tx ${txHash}`)
     const t = performance.now()
     for (;;) {
-      if ((await readBalance()) < before) {
+      if ((await readBalance().catch(() => before)) < before) {
         log(
           `Sent ${tst(amount)} to ${operation.to} (mined ${((performance.now() - t) / 1000).toFixed(
             0,
@@ -267,7 +267,7 @@ button("withdraw").onclick = () =>
     log("Waiting for the epoch proof; Oxide's relayer then releases it on Sepolia (about 40 min)")
     const t = performance.now()
     for (;;) {
-      const now = await walletBalance()
+      const now = await walletBalance().catch(() => before)
       if (now > before) {
         log(
           `Withdrew ${tst(now - before)} to ${wallet} (${((performance.now() - t) / 60_000).toFixed(

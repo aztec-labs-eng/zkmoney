@@ -34,6 +34,13 @@ The instance:
   and returns it as a private operation. The account signs once. Oxide's relayer releases it on L1.
 - `createZkMoneyBroadcaster` sends a private operation to an Aztec node.
 
+Shield and unshield also cross chains through Across, on the routes the profile's features document
+lists (mainnet only). An asset with a `chainId` other than Ethereum's is on another chain:
+`prepareShield({ asset: { __type: "erc20", contract, chainId }, amount, depositor })` returns the
+approval and the Across deposit to sign on that chain, landing on the deposit address on Ethereum.
+`prepareUnshield({ asset: { __type: "erc20", contract, chainId }, amount }, to)` burns `amount` DAI
+into an Across escrow that swaps it and bridges it to `to` on that chain.
+
 The plugin reaches outside only through the host: `host.network.fetch` for HTTP, `host.provider` for
 L1 reads and `host.storage` for the PXE store (`KohakuKvStore`). The TEE client is the exception;
 see the findings.
@@ -44,6 +51,7 @@ see the findings.
 pnpm test          # Unit tests; any global fetch fails them
 pnpm test:live live/mainnet.live.test.ts  # Boots the plugin on zk.money's mainnet profile; reads AZTEC_NODE_API_KEY and ETH_RPC_URL when set
 pnpm test:live live/testnet.live.test.ts  # Shields and unshields on testnet with an account that has no name; see the suite's header for its inputs
+pnpm test:live live/crossChain.live.test.ts  # Prices a bridge-in from Base and a bridge-out to Arbitrum on mainnet, moving no money
 pnpm measure:bundle  # Builds the browser entry and reports its size by kind
 pnpm demo          # A browser wallet page that hosts the plugin on testnet; see below
 ```

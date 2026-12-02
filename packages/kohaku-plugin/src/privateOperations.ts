@@ -8,6 +8,7 @@ import type { SendInteractionOptions } from "@aztec-labs/aztec.js/contracts"
 import type { AssetAmount, Kind } from "@kohaku-eth/plugins"
 import {
   txExpiresAtMs,
+  type WithdrawalOptions,
   type ClaimSponsorContext,
   type ObsidionAccount,
   type ObsidionWallet,
@@ -82,9 +83,16 @@ async function hold(
   }
 }
 
-/** A burn of `asset.amount` to `to` on L1, paid out by the deployment's stablecoin withdrawal executor. */
+/**
+ * A burn of `asset.amount` to `to` on L1, paid out by the deployment's stablecoin withdrawal
+ * executor, or into `deps.withdrawal`'s escrow, such as an Across bridge-out.
+ */
 export function prepareUnshieldTx(
-  deps: PrivateSendDeps & { tuple: OxideEnvTuple; l1: PublicClient },
+  deps: PrivateSendDeps & {
+    tuple: OxideEnvTuple
+    l1: PublicClient
+    withdrawal?: WithdrawalOptions
+  },
   asset: AssetAmount,
   to: Address,
 ): Promise<ZkMoneyPrivateOperation> {
@@ -93,7 +101,11 @@ export function prepareUnshieldTx(
   const options = {
     userAccount: deps.account,
     useRawAmount: true,
-    withdrawal: { tuple: deps.tuple, l1: deps.l1, stablecoin: { route: "DAI" as const } },
+    withdrawal: deps.withdrawal ?? {
+      tuple: deps.tuple,
+      l1: deps.l1,
+      stablecoin: { route: "DAI" as const },
+    },
   }
   return hold(
     deps,

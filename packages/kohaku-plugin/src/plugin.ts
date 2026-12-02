@@ -7,6 +7,7 @@ import {
   UnsupportedAssetError,
   UnsupportedChainError,
   type AssetAmount,
+  type AssetAmounts,
   type AssetId,
   type CreatePluginFn,
   type Host,
@@ -15,12 +16,14 @@ import {
   type Kind,
 } from "@kohaku-eth/plugins"
 import {
+  featuresUrl,
   fetchConfigProfile,
+  fetchFeaturesDocument,
   resolveVersion,
   toContractServiceConfig,
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork } from "@obsidion/core/constants"
-import { loadOxideDeployment } from "@obsidion/core/oxide"
+import { loadOxideDeployment, type OxideDeployment } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createSipaDeposits,
@@ -59,6 +62,12 @@ import { mainnet, sepolia } from "viem/chains"
 import { assetIdOf, rowOf, shieldRouteOf } from "./assets"
 import { deferringNode } from "./deferredSubmit"
 import type { ZkMoneyAccountSource } from "./account"
+import {
+  bridgeIn,
+  planBridgeOut,
+  type AcrossFeature,
+  type ZkMoneyCrossChainAsset,
+} from "./crossChain"
 import { depositSync, kohakuDatabaseBackend } from "./deposits"
 import { KohakuKvStore } from "./kvStore"
 import { hostL1Client, hostNodeClient } from "./network"
@@ -98,11 +107,20 @@ export interface ZkMoneyPluginParams {
 export type ZkMoneyPublicOperation = Kind<
   "publicOperation",
   {
-    txns: { to: Address; data: `0x${string}`; value: bigint }[]
+    /** Calls on Ethereum, or on `chainId` for a cross-chain shield: approvals, then the deposit. */
+    txns: { chainId?: number; to: Address; data: `0x${string}`; value: bigint }[]
     /** The SIPA the deposit pays; Oxide's relayer sweeps it into the recipient's balance. */
     depositAddress: Address
+    /** A cross-chain shield's Across deposit: what lands on the SIPA, Across's fee, the fill time. */
+    bridge?: { outputAmount: bigint; fee: bigint; fillSeconds: number; expiresAt?: number }
   }
 >
+
+/** An asset on Ethereum, or an ERC-20 on a chain Across links to it. */
+export type ZkMoneyAssetAmount = AssetAmount<AssetId | ZkMoneyCrossChainAsset>
+
+/** What `prepareShield` takes. A cross-chain shield names the address that sends it there. */
+export type ZkMoneyShieldAmount = ZkMoneyAssetAmount & { depositor?: Address }
 
 /**
  * A zk.money name (`alice` or `alice.<domain>`), or an Aztec address. A shield takes a name, which
@@ -115,6 +133,7 @@ export type ZkMoneyInstance = PluginInstance<
   ZkMoneyAccountId,
   {
     features: { prepareShield: true; prepareTransfer: true; prepareUnshield: true }
+    assetAmounts: AssetAmounts<ZkMoneyShieldAmount, AssetAmount, ZkMoneyAssetAmount, AssetAmount>
     privateOp: ZkMoneyPrivateOperation
     publicOp: ZkMoneyPublicOperation & PublicOperation
   }
@@ -142,6 +161,9 @@ interface Tokens {
 
 interface Session extends Tokens {
   network: Network
+  deployment: OxideDeployment
+  /** The profile's Across routes; absent, nothing shields or unshields across chains. */
+  across?: AcrossFeature
   manifestUrl: string
   /** Each bridge of the pinned deployment, by its L2 token. */
   bridges: Map<string, OxideEnvTuple>
@@ -195,6 +217,13 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       fetchImpl,
     })
     const tuple = pinned.tuple
+    const across = await fetchFeaturesDocument(featuresUrl(params.profileUrl), {
+      fetchImpl,
+      expected: { profileId: profile.profileId, network: profile.network },
+    }).then(
+      (served) => served.features.across,
+      () => undefined,
+    )
     const table = await readDeploymentTable(l1, deployment)
     const caps = new Map(
       table.rows.map((row) => [row.bridge.portal.toLowerCase(), row.txAmountCap]),
@@ -260,6 +289,8 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
     return {
       ...tokens,
       network,
+      deployment,
+      across,
       manifestUrl: version.oxide.manifestUrl,
       bridges,
       msk,
@@ -286,6 +317,10 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
 
   const balanceOf = async (s: Session, row: SipaRow): Promise<bigint> =>
     (await tokenOf(s, row.l2Token)).getBalance()
+
+  /** The asset when it names a chain other than Ethereum. */
+  const crossChainOf = (s: Session, asset: AssetId | ZkMoneyCrossChainAsset) =>
+    "chainId" in asset && asset.chainId !== s.l1ChainId ? asset : undefined
 
   /** The row of `asset` once the account holds `asset.amount` of it. */
   const spendableRow = async (s: Session, asset: AssetAmount): Promise<SipaRow> => {
@@ -357,9 +392,43 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       return amounts
     },
 
-    async prepareShield(asset: AssetAmount, to?: ZkMoneyAccountId) {
+    async prepareShield(asset: ZkMoneyShieldAmount, to?: ZkMoneyAccountId) {
       const s = await session()
-      const { row, token } = shieldRouteOf(s.rows, asset.asset)
+      const crossChain = crossChainOf(s, asset.asset)
+      if (crossChain) {
+        if (!s.across) throw new UnsupportedAssetError(crossChain)
+        if (!asset.depositor || !isAddress(asset.depositor))
+          throw new InvalidAddressError(asset.depositor ?? "")
+        const route = bridgeIn(
+          {
+            across: s.across,
+            network: host.network,
+            l1: s.l1,
+            l1ChainId: s.l1ChainId,
+            rows: s.rows,
+          },
+          crossChain,
+        )
+        const depositAddress = await depositAddressOf(s, to)
+        const quote = await route.quote(asset.amount, asset.depositor, depositAddress)
+        return {
+          __type: "publicOperation" as const,
+          depositAddress,
+          txns: quote.txs.map(({ chainId, to, data, value }) => ({
+            chainId,
+            to,
+            data,
+            value: value ?? 0n,
+          })),
+          bridge: {
+            outputAmount: quote.outputAmount,
+            fee: quote.fee,
+            fillSeconds: quote.fillSeconds,
+            ...(quote.expiresAt !== undefined && { expiresAt: quote.expiresAt }),
+          },
+        }
+      }
+      const { row, token } = shieldRouteOf(s.rows, asset.asset as AssetId)
       const cap = s.caps.get(row.portal.toLowerCase())
       if (cap !== undefined && asset.amount > cap && isAddressEqual(token, row.token.address)) {
         throw new Error(`a deposit moves at most ${cap} of ${row.token.symbol}`)
@@ -399,13 +468,34 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       )
     },
 
-    async prepareUnshield(asset: AssetAmount, to: Address) {
+    async prepareUnshield(asset: ZkMoneyAssetAmount, to: Address) {
       if (!isAddress(to)) throw new InvalidAddressError(to)
       const s = await session()
-      if (rowOf(s.rows, asset.asset).l2Token.toLowerCase() !== s.tuple.l2Token.toLowerCase()) {
-        throw new UnsupportedAssetError(asset.asset)
-      }
-      const row = await spendableRow(s, asset)
+      const crossChain = crossChainOf(s, asset.asset)
+      const pinned = s.rows.find(
+        (row) => row.l2Token.toLowerCase() === s.tuple.l2Token.toLowerCase(),
+      )
+      const row = crossChain ? pinned : rowOf(s.rows, asset.asset as AssetId)
+      if (!row || row !== pinned) throw new UnsupportedAssetError(asset.asset)
+      await spendableRow(s, { asset: assetIdOf(row), amount: asset.amount })
+      if (crossChain && !s.across) throw new UnsupportedAssetError(crossChain)
+      const bridgeOut =
+        crossChain &&
+        (await planBridgeOut(
+          {
+            wallet: s.wallet,
+            l1: s.l1,
+            across: s.across!,
+            deployment: s.deployment,
+            tuple: s.tuple,
+            from: s.account.getAddress(),
+            masterSecret: s.msk,
+            recoveryAccount: s.recoveryAccount,
+          },
+          crossChain,
+          asset.amount,
+          to,
+        ))
       return prepareUnshieldTx(
         {
           deferring: s.deferring,
@@ -415,6 +505,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
           tuple: s.tuple,
           l1: s.l1,
           sponsorship: params.sponsorship,
+          ...(bridgeOut && { withdrawal: bridgeOut.withdrawal }),
         },
         asset,
         to,

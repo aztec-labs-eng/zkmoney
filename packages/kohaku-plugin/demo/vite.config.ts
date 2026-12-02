@@ -35,14 +35,18 @@ const json = (res: ServerResponse, status: number, value: unknown) => {
 const relay =
   (target: string, headers: Record<string, string> = {}): Connect.NextHandleFunction =>
   async (req, res) => {
-    const reply = await fetch(target + (req.url === "/" ? "" : req.url), {
-      method: req.method,
-      headers: { "content-type": "application/json", ...headers },
-      body: req.method === "GET" ? undefined : await body(req),
-    })
-    res.statusCode = reply.status
-    res.setHeader("content-type", reply.headers.get("content-type") ?? "application/json")
-    res.end(Buffer.from(await reply.arrayBuffer()))
+    try {
+      const reply = await fetch(target + (req.url === "/" ? "" : req.url), {
+        method: req.method,
+        headers: { "content-type": "application/json", ...headers },
+        body: req.method === "GET" ? undefined : await body(req),
+      })
+      res.statusCode = reply.status
+      res.setHeader("content-type", reply.headers.get("content-type") ?? "application/json")
+      res.end(Buffer.from(await reply.arrayBuffer()))
+    } catch (e) {
+      json(res, 502, { error: (e as Error).message })
+    }
   }
 
 /**
@@ -93,6 +97,7 @@ const isolation = {
 export default mergeConfig(bundle, {
   root: __dirname,
   logLevel: "info",
+  define: { "process.env.LOG_LEVEL": JSON.stringify(process.env.LOG_LEVEL ?? "info") },
   plugins: [walletBackend()],
   server: { host: "127.0.0.1", headers: isolation },
   preview: { host: "127.0.0.1", headers: isolation },

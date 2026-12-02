@@ -9,19 +9,22 @@ status: Draft
 # zk.money as a Kohaku plugin
 
 The spike package is [`packages/kohaku-plugin`](../../packages/kohaku-plugin/README.md). It
-implements Kohaku's `PluginInstance` for shield, balance and unshield. The wallet passes in the
-account (a passkey, a key from the Kohaku keystore, or its own signer) and who pays for its L2 txs
-(zk.money's ClaimFPC, or any Aztec fee payment method), so a zk.money name is optional. Private
-transfers and name registration are out of scope.
+implements Kohaku's `PluginInstance` for shield, balance, private transfer and unshield, on Ethereum
+and, through Across, from and to the chains the web wallet bridges. The wallet passes in the account
+(a passkey, a key from the Kohaku keystore, or its own signer) and who pays for its L2 txs
+(zk.money's ClaimFPC, or any Aztec fee payment method), so a zk.money name is optional. Name
+registration is out of scope.
 
 **Verdict.** zk.money fits Kohaku's plugin interface. On testnet, an account with no zk.money name,
 keys from the Kohaku keystore and fees paid by Aztec's SponsoredFPC ran the whole flow through the
-plugin: shield to its own deposit address, the relayer's sweep, balance, and unshield to L1. Balance
-also runs on mainnet through only what the host hands the plugin. One network gap is left: the Oxide
-TEE co-signer client calls the global `fetch` and takes no injected one, so unshield reaches the TEE
-fleet outside the host. Two costs need decisions before this ships: the PXE writes about 16 MB of
-contract artifacts into the host's storage, and the prover downloads about 20 MB of CRS plus up to
-30 MB (gzip) of circuits and artifacts on demand.
+plugin: shield to its own deposit address, the relayer's sweep, balance, a private transfer, and
+unshield to L1. A browser page that hosts the plugin ran the same flow, with the prover's threads.
+Balance also runs on mainnet through only what the host hands the plugin, and both cross-chain
+routes price there. One network gap is left: the Oxide TEE co-signer client calls the global `fetch`
+and takes no injected one, so unshield reaches the TEE fleet outside the host. Two costs need
+decisions before this ships: the PXE writes about 16 MB of contract artifacts into the host's
+storage, and the prover downloads about 20 MB of CRS plus up to 30 MB (gzip) of circuits and
+artifacts on demand.
 
 | Question   | Answer                                                                                        | Evidence                                                                          |
 | ---------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -60,25 +63,64 @@ on Sepolia. The account is `keystoreAccount` over a Kohaku `MnemonicKeystore`, a
 with a funded Sepolia key and sends the unshield through `createZkMoneyBroadcaster`. Runs on 2
 December 2026:
 
-| Step                                                                                          | Time           |
-| --------------------------------------------------------------------------------------------- | -------------- |
-| Boot, with no prompt                                                                          | 2.4 to 3.9 s   |
-| First `balance`                                                                               | 1.1 to 2.4 s   |
-| `prepareShield` of 5 TST: derive the deposit address, then prove and mine its L2 announcement | 20.8 s         |
-| The L1 transfer, signed by the test, until mined                                              | 12.4 s         |
-| From the mined transfer until `balance` shows 5 TST: the relayer's sweep, the claim           | 32 s           |
-| `prepareUnshield` of 1 TST: the TEE co-signs, the account signs, the PXE proves               | 11.4 to 14.2 s |
-| `broadcast` to the Aztec node                                                                 | 0.3 s          |
-| From the broadcast until the L1 release                                                       | about 37 min   |
+| Step                                                                                                  | Time           |
+| ----------------------------------------------------------------------------------------------------- | -------------- |
+| Boot, with no prompt                                                                                  | 2.4 to 3.9 s   |
+| First `balance`                                                                                       | 1.1 to 2.4 s   |
+| `prepareShield` of 5 TST: derive the deposit address, then prove and mine its L2 announcement         | 20.8 s         |
+| The L1 transfer, signed by the test, until mined                                                      | 12.4 s         |
+| From the mined transfer until `balance` shows 4.75 TST: the relayer's sweep (0.25 TST fee), the claim | 32 s           |
+| `prepareUnshield` of 1 TST: the TEE co-signs, the account signs, the PXE proves                       | 11.4 to 14.2 s |
+| `broadcast` to the Aztec node                                                                         | 0.3 s          |
+| From the broadcast until the L1 release                                                               | about 37 min   |
 
-The unshield ran in L2 block 92179, and the stablecoin withdrawal executor paid 0.8 TST to the
-Sepolia address at 13:42:12 UTC; the rest of the 1 TST went to the withdrawal's fees. The release
-waits for the epoch proof, which is most of the 37 minutes. The global-fetch trap caught 2 requests,
-both to the TEE fleet during `prepareUnshield`. Boot, balance and the sweep caught none.
+The first unshield ran in L2 block 92179, and the stablecoin withdrawal executor paid 0.8 TST to the
+Sepolia address at 13:42:12 UTC; the rest of the 1 TST went to the withdrawal's fees. A second one
+was released after about 24 minutes. The release waits for the epoch proof, which is most of that
+time. The global-fetch trap caught 2 requests, both to the TEE fleet during `prepareUnshield`. Boot,
+balance and the sweep caught none.
+
+### Testnet in a browser
+
+`pnpm demo` serves a page that hosts the plugin the way a wallet does: a `MnemonicKeystore` in the
+page, the plugin's storage in IndexedDB, and Kohaku's viem provider. Its server holds only what a
+wallet keeps off the page: the node's and the RPC's keys, and a test signer for the deposit's L1
+transaction. Headless Chromium drove it with a new keystore account:
+
+| Step                                                                     | Time           |
+| ------------------------------------------------------------------------ | -------------- |
+| First `balance`: PXE sync, deposit scan and claim                        | 3.4 to 3.7 s   |
+| `prepareShield` of 2 TST, with its L2 announcement proven in the browser | 41.7 s         |
+| From the L1 transaction until `balance` shows 1.75 TST                   | 18 s           |
+| `prepareTransfer` of 0.5 TST to the Node run's account, TEE co-signed    | 26.1 to 40.4 s |
+| From the broadcast until the transfer is mined                           | 13 s           |
+
+The recipient, the Node run's account, found the note in its own PXE with no sender registered: its
+balance went from 2.75 to 3.25 TST. The page's counters caught 2 requests to the TEE fleet and 3 to
+`crs.aztec-cdn.foundation` (bb.js's proving key) around the host, and none other.
+
+The prover is multi-threaded in the page: with `crossOriginIsolated` true, a private send ran up to
+32 workers, bb.js's thread pool. The page needs `Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: credentialless` (or `require-corp`) for that; without them bb.js
+proves on one thread. The plugin cannot set them, so a host must.
+
+### Mainnet: cross-chain prices
+
+`live/crossChain.live.test.ts` prices both routes on the `prod-v6` profile without moving money:
+
+| Route                                | Price                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shield 50 USDC from Base             | 49.91 USDC lands on the deposit address, which swaps it into DAI; Across's fee 0.086 USDC; fill in about 8 s. Two calls on Base: the USDC approval, then the Across deposit |
+| Unshield 100 DAI to USDC on Arbitrum | At least 98.59 USDC lands; executor fee 0.1 DAI, the escrow relayer's tip 0.19 DAI, Across's fee 0.022 USDC                                                                 |
+
+The bridge-in quote goes through the host's fetch. The bridge-out's Across fee request goes around
+it, twice, through `@obsidion/app-client`'s global `fetch`.
 
 Not run live: anything on the ClaimFPC path (a shield to a registered name, a ClaimFPC-paid
-announcement or unshield), because the spike registers no name. The unit tests cover the CCIP
-request, the witness the passkey and the keystore key sign, and the proven-tx capture.
+announcement or unshield), because the spike registers no name; and a cross-chain shield or unshield
+end to end, because staging has no Across routes and mainnet costs real money. The unit tests cover
+the CCIP request, the witness the passkey and the keystore key sign, the proven-tx capture and the
+bridge-in route choice.
 
 ## 1. Storage
 
@@ -135,6 +177,7 @@ Not routable today. These are from a static audit; the live run did not prove an
 | bb.js WASM                                                                                                                 | global `fetch` of a `data:` URL, or of `wasmPath` | bb.js: take the WASM as bytes or a `WebAssembly.Module`                                                                                 |
 | bb.js CRS (`crs.aztec-cdn.foundation`), cached in IndexedDB through `idb-keyval`                                           | global `fetch`; storage outside the host          | bb.js: take CRS bytes or a `fetch`. Workaround: `skipSrsInit`, then load the points with `srsInitSrs` and `srsInitGrumpkinSrs`          |
 | ACVM and noirc_abi WASM                                                                                                    | global `fetch` of an asset URL                    | Workaround: initialize both with bytes first                                                                                            |
+| Bridge-out's Across fees: `quoteAcrossBridgeOnWithdraw` → `@obsidion/app-client` `acrossFetch`                             | global `fetch`, no option                         | `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`, passed through the sdk's quote                                                 |
 
 ## 3. Keys
 
@@ -213,12 +256,35 @@ signs with no prompt. A passkey account would prompt once.
 `exitToL1Private` with a fee payment method. The claim of a swept deposit is a simulation, not a tx,
 so it needs no sponsor.
 
+## Cross-chain shield and unshield
+
+Kohaku's `AssetId` names no chain, but a plugin types its own asset amounts, so the plugin adds
+`chainId` to an ERC-20 it takes. The routes are the profile's Across feature, the same ones the web
+wallet offers: a deployment without it has none, and staging has none.
+
+- **Shield from another chain.**
+  `prepareShield({ asset: { __type: "erc20", contract, chainId }, amount, depositor }, to?)` takes
+  the deposit address as an L1 shield does (the account's own, or a name's), then asks Across for a
+  deposit on the origin chain that lands the L1 token of the same symbol on it. The operation's
+  calls carry their `chainId`: an approval, then the deposit, which the wallet signs on that chain.
+  `depositor` is the address that sends it; Across refunds an unfilled deposit there. The amount
+  leaves the origin chain, and Across's fee comes out of it. The origin chain's token decimals are
+  read through the RPC the profile names for it, over the host's fetch.
+- **Unshield to another chain.**
+  `prepareUnshield({ asset: { __type: "erc20", contract, chainId }, amount }, to)` burns `amount` of
+  the pinned bridge's DAI into an Across escrow on Ethereum, the deployment's `fea-across-v6`
+  feature. The escrow swaps the DAI into USDC or USDT and deposits it to Across for `to` on that
+  chain. The escrow's recovery salt derives from the account's master secret, and its recovery
+  account is the account's L1 account, so a refund stays recoverable from the keys.
+
 ## Other things the spike found
 
 - **Assets.** The pinned `dep-v6` deployment table takes DAI, sUSDS and steakUSDC deposits, and
   swaps USDC and USDT into DAI. USDS is not in it, so the plugin refuses USDS with
   `UnsupportedAssetError`. Balances are per row token. Unshield takes only the pinned bridge's
   token: DAI on mainnet, TST on staging.
+- **The browser's `Buffer` polyfill has no `base64url`.** Code that runs in Node passes and fails in
+  the page; the plugin encodes it by hand.
 - **`@kohaku-eth/plugins`** ships ESM with extensionless relative imports
   (`export * from './base'`), which Node cannot load. Bundlers can.
 - **The PXE's lazy entry** imports artifacts as JSON with no import attributes, so only a bundler
@@ -263,14 +329,19 @@ zk.money (our packages):
 12. sdk: the announcement of a self-derived SIPA, for any fee payment method. The web wallet's is in
     wallet-features and ClaimFPC only, so the plugin builds it from public sdk and front-core
     exports.
+13. front-core: the bridge-out plan (`planBridgeLeg`, `quoteBridgeOut`) and the Across feature's
+    bridge-in provider, which live in wallet-features, so a front without React composes neither
+    itself.
+14. `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`.
 
 Kohaku:
 
-13. `Storage`: delete and a batched write, or a blob API, so a host does not rewrite its whole file
+15. `Storage`: delete and a batched write, or a blob API, so a host does not rewrite its whole file
     for each journal entry.
-14. `Host`: an optional signer or WebAuthn prompt capability, as Privacy Pools' `EnvelopeSigner` is
+16. `Host`: an optional signer or WebAuthn prompt capability, as Privacy Pools' `EnvelopeSigner` is
     for its notes.
-15. Publish ESM that Node can load.
+17. Publish ESM that Node can load.
+18. `AssetId`: a chain, so a cross-chain plugin does not type its own.
 
 ## Draft issue for the Kohaku maintainers
 
@@ -278,9 +349,9 @@ Kohaku:
 >
 > We build zk.money, a private wallet for stablecoins on Aztec through Oxide's bridge. We have a
 > working spike of zk.money as a Kohaku plugin. On testnet, an account whose keys come from the
-> Kohaku keystore shields, reads its private balance and unshields to L1 through the plugin, and
-> `balance` runs on mainnet through only what the host provides. Before we go further, we want to
-> know whether a plugin of this shape fits Kohaku.
+> Kohaku keystore shields, reads its private balance, sends privately and unshields to L1 through
+> the plugin, in Node and in a browser page, and `balance` runs on mainnet through only what the
+> host provides. Before we go further, we want to know whether a plugin of this shape fits Kohaku.
 >
 > How it maps to the plugin interface:
 >
@@ -290,7 +361,13 @@ Kohaku:
 > - `prepareUnshield` returns a private operation that is a proven Aztec transaction. The
 >   broadcaster sends it to an Aztec node, and a relayer releases the withdrawal on L1. The user
 >   pays no L1 gas.
+> - `prepareTransfer` returns a private operation too: a transfer to an Aztec address or a zk.money
+>   name.
 > - `balance` reads a private execution environment (PXE) that syncs notes from an Aztec node.
+> - Shield and unshield also take an ERC-20 on another chain, through Across. Since `AssetId` names
+>   no chain, the plugin adds `chainId` to its own asset type, and a cross-chain shield's calls
+>   carry the chain they run on. Would you make a chain part of `AssetId`, or of a public
+>   operation's calls?
 >
 > How it differs from Privacy Pools and Tornado Cash:
 >

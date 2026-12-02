@@ -1,10 +1,13 @@
 export { createZkMoneyPlugin } from "./plugin"
 export type {
   ZkMoneyAccountId,
+  ZkMoneyAssetAmount,
   ZkMoneyInstance,
   ZkMoneyPluginParams,
   ZkMoneyPublicOperation,
+  ZkMoneyShieldAmount,
 } from "./plugin"
+export type { ZkMoneyCrossChainAsset } from "./crossChain"
 export type { ZkMoneyPrivateOperation } from "./privateOperations"
 export { createZkMoneyBroadcaster, type ZkMoneyBroadcastResult } from "./broadcaster"
 export { KohakuKvStore } from "./kvStore"
