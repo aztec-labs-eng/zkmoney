@@ -2,7 +2,7 @@ import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protoc
 import { fmt } from "@obsidion/wallet-features/fmt"
 import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import {
   Alert,
   Animated,
@@ -349,7 +349,7 @@ export function Shell({
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
  * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
  * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
- * rename form over a small phone's keyboard, and then keeps its foot in view.
+ * rename form over a small phone's keyboard. It opens on its head, and keeps its foot in view while the keyboard is up.
  */
 function Page({
   bare,
@@ -374,7 +374,7 @@ function Page({
   const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
   const fixedScroll = useRef<ScrollViewInstance>(null)
-  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
+  const toEnd = useFootInView(fixed, fixedScroll)
   const body = [
     styles.pageBody,
     {
@@ -448,6 +448,36 @@ function Page({
     </>
   )
 }
+
+/**
+ * Keeps a fixed page's foot in view while the keyboard is up, and only then. The returned scroll runs on the page's
+ * layout and content changes. iOS tells that the keyboard is coming before the page makes room for it, then animates
+ * the page to its new height, so the page also scrolls once the keyboard is up. Android runs a scroll before the
+ * layout that asked for it reaches the screen, so each scroll waits a frame.
+ */
+function useFootInView(fixed: boolean, scroll: RefObject<ScrollViewInstance | null>) {
+  const up = useRef(false)
+  useEffect(() => {
+    if (!fixed) return
+    const ios = Platform.OS === "ios"
+    const subscriptions = [
+      Keyboard.addListener(ios ? "keyboardWillShow" : "keyboardDidShow", () => {
+        up.current = true
+      }),
+      Keyboard.addListener(ios ? "keyboardWillHide" : "keyboardDidHide", () => {
+        up.current = false
+      }),
+      Keyboard.addListener("keyboardDidShow", () => scrollToEnd(scroll)),
+    ]
+    return () => subscriptions.forEach((subscription) => subscription.remove())
+  }, [fixed, scroll])
+  return () => {
+    if (up.current) scrollToEnd(scroll)
+  }
+}
+
+const scrollToEnd = (scroll: RefObject<ScrollViewInstance | null>) =>
+  requestAnimationFrame(() => scroll.current?.scrollToEnd({ animated: false }))
 
 /**
  * How far the keyboard reaches up over the page on Android, where it neither resizes the page nor
