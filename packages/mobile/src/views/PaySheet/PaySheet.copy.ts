@@ -24,7 +24,6 @@ export const copy = {
     /** Under the button. */
     note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
   },
-  amount: "Amount",
   /**
    * Under the amount, `{amount}` in dollars: what can be spent, the balance less a payment still
    * waiting for its block.
@@ -36,10 +35,7 @@ export const copy = {
   hiddenSpoken: "Hidden",
   checking: "Checking balance…",
   max: "Max",
-  note: "Message",
-  notePlaceholder: "Add a message (optional)",
   overspent: "Not enough available",
-  amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
   /** From the tap until the passkey answers. */
   wait: {
     beat: {
@@ -49,6 +45,8 @@ export const copy = {
       passkey: "Confirm with your passkey",
       proving: "Proving privately…",
       sending: "Sending to the network…",
+      /** Proposed, the web wallet's words: while a request to a contact goes. */
+      requesting: "Sending request…",
     },
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",

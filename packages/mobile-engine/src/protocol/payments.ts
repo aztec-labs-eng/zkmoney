@@ -127,7 +127,7 @@ export interface PaymentRequests {
    */
   requestFromContact: { params: ContactRequest; result: null }
   /**
-   * Stops the request `requestFromContact` is sending, for a contact page that closed under it: the
+   * Stops the request `requestFromContact` is sending, for a request sheet that closed under it: the
    * request fails `aborted` unless it already went.
    */
   abandonContactRequest: { params: null; result: null }

@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { payRequest } from "../pay/pay.ts"
+import { afterAsk, contactRequest, payRequest } from "../pay/pay.ts"
 import { paymentNotice, paymentOf, paymentRow, retryOf } from "../payment/payment.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
@@ -222,6 +222,26 @@ test("a demo paylink's cancel answers once it lands, with its money back and the
   assert.ok(!cancelled.cancellable && !cancelled.url)
   const again = await client.requestSigned("cancelPaylink", { id: link.id })
   assert.equal(!again.ok && again.failure.code, "invariant")
+})
+
+test("Request's sheet asks a contact, who then owes the user in their chat", async () => {
+  const { client, account } = demo()
+  const asked = contactRequest({ amount: "10", note: "Dinner on Friday" }, "bo-marsh")!
+  assert.equal(afterAsk(await client.request("requestFromContact", asked)), "sent")
+  const sent = account().chats!.byTag["bo-marsh"]!.find(
+    (line) => line.request?.note === "Dinner on Friday",
+  )
+  assert.deepEqual(sent?.request && { ...sent.request, id: "" }, {
+    id: "",
+    incoming: false,
+    amount: "10.00",
+    note: "Dinner on Friday",
+    reminded: false,
+  })
+  const nobody = contactRequest({ amount: "10", note: "" }, "nobody-here")!
+  assert.deepEqual(afterAsk(await client.request("requestFromContact", nobody)), {
+    failure: { code: "contact.unregistered", detail: "nobody in the demo is @nobody-here" },
+  })
 })
 
 test("a request link is a fresh demo link each time, for an amount or for any", async () => {
