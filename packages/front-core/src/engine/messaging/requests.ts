@@ -107,7 +107,8 @@ export interface Requests {
   markPayerApproved(id: string): Promise<{ applied: boolean }>
   setShortLink(id: string, shortLink: string): Promise<{ applied: boolean }>
   /** The requester confirmed a split share was paid another way. */
-  markPaidOutside(id: string): Promise<{ applied: boolean }>
+  /** With `w`, it joins that transaction. */
+  markPaidOutside(id: string, w?: Write): Promise<{ applied: boolean }>
   /**
    * An outgoing request's payer said they paid with pay method `method`: recorded once. A plain
    * request reads paid at once; a split share waits for its requester to confirm.
@@ -289,7 +290,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     markReminded: (id, at) => apply(id, { type: "remind", at }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),
-    markPaidOutside: (id) => apply(id, { type: "paidOutside" }),
+    markPaidOutside: (id, w) => apply(id, { type: "paidOutside" }, w),
     claimPaidAnotherWay: (id, method, at) => apply(id, { type: "claimPaid", method, at }),
     setDepositAddress: (id, sipaAddress) => apply(id, { type: "depositAddress", sipaAddress }),
     remove: store.remove,

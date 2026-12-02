@@ -229,8 +229,33 @@ const splitOf = ({
 }: Split & { index?: number; version: number; operationId?: string }): Split => split
 
 /**
+ * Takes split `index` as the chain holds it, in `w`: the Store keeps the version when it is newer,
+ * and each share's request takes what the requester did on another device. A share confirmed there
+ * reads paid another way here, and a cancel there cancels the shares still owed here. Neither ever
+ * turns back, so an older version never undoes what this device's requests hold.
+ */
+async function adopt(
+  session: SplitSession,
+  index: number,
+  seed: Uint8Array,
+  found: FoundSplit,
+  networkId: string,
+  w: Write,
+): Promise<void> {
+  const { version, ...split } = found
+  await storeOf(session).apply({ type: "found", index, version, ...split }, w)
+  for (const [share, row] of splitShareRows(split, index, seed, networkId).entries()) {
+    await session.requests.addIfAbsent(row, w)
+    const { state } = split.shares[share]!
+    if (state === "paidOutside") await session.requests.markPaidOutside(row.id, w)
+    else if (split.cancelled && state === "owed") await session.requests.cancel(row.id, w)
+  }
+}
+
+/**
  * Split `index`'s next version: `change` applied to the newest this device or the chain holds,
- * one version past both, so readers never keep an older one. It reads the chain and writes nothing.
+ * one version past both, so readers never keep an older one. `ahead` is the chain's version when it
+ * is newer than this device's. It reads the chain and writes nothing.
  */
 async function nextVersion(
   session: SplitSession,
@@ -242,9 +267,10 @@ async function nextVersion(
   if (!held) throw new WalletError("unknown", `no split ${index}`)
   const key = await keyAt(session, index)
   const found = await readSplit(kit.wallet.node, kit.contractService, key.seed)
-  const split = change(splitOf(found && found.version > held.version ? found : held))
+  const ahead = found && found.version > held.version ? found : undefined
+  const split = change(splitOf(ahead ?? held))
   const version = Math.max(found?.version ?? 0, held.version) + 1
-  return { index, key, version, split, operationId: operationIdOf(index, version) }
+  return { index, key, version, split, operationId: operationIdOf(index, version), ahead }
 }
 
 type NextVersion = Awaited<ReturnType<typeof nextVersion>>
@@ -262,7 +288,11 @@ const save = (session: SplitSession, next: NextVersion, w?: Write) =>
     w,
   )
 
-/** Publishes split `index` again as its next version, with `change` applied. */
+/**
+ * Publishes split `index` again as its next version, with `change` applied. When the chain holds a
+ * newer version, another device published it: this device takes it instead and publishes nothing,
+ * and `splitsPublish` publishes again from the requests that leaves, so nothing done there is undone.
+ */
 async function republish(
   session: SplitSession,
   kit: SignerKit,
@@ -270,6 +300,13 @@ async function republish(
   change: (split: Split) => Split,
 ): Promise<void> {
   const next = await nextVersion(session, kit, index, change)
+  const { ahead } = next
+  if (ahead) {
+    await session.db.write((w) =>
+      adopt(session, index, next.key.seed, ahead, kit.wallet.networkId, w),
+    )
+    return
+  }
   await save(session, next)
   publish(session, kit, next.key, next.version, next.split, next.operationId)
 }
@@ -289,12 +326,14 @@ export async function confirmSharePaid(
 
 /**
  * The requester stops asking: nobody pays split `index` any more. The cancelled split and its owed
- * shares' cancelled requests commit in one write, and it publishes once they have.
+ * shares' cancelled requests commit in one write, with a newer version another device published, and
+ * it publishes once they have.
  */
 export async function cancelSplit(session: SplitSession, index: number): Promise<void> {
   const kit = await signerKitOf(session)
   const next = await nextVersion(session, kit, index, (split) => ({ ...split, cancelled: true }))
   await session.db.write(async (w) => {
+    if (next.ahead) await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
     await save(session, next, w)
     for (const [share, s] of next.split.shares.entries())
       if (s.state === "owed")
@@ -330,12 +369,12 @@ export async function sendShareAgain(
 const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
 
 /**
- * The account's split Tasks. `splitsRebuild` reads the chain's splits past the highest index the
- * Store holds once per session, with their share requests, at most 64 a pass: what a new device has
- * never seen, or a split another device made since. The Store is its cursor, so it never reads a held
- * split again; `republish` reads the chain's newest version of one before it publishes.
- * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
- * after a reorg, so payers see it.
+ * The account's split Tasks. Once per session, `splitsRebuild` reads again the splits the Store
+ * holds that someone still owes, then the ones past the highest it holds, at most 64 reads a pass.
+ * Each version it reads is adopted with its share requests: what a new device has never seen, a split
+ * another device made since, and what another device did to a held one. `splitsPublish` publishes a
+ * split's next version whenever a share's request reads paid, or unpaid after a reorg, so payers see
+ * it.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -348,18 +387,20 @@ export function splitTasks(session: SplitSession): Task[] {
     every: "once",
     backoff: BACKOFF,
     run: async ({ wallet, contractService }) => {
-      const from = await pastHeld(store)
-      for (let index = from; index < from + MAX_SPLIT_SCAN; index++) {
+      const read = async (index: number): Promise<boolean> => {
         const { seed } = await keyAt(session, index)
         const found = await readSplit(wallet.node, contractService, seed)
-        if (!found) return
-        const { version, ...split } = found
-        await session.db.write(async (w) => {
-          await store.apply({ type: "found", index, version, ...split }, w)
-          for (const row of splitShareRows(split, index, seed, wallet.networkId))
-            await session.requests.addIfAbsent(row, w)
-        })
+        if (found)
+          await session.db.write((w) => adopt(session, index, seed, found, wallet.networkId, w))
+        return found !== null
       }
+      const owed = (await loadRecords(store.view))
+        .filter((r) => !r.cancelled && r.shares.some((s) => s.state === "owed"))
+        .slice(0, MAX_SPLIT_SCAN)
+      for (const { index } of owed) await read(index)
+      const from = await pastHeld(store)
+      for (let index = from; index < from + MAX_SPLIT_SCAN - owed.length; index++)
+        if (!(await read(index))) return
     },
   })
   const sync = task("splitsPublish", {

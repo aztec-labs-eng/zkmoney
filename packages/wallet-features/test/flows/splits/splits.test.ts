@@ -2,12 +2,14 @@
 /**
  * A split share's paid state has one owner, its request: a confirm writes only the request, and
  * `splitsPublish` publishes the share from it. A cancel commits the split and its requests together.
+ * A version another device published reaches this device's requests before it publishes again.
  */
 import { afterEach, expect, it, vi } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   createRequests,
   createSplits,
+  encodeSplit,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -19,7 +21,7 @@ import {
   type Requests,
   type Split,
 } from "@obsidion/front-core/headless"
-import { bundledLinkLocator } from "@obsidion/sdk"
+import { bundledLinkLocator, linkRecordPayloads, LinkKind, sealLinkPayload } from "@obsidion/sdk"
 import {
   cancelSplit,
   confirmSharePaid,
@@ -42,23 +44,39 @@ const SPLIT: Split = {
   ],
   cancelled: false,
 }
-const { seed } = splitLinkKey(SECRET, 0)
+const KEY = splitLinkKey(SECRET, 0)
+const { seed } = KEY
 const requestOf = (share: number) => splitShareRequestId(seed, share)
+/** SPLIT as another device left it: share 1 confirmed paid another way. */
+const CONFIRMED_THERE: Split = {
+  ...SPLIT,
+  shares: [SPLIT.shares[0]!, { ...SPLIT.shares[1]!, state: "paidOutside" }],
+}
+
+type Node = { getPrivateLogsByTags(args: { tags: unknown[] }): Promise<unknown[][]> }
+const noSplits: Node = { getPrivateLogsByTags: async ({ tags }) => tags.map(() => []) }
+
+/** A chain holding `split` as version `version` of split 0, sealed under its real key. */
+function chainWith(split: Split, version: number): Node {
+  const logs = linkRecordPayloads({ version, bytes: encodeSplit(split) }).map((part) => ({
+    logData: [Fr.ZERO, ...sealLinkPayload(LinkKind.Split, KEY, part)],
+    txHash: "0x" + "01".repeat(32),
+    blockNumber: 10,
+  }))
+  return { getPrivateLogsByTags: async ({ tags }) => tags.map((_, i) => (i === 0 ? logs : [])) }
+}
 
 const ends: (() => void)[] = []
 afterEach(() => {
   for (const end of ends.splice(0)) end()
 })
 
-/** An account session holding split 0 and its owed share requests, over a chain with no splits. */
-async function seeded() {
+/** An account session holding split 0 at version 1 and its owed share requests, over `node`. */
+async function seeded(node: Node = noSplits) {
   const db = openDatabase(memoryBackend())
   const payments = memoryStore({ rows: [], deposits: [], loaded: true, failed: false })
   const requests = createRequests({ db, payments: payments.readonly })
   const splits = createSplits({ db })
-  const node = {
-    getPrivateLogsByTags: async ({ tags }: { tags: unknown[] }) => tags.map(() => []),
-  }
   const wallet = later<unknown>("wallet")
   const contractService = later<unknown>("contractService")
   const account = later<unknown>("account")
@@ -152,4 +170,41 @@ it("cancels the split and its owed requests in one write, or neither when a requ
   await cancelSplit(session, 0)
   expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
   expect(await statuses()).toEqual(["cancelled", "cancelled"])
+})
+
+/** Starts `names` of the session's split Tasks. */
+function run(session: SplitSession, ...names: string[]) {
+  const h = sessions(startRuntime)
+  h.tasks.push(...splitTasks(session).filter((t) => names.includes(t.name)))
+  h.start()
+  ends.push(h.end)
+}
+
+it("takes a share another device confirmed before it publishes again, so the share is never owed again", async () => {
+  const { session, requests, splits } = await seeded(chainWith(CONFIRMED_THERE, 2))
+  await confirmSharePaid(session, 0, 0)
+  run(session, "splitsPublish")
+
+  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(3))
+  await settled()
+  expect(splits.view.get().records).toMatchObject([
+    { version: 3, shares: [{ state: "paidOutside" }, { state: "paidOutside" }] },
+  ])
+  expect(await requests.get(requestOf(1))).toMatchObject({ paidOutside: true })
+})
+
+it("reads a held split again, and takes the shares and the cancel another device published", async () => {
+  const { session, requests, splits } = await seeded(
+    chainWith({ ...CONFIRMED_THERE, cancelled: true }, 2),
+  )
+  run(session, "splitsRebuild", "splitsPublish")
+
+  await vi.waitFor(() => expect(splits.view.get().records[0]?.version).toBe(2))
+  await settled()
+  expect(splits.view.get().records).toMatchObject([{ version: 2, cancelled: true }])
+  const rows = await requests.all()
+  expect([0, 1].map((share) => rows.find((r) => r.id === requestOf(share)))).toMatchObject([
+    { status: "cancelled" },
+    { status: "fulfilled", paidOutside: true },
+  ])
 })
