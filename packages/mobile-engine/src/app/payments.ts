@@ -43,14 +43,15 @@ export interface PaymentsDeps {
   /** The web wallet a request link opens in. */
   linkOrigin: string
   /** Sends a request to a contact over XMTP, and records it once it reached them. */
-  askContact(request: Parameters<typeof requestFromContact>[1]): Promise<void>
+  askContact(request: Parameters<typeof requestFromContact>[1], signal: AbortSignal): Promise<void>
   now: () => number
 }
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   createRequestLink(request: Payment): Promise<{ url: string; id: string }>
-  requestFromContact(request: ContactRequest): Promise<null>
+  /** Ends early once `signal` aborts, as a web screen's request does when the screen closes. */
+  requestFromContact(request: ContactRequest, signal: AbortSignal): Promise<null>
 }
 
 /** A link's address: the short form when the create announced it, else the whole link. */
@@ -106,16 +107,19 @@ export function openPayments(deps: PaymentsDeps): Payments {
       return { url, id: row.id }
     },
 
-    async requestFromContact({ tag: input, amount, note }) {
+    async requestFromContact({ tag: input, amount, note }, signal) {
       const tag = normalizeTag(input)
       if (!tag) throw new WalletError("name.invalid", `"${input}" is not a name`)
-      await deps.askContact({
-        tag,
-        requesterTag: deps.tag,
-        amountDisplay: amount,
-        // A request carries its note in the memo a send can fit, as the web wallet's form cuts it.
-        ...(note && { note: truncateUtf8(note, TRANSFER_MEMO_MAX_BYTES) }),
-      })
+      await deps.askContact(
+        {
+          tag,
+          requesterTag: deps.tag,
+          amountDisplay: amount,
+          // A request carries its note in the memo a send can fit, as the web wallet's form cuts it.
+          ...(note && { note: truncateUtf8(note, TRANSFER_MEMO_MAX_BYTES) }),
+        },
+        signal,
+      )
       return null
     },
   }

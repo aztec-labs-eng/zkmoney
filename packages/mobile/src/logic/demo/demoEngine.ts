@@ -349,6 +349,7 @@ export function createDemoEngineClient(
       const id = ++made
       return { url: demoLink("request", id), id: `demo-request-${id}` }
     },
+    abandonContactRequest: async () => null,
     async requestFromContact({ tag: typed, amount, note }) {
       const payee = PEOPLE.find((p) => p.tag === demoTag(typed))
       if (!payee) refuse("contact.unregistered", `nobody in the demo is @${typed}`)

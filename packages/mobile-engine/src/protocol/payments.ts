@@ -127,6 +127,11 @@ export interface PaymentRequests {
    */
   requestFromContact: { params: ContactRequest; result: null }
   /**
+   * Stops the request `requestFromContact` is sending, for a contact page that closed under it: the
+   * request fails `aborted` unless it already went.
+   */
+  abandonContactRequest: { params: null; result: null }
+  /**
    * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
    * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it
    * out, for a queued payment the person cancelled. It sends nothing.

@@ -425,6 +425,8 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A payment runs, from its request until its flow ends. */
   let paying = false
+  /** Ends the request to a contact on its way, once the page that asked it closes. */
+  let asking: AbortController | undefined
   /** A send the pay sheet prepared, held at its passkey until a `send` with the same params. */
   let prepared:
     | { key: string; at: number; made: Promise<Sent>; open(): void; cancel(): void }
@@ -882,7 +884,19 @@ export function createEngine(deps: EngineDeps): Engine {
     remindRequest: async (request) => signedIn().requests.remindRequest(request),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    requestFromContact: async (request) => signedIn().requestFromContact(request),
+    async requestFromContact(request) {
+      const asked = new AbortController()
+      asking = asked
+      try {
+        return await signedIn().requestFromContact(request, asked.signal)
+      } finally {
+        if (asking === asked) asking = undefined
+      }
+    },
+    async abandonContactRequest() {
+      asking?.abort()
+      return null
+    },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     notificationsAction: async (params) => signedIn().notifications.action(params),
     async prepareSend({ send }) {

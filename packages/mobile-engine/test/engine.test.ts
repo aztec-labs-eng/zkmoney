@@ -1350,6 +1350,26 @@ describe("engine payments", () => {
     expect(await page.request(method, params)).toEqual({ ok: true, value })
   })
 
+  it("stops a request to a contact once the page that asked it closes", async () => {
+    const page = (open = running(
+      holding(
+        account({
+          requestFromContact: (_request, signal) =>
+            new Promise((_resolve, reject) =>
+              signal.addEventListener("abort", () =>
+                reject(new WalletError("aborted", "the contact page closed")),
+              ),
+            ),
+        }),
+      ),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const asked = page.request("requestFromContact", '{"amount":"5","tag":"bob"}')
+    expect(await page.request("abandonContactRequest", "null")).toEqual({ ok: true, value: null })
+    expect(await asked).toMatchObject({ ok: false, failure: { code: "aborted" } })
+  })
+
   it("serves the payment's steps as a Store, beside the Session's Operations", async () => {
     let page!: Page
     const [signed, proved, taken] = [gate(), gate(), gate()]

@@ -155,31 +155,34 @@ describe("a request link", () => {
 })
 
 describe("a request to a contact", () => {
+  const open = new AbortController().signal
+
   it("asks the contact by their registered name, from the account's", async () => {
     const askContact = vi.fn(() => Promise.resolve())
     const { made } = payments({ askContact })
-    expect(await made.requestFromContact({ tag: " @Bob ", amount: "12.5", note: "rent" })).toBe(
-      null,
+    expect(
+      await made.requestFromContact({ tag: " @Bob ", amount: "12.5", note: "rent" }, open),
+    ).toBe(null)
+    expect(askContact).toHaveBeenCalledWith(
+      { tag: "bob", requesterTag: "ada", amountDisplay: "12.5", note: "rent" },
+      open,
     )
-    expect(askContact).toHaveBeenCalledWith({
-      tag: "bob",
-      requesterTag: "ada",
-      amountDisplay: "12.5",
-      note: "rent",
-    })
   })
 
   it("sends no note when the person wrote none", async () => {
     const askContact = vi.fn(() => Promise.resolve())
-    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1" })
-    expect(askContact).toHaveBeenCalledWith({ tag: "bob", requesterTag: "ada", amountDisplay: "1" })
+    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1" }, open)
+    expect(askContact).toHaveBeenCalledWith(
+      { tag: "bob", requesterTag: "ada", amountDisplay: "1" },
+      open,
+    )
   })
 
   it("cuts a note to the memo a send can carry, so the request can still be built", async () => {
     const asked: { note?: string }[] = []
     const askContact = (request: { note?: string }) => Promise.resolve(void asked.push(request))
     const note = "é".repeat(TRANSFER_MEMO_MAX_BYTES)
-    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1", note })
+    await payments({ askContact }).made.requestFromContact({ tag: "bob", amount: "1", note }, open)
     const sent = asked[0]?.note ?? ""
     expect(new TextEncoder().encode(sent).length).toBeLessThanOrEqual(TRANSFER_MEMO_MAX_BYTES)
     expect(note.startsWith(sent) && sent.length > 0).toBe(true)
@@ -188,7 +191,7 @@ describe("a request to a contact", () => {
   it("refuses text that is no name, and asks nobody", async () => {
     const askContact = vi.fn(() => Promise.resolve())
     await expect(
-      payments({ askContact }).made.requestFromContact({ tag: "  ", amount: "1" }),
+      payments({ askContact }).made.requestFromContact({ tag: "  ", amount: "1" }, open),
     ).rejects.toMatchObject({ code: "name.invalid" })
     expect(askContact).not.toHaveBeenCalled()
   })

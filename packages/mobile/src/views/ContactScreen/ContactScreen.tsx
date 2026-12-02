@@ -1,7 +1,7 @@
 import type { ActivityItem, ChatLine, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
-import { Fragment, useRef, useState } from "react"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -85,6 +85,14 @@ export function ContactScreen({
   const asked = ask && contactRequest(ask, tag)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
+  /** A request is on its way, which the page stops if it closes first. */
+  const sending = useRef(false)
+  useEffect(
+    () => () => {
+      if (sending.current) void engine.request("abandonContactRequest", null)
+    },
+    [engine],
+  )
 
   const add = async () => {
     if (!address || adding) return
@@ -110,7 +118,9 @@ export function ContactScreen({
     if (!asked || requesting) return
     setRequesting(true)
     setProblem(undefined)
+    sending.current = true
     const reply = await engine.request("requestFromContact", asked)
+    sending.current = false
     setRequesting(false)
     if (!reply.ok) return setProblem(reply.failure)
     setAsk(undefined)

@@ -236,11 +236,10 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       requests: session.requests,
-      askContact: async (request) => {
-        if (session.token) await within(session.token.ready(), "token", { ms: TOKEN_READY_MS })
-        // No screen closes under the app's request, as a web screen's does: the client's build,
-        // bounded and failing to its code, ends the wait.
-        await requestFromContact(session, request, new AbortController().signal)
+      askContact: async (request, signal) => {
+        if (session.token)
+          await within(session.token.ready(), "token", { ms: TOKEN_READY_MS, signal })
+        await requestFromContact(session, request, signal)
       },
       now: page.now,
     })
