@@ -25,7 +25,6 @@ import {
   GradientSpinner,
   layer,
   layout,
-  liquidGlass,
   Menu,
   type MenuAction,
   PageStack,
@@ -39,6 +38,7 @@ import {
   type TabBarItem,
   themedStyles,
   TopBar,
+  useHeadInset,
   usePageSides,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
@@ -378,11 +378,11 @@ function Page({
   const endedAt = useRef(0)
   const scrollView = useRef<ScrollViewInstance>(null)
   const toEnd = useFootInView(fixed, scrollView)
+  const [headInset, onHeadInset] = useHeadInset()
   const body = [
     styles.pageBody,
     {
-      paddingTop:
-        insets.top + (!bare ? layout.pageInset : liquidGlass ? layout.pinnedHeadInset : space[16]),
+      paddingTop: insets.top + (bare ? headInset : layout.pageInset),
       paddingBottom: insets.bottom + space[24],
       paddingLeft: sides.left,
       paddingRight: sides.right,
@@ -421,7 +421,7 @@ function Page({
           </ScrollView>
         </KeyboardAvoidingView>
       ) : (
-        <PinnedHead scrollView={scrollView}>
+        <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
           <Animated.ScrollView
             ref={scrollView}
             style={[styles.page, { marginBottom: keyboard }]}

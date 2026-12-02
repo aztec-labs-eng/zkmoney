@@ -3,11 +3,10 @@ import { useRef } from "react"
 import { ScrollView, StyleSheet, type ScrollViewInstance } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { action } from "storybook/actions"
-import { liquidGlass } from "./Glass"
-import { PinnedHead } from "./PinnedHead"
+import { PinnedHead, useHeadInset } from "./PinnedHead"
 import { ScreenHeader } from "./ScreenHeader"
 import { Text } from "./Text"
-import { layout, space } from "./tokens"
+import { space } from "./tokens"
 
 const LINES = Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the page`)
 
@@ -15,15 +14,13 @@ const LINES = Array.from({ length: 24 }, (_, i) => `Line ${i + 1} of the page`)
 function Page({ offset }: { offset: number }) {
   const insets = useSafeAreaInsets()
   const scrollView = useRef<ScrollViewInstance>(null)
+  const [headInset, onHeadInset] = useHeadInset()
   return (
-    <PinnedHead scrollView={scrollView}>
+    <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
       <ScrollView
         ref={scrollView}
         contentOffset={{ x: 0, y: offset }}
-        contentContainerStyle={[
-          styles.page,
-          { paddingTop: insets.top + (liquidGlass ? layout.pinnedHeadInset : space[16]) },
-        ]}
+        contentContainerStyle={[styles.page, { paddingTop: insets.top + headInset }]}
       >
         <ScreenHeader title="Activity" backLabel="Back" onBack={action("back")} />
         {LINES.map((line) => (

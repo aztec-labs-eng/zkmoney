@@ -17,13 +17,12 @@ import {
   Button,
   Field,
   GradientSpinner,
-  layout,
-  liquidGlass,
   PinnedHead,
   ScreenHeader,
   space,
   Text,
   themedStyles,
+  useHeadInset,
   usePageSides,
   Viewfinder,
 } from "@obsidion/mobile-ds"
@@ -64,6 +63,7 @@ export function ScanScreen({
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
   const scrollView = useRef<ScrollViewInstance>(null)
+  const [headInset, onHeadInset] = useHeadInset()
   const [permission, ask, recheck] = useCameraPermissions()
   const [broken, setBroken] = useState(false)
   const [shown, setShown] = useState<Shown>({ kind: "scanning" })
@@ -165,13 +165,13 @@ export function ScanScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.screen}
       >
-        <PinnedHead scrollView={scrollView}>
+        <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
           <ScrollView
             ref={scrollView}
             contentContainerStyle={[
               styles.body,
               {
-                paddingTop: insets.top + (liquidGlass ? layout.pinnedHeadInset : space[16]),
+                paddingTop: insets.top + headInset,
                 paddingBottom: insets.bottom + space[16],
                 paddingLeft: sides.left,
                 paddingRight: sides.right,
