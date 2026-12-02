@@ -17,7 +17,7 @@ import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
-import { sheetAfter } from "../../logic/sheet/sheet"
+import { NO_PAGE_SHEET, sheetAfter } from "../../logic/sheet/sheet"
 import {
   asking,
   IDLE,
@@ -171,8 +171,14 @@ export function Root({
   const [contactsFrom, setContactsFrom] = useState<Opener>("send")
   /** How many rows Activity shows: a page more each time it nears its end. */
   const [shown, setShown] = useState(ROWS_PER_PAGE)
-  /** The sheet a press on a page opened, one at a time: opening one replaces the one open. */
-  const [pageSheet, changeSheet] = useReducer(sheetAfter<PageSheet>, undefined)
+  /**
+   * The sheet a press on a page opened, one at a time: opening one replaces the one open. It shows
+   * under the count of sheets opened, so a sheet reopened like the one sliding off is its own.
+   */
+  const [{ sheet: pageSheet, opens }, changeSheet] = useReducer(
+    sheetAfter<PageSheet>,
+    NO_PAGE_SHEET,
+  )
   const openSheet = (next: PageSheet) => changeSheet({ open: next })
   /** Closes `sheet`, unless a sheet opened since has replaced it. */
   const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
@@ -542,6 +548,7 @@ export function Root({
       />
     ) : paying ? (
       <PaySheet
+        key={opens}
         engine={engine}
         to={paying.to}
         account={state?.account ?? paying.account}
@@ -559,6 +566,7 @@ export function Root({
       />
     ) : opened ? (
       <TxDetailSheet
+        key={opens}
         engine={engine}
         item={opened}
         onClose={() => closeSheet(detail)}
@@ -566,6 +574,7 @@ export function Root({
       />
     ) : asked && askedLine?.request ? (
       <RequestSheet
+        key={opens}
         engine={engine}
         line={askedLine}
         request={askedLine.request}
@@ -576,6 +585,7 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "receive" ? (
       <ReceiveSheet
+        key={opens}
         onYourself={() => openSheet({ kind: "addFunds" })}
         onSomeoneElse={() => {
           closeSheet(pageSheet)
@@ -585,6 +595,7 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "send" ? (
       <SendSheet
+        key={opens}
         onYourself={() => {
           closeSheet(pageSheet)
           open("withdraw")
@@ -597,6 +608,7 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "addFunds" ? (
       <AddFundsSheet
+        key={opens}
         engine={engine}
         onPick={(token) => {
           closeSheet(pageSheet)
