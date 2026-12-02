@@ -4,6 +4,7 @@ import type { LiveNotificationCopy } from "./liveNotificationCopy.ts"
 import {
   BEAT_MS,
   CURRENT_MS,
+  ENDED_HELD_MS,
   ENDED_SHOWN_MS,
   showPaymentActivity,
   type PaymentActivityProps,
@@ -25,16 +26,22 @@ const words = (
 })
 
 type Call =
-  | { kind: "start" | "update"; props: PaymentActivityProps; until: number }
+  | { kind: "start" | "update"; props: PaymentActivityProps; until?: number }
   | { kind: "end"; id: number; policy: unknown; props?: PaymentActivityProps }
 
 /** A phone whose activities, clock and front the test drives. */
 function phone({ left = 0, front = false } = {}) {
-  const state = { now: NOW, front, refuse: false, beats: new Set<() => void>() }
+  const state = {
+    now: NOW,
+    front,
+    refuse: false,
+    beats: new Set<() => void>(),
+    later: [] as { at: number; run: () => void }[],
+  }
   const calls: Call[] = []
   const activity = (id: number) => ({
     update: async (props: PaymentActivityProps, staleDate?: Date) =>
-      void calls.push({ kind: "update", props, until: staleDate!.getTime() }),
+      void calls.push({ kind: "update", props, ...(staleDate && { until: staleDate.getTime() }) }),
     end: async (policy?: unknown, props?: PaymentActivityProps) =>
       void calls.push({ kind: "end", id, policy, ...(props && { props }) }),
   })
@@ -53,13 +60,21 @@ function phone({ left = 0, front = false } = {}) {
       state.beats.add(run)
       return () => void state.beats.delete(run)
     },
+    after(run: () => void, ms: number) {
+      state.later.push({ at: state.now + ms, run })
+    },
   }
   const shown = showPaymentActivity(factory, () => state.front, clock)
   const beat = () => {
     state.now += BEAT_MS
     for (const run of state.beats) run()
   }
-  return { state, calls, shown, beat }
+  const wait = (ms: number) => {
+    state.now += ms
+    for (const later of state.later.filter(({ at }) => at <= state.now)) later.run()
+    state.later = state.later.filter(({ at }) => at > state.now)
+  }
+  return { state, calls, shown, beat, wait }
 }
 
 test("the Live Activity starts with the payment's first words and says each step, current for a while", () => {
@@ -102,7 +117,7 @@ test("the app keeps telling the Live Activity it is current, so it goes stale on
   beat()
   beat()
   assert.deepEqual(
-    calls.map((call) => call.kind === "end" || call.until - NOW),
+    calls.map((call) => call.kind === "end" || call.until! - NOW),
     [CURRENT_MS, BEAT_MS + CURRENT_MS, 2 * BEAT_MS + CURRENT_MS],
   )
   shown.describe(words("Sent", 2, "sent"))
@@ -115,67 +130,55 @@ test("a stall says to open the app at once, until the next step", () => {
   shown.stalled()
   beat()
   assert.equal(calls.length, 2)
-  assert.ok(calls[1]!.kind === "update" && calls[1]!.until < state.now)
+  assert.ok(calls[1]!.kind === "update" && calls[1]!.until! < state.now)
   shown.describe(words("Sending to the network…", 1))
   beat()
   assert.deepEqual(
-    calls.slice(2).map((call) => call.kind === "update" && call.until - state.now),
+    calls.slice(2).map((call) => call.kind === "update" && call.until! - state.now),
     [CURRENT_MS - BEAT_MS, CURRENT_MS],
   )
 })
 
-test("a payment ends when the native module says so, showing how for a minute away and going at once in front", () => {
+const endedProps = (outcome: "sent" | "failed", done: number): PaymentActivityProps => ({
+  ...words(outcome === "sent" ? "Sent" : "Failed", done, outcome),
+  since: NOW,
+})
+
+test("a payment ends when the native module says so: away it says how in the island for a few seconds, then on the Lock Screen for a minute, and in front it goes at once", () => {
   const away = phone()
   away.shown.describe(words("Sending to the network…", 1))
   away.shown.describe(words("Sent", 2, "sent"))
   away.shown.describe(null)
   assert.deepEqual(away.calls.slice(1), [])
   away.shown.ended(true)
-  assert.deepEqual(away.calls.slice(1), [
+  assert.deepEqual(away.calls.slice(1), [{ kind: "update", props: endedProps("sent", 2) }])
+  away.wait(ENDED_HELD_MS)
+  assert.deepEqual(away.calls.slice(2), [
     {
       kind: "end",
       id: 0,
-      policy: { after: new Date(NOW + ENDED_SHOWN_MS) },
-      props: {
-        title: "Sending $25.00 to @leo",
-        subtitle: "Sent",
-        stalled: "Open zk.money to finish",
-        done: 2,
-        total: 2,
-        outcome: "sent",
-        since: NOW,
-      },
+      policy: { after: new Date(NOW + ENDED_HELD_MS + ENDED_SHOWN_MS) },
+      props: endedProps("sent", 2),
     },
   ])
   const front = phone({ front: true })
   front.shown.describe(words("Proving privately…", 0))
   front.shown.ended(false)
-  assert.deepEqual(
-    front.calls.slice(1).map((call) => call.kind === "end" && [call.policy, call.props?.outcome]),
-    [["immediate", "failed"]],
-  )
+  assert.deepEqual(front.calls.slice(1), [
+    { kind: "end", id: 0, policy: "immediate", props: endedProps("failed", 0) },
+  ])
 })
 
-test("a payment the app saw no outcome for ends as failed where it stood, as iOS's own card does", () => {
-  const { calls, shown } = phone()
+test("a payment the app saw no outcome for ends as failed where it stood, as iOS's own card does, and goes at once once the app is open", () => {
+  const { state, calls, shown, wait } = phone()
   shown.describe(words("Sending to the network…", 1))
   shown.describe(null)
   shown.ended(false)
+  state.front = true
+  wait(ENDED_HELD_MS)
   assert.deepEqual(calls.slice(1), [
-    {
-      kind: "end",
-      id: 0,
-      policy: { after: new Date(NOW + ENDED_SHOWN_MS) },
-      props: {
-        title: "Sending $25.00 to @leo",
-        subtitle: "Failed",
-        stalled: "Open zk.money to finish",
-        done: 1,
-        total: 2,
-        outcome: "failed",
-        since: NOW,
-      },
-    },
+    { kind: "update", props: endedProps("failed", 1) },
+    { kind: "end", id: 0, policy: "immediate", props: endedProps("failed", 1) },
   ])
 })
 
