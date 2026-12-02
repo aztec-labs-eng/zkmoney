@@ -634,39 +634,39 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
       "Waiting for your last payment to land…",
       0,
     ],
-    [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 1],
-    [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 2],
-    [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 3],
-    [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 2],
+    [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 0],
+    [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 0],
+    [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 1],
+    [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 0],
     [
       at("sending", {}, WITHDRAW),
       "Withdrawing $25.00 to 0x1234…5678",
       "Sending to the network…",
-      3,
+      1,
     ],
     [
       at("sending", {}, { ...WITHDRAW, address: undefined }),
       "Withdrawing money",
       "Sending to the network…",
-      3,
+      1,
     ],
     [
       at("passkey", {}, { ...SEND, kind: "claimPaylink" }),
       "Claiming a paylink",
       "Confirm with your passkey",
-      1,
+      0,
     ],
     [
       at("proving", {}, { ...SEND, kind: "cancelPaylink" }),
       "Canceling a paylink",
       "Proving privately…",
-      2,
+      0,
     ],
   ]
   for (const [payment, title, subtitle, done] of cases)
     assert.deepEqual(
       awayWords(payment),
-      { title, subtitle, done, total: 4, stalled: "Open zk.money to finish" },
+      { title, subtitle, done, total: 2, stalled: "Open zk.money to finish" },
       `${payment.kind} ${payment.step}`,
     )
 })
@@ -679,8 +679,8 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
       {
         title: "Sending $25.00 to @leo",
         subtitle: "Sent",
-        done: 4,
-        total: 4,
+        done: 2,
+        total: 2,
         outcome: "sent",
         stalled: "Open zk.money to finish",
       },
@@ -689,8 +689,8 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
   assert.deepEqual(awayWords(failed("proving")), {
     title: "Sending $25.00 to @leo",
     subtitle: "Failed",
-    done: 2,
-    total: 4,
+    done: 0,
+    total: 2,
     outcome: "failed",
     stalled: "Open zk.money to finish",
   })

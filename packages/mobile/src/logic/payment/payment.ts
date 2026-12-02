@@ -301,9 +301,9 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as the pay sheet does,
- * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
- * `outcome`: `sent` once the node has it, or `failed`.
+ * amount and payee as the pay sheet does, its step, and how many of its two steps, proving and
+ * sending, are done for the bar. Once the page's work for it ended, its `outcome`: `sent` once the
+ * node has it, or `failed`.
  */
 export interface AwayWords {
   title: string
@@ -319,12 +319,19 @@ export interface AwayWords {
 const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving", "sending"]
 
 /**
+ * The steps the bar counts while the person is away. Preparing and the passkey run with the app in
+ * front, so they count as the start of proving (Niall, 2026-12-02).
+ */
+const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
+
+/**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
  * the page's work for it ends there. None without a payment.
  */
 export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
   if (!payment) return undefined
-  const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
+  const step = reached(payment)
+  const running = RUNNING.indexOf(step as PaymentRunningStep)
   const payee = payeeOf(payment)
   const amount = paymentFigure(payment.amount)
   const words: AwayWords = {
@@ -335,8 +342,8 @@ export function awayWords(payment: EnginePayment | undefined): AwayWords | undef
         ? fill(copy.withdrawing, { amount, address: payee })
         : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
-    done: running < 0 ? RUNNING.length : running,
-    total: RUNNING.length,
+    done: running < 0 ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
+    total: AWAY.length,
     stalled: copy.away.stalled,
   }
   const outcome = payment.step === "failed" ? "failed" : running < 0 ? "sent" : undefined
