@@ -53,6 +53,8 @@ export interface ResolvedDeploymentEnvManifest {
   skipped: SkippedManifestDeployment[];
   /** Why this relayer cannot read each historical entry that it would watch. */
   unreadable: string[];
+  /** The `FPCFunderFeePool` of the `fee-pool` feature that binds the pinned bridge as `funded`, in any deployment. */
+  fpcFunderFeePool?: EthAddress;
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -124,6 +126,8 @@ interface RawDeployment {
   proverSubsidy?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
+  bridgeId?: unknown;
+  features?: unknown;
 }
 
 /** A schema v5 deployment: the shared fields and one item for each bridge. */
@@ -189,7 +193,7 @@ export async function resolveDeploymentEnvManifest(
       unreadable.push(message(err));
     }
   }
-  return { current, historical, skipped, unreadable };
+  return { current, historical, skipped, unreadable, fpcFunderFeePool: fpcFunderFeePool(url, pinned, entries) };
 }
 
 /** One log line for a skipped entry, the same at startup and on every refresh. */
@@ -250,6 +254,61 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
 }
+
+/**
+ * A bridge listed under several deployments can get its `fee-pool` feature in any of them. Two different funders
+ * fail the manifest, as two features of one project for one bridge do in `@obsidion/core/oxide`.
+ */
+function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeployment[]): EthAddress | undefined {
+  const funders = new Map<string, EthAddress>();
+  for (const listing of entries) {
+    if (!sameValue(listing.portal, pinned.portal)) {
+      continue;
+    }
+    for (const funder of featureFpcFunderFeePools(listing)) {
+      funders.set(lower(funder), funder);
+    }
+  }
+  if (funders.size > 1) {
+    const listed = [...funders.keys()].join(', ');
+    throw new Error(
+      `deployment env manifest ${url}: portal ${String(pinned.portal)} has more than one FPCFunderFeePool (${listed}).`,
+    );
+  }
+  return [...funders.values()][0];
+}
+
+/**
+ * The funder of each `fee-pool` feature that binds this listing's bridge as `funded`. As in `@obsidion/core/oxide`, a
+ * malformed feature is left out.
+ */
+function featureFpcFunderFeePools({ features, bridgeId }: RawDeployment): EthAddress[] {
+  if (typeof bridgeId !== 'string' || !isRecord(features)) {
+    return [];
+  }
+  return Object.values(features).flatMap(feature => {
+    if (
+      !isRecord(feature) ||
+      feature.project !== 'fee-pool' ||
+      !isRecord(feature.bridges) ||
+      feature.bridges.funded !== bridgeId ||
+      !isRecord(feature.contracts) ||
+      typeof feature.contracts.fpcFunderFeePool !== 'string'
+    ) {
+      return [];
+    }
+    try {
+      return [EthAddress.fromString(feature.contracts.fpcFunderFeePool)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');

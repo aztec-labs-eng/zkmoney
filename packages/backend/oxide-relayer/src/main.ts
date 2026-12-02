@@ -21,6 +21,7 @@ import {
   waitForDeploymentEnvManifest,
 } from './config/deployment_env_manifest.js';
 import { DeploymentManifestRefresher } from './config/deployment_manifest_refresher.js';
+import { FpcFunderFeePoolCaller } from './fpc_funding/fpc_funder_fee_pool_caller.js';
 import { FpcFunderCaller } from './fpc_funding/fpc_funder_caller.js';
 import { HistoricalDeploymentSupervisor } from './historical_deployment_supervisor.js';
 import { getL1PublicClient } from './l1/client.js';
@@ -337,6 +338,20 @@ export async function runRelayer(config: RunConfig, opts: RunRelayerOptions = {}
       });
       fpcFunding.start();
       currentServices.push(fpcFunding);
+      if (manifest.fpcFunderFeePool) {
+        if (!config.allowUnprofitable) {
+          log.info('Not calling the FPCFunderFeePool: it pays no bounty, so it needs --allow-unprofitable');
+        } else {
+          const feePoolFunding = FpcFunderFeePoolCaller.create({
+            funder: manifest.fpcFunderFeePool,
+            client: publicClient,
+            l1TxQueue,
+            pollIntervalMs: config.fpcFundingPollIntervalMs,
+          });
+          feePoolFunding.start();
+          currentServices.push(feePoolFunding);
+        }
+      }
     }
 
     manifestRefresher?.start();
