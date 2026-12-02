@@ -62,6 +62,3 @@ export const DIFFERENT_PASSKEY = "DifferentPasskeyError"
 
 /** The tag's account holds more keys than could be read, so membership cannot be settled. */
 export const INCONCLUSIVE = "InconclusiveError"
-
-/** The passkey's account holds more keys than the sign-in could read; the tag-first sign-in reads them all. */
-export const SET_UNREAD = "PasskeySetUnreadError"

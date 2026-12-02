@@ -276,7 +276,7 @@ describe("a registration-backed deposit", () => {
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({
       phase: "form",
-      refusal: { name: "passkey.phoneRequired", message: errorMessage(refusal) },
+      refusal: { code: "passkey.phoneRequired", data: refusal.data },
     })
     expect(reported).toEqual([])
   })
@@ -293,10 +293,7 @@ describe("a registration-backed deposit", () => {
     session.page.walletPrompt.cancel()
     await flow.run("sweep")
     expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
-    expect(flow.state.get().refusal).toEqual({
-      name: "passkey.phoneRequired",
-      message: errorMessage(refusal),
-    })
+    expect(flow.state.get().refusal).toEqual({ code: "passkey.phoneRequired", data: refusal.data })
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

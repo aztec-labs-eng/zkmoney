@@ -4,6 +4,7 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
+import type { ErrorCode } from "@obsidion/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
@@ -422,16 +423,30 @@ export type SignInKeyChoice = {
   lastUsed?: true
 }
 
-/** A passkey refusal as a card shows it: the error's name and the words for it. */
-export type PasskeyRefusalState = { name: string; message: string }
+/** A refusal card for an error the wallet names by code: the catalog words it from its data. */
+export type CodedCard = {
+  readonly code: ErrorCode
+  readonly data?: Readonly<Record<string, string>>
+}
+
+/** A card a flow writes: its name keys the row, and `words` is its body where the row has none. */
+export type WrittenCard = { readonly name: string; readonly words?: string }
+
+/** A passkey refusal as a card keeps it. */
+export type PasskeyRefusalState = CodedCard | WrittenCard
+
+/** What a card's row and its `data-reason` go by: the code, or the name a flow wrote. */
+export const cardKey = (card: PasskeyRefusalState): string =>
+  "code" in card ? card.code : card.name
 
 /** The 1Password advice a refusal adds on Windows: use its browser extension, or install it. */
 export type ExtensionAdvice = "use" | "install"
 
-/** A refusal whose verdict picks the copy for a record mismatch. */
-export type RouteRefusal = PasskeyRefusalState & {
-  /** A record mismatch's verdict, so the card picks the copy and whether "try again" is offered. */
-  verdict?: MismatchVerdict
+/** A refusal card and what the screen adds beside it. */
+export type RouteRefusal = PasskeyRefusalState & RefusalExtras
+
+/** What a screen adds beside a refusal card. */
+export type RefusalExtras = {
   /** The browser's own error, sent when the user reports the refusal. */
   cause?: unknown
   /** The error said a passkey was written before it, so the card links the cleanup entry. */
@@ -441,8 +456,6 @@ export type RouteRefusal = PasskeyRefusalState & {
    * adds the way to 1Password's browser extension, in the wording named.
    */
   extensionAdvice?: ExtensionAdvice
-  /** Apple Passwords was refused on this computer, so the card links the docs entry that says why. */
-  appleRefusedHere?: boolean
   /** The passkey was saved on this computer where only Chrome can keep one, so the card names Chrome. */
   chromeAdvice?: boolean
   /** The creation route that was refused and the reach the gate probed, so the card can offer the phone. */

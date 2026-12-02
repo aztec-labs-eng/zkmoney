@@ -13,6 +13,7 @@ import {
   type LookupState,
   memoryStore,
   type Navigate,
+  cardKey,
   normalizeTag,
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
@@ -464,7 +465,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       if (!mayConfirm) return false
       const { tag, action, l2Address } = entry
       last = { kind: "nameless", result, entry: { tag, action, l2Address } }
-      refuse({ name: "error", message: copy.network, committed: true })
+      refuse({ name: "error", words: copy.network, committed: true })
       throw e
     }
     if (!ours()) return true
@@ -515,7 +516,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     const fragment = stashedSignupLink(result)
     if (fragment) return latest().navigate(`/link#${fragment}`, { replace: true })
     if (await resumeReservation(result, entry)) return
-    refuse({ name: GRANTED_REGISTRATION, message: "" })
+    refuse({ name: GRANTED_REGISTRATION })
   }
 
   /**
@@ -585,7 +586,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       // An incomplete catalog proves no account absent: a retry, never "no wallet".
       if (result.catalogIncomplete) {
         failEntry(entry.action, "unknown")
-        return refuse({ name: "error", message: copy.network })
+        return refuse({ name: "error", words: copy.network })
       }
       const e = new WalletError("passkey.noWallet")
       failEntry(entry.action, failureCode(e))
@@ -607,12 +608,11 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         if (!ours()) return
         last = { kind: "bound-grant", result, entry: { tag: entry.tag, action: entry.action } }
         failEntry(entry.action, failureCode(e))
-        return refuse({ name: "error", message: copy.network })
+        return refuse({ name: "error", words: copy.network })
       }
       if (!ours()) return
       if (owner) return claimRoute(`/${entry.tag}?resume=1`, entry.tag)
-      const message = fmt(copy.grantMismatch, { tag: entry.tag })
-      return refuse({ name: DIFFERENT_PASSKEY, message })
+      return refuse({ name: DIFFERENT_PASSKEY, words: fmt(copy.grantMismatch, { tag: entry.tag }) })
     }
     // A recovered account with no name has nothing to open — every route that moves money sits
     // behind a registered name — so the way on is always the signup.
@@ -858,10 +858,10 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       const phoneOffered =
         (last.kind === "enter" || last.kind === "pinned") &&
         last.phone === true &&
-        (refusal.name === PASSKEY_NOT_OFFERED || refusal.name === PASSKEY_NOT_ON_DEVICE)
+        (cardKey(refusal) === PASSKEY_NOT_OFFERED || cardKey(refusal) === PASSKEY_NOT_ON_DEVICE)
       return (
         !!(refusal.probeCommitted || refusal.committed) ||
-        !NO_RETRY.has(refusal.name) ||
+        !NO_RETRY.has(cardKey(refusal)) ||
         phoneOffered
       )
     },

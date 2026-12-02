@@ -8,7 +8,6 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import { errorMessage } from "../../../errors/catalog"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { DepositExitModal } from "../../deposit/DepositExitModal/DepositExitModal"
@@ -17,7 +16,7 @@ import {
   openCeremonyGate,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
-import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
+import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
 import { isPasskeyRefusal } from "@obsidion/core/errors"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
@@ -63,7 +62,7 @@ export function RegistrationRefundAction({
   const [deposit, setDeposit] = useState<SipaDeposit>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [refusal, setRefusal] = useState<RefusalState>()
+  const [refusal, setRefusal] = useState<RouteRefusal>()
   const run = async () => {
     if (busy) return
     setBusy(true)
@@ -85,7 +84,7 @@ export function RegistrationRefundAction({
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (err instanceof WalletError && isPasskeyRefusal(err.code))
-        setRefusal({ name: err.code, message: errorMessage(err) })
+        setRefusal({ code: err.code, data: err.data })
       else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)

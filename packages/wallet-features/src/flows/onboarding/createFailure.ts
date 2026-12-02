@@ -132,12 +132,10 @@ export function classifyCreateFailure<P extends CreateTypes>(
     })
   }
   if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
-    const appleRefusedHere = err.code === "passkey.laptopRefused" && err.data?.kind === "apple"
     const refusal: CreateRefusal<P> = {
-      name: err.code,
-      message: platform.errors.message(err),
+      code: err.code,
+      data: err.data,
       leftover,
-      ...(appleRefusedHere ? { appleRefusedHere } : {}),
       ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
       extensionAdvice: extensionAdviceFor(platform, err, attempted),
       ...attempted,
@@ -149,7 +147,7 @@ export function classifyCreateFailure<P extends CreateTypes>(
     const { name } = err as { name?: unknown }
     const refusal: CreateRefusal<P> = {
       name: typeof name === "string" ? name : "Error",
-      message: onboardingErrors(platform).passkeyErrorMessage(err),
+      words: onboardingErrors(platform).passkeyErrorMessage(err),
       cause: err,
       leftover,
       ...attempted,

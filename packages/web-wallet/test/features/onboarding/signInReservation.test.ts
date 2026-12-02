@@ -81,7 +81,7 @@ describe("the reservation step", () => {
   it("account-service test mode never confirms: a lookup it cannot answer leaves the signup card", async () => {
     const { flow, io } = await arrive("", Promise.reject(new Error("unreachable")), true)
     expect(io.reservedNameHashes).toHaveBeenCalledTimes(1)
-    expect(flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "GrantedRegistrationError" })
   })
 })
 
@@ -90,7 +90,7 @@ describe("between attempts", () => {
     const { flow, io, navigate } = await arrive()
     flow.confirm("cris")
     await flush()
-    expect(flow.state.get().refusal?.name).toBe("ReservedRegistrationError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "ReservedRegistrationError" })
     flow.back()
     expect(flow.state.get()).toMatchObject({ refusal: undefined, shown: true, reserved: undefined })
     io.enterWithPasskey.mockResolvedValueOnce(confirmResult())
@@ -179,7 +179,7 @@ describe("the retry", () => {
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("error")
+    expect(refusal).toMatchObject({ name: "error" })
     expect(refusal?.committed).toBeUndefined()
     io.enterWithPasskey.mockRejectedValueOnce(new Error("rpc down"))
     flow.rerun()

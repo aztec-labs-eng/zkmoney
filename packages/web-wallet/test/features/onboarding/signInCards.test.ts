@@ -66,7 +66,7 @@ describe("a Windows sign-in refused for want of key material", () => {
     asBrowser(UA.windows)
     install({ create: create() })
     expect(classify(refused("platform")).refusal).toMatchObject({
-      name: "passkey.noPrf",
+      code: "passkey.noPrf",
       extensionAdvice: advice,
     })
   })
@@ -79,7 +79,7 @@ describe("a Windows sign-in refused for want of key material", () => {
     const bound = new WalletError("passkey.deviceBound", undefined, {
       data: { attachment: "platform" },
     })
-    expect(classify(bound).refusal).toMatchObject({ name: "passkey.deviceBound" })
+    expect(classify(bound).refusal).toMatchObject({ code: "passkey.deviceBound" })
     expect(classify(bound).refusal?.extensionAdvice).toBeUndefined()
   })
 
@@ -173,7 +173,7 @@ describe("an app's built-in browser", () => {
     const failed = classify(new Error("boom"))
     expect(failed).toMatchObject({
       reported: true,
-      refusal: { name: "error", message: copy.network },
+      refusal: { name: "error", words: copy.network },
     })
   })
 })

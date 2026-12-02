@@ -197,6 +197,6 @@ describe("signed out, as after a logout", () => {
   it("fresh records send a nameless key to finish signing up, in place", async () => {
     const { flow, io } = await commits(PAGE, nameless)
     expect(io.leave).not.toHaveBeenCalled()
-    expect(flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "GrantedRegistrationError" })
   })
 })

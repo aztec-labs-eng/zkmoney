@@ -340,7 +340,6 @@ describe("the live browser", () => {
     expect(currentOpenInBrowserHref(page)).toBe("x-safari-https://launch.zk.money/")
     expect(inAppBrowserRefusal({ name: "NotAllowedError", message: "" })).toEqual({
       name: "InAppBrowser",
-      message: "",
     })
 
     vi.stubGlobal("navigator", { userAgent: UA.iosTelegram, standalone: true })
@@ -430,7 +429,7 @@ describe("inAppBrowserRefusal", () => {
 
   it("reads a closed sheet as the in-app browser only in an iOS web view", () => {
     vi.stubGlobal("navigator", { userAgent: UA.iosX })
-    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser", message: closed.message })
+    expect(inAppBrowserRefusal(closed)).toEqual({ name: "InAppBrowser" })
     for (const userAgent of [UA.iosSafari, UA.androidChromeStale]) {
       vi.stubGlobal("navigator", { userAgent })
       expect(inAppBrowserRefusal(closed)).toBeUndefined()
@@ -447,11 +446,9 @@ describe("inAppBrowserRefusal", () => {
     vi.stubGlobal("navigator", { userAgent: UA.macSafari })
     expect(inAppBrowserRefusal(new DOMException("no", "NotSupportedError"))).toEqual({
       name: "NotSupportedError",
-      message: "no",
     })
     expect(inAppBrowserRefusal({ name: "NotSupportedError" })).toEqual({
       name: "NotSupportedError",
-      message: "",
     })
   })
 })

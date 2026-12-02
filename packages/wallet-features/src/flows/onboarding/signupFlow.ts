@@ -63,7 +63,6 @@ import {
 import { retrySignDeps } from "../registration/retrySignDeps"
 import { actionFailed, failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
-import { errorCopy } from "../../errorCatalog"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
@@ -1064,16 +1063,9 @@ export function openSignupFlow<P extends CreateTypes>(
       if (err instanceof WalletError && err.code === "passkey.backupRefused") {
         if (err.data?.kind === "same-manager")
           return dispatch({ type: "backupRefused", refusal: "same-manager" })
-        // Any other refused backup shows the card a refused sign-up passkey shows: a provider's
-        // under the unsupported-provider title, without its own.
-        const provider = err.data?.kind === "provider"
-        return dispatch({
-          type: "backupRefusal",
-          refusal: {
-            name: provider ? "passkey.providerUnsupported" : err.code,
-            message: (provider && errorCopy(err, "body")) || platform.errors.message(err),
-          },
-        })
+        // Any other refused backup shows the card a refused sign-up passkey shows; the card words a
+        // provider's under the unsupported-provider title, without its own.
+        return dispatch({ type: "backupRefusal", refusal: { code: err.code, data: err.data } })
       }
       actionFailed(io.fire, "add_backup_passkey", err)
       if (err instanceof BackupCredentialIdLengthError)
@@ -1594,7 +1586,7 @@ export function openSignupFlow<P extends CreateTypes>(
               actionFailed(io.fire, "pending_retry", err)
               return dispatch({
                 type: "pendingRefusal",
-                refusal: { name: err.code, message: platform.errors.message(err) },
+                refusal: { code: err.code, data: err.data },
               })
             }
           }

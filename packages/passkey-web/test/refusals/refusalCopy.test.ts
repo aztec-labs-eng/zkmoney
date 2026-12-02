@@ -34,19 +34,13 @@ describe("refusalFor", () => {
   })
 
   it("takes a consumer's rows for its own errors and lets them override shared ones", () => {
-    const mismatch = { title: "This passkey opens a different account", retry: true }
-    const noAccount = {
-      title: "No campaign account for this passkey",
-      retry: true,
-      message: "Create an account first.",
-    }
+    const mismatch = { retry: true }
+    const noAccount = { retry: false, part: "body" }
     const extra = { "PasskeyMismatchError": mismatch, "passkey.noWallet": noAccount }
-    expect(refusalFor({ name: "PasskeyMismatchError" }, extra)).toBe(mismatch)
-    expect(refusalFor({ name: "passkey.noWallet" }, extra)).toBe(noAccount)
-    expect(refusalFor({ name: "passkey.phoneRequired" }, extra)).toBe(
-      REFUSAL_ROWS["passkey.phoneRequired"],
-    )
-    expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
+    expect(refusalFor("PasskeyMismatchError", extra)).toBe(mismatch)
+    expect(refusalFor("passkey.noWallet", extra)).toBe(noAccount)
+    expect(refusalFor("passkey.phoneRequired", extra)).toBe(REFUSAL_ROWS["passkey.phoneRequired"])
+    expect(refusalFor("PasskeyMismatchError")).toBe(REFUSAL_FALLBACK)
   })
 })
 

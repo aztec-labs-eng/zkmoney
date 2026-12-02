@@ -57,31 +57,31 @@ describe("classifyEntryFailure", () => {
       "a record that no longer reproduces",
       () => mismatch("not-reproduced"),
       "probe",
-      { refusal: { name: "passkey.storedAddressMismatch", verdict: "not-reproduced" } },
+      { refusal: { code: "passkey.storedAddressMismatch", data: { verdict: "not-reproduced" } } },
     ],
     [
       "a pinned answer from another account's passkey",
       () => new WalletError("passkey.claimMismatch"),
       "pinned",
-      { code: "passkey_wrong_credential", refusal: { name: "passkey.claimMismatch" } },
+      { code: "passkey_wrong_credential", refusal: { code: "passkey.claimMismatch" } },
     ],
     [
       "a policy refusal",
       () => phoneRequired(),
       "pinned",
-      { code: "passkey_wrong_device", refusal: { name: "passkey.phoneRequired" } },
+      { code: "passkey_wrong_device", refusal: { code: "passkey.phoneRequired" } },
     ],
     [
       "a backup envelope that did not open",
       () => envelopeUnopened("unverified"),
       "pinned",
-      { code: "backup_envelope_failed", refusal: { name: "passkey.envelopeUnopened" } },
+      { code: "backup_envelope_failed", refusal: { code: "passkey.envelopeUnopened" } },
     ],
     [
       "a passkey set too large to read",
       () => new WalletError("passkey.setUnread"),
       "enter",
-      { refusal: { name: "PasskeySetUnreadError" } },
+      { refusal: { code: "passkey.setUnread" } },
     ],
     [
       "a probe's read that failed before anything was asked",
@@ -142,7 +142,7 @@ describe("pinnedMiss", () => {
       false,
       {
         code: "bytag_local_copy_wrong_key",
-        refusal: { name: "passkey.storedAddressMismatch", verdict: "wrong-key" },
+        refusal: { code: "passkey.storedAddressMismatch", data: { verdict: "wrong-key" } },
       },
     ],
     [
@@ -163,7 +163,7 @@ describe("pinnedMiss", () => {
       false,
       {
         code: "passkey_key_mismatch",
-        refusal: { name: "passkey.storedAddressMismatch", verdict: "not-reproduced" },
+        refusal: { code: "passkey.storedAddressMismatch", data: { verdict: "not-reproduced" } },
       },
     ],
   ])("%s", (_l, result, moreKeys, expected) => {
@@ -190,7 +190,7 @@ describe("pinnedMiss", () => {
     expect(
       pinnedMiss(platform, result, { tag: "alice", l2Address: L2, moreKeys: false }),
     ).toMatchObject({
-      refusal: { verdict: "wrong-key", macPhone: true, macUpdate: true },
+      refusal: { data: { verdict: "wrong-key" }, macPhone: true, macUpdate: true },
     })
   })
 })

@@ -254,21 +254,20 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
-            name: "passkey.storedAddressMismatch",
-            message: "",
-            verdict,
+            code: "passkey.storedAddressMismatch",
+            data: { verdict },
             ...(mac ? { macUpdate: true } : {}),
             ...(mac && verdict === "wrong-key" ? { macPhone: true } : {}),
           })
           return
         }
-        // A backup record's envelope did not open, or the policy refused: the card by name.
+        // A backup record's envelope did not open, or the policy refused: the card by code.
         if (
           e instanceof WalletError &&
           (isPasskeyRefusal(e.code) || e.code === "passkey.envelopeUnopened")
         ) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
-          refuse({ name: e.code, message: errorMessage(e) })
+          refuse({ code: e.code, data: e.data })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
@@ -360,7 +359,6 @@ export function UnlockGate({ children }: { children: ReactNode }) {
       {refusal ? (
         <PasskeyRefusal
           error={refusal}
-          verdict={refusal.verdict}
           onRetry={() => unlock(phoneRef.current, refusal.asked)}
           busy={busy}
           // The certain wrong key: this copy would answer again, so the way on is another device.
@@ -371,7 +369,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
                   onClick: () => unlock(true, refusal.asked),
                   testId: "unlock-phone",
                 }
-              : refusal.verdict === "wrong-key"
+              : "code" in refusal && refusal.data?.verdict === "wrong-key"
               ? {
                   title: copy.showPasskeys,
                   onClick: () => chooseAnotherPasskey(failed),

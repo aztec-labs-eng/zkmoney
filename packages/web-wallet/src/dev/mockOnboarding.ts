@@ -8,8 +8,6 @@ import {
   type LaptopCreation,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
-import { errorMessage } from "../errors/catalog"
 import type { OnboardingMock as SignupMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../platform/browserPlatform"
 import {
@@ -60,20 +58,16 @@ const SYNCED = {
 const ON_KEY = { securityKey: true, deviceBound: true }
 
 /** A creation this computer refused for want of key material; the phone is in reach. */
-const refused = () =>
-  ({
-    name: "passkey.noPrf",
-    message: errorMessage(noPrf({ manager: "apple", localManagers: ["gpm"] })),
-    route: "this-device",
-    reach: "ok",
-    choice: "computer",
-  } as const)
+const refused = () => {
+  const { code, data } = noPrf({ manager: "apple", localManagers: ["gpm"] })
+  return { code, data, route: "this-device", reach: "ok", choice: "computer" } as const
+}
 
 /** A backup in a manager zk.money doesn't admit, as a Chrome profile's. */
-const providerRefused = () => ({
-  name: "passkey.providerUnsupported",
-  message: errorCopy(backupRefused("provider", { providerName: "Chrome" }), "fix") ?? "",
-})
+const providerRefused = () => {
+  const { code, data } = backupRefused("provider", { providerName: "Chrome" })
+  return { code, data }
+}
 
 const MOCKS = {
   "terms": { step: "terms", busy: false },

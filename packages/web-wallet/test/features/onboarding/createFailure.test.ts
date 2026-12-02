@@ -90,7 +90,12 @@ describe("a refusal card", () => {
     expect(failure).toMatchObject({
       kind: "refusal",
       toCreate: false,
-      refusal: { appleRefusedHere: true, choice: "computer", leftover: true },
+      refusal: {
+        code: "passkey.laptopRefused",
+        data: { kind: "apple" },
+        choice: "computer",
+        leftover: true,
+      },
     })
   })
 

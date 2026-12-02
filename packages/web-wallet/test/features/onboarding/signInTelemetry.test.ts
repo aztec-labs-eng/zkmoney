@@ -125,7 +125,7 @@ describe("the arrival probe", () => {
     const { flow } = await arrive("", ({ io }) =>
       io.enterWithPasskey.mockRejectedValueOnce(new WalletError("passkey.storedAddressMismatch")),
     )
-    expect(flow.state.get().refusal?.name).toBe("passkey.storedAddressMismatch")
+    expect(flow.state.get().refusal).toMatchObject({ code: "passkey.storedAddressMismatch" })
     expect(events).toEqual([
       expect.objectContaining({
         ceremony: "sign_in",
@@ -162,7 +162,7 @@ describe("a prompted sign-in", () => {
     answered(opened, () => nameless(opened.session))
     opened.flow.showPasskeys()
     await flush()
-    expect(opened.flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+    expect(opened.flow.state.get().refusal).toMatchObject({ name: "GrantedRegistrationError" })
     expect(events).toEqual([expect.objectContaining({ outcome: "succeeded" })])
   })
 

@@ -243,7 +243,7 @@ export function openDepositExitFlow(
       if (e instanceof WalletError && isPasskeyRefusal(e.code))
         return dispatch({
           type: "stopped",
-          refusal: { name: e.code, message: platform.errors.message(e) },
+          refusal: { code: e.code, data: e.data },
         })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep

@@ -49,7 +49,7 @@ import {
   isGateCancelled,
   openCeremonyGate,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
-import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
+import { PasskeyRefusal, type RouteRefusal } from "../../identity/PasskeyRefusal"
 import { isPasskeyRefusal } from "@obsidion/core/errors"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
@@ -396,7 +396,7 @@ export function ManualSweepAction({
   const [destination, setDestination] = useState("")
   const [notice, setNotice] = useState<string>()
   const [error, setError] = useState<string>()
-  const [refusal, setRefusal] = useState<RefusalState>()
+  const [refusal, setRefusal] = useState<RouteRefusal>()
   const [nudged, setNudged] = useState(false)
   const l1 = useL1Wallet()
   const busy = stage !== "idle" && stage !== "destination"
@@ -482,7 +482,7 @@ export function ManualSweepAction({
       if (isGateCancelled(err) || prompt.cancelled(request)) return
       actionFailed(analytics.fireEvent, "registration_deposit", err)
       if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
-        setRefusal({ name: err.code, message: errorMessage(err) })
+        setRefusal({ code: err.code, data: err.data })
         return
       }
       setError(errorCopy(err) ?? copy.sweepFailed)

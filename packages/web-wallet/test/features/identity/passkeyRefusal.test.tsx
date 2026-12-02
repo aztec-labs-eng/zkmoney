@@ -16,7 +16,6 @@ const { OpenInBrowser } = await import("../../../src/ui/identity/OpenInBrowser/O
 type InAppCardWhen = import("../../../src/telemetry/inAppCardTelemetry").InAppCardWhen
 type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
-const { errorMessage } = await import("../../../src/errors/catalog")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
 const { openTestSession } = await import("../../support/session")
@@ -40,10 +39,9 @@ describe("PasskeyRefusal after a creation on this computer", () => {
   const refused = (over: Partial<RouteRefusal> = {}): RouteRefusal => {
     const e = errors.laptopRefused("apple", ["gpm"])
     return {
-      name: e.code,
-      message: errorMessage(e),
+      code: e.code,
+      data: e.data,
       leftover: true,
-      appleRefusedHere: errors.appleRefusedHere(e),
       route: "this-device",
       reach: "ok",
       ...over,
@@ -76,7 +74,6 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
   )
   const notSupported = {
     name: "NotSupportedError",
-    message: unsupported.message,
     cause: unsupported,
   }
   const startUrl = window.location.href

@@ -8,48 +8,42 @@ export const UNSUPPORTED_BROWSER_MESSAGE =
   "Use a recent version of Chrome, Safari, Edge or Firefox to create your account."
 
 /**
- * The words a screen shows for a refusal, the phone steps, and the iOS floor notice. Data only:
- * each consumer renders it with its own components, so both web fronts say the same thing.
+ * The rows of the refusal cards, and the words of the phone steps and the passkey sheets. Data
+ * only: each consumer renders it with its own components, so both web fronts say the same thing.
  */
 
 /**
- * A refusal's title and whether another attempt can help; `message` replaces the error's own body.
- * `openInBrowser` marks a row whose way out is the phone's own browser.
+ * What a refusal card is, apart from its words: whether another attempt can help, the part of the
+ * code's words it shows, and `openInBrowser` for a row whose way out is the phone's own browser.
+ * The words are wallet-features' card copy, by the same key.
  */
-export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
+export type RefusalRow = { retry: boolean; part?: string; openInBrowser?: true }
 
 /** One row per policy refusal, keyed by its code. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
-  // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
-  // about reaching a phone is no longer at hand, and both routes are open on every laptop.
-  "passkey.relatedOrigin": { title: "Passkeys unavailable on this site", retry: false },
-  "passkey.phoneRequired": { title: "Use your phone or a security key", retry: true },
-  "passkey.localPasskeyRequired": { title: "Use this phone or a security key", retry: true },
-  "passkey.securityKeyRequired": { title: "Keep using the same security key", retry: true },
-  "passkey.deviceBound": { title: "This passkey can't be backed up", retry: true },
-  "passkey.creationIncomplete": { title: "This browser couldn't finish", retry: true },
-  "passkey.noPrf": { title: "Try a different passkey manager", retry: true },
-  "passkey.securityKeyNoPrf": { title: "This device can't use that security key", retry: true },
-  "passkey.singleSalt": { title: "Try a different passkey manager", retry: true },
-  "passkey.providerUnsupported": { title: "That passkey provider isn't supported", retry: true },
-  "passkey.laptopRefused": { title: "Save the passkey somewhere else", retry: true },
-  "passkey.phoneUnreachable": { title: "Update this browser, or use Chrome", retry: false },
-  "passkey.noWallet": { title: "No wallet for this passkey", retry: true },
-  "passkey.credentialRotated": { title: "This passkey's key changed", retry: false },
-  "passkey.ambiguous": { title: "Can't tell which wallet to open", retry: false },
+  "passkey.relatedOrigin": { retry: false },
+  "passkey.phoneRequired": { retry: true },
+  "passkey.localPasskeyRequired": { retry: true },
+  "passkey.securityKeyRequired": { retry: true },
+  "passkey.deviceBound": { retry: true },
+  "passkey.creationIncomplete": { retry: true },
+  "passkey.noPrf": { retry: true },
+  "passkey.securityKeyNoPrf": { retry: true },
+  "passkey.singleSalt": { retry: true },
+  "passkey.providerUnsupported": { retry: true },
+  "passkey.laptopRefused": { retry: true },
+  "passkey.phoneUnreachable": { retry: false },
+  "passkey.noWallet": { retry: true },
+  "passkey.credentialRotated": { retry: false },
+  "passkey.ambiguous": { retry: false },
 }
 
-export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
+export const REFUSAL_FALLBACK: RefusalRow = { retry: true }
 
 /** An iOS app's built-in browser rejected the passkey the way a closed sheet does. */
 export const IN_APP_BROWSER_REFUSAL = "InAppBrowser"
 
-const IN_APP_ROW: RefusalRow = {
-  title: "This browser couldn't use a passkey",
-  retry: true,
-  openInBrowser: true,
-  message: "If you opened this link inside another app, open it in your phone's browser instead.",
-}
+const IN_APP_ROW: RefusalRow = { retry: true, openInBrowser: true }
 
 /**
  * A browser that cannot run a passkey, most often an app's built-in one. Apart from
@@ -119,18 +113,15 @@ export const UPDATE_CHROME_COPY = {
   maybeAfter: " and open this page again, or use another browser.",
 } as const
 
-/** What a screen keeps of a refusal: a refusal's code, or another error's stable name, and its words. */
-export type RefusalState = { name: string; message: string }
-
 /**
- * The row for a kept refusal, by the code or name a screen keeps, never a thrown `WalletError`
- * itself; a consumer's `extraRows` add rows for its own errors or replace shared ones.
+ * The row for a card, by its key: a refusal's code or the name a flow wrote. A consumer's
+ * `extraRows` add rows for its own cards or replace shared ones.
  */
 export function refusalFor(
-  error: { name: string },
+  key: string,
   extraRows?: Readonly<Record<string, RefusalRow>>,
 ): RefusalRow {
-  return extraRows?.[error.name] ?? REFUSAL_ROWS[error.name] ?? REFUSAL_FALLBACK
+  return extraRows?.[key] ?? REFUSAL_ROWS[key] ?? REFUSAL_FALLBACK
 }
 
 /** The device to fetch, drawn above the steps, and the line that says so for readers who skim. */
@@ -483,28 +474,15 @@ export const SIGN_IN_SHEET_COPY = {
 } as const
 
 /**
- * The card for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
+ * The row for a record mismatch, by verdict. `wrong-key` is certain — this computer's copy is
  * returning a key that is not the account's, a known Apple bug — so there is no retry: the same
  * copy would answer again, and the card sends the user to "Show passkeys" to pick another device.
  * `not-reproduced` is the weaker "this attempt didn't open it", which a re-run or another device
  * may still resolve.
  */
-export const MISMATCH_COPY: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
-  "wrong-key": {
-    title: "This computer is returning the wrong key",
-    retry: false,
-    message:
-      "This computer's copy of your passkey is returning the wrong key — a known Apple bug on some " +
-      "macOS versions. Your wallet is fine; choose Show passkeys and, in the browser's prompt, pick " +
-      "your phone (scan the QR code with it) or a security key.",
-  },
-  "not-reproduced": {
-    title: "That didn't open your wallet",
-    retry: true,
-    message:
-      "That passkey didn't open your wallet this time. Try again, or open it with your phone or a " +
-      "security key.",
-  },
+export const MISMATCH_ROWS: Readonly<Record<"wrong-key" | "not-reproduced", RefusalRow>> = {
+  "wrong-key": { retry: false },
+  "not-reproduced": { retry: true },
 }
 
 const MAC_UPDATE_FIXED = "later versions fixed this on the Macs we tested."
@@ -525,14 +503,7 @@ export function macUpdateAdviceFor(ua: UserAgentInfo): MacUpdateAdvice | undefin
 }
 
 /** The certain wrong key on a Mac, whose card leads with the phone. */
-export const MAC_WRONG_KEY_COPY: RefusalRow = {
-  title: "This computer is returning the wrong key",
-  retry: false,
-  message:
-    "This Mac's copy of your passkey is returning the wrong key, a known Apple bug on some macOS " +
-    "versions. Your wallet is fine. Use your phone this time and scan the QR code with it. After " +
-    "that, you stay signed in until you sign out or this browser clears its data.",
-}
+export const MAC_WRONG_KEY_ROW: RefusalRow = { retry: false }
 
 /**
  * A phone's one-tap step before a sign-in's second prompt. The first approval could not settle
