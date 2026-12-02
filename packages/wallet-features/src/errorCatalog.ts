@@ -110,6 +110,7 @@ export const errorCatalog = {
   "price.unavailable": {},
   "screening.unavailable": {},
   "withdraw.bridgeBelowFloor": { words: copy["withdraw.bridgeBelowFloor"] },
+  "withdraw.bridgeRepriced": {},
   "withdraw.escrowRan": { words: copy["withdraw.escrowRan"] },
   "withdraw.recoveryAccountMismatch": { words: copy["withdraw.recoveryAccountMismatch"] },
   "withdraw.gasShareToContract": { words: copy["withdraw.gasShareToContract"] },
