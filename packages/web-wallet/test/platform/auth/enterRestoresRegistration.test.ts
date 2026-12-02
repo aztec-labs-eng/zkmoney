@@ -7,8 +7,15 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { AccountRecord } from "@obsidion/sdk"
-import { registrationFloor } from "@obsidion/core/constants"
+import type { AccountRecord, PasskeyFacts } from "@obsidion/sdk"
+import {
+  LEDGER_NANO_X_AAGUID,
+  ONEPASSWORD_AAGUID,
+  registrationFloor,
+  ZERO_AAGUID,
+} from "@obsidion/core/constants"
+import { selectAccountPasskeys } from "../../../src/app/signupBackup"
+import { backupRecordFor } from "../../../src/platform/auth/WebPasskeyIdentityMap"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import {
   accountOf,
@@ -116,8 +123,11 @@ const keyOf = (pubkey: string) =>
   ({ qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` } as const)
 
 /** The signup on the first browser: its passkeys, the address it derived, and the record it wrote,
- *  with the `terms` it was signed on when it wrote any. */
-async function signedUp(terms?: AccountRecord["terms"]) {
+ *  with the `terms` it was signed on and where each passkey lives, when it wrote them. */
+async function signedUp(
+  terms?: AccountRecord["terms"],
+  facts: { root?: PasskeyFacts; backup?: PasskeyFacts } = {},
+) {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
   const root = await serviceOver(ceremony).createPasskey("@alice")
   const backup = await serviceOver(ceremony).createPasskey("@alice")
@@ -150,8 +160,12 @@ async function signedUp(terms?: AccountRecord["terms"]) {
     fee: SIGNED_FEE,
     salt: original.derivation.sharedSecretSalt,
     keys: [
-      { key: keyOf(root.pubkey), metadata: credentialIdToMetadata(root.credentialId) },
-      backupEntry,
+      {
+        key: keyOf(root.pubkey),
+        metadata: credentialIdToMetadata(root.credentialId),
+        ...(facts.root && { facts: facts.root }),
+      },
+      { ...backupEntry, ...(facts.backup && { facts: facts.backup }) },
     ],
     ...(terms ? { terms } : {}),
   }
@@ -389,5 +403,95 @@ describe("a restored registration keeps the terms it was signed on", () => {
     )
     expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
     expect(slice?.unpublished).toBeUndefined()
+  })
+})
+
+describe("a restored account names where each passkey lives, as its record does", () => {
+  const ONEPASSWORD: PasskeyFacts = {
+    aaguid: ONEPASSWORD_AAGUID,
+    securityKey: false,
+    backupEligible: true,
+  }
+  const LEDGER: PasskeyFacts = {
+    aaguid: LEDGER_NANO_X_AAGUID,
+    securityKey: true,
+    backupEligible: false,
+  }
+  /** This browser's record of the passkey `credentialId`, after the sign-in. */
+  const stored = (result: Awaited<ReturnType<typeof signInWith>>, credentialId: string) => {
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    return backupRecordFor(result.session.device.get().passkeyMap, credentialId)
+  }
+
+  it.each(["sign-up", "backup"] as const)(
+    "a 1Password sign-up passkey and a Ledger backup, signed in with the %s passkey",
+    async (which) => {
+      const up = await signedUp(undefined, { root: ONEPASSWORD, backup: LEDGER })
+      // Each passkey's own assertion reports its backup flag, and the Ledger answers from outside
+      // the phone, as a security key does.
+      if (which === "backup") {
+        up.ceremony.opts.backupEligible = false
+        up.ceremony.opts.attachment = "cross-platform"
+      }
+      const result = await signInWith(
+        up,
+        which === "sign-up" ? up.root.credentialId : up.backup.credentialId,
+      )
+      const answering = which === "sign-up" ? up.root : up.backup
+      const other = which === "sign-up" ? up.backup : up.root
+      const facts = (passkey: typeof up.root) =>
+        passkey === up.root
+          ? { prfAaguid: ONEPASSWORD_AAGUID, backupEligible: true }
+          : { prfAaguid: LEDGER_NANO_X_AAGUID, securityKey: true, backupEligible: false }
+      expect(stored(result, answering.credentialId)).toMatchObject(facts(answering))
+      expect(stored(result, other.credentialId)).toMatchObject(facts(other))
+      // Home's rows, the sign-up passkey first: the 1Password passkey syncs, the Ledger lives on
+      // the key.
+      if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+      expect(selectAccountPasskeys(result.session.device.get(), "localhost", "alice")).toEqual({
+        root: { aaguid: ONEPASSWORD_AAGUID, securityKey: false, deviceBound: false },
+        backup: { aaguid: LEDGER_NANO_X_AAGUID, securityKey: true, deviceBound: true },
+      })
+    },
+  )
+
+  it("an iCloud passkey that names no AAGUID keeps Apple's facts", async () => {
+    const icloud = { aaguid: ZERO_AAGUID, securityKey: false, backupEligible: true }
+    const up = await signedUp(undefined, { root: icloud, backup: icloud })
+    const result = await signInWith(up, up.root.credentialId)
+    for (const passkey of [up.root, up.backup]) {
+      const record = stored(result, passkey.credentialId)
+      expect(record).toMatchObject({ prfAaguid: ZERO_AAGUID, backupEligible: true })
+      expect(record?.securityKey).toBeUndefined()
+    }
+  })
+
+  it("the answering passkey's own assertion outranks the record's backup flag", async () => {
+    const up = await signedUp(undefined, {
+      root: { ...ONEPASSWORD, backupEligible: false },
+      backup: LEDGER,
+    })
+    up.ceremony.opts.backupEligible = true
+    const result = await signInWith(up, up.root.credentialId)
+    expect(stored(result, up.root.credentialId)).toMatchObject({
+      prfAaguid: ONEPASSWORD_AAGUID,
+      backupEligible: true,
+    })
+  })
+
+  it("an older record that names nothing writes nothing, so where it lives stays unknown", async () => {
+    const up = await signedUp()
+    const result = await signInWith(up, up.root.credentialId)
+    // The answering passkey keeps only what its assertion proves; the other, nothing.
+    expect(stored(result, up.root.credentialId)).toMatchObject({ backupEligible: true })
+    const other = stored(result, up.backup.credentialId)
+    expect(other).toBeDefined()
+    expect(other?.prfAaguid).toBeUndefined()
+    expect(other?.securityKey).toBeUndefined()
+    expect(other?.backupEligible).toBeUndefined()
+    for (const passkey of [up.root, up.backup]) {
+      expect(stored(result, passkey.credentialId)?.prfAaguid).toBeUndefined()
+      expect(stored(result, passkey.credentialId)?.securityKey).toBeUndefined()
+    }
   })
 })

@@ -1311,11 +1311,14 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     }
   }
 
-  /** `meta` with what this page's creation of the passkey knew. */
+  /**
+   * `meta` with what this page's creation of the passkey knew. The backup flag this page's own
+   * ceremony read outranks one `meta` carries from elsewhere, such as an account record.
+   */
   private withCreation(meta: StoredRecoveryMetadata): StoredRecoveryMetadata {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
-    const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
+    const backupEligible = this.backupFlags.get(meta.credentialId) ?? meta.backupEligible
     const nonDiscoverable =
       meta.nonDiscoverable || this.createdNonDiscoverable.has(meta.credentialId)
     return {
