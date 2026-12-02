@@ -33,10 +33,7 @@ import {
   seededLink,
   watchLink,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
-import {
-  EmailPaylinkUnsupportedError,
-  type SponsoredPaylinkDeps,
-} from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import type { SponsoredPaylinkDeps } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { openShortLinkFlow } from "@obsidion/wallet-features/flows/shortLinkFlow"
 import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { secondsToOpeningBlock } from "@obsidion/wallet-features/paylink/claimWindow"
@@ -230,7 +227,8 @@ export function openLinkClaims(deps: LinkClaimDeps): LinkClaims {
     try {
       link = seededLink(page, fragment)
     } catch (e) {
-      const refused = e instanceof EmailPaylinkUnsupportedError ? "emailLocked" : "unreadable"
+      const emailLocked = e instanceof WalletError && e.code === "paylink.emailUnsupported"
+      const refused = emailLocked ? "emailLocked" : "unreadable"
       return set({ refused, readSettled: true })
     }
     set({ link, seedOnly: readBefore(page, fragment) })

@@ -168,7 +168,10 @@ describe("runOperation", () => {
         },
       )
       await expect(failed).rejects.toThrow(refusal)
-      expect(operationRecord("op-h")).toMatchObject({ state: "failed", error: refusal })
+      expect(operationRecord("op-h")).toMatchObject({
+        state: "failed",
+        failure: { code: "unknown" },
+      })
     },
   )
 
@@ -184,11 +187,7 @@ describe("runOperation", () => {
       },
     )
     await expect(failed).rejects.toBe(teeDown)
-    expect(operationRecord("op-f")).toMatchObject({
-      state: "failed",
-      error: teeDown.message,
-      failure: { code: "unknown" },
-    })
+    expect(operationRecord("op-f")).toMatchObject({ state: "failed", failure: { code: "unknown" } })
   })
 
   it("keeps the code a failure carries, its own or its cause's", async () => {
@@ -313,7 +312,10 @@ describe("runOperation", () => {
       },
     )
     await expect(dropped).rejects.toBe(turnedDown)
-    expect(operationRecord("op-d")).toMatchObject({ state: "failed", error: turnedDown.message })
+    expect(operationRecord("op-d")).toMatchObject({
+      state: "failed",
+      failure: { code: "unknown" },
+    })
     expect(operationRecord("op-d")?.cause).toBeUndefined()
   })
 

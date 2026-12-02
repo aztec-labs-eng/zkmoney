@@ -3,7 +3,7 @@ import { WalletError } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import type { IosSettings } from "../barretenberg"
 import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../noirProver"
-import { isPastUserAddress, NotPastUserError, pastUserInputs } from "./pastUserProof"
+import { isPastUserAddress, pastUserInputs } from "./pastUserProof"
 
 export type PastUserProofRequest = (
   | { kind: "prove"; signature: Hex; owner: Hex; leavesUrl: string }
@@ -68,7 +68,7 @@ self.onmessage = async ({ data }: MessageEvent<PastUserProofRequest>) => {
     console.error(`[past-user] ${data.kind} failed`, err)
     self.postMessage({
       ok: false,
-      notPastUser: err instanceof NotPastUserError,
+      notPastUser: err instanceof WalletError && err.code === "pastUser.notListed",
       error: err instanceof Error ? err.message : String(err),
     } satisfies PastUserProofReply)
   }

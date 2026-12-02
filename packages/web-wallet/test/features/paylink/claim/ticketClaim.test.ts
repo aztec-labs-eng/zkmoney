@@ -18,9 +18,12 @@ import {
   type Withdrawals,
 } from "@obsidion/front-core"
 import { decodePaylinkInline, nextOperationId } from "@obsidion/sdk"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { selectClaimOffer } from "@obsidion/wallet-features/paylink/claimOffer"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { claimNote } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import { errorMessage } from "../../../../src/errors/catalog"
 import { tabStash } from "../../../../src/platform/storage/tabStash"
 import { linkIdentity } from "@obsidion/wallet-features/flows/paylink/linkIdentity"
 import {
@@ -193,7 +196,7 @@ async function harness(
   readEarlier(read)
   await seedRegistration(pendingRecord({ terms: ticket }))
   const claims = createClaims()
-  const calls = { claims: 0, shown: [] as string[] }
+  const calls = { claims: 0, shown: [] as unknown[] }
   let answer: () => Promise<string> = async () => "0xclaim"
   const session = openTestSession()
   const needs = {
@@ -225,7 +228,7 @@ async function harness(
         open: async () => true,
         claim: () => (calls.claims++, answer()),
         claimed: async () => false,
-        showFailure: (_, reason) => void calls.shown.push(reason),
+        showFailure: (e) => void calls.shown.push(e),
         ...io,
       },
     ),
@@ -494,6 +497,49 @@ it("backs off after a failure a later try may get past, kept across a restart, a
   expect(h.calls.claims).toBe(2)
 })
 
+it("backs off when the registration's publish wait times out, and does not end the claim", async () => {
+  vi.useFakeTimers()
+  const h = await harness()
+  const unsettled = new WalletError(
+    "registration.publishUnsettled",
+    "the registration's deposit address is still being published; claim once it lands",
+    { cause: new WalletError("timeout", "timed out after 60000ms") },
+  )
+  h.fail(unsettled, "registration.publishUnsettled")
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.calls.claims).toBe(1)
+  const state = h.claims.state.get()
+  expect(state.reasons.has(PAYLINK_FRAGMENT) || state.requested !== null).toBe(false)
+  expect(h.calls.shown).toEqual([])
+  h.stop()
+  h.start()
+  await vi.advanceTimersByTimeAsync(5_000)
+  expect(h.calls.claims).toBe(2)
+})
+
+it.each([
+  [
+    "a funding refusal",
+    new WalletError("registration.fundingUncovered"),
+    "registration.fundingUncovered",
+  ],
+  [
+    "a window that has not opened",
+    new Error("execution reverted: window not open"),
+    "paylink.windowNotOpen",
+  ],
+] as const)("keeps %s's code as the link's reason", async (_, error, code) => {
+  vi.useFakeTimers()
+  const h = await harness()
+  h.fail(error)
+  h.start()
+  h.ready()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(h.claims.state.get().reasons.get(PAYLINK_FRAGMENT)).toBe(code)
+})
+
 describe("an automatic claim that ends without a claim", () => {
   it.each([
     ["a failure", new WalletError("registration.ticketRefused"), 1],
@@ -512,6 +558,27 @@ describe("an automatic claim that ends without a claim", () => {
     expect(h.calls.shown.length).toBe(shown)
     await vi.advanceTimersByTimeAsync(120_000)
     expect(h.calls.claims).toBe(1)
+  })
+
+  it("gives a signer key mismatch's catalog words to the review and the error sheet", async () => {
+    vi.useFakeTimers()
+    const h = await harness()
+    const mismatch = new WalletError("passkey.signerKeyMismatch")
+    h.fail(mismatch, "passkey.signerKeyMismatch")
+    h.start()
+    h.ready()
+    await vi.advanceTimersByTimeAsync(0)
+    const words = errorCatalog["passkey.signerKeyMismatch"].words
+    const review = selectClaimOffer({
+      state: { link: null, seedOnly: false, readSettled: true, noteMissed: false },
+      chainNow: undefined,
+      claims: h.claims.state.get(),
+      fragment: PAYLINK_FRAGMENT,
+      refused: false,
+    })
+    expect(review.failure).toBe(words)
+    expect(h.calls.shown).toEqual([mismatch])
+    expect(errorMessage(mismatch)).toBe(words)
   })
 
   it("is none for a claim the node already has: the bell follows it", async () => {

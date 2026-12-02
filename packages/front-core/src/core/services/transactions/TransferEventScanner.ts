@@ -37,7 +37,8 @@
  * abandoned read keeps running in PXE's queue ahead of its retry.
  * Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, a scheduled pass skips the scan —
  * `headBlock` is a plain node read, and the wallet keeps its anchor until then, so a read finds
- * nothing new — with a periodic full pass so a rebuild that did not advance head is still caught.
+ * nothing new — unless head is past that anchor and the last read is `ANCHOR_STEP_MS` old, when the
+ * wallet moves its anchor. A periodic full pass catches a rebuild that did not advance head.
  * A `full` pass (a wake: resume, pull-to-refresh) never skips.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
@@ -71,7 +72,7 @@ import { within } from "../../../engine/runtime/runtime"
 import { logger } from "../../../utils/logger"
 import { LEGACY_TRANSFER_SCAN_CURSOR } from "../../../storageMigrations/scanCursors"
 import { PaylinkActionEnum, TokenActionEnum } from "@obsidion/core/constants"
-import { ANCHOR_STEP_BLOCKS } from "@obsidion/sdk"
+import { ANCHOR_STEP_BLOCKS, ANCHOR_STEP_MS } from "@obsidion/sdk"
 
 export type { ScannedTransferEvent, TransferEventSource }
 
@@ -130,6 +131,8 @@ export interface TransferScanContext {
 }
 
 export interface TransferEventScannerOptions {
+  /** The page's wall time, ms epoch. */
+  now: () => number
   source: TransferEventSource & Partial<Pick<WalletSyncSource, "readSnapshot">>
   /** The account's database: the cursor saves in one transaction with the rows it covers. */
   db: Database
@@ -169,6 +172,8 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   /** The anchor the last scan read up to; undefined forces the next pass to scan. */
   private lastScannedAnchor: number | undefined
+  /** When the last scan read, by `Date.now()`. */
+  private lastReadAt = 0
   private idleTicks = 0
 
   constructor(options: TransferEventScannerOptions) {
@@ -235,9 +240,13 @@ export class TransferEventScanner {
     if (head < from) return true
 
     // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet mostly keeps
-    // that anchor, so a read finds nothing new. The periodic full pass reads an anchor it moved on time.
+    // that anchor, so a read finds nothing new. It moves an anchor that has trailed head for
+    // `ANCHOR_STEP_MS`, so a pass behind head reads again once the last read is that old.
     const last = this.lastScannedAnchor
-    const anchorUnmoved = last !== undefined && head >= last && head - last < ANCHOR_STEP_BLOCKS
+    const behind = last === undefined ? -1 : head - last
+    const anchorUnmoved =
+      behind === 0 ||
+      (behind > 0 && behind < ANCHOR_STEP_BLOCKS && Date.now() - this.lastReadAt < ANCHOR_STEP_MS)
     if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
       this.idleTicks++
       return true
@@ -292,11 +301,13 @@ export class TransferEventScanner {
       if (!ingested.complete || !balanceComplete) return false
       if (anchor < chunkEnd) {
         this.lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
+        this.lastReadAt = Date.now()
         return true
       }
       from = chunkEnd + 1
     }
     this.lastScannedAnchor = anchor
+    this.lastReadAt = Date.now()
     this.opts.onCaughtUp?.()
     return true
   }
@@ -308,15 +319,13 @@ export class TransferEventScanner {
     signal: AbortSignal | undefined,
   ): Promise<boolean> {
     if (!this.opts.onSynced || signal?.aborted) return true
-    try {
-      await this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal)
-      return true
-    } catch (err) {
-      if (signal?.aborted) throw err
-      logger.warn(`${LOG_PREFIX} onSynced failed:`, err)
-      this.lastScannedAnchor = undefined
-      return false
-    }
+    const ok = await bestEffort(
+      "balance.unread",
+      this.bounded(this.opts.onSynced(anchor, read), "onSynced", signal).then(() => true),
+    )
+    if (ok || signal?.aborted) return true
+    this.lastScannedAnchor = undefined
+    return false
   }
 
   private readAnchor(head: number, signal: AbortSignal | undefined): Promise<number> {
@@ -361,21 +370,24 @@ export class TransferEventScanner {
       const action = this.direction(event, ctx)
       if (!action) continue
       const attempts = this.ingestAttempts.get(event.txHash) ?? 0
-      try {
-        const degraded = attempts >= MAX_INGEST_ATTEMPTS
-        const write = await this.ingest(event, ctx, action, degraded, filed, signal)
-        if (write) writes.push(write)
-        this.ingestAttempts.delete(event.txHash)
-      } catch (err) {
-        if (signal?.aborted) throw err
+      const degraded = attempts >= MAX_INGEST_ATTEMPTS
+      const ingested = await bestEffort(
+        "scan.incomplete",
+        this.ingest(event, ctx, action, degraded, filed, signal)
+          .then((write) => ({ write }))
+          .catch((error: unknown) => {
+            throw new WalletError("scan.incomplete", event.txHash, { cause: error })
+          }),
+      )
+      if (!ingested) {
+        if (signal?.aborted) return { complete: false, writes: [] }
         // Hold the cursor and retry; repeated failures shed the registry lookup, never the event.
         this.ingestAttempts.set(event.txHash, attempts + 1)
         complete = false
-        logger.warn(
-          `${LOG_PREFIX} ingest deferred for ${event.txHash} (attempt ${attempts + 1}):`,
-          err,
-        )
+        continue
       }
+      if (ingested.write) writes.push(ingested.write)
+      this.ingestAttempts.delete(event.txHash)
     }
     return { complete, writes }
   }
@@ -432,7 +444,7 @@ export class TransferEventScanner {
       const { operations } = this.opts
       const { memo } = event
       return async (w) => {
-        await operations?.apply(op, { type: "settled", at: Date.now() }, w)
+        await operations?.apply(op, { type: "settled", at: this.opts.now() }, w)
         if (memo) await operations?.apply(op, { type: "noted", memo }, w)
         return undefined
       }
@@ -580,9 +592,8 @@ export class TransferEventScanner {
       logger.warn(`${LOG_PREFIX} tag "${tag}" does not resolve to ${l2Address}; using address`)
       return false
     }
-    await this.opts.contacts
-      .registerL2?.({ tag, l2Address })
-      .catch((err) => logger.warn(`${LOG_PREFIX} contact auto-add failed:`, err))
+    const added = this.opts.contacts.registerL2?.({ tag, l2Address })
+    if (added) await bestEffort("contact.unsaved", added)
     return true
   }
 

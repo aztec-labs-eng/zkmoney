@@ -9,6 +9,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  RAIL_REGISTERED,
   waitForRegistrationMessage,
   type ContractService,
   type ObsidionAccount,
@@ -19,7 +20,6 @@ import { within } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { RAIL_REGISTERED } from "./rails"
 import type { RegistrationPending } from "./registrationRail"
 
 /**

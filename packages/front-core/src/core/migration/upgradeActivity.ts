@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import type { MigrationDirectDeposit, MigrationFundingBatch } from "@obsidion/core/types"
 import type { IStorageAdapter } from "../storages/adapter"
 import { depositAmounts } from "../services/deposits/depositAmounts"
@@ -6,7 +7,6 @@ import {
   isSettledSipaPhase,
   type SipaDeposit,
 } from "../../engine/deposits/sipaDeposits"
-import { logger } from "../../utils/logger"
 
 /** One refund batch of an upgrade, as activity shows it. */
 export interface UpgradeBatchItem {
@@ -128,9 +128,7 @@ export class UpgradeActivity {
       setItem: async (k, value) => {
         if (k === key) await this.register(key, storage)
         await storage.setItem(k, value)
-        void this.changed().catch((error) =>
-          logger.warn("[upgrade] activity refresh failed:", error),
-        )
+        void bestEffort("storage.unavailable", this.changed())
       },
     }
   }

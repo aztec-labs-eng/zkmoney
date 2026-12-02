@@ -34,15 +34,12 @@ import {
   readUserL2AddressHistory,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
+  isSipaNameUnregistered,
   SipaNameUndepositableError,
   sipaFactoryOf,
 } from "@obsidion/sdk"
 import { requireTupleField, within } from "@obsidion/front-core/headless"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  requesterMismatch,
-} from "../../requests/accountlessRequestErrors"
+import { requesterMismatch } from "../../requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../eip681"
 
@@ -146,7 +143,11 @@ export async function resolveAccountlessRequest(
   // differently would ask for a different amount than it shows. A link without decimals is read
   // as 6, as the codec defines. An any-amount URI carries no amount to scale.
   const declared = packet.tokenDecimals ?? 6
-  if (fixed && declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
+  if (fixed && declared !== decimals)
+    throw new WalletError(
+      "request.decimalsMismatch",
+      `Request link declares ${declared} decimals; the token has ${decimals}`,
+    )
 
   const tagWarning = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined
@@ -158,14 +159,15 @@ export async function resolveAccountlessRequest(
       ? { rollupVersion: requireTupleField(deps.tuple, "rollupVersion") }
       : {}),
   })
-  let deployment = await linkDeployment(
-    packet,
-    (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
-    activeTag,
-  ).catch((err): LinkDeployment => {
-    console.warn("[request] could not check the link's deployment", err)
-    return "unproven"
-  })
+  let deployment: LinkDeployment =
+    (await bestEffort(
+      "request.deploymentUnread",
+      linkDeployment(
+        packet,
+        (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
+        activeTag,
+      ),
+    )) ?? "unproven"
   // An expired link is shown as expired, never replaced.
   if (
     sipaAddress &&
@@ -179,7 +181,11 @@ export async function resolveAccountlessRequest(
     sipaAddress = undefined
   if (!sipaAddress) {
     // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
-    if (tagWarning === "notUpgraded") throw new RequesterNotUpgradedError(packet.requesterTag)
+    // The requester's tag is still on a retired rollup, so nothing can deposit to it yet.
+    if (tagWarning === "notUpgraded")
+      throw new WalletError("contact.notUpgraded", undefined, {
+        data: { tag: packet.requesterTag },
+      })
     if (tagWarning === "unregistered")
       throw new WalletError("contact.unregistered", undefined, {
         data: { tag: packet.requesterTag },
@@ -249,7 +255,14 @@ async function resolveSipaViaCcip(
     )
   } catch (e) {
     if (e instanceof SipaNameUndepositableError)
-      throw new RequesterNotUpgradedError(packet.requesterTag)
+      throw new WalletError("contact.notUpgraded", undefined, {
+        data: { tag: packet.requesterTag },
+      })
+    if (isSipaNameUnregistered(e))
+      throw new WalletError("contact.unregistered", `@${packet.requesterTag}`, {
+        cause: e,
+        data: { tag: packet.requesterTag },
+      })
     throw e
   }
 }

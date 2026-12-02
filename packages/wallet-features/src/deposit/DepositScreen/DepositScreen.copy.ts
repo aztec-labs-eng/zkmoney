@@ -8,8 +8,6 @@ export default {
     rotatesBody:
       "Addresses you already shared keep working. Use each one only once for the best privacy.",
   },
-  userNotFound:
-    "This @tag isn't registered on the current network — your saved login is likely from a previous deployment. Clear site data and claim again.",
   /** The Fee row while the quote is still being read. */
   quotePending: "Checking…",
   /** What to do when the fee read failed and the funding controls are held. */

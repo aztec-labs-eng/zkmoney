@@ -3,7 +3,6 @@ import { signatureMatchesKey, type PasskeyCeremony } from "@obsidion/passkey-web
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import {
   type SigningSteering,
-  SignerKeyMismatchError,
   makeWebauthnSignFn,
 } from "../../../src/platform/auth/webauthnSigning"
 import { createWalletPasskeys, type WalletPasskeys } from "../../../src/lib/passkeyTelemetry"
@@ -112,7 +111,9 @@ describe("makeWebauthnSignFn passkey telemetry", () => {
       undefined,
       events.report,
     )
-    await expect(sign(Buffer.alloc(32, 7))).rejects.toBeInstanceOf(SignerKeyMismatchError)
+    await expect(sign(Buffer.alloc(32, 7))).rejects.toMatchObject({
+      code: "passkey.signerKeyMismatch",
+    })
     expect(events.seen).toEqual(["start", "end:failed"])
     expect(passkeyEvents(fireEvent)).toEqual([
       expect.objectContaining({

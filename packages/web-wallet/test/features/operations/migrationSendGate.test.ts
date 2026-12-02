@@ -17,9 +17,12 @@ import {
   backgroundSend,
   runGatedMigrationQueue,
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
+import { createPace } from "@obsidion/core/cadence"
+import { createClock } from "@obsidion/front-core/headless"
 import { operationRecord, testOperations, testSession } from "../../support/operations"
 
 const POLL_MS = 5
+const page = () => ({ pace: createPace(), now: Date.now, seconds: createClock(1, Date.now) })
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** Resolves once `check` holds; fails the test if it never does. */
@@ -162,6 +165,7 @@ describe("an upgrade on the real proving gate", () => {
       [{ controller: funds }],
       {
         signal: signal.signal,
+        page: page(),
         runMetadata: runMetadataMigration,
         pollMs: POLL_MS,
         onActive: () => () => {},
@@ -177,6 +181,7 @@ describe("an upgrade on the real proving gate", () => {
 
     const follower = runMetadataMigration(registration, {
       signal: signal.signal,
+      page: page(),
       promptless: true,
       pollMs: POLL_MS,
       exclusive: backgroundSend(testSession()),
@@ -223,6 +228,7 @@ describe("an upgrade on the real proving gate", () => {
     const signal = new AbortController()
     const follow = runMetadataMigration(observed, {
       signal: signal.signal,
+      page: page(),
       observeOnly: true,
       pollMs: POLL_MS,
       exclusive: backgroundSend(testSession()),

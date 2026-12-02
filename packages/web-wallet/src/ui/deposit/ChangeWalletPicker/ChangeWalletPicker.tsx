@@ -42,7 +42,7 @@ export function ChangeWalletPicker({
   onPicked,
   switchable = true,
 }: {
-  l1: Pick<L1Wallet, "account" | "walletName" | "switchAccount" | "openPicker" | "pickerShown">
+  l1: Pick<L1Wallet, "account" | "walletName" | "switchAccount">
   /** Offers another account of the connected wallet. */
   switchable?: boolean
   /** `changed` when the wallet was asked for another account or another wallet. */

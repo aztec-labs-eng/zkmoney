@@ -4,8 +4,10 @@
  * values, so a front without React, such as the app's page, calls it over the same stores the web's
  * hook reads, with `refused` from `claimRefused` over the claim's Operations.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { ClaimsState } from "@obsidion/front-core/headless"
 import type { ClaimState } from "../flows/paylink/claimFlow"
+import { errorCatalog, errorCopy } from "../errorCatalog"
 import { claimWaitSeconds, withExpiry } from "./claimWindow"
 import type { PaymentLink } from "./types"
 
@@ -27,7 +29,7 @@ export interface ClaimOffer {
   tapOnly: boolean
   /** A claim of the link is in flight, from any surface. */
   running: boolean
-  /** Why a claim of the link failed on this page. */
+  /** Why a claim of the link failed on this page, in its code's words. */
   failure: string | undefined
   /** A claim of the link runs, failed for good, or was declined here: Home's own is not to come. */
   tried: boolean
@@ -47,6 +49,7 @@ export function selectClaimOffer(i: {
   const { state: s, chainNow, claims, fragment } = i
   const link = s.link && withExpiry(s.link, chainNow)
   const running = claims.running.has(fragment)
+  const failed = claims.reasons.get(fragment)
   const loading = !s.readSettled && link?.status === "unclaimed" && link.amount === undefined
   // Grace window: the claim's timestamp check runs at inclusion, so a claim is offered only once
   // the window is known to be open.
@@ -65,7 +68,7 @@ export function selectClaimOffer(i: {
     tapOnly:
       link?.flavor === "email" || unreadable || (link !== null && link.status !== "unclaimed"),
     running,
-    failure: claims.reasons.get(fragment),
+    failure: failed && (errorCopy(new WalletError(failed)) ?? errorCatalog.unknown.words),
     tried: running || i.refused || claims.declined.has(fragment),
     windowStatus: offeredWait === undefined ? "checking" : offeredWait ? "notYet" : undefined,
   }
