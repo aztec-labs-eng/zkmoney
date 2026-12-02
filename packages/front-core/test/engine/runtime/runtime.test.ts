@@ -224,6 +224,16 @@ describe("task runtime", () => {
     expect(runs).toHaveLength(2)
   })
 
+  it("runs again once the due time a clean run returns passes, though its signalled cadence never wakes", async () => {
+    const run = vi.fn(async () => ({ dueMs: 30_000 }))
+    start([t({ every: 5_000, run })], { pace: createPace({ signalled: true }) })
+    await flush()
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
   it("backs off a failed run, however short the delay the clean ones return", async () => {
     let failing = false
     const run = vi.fn(async () => {
