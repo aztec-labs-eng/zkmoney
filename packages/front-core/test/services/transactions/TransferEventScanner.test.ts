@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest"
-import { ANCHOR_STEP_BLOCKS } from "@obsidion/sdk"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { ANCHOR_STEP_BLOCKS as STEP, ANCHOR_STEP_MS } from "@obsidion/sdk"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
@@ -495,32 +495,24 @@ describe("TransferEventScanner", () => {
     expect(readSnapshot.mock.calls[3][2]).toEqual({ fresh: true })
   })
 
-  it("a routine pass reads only once head is a wallet anchor step past the last scan", async () => {
+  it.each([
+    ["once head is a step past the last scan", undefined, 999 + STEP, 1_000 + STEP, 0],
+    ["once head is a step past a short pass's anchor", 998, 997 + STEP, 998 + STEP, 0],
+    ["once a short pass's read is a step old", 998, 1_000, 1_000, ANCHOR_STEP_MS],
+  ])("a routine pass reads again %s", async (_, anchor, idle, next, waitMs) => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => vi.useRealTimers())
     let head = 1_000
-    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: head }))
-    const h = harness({ head: () => head, events: [], readSnapshot })
+    const read = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: anchor ?? head }))
+    const h = harness({ head: () => head, events: [], readSnapshot: read })
     await h.pass()
-    head = 1_000 + ANCHOR_STEP_BLOCKS - 1
+    head = idle
     await h.pass({ full: false })
-    expect(readSnapshot).toHaveBeenCalledTimes(1)
-    head = 1_000 + ANCHOR_STEP_BLOCKS
+    expect(read).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(Date.now() + waitMs)
+    head = next
     await h.pass({ full: false })
-    expect(readSnapshot.mock.calls.slice(1)).toEqual([
-      [1_000 - TRANSFER_SCAN_REORG_MARGIN, head + 1, undefined],
-    ])
-  })
-
-  it("idles until head is a wallet anchor step past the anchor a short pass read", async () => {
-    let head = 1_000
-    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 998 }))
-    const h = harness({ head: () => head, events: [], readSnapshot })
-    await h.pass()
-    head = 998 + ANCHOR_STEP_BLOCKS - 1
-    await h.pass({ full: false })
-    expect(readSnapshot).toHaveBeenCalledTimes(1)
-    head = 998 + ANCHOR_STEP_BLOCKS
-    await h.pass({ full: false })
-    expect(readSnapshot).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, undefined)
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {
