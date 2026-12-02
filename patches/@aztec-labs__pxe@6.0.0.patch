@@ -1,3 +1,32 @@
+diff --git a/dest/config/index.d.ts b/dest/config/index.d.ts
+index 9a1ade22080fafe8c12b8f86b70ee81b80167630..b707ba77b2afacfc99f345a5847776fd13d6b2bd 100644
+--- a/dest/config/index.d.ts
++++ b/dest/config/index.d.ts
+@@ -9,6 +9,8 @@ export * from '../hooks/index.js';
+ export interface KernelProverConfig {
+     /** Whether we are running with real proofs */
+     proverEnabled?: boolean;
++    /** Obsidion: whether the prover may take a proof's steps as they are made (`startChonkProof`). */
++    streamChonkSteps?: boolean;
+ }
+ /**
+  * Configuration settings for the block synchronizer.
+diff --git a/dest/config/index.js b/dest/config/index.js
+index 8ac9b8a9ab4c093ecfbda498d756c73483c9bd5e..26cbef083a24c4e89857680c295830406c22e83b 100644
+--- a/dest/config/index.js
++++ b/dest/config/index.js
+@@ -24,6 +24,11 @@ export const pxeConfigMappings = {
+         description: 'Enable real proofs',
+         ...booleanConfigHelper(true)
+     },
++    streamChonkSteps: {
++        env: 'PXE_STREAM_CHONK_STEPS',
++        description: 'Let the prover take a proof\'s steps as they are made',
++        ...booleanConfigHelper(false)
++    },
+     syncChainTip: {
+         env: 'PXE_SYNC_CHAIN_TIP',
+         description: 'Which chain tip to sync to (proposed, checkpointed, proven, finalized)',
 diff --git a/dest/contract_function_simulator/contract_function_simulator.js b/dest/contract_function_simulator/contract_function_simulator.js
 index 9883b3a400624e87668e701ed953642b6b06283f..2670f2d089278209590027ce6d2d6e70ef360da6 100644
 --- a/dest/contract_function_simulator/contract_function_simulator.js
@@ -41,22 +70,44 @@ index 9d67c0a57e1f33d544273de70bff5308dc804436..db9e59adc2fd65bc815bf0697c2f37e5
      }
      /** Resolves a wallet-provided {@link TaggingSecretStrategy} into the app-siloed secret handed to the contract. */ async #resolveTaggingSecretStrategy(strategy, sender, recipient) {
          // PXE only performs the derivation; it does not reject a strategy that is unsound for the delivery mode (e.g. an
+diff --git a/dest/private_kernel/private_kernel_execution_prover.d.ts b/dest/private_kernel/private_kernel_execution_prover.d.ts
+index 720985210534f4cf548541cdd91740d9eb211855..0702a84d6b70f835b4a18c6c14748b7a68b777c0 100644
+--- a/dest/private_kernel/private_kernel_execution_prover.d.ts
++++ b/dest/private_kernel/private_kernel_execution_prover.d.ts
+@@ -7,6 +7,8 @@ export interface PrivateKernelExecutionProverConfig {
+     simulate: boolean;
+     skipFeeEnforcement: boolean;
+     profileMode: 'gates' | 'execution-steps' | 'full' | 'none';
++    /** Obsidion: whether the prover may take the steps as they are made. */
++    streamChonkSteps?: boolean;
+ }
+ /**
+  * The PrivateKernelExecutionProver class is responsible for taking a transaction request and sequencing the
 diff --git a/dest/private_kernel/private_kernel_execution_prover.js b/dest/private_kernel/private_kernel_execution_prover.js
-index edab3f4658aa8353433dcde094a1cd37cb3a5d80..b6bd5d2b25ce226968f35648d2c2ec12176a8494 100644
+index edab3f4658aa8353433dcde094a1cd37cb3a5d80..f8c0e15f4a7413304ae7e5a8e7630c5e92570414 100644
 --- a/dest/private_kernel/private_kernel_execution_prover.js
 +++ b/dest/private_kernel/private_kernel_execution_prover.js
+@@ -52,7 +52,7 @@ const NULL_SIMULATE_OUTPUT = {
+    * @param executionResult - The execution result object containing nested executions and preimages.
+    * @param profile - Set true to profile the gate count for each circuit
+    * @returns A Promise that resolves to a KernelProverOutput object containing proof, public inputs, and output notes.
+-   */ async proveWithKernels(txRequest, executionResult, { simulate, skipFeeEnforcement, profileMode } = {
++   */ async proveWithKernels(txRequest, executionResult, { simulate, skipFeeEnforcement, profileMode, streamChonkSteps } = {
+         simulate: false,
+         skipFeeEnforcement: false,
+         profileMode: 'none'
 @@ -68,7 +68,8 @@ const NULL_SIMULATE_OUTPUT = {
          ];
          let firstIteration = true;
          let output = NULL_SIMULATE_OUTPUT;
 -        const executionSteps = [];
 +        // Obsidion: a prover may hand back the list, to prove each step as it is pushed.
-+        const executionSteps = (!skipProofGeneration && this.proofCreator.startChonkProof?.()) || [];
++        const executionSteps = (streamChonkSteps && !skipProofGeneration && this.proofCreator.startChonkProof?.()) || [];
          const noteHashNullifierCounterMap = collectNoteHashNullifierCounterMap(executionResult);
          const minRevertibleSideEffectCounter = getFinalMinRevertibleSideEffectCounter(executionResult);
          const splitCounter = isPrivateOnlyTx ? 0 : minRevertibleSideEffectCounter;
 diff --git a/dest/pxe.js b/dest/pxe.js
-index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308271cc7fa 100644
+index b4c3cd5337020ddef6a930058e66636d78d3f435..e1dce521c5dde2e0096a9dae56490c6322ef7230 100644
 --- a/dest/pxe.js
 +++ b/dest/pxe.js
 @@ -1,3 +1,5 @@
@@ -65,7 +116,46 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
  import { BlockNumber } from '@aztec-labs/foundation/branded-types';
  import { Point } from '@aztec-labs/foundation/curves/grumpkin';
  import { inspect } from '@aztec-labs/foundation/inspect';
-@@ -414,11 +416,19 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -60,7 +62,8 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+     operationQueue;
+     debug;
+     hooks;
+-    constructor(node, nodeDebug, db, blockStateSynchronizer, keyStore, contractStore, noteStore, capsuleStore, factStore, anchorBlockStore, senderTaggingStore, taggingSecretSourcesStore, recipientTaggingStore, addressStore, privateEventStore, contractSyncService, contractClassService, txResolver, l2TipsStore, simulator, proverEnabled, proofCreator, protocolContractsProvider, preloadedContractsProvider, log, operationQueue, debug, hooks){
++    streamChonkSteps;
++    constructor(node, nodeDebug, db, blockStateSynchronizer, keyStore, contractStore, noteStore, capsuleStore, factStore, anchorBlockStore, senderTaggingStore, taggingSecretSourcesStore, recipientTaggingStore, addressStore, privateEventStore, contractSyncService, contractClassService, txResolver, l2TipsStore, simulator, proverEnabled, proofCreator, protocolContractsProvider, preloadedContractsProvider, log, operationQueue, debug, hooks, streamChonkSteps = false){
+         this.node = node;
+         this.nodeDebug = nodeDebug;
+         this.db = db;
+@@ -89,6 +92,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+         this.operationQueue = operationQueue;
+         this.debug = debug;
+         this.hooks = hooks;
++        this.streamChonkSteps = streamChonkSteps;
+     }
+     /**
+    * Creates an instance of a PXE by instantiating all the necessary data providers and services.
+@@ -143,7 +147,7 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+             autoSync: config.autoSync,
+             log
+         });
+-        const pxe = new PXE(readCachedNode, nodeDebug, store, synchronizer, keyStore, contractStore, noteStore, capsuleStore, factStore, anchorBlockStore, senderTaggingStore, taggingSecretSourcesStore, recipientTaggingStore, addressStore, privateEventStore, contractSyncService, contractClassService, txResolver, l2TipsStore, simulator, proverEnabled, proofCreator, protocolContractsProvider, preloadedContractsProvider, log, operationQueue, debugUtils, hooks);
++        const pxe = new PXE(readCachedNode, nodeDebug, store, synchronizer, keyStore, contractStore, noteStore, capsuleStore, factStore, anchorBlockStore, senderTaggingStore, taggingSecretSourcesStore, recipientTaggingStore, addressStore, privateEventStore, contractSyncService, contractClassService, txResolver, l2TipsStore, simulator, proverEnabled, proofCreator, protocolContractsProvider, preloadedContractsProvider, log, operationQueue, debugUtils, hooks, config.streamChonkSteps ?? false);
+         debugUtils.setPXEHelpers((fn)=>operationQueue.runSynced(fn, {
+                 forceSync: true
+             }), pxe.#getSimulatorForTx.bind(pxe), pxe.#executeUtility.bind(pxe));
+@@ -311,7 +315,10 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+         const kernelOracle = new PrivateKernelOracle(this.contractStore, this.contractClassService, this.keyStore, this.node, anchorBlockHeader);
+         const kernelTraceProver = new PrivateKernelExecutionProver(kernelOracle, proofCreator, !this.proverEnabled, this.log.getBindings());
+         this.log.debug(`Executing kernel trace prover (${JSON.stringify(config)})...`);
+-        return await kernelTraceProver.proveWithKernels(txExecutionRequest.toTxRequest(), privateExecutionResult, config);
++        return await kernelTraceProver.proveWithKernels(txExecutionRequest.toTxRequest(), privateExecutionResult, {
++            ...config,
++            streamChonkSteps: this.streamChonkSteps
++        });
+     }
+     /** Simulates `txRequest` within an already-open operation, using its anchor block and change set. */ async #simulateTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, { simulatePublic, skipTxValidation = false, skipFeeEnforcement = false, skipKernels = true, overrides, scopes, senderForTags }) {
+         const txInfo = {
+@@ -414,11 +421,19 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
     * Proves `privateExecutionResult`, the private execution of `txRequest`, within an already-open operation, and stages
     * the sender tagging indices the tx uses.
     */ async #proveTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, privateExecutionResult) {
@@ -86,7 +176,7 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
          const totalTime = totalMs();
          const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } })=>({
                  functionName,
-@@ -968,3 +978,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -968,3 +983,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
          await this.db.close();
      }
  }
@@ -133,6 +223,31 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
 +        throw new Error('The gas used exceeds the gas limits');
 +    }
 +}
+diff --git a/src/config/index.ts b/src/config/index.ts
+index e1e10a28681fdcb08485adc274bf3aecd6e61971..82192f8977143365a523ddbdb9b41f2ed2e1752b 100644
+--- a/src/config/index.ts
++++ b/src/config/index.ts
+@@ -19,6 +19,8 @@ export * from '../hooks/index.js';
+ export interface KernelProverConfig {
+   /** Whether we are running with real proofs */
+   proverEnabled?: boolean;
++  /** Obsidion: whether the prover may take a proof's steps as they are made (`startChonkProof`). */
++  streamChonkSteps?: boolean;
+ }
+ 
+ /**
+@@ -82,6 +84,11 @@ export const pxeConfigMappings: ConfigMappingsType<PXEConfig> = {
+     description: 'Enable real proofs',
+     ...booleanConfigHelper(true),
+   },
++  streamChonkSteps: {
++    env: 'PXE_STREAM_CHONK_STEPS',
++    description: "Let the prover take a proof's steps as they are made",
++    ...booleanConfigHelper(false),
++  },
+   syncChainTip: {
+     env: 'PXE_SYNC_CHAIN_TIP',
+     description: 'Which chain tip to sync to (proposed, checkpointed, proven, finalized)',
 diff --git a/src/contract_function_simulator/oracle/private_execution_oracle.ts b/src/contract_function_simulator/oracle/private_execution_oracle.ts
 index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0fcf08aeb3 100644
 --- a/src/contract_function_simulator/oracle/private_execution_oracle.ts
@@ -162,17 +277,36 @@ index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0f
        : Promise.resolve(false);
    }
 diff --git a/src/private_kernel/private_kernel_execution_prover.ts b/src/private_kernel/private_kernel_execution_prover.ts
-index 260ebd516c84949d9642ea509b1b8262eb90b571..410d75cd4df97c3d6d00c2a7772d026a6070d698 100644
+index 260ebd516c84949d9642ea509b1b8262eb90b571..67327fef17b7716f3ec926aade96426d2895fc2a 100644
 --- a/src/private_kernel/private_kernel_execution_prover.ts
 +++ b/src/private_kernel/private_kernel_execution_prover.ts
-@@ -120,7 +120,11 @@ export class PrivateKernelExecutionProver {
+@@ -65,6 +65,8 @@ export interface PrivateKernelExecutionProverConfig {
+   simulate: boolean;
+   skipFeeEnforcement: boolean;
+   profileMode: 'gates' | 'execution-steps' | 'full' | 'none';
++  /** Obsidion: whether the prover may take the steps as they are made. */
++  streamChonkSteps?: boolean;
+ }
+ 
+ /**
+@@ -100,7 +102,7 @@ export class PrivateKernelExecutionProver {
+   async proveWithKernels(
+     txRequest: TxRequest,
+     executionResult: PrivateExecutionResult,
+-    { simulate, skipFeeEnforcement, profileMode }: PrivateKernelExecutionProverConfig = {
++    { simulate, skipFeeEnforcement, profileMode, streamChonkSteps }: PrivateKernelExecutionProverConfig = {
+       simulate: false,
+       skipFeeEnforcement: false,
+       profileMode: 'none',
+@@ -120,7 +122,12 @@ export class PrivateKernelExecutionProver {
  
      let output = NULL_SIMULATE_OUTPUT;
  
 -    const executionSteps: PrivateExecutionStep[] = [];
 +    // Obsidion: a prover may hand back the list, to prove each step as it is pushed.
 +    const executionSteps: PrivateExecutionStep[] =
-+      (!skipProofGeneration &&
++      (streamChonkSteps &&
++        !skipProofGeneration &&
 +        (this.proofCreator as { startChonkProof?: () => PrivateExecutionStep[] | undefined }).startChonkProof?.()) ||
 +      [];
  

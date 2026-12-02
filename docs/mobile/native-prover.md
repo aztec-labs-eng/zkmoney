@@ -74,7 +74,7 @@ Four facts shape the app's side.
 
 ## Streamed proofs
 
-The PXE makes a transaction's steps one circuit at a time. A streamed proof sends each step to the prover as the PXE makes it, so the prover works while the PXE makes the next step. The page streams only to a handler whose `streams` flag is true. The app sets the flag in normal memory mode only.
+The PXE makes a transaction's steps one circuit at a time. A streamed proof sends each step to the prover as the PXE makes it, so the prover works while the PXE makes the next step. The page streams only to a handler whose `streams` flag is true. The app sets the flag in normal memory mode only. The PXE asks for a stream only when its `streamChonkSteps` config is true (`PXE_STREAM_CHONK_STEPS`, from the PXE patch). It is false by default, and `boot.ts` does not set it, so every proof takes the one-call path.
 
 - `zkm_stream_step_v6` with `first` set starts a proof and drops any open one. Each call adds one step, as `serializePrivateExecutionSteps` writes a list of one.
 - `zkm_stream_finish_v6` proves the steps and writes the proof as `zkm_prove_v6` does.
