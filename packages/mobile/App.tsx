@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar"
 import { useState } from "react"
-import { Appearance } from "react-native"
+import { Appearance, AppState } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
@@ -12,6 +12,7 @@ import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followAwayWords } from "./src/logic/payment/payment"
+import { followShowingWork } from "./src/logic/payment/showingWork"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -30,6 +31,19 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // under it (docs/mobile/README.md and android.md, "Leaving the app").
 if (WalletEngine.describeWork)
   followAwayWords(engine.payment, (words) => WalletEngine.describeWork?.(words))
+
+// Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
+// only the phone's settings change.
+const showingWork =
+  WalletEngine.canShowWork && WalletEngine.changeShowingWork
+    ? followShowingWork(
+        {
+          canShowWork: () => WalletEngine.canShowWork?.() ?? false,
+          changeShowingWork: () => WalletEngine.changeShowingWork?.(),
+        },
+        AppState,
+      )
+    : undefined
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
@@ -65,6 +79,7 @@ function App() {
         app={app}
         testPasskey={testPasskey}
         askEarly={!left}
+        showingWork={showingWork}
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.

@@ -79,6 +79,23 @@ final class AppLifecycle {
     if let continued { continued.show(words) } else { continueWork() }
   }
 
+  /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
+  /// app is away, a step that doesn't follow within 10 seconds has the Live Activity say to open the
+  /// app, which then sends.
+  func proofEnded() {
+    let away = UIApplication.shared.applicationState == .background
+    ContinuedWork.log.notice("the native proof ended, in the background: \(away)")
+    guard away, let proving = words, let stalled = proving.stalled, let continued else { return }
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      guard let self, self.continued === continued, self.words == proving else { return }
+      ContinuedWork.log.notice("no step followed the proof: the Live Activity says to open the app")
+      continued.show(
+        ContinuedWork.Words(
+          title: proving.title, subtitle: stalled, done: proving.done, total: proving.total))
+    }
+  }
+
   /// The app says the work it described ended: `succeeded` once it did what it set out to, with
   /// `last`, the words that say so, when it has them. The continued processing task ends with it.
   func describedWorkEnded(_ last: ContinuedWork.Words?, succeeded: Bool) {

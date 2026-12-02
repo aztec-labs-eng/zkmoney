@@ -2,6 +2,8 @@
 export const copy = {
   /** Whom a send pays, over its beat. `{amount}` is dollars and `{tag}` a tag with its @. */
   sending: "Sending {amount} to {tag}",
+  /** Where a withdrawal pays, as `sending` names a send. `{address}` is the wallet it pays. */
+  withdrawing: "Withdrawing {amount} to {address}",
   /** A paylink over its beat, as `sending` names a send. `{amount}` is dollars. */
   creating: "Creating a {amount} paylink",
   /** The row's status while the page proves the payment. */
@@ -12,8 +14,8 @@ export const copy = {
   paused: "It paused while zk.money was in the background, and goes on now that it's open.",
   /**
    * The Live Activity iOS shows, and the notification Android shows, while a payment runs and the
-   * person is away from the app: the work and its step. A send's title is `sending` instead, with
-   * its amount and payee, which the lock screen can show to anyone.
+   * person is away from the app: the work and its step. A send's title is `sending` instead, and a
+   * withdrawal's `withdrawing`, with its amount and payee, which the lock screen can show to anyone.
    */
   away: {
     title: {
@@ -25,6 +27,11 @@ export const copy = {
     },
     /** How the payment ended, as Activity says it, once the node has it or it failed. */
     outcome: { sent: "Sent", failed: "Failed" },
+    /**
+     * In place of the step, once the app can no longer follow the payment while the person is away:
+     * on iOS when nothing followed the proof, on Android when its notification's time ran out.
+     */
+    stalled: "Open zk.money to finish",
     /** As the pay sheet says each step. */
     step: {
       landing: "Waiting for your last payment to land…",

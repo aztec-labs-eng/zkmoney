@@ -1,3 +1,4 @@
+import ActivityKit
 import ExpoModulesCore
 import UIKit
 
@@ -173,7 +174,8 @@ public final class WalletEngineModule: Module {
     Function("describeWork") { (words: WorkWords?) in
       let described = words.map {
         ContinuedWork.Words(
-          title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total))
+          title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
+          stalled: $0.stalled)
       }
       let outcome = words?.outcome
       Task { @MainActor in
@@ -183,6 +185,17 @@ public final class WalletEngineModule: Module {
         }
         lifecycle.describeWork(described)
       }
+    }
+
+    /// Whether iOS lets the app show Live Activities, where a payment shows while the app is away.
+    Function("canShowWork") { () -> Bool in
+      ActivityAuthorizationInfo().areActivitiesEnabled
+    }
+
+    /// Opens the app's page in iOS Settings, where only the person turns Live Activities on or off.
+    Function("changeShowingWork") {
+      guard let settings = URL(string: UIApplication.openSettingsURLString) else { return }
+      Task { @MainActor in UIApplication.shared.open(settings) }
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
@@ -296,4 +309,5 @@ struct WorkWords: Record {
   @Field var done: Int = 0
   @Field var total: Int = 0
   @Field var outcome: String? = nil
+  @Field var stalled: String? = nil
 }

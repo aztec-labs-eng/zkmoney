@@ -42,6 +42,12 @@ const NOW = 1_800_000_000_000
 const HASH = "0x0e"
 const SEND = { kind: "send", amount: "25.00", tag: "leo", since: NOW - 1_000 } as const
 const LINK = { kind: "createPaylink", amount: "25.00", since: NOW - 1_000 } as const
+const WITHDRAW = {
+  kind: "withdraw",
+  amount: "25.00",
+  address: "0x1234567890abcdef1234567890abcdef12345678",
+  since: NOW - 1_000,
+} as const
 const at = (step: EnginePayment["step"], more: object = {}, about: object = SEND) =>
   ({ ...about, step, ...more } as EnginePayment)
 const SENT = at("sent", { txHash: HASH })
@@ -619,7 +625,7 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({}), undefined)
 })
 
-test("the Live Activity names a send's amount and payee, other work alone, and the step", () => {
+test("the Live Activity names a send's or a withdrawal's amount and payee, other work alone, and the step", () => {
   const cases: [EnginePayment, string, string, number][] = [
     [at("preparing"), "Sending $25.00 to @leo", "Preparing transaction…", 0],
     [
@@ -633,7 +639,13 @@ test("the Live Activity names a send's amount and payee, other work alone, and t
     [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 3],
     [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 2],
     [
-      at("sending", {}, { ...SEND, kind: "withdraw" }),
+      at("sending", {}, WITHDRAW),
+      "Withdrawing $25.00 to 0x1234…5678",
+      "Sending to the network…",
+      3,
+    ],
+    [
+      at("sending", {}, { ...WITHDRAW, address: undefined }),
       "Withdrawing money",
       "Sending to the network…",
       3,
@@ -654,7 +666,7 @@ test("the Live Activity names a send's amount and payee, other work alone, and t
   for (const [payment, title, subtitle, done] of cases)
     assert.deepEqual(
       awayWords(payment),
-      { title, subtitle, done, total: 4 },
+      { title, subtitle, done, total: 4, stalled: "Open zk.money to finish" },
       `${payment.kind} ${payment.step}`,
     )
 })
@@ -670,6 +682,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
         done: 4,
         total: 4,
         outcome: "sent",
+        stalled: "Open zk.money to finish",
       },
       payment.step,
     )
@@ -679,6 +692,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
     done: 2,
     total: 4,
     outcome: "failed",
+    stalled: "Open zk.money to finish",
   })
   assert.equal(awayWords(failed("sent"))?.outcome, "failed")
 })
@@ -687,7 +701,7 @@ test("the Live Activity hears each new step once, the outcome once, and null onc
   const payment = held<EnginePayment | undefined>(undefined)
   const told: unknown[] = []
   const stop = followAwayWords(payment, (words) =>
-    told.push(words ? (words.outcome ?? words.subtitle) : null),
+    told.push(words ? words.outcome ?? words.subtitle : null),
   )
   assert.deepEqual(told, [])
   payment.set(at("preparing"))
