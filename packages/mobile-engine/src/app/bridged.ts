@@ -51,6 +51,8 @@ export interface BridgedPayment<K extends BusyWork> {
   run(
     params: BridgedActions[K]["params"],
     link: (url: string) => void,
+    /** Holds the payment at its passkey until it resolves (`sendToContact`'s `confirmGate`). */
+    gate?: Promise<unknown>,
   ): Promise<BridgedActions[K]["result"]>
   about?(params: BridgedActions[K]["params"]): { amount: string; tag?: string }
 }
@@ -210,7 +212,7 @@ export function bridgedSession(
     payments: {
       send: {
         flow: "send",
-        async run({ tag, amount, note }) {
+        async run({ tag, amount, note }, _link, gate) {
           const payee = normalizeTag(tag)
           if (!payee) throw new WalletError("name.invalid", `"${tag}" is not a name`)
           return sendToContact(
@@ -223,6 +225,7 @@ export function bridgedSession(
               // Paying someone makes them a contact; a saved contact stays as it is.
               saveContact: true,
               walletAsset: WALLET_ASSET,
+              ...(gate && { confirmGate: gate }),
             },
             () => {},
           )

@@ -83,7 +83,10 @@ export const components = {
   LinkRow: { native: "LinkRow", note: "the web wallet's CreateWalletStep .legal links" },
   LiquidGlassPill: { web: "LiquidGlassPill" },
   ListRow: { web: "ListRow", native: "ListRow" },
-  MenuItem: { native: "MenuItem" },
+  Menu: {
+    native: "Menu",
+    note: "the system's own menu: a UIMenu on iOS, Material's dropdown menu on Android",
+  },
   ModalBackground: { web: "ModalBackground" },
   MoreButton: { native: "MoreButton", note: "the web wallet's .homeTxnsViewall" },
   NetworkPicker: {
