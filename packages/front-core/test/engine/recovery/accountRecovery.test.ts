@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { LEDGER_NANO_X_AAGUID } from "@obsidion/core/constants"
+import { LEDGER_NANO_X_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import {
   assembleAccountRecords,
   openAccountRecord,
@@ -13,15 +14,18 @@ import {
   recoveryEntryToHex,
   recoveryKey,
   RecoveryEntryKind,
+  type PasskeyFacts,
   type RecoveryEntry,
 } from "@obsidion/sdk"
 import { getAddress, hexToBytes, type Hex } from "viem"
 import { composeWireNameHash } from "../../../src/core/services/wireDomain"
 import {
+  devicePasskeyFacts,
   recoverySecret,
   registrationRecoveryEntries,
   rotationRecoveryEntries,
 } from "../../../src/engine/recovery/accountRecovery"
+import { memoryStore } from "../../../src/engine/store/store"
 import { BACKUP, ENV, MSK, OWNER, R1KEY } from "../../oxide/oxideRegistrationFakes"
 
 const PRF = new Uint8Array(32).fill(7)
@@ -41,6 +45,8 @@ async function rotation(over: {
   tag?: string
   nonce?: bigint
   createdAt?: number
+  expectedKeys?: AuthKeyEntry[]
+  facts?: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
 }) {
   const pointer = over.pointer
     ? recoveryEntryToHex(
@@ -69,10 +75,11 @@ async function rotation(over: {
     rotation: {
       intent: { rollupVersion: ENV.rollupVersion } as never,
       nonce: over.nonce ?? NONCE,
-      expectedKeys: [ROOT],
+      expectedKeys: over.expectedKeys ?? [ROOT],
       add: BACKUP,
     },
     env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+    facts: over.facts ?? (() => undefined),
     ...(over.tag && { tag: over.tag }),
   })
 }
@@ -107,6 +114,41 @@ describe("rotationRecoveryEntries", () => {
     const nameHash = composeWireNameHash("alice", ENV.ensDomain)
     const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
     expect(decodeCredentialList(listed!)).toEqual([BACKUP.credentialId])
+  })
+
+  it("names where each key it carries over lives, as the device's identity map records it", async () => {
+    const stranger = {
+      key: { qx: `0x${"d1".repeat(32)}` as Hex, qy: `0x${"d2".repeat(32)}` as Hex },
+      metadata: "0x" as Hex,
+    }
+    const signUpKey = `${R1KEY.qx.slice(2)}${R1KEY.qy.slice(2)}`
+    const page = {
+      platform: {
+        identityMap: {
+          authenticatorFor: (map: string | null, pubkeyHex: string) =>
+            map === "map" && pubkeyHex === signUpKey
+              ? { prfAaguid: ONEPASSWORD_AAGUID, backupEligible: true }
+              : undefined,
+        },
+      },
+    } as never
+    const device = memoryStore({ passkeyMap: "map" as string | null }).readonly
+    const entries = await rotation({
+      tag: "alice",
+      expectedKeys: [ROOT, stranger],
+      facts: (key) => devicePasskeyFacts(page, device, key),
+    })
+    const chunks = await opened(entries, RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))[0]?.keys).toEqual(
+      [
+        {
+          ...ROOT,
+          facts: { aaguid: ONEPASSWORD_AAGUID, securityKey: false, backupEligible: true },
+        },
+        stranger,
+        LEDGER_BACKUP,
+      ],
+    )
   })
 
   it("lists no credential id when the backup's authenticator stores it", async () => {
