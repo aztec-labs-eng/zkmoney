@@ -12,7 +12,6 @@ import docsPrivacyMd from "../content/privacy.md?raw"
 import docsPrivacyPolicyMd from "../content/privacy-policy.md?raw"
 import docsReceiveAndSendMd from "../content/receive-and-send.md?raw"
 import docsRunAnEnclaveMd from "../content/run-an-enclave.md?raw"
-import docsRunARelayerMd from "../content/run-a-relayer.md?raw"
 import docsSavingsMd from "../content/savings.md?raw"
 import docsSettingsMd from "../content/settings.md?raw"
 import docsTermsMd from "../content/terms.md?raw"
@@ -142,11 +141,6 @@ export function buildDocPages(faq: FaqEntry[], faqOptions: FaqRenderOptions): Re
       title: "How to run an enclave — zk.money",
       markdown: docsRunAnEnclaveMd,
       nav: { group: "Run zk.money locally", label: "How to run an enclave" },
-    },
-    "/docs/run-a-relayer": {
-      title: "How to run a relayer — zk.money",
-      markdown: docsRunARelayerMd,
-      nav: { group: "Run zk.money locally", label: "How to run a relayer" },
     },
     "/docs/cli": {
       title: "zkmoney CLI — zk.money",
