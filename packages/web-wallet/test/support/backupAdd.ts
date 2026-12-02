@@ -351,9 +351,7 @@ export function makeFlowDeps(
     node: {
       getTxReceipt: vi.fn(receiptOf),
       finalizedTimestampMs: vi.fn(async () => world.finalizedAt),
-      blockHash: vi.fn(async () => undefined),
     },
-    checkpointedTip: { read: vi.fn(async () => 0) },
     tracker: {
       row: vi.fn(async (localId: string) => world.rows.get(localId)),
       stamp: vi.fn(async (localId: string, txHash: string) => {

@@ -62,9 +62,9 @@ export interface Operations {
    * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
    * proving or was handed off fails; any other lost nothing and goes, unless it is a transfer's
    * record, which fails quietly. A resumable one waits for its owner. Ended records past retention
-   * go too, except a transfer's and a failure with a hash. One write.
+   * go too, except a transfer's, a failure with a hash, and one `held` names. One write.
    */
-  sweep(activeSince: number, at?: number): Promise<void>
+  sweep(activeSince: number, at?: number, held?: ReadonlySet<string>): Promise<void>
   /**
    * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
    * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
@@ -258,13 +258,14 @@ export function createOperations({
       own(operationId, false)
       await store.remove(operationId, w)
     },
-    async sweep(activeSince, at = now()) {
+    async sweep(activeSince, at = now(), held = new Set<string>()) {
       const records = await loadRecords(store.view)
       await db.write(async (w) => {
         for (const r of records) {
           if (r.endedAt !== undefined && at - r.endedAt > ENDED_RETENTION_MS) {
             // A failure with a hash is the one record that its transfer never landed.
-            if (!r.kind && !(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
+            if (!r.kind && !(r.state === "failed" && r.txHash) && !held.has(r.operationId))
+              await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
             const lost = r.provingStartedAt !== undefined || r.handedOffAt !== undefined
             if (!lost && !r.kind) await store.remove(r.operationId, w)

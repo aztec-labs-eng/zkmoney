@@ -14,6 +14,7 @@ import type {
 import {
   moveSendState,
   moveSendTransition,
+  sendOperations,
   type MoveSendEvent,
   type MoveSendState,
 } from "../../../src/engine/backup/moveSends"
@@ -411,12 +412,46 @@ const JOINED: { name: string; send: Lifecycle; op?: OperationRecord; reads: Move
     reads: "submitted",
   },
   { name: "its Operation gone before its hash", send: STATES.claimed, reads: "planned" },
-  { name: "its Operation gone after its hash", send: STATES.submitted, reads: "mined" },
 ]
 
 describe("moveSendState", () => {
   it.each(JOINED)("$name reads $reads", ({ send, op: record, reads }) => {
     const ops = operationIndex(record ? [record] : [])
     expect(moveSendState({ token: "tok", amount: "5", ...send } as Send, ops)).toBe(reads)
+  })
+})
+
+describe("sendOperations", () => {
+  it("names each Operation a chunk of any run or a refund names until it is checkpointed or skipped", () => {
+    const chunk = (send: Lifecycle) => ({ token: "tok", amount: "5", ...send })
+    const record = signedRecord("rerooted", {
+      move: {
+        runs: [
+          {
+            plannedAt: 1,
+            m: 1,
+            depositBound: false,
+            chunks: [chunk({ ...sent, operationId: "earlier" })],
+          },
+          {
+            plannedAt: 2,
+            m: 3,
+            depositBound: false,
+            chunks: [
+              chunk({ ...included, operationId: "included" }),
+              chunk(STATES.mined),
+              chunk({}),
+            ],
+          },
+        ],
+      },
+      refunds: {
+        links: [
+          { link: "link-1", ...sent, operationId: "refund" },
+          { link: "link-2", operationId: "skipped", skipped: true },
+        ],
+      },
+    })
+    expect(sendOperations(record)).toEqual(["earlier", "included", "refund"])
   })
 })

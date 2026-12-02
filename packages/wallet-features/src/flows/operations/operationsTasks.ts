@@ -5,7 +5,10 @@
  */
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  loadRecords,
+  sendOperations,
   task,
+  type BackupRotations,
   type Operations,
   type Prover,
   type ProvingProgress,
@@ -36,15 +39,16 @@ export interface OperationsPage {
   now: () => number
 }
 
-/** The session's withdrawals and its operations. */
+/** The session's withdrawals, its operations, and a signed-in session's backup rotations. */
 interface Stores {
   withdrawals: Withdrawals
   operations: Operations
+  backupRotations: Pick<BackupRotations, "view"> | null
 }
 
 /** Builds a session's operation tasks over its core and its page's prover, clock and active time. */
 export function operationsWork(core: SessionCore, page: OperationsPage): OperationsWork {
-  const { deps, withdrawals, operations } = core
+  const { deps, withdrawals, operations, backupRotations } = core
   const { wallet } = deps
   return {
     provingMarks: provingMarks(page.prover.progress, operations),
@@ -53,6 +57,7 @@ export function operationsWork(core: SessionCore, page: OperationsPage): Operati
       wallet,
       withdrawals,
       operations,
+      backupRotations,
       activeSince: () => page.activeSince.get(),
       now: page.now,
     }),
@@ -119,23 +124,27 @@ export function interruptedSweep({
  * End what an earlier tab left before submit: every operation, and the session's withdrawals.
  * One tab runs the wallet and this one starts nothing before `activeSince`, when it became the
  * active tab, so a record that started by then and holds no hash can never be sent. A flow saves
- * its hash on its operation and its own record in one write, so the two never disagree.
+ * its hash on its operation and its own record in one write, so the two never disagree. An
+ * operation a backup move send still names outlives retention, since the move reads the send's
+ * fate by its hash until a checkpoint holds it.
  */
 export async function recoverInterrupted(
-  { withdrawals, operations }: Stores,
+  { withdrawals, operations, backupRotations }: Stores,
   activeSince: number,
   now: number,
 ): Promise<void> {
   // A store that did not open is not empty, so nothing is failed until a later boot reads it.
-  if (
-    !(await bestEffort(
-      "unknown",
-      withdrawals.ready.then(() => true),
-    ))
+  const held = await bestEffort(
+    "unknown",
+    withdrawals.ready.then(async () =>
+      backupRotations
+        ? new Set((await loadRecords(backupRotations.view)).flatMap(sendOperations))
+        : new Set<string>(),
+    ),
   )
-    return
+  if (!held) return
   await Promise.all([
-    bestEffort("storage.unavailable", operations.sweep(activeSince, now)),
+    bestEffort("storage.unavailable", operations.sweep(activeSince, now, held)),
     bestEffort("storage.unavailable", withdrawals.failInterrupted(now, now - activeSince)),
   ])
 }

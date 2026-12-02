@@ -726,7 +726,6 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         isWithdrawalSpent(clientAt(at.number), tuple.portal, withdrawalId as Hex),
     },
     node: walletOutcomeNode(wallet),
-    checkpointedTip: session.page.checkpointedTip,
     tracker: {
       row: async (localId) => {
         await session.withdrawals.ready
