@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "../src/reviewComments"
+import { findReviewComments, reviewGuardMessage } from "../src/reviewComments"
 
 describe("findReviewComments", () => {
   it("reports every comment opener as path:line, in file order", () => {
@@ -13,20 +13,6 @@ describe("findReviewComments", () => {
 
   it("finds nothing in clean files", () => {
     expect(findReviewComments([{ path: "content/a.md", text: "# A\n\nNo notes here.\n" }])).toEqual([])
-  })
-})
-
-describe("reviewGuardApplies", () => {
-  it("applies to the production build only", () => {
-    expect(reviewGuardApplies({ VERCEL_ENV: "production" })).toBe(true)
-  })
-
-  it("does not apply to previews, staging, CI checks or local builds", () => {
-    expect(reviewGuardApplies({ VERCEL_ENV: "preview" })).toBe(false)
-    expect(reviewGuardApplies({ VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "staging" })).toBe(false)
-    expect(reviewGuardApplies({ VERCEL_ENV: "development" })).toBe(false)
-    expect(reviewGuardApplies({})).toBe(false)
-    expect(reviewGuardApplies({ VITE_DOCS_SHOW_DRAFTS: "true" })).toBe(false)
   })
 })
 

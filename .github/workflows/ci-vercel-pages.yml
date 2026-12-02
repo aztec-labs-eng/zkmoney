@@ -76,6 +76,7 @@ jobs:
           # Render draft FAQ entries with a label on PR previews only. The production/staging
           # builds run under `vercel build` in the deploy workflow without it.
           VITE_DOCS_SHOW_DRAFTS: "true"
+          DOWNLOAD_WEB_TARGET: preview
         run: pnpm --filter "${{ matrix.pkg }}" build
 
       - name: Upload bundle

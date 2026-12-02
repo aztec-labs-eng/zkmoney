@@ -230,6 +230,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       SLOT: ${{ needs.gate.outputs.slot }}
+      # Read by the page's build (src/buildTarget.ts); `vercel build` passes it through.
+      DOWNLOAD_WEB_TARGET: ${{ needs.gate.outputs.slot }}
       # "true" on preview runs, where the bundle arrives as an artifact instead of being built.
       PREBUILT: ${{ needs.gate.outputs.prebuilt }}
       VC_TOKEN: ${{ secrets.VERCEL_TOKEN }}
