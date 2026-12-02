@@ -274,9 +274,15 @@ describe("a sign-in into an unfinished registration restores it from the account
     const target = registrationDepositTarget(result.session)
     const stop = target.subscribe(() => undefined)
     await flush()
+    // The broadcast that wrote the record published the address, so nothing withholds it.
     expect(target.get()).toMatchObject({
       kind: "registration",
-      address: { address: up.original.derivation.sipaAddress, name: "alice", publishing: false },
+      address: {
+        address: up.original.derivation.sipaAddress,
+        name: "alice",
+        publishing: false,
+        withheld: false,
+      },
     })
     stop()
   })
