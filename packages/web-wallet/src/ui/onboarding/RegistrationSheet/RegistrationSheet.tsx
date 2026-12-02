@@ -127,7 +127,7 @@ export function RegistrationSheet({
 }: RegistrationSheetProps) {
   return (
     <OnboardingCard className="ww-modal--create ww-reg-sheet" onClose={onClose} onBack={onBack}>
-      <div className={`ww-reg-sheet__card ${styles.card}`}>
+      <div className={`ww-reg-sheet__card ${styles.card}`} data-testid="registration-sheet">
         {title && (
           <div className={styles.head}>
             <span className={`ww-invite-modal-badge ${styles.badgeBrand}`}>

@@ -20,10 +20,14 @@ import {
 } from "../../support/freshBrowserSignIn"
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { fakeReads } from "../../support/fakeReads"
+import { setIdentity } from "../../support/identity"
 import { leaveTestPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { flush, openSignup } from "../../support/signupFlowHarness"
+import { flush } from "../../support/signupFlowHarness"
 
+const { registrationDepositTarget } = await import(
+  "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+)
 const { enterWithPasskey } = await import(
   "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
@@ -72,7 +76,11 @@ const ENV = {
 }
 /** L1 as the SIPA factory answers it: its implementation, and the clone address it predicts. */
 const publicClient = {
-  readContract: async ({ address, functionName, args }: {
+  readContract: async ({
+    address,
+    functionName,
+    args,
+  }: {
     address: Address
     functionName: string
     args: readonly [Hex, Hex, boolean]
@@ -197,7 +205,11 @@ describe("a sign-in into an unfinished registration restores it from the account
       expect(others).toEqual([])
       // The address the signup derived, which a claim at today's fee would not give back.
       const today = await deriveRegistrationAddress(
-        { masterSecret: up.root.secretKey, l2Address: ADDR as Hex, deriveRegistrationSipa: deriver },
+        {
+          masterSecret: up.root.secretKey,
+          l2Address: ADDR as Hex,
+          deriveRegistrationSipa: deriver,
+        },
         up.owner,
         composeWireNameHash("alice", ENV.ensDomain),
         TODAY_FEE,
@@ -230,17 +242,19 @@ describe("a sign-in into an unfinished registration restores it from the account
     },
   )
 
-  it("the signup the sign-in hands it to opens on its own pending step, never on the tag", async () => {
+  it("the deposit screen the sign-in enters on asks for it at the address its broadcast published", async () => {
     const up = await signedUp()
     const result = await signInWith(up, up.backup.credentialId)
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
-    const { flow, io } = await openSignup()
-    const steps = [flow.state.get().step]
-    flow.state.subscribe(() => steps.push(flow.state.get().step))
+    // The identity the sign-in saves as it enters the wallet.
+    await setIdentity({ handle: "alice", address: ADDR, pending: true })
+    const target = registrationDepositTarget(result.session)
+    const stop = target.subscribe(() => undefined)
     await flush()
-    expect(flow.state.get().step).toBe("pending")
-    expect(flow.record()).toMatchObject({ sipaAddress: up.original.derivation.sipaAddress })
-    expect(steps.filter((step) => step !== "pending")).toEqual([])
-    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(target.get()).toMatchObject({
+      kind: "registration",
+      address: { address: up.original.derivation.sipaAddress, name: "alice", publishing: false },
+    })
+    stop()
   })
 })

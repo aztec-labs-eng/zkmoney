@@ -108,15 +108,27 @@ describe("the tag the account record names", () => {
 })
 
 describe("a registration the sign-in restored from the account record", () => {
-  it("goes to the signup, which opens on it, and claims nothing", async () => {
-    const { flow, io, navigate } = await arrive("", hashes("dana"), false, {
+  it("enters the wallet as its signup does, on Home's deposit, and claims nothing", async () => {
+    const { flow, io, navigate, session } = await arrive("", hashes("dana"), false, {
       recordTag: "dana",
       restored: pendingRecord({ tag: "dana" }),
     })
-    expect(navigate).toHaveBeenCalledWith("/claim", { replace: true })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", address: L2, pending: true })
+    expect(session.page.depositSheet.get()).toBe(true)
+    expect(navigate.mock.calls).toEqual([["/", { replace: true }]])
     expect(io.reservedNameHashes).not.toHaveBeenCalled()
     expect(io.claimTag).not.toHaveBeenCalled()
     expect(flow.state.get()).toMatchObject({ confirming: false, refusal: undefined })
+  })
+
+  it("to another destination, enters there and asks for no deposit sheet", async () => {
+    const { navigate, session } = await arrive("next=%2Fsettings", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana" }),
+    })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", pending: true })
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate).toHaveBeenCalledWith("/settings", { replace: true })
   })
 })
 

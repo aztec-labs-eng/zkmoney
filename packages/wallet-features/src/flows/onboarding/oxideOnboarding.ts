@@ -175,8 +175,8 @@ export type EnterResult =
       userHandle?: string
       /** The tag the account record sealed under the master key names: its registration's. */
       recordTag?: string
-      /** The open registration that record names, restored on this browser: the signup picks it up
-       *  at its own pending step, and nothing claims the tag again. */
+      /** The open registration that record names, restored on this browser: the sign-in enters the
+       *  wallet on its deposit, and nothing claims the tag again. */
       restored?: PendingRegistrationRecord
     }
   /** Claim found; the plaintext tag is needed to name it (hash-only on-chain). */
