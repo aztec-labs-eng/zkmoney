@@ -11,7 +11,11 @@ import {
 
 const NOW = 1_764_676_800_000
 
-const words = (subtitle: string, done: number, outcome?: "sent" | "failed"): LiveNotificationCopy => ({
+const words = (
+  subtitle: string,
+  done: number,
+  outcome?: "sent" | "failed",
+): LiveNotificationCopy => ({
   title: "Sending $25.00 to @leo",
   subtitle,
   done,
