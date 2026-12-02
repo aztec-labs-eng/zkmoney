@@ -62,11 +62,13 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
-  # ZKM-2384: signup stayed on "Create your passkey" after Continue, and its passkey-ready card never showed in 180 s,
-  # on one CI3 run of #4894 at dd0e416760 (CI3 774ce3a5b94fbb3b), which changes only ObsidionWallet.sendTx. main fixed
-  # the cause in #4908 (ZKM-2390). Remove this entry once a sync brings #4908 into the mobile branch.
-  - regex: 'web-wallet e2e/onboarding/consent\.spec\.ts'
-    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+  # ZKM-2384: the Account setup sheet did not move on after a press, on two CI3 runs of #4894, which changes only
+  # ObsidionWallet.sendTx. consent.spec.ts stayed on "Create your passkey" after Continue (CI3 774ce3a5b94fbb3b), and
+  # laptop-creation.spec.ts stayed on the refused card after "Choose another" (CI3 16fd39c673ecc57d). main fixed the
+  # card's height ease that moves content under a press in #4908 (ZKM-2390). Remove this entry once a sync brings #4908
+  # into the mobile branch.
+  - regex: 'web-wallet e2e/onboarding/(consent|laptop-creation)\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''(signup-ready-continue|phone-steps-continue)''\)'
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
