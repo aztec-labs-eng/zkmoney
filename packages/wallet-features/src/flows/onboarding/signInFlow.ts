@@ -5,6 +5,7 @@ import {
   composeWireNameHash,
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
+  isTicketSignup,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
@@ -18,12 +19,14 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   type PasskeyAttempt,
   peekClaimStash,
+  type PendingRegistrationRecord,
   probeNameAvailability,
   type RememberedAccount,
   credentialsListedUnder,
   requireTupleField,
   reservedNameHashes,
   type SignInKey,
+  type Store,
   valueOf,
   type WalletKey,
   type WalletPlatform,
@@ -133,8 +136,9 @@ type TagRead =
   | { kind: "read"; found: Awaited<ReturnType<SignInIo["lookup"]>>; reserved: boolean }
 
 export interface SignInDeps {
-  /** The session the screen opened under: its auth is the front's sign-in auth service. */
-  session: SignInSession
+  /** The session the screen opened under: its auth is the front's sign-in auth service. Its page
+   *  holds Home's deposit sheet, which a restored registration's entry asks for. */
+  session: SignInSession & { page: { depositSheet: Store<boolean> } }
   /** What a passkey sign-in takes of that session: its commit and hand-off. */
   signIn: PasskeySignIn
   /** The page's origin: a destination outside it is dropped. */
@@ -460,6 +464,36 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /**
+   * The registration the account record restored, entered the way its signup ends: into the wallet,
+   * with Home's deposit asked for at the address the record's broadcast published. Nothing is
+   * claimed or broadcast again. A ticket signup's link pays its deposit, so Home asks for none, as
+   * its signup's entry does not; a stashed link claims on Home instead, and only Home shows the sheet.
+   */
+  const enterRestored = async (
+    result: Unclaimed,
+    record: PendingRegistrationRecord,
+    entry: Entry,
+  ) => {
+    const ours = () => !entry.op.signal.aborted && result.held()
+    const address = result.account.getAddress().toString()
+    await platform.session.saveIdentity(
+      platform.session.handOff(result.session, result.account).page,
+      { handle: record.tag, address, claimedAt: session.page.now(), pending: true },
+      STAGE_NOTHING,
+      ours,
+    )
+    if (!ours()) return
+    if (
+      !isTicketSignup(record.terms) &&
+      !peekClaimStash(platform.storage.tabStash) &&
+      (route().next ?? "/") === "/"
+    )
+      session.page.depositSheet.set(true)
+    io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
+    intoWallet()
+  }
+
+  /**
    * Account-service's claims for a nameless account: any claim continues that signup under the tag
    * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
    * False when it holds none, for the caller's usual outcome.
@@ -614,8 +648,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       return dispatch({ type: "confirm" })
     }
     if (result.reason !== "unclaimed") return
-    // The registration the account record names picks up on the signup's own pending step.
-    if (result.restored) return claimRoute("")
+    if (result.restored) return enterRestored(result, result.restored, entry)
     // A bound grant resumes only with the passkey that first used it.
     const { grantToken } = route()
     if (grantToken && !config.accountServiceTestMode) {

@@ -101,7 +101,29 @@ export interface AccountRecord {
   salt?: Hex
   /** Every passkey as L1 will hold it: its key and its metadata. */
   keys: AuthKeyEntry[]
+  /** The terms the pending registration was signed on, which a restored sign-up quotes. A rotation
+   *  writes none, and a record written before terms holds none. */
+  terms?: RecordedTerms
 }
+
+/** A registration's terms, as far as the record's fee and the deployment do not give them back. */
+export interface RecordedTerms {
+  /** End of the claim server's hold on the tag, unix seconds; 0 when unknown. */
+  deadline: number
+  /** The signed schedule, whose fee is the record's `fee`: its floor, and whether it is the reduced
+   *  one. Absent when the deployment's schedule priced the fee. */
+  signed?: { minDeposit: bigint; reduced: boolean }
+  /** The link that funds the deposit, by its identity: its ticket bought the terms, or, with
+   *  `deposit`, it pays the quoted deposit. */
+  paylink?: { id: string; deposit: boolean }
+}
+
+// The terms follow the keys when a record holds them: flags naming the parts that follow, the
+// deadline, the signed floor, then the link's identity.
+const TERMS_SIGNED = 1
+const TERMS_REDUCED = 2
+const TERMS_PAYLINK = 4
+const TERMS_LINK_DEPOSIT = 8
 
 /** A backup passkey's way to the master secret before L1 holds its envelope. */
 export interface BackupPointer {
@@ -267,7 +289,47 @@ export function encodeAccountRecord(record: AccountRecord): Uint8Array {
       .u16(metadata.length)
       .bytes(metadata)
   }
+  if (!record.terms) return writer.done()
+  const { deadline, signed, paylink } = record.terms
+  writer
+    .u8(
+      (signed ? TERMS_SIGNED : 0) |
+        (signed?.reduced ? TERMS_REDUCED : 0) |
+        (paylink ? TERMS_PAYLINK : 0) |
+        (paylink?.deposit ? TERMS_LINK_DEPOSIT : 0),
+    )
+    .uint(BigInt(deadline))
+  if (signed) writer.uint(signed.minDeposit)
+  if (paylink) writer.short(new TextEncoder().encode(paylink.id))
   return writer.done()
+}
+
+function readTerms(reader: Reader): RecordedTerms {
+  const flags = reader.u8()
+  const signed = (flags & TERMS_SIGNED) !== 0
+  const paylink = (flags & TERMS_PAYLINK) !== 0
+  if (
+    flags >= TERMS_LINK_DEPOSIT * 2 ||
+    (!signed && (flags & TERMS_REDUCED) !== 0) ||
+    (!paylink && (flags & TERMS_LINK_DEPOSIT) !== 0)
+  ) {
+    throw new RangeError("recovery entry: bad terms flags")
+  }
+  const deadline = reader.uint()
+  if (deadline > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new RangeError("recovery entry: bad deadline")
+  return {
+    deadline: Number(deadline),
+    ...(signed && {
+      signed: { minDeposit: reader.uint(), reduced: (flags & TERMS_REDUCED) !== 0 },
+    }),
+    ...(paylink && {
+      paylink: {
+        id: new TextDecoder("utf-8", { fatal: true }).decode(reader.short()),
+        deposit: (flags & TERMS_LINK_DEPOSIT) !== 0,
+      },
+    }),
+  }
 }
 
 export function decodeAccountRecord(data: Uint8Array): AccountRecord | undefined {
@@ -283,7 +345,17 @@ export function decodeAccountRecord(data: Uint8Array): AccountRecord | undefined
       const qy = bytesToHex(reader.bytes(32))
       return { key: { qx, qy }, metadata: bytesToHex(reader.bytes(reader.u16())) }
     })
-    return { sequence, rollupVersion, factory, tag, fee, ...(salt ? { salt } : {}), keys }
+    const terms = reader.atEnd() ? undefined : readTerms(reader)
+    return {
+      sequence,
+      rollupVersion,
+      factory,
+      tag,
+      fee,
+      ...(salt ? { salt } : {}),
+      keys,
+      ...(terms ? { terms } : {}),
+    }
   })
 }
 

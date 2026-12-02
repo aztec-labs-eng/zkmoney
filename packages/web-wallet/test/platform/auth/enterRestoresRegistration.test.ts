@@ -6,7 +6,9 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Address, Hex, PublicClient } from "viem"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AccountRecord } from "@obsidion/sdk"
+import { registrationFloor } from "@obsidion/core/constants"
 import { FakePasskeyCeremony } from "../../support/fakePasskeyCeremony"
 import {
   accountOf,
@@ -19,22 +21,37 @@ import {
   signInHooks,
 } from "../../support/freshBrowserSignIn"
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
-import { fakeReads } from "../../support/fakeReads"
+import { fakeExecutors, fakeReads } from "../../support/fakeReads"
+import { setIdentity } from "../../support/identity"
 import { leaveTestPage } from "../../support/page"
 import { openTestSession } from "../../support/session"
-import { flush, openSignup } from "../../support/signupFlowHarness"
+import { flush } from "../../support/signupFlowHarness"
+import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
 
+const { registrationDepositTarget } = await import(
+  "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+)
 const { enterWithPasskey } = await import(
   "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 )
+const { linkIdentity } = await import("@obsidion/wallet-features/flows/paylink/linkIdentity")
+const { registrationSlice } = await import(
+  "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+)
+const { ticketSignupContinuation } = await import(
+  "@obsidion/wallet-features/flows/paylink/ticketContinuation"
+)
+const { registrationOffer } = await import("@obsidion/wallet-features/registration/registrationAsk")
 const {
   composeWireNameHash,
   createRegistrationSipaDeriver,
   credentialIdToMetadata,
   deriveRegistrationAddress,
+  isTicketSignup,
   loadRecords,
   recoverySecret,
   sealMasterKey,
+  stashClaimLink,
 } = await import("@obsidion/front-core")
 const { accountRecordEntries, backupKeyEntry, backupPointerEntry, deriveMskFromPrfOutput } =
   await import("@obsidion/sdk")
@@ -72,7 +89,11 @@ const ENV = {
 }
 /** L1 as the SIPA factory answers it: its implementation, and the clone address it predicts. */
 const publicClient = {
-  readContract: async ({ address, functionName, args }: {
+  readContract: async ({
+    address,
+    functionName,
+    args,
+  }: {
     address: Address
     functionName: string
     args: readonly [Hex, Hex, boolean]
@@ -94,8 +115,9 @@ const TODAY_FEE = 7n * 10n ** 18n
 const keyOf = (pubkey: string) =>
   ({ qx: `0x${pubkey.slice(0, 64)}`, qy: `0x${pubkey.slice(64)}` } as const)
 
-/** The signup on the first browser: its passkeys, the address it derived, and the record it wrote. */
-async function signedUp() {
+/** The signup on the first browser: its passkeys, the address it derived, and the record it wrote,
+ *  with the `terms` it was signed on when it wrote any. */
+async function signedUp(terms?: AccountRecord["terms"]) {
   const ceremony = new FakePasskeyCeremony({ route: "local", manager: "icloud" })
   const root = await serviceOver(ceremony).createPasskey("@alice")
   const backup = await serviceOver(ceremony).createPasskey("@alice")
@@ -131,6 +153,7 @@ async function signedUp() {
       { key: keyOf(root.pubkey), metadata: credentialIdToMetadata(root.credentialId) },
       backupEntry,
     ],
+    ...(terms ? { terms } : {}),
   }
   const backupCandidate = deriveMskFromPrfOutput(ceremony.prfFor(backup.credentialId, "first"))
   const logs = recoveryLogsHolding([
@@ -177,6 +200,14 @@ async function signInWith(up: Awaited<ReturnType<typeof signedUp>>, credentialId
   })
 }
 
+/** The tab a reopened link is stashed on. */
+const tab = new Map<string, string>()
+vi.stubGlobal("sessionStorage", {
+  getItem: (key: string) => tab.get(key) ?? null,
+  setItem: (key: string, value: string) => void tab.set(key, value),
+  removeItem: (key: string) => void tab.delete(key),
+})
+
 signInHooks()
 // Each case signs a new account in.
 afterEach(leaveTestPage)
@@ -197,7 +228,11 @@ describe("a sign-in into an unfinished registration restores it from the account
       expect(others).toEqual([])
       // The address the signup derived, which a claim at today's fee would not give back.
       const today = await deriveRegistrationAddress(
-        { masterSecret: up.root.secretKey, l2Address: ADDR as Hex, deriveRegistrationSipa: deriver },
+        {
+          masterSecret: up.root.secretKey,
+          l2Address: ADDR as Hex,
+          deriveRegistrationSipa: deriver,
+        },
         up.owner,
         composeWireNameHash("alice", ENV.ensDomain),
         TODAY_FEE,
@@ -230,17 +265,123 @@ describe("a sign-in into an unfinished registration restores it from the account
     },
   )
 
-  it("the signup the sign-in hands it to opens on its own pending step, never on the tag", async () => {
+  it("the deposit screen the sign-in enters on asks for it at the address its broadcast published", async () => {
     const up = await signedUp()
     const result = await signInWith(up, up.backup.credentialId)
     if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
-    const { flow, io } = await openSignup()
-    const steps = [flow.state.get().step]
-    flow.state.subscribe(() => steps.push(flow.state.get().step))
+    // The identity the sign-in saves as it enters the wallet.
+    await setIdentity({ handle: "alice", address: ADDR, pending: true })
+    const target = registrationDepositTarget(result.session)
+    const stop = target.subscribe(() => undefined)
     await flush()
-    expect(flow.state.get().step).toBe("pending")
-    expect(flow.record()).toMatchObject({ sipaAddress: up.original.derivation.sipaAddress })
-    expect(steps.filter((step) => step !== "pending")).toEqual([])
-    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(target.get()).toMatchObject({
+      kind: "registration",
+      address: { address: up.original.derivation.sipaAddress, name: "alice", publishing: false },
+    })
+    stop()
+  })
+})
+
+describe("a restored registration keeps the terms it was signed on", () => {
+  /** A hold the claim server still keeps. */
+  const held = () => Math.floor(Date.now() / 1000) + 600
+  /** A signed minimum whose floor is above the deposit asked by default, so the ask is the signed one. */
+  const SIGNED_MIN = 25n * 10n ** 18n
+  const unclaimed = async (terms?: AccountRecord["terms"]) => {
+    const up = await signedUp(terms)
+    const result = await signInWith(up, up.backup.credentialId)
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    return { up, result }
+  }
+
+  it("an old record with no terms restores with none", async () => {
+    const { result } = await unclaimed()
+    expect(result.restored).toBeDefined()
+    expect(result.restored?.terms).toBeUndefined()
+  })
+
+  it("an L1 sign-up quotes its signed fee and floor, not the deposit asked today", async () => {
+    const deadline = held()
+    const { up, result } = await unclaimed({
+      deadline,
+      signed: { minDeposit: SIGNED_MIN, reduced: false },
+    })
+    expect(result.restored?.terms).toEqual({
+      deadline,
+      fee: SIGNED_FEE.toString(),
+      minDeposit: SIGNED_MIN.toString(),
+      feeWaived: false,
+    })
+    await setIdentity({ handle: "alice", address: ADDR, pending: true })
+    const target = registrationDepositTarget(result.session)
+    const stop = target.subscribe(() => undefined)
+    await flush()
+    const floor = registrationFloor({ fee: SIGNED_FEE, min: SIGNED_MIN })
+    expect(target.get()).toMatchObject({
+      address: { address: up.original.derivation.sipaAddress },
+      fee: SIGNED_FEE,
+      floor,
+      ask: floor,
+    })
+    stop()
+  })
+
+  it("a ticket sign-up keeps its ticket, and its reopened link binds and pays", async () => {
+    const deadline = held()
+    const paylinkId = linkIdentity(PAYLINK_FRAGMENT)
+    const { up, result } = await unclaimed({
+      deadline,
+      signed: { minDeposit: 0n, reduced: true },
+      paylink: { id: paylinkId, deposit: false },
+    })
+    const terms = result.restored?.terms
+    expect(terms).toEqual({
+      deadline,
+      fee: SIGNED_FEE.toString(),
+      minDeposit: "0",
+      feeWaived: true,
+      paylinkFunded: true,
+      paylinkId,
+    })
+    expect(isTicketSignup(terms)).toBe(true)
+    expect(registrationOffer(terms)).toEqual({
+      kind: "golden_ticket",
+      funding: "paylink",
+      paylinkId,
+      blocked: false,
+    })
+    // The link reopened on this tab continues the signup on Home, ready to burn to its address.
+    const sipa = up.original.derivation.sipaAddress
+    const now = Date.now()
+    stashClaimLink(result.session.page.platform.storage.tabStash, PAYLINK_FRAGMENT)
+    expect(ticketSignupContinuation(result.session, PAYLINK_FRAGMENT, ADDR, [], now)).toMatchObject(
+      {
+        record: { sipaAddress: sipa },
+        activation: { state: "ready", schedule: { fee: SIGNED_FEE, min: 0n } },
+      },
+    )
+    // Its claim burns the signed schedule to the address, with nothing left to publish.
+    const executors = fakeExecutors(TUPLE.portal)
+    const slice = await registrationSlice(
+      {
+        account,
+        session: {
+          registrations: result.session.registrations,
+          page: {
+            now: () => now,
+            chain: fakeReads({
+              oxideTuple: async () => ({ ...TUPLE, ...executors.tuple }),
+              withdrawalExecutorAt: executors.withdrawalExecutorAt,
+              l1Client: () => publicClient,
+            }),
+          },
+        },
+      } as never,
+      20n * 10n ** 18n,
+      true,
+      now,
+    )
+    expect(slice?.l1Recipient.toString().toLowerCase()).toBe(sipa.toLowerCase())
+    expect(slice?.unpublished).toBeUndefined()
   })
 })

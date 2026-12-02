@@ -11,17 +11,18 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { addBackupAtSignUp, signUpToBroadcast } from "../support/onboarding"
+import { continueToAddress } from "../support/wallet"
 
 /**
  * A sign-up with a backup passkey stops once its broadcast has landed, unfunded. On a browser that
  * never held it, a sign-in with either passkey alone reads the account record that broadcast wrote,
- * which names the tag, the fee and the salt, and picks the registration up on the sign-up's own
- * pending step at the address the broadcast published: no tag to choose, no invite to unlock, no
- * second claim.
+ * which names the tag, the fee and the salt, and ends the way the sign-up does: into the wallet with
+ * the deposit open at the address the broadcast published. No tag to choose, no invite to unlock, no
+ * second claim, and no registration sheet.
  */
 
-/** The tag field, the invite field and the claim modal: the sign-up the restore must skip. */
-const SKIPPED = ["choose-tag-field", "invite-tag-field", "claim-tag-modal"]
+/** The tag field, the invite field, the claim modal and the registration sheet: none is the restore's. */
+const SKIPPED = ["choose-tag-field", "invite-tag-field", "claim-tag-modal", "registration-sheet"]
 
 for (const passkey of ["backup", "sign-up"] as const) {
   test(`a sign-in with the ${passkey} passkey on a wiped browser resumes the unfunded registration`, async ({
@@ -59,10 +60,15 @@ for (const passkey of ["backup", "sign-up"] as const) {
     await page.goto("/enter")
     await continueSignIn(page, 180_000)
 
-    const address = page.getByTestId("registration-address")
-    await afterOnePrompt(page, address, 180_000)
-    await expect(page).toHaveURL(/\/claim$/)
-    await expect(page.getByText(`@${handle}`, { exact: true })).toBeVisible()
+    // Home, with the deposit the sign-up asks for open at its coin step, then its address sheet.
+    const coinStep = page
+      .getByRole("dialog")
+      .filter({ has: page.getByTestId("deposit-coin-continue") })
+    await afterOnePrompt(page, coinStep, 180_000)
+    expect(new URL(page.url()).pathname).toBe("/")
+    await continueToAddress(page, coinStep)
+    const address = page.getByTestId("deposit-address")
+    await expect(address).toBeVisible({ timeout: 60_000 })
     expect((await address.getAttribute("title"))!.toLowerCase()).toBe(
       record.sipaAddress.toLowerCase(),
     )

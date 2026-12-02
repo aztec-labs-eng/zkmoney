@@ -155,7 +155,6 @@ export function DepositAddressRow({
         <button
           type="button"
           className="zkm-btn-reset zkm-pressable ww-send-to__copy"
-          data-testid="registration-address"
           aria-label={fmt(copy.row.copyAddress, { address })}
           title={address}
           disabled={!!held}
