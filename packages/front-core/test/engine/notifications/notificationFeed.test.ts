@@ -111,7 +111,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   upgradePricing: { settled: true },
   processing: new Map(),
   registrations: [],
-  operations: { ended: [], running: [] },
+  operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
 })
@@ -435,7 +435,7 @@ describe("the join", () => {
     })
     const s = sources({
       rows: [receive({ timestamp: NOW - HOUR })],
-      operations: { ended: [op({ endedAt: NOW - 5 })], running: [] },
+      operations: { ended: [op({ endedAt: NOW - 5 })], running: [], records: [] },
     })
     expect(select(s, seenAll(s, events), events).map((e) => e.id)).toEqual([
       "operation:op1",
@@ -454,7 +454,10 @@ describe("the join", () => {
     } as never)
     const s = sources({ withdrawals: loaded([leg]) })
     expect(select(s).map((e) => e.id)).toEqual(["bridge:withdrawal-group:0xg1:inflight"])
-    const running = { ...s, operations: { ended: [], running: [op({ operationId: "op-leg" })] } }
+    const running = {
+      ...s,
+      operations: { ended: [], running: [op({ operationId: "op-leg" })], records: [] },
+    }
     expect(select(running, seenAll(s))).toEqual([])
   })
 })
@@ -495,19 +498,19 @@ describe("reorg notices", () => {
     const events = eventMap(failed)
     const alone = sources()
     expect(select(alone, seenAll(alone, events), events).map((e) => e.id)).toEqual([failed.id])
-    const covered = sources({ operations: { ended: [op()], running: [] } })
+    const covered = sources({ operations: { ended: [op()], running: [], records: [] } })
     expect(select(covered, seenAll(covered, events), events).map((e) => e.id)).toEqual([
       "operation:op1",
     ])
     const sent = op({ state: "settled", cause: undefined })
-    const settled = sources({ operations: { ended: [sent], running: [] } })
+    const settled = sources({ operations: { ended: [sent], running: [], records: [] } })
     expect(select(settled, seenAll(settled, events), events).map((e) => e.id)).toContain(failed.id)
   })
 
   it("keeps a covered reorg notice hidden after its operation is read or cleared", () => {
     const events = eventMap(failed)
     for (const over of [{ readAt: NOW }, { readAt: NOW, dismissedAt: NOW }]) {
-      const s = sources({ operations: { ended: [op(over)], running: [] } })
+      const s = sources({ operations: { ended: [op(over)], running: [], records: [] } })
       expect(select(s, seenAll(s, events), events).map((e) => e.id)).not.toContain(failed.id)
     }
   })

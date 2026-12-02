@@ -9,6 +9,7 @@ import {
   derived,
   firstPasskeyRequired,
   keyedService,
+  operationIndex,
   ownedRotations,
   recordMoved,
   RESUME_POLL_MS,
@@ -30,6 +31,7 @@ import {
   type BackupRotations,
   type FlowResult,
   type KeyedService,
+  type Operations,
   type ReadonlyStore,
   type ResumeAnswer,
   type RotationDrive,
@@ -80,6 +82,7 @@ export const rotationDepsRead = (
  */
 export function backupRotationWork({
   rotations,
+  operations,
   identity,
   wallet,
   contractService,
@@ -89,6 +92,8 @@ export function backupRotationWork({
   now,
 }: {
   rotations: BackupRotations
+  /** The session's Operations, which hold the state of each funding the records name. */
+  operations: Pick<Operations, "view">
   /** The account's identity: its records are the ones driven. */
   identity: ReadonlyStore<{ value: { address: string } | null }>
   wallet: Service<unknown>
@@ -102,7 +107,8 @@ export function backupRotationWork({
 }): { work: BackupRotationWork; resumeKeys: ReadonlyStore<string> } {
   const runs = rotationRuns()
   const owned = ownedRotations(rotations, identity)
-  const drives = rotationDrives(owned, runs.view)
+  const ops = derived([operations.view], ({ records }) => operationIndex(records))
+  const drives = rotationDrives(owned, runs.view, ops)
   const turn = createKeyedTurn()
   const deps = keyedService(
     "backupFlowDeps",
@@ -125,7 +131,7 @@ export function backupRotationWork({
     runs.apply(owner, {
       type: "answered",
       attemptId: drive.record.attemptId,
-      key: resumeKey(drive.record),
+      key: resumeKey(drive.record, ops.get()),
       rechecked,
       at: now(),
       ...(resume && { resume }),
@@ -226,9 +232,11 @@ export function backupRotationWork({
         void wake(rotationTask)
       },
     },
-    /** Every owned record's resume key: a change wakes the Task. */
-    resumeKeys: derived([owned], (records) =>
-      records.map((record) => `${record.owner.toLowerCase()}:${resumeKey(record)}`).join(","),
+    /** Every owned record's resume key, its fundings joined to the Operations: a change wakes the Task. */
+    resumeKeys: derived([owned, ops], (records, index) =>
+      records
+        .map((record) => `${record.owner.toLowerCase()}:${resumeKey(record, index)}`)
+        .join(","),
     ),
   }
 }

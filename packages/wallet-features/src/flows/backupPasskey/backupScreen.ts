@@ -9,19 +9,23 @@ import {
   backupAddTiming,
   backupFundingQuote,
   cancellable,
+  fundingInFlight,
   fundingLanding,
+  fundingSent,
+  fundingState,
   rotationAsks,
   rotationLanding,
   rotationPaying,
   rotationStep,
   moveDeclined,
   moveProgress,
+  moveSendState,
+  operationIndex,
   recoveryState,
   refundProgress,
   sweepGone,
   type AllowanceSnapshot,
   type BackupAddRelease,
-  type BackupFunding,
   type BackupFundingRow,
   type BackupFundingQuote,
   type BackupFundingSplit,
@@ -30,6 +34,10 @@ import {
   type BackupRotationRecord,
   type FlowWait,
   type MoveSend,
+  type MoveSendState,
+  type OperationIndex,
+  type OperationRecord,
+  type RecordSet,
   type RecoveryState,
   type RotationDrive,
   fasterIsWorthIt,
@@ -111,6 +119,8 @@ export interface BackupScreenInput {
   fit?: FundFit
   /** The l2 tokens the move sends, once read. */
   tokens?: MoveTokens
+  /** The session's Operations, which hold each move send's tries: the record reads with them. */
+  operations: RecordSet<OperationRecord>
   /** The attempt's funding as the withdrawal tracker has it, once sent. */
   funding?: BackupFundingRow
   /** When the funding is released; read only while a screen shows the add's time. */
@@ -481,9 +491,6 @@ type TrackedPhase = (typeof TRACKED)[number]
 const tracked = (phase: BackupRotationPhase | undefined): phase is TrackedPhase =>
   (TRACKED as readonly (BackupRotationPhase | undefined)[]).includes(phase)
 
-/** A funding is sent once it has a hash; before that its passkey prompt or proof is still out. */
-const sent = (f: BackupFunding) => f.txHash !== undefined
-
 const rowsOf = (keys: KeysRead) => (typeof keys === "object" ? keys.keys : [])
 
 /** What the user calls a passkey: their name for it, else its manager. */
@@ -699,7 +706,7 @@ type RecordInput = Pick<
   BackupScreenInput,
   "keys" | "tokens" | "release" | "funding" | "fit" | "emptyUnder" | "busy"
 > &
-  Partial<Pick<BackupScreenInput, "passkey">> & { now?: number }
+  Partial<Pick<BackupScreenInput, "passkey">> & { now?: number; ops: OperationIndex }
 
 /** What the driver answered for this attempt; an answer for another attempt is not shown. */
 type Answer = {
@@ -726,15 +733,21 @@ function answerOf(record: BackupRotationRecord, drive?: RotationDrive): Answer {
   }
 }
 
-/** The saved add's screen as its sheet reads it before any tap; none without one, or dismissed. */
+/**
+ * The saved add's screen as its sheet reads it before any tap; none without one, dismissed, or
+ * while the Operations its sends join have yet to load.
+ */
 function savedScreen(
   saved: BackupRotationState,
+  operations: RecordSet<OperationRecord>,
   drive?: RotationDrive,
 ): RotationScreen | undefined {
   if (saved === null || typeof saved !== "object" || dismissed(saved)) return undefined
+  if (!operations.loaded || operations.failed) return undefined
   const answer = answerOf(saved, driveOf(saved, drive))
   const idle: Context = { busy: false, checking: false, canCancel: false }
-  return recordScreen(saved, { keys: undefined, busy: false }, answer, idle)
+  const ops = operationIndex(operations.records)
+  return recordScreen(saved, { keys: undefined, busy: false, ops }, answer, idle)
 }
 
 /**
@@ -742,8 +755,11 @@ function savedScreen(
  * its tracker (Approve or Pay, the network, or the last approval), else `pending` for any saved add
  * but a finished one the user left.
  */
-export function selectAddBadge(saved: BackupRotationState): "finishSetup" | "pending" | undefined {
-  const screen = savedScreen(saved)
+export function selectAddBadge(
+  saved: BackupRotationState,
+  operations: RecordSet<OperationRecord>,
+): "finishSetup" | "pending" | undefined {
+  const screen = savedScreen(saved, operations)
   if (!screen) return undefined
   return screen.id === "approve" || screen.id === "adding" || screen.id === "finish"
     ? "finishSetup"
@@ -786,9 +802,10 @@ export function offersClose(screen: BackupScreen): boolean {
  */
 export function selectSheetClose(
   saved: BackupRotationState,
+  operations: RecordSet<OperationRecord>,
   drive?: RotationDrive,
 ): "closes" | "holds" | "asks" | "finishes" {
-  const screen = savedScreen(saved, drive)
+  const screen = savedScreen(saved, operations, drive)
   if (screen?.id === "done" || (screen?.id === "recovery" && screen.state === "recovered"))
     return "finishes"
   if (screen?.id !== "approve" && screen?.id !== "adding" && screen?.id !== "finish")
@@ -804,22 +821,26 @@ function rotationScreen(record: BackupRotationRecord, input: BackupScreenInput):
       : { id: "loading", rotation: false }
   if (input.deps === "failed") return { id: "unreadable", read: "deps" }
   if (input.deps === "building") return { id: "loading", rotation: true }
+  if (input.operations.failed) return { id: "unreadable", read: "records" }
+  if (!input.operations.loaded) return { id: "loading", rotation: true }
   const drive = driveOf(record, input.drive)
   const resume = drive?.resume
   const answer = answerOf(record, drive)
+  const ops = operationIndex(input.operations.records)
   const context: Context = {
     busy: input.busy,
     checking: record.phase !== "created" && (resume === undefined || drive?.rechecking === true),
-    canCancel: cancellable(record),
+    canCancel: cancellable(record, fundingInFlight(record, ops)),
   }
-  const screen = recordScreen(record, input, answer, context)
+  const screen = recordScreen(record, { ...input, ops }, answer, context)
+  const spent = charged(record, ops)
   const failure: BackupFailure | undefined =
     input.failure?.attemptId === record.attemptId
-      ? backupFailure(input.failure.error, input.failure.step, input.passkey, record)
+      ? backupFailure(input.failure.error, input.failure.step, input.passkey, spent)
       : answer.declined
-      ? { kind: "declined", step: "move", charged: charged(record), leftover: false }
+      ? { kind: "declined", step: "move", charged: spent, leftover: false }
       : resume?.error !== undefined
-      ? backupFailure(resume.error, "resume", input.passkey, record)
+      ? backupFailure(resume.error, "resume", input.passkey, spent)
       : undefined
   if (!failure) return screen
   if (screen.id === "failed") return { ...screen, inline: failure }
@@ -859,7 +880,8 @@ function recordScreen(
   answer: Answer,
   context: Context,
 ): RotationScreen {
-  const recovery = recoveryState(record)
+  const { ops } = input
+  const recovery = recoveryState(record, ops)
   if (recovery) return recoveryScreen(record, recovery, input)
   const signer = rowsOf(input.keys).find((key) => key.signsHere)
   const approver = keyName(signer)
@@ -867,13 +889,13 @@ function recordScreen(
   const savedIn = savedOf(record, input.passkey)
   const savedJustNow = input.now !== undefined && input.now - record.createdAt < SAVED_JUST_NOW_MS
   const amount = record.fundings.some(
-    (f) => sent(f) && (fundingLanding(f) || f.outcome === "swept"),
+    (f) => fundingSent(f, ops) && (fundingLanding(f, ops) || fundingState(f, ops) === "swept"),
   )
-    ? backupAddCharged(record)
+    ? backupAddCharged(record, ops)
     : undefined
   const paid = amount === undefined ? {} : { paid: amount }
   const at = (phase: TrackedPhase): Tracked => ({
-    progress: progressAt(record, phase, input.tokens),
+    progress: progressAt(record, phase, ops, input.tokens),
     ...(approver && { approver }),
     ...(approverManager && { approverManager }),
     ...(savedIn && { savedIn }),
@@ -893,7 +915,7 @@ function recordScreen(
   })
   const failed = (kind: "changed" | "route" | "corrupt"): RotationScreen => ({
     id: "failed",
-    failure: stateFailure(kind, record),
+    failure: stateFailure(kind, charged(record, ops)),
     ...context,
   })
   switch (record.phase) {
@@ -906,13 +928,13 @@ function recordScreen(
         ...(record.rotation && { sipa: record.rotation.sipa }),
       }
     case "published":
-      if (rotationLanding(record)) return waiting("published")
+      if (rotationLanding(record, ops)) return waiting("published")
       return {
         id: "approve",
         ...at("published"),
-        ...((answer.wait === "funding" || rotationPaying(record)) &&
+        ...((answer.wait === "funding" || rotationPaying(record, ops)) &&
           record.plan && { pay: payFacts(record.plan, input) }),
-        ...(rotationPaying(record) && { sending: true as const }),
+        ...(rotationPaying(record, ops) && { sending: true as const }),
       }
     case "funded":
     case "swept":
@@ -940,7 +962,7 @@ function recordScreen(
       const left = tracked(record.suspended) ? record.suspended : undefined
       // Once paid, a route that is not paying is a delay the chain lifts; before, a wait to retry.
       if (record.attention === "route")
-        return left && charged(record) === "funding"
+        return left && charged(record, ops) === "funding"
           ? { ...waiting(left), delay: "route" }
           : failed("route")
       if (record.attention === "move" && left) return finish(at(left), answer, true)
@@ -1003,11 +1025,11 @@ function savedOf(
  */
 function timingOf(
   record: BackupRotationRecord,
-  { now, release, funding }: RecordInput,
+  { now, release, funding, ops }: RecordInput,
   answered: boolean,
 ): { timing?: BackupTiming; delay?: BackupDelay } {
   if (now === undefined) return {}
-  const quoted = backupAddTiming(record, now)
+  const quoted = backupAddTiming(record, ops, now)
   if (!quoted) return {}
   const eta =
     release && backupAddEta(record, funding, release, now, { tipped: tipped(record.plan) })
@@ -1047,7 +1069,13 @@ function payFacts(plan: BackupRotationPlan, input: RecordInput): BackupPayFacts 
   }
 }
 
-type Send = Pick<MoveSend<string>, "state" | "effect">
+/** A move send as the screen reads it: its state joined to its latest try's Operation. */
+type Send = { state: MoveSendState; effect?: "reverted" }
+
+const joined = (send: MoveSend & { skipped?: true }, ops: OperationIndex): Send => ({
+  state: moveSendState(send, ops),
+  ...(send.effect && { effect: send.effect }),
+})
 
 /** A send the move waits on before it makes another. */
 const sendOpen = (send: Send) =>
@@ -1080,8 +1108,11 @@ const BALANCES = ["main", "savings", "other"] as const
 function moveRows(
   record: Pick<BackupRotationRecord, "move" | "refunds">,
   tokens: MoveTokens,
+  ops: OperationIndex,
 ): BackupMoveRow[] {
-  const taken = (record.refunds?.links ?? []).filter((link) => link.state !== "skipped")
+  const taken = (record.refunds?.links ?? [])
+    .map((link) => joined(link, ops))
+    .filter((link) => link.state !== "skipped")
   const run = record.move?.runs.at(-1)
   if (!run) {
     if (taken.every((link) => link.state === "mined")) return []
@@ -1097,13 +1128,14 @@ function moveRows(
       : tokens.savings.some((share) => is(token, share))
       ? "savings"
       : "other"
-  const next = nextSend(run.chunks)
+  const chunks = run.chunks.map((chunk) => ({ ...joined(chunk, ops), token: chunk.token }))
+  const next = nextSend(chunks)
   const links: BackupMoveRow[] =
     taken.length > 0 ? [{ kind: "links", count: taken.length, state: "done" }] : []
   return [
     ...links,
     ...BALANCES.flatMap((kind) => {
-      const own = run.chunks.filter((chunk) => kindOf(chunk.token) === kind)
+      const own = chunks.filter((chunk) => kindOf(chunk.token) === kind)
       return own.length > 0 ? [{ kind, state: rowState(own, next) }] : []
     }),
   ]
@@ -1113,12 +1145,13 @@ function moveRows(
 function progressAt(
   record: BackupRotationRecord,
   phase: TrackedPhase,
+  ops: OperationIndex,
   tokens?: MoveTokens,
 ): BackupProgress {
   const relanding = sweepGone(record) ? { relanding: true as const } : {}
   // A closed further prompt leaves part of the move to approve later, so only a whole plan says so.
   const automatic = record.preauth?.complete ? { automatic: true as const } : {}
-  const step = rotationStep(record, phase)
+  const step = rotationStep(record, phase, ops)
   switch (phase) {
     case "created":
       return { step, stage: "sign" }
@@ -1135,9 +1168,9 @@ function progressAt(
     case "moved": {
       const refunds = refundProgress(record)
       const run = moveProgress(record)
-      const rows = tokens ? moveRows(record, tokens) : []
+      const rows = tokens ? moveRows(record, tokens, ops) : []
       const out = (record.move?.runs.at(-1)?.chunks ?? []).filter(
-        (chunk) => chunk.state === "submitted",
+        (chunk) => moveSendState(chunk, ops) === "submitted",
       ).length
       return {
         step,
@@ -1151,7 +1184,7 @@ function progressAt(
           asks:
             !record.preauth.complete && !record.move?.runs.length
               ? "several"
-              : rotationAsks(record),
+              : rotationAsks(record, ops),
         }),
         ...automatic,
       }
