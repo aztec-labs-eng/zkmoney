@@ -263,9 +263,9 @@ export interface ContactRequest {
 
 /**
  * Announce a payment request over XMTP and persist the outgoing row on delivery. It waits for the
- * account's services, then its client, until `signal`, the screen's, aborts. The services come
- * first because waiting for them asks for the wallet, and the client builds only from a built
- * account.
+ * account's services, then its client, until `signal`, the screen's, aborts, and once it has, it
+ * rejects `aborted` without sending. The services come first because waiting for them asks for the
+ * wallet, and the client builds only from a built account.
  */
 export async function requestFromContact(
   session: ContactSession,
@@ -280,6 +280,7 @@ export async function requestFromContact(
   const requestId = Fr.random().toString()
   const amountAtomic = parseUnits(args.amountDisplay, token.decimals).toString()
 
+  if (signal.aborted) throw new WalletError("aborted", "the request's screen closed")
   const status = await broadcaster.announce({
     recipientXmtpAddress: resolved.xmtpAddress,
     requestId,
