@@ -27,6 +27,6 @@ output "feature_config_publish_role_arn" {
 }
 
 output "oxide_periphery_deploy_role_arns" {
-  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-dev, oxide-periphery-devnext)."
+  description = "Set each as the AWS_DEPLOYMENT_ROLE_ARN variable in its GitHub environment (oxide-periphery-dev, oxide-periphery-devnext, oxide-periphery-zkpassport)."
   value       = { for environment, role in module.oxide_periphery_deploy : environment => role.role_arn }
 }

@@ -14,7 +14,7 @@ on:
         description: Deploy target (targets/<target>.json)
         required: true
         type: choice
-        options: [dev, devnext, staging, prod]
+        options: [dev, devnext, zkpassport, staging, prod]
       unit_tag:
         description: Shared tag for default unit IDs (1-15 lowercase DNS characters), for example v6
         required: true

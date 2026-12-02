@@ -23,6 +23,7 @@ The deployer works in Oxide environments: seeds, Etherplan workspaces, mixers, s
 | --- | --- | --- |
 | `dev` | `v6-dev` | `dev` |
 | `devnext` | `devnext` | `dev` |
+| `zkpassport` | `zkpassport` | `dev` |
 | `staging` | `v6-staging` | `staging` |
 | `prod` | `v6-prod` | `prod` |
 

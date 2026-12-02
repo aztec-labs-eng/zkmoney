@@ -8,6 +8,7 @@ The AWS root for one zk.money deploy target. The Oxide periphery covers every co
 | --- | --- | --- | --- | --- |
 | `dev` | `v6-dev` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
 | `devnext` | `devnext` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
+| `zkpassport` | `zkpassport` | `537528034684` | `zkmoney-dev` | `zkmoney-tfstate-dev` |
 | `staging` | `v6-staging` | `482881544723` | `zkmoney-staging` | `obsidion-tfstate-staging` |
 | `prod` | `v6-prod` | `478111025638` | `zkmoney-prod` | `obsidion-tfstate-prod` |
 
