@@ -89,7 +89,8 @@ const randomHex = (length: number): Hex => bytesToHex(random(length))
 
 /**
  * A sign-up's or a rotation's entries: the account record with both keys, the backup's pointer,
- * and the credential list. A longer device credential id spans more logs.
+ * and the credential list. A longer device credential id spans more logs. A sign-up's record also
+ * carries a ticket's signed terms; a rotation's carries none.
  */
 async function recoveryEntries(deviceIdBytes: number, listed: "both" | "backup") {
   const deviceId = randomHex(deviceIdBytes)
@@ -109,6 +110,13 @@ async function recoveryEntries(deviceIdBytes: number, listed: "both" | "backup")
           metadata: randomHex(BACKUP_METADATA_BYTES),
         },
       ],
+      ...(listed === "both" && {
+        terms: {
+          deadline: 4_000_000_000,
+          signed: { minDeposit: 0n, reduced: true },
+          paylink: { id: randomHex(32), deposit: false },
+        },
+      }),
     })),
     await backupPointerEntry(random(32), {
       account: getAddress(randomHex(20)),

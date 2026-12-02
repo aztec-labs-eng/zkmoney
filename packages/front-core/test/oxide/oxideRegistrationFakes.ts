@@ -6,7 +6,10 @@ import { openDatabase } from "../../src/engine/store/database"
 import { memoryBackend } from "../../src/engine/store/memoryBackend"
 import { encodeRecord, loadRecords } from "../../src/engine/store/persistentStore"
 import { createRegistrations, registrationAt } from "../../src/engine/registration/registrations"
-import type { PendingRegistrationRecord } from "../../src/engine/registration/registrationRecord"
+import type {
+  PendingRegistrationRecord,
+  RegistrationTerms,
+} from "../../src/engine/registration/registrationRecord"
 import { createSipaDeposits } from "../../src/engine/deposits/sipaDeposits"
 import { createTurn } from "../../src/engine/store/turns"
 import {
@@ -115,6 +118,18 @@ export const CLAIM = {
   nonce: "1",
   deadline: "9999999999",
 }
+
+/** A ticket signup's terms, signed on the reduced schedule at the fee `scheduleFee` prices. */
+export const TICKET_TERMS = {
+  deadline: 9,
+  fee: "1",
+  minDeposit: "0",
+  feeWaived: true,
+  paylinkFunded: true,
+  paylinkId: `0x${"ab".repeat(32)}`,
+  paylinkAmount: "5",
+  proverTip: "2",
+} satisfies RegistrationTerms
 
 /** A record as a session at SIPA writes it. */
 export const recordAt = (
