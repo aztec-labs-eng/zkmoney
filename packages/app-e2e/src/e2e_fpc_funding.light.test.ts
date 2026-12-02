@@ -281,14 +281,7 @@ describe('e2e_fpc_funding', () => {
         operationExecutor: executor,
         fpcFunder: funder.address,
         bridgeId: BRIDGE_ID,
-        features: {
-          'fea-fee-pool': {
-            project: 'fee-pool',
-            bridges: { funded: BRIDGE_ID },
-            contracts: { feePool, fpcFunderFeePool },
-            variables: {},
-          },
-        },
+        fees: { id: 'fee-local', fundedBridge: BRIDGE_ID, feePool, fpcFunderFeePool },
       }),
       config: {
         readL1RpcUrl: getL1RpcUrl(rollupSetup),

@@ -29,6 +29,14 @@ The `FeePool` pays each of its spenders up to the spender's rate cap. The `FPCFu
 
 The funder is pinned to one rollup version. When that rollup is no longer canonical, the funder stops, and anyone can remove it from the pool.
 
+## Deployment
+
+The deployer's `fees` unit deploys the `FeePool`, its `FPCFunderFeePool` and the fee converter: a Uniswap TJAR jar and its `ExchangeReleaser`, which the factory creates, and the `TokenJarThresholdSetter` that opens the jar at the ETH/USD price. Its seed, `seeds/<environment>/fees/<id>.json`, names the funded bridge's row, the fee asset, the funder's spender terms and the converter. A run selects at most one fees ID. The deploy workflow's `fees_id` defaults to `fee-<unit_tag>`, and it selects the fees only where that seed exists, so a deployment without a fees seed pays the FPC funder of its beneficiary row's bridge as before.
+
+The `FeePool` owner, the Portal owner, also signs the factory call that creates the jar. The jar's salt comes from the fees ID, so the jar, and with it the fee asset, the converter and the spender terms, are fixed for the ID. Each forwarding table of the run pays the jar. The minimum of the funder can change: a new minimum deploys a new funder, which the owner appends to the pool. Other changes need a new fees ID.
+
+The deployment's manifest entry lists the fees under `fees`: the funded bridge, the fee asset, and the addresses of the pool, the funder, the jar, the releaser and the setter. A relayer started with `--allow-unprofitable` calls the funder of the fees that fund its pinned bridge ([relayer.md](./relayer.md)).
+
 ## Claiming on L2
 
 The deposit uses the public constant secret, so anyone can claim it on L2, and the claim can only credit the FPC. The FPC address is counterfactual, and the deploy derives it from the bridge seed. The funder binds the address, so a new FPC address needs a new funder.

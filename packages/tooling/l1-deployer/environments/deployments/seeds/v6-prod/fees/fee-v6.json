@@ -1,0 +1,23 @@
+{
+  "rollupVersion": "2070860440",
+  "fundedBridge": "dai",
+  "feeAsset": {
+    "address": "0xa27ec0006e59f245217ff08cd52a7e8b169e62d2",
+    "codeHash": "0xa228fcc86603d5da2978230b582b03903aedf29d7657a2795d8ba930528e919f"
+  },
+  "pool": {
+    "minFundableBalance": "1000000000000000000000",
+    "amountPerPeriod": "100000000000000000000000",
+    "period": "86400",
+    "idleTimeout": "31536000",
+    "activeUntil": "1799150400",
+    "reserve": "100000000000000000000000"
+  },
+  "converter": {
+    "factoryAddress": "0xfac70eeee259f2140cbbb8e3157b75a52ce39fee",
+    "factoryCodeHash": "0x5bcf2717892edec6f1c69535436c70017f9031d660c1933b1dfc54050dc0fa86",
+    "ethUsdFeedAddress": "0x5f4ec3df9cbd43714fe2740f5e3616155c5b8419",
+    "ethUsdFeedCodeHash": "0x4b79b5c8aee6da0f7b393e8b53e6265ef7320a1d16184c65bd3841b5aa3d700d",
+    "targetUsd": "50000000000000000000"
+  }
+}

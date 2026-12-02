@@ -55,6 +55,10 @@ on:
         description: Optional resolver operator ID override; defaults to rop-<unit_tag>
         required: false
         type: string
+      fees_id:
+        description: Optional fees ID override; defaults to fee-<unit_tag>. The default deploys fees only where their seed exists; the forwarding table then pays their jar.
+        required: false
+        type: string
       features:
         description: Optional features as key or key=feature-id, separated by commas; each defaults to fea-<key>-<unit_tag>
         required: false
@@ -127,6 +131,8 @@ jobs:
           ACCOUNTS_ID: ${{ inputs.accounts_id || format('acc-{0}', inputs.unit_tag) }}
           NAME_CORE_ID: ${{ inputs.name_core_id || format('nc-{0}', inputs.unit_tag) }}
           FORWARDING_TABLE_ID: ${{ inputs.forwarding_table_id || format('ftb-{0}', inputs.unit_tag) }}
+          FEES_ID: ${{ inputs.fees_id || format('fee-{0}', inputs.unit_tag) }}
+          FEES_ID_OVERRIDE: ${{ inputs.fees_id }}
           FEATURES: ${{ inputs.features }}
         run: |
           set -euo pipefail
@@ -161,6 +167,14 @@ jobs:
             unit_ids+=("$id")
           done
           [[ ${#overrides[@]} -eq 0 ]] || { echo "bridge_ids names unlisted rows: ${!overrides[*]}" >&2; exit 1; }
+          # The fees are optional. The default ID selects them only where their seed exists, and an override must have one.
+          fees=
+          if [[ -f "$app_seeds/fees/$(seed_of "$FEES_ID").json" ]]; then
+            fees=$FEES_ID
+            unit_ids+=("$FEES_ID")
+          elif [[ -n $FEES_ID_OVERRIDE ]]; then
+            echo "fees_id $FEES_ID has no seed in $app_seeds/fees" >&2; exit 1
+          fi
           feature_pairs=()
           declare -A feature_keys=()
           IFS=',' read -ra entries <<< "$FEATURES"
@@ -186,11 +200,11 @@ jobs:
           pairs_json() { printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split("=") | {key: .[0], value: .[1]}) | from_entries'; }
           selection=$(jq -cn --arg environment "$TARGET_ENVIRONMENT" --arg oxide "$OXIDE_DEPLOYMENT" \
             --arg factory "$BRIDGE_FACTORY_ID" --arg channel "$CHANNEL_ID" --arg accounts "$ACCOUNTS_ID" \
-            --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" \
+            --arg table "$FORWARDING_TABLE_ID" --arg core "$NAME_CORE_ID" --arg fees "$fees" \
             --argjson bridges "$(pairs_json "${bridge_pairs[@]}")" --argjson features "$(pairs_json "${feature_pairs[@]}")" \
             '{environment: $environment, oxideDeployment: $oxide, bridgeFactory: $factory, bridges: $bridges,
-              channel: $channel, accounts: $accounts, forwardingTables: {main: $table},
-              nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
+              channel: $channel, accounts: $accounts, fees: (if $fees == "" then null else $fees end),
+              forwardingTables: {main: $table}, nameCore: {id: $core, forwardingTable: "main"}, features: $features}')
           {
             echo "selection=$selection"
             echo "rollup_version=$(jq -er .deployment.rollupVersion "$factory_seed")"
@@ -208,6 +222,7 @@ jobs:
       feature_refs: ${{ steps.records.outputs.feature_refs }}
       channel_ref: ${{ steps.records.outputs.channel_ref }}
       accounts_ref: ${{ steps.records.outputs.accounts_ref }}
+      fees_ref: ${{ steps.records.outputs.fees_ref }}
       name_core_ref: ${{ steps.records.outputs.name_core_ref }}
       forwarding_table_ref: ${{ steps.records.outputs.forwarding_table_ref }}
     env:
@@ -575,6 +590,7 @@ jobs:
       FEATURE_REFS: ${{ needs.root.outputs.feature_refs }}
       CHANNEL_REF: ${{ needs.root.outputs.channel_ref }}
       ACCOUNTS_REF: ${{ needs.root.outputs.accounts_ref }}
+      FEES_REF: ${{ needs.root.outputs.fees_ref }}
       NAME_CORE_REF: ${{ needs.root.outputs.name_core_ref }}
       FORWARDING_TABLE_REF: ${{ needs.root.outputs.forwarding_table_ref }}
       OPERATOR_REF: ${{ needs.operator.outputs.ref }}
@@ -639,11 +655,13 @@ jobs:
           write name-core "$NAME_CORE_REF"
           write forwarding-table "$FORWARDING_TABLE_REF"
           write operator "$OPERATOR_REF"
+          fees=()
+          if [[ -n $FEES_REF ]]; then write fees "$FEES_REF"; fees=(--fees "$COMPOSE_DIR/refs/fees.json"); fi
           node dist/cli.js compose_deployment publish "$DEPLOYMENT_ID" oxide-app "$COMPOSE_DIR/out" "$RELEASE_BUCKET" \
             --bridges "$COMPOSE_DIR/refs/bridges.json" --channel "$COMPOSE_DIR/refs/channel.json" \
             --accounts "$COMPOSE_DIR/refs/accounts.json" --name-core "$COMPOSE_DIR/refs/name-core.json" \
             --forwarding-table "$COMPOSE_DIR/refs/forwarding-table.json" --operator "$COMPOSE_DIR/refs/operator.json" \
-            --features "$COMPOSE_DIR/refs/features.json" --run-smoke "$COMPOSE_DIR/smoke"
+            --features "$COMPOSE_DIR/refs/features.json" "${fees[@]}" --run-smoke "$COMPOSE_DIR/smoke"
       - name: Publish the app manifest
         if: ${{ inputs.publication == 'manifest' }}
         run: |

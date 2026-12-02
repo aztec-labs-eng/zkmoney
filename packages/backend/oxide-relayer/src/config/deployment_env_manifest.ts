@@ -53,7 +53,7 @@ export interface ResolvedDeploymentEnvManifest {
   skipped: SkippedManifestDeployment[];
   /** Why this relayer cannot read each historical entry that it would watch. */
   unreadable: string[];
-  /** The `FPCFunderFeePool` of the `fee-pool` feature that binds the pinned bridge as `funded`, in any deployment. */
+  /** The `FPCFunderFeePool` of the fees that fund the pinned bridge, in any deployment. */
   fpcFunderFeePool?: EthAddress;
 }
 
@@ -127,7 +127,7 @@ interface RawDeployment {
   operationExecutor?: unknown;
   fpcFunder?: unknown;
   bridgeId?: unknown;
-  features?: unknown;
+  fees?: unknown;
 }
 
 /** A schema v5 deployment: the shared fields and one item for each bridge. */
@@ -267,8 +267,8 @@ function noFpcFunder(value: unknown): boolean {
 }
 
 /**
- * A bridge listed under several deployments can get its `fee-pool` feature in any of them. Two different funders
- * fail the manifest, as two features of one project for one bridge do in `@obsidion/core/oxide`.
+ * A bridge listed under several deployments can get its fees in any of them. Two different funders fail the
+ * manifest.
  */
 function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeployment[]): EthAddress | undefined {
   const funders = new Map<string, EthAddress>();
@@ -276,7 +276,8 @@ function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeploy
     if (!sameValue(listing.portal, pinned.portal)) {
       continue;
     }
-    for (const funder of featureFpcFunderFeePools(listing)) {
+    const funder = feesFpcFunderFeePool(listing);
+    if (funder) {
       funders.set(lower(funder), funder);
     }
   }
@@ -290,30 +291,23 @@ function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeploy
 }
 
 /**
- * The funder of each `fee-pool` feature that binds this listing's bridge as `funded`. As in `@obsidion/core/oxide`, a
- * malformed feature is left out.
+ * The funder of the deployment's fees when they fund this listing's bridge. Malformed fees are left out, so that they
+ * fail no deployment that another relayer serves.
  */
-function featureFpcFunderFeePools({ features, bridgeId }: RawDeployment): EthAddress[] {
-  if (typeof bridgeId !== 'string' || !isRecord(features)) {
-    return [];
+function feesFpcFunderFeePool({ fees, bridgeId }: RawDeployment): EthAddress | undefined {
+  if (
+    typeof bridgeId !== 'string' ||
+    !isRecord(fees) ||
+    fees.fundedBridge !== bridgeId ||
+    typeof fees.fpcFunderFeePool !== 'string'
+  ) {
+    return undefined;
   }
-  return Object.values(features).flatMap(feature => {
-    if (
-      !isRecord(feature) ||
-      feature.project !== 'fee-pool' ||
-      !isRecord(feature.bridges) ||
-      feature.bridges.funded !== bridgeId ||
-      !isRecord(feature.contracts) ||
-      typeof feature.contracts.fpcFunderFeePool !== 'string'
-    ) {
-      return [];
-    }
-    try {
-      return [EthAddress.fromString(feature.contracts.fpcFunderFeePool)];
-    } catch {
-      return [];
-    }
-  });
+  try {
+    return EthAddress.fromString(fees.fpcFunderFeePool);
+  } catch {
+    return undefined;
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

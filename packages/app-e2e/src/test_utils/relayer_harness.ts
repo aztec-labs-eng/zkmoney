@@ -51,10 +51,10 @@ export interface RelayerHarnessDeployment {
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
-  /** The bridge's ID, which `features` bind it by. */
+  /** The bridge's ID, which the deployment's `fees` name as the bridge they fund. */
   bridgeId?: string;
-  /** The deployment's features, by ID, in the published manifest shape. */
-  features?: Record<string, unknown>;
+  /** The deployment's fees, in the published manifest shape. */
+  fees?: Record<string, unknown>;
 }
 
 export interface RelayerHarnessStartArgs {
@@ -447,7 +447,7 @@ function manifestDeployment(entry: RelayerManifestInput) {
     depositSIPAFactory: deployment.depositSIPAFactory,
     l2Broadcaster: deployment.broadcaster,
     operationExecutor: deployment.operationExecutor,
-    ...(deployment.features ? { features: deployment.features } : {}),
+    ...(deployment.fees ? { fees: deployment.fees } : {}),
     bridges: [
       {
         ...(deployment.bridgeId ? { bridgeId: deployment.bridgeId } : {}),

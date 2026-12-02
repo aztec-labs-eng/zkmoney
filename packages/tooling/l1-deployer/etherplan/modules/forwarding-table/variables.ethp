@@ -13,7 +13,12 @@ variable "initialBeneficiary" {
 }
 variable "beneficiary" {
   type = address
-  description = "The FPC funder of the beneficiary row: an output of its bridge."
+  description = "The FPC funder of the beneficiary row, an output of its bridge, or the jar of the fees, an output of the fees module."
+}
+variable "paysFees" {
+  type = bool
+  default = false
+  description = "Whether the beneficiary is the jar of the fees."
 }
 variable "previousBeneficiary" {
   type = address

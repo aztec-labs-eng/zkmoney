@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
 import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { readFees } from '../fees/fees.js';
 import { address, environmentsDirectory, parseJson, record, requireValue, run, stringField } from '../lib/commands.js';
 import { environmentName, rollupVersionPattern } from '../lib/environment.js';
 import { type CatalogRef, sha256 } from '../lib/s3_catalog_store.js';
@@ -13,6 +14,7 @@ import {
   type Store,
   type UnitRecord,
   type UnitSpec,
+  dependency,
   parseRevisionRef,
   publishRevision,
   readCurrent,
@@ -33,7 +35,8 @@ export { bridgeRole, rowKeyPattern };
 type Json = Record<string, unknown>;
 
 // `beneficiaryRow` names the row whose bridge's FPC funder is the table beneficiary. The FPC funder converts only its
-// bridge's token, so only that row can charge a beneficiary fee. Name-core writes the rows and their fees.
+// bridge's token, so only that row can charge a beneficiary fee. Name-core writes the rows and their fees. A table of a
+// deployment with fees pays their jar instead.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
 export function parseForwardingTableSeedDocument(value: unknown): ForwardingTableSeed {
@@ -92,9 +95,9 @@ export type ForwardingTableReceipt = UnitRecord<ForwardingTableBody>;
 // The table that routes the sweeps of every SIPA of the factories that pin it, for one rollup version. The owner, the
 // rollup version and the first beneficiary are constructor inputs, so they are fixed for the ID, and so is the table
 // address. Each SIPA factory of name-core pins the table, and name-core writes a row for each token with the fees of
-// its own factories. A revision can change only the beneficiary, which follows the FPC funder of the beneficiary row's
-// bridge. The table is append-only, so a new Portal for a listed token or a new fee for a listed factory needs a new
-// table ID, and so new factories.
+// its own factories. A revision can change only the beneficiary: the jar of the fees that the table requires, or else
+// the FPC funder of the beneficiary row's bridge. The table is append-only, so a new Portal for a listed token or a new
+// fee for a listed factory needs a new table ID, and so new factories.
 export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   kind: 'forwardingTable',
   stages: ['deployed'],
@@ -110,9 +113,10 @@ export const forwardingTableUnit: UnitSpec<ForwardingTableBody> = {
   parseBody: (r, { requires }) => {
     const beneficiaryRow = stringField(r.beneficiaryRow, 'forwarding-table beneficiary row', rowKeyPattern);
     requireDependency(requires, bridgeRole(beneficiaryRow), 'bridge', 'identity');
+    if (requires.fees) requireDependency(requires, 'fees', 'fees', 'identity');
     requireValue(
-      Object.keys(requires).every(role => role === bridgeRole(beneficiaryRow)),
-      'a forwarding table requires only the bridge of its beneficiary row',
+      Object.keys(requires).every(role => role === bridgeRole(beneficiaryRow) || role === 'fees'),
+      'a forwarding table requires only the bridge of its beneficiary row and the fees whose jar it pays',
     );
     return {
       ...r,
@@ -166,6 +170,7 @@ export function requireLive(actual: unknown, expected: unknown, name: string): v
 }
 
 // A table uses the selected bridge of its beneficiary row directly. Its Portal is verified by the bridge module.
+// `fees` gives the key and the jar of the run's fees, which the table pays, or null for a run without fees.
 export function forwardingTableInputs(
   environment: string,
   id: string,
@@ -173,6 +178,7 @@ export function forwardingTableInputs(
   rollupVersion: string,
   bridges: Record<string, Awaited<ReturnType<typeof bridgeInputs>>>,
   store: Store,
+  fees: { key: string; jar: string } | null,
 ) {
   parseUnitId('forwardingTable', id);
   const { seed, sha256: seedSha256 } = readForwardingTableSeed(environment, id);
@@ -180,8 +186,8 @@ export function forwardingTableInputs(
   requireValue(bridge, `forwarding-table beneficiary row ${seed.beneficiaryRow} has no selected bridge`);
   requireValue(bridge.document.deployment.rollupVersion === rollupVersion, 'the beneficiary row serves another L2');
   const current = readCurrent(store, forwardingTableUnit, id);
-  const beneficiary = forwardingTableBeneficiary(bridge);
-  const initialBeneficiary = current?.record.initialBeneficiary ?? beneficiary;
+  const funder = forwardingTableBeneficiary(bridge);
+  const initialBeneficiary = current?.record.initialBeneficiary ?? funder;
   requireAnchor(
     forwardingTableUnit,
     current,
@@ -203,14 +209,22 @@ export function forwardingTableInputs(
       initialBeneficiary,
       previousBeneficiary: current?.record.calls.setBeneficiary ?? zeroAddress,
       beneficiaryBridge: seed.beneficiaryRow,
+      fees: fees?.key ?? null,
     },
-    evidence: { id, seed, seedSha256, previous: current?.ref ?? null, initialBeneficiary, beneficiary },
+    evidence: {
+      id,
+      seed,
+      seedSha256,
+      previous: current?.ref ?? null,
+      initialBeneficiary,
+      beneficiary: fees?.jar ?? funder,
+    },
   };
 }
 
 // Publishes one forwarding table of the completed root. `evidence` is the table's evidence of prepare_root_inputs,
-// `bridges` has the bridge revisions that this run published, by row key, and `unit` is the result of the table's
-// module.
+// `bridges` has the bridge revisions that this run published, by row key, `fees` the fees revision that it published,
+// whose jar the table pays, and `unit` is the result of the table's module.
 export async function publishForwardingTable(input: {
   bucket: string;
   environment: string;
@@ -218,6 +232,7 @@ export async function publishForwardingTable(input: {
   evidence: Json;
   owner: string;
   bridges: Record<string, CatalogRef>;
+  fees: CatalogRef | undefined;
   unit: UnitResult;
 }): Promise<CatalogRef> {
   const { bucket, environment, evidence } = input;
@@ -237,10 +252,15 @@ export async function publishForwardingTable(input: {
     `the forwarding table moved from ${current?.record.table} to ${table}; it is fixed for ${id}`,
   );
   const owner = stringField(input.owner, 'owner', address);
-  const beneficiary = forwardingTableBeneficiary(resolved.bridge);
+  const fees = input.fees && readFees(store, input.fees);
+  const beneficiary = fees ? fees.jar : forwardingTableBeneficiary(resolved.bridge);
+  requireValue(
+    beneficiary === String(evidence.beneficiary).toLowerCase(),
+    `the table pays ${beneficiary}, not the prepared beneficiary ${String(evidence.beneficiary)}`,
+  );
   const receipt = {
     stage: 'deployed',
-    requires: resolved.requires,
+    requires: fees ? { ...resolved.requires, fees: dependency('identity', input.fees!, fees) } : resolved.requires,
     sourceCommit: input.sourceCommit,
     owner,
     rollupVersion: resolved.rollupVersion,
