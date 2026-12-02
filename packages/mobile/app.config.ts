@@ -153,6 +153,7 @@ const config: ExpoConfig = {
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
+    "expo-widgets",
   ],
 }
 
