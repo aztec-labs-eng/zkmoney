@@ -224,7 +224,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         contacts: session.contacts,
         xmtpCursors: session.xmtpCursors,
         deviceSync: port.deviceSync,
-        historyImport: () => importHistory(client, console),
+        historyImport: () => importHistory(client),
         verifyTag: session.verifyTag,
         allowNonContactRequests: port.allowNonContactRequests,
         now: session.now,
@@ -270,7 +270,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
           when: reading,
           every: HISTORY_REFRESH_MS,
           run: ({ client, signal }) =>
-            within(refreshHistory(client, console), "xmtp history refresh", { signal }),
+            within(refreshHistory(client), "xmtp history refresh", { signal }),
         }),
         task("xmtpArchivePublish", {
           needs: { client },

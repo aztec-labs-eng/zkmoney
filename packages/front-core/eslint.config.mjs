@@ -15,14 +15,13 @@ const lint = migrated({
     "src/xmtp/**/*.ts",
     "src/utils/**/*.ts",
   ],
-  // Two polls in core/ keep their own waits until their owners replace them: the migration run's,
-  // with ZKM-1625's Task, and the rotation driver's, which ZKM-1944 (#4835) moves into the engine.
+  // One poll in core/ keeps its own wait until its owner replaces it: the migration run's, with
+  // ZKM-1625's Task.
   timerFree: [
     "src/engine/**/*.ts",
     "src/core/*.ts",
-    "src/core/!(migration|rotation)/**/*.ts",
+    "src/core/!(migration)/**/*.ts",
     "src/core/migration/!(runMetadataMigration).ts",
-    "src/core/rotation/!(rotationDriver).ts",
     "src/oxide/**/*.ts",
     "src/storageMigrations/**/*.ts",
     "src/xmtp/**/*.ts",

@@ -26,10 +26,6 @@ export interface DeviceSyncPort {
   syncAllDeviceSyncGroups(): Promise<unknown>
 }
 
-export interface DeviceSyncLogger {
-  warn(message: string, ...args: unknown[]): void
-}
-
 export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
 
 /** How often the device sync groups are synced while the inbox runs. */
@@ -40,19 +36,13 @@ export const HISTORY_REFRESH_MS = 5_000
  * are older than anything live, so an advanced cursor would skip them. An import that lands after
  * the driver started needs the driver's `requestHistoryReplay`.
  */
-export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger): Promise<void> {
-  try {
-    await port.syncAllDeviceSyncGroups()
-    await port.processSyncArchive()
-  } catch (err) {
-    log.warn("[xmtp deviceSync] archive import skipped", err)
-  }
+export async function importHistory(port: DeviceSyncPort): Promise<void> {
+  await bestEffort(
+    "messaging.failed",
+    port.syncAllDeviceSyncGroups().then(() => port.processSyncArchive()),
+  )
   // This only sends the request. refreshHistory brings in replies that arrive later.
-  try {
-    await port.sendSyncRequest()
-  } catch (err) {
-    log.warn("[xmtp deviceSync] sync request failed", err)
-  }
+  await bestEffort("messaging.failed", port.sendSyncRequest())
 }
 
 /** Push an archive, pinned with the installation and `now()`, the wall time in ms epoch. */
@@ -73,10 +63,6 @@ function archivePinPrefix(port: DeviceSyncPort): string {
  * every call, as its archive timestamps exceed what a JavaScript number holds (xmtp/libxmtp,
  * bindings/wasm/src/device_sync.rs).
  */
-export async function refreshHistory(port: DeviceSyncPort, log: DeviceSyncLogger): Promise<void> {
-  try {
-    await port.syncAllDeviceSyncGroups()
-  } catch (err) {
-    log.warn("[xmtp deviceSync] history refresh failed", err)
-  }
+export async function refreshHistory(port: DeviceSyncPort): Promise<void> {
+  await bestEffort("messaging.failed", port.syncAllDeviceSyncGroups())
 }

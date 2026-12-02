@@ -25,7 +25,10 @@ export interface UsageReport {
   title: string
   /** Sent when there is no `error`; with one, the error's own code or message goes. */
   message: string
-  /** The error a report describes. It sends its name, code, scrubbed message and frames. */
+  /**
+   * The error a report describes. It sends its name, code, scrubbed message and frames, then the
+   * frames of each error it wraps, up to five.
+   */
   error?: Error
   /** The step that failed, such as `deposit:send`. */
   context?: string
@@ -235,11 +238,16 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
     async report({ title, message, error, context, env, origin }) {
       if (!live()) return true
       if (!url) return false
-      const stack = error?.stack
-      const frames = stack
+      const stacks: string[] = []
+      let wrapped: unknown = error
+      for (let depth = 0; depth <= 5 && wrapped instanceof Error; depth++) {
+        if (wrapped.stack) stacks.push(wrapped.stack)
+        wrapped = wrapped.cause
+      }
+      const frames = stacks.length
         ? await bestEffort(
             "unknown",
-            import("./stackFrames").then((m) => m.stackFrames(stack, origin)),
+            import("./stackFrames").then((m) => m.reportFrames(stacks, origin)),
           )
         : undefined
       try {

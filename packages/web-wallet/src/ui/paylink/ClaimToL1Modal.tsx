@@ -17,7 +17,6 @@ import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import connectIcon from "../../assets/deposit/eth-fill.svg"
 import ethIcon from "../../assets/deposit/ethereum.webp"
-import { showErrorModal, showReportableError } from "../../errors/errorModal"
 import { useAnalytics } from "../../lib/analytics"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { usdFigure, shortL1Addr, tokenAtomicFloor } from "../parts/format"
@@ -41,7 +40,7 @@ import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIc
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import {
@@ -299,9 +298,11 @@ export function ClaimToL1Modal({
         return
       }
       outcome.finish()
-      const windowCopy = claimWindowRevertCopy(paylinkWindowRevert(e))
-      if (windowCopy) showErrorModal({ ...windowCopy, context: "paylink:claim-l1" })
-      else showReportableError(e, "paylink:claim-l1")
+      const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
+      page.platform.errors.report(
+        windowCode ? new WalletError(windowCode, undefined, { cause: e }) : e,
+        "paylink:claim-l1",
+      )
       setPhase("confirm")
     } finally {
       submitting.current = false

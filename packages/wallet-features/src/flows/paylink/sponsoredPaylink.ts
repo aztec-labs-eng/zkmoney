@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -55,8 +55,6 @@ import {
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
-  RAIL_REGISTERED,
-  RAIL_VOUCHER,
   readPaylinkNote,
   recordBurnDuration,
   refundRuns,
@@ -76,20 +74,21 @@ import {
   type WalletPlatform,
   withdrawalAmounts,
   withdrawalExecutorFee,
-  withdrawalFailure,
   withdrawalRecipients,
   type WithdrawalRecord,
   within,
   type Write,
   type PageChainCore,
+  paylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
+  RAIL_VOUCHER,
   PaylinkService,
   type ContractService,
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
-  PAYLINK_TERMS_REFUSAL,
   paylinkVoucherUses,
   readClaimFpcAllowance,
   UnknownRailError,
@@ -116,6 +115,7 @@ import {
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { registrationOffer, signedSchedule } from "../../registration/registrationAsk"
 import { runOperation, type OperationHandle } from "../../operations/operations"
+import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { findHistoricTuple, historicTokenContext } from "../migration/historicTokenContext"
 import { assertWithinWithdrawalLimit } from "../../limits/withdrawalLimit"
@@ -141,7 +141,6 @@ import {
 import { planBridgeLeg, type BridgeOutChoice } from "../withdraw/bridgeOut"
 import type { BridgeOutReads } from "../withdraw/bridgeOutQuote"
 import type { CreateStage, LinkFlavor, PaymentLink } from "../../paylink/types"
-import { sponsorshipErrorCopy } from "../../allowance/sponsorshipError"
 import {
   registrationBroadcastPayload,
   type RegistrationBroadcastStores,
@@ -270,7 +269,7 @@ export function hasPendingDeposits(device: PendingDepositsDevice): boolean {
  * (STORE PARAMS): `store_deposit` is a free utility sim in this PXE;
  * the create tx then claims the deposit lazily.
  */
-async function redeemPendingDeposits(
+export async function redeemPendingDeposits(
   session: Pick<PaylinkSession, "database" | "device">,
   deps: ReadyPaylinkDeps,
 ): Promise<void> {
@@ -280,17 +279,24 @@ async function redeemPendingDeposits(
   const user = deps.account.getAddress()
   const remaining: PendingDeposit[] = []
   for (const dep of pending) {
-    try {
-      await token.methods.store_deposit!(
-        new Fr(BigInt(dep.leafIndex)),
-        BigInt(dep.amount),
-        AztecAddress.fromStringUnsafe(dep.recipient),
-        Fr.fromHexString(dep.messageSecret),
-      ).simulate({ from: user })
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      if (!/already|dedup/i.test(msg)) remaining.push(dep)
-    }
+    const redeemed = await bestEffort(
+      "paylink.depositUnredeemed",
+      (async () =>
+        token.methods.store_deposit!(
+          new Fr(BigInt(dep.leafIndex)),
+          BigInt(dep.amount),
+          AztecAddress.fromStringUnsafe(dep.recipient),
+          Fr.fromHexString(dep.messageSecret),
+        ).simulate({ from: user }))().then(
+        () => true,
+        (e: unknown) => {
+          // A deposit an earlier create already redeemed is done with.
+          if (/already|dedup/i.test(e instanceof Error ? e.message : String(e))) return true
+          throw e
+        },
+      ),
+    )
+    if (!redeemed) remaining.push(dep)
   }
   await session.database.write(async (w) => w.put(PENDING_DEPOSITS_KEY, JSON.stringify(remaining)))
 }
@@ -1027,7 +1033,11 @@ async function claimSponsoredLinkFlow(
     )
   } catch (e) {
     if (e instanceof TxInFlightError) throw e
-    throw await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
+    const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
+    throw windowCode
+      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
+      : failure
   } finally {
     submission.stop()
   }
@@ -1062,7 +1072,9 @@ function burnArgs({ l1Recipient, amount, proverTip, withdrawal }: RegistrationSl
  * from signup, whose claim it also funds (`fundRegistration`), or one whose name has not reached
  * L2. A funding claim with no voucher left cannot proceed: the burn needs the escrow to pay. A
  * voucher that could not be read decides nothing: the read's `paylink.voucherUnread` comes back
- * to retry on, and only a read that succeeded can call the voucher spent.
+ * to retry on, and only a read that succeeded can call the voucher spent. Only the rail's refusal
+ * of an account with no rail, `registration.pending`, turns to the voucher. Any other
+ * error from the rail read fails the claim as it is, and the voucher stays unspent.
  */
 export async function claimRail(
   deps: ReadyPaylinkDeps,
@@ -1086,6 +1098,7 @@ export async function claimRail(
       voucherRail: undefined,
     }
   } catch (err) {
+    if (!(err instanceof WalletError && err.code === "registration.pending")) throw err
     const voucherRail = await linkVoucher(deps, params, VOUCHER_CHECK_TIMEOUT_MS, voucherUses)
     if (!voucherRail) throw err
     return { sponsor: voucherRail, voucherRail }
@@ -1359,13 +1372,10 @@ async function seedRegistrationBurn(
           void deps.session.wake(deps.session.withdrawalTracker)
           return broadcast
         }
-        const message =
-          sponsorshipErrorCopy(err, "registration:burn")?.message ??
-          (err instanceof Error ? err.message : "Withdrawal failed")
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: withdrawalFailure(message) } as const
+          const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null
@@ -1377,30 +1387,31 @@ async function seedRegistrationBurn(
     async mined(txHash: string): Promise<void> {
       const durationMs = deps.session.page.now() - startTime
       submission.stop()
-      try {
-        const receipt = await bestEffort(
-          "unknown",
-          deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
-        )
-        if (receipt?.blockNumber !== undefined) {
-          await store.apply(localId, {
-            type: "mined",
-            l2TxHash: txHash,
-            blockNumber: receipt.blockNumber,
-            rawAmount: slice.amount.toString(),
-            relayerTip: slice.relayerTip.toString(),
-          })
-          void recordBurnDuration(deps.session.burnDurations, durationMs)
-        } else {
-          await store.apply(localId, {
-            type: "patch",
-            fields: { phase: "submitting", l2TxHash: txHash as Hex },
-          })
-        }
-        void deps.session.wake(deps.session.withdrawalTracker)
-      } catch (e) {
-        console.warn("registration burn mined; its record could not be updated, resumes on boot", e)
-      }
+      await bestEffort(
+        "storage.unavailable",
+        (async () => {
+          const receipt = await bestEffort(
+            "unknown",
+            deps.wallet.node.getTxReceipt(TxHash.fromString(txHash)),
+          )
+          if (receipt?.blockNumber !== undefined) {
+            await store.apply(localId, {
+              type: "mined",
+              l2TxHash: txHash,
+              blockNumber: receipt.blockNumber,
+              rawAmount: slice.amount.toString(),
+              relayerTip: slice.relayerTip.toString(),
+            })
+            void recordBurnDuration(deps.session.burnDurations, durationMs)
+          } else {
+            await store.apply(localId, {
+              type: "patch",
+              fields: { phase: "submitting", l2TxHash: txHash as Hex },
+            })
+          }
+          void deps.session.wake(deps.session.withdrawalTracker)
+        })(),
+      )
     },
   }
 }
@@ -1617,25 +1628,26 @@ async function claimLinkToL1Flow(
   // Mined and irreversible: none of this may fail the record.
   onStage("submitting")
   let mined = record
-  try {
-    // The burn spent what the note held, which the seeded net may not match.
-    if (mined.rawAmount !== amount.toString()) {
-      const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
-      mined =
-        (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
-        mined
-    }
-    if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
-    deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
-    await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
-    if (deps.session.contacts)
-      void upsertSavedL1WalletContact(deps.session.contacts, {
-        address: recipient,
-        name: recipientAlias,
-      })
-  } catch (e) {
-    console.warn("paylink claim_to_l1 mined; post-mine bookkeeping failed", e)
-  }
+  await bestEffort(
+    "storage.unavailable",
+    (async () => {
+      // The burn spent what the note held, which the seeded net may not match.
+      if (mined.rawAmount !== amount.toString()) {
+        const net = { phase: mined.phase, amount: withdrawalAmounts(mined).netDisplay }
+        mined =
+          (await deps.session.withdrawals.apply(mined.localId, { type: "patch", fields: net })) ??
+          mined
+      }
+      if (sponsor.subscribe) noteSubscribed(deps, sponsor.fpcAddress, sponsor.railId)
+      deps.session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
+      await markLinkClaimed(deps.session, params, deps.account.getAddress().toString())
+      if (deps.session.contacts)
+        void upsertSavedL1WalletContact(deps.session.contacts, {
+          address: recipient,
+          name: recipientAlias,
+        })
+    })(),
+  )
   return mined
 }
 
@@ -1964,34 +1976,40 @@ export async function viewLink(
   const svc = statusService(deps)
   const claimed = await svc.isPaylinkClaimed(params)
   if (claimed) return { ...link, status: "claimed" }
-  try {
-    // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
-    // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
-    // read cannot pin the screen's status check; without it the link shows as claimable now and
-    // the contract still gates the claim.
-    const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
-      ms: NOTE_READ_TIMEOUT_MS,
-      signal,
-    })
-    const { page } = deps.session
-    const decimals = tokenDecimalsForNetwork(page.config.network)
-    const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
-    return {
-      ...link,
-      status: "unclaimed",
-      amount: formatUnits(resolved.note.amount, decimals),
-      tokenAddress: resolved.note.tokenAddress.toString(),
-      claimableFrom: resolved.note.claimableFrom,
-      claimableUntil: resolved.note.claimableUntil,
-      memo: resolved.memo,
-      senderTag,
-      txHash: resolved.txHash,
-    }
-  } catch (e) {
-    // A note other than the one the link was made for is refused outright.
-    if (e instanceof Error && e.message === PAYLINK_TERMS_REFUSAL)
-      throw new WalletError("paylink.termsMismatch", PAYLINK_TERMS_REFUSAL, { cause: e })
-    // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
-  }
-  return { ...link, status: "unclaimed" }
+  const read = await bestEffort(
+    "paylink.statusUnread",
+    (async (): Promise<{ link: PaymentLink }> => {
+      // The note read is a PXE simulation that can wait on block sync (the PXE trails the tip; a
+      // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
+      // read cannot pin the screen's status check; without it the link shows as claimable now and
+      // the contract still gates the claim.
+      const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
+        ms: NOTE_READ_TIMEOUT_MS,
+        signal,
+      })
+      const { page } = deps.session
+      const decimals = tokenDecimalsForNetwork(page.config.network)
+      const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
+      return {
+        link: {
+          ...link,
+          status: "unclaimed",
+          amount: formatUnits(resolved.note.amount, decimals),
+          tokenAddress: resolved.note.tokenAddress.toString(),
+          claimableFrom: resolved.note.claimableFrom,
+          claimableUntil: resolved.note.claimableUntil,
+          memo: resolved.memo,
+          senderTag,
+          txHash: resolved.txHash,
+        },
+      }
+    })().catch((e: unknown) => {
+      // A note other than the one the link was made for is refused outright.
+      if (!(e instanceof WalletError && e.code === "paylink.termsMismatch")) throw e
+      return { refused: e }
+    }),
+  )
+  if (read && "refused" in read) throw read.refused
+  // Note sync failed but nullifier says unclaimed — no amount to show; the watcher retries.
+  return read?.link ?? { ...link, status: "unclaimed" }
 }

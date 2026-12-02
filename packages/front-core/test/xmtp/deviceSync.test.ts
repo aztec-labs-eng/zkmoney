@@ -19,26 +19,29 @@ function fakePort(overrides: Partial<DeviceSyncPort> = {}) {
   return { port, calls }
 }
 
-const log = { warn: () => undefined }
-
 describe("importHistory", () => {
   it("syncs the sync group, imports the newest archive, then requests a live sync", async () => {
     const { port, calls } = fakePort()
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "process", "request"])
   })
 
   it("still sends the sync request when no archive is available", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const none = new Error("no archive")
     const { port, calls } = fakePort({
       processSyncArchive: async () => {
-        throw new Error("no archive")
+        throw none
       },
     })
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "request"])
+    expect(warn.mock.calls).toEqual([["[messaging.failed]", none]])
+    warn.mockRestore()
   })
 
   it("never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const boom = async () => {
       throw new Error("offline")
     }
@@ -47,7 +50,9 @@ describe("importHistory", () => {
       processSyncArchive: boom,
       sendSyncRequest: boom,
     })
-    await expect(importHistory(port, log)).resolves.toBeUndefined()
+    await expect(importHistory(port)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
   })
 })
 
@@ -80,18 +85,23 @@ describe("publishArchive", () => {
 describe("refreshHistory", () => {
   it("syncs the device sync groups once and imports no archive", async () => {
     const { port, calls } = fakePort()
-    await refreshHistory(port, log)
+    await refreshHistory(port)
     expect(calls).toEqual(["syncGroups"])
   })
 
   it("logs a failed sync and never throws", async () => {
-    const warn = vi.fn()
-    const { port } = fakePort({
-      syncAllDeviceSyncGroups: async () => {
-        throw new Error("transient")
-      },
-    })
-    await expect(refreshHistory(port, { warn })).resolves.toBeUndefined()
-    expect(warn).toHaveBeenCalledTimes(1)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      const transient = new Error("transient")
+      const { port } = fakePort({
+        syncAllDeviceSyncGroups: async () => {
+          throw transient
+        },
+      })
+      await expect(refreshHistory(port)).resolves.toBeUndefined()
+      expect(warn.mock.calls).toEqual([["[messaging.failed]", transient]])
+    } finally {
+      warn.mockRestore()
+    }
   })
 })

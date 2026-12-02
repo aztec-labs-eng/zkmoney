@@ -1,18 +1,19 @@
 # Withdraw
 
-You can get funds out of zk.money by providing an Ethereum address. The amount you enter is what
-arrives at that address on Ethereum. The fees come out of your zk.money balance on top of it, and
-the sheet shows them before you confirm.
+You can get money out of zk.money to an Ethereum address, or to another network through a bridge.
+You can type the amount to send, which includes every fee, or the amount to receive, and zk.money
+works out the other. The review shows the fees before you confirm.
 
-The Withdraw screen offers three destinations:
+The Withdraw screen offers these destinations:
 
-- **An existing address.** Any Ethereum address you control. The funds can arrive as DAI, or be
-  swapped on the way out to USDC, USDT or ETH.
-- **A fresh address.** A new address with no history, which zk.money can fund with a little ETH for
-  gas at the same time, so nothing on the public chain connects it back to you. See
+- **To an Ethereum address.** Any Ethereum address, ideally a new one that has never been used. The
+  money can arrive as DAI, or be swapped on the way out to USDC, USDT or ETH, and zk.money can add a
+  little ETH at the same time so the address can pay network fees. See
   [Withdrawing to a fresh address](#fresh-address).
-- **ether.fi Cash.** The deposit address ether.fi Cash gives you, so the funds land in that balance.
-  zk.money checks that the address really came from ether.fi before it continues.
+- **To your app, card or wallet.** An address on another network, such as Base, Arbitrum or
+  HyperEVM, where the money arrives as USDC or USDT. See
+  [Withdrawing to another network](#another-network).
+- **Saved wallets.** A wallet you used before, or a new one you add with **Connect wallet**.
 
 ## How to get funds out of zk.money
 
@@ -20,7 +21,7 @@ The Withdraw screen offers three destinations:
    first, and a blocked address stops the withdrawal here, before anything moves. See
    [Limits](/docs/limits) for how address screening works. If you withdraw as USDC, USDT or ETH,
    the sheet shows an estimate of what arrives after the swap.
-2. **Pick a speed.** Standard, or Faster for a small tip. See
+2. **Pick a speed.** Standard, or Fast for a small tip; zk.money picks Fast when it is offered. See
    [Faster withdrawals](#faster-withdrawals).
 3. **Confirm with your passkey.** The Oxide enclave co-signs, your device computes a zero-knowledge
    proof of the withdrawal, and the amount plus the fees leave your balance on the Aztec Network.
@@ -32,15 +33,31 @@ The Withdraw screen offers three destinations:
 The sheet shows an estimated time before you confirm. The release to Ethereum usually takes under
 an hour, and zk.money tells you when a stage is taking longer than that.
 
+## <span id="another-network"></span>Withdrawing to another network
+
+**To your app, card or wallet** on the Withdraw screen sends money to an address on another network,
+such as an exchange, a card or your own wallet there. It arrives as USDC or USDT, depending on the
+network, and the screen lists the networks it supports.
+
+1. **Choose the network, the token, the address and the amount.** The review shows the withdrawal
+   fee and the bridging fee before you confirm.
+2. **Confirm with your passkey.** The amount and the fees leave your balance, and the withdrawal is
+   released on Ethereum like any other.
+3. **Across, a bridge, delivers it to the other network.** The status shows how many minutes this
+   should take.
+
+If the route expires before Across fills it, no bridging fee is charged and the money waits on
+Ethereum. Recover it from Activity.
+
 ## <span id="faster-withdrawals"></span>Faster withdrawals
 
 A withdrawal waits for the Aztec Network to prove the block that holds it. The Speed row on the
 withdrawal sheet offers two choices, each with its estimated time:
 
 - **Standard.** No tip. The withdrawal is proven in its normal turn.
-- **Faster.** You add a prover tip, shown in DAI on the row. The tip goes to the first prover of the
-  checkpoint that holds your withdrawal, which gets it proven sooner. The tip is taken from your
-  balance on top of the amount and the fee.
+- **Fast.** You add a prover tip, shown in DAI on the row. The tip goes to the first prover of the
+  checkpoint that holds your withdrawal, which gets it proven sooner. The review lists it as
+  **Speed-up fee**, inside the amount you send.
 
 zk.money quotes the tip live and only offers Faster when it is certain to save you at least a
 minute. When a withdrawal is already as fast as it can be, the row says so and no tip is charged.
@@ -83,22 +100,35 @@ What to watch for:
 - **The address needs ETH to spend.** Without a gas share, and without the funds arriving as ETH,
   the new address holds tokens it cannot move until someone sends it gas, which links it again.
 
+## <span id="donate"></span>Donating from a donation link
+
+A donation link opens a page on zk.money that names who receives the money. Anyone can open it, log
+in or create an account, and donate from their balance.
+
+1. **Pick an amount.** Choose $10, $50 or $100, or **Other** for an amount up to the per-withdrawal
+   cap less the fee. Some recipients ask you to agree to their donation terms first.
+2. **Review and confirm with your passkey.** A donation is a withdrawal: it arrives as DAI at the
+   recipient's Ethereum address, at the standard speed, and costs the usual withdrawal fee.
+
+The recipient sees the amount, not who sent it. A link can name any address, so zk.money marks the
+recipients it has checked **Verified by zk.money** and warns you about every other one. Check the
+address before you donate to an unverified recipient.
+
 ## What it costs
 
-The fee is shown on the sheet before you confirm, and is added on top of the amount you enter.
+The fee is shown on the review before you confirm, and comes out of the amount you send.
 
 - **A direct withdrawal as DAI** costs $0.20: $0.10 for the Ethereum transaction that releases
   your funds on the portal side, and $0.10 to top up the fee-paying contract.
 - **A withdrawal as USDC, USDT or ETH, and a fresh-address withdrawal with a gas share,** adds the
-  swap relayer's tip, priced at the Ethereum gas price at that moment. The sheet says what the tip
-  was priced at, and warns you when Ethereum gas is more than a fifth of the amount.
+  swap relayer's tip, priced at the Ethereum gas price at that moment.
 - **Faster** adds the prover tip shown on the Speed row.
 
 ## What to watch for
 
 - **Each withdrawal must stay below $5,000, fees included.** zk.money checks this before anything
-  is signed and refuses a withdrawal over the cap. MAX on the sheet is your balance less the fee,
-  capped at the limit. Read [Limits](/docs/limits) for more details.
+  is signed and refuses a withdrawal over the cap. MAX on the sheet is your whole balance, capped
+  at the limit; the fees come out of it. Read [Limits](/docs/limits) for more details.
 - **Withdrawals need a live Oxide enclave to co-sign.** zk.money runs one by default, so there is
   nothing for you to set up. If none is running, withdrawals wait until one is. See
   [Trust model](/docs/trust).

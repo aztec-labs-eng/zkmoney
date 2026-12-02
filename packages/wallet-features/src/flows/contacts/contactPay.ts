@@ -8,7 +8,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { bestEffort } from "@obsidion/core/errors"
-import { nextOperationId } from "@obsidion/sdk"
+import { RAIL_REGISTERED, nextOperationId } from "@obsidion/sdk"
 import {
   accountContacts,
   trackSubmission,
@@ -23,7 +23,6 @@ import {
   type Requests,
   type Session,
   type SponsorParts,
-  RAIL_REGISTERED,
   RequestBroadcaster,
   noteSubscribed,
 } from "@obsidion/front-core/headless"
@@ -292,9 +291,7 @@ export async function requestFromContact(
     note: args.note,
   })
   if (status.status === "skipped") throw new WalletError("contact.cannotReceive", status.reason)
-  if (status.status === "failed") {
-    throw new WalletError("request.undelivered", status.reason, { data: { reason: status.reason } })
-  }
+  if (status.status === "failed") throw new WalletError(status.failure.code, status.failure.detail)
 
   await session.requests.add({
     id: requestId,
