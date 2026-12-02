@@ -25,6 +25,7 @@ import {
 import sendCopy from "@obsidion/wallet-features/deposit/sendFromWallet.copy"
 import { depositTokenIcon } from "../../parts/CoinIcon/coinIcons"
 import copy from "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import styles from "./DepositAddressSheet.module.css"
 import type { DepositTokenOption } from "@obsidion/front-core"
 
@@ -167,6 +168,7 @@ export function DepositAddressSheet({
   phase,
   publishing = false,
   withheld = false,
+  paused = false,
   creatingNote,
   address,
   paymentUri,
@@ -206,6 +208,8 @@ export function DepositAddressSheet({
    * copy and the wallet funding, until it lands.
    */
   withheld?: boolean
+  /** Registrations are paused: the sheet says so and shows nothing to copy, scan or fund. */
+  paused?: boolean
   /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
   address?: string
@@ -258,12 +262,13 @@ export function DepositAddressSheet({
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
 
-  const title =
-    phase === "creating"
-      ? copy.title.creating
-      : phase === "ready"
-      ? fmt(copy.title.ready, { symbol })
-      : fmt(copy.title.waiting, { symbol })
+  const title = paused
+    ? pausedCopy.title
+    : phase === "creating"
+    ? copy.title.creating
+    : phase === "ready"
+    ? fmt(copy.title.ready, { symbol })
+    : fmt(copy.title.waiting, { symbol })
   const subtitle =
     phase === "creating"
       ? creatingNote ?? copy.subtitle.creating
@@ -398,10 +403,16 @@ export function DepositAddressSheet({
           <GradientText size={24} weight={700}>
             {title}
           </GradientText>
-          <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>
-            {subtitle}
-          </p>
-          {ask}
+          {paused ? (
+            <p data-testid="deposit-paused">{pausedCopy.notice}</p>
+          ) : (
+            <>
+              <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>
+                {subtitle}
+              </p>
+              {ask}
+            </>
+          )}
         </div>
       )}
 
@@ -419,7 +430,7 @@ export function DepositAddressSheet({
           {/* Funds wait at the address until its broadcast lands. */}
           {publishing && !problem && address && <BroadcastStatusRow address={address} />}
         </div>
-      ) : (
+      ) : paused ? null : (
         <>
           {withheld && address ? (
             <BroadcastStatusRow address={address} />

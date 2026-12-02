@@ -53,7 +53,6 @@ export default {
     held: "Reserved until {date}, {time}.",
     free: "The tag is free.",
     title: {
-      paused: "Activation is paused",
       unpublished: "Activate account",
     },
     unpublished: "{held}Your deposit address was not published. Check on it to try again.",

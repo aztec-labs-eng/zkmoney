@@ -55,9 +55,7 @@ export function anchorTiers(
 ): AnchorTier[] {
   const tiers = registryTier(generations, addressesFor)
   if (records) tiers.push({ name: "record", probes: [recordCandidateProbe(records)] })
-  if (!config.accountServiceTestMode) {
-    tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
-  }
+  tiers.push({ name: "reservation", probes: [reservationCandidateProbe(config, now)] })
   return tiers
 }
 
@@ -79,8 +77,8 @@ export function reservedNameHashes(
 /**
  * Account-service's claim ledger, for a signup whose tag is claimed but not registered. Only a
  * candidate's own bootstrap key can file or read claims under it, so any claim anchors and none is
- * `absent`; a lookup that cannot answer aborts. Left out in account-service test mode, where every
- * web claim shares one keyId and both candidates would look like its holder.
+ * `absent`; a lookup that cannot answer aborts. Test mode asks it too: there the claim still binds
+ * to the bootstrap key's subject (`accountServiceFor`), so only the candidate that filed it holds it.
  */
 export function reservationCandidateProbe(
   config: ProbeConfig,

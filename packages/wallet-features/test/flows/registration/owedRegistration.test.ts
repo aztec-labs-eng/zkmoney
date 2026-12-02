@@ -2,8 +2,8 @@
  * The owed registration runs headless over what its hooks read: only a record still owed its
  * deposit is owed, and the deposit screen hands it to the pending step's check only while it needs
  * attention: a ticket signup funds it, its publish stalled, an admitting deposit reached a funded
- * record, a refund took the deposit back, or paused registrations price nothing to ask. A lapsed
- * quote or one signed without a schedule stays the deposit screen's.
+ * record, or a refund took the deposit back. A lapsed quote, one signed without a schedule, and paused
+ * registrations stay the deposit screen's.
  */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
@@ -11,6 +11,7 @@ import {
   owedRecord,
   owedRegistration,
   selectDepositEntry,
+  selectDepositRoute,
 } from "../../../src/flows/registration/owedRegistration"
 
 const NOW_MS = 1_000_000
@@ -22,7 +23,6 @@ const reads = {
   stalled: false,
   admitted: false,
   refunded: false,
-  paused: false,
 }
 
 describe("owedRecord", () => {
@@ -64,7 +64,6 @@ describe("owedRegistration", () => {
     ["a ticket signup", { terms: terms({ paylinkFunded: true, paylinkId: "link" }) }],
     ["a stalled publish", { stalled: true }],
     ["a refunded deposit", { refunded: true }],
-    ["paused registrations", { paused: true }],
   ])("hands %s to the pending step's check", (_, over) => {
     expect(owedRegistration(record, { ...reads, ...over })).toMatchObject({
       needsCheck: true,
@@ -103,5 +102,24 @@ describe("selectDepositEntry", () => {
     expect(selectDepositEntry(null, { ...open, ...over } as PendingRegistrationRecord, false)).toBe(
       false,
     )
+  })
+})
+
+describe("selectDepositRoute", () => {
+  const open = { ...record, tag: "alice", sipaAddress: "0xabc" } as PendingRegistrationRecord
+  it.each([
+    [
+      "Home with its sheet for an owed registration that needs no check",
+      { record: open, needsCheck: false },
+      "/",
+    ],
+    [
+      "the pending step for one that needs a check",
+      { record: open, needsCheck: true },
+      "/claim/alice",
+    ],
+    ["the deposit page with nothing owed", null, "/deposit"],
+  ] as const)("leads to %s", (_, owed, to) => {
+    expect(selectDepositRoute(owed)).toBe(to)
   })
 })

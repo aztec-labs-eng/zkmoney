@@ -194,7 +194,6 @@ export function registrationWork(
         sipaDeposits,
         withdrawals,
         registrationRecovery: recovery,
-        registrationAsk: ask,
         page,
       }),
       /** Who funded each registration address, read while a view subscribes. */

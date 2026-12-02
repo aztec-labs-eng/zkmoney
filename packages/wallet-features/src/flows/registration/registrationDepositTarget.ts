@@ -11,7 +11,10 @@ import {
   type Session,
 } from "@obsidion/front-core/headless"
 import { selectRegistrationAddressWithheld } from "../../registration/registrationAddress"
-import { selectRegistrationAsk } from "../../registration/registrationAskView"
+import {
+  selectRegistrationAsk,
+  selectRegistrationsPaused,
+} from "../../registration/registrationAskView"
 import type { DepositTarget } from "../../sipa/depositTarget"
 
 export type RegistrationTargetReads = Pick<
@@ -29,6 +32,7 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
     a.address.name === b.address.name &&
     a.address.publishing === b.address.publishing &&
     a.address.withheld === b.address.withheld &&
+    a.address.paused === b.address.paused &&
     a.fee === b.fee &&
     a.floor === b.floor &&
     a.ask === b.ask &&
@@ -37,7 +41,7 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
 /**
  * The registration's target while the owed registration lets the deposit screen ask for it, under
  * the wallet's name. The pending step resolves the rest first. Its address is withheld while it waits
- * on its broadcast.
+ * on its broadcast, and paused while registrations are, which price nothing to ask.
  */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
@@ -61,6 +65,7 @@ export function registrationDepositTarget(
             record,
             selectSipaDeposit(deposits, record.sipaAddress),
           ),
+          paused: selectRegistrationsPaused(facts),
         },
         fee: ask?.spent,
         floor: ask?.floor,

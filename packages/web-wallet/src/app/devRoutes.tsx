@@ -17,9 +17,7 @@ import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { onboardingMockLinks } from "./onboardingMockLinks"
-import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "home"
@@ -30,9 +28,6 @@ interface MockListing {
   about: string
   error?: { context: string; text: string }
 }
-
-/** The chosen-name claim under this build's asks. */
-const claimName = claimChosenName(askRules)
 
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
@@ -309,7 +304,7 @@ export function DevMock({
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />
