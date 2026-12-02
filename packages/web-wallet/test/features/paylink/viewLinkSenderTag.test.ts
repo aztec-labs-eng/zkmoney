@@ -1,10 +1,12 @@
 // @vitest-environment node
 /**
  * A link read shows the creator's tag only when the name registry puts that tag on the funding
- * transfer's sender, and a note read that never answers leaves the link unclaimed without its note.
+ * transfer's sender, and a note read that never answers or fails leaves the link unclaimed without
+ * its note.
  */
 import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testAnalytics } from "../../support/analytics"
 
@@ -15,7 +17,11 @@ const TAG = "river"
 const CHAIN = sandboxProfile().shared.l1ChainId
 const ROLLUP_VERSION = Number(sandboxProfile().shared.rollupVersion)
 
-const resolved = vi.hoisted(() => ({ senderTag: undefined as string | undefined, hang: false }))
+const resolved = vi.hoisted(() => ({
+  senderTag: undefined as string | undefined,
+  hang: false,
+  failure: undefined as Error | undefined,
+}))
 const resolveTagViaRegistry = vi.fn()
 
 vi.stubGlobal("location", { origin: "https://wallet.test" })
@@ -29,7 +35,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   }),
   PaylinkService: class {
     isPaylinkClaimed = async () => false
-    resolveLink = async () => (resolved.hang ? new Promise<never>(() => {}) : this.note())
+    resolveLink = async () => {
+      if (resolved.failure) throw resolved.failure
+      return resolved.hang ? new Promise<never>(() => {}) : this.note()
+    }
     note = () => ({
       note: { amount: 5n * 10n ** 18n, tokenAddress: { toString: () => "0xtoken" } },
       commitment: { toString: () => "0x0" },
@@ -93,7 +102,24 @@ describe("viewLink's sender tag", () => {
 describe("viewLink's note read", () => {
   beforeEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     resolved.hang = true
+    resolved.failure = undefined
+  })
+
+  it("logs a note read that fails, and shows the link unclaimed without its note", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    resolved.failure = new Error("pxe down")
+    expect(await viewLink(deps, "frag")).toMatchObject({ status: "unclaimed", amount: undefined })
+    expect(warn).toHaveBeenCalledWith("[paylink.statusUnread]", resolved.failure)
+  })
+
+  it("refuses a note on other terms with its code, and logs nothing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const refusal = new WalletError("paylink.termsMismatch")
+    resolved.failure = refusal
+    await expect(viewLink(deps, "frag")).rejects.toBe(refusal)
+    expect(warn).not.toHaveBeenCalled()
   })
 
   it("shows the link unclaimed without its note once the note read never answers", async () => {

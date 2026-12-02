@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from "vitest"
 
 import {
   importHistory,
-  startArchivePublisher,
-  startHistoryImporter,
+  publishArchive,
+  refreshHistory,
   type DeviceSyncPort,
 } from "../../src/xmtp/deviceSync"
 
@@ -19,26 +19,29 @@ function fakePort(overrides: Partial<DeviceSyncPort> = {}) {
   return { port, calls }
 }
 
-const log = { warn: () => undefined }
-
 describe("importHistory", () => {
   it("syncs the sync group, imports the newest archive, then requests a live sync", async () => {
     const { port, calls } = fakePort()
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "process", "request"])
   })
 
   it("still sends the sync request when no archive is available", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const none = new Error("no archive")
     const { port, calls } = fakePort({
       processSyncArchive: async () => {
-        throw new Error("no archive")
+        throw none
       },
     })
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "request"])
+    expect(warn.mock.calls).toEqual([["[messaging.failed]", none]])
+    warn.mockRestore()
   })
 
   it("never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const boom = async () => {
       throw new Error("offline")
     }
@@ -47,30 +50,22 @@ describe("importHistory", () => {
       processSyncArchive: boom,
       sendSyncRequest: boom,
     })
-    await expect(importHistory(port, log)).resolves.toBeUndefined()
+    await expect(importHistory(port)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
   })
 })
 
-describe("startArchivePublisher", () => {
-  it("pushes at start and on each interval until stopped", async () => {
-    vi.useFakeTimers()
-    try {
-      const { port, calls } = fakePort()
-      const stop = startArchivePublisher(port, 1_000)
-      await vi.advanceTimersByTimeAsync(0)
-      expect(calls).toEqual(["archive"])
-      await vi.advanceTimersByTimeAsync(2_000)
-      expect(calls).toEqual(["archive", "archive", "archive"])
-      stop()
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(calls).toHaveLength(3)
-    } finally {
-      vi.useRealTimers()
-    }
+describe("publishArchive", () => {
+  it("pushes one archive, pinned with the time it was published", async () => {
+    const pins: string[] = []
+    const { port } = fakePort({ sendSyncArchive: async (pin) => void pins.push(pin) })
+    await publishArchive(port, () => 1_700_000_000_000)
+    expect(pins).toHaveLength(1)
+    expect(pins[0]!.endsWith("1700000000000")).toBe(true)
   })
 
-  it("survives a failing push", async () => {
-    vi.useFakeTimers()
+  it("logs a failing push under its code and never throws", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     try {
       const down = new Error("server down")
@@ -79,43 +74,34 @@ describe("startArchivePublisher", () => {
           throw down
         },
       })
-      const stop = startArchivePublisher(port, 1_000)
-      await vi.advanceTimersByTimeAsync(1_000)
-      expect(warn.mock.calls).toEqual([
-        ["[messaging.failed]", down],
-        ["[messaging.failed]", down],
-      ])
-      stop()
+      await expect(publishArchive(port, () => 0)).resolves.toBeUndefined()
+      expect(warn.mock.calls).toEqual([["[messaging.failed]", down]])
     } finally {
       warn.mockRestore()
-      vi.useRealTimers()
     }
   })
 })
 
-describe("startHistoryImporter", () => {
-  it("syncs the device sync groups every interval, past a failed sync", async () => {
-    vi.useFakeTimers()
+describe("refreshHistory", () => {
+  it("syncs the device sync groups once and imports no archive", async () => {
+    const { port, calls } = fakePort()
+    await refreshHistory(port)
+    expect(calls).toEqual(["syncGroups"])
+  })
+
+  it("logs a failed sync and never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     try {
-      const warn = vi.fn()
-      let attempt = 0
-      const { port, calls } = fakePort({
+      const transient = new Error("transient")
+      const { port } = fakePort({
         syncAllDeviceSyncGroups: async () => {
-          attempt += 1
-          calls.push("syncGroups")
-          if (attempt === 1) throw new Error("transient")
+          throw transient
         },
       })
-      const stop = startHistoryImporter(port, { warn }, 1_000)
-      await vi.advanceTimersByTimeAsync(5_500)
-      expect(calls.filter((call) => call === "syncGroups")).toHaveLength(6)
-      expect(warn).toHaveBeenCalledTimes(1)
-      expect(calls).not.toContain("process")
-      stop()
-      await vi.advanceTimersByTimeAsync(5_000)
-      expect(calls.filter((call) => call === "syncGroups")).toHaveLength(6)
+      await expect(refreshHistory(port)).resolves.toBeUndefined()
+      expect(warn.mock.calls).toEqual([["[messaging.failed]", transient]])
     } finally {
-      vi.useRealTimers()
+      warn.mockRestore()
     }
   })
 })

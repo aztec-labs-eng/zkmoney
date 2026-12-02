@@ -3,6 +3,7 @@
  * `walletStorage.ts` because `test/setup.ts` loads that module before any suite's mocks, so the
  * front-core import here must stay out of it.
  */
+import { bestEffort } from "@obsidion/core/errors"
 import { within } from "@obsidion/front-core"
 import { walletStorage } from "./walletStorage"
 
@@ -28,15 +29,16 @@ async function flushForExit(): Promise<void> {
   const flushed = walletStorage.flush().then(() => true)
   let saved = () => {}
   const off = walletStorage.onCommit(() => saved())
-  try {
-    // Each saved write starts the bound again.
+  // Each saved write starts the bound again.
+  const waitOut = async () => {
     let done = false
     while (!done) {
       const commit = new Promise<false>((resolve) => (saved = () => resolve(false)))
       done = await within(Promise.race([flushed, commit]), "exit flush", { ms: EXIT_STALL_MS })
     }
-  } catch (e) {
-    console.error("[walletStorage] leaving with a lost write:", e)
+  }
+  try {
+    await bestEffort("storage.unavailable", waitOut())
   } finally {
     off()
   }

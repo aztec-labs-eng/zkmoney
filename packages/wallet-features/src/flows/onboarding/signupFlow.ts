@@ -771,6 +771,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await dropAccount()
     } catch (err) {
       io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
+      if (!signal.aborted) dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
     }
   }
 
