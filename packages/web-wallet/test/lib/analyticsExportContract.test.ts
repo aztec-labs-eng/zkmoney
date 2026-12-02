@@ -31,7 +31,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 const { createAnalytics } = await import("../../src/lib/analytics")
 const { captureLanding } = await import("../../src/lib/trafficSource")
 const { emitLinkOpened } = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
 
 const SRC = join(__dirname, "../../src/")
 

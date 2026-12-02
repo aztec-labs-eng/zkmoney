@@ -27,7 +27,7 @@ describe("the balance a backup add still has to move, before its first run", () 
   })
 
   it("counts a paylink refund once Home reads it, while the first run waits on its checkpoint", async () => {
-    const { deps, store, world } = harness({ links: ["link-1"] })
+    const { deps, store, world, joined } = harness({ links: ["link-1"] })
     const owed = async () =>
       balanceToMove(
         [(await store.get(OWNER))!],
@@ -41,7 +41,7 @@ describe("the balance a backup add still has to move, before its first run", () 
     expect(await owed()).toBe(3n * DAI)
 
     const sent = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
-    const refund = sent.record.refunds!.links[0]!
+    const refund = await joined(sent.record.refunds!.links[0]!)
     expect(refund.state).toBe("submitted")
     // The refund is in a block no checkpoint holds yet, and its note is back on the one-key account.
     world.receipts.set(refund.txHash!, receipt(TxStatus.PROPOSED))

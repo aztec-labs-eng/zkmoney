@@ -11,6 +11,7 @@ import {
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type FpcRefuel,
   type HighFees,
   createClock,
   memoryStore,
@@ -39,13 +40,7 @@ import {
   pageSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import {
-  createNode,
-  Network,
-  TokenService,
-  type FpcRefuelService,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { createNode, Network, TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
@@ -67,6 +62,7 @@ import { createAnalytics, type Analytics } from "../lib/analytics"
 import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
+import { sinceLoad, wallNow } from "../platform/wallClock"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -114,7 +110,12 @@ import {
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { chainClock, type ChainClock } from "@obsidion/front-core"
+import {
+  chainClock,
+  checkpointedTip,
+  type ChainClock,
+  type CheckpointedTip,
+} from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
@@ -194,6 +195,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The newest block an L1 checkpoint holds, which a spend or a move send is final at. */
+  checkpointedTip: CheckpointedTip
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -218,7 +221,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  fpcRefuel: Service<FpcRefuelService>
+  fpcRefuel: Service<FpcRefuel>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -261,7 +264,7 @@ export function openPage(
     pace = pagePace(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
-    analytics = createAnalytics(captureLanding(), demo),
+    analytics = createAnalytics(captureLanding(wallNow()), demo),
     errors,
     l1Wallet: devL1Wallet,
     bridgeInProvider,
@@ -315,7 +318,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics, now },
+    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -392,6 +395,7 @@ export function openPage(
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet, now),
+    checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
@@ -422,11 +426,18 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet, config, now),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: () =>
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
-      threshold: config.fpcRefuelThreshold,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: () =>
+          createPublicClient({
+            chain: l1ChainFor(config.l1ChainId),
+            transport: l1Transport(config),
+          }),
+        threshold: config.fpcRefuelThreshold,
+      },
+      chain,
+    ),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
@@ -451,7 +462,7 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
       visible: page.visible,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      sinceLoad: () => performance.now(),
+      sinceLoad,
       storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
       /** The account's address as this browser's passkey map records it. */
       openedAddress: () => {
