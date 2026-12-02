@@ -542,6 +542,8 @@ interface CommonOpts {
    */
   intentHashes?: Fr[]
   combinedAuthWitness?: AuthWitness
+  /** The send adds `combinedAuthWitness` itself, after its pre-simulation (`signAtGate`). */
+  signsLater?: boolean
   /**
    * Tx-global capsules to carry alongside the intent capsule — the seam the
    * TEE-attested oxide-token flows use (seed/strict-mode/signature/DA
@@ -614,7 +616,7 @@ async function buildPayload(
   // A batch that calls the account authorizes its intents and needs the signature. One that only
   // consumes them reads the intents note an earlier batch wrote.
   const authorizes = opts.innerCalls.some((call) => call.to.equals(account))
-  if (intentHashes.length > 0 && authorizes && !opts.combinedAuthWitness) {
+  if (intentHashes.length > 0 && authorizes && !opts.combinedAuthWitness && !opts.signsLater) {
     throw new Error("intentHashes provided without the combined auth witness")
   }
 

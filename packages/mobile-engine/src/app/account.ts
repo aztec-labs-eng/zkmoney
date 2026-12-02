@@ -248,6 +248,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     return {
       ...payments,
       running: session.operations.running,
+      seconds: ctx.page.seconds,
       activity,
       notifications,
       contacts,
