@@ -55,51 +55,6 @@ describe("the move", () => {
     expect((await joined(settled.record.move!.runs[0]!.chunks[0]!)).state).toBe("mined")
   })
 
-  it("counts a chunk checkpointed once the sweep took its settled Operation before the move saw a block", async () => {
-    const { deps, store, world, operations, joined } = harness()
-    await store.put(signedRecord("rerooted"))
-    const first = await moveRotation(deps, (await store.get(OWNER))!)
-    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
-    await operations.resolveSent(deps.node as never, world.clock.t)
-    await operations.sweep(0, world.clock.t + 31 * 86_400_000)
-    const swept = await joined(first.record.move!.runs[0]!.chunks[0]!)
-    expect(swept.state).toBe("mined")
-    expect(swept).not.toHaveProperty("txHash")
-    const settled = await moveRotation(deps, first.record)
-    expect(settled.record.move!.runs[0]!.chunks[0]).toMatchObject({ checkpointed: true })
-  })
-
-  it("judges an included chunk whose Operation the sweep took by its block, at or below the checkpointed tip", async () => {
-    const { deps, store, world, operations, joined } = harness()
-    await store.put(signedRecord("rerooted"))
-    const first = await moveRotation(deps, (await store.get(OWNER))!)
-    world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
-    const included = await moveRotation(deps, first.record)
-    expect(await joined(included.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
-      state: "included",
-      inclusion: { blockNumber: 9, blockHash: "0xb9" },
-    })
-    await operations.resolveSent(deps.node as never, world.clock.t)
-    await operations.sweep(0, world.clock.t + 31 * 86_400_000)
-    // A checkpoint holds block 9, but another block took its place.
-    world.blocks.set(9, "0xc9")
-    world.checkpointed = 9
-    const moved = await moveRotation(deps, included.record)
-    expect((await joined(moved.record.move!.runs[0]!.chunks[0]!)).state).toBe("included")
-    // The saved block, which no checkpoint holds yet.
-    world.blocks.set(9, "0xb9")
-    world.checkpointed = 8
-    const waiting = await moveRotation(deps, moved.record)
-    expect((await joined(waiting.record.move!.runs[0]!.chunks[0]!)).state).toBe("included")
-    world.checkpointed = 9
-    const settled = await moveRotation(deps, waiting.record)
-    expect(await joined(settled.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
-      state: "mined",
-      checkpointed: true,
-      inclusion: { blockNumber: 9, blockHash: "0xb9" },
-    })
-  })
-
   it("re-cuts and resends a dead chunk, never while the node still holds it", async () => {
     const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))

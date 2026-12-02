@@ -1,4 +1,3 @@
-import { BlockNumber } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import type { OutcomeNode, TokenServices } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@obsidion/sdk"
@@ -43,7 +42,5 @@ export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
       if (!block) throw new Error("no finalized block")
       return Number(block.header.globalVariables.timestamp) * 1000
     },
-    blockHash: async (blockNumber) =>
-      (await wallet.node.getBlockData(BlockNumber(blockNumber)))?.blockHash.toString(),
   }
 }

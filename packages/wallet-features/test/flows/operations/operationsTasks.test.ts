@@ -21,6 +21,10 @@ import {
   recoverInterrupted,
 } from "../../../src/flows/operations/operationsTasks"
 import { later, periodicSteps, sessions, table } from "../../../../front-core/test/engine/taskTable"
+import {
+  seededRotations,
+  signedRecord,
+} from "../../../../front-core/test/__test-helpers__/backupRotation"
 
 const db = openDatabase(memoryBackend())
 const ends: (() => void)[] = []
@@ -76,6 +80,7 @@ it("sweeps once the wallet is ready, up to when the tab became active, and once 
       wallet: h.wallet,
       withdrawals: createWithdrawals({ db, now: () => Date.now() }),
       operations: store,
+      backupRotations: null,
       activeSince: () => 5_000,
       now: () => Date.now(),
     }),
@@ -129,6 +134,7 @@ describe("recoverInterrupted", () => {
   const sweepStores = () => ({
     withdrawals: stores.withdrawals,
     operations: testOperations(),
+    backupRotations: null,
   })
 
   it("fails a withdrawal a reload cut off before submit, and keeps one that was sent", async () => {
@@ -171,5 +177,38 @@ describe("recoverInterrupted", () => {
     expect(operationRecord("other-scope")).toMatchObject({ state: "failed", cause: "interrupted" })
     expect(operationRecord("never-proved")).toBeUndefined()
     expect(operationRecord("new")?.state).toBe("local")
+  })
+
+  it("keeps a settled backup move past retention while a send waits on its checkpoint, and sweeps one no send names", async () => {
+    const ops = testOperations()
+    for (const operationId of ["held", "free"]) {
+      await ops.begin({ operationId, flow: "backup-move", summary: "" }, activeSince + 1)
+      await ops.apply(operationId, { type: "sent", txHash: hash })
+      await ops.apply(operationId, { type: "settled", txHash: hash, at: now })
+      ops.release(operationId)
+    }
+    const backupRotations = seededRotations(openDatabase(memoryBackend()))
+    const chunk = { token: "tok", amount: "5", operationId: "held", expiresAtMs: now }
+    await backupRotations.put(
+      signedRecord("rerooted", {
+        move: {
+          runs: [
+            {
+              plannedAt: 1,
+              m: 1,
+              depositBound: false,
+              chunks: [{ ...chunk, inclusion: { blockNumber: 9, blockHash: "0xb9" } }],
+            },
+          ],
+        },
+      }),
+    )
+    await recoverInterrupted(
+      { ...sweepStores(), backupRotations },
+      activeSince,
+      now + 31 * 24 * 60 * 60 * 1000,
+    )
+    expect(operationRecord("held")?.state).toBe("settled")
+    expect(operationRecord("free")).toBeUndefined()
   })
 })

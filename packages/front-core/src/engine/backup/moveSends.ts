@@ -23,9 +23,9 @@ export type MoveSendState = "planned" | "claimed" | "submitted" | "included" | "
 
 /**
  * A move send's state: its checkpoint, its inclusion and a refund's skip first, then its try's
- * Operation joined from `ops`, which must have loaded. A try whose Operation is gone after its hash
- * is `mined`: a failure with a hash outlives the sweep, so the sweep took one that settled at least
- * 30 days ago, and the reorg detector watched it the day after. A try that failed after the node
+ * Operation joined from `ops`, which must have loaded. The boot sweep keeps a try's Operation until
+ * its send is checkpointed ({@link sendOperations}), so a try whose Operation is gone never held a
+ * hash, and its send is `planned` again. A try that failed after the node
  * may have taken it stays `submitted`: the move reads its fate by its hash, so a reverted one waits
  * on its checkpoint before the send is cut again.
  */
@@ -37,10 +37,27 @@ export function moveSendState(
   if (send.inclusion) return "included"
   if (send.skipped) return "skipped"
   const { op } = withOperation(send, ops)
-  if (!op) return send.operationId && send.expiresAtMs !== undefined ? "mined" : "planned"
+  if (!op) return "planned"
   if (op.state === "local") return "claimed"
   const handedOn = op.txHash !== undefined && send.expiresAtMs !== undefined
   return op.state === "failed" && !handedOn ? "planned" : "submitted"
+}
+
+/**
+ * The Operations `record`'s move sends still read: each one a send names until it is checkpointed or
+ * skipped. The boot sweep keeps them past retention, so the move reads a send's hash until a
+ * checkpoint holds it.
+ */
+export function sendOperations(record: BackupRotationRecord): string[] {
+  const sends: Send[] = [
+    ...(record.move?.runs.flatMap((run) => run.chunks) ?? []),
+    ...(record.refunds?.links ?? []),
+  ]
+  return sends.flatMap((send) =>
+    send.operationId && !send.checkpointed && !("skipped" in send && send.skipped)
+      ? [send.operationId]
+      : [],
+  )
 }
 
 /** A read of a try; it applies while the send still names that try's Operation and is not checkpointed. */
