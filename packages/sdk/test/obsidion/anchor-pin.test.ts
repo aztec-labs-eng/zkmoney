@@ -25,6 +25,7 @@ function makeStubWallet() {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe("ObsidionWallet anchor pin", () => {
@@ -207,6 +208,28 @@ describe("anchor step", () => {
     await readTx()
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
     expect(node.getTxReceipt).toHaveBeenCalledWith(txHash)
+  })
+
+  it("moves an anchor that has trailed the newest block for 30 seconds, however few blocks behind", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, stubPxe, setTip } = steppedWallet(100)
+    setTip(101)
+    vi.setSystemTime(Date.now() + 29_000)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).not.toHaveBeenCalled()
+    vi.setSystemTime(Date.now() + 1_000)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps an anchor at the newest block however long it stands", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, stubPxe } = steppedWallet(100)
+    vi.setSystemTime(Date.now() + 10 * 60_000)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).not.toHaveBeenCalled()
   })
 
   it("runs a read that failed behind the newest block once more, after a sync", async () => {

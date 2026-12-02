@@ -279,6 +279,13 @@ const ANCHOR_REUSE_MAX_AGE_MS = 5 * 60_000
 // ponytail: fixed step, tune from device runs
 export const ANCHOR_STEP_BLOCKS = 5
 
+/**
+ * How long a read leaves the anchor behind the newest block, however few blocks behind. A chain
+ * that makes a block only when a tx lands can stop short of `ANCHOR_STEP_BLOCKS` for good, which
+ * would hold back a payment received in the last of those blocks.
+ */
+const ANCHOR_STEP_MS = 30_000
+
 /** How long after a send each read moves the anchor to the newest block, so the send shows soon. */
 const FOLLOW_TIP_AFTER_SEND_MS = 2 * 60_000
 
@@ -804,7 +811,8 @@ export class ObsidionWallet extends BaseWallet {
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
   //
   // STEP: an unpinned read moves the anchor only once the chain is `ANCHOR_STEP_BLOCKS` past it,
-  // so the contracts a warm-up synced stay synced for the next send. A read that names a tx moves
+  // or once it has trailed the chain for `ANCHOR_STEP_MS`, so the contracts a warm-up synced stay
+  // synced for the next send. A read that names a tx moves
   // it at once when that tx sits in a later block (`syncPastTx`), and a read that fails behind the
   // newest block moves it and runs again (`readStepped`).
   // ────────────────────────────────────────────────────────────────────────
@@ -816,6 +824,8 @@ export class ObsidionWallet extends BaseWallet {
   private snapshots: Promise<unknown> = Promise.resolve()
   /** Reads move the anchor to the newest block, rather than step, until this time. */
   private followTipUntil = 0
+  /** When a sync last moved the anchor. The anchor the wallet opens with counts from its opening. */
+  private anchorMovedAt = Date.now()
   /** The anchor's hash at the last warm-up. */
   private warmedAnchor: string | undefined
 
@@ -838,7 +848,7 @@ export class ObsidionWallet extends BaseWallet {
     } catch (err) {
       if (pinned() || !(await this.anchorBehindTip()) || pinned()) throw err
       this.log.info("Read failed behind the newest block; syncing and reading again", err)
-      await this.pxe.sync()
+      await this.moveAnchor()
       return read()
     }
   }
@@ -874,12 +884,19 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<void> {
     if (pinned()) return
     if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale(readsTx))) return
-    if (!pinned()) await this.pxe.sync()
+    if (!pinned()) await this.moveAnchor()
+  }
+
+  /** Syncs the PXE to the newest block. */
+  private async moveAnchor(): Promise<void> {
+    await this.pxe.sync()
+    this.anchorMovedAt = Date.now()
   }
 
   /**
-   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or below it after a reorg,
-   * or whether `readsTx` sits in a block past it. A read that names a tx wants that tx, which
+   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or has been past it for
+   * `ANCHOR_STEP_MS` since the anchor moved, or is below it after a reorg, or whether `readsTx` sits
+   * in a block past it. A read that names a tx wants that tx, which
    * another wallet may have sent a block ago. True when there is no anchor yet or the node does
    * not answer, so the sync decides.
    */
@@ -890,6 +907,7 @@ export class ObsidionWallet extends BaseWallet {
       const anchorBlock = Number(anchor.globalVariables.blockNumber)
       const ahead = tip - anchorBlock
       if (ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS) return true
+      if (ahead > 0 && Date.now() - this.anchorMovedAt >= ANCHOR_STEP_MS) return true
       if (!readsTx || ahead === 0) return false
       const txBlock = includedBlock(await this.node.getTxReceipt(readsTx))
       return txBlock !== undefined && txBlock > anchorBlock
@@ -1147,7 +1165,7 @@ export class ObsidionWallet extends BaseWallet {
       const t_entrySync = timingBench ? benchNow() : 0
       keptAnchor = await this.canKeepAnchor()
       if (!keptAnchor) {
-        await this.pxe.sync()
+        await this.moveAnchor()
         // The synced anchor includes every payment this wallet has seen.
         this.lastPaymentBlock ??= 0
       }
@@ -1224,7 +1242,7 @@ export class ObsidionWallet extends BaseWallet {
       const simResult = await preSimulate().catch(async (err) => {
         if (!keptAnchor) throw err
         this.log.info("sendTx pre-simulation failed at a kept anchor; syncing and retrying", err)
-        await this.pxe.sync()
+        await this.moveAnchor()
         return preSimulate()
       })
       if (timingBench || proveTxPerfLogs) simulationMs = benchNow() - t_simulation

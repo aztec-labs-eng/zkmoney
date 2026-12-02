@@ -21,7 +21,8 @@
  * advancing to head would skip every block in the gap. The anchor is sampled BEFORE each list: it
  * is monotone, so a pre-read never exceeds the list's true coverage, while a post-read could claim
  * blocks a mid-pass sync added that the list never saw. While the anchor trails head a pass stops at
- * the anchor; the wallet moves it once head is `ANCHOR_STEP_BLOCKS` past it. An anchor
+ * the anchor; the wallet moves it once head is `ANCHOR_STEP_BLOCKS` past it, or once it has
+ * trailed head for 30 seconds. An anchor
  * below the cursor means PXE was rebuilt (store wipe, generation change) — the cursor rewinds to it
  * so the re-decrypted blocks are rescanned, just like a head that regressed below the cursor. A
  * registry outage holds the chunk's cursor so the range is retried; after `MAX_INGEST_ATTEMPTS`
@@ -233,8 +234,8 @@ export class TransferEventScanner {
     let from = Math.max(1, Math.min(cursor ?? 1, head) - TRANSFER_SCAN_REORG_MARGIN)
     if (head < from) return true
 
-    // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet keeps that
-    // anchor, so a read finds nothing new.
+    // Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, the wallet mostly keeps
+    // that anchor, so a read finds nothing new. The periodic full pass reads an anchor it moved on time.
     const last = this.lastScannedAnchor
     const anchorUnmoved = last !== undefined && head >= last && head - last < ANCHOR_STEP_BLOCKS
     if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
