@@ -38,6 +38,7 @@ import {
   type PXECreationOptions,
 } from "@aztec-labs/pxe/client/lazy"
 import type { NoteDao } from "@aztec-labs/stdlib/note"
+import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
@@ -187,6 +188,12 @@ export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
      * blocks on it. Reject with an AbortError to abort before signing.
      */
     confirmGate?: Promise<unknown>
+    /**
+     * For a NO_FROM send whose `sendMessagesAs` account signs its batch after the confirm: the
+     * pre-simulation and finalize run that account as its stub, and the witnesses this returns,
+     * read once `confirmGate` resolves, join the payload before the proof.
+     */
+    signAtGate?: () => Promise<AuthWitness[]>
     onTxHash?: TxHashCallback
   }
 
@@ -683,6 +690,7 @@ export class ObsidionWallet extends BaseWallet {
               skipTxValidation: opts.skipTxValidation ?? true,
               skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
               sendMessagesAs: opts.sendMessagesAs,
+              overrides: opts.overrides,
             })
           : this.simulateViaStubEntrypoint(remainingPayload, {
               from: opts.from,
@@ -1047,7 +1055,7 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
-      const preSimulate = () =>
+      const preSimulate = async () =>
         this.simulateTxAssumingSynced(
           executionPayload,
           {
@@ -1059,6 +1067,11 @@ export class ObsidionWallet extends BaseWallet {
             // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
             // defaults, which sit an order of magnitude above any real tx.
             fee: opts.fee,
+            // The stub's `authorize_intents` writes the real one's note without its signature check.
+            ...(opts.signAtGate &&
+              opts.sendMessagesAs && {
+                overrides: await this.buildAccountOverrides([opts.sendMessagesAs]),
+              }),
           },
           // Estimation pass: completeFeeOptions loosens gas for the sim.
           true,
@@ -1194,6 +1207,8 @@ export class ObsidionWallet extends BaseWallet {
           )
         }
       }
+
+      if (opts.signAtGate) effectivePayload.authWitnesses.push(...(await opts.signAtGate()))
 
       // ─── Sign, prove, submit ────────────────────────────────────────────
       const t_pre_prove_start = Date.now()
