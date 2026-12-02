@@ -41,11 +41,11 @@ export type RegistrationEvent =
       route?: RegistrationRoute
     }
   /**
-   * The registration an account record names, on a browser that never held it. The broadcast that
-   * wrote the record published this address for a settled tag, so nothing is owed and nothing
-   * broadcasts again.
+   * The registration an account record names, on a browser that never held it, with the terms the
+   * record kept. The broadcast that wrote the record published this address for a settled tag, so
+   * nothing is owed and nothing broadcasts again.
    */
-  | { type: "restored"; record: RegistrationStart }
+  | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
   /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
   | { type: "funded"; fundingTxHash?: Hex }
@@ -175,7 +175,7 @@ function next(
   }
   if (event.type === "restored") {
     if (record) return undefined
-    const restored = opened({ type: "started", record: event.record }, now)
+    const restored = opened({ type: "started", record: event.record, terms: event.terms }, now)
     return { ...restored, broadcast: true, tagConfirmed: true }
   }
   if (!record) return undefined

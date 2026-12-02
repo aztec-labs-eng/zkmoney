@@ -59,6 +59,7 @@ import {
   REGISTRY,
   RESOLVER,
   SIPA,
+  TICKET_TERMS,
   recordAt,
   registrationStore,
   sessionDeps,
@@ -417,6 +418,34 @@ describe("startOxideRegistrationSession", () => {
     expect(decodeCredentialList(listed!)).toEqual([
       credentialIdToMetadata(CREDENTIAL_ID),
       BACKUP.credentialId,
+    ])
+  })
+
+  it.each([
+    [
+      "a ticket's signed terms and the link that funds it",
+      { ...TICKET_TERMS },
+      {
+        deadline: 9,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+      },
+    ],
+    [
+      "only the deadline of terms that price another fee",
+      { deadline: 9, fee: "2", minDeposit: "3" },
+      { deadline: 9 },
+    ],
+  ])("writes %s to the account record", async (_, terms, recorded) => {
+    const { deps } = sessionDeps({ termsOf: () => terms })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)).toEqual([
+      expect.objectContaining({ fee: 1n, terms: recorded }),
     ])
   })
 

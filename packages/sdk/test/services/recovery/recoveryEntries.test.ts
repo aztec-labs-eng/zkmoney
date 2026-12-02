@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
-import { type Hex, bytesToHex, getAddress } from "viem"
+import { type Hex, bytesToHex, getAddress, hexToBytes } from "viem"
 import {
   type AccountRecord,
   accountRecordEntries,
@@ -9,9 +9,11 @@ import {
   backupPointerEntry,
   credentialListEntries,
   credentialListIds,
+  decodeAccountRecord,
   decodeBackupPointer,
   decodeCredentialList,
   decodeRecordChunk,
+  encodeAccountRecord,
   MAX_RECORD_CHUNKS,
   openRecoveryPayload,
   RecoveryEntryKind,
@@ -129,6 +131,62 @@ describe("account record", () => {
       tampered[i] = tampered[i]!.add(new Fr(1))
       expect(openRecoveryPayload(own, tampered)).toBeUndefined()
     }
+  })
+
+  it("round-trips a ticket sign-up's signed terms and the link that funds it", async () => {
+    const written: AccountRecord = {
+      ...record([authKey(1, 128), authKey(9, 33 + 62 + 128)], hex(32, 4)),
+      terms: {
+        deadline: 1_764_600_000,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: hex(32, 5), deposit: false },
+      },
+    }
+    const entries = await accountRecordEntries(masterSecret, written)
+    expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+  })
+
+  it("round-trips a link that pays the quoted deposit, and terms the deployment's schedule priced", async () => {
+    const keys = [authKey(1, 64)]
+    for (const terms of [
+      {
+        deadline: 1_764_600_000,
+        signed: { minDeposit: 20_000_000n, reduced: false },
+        paylink: { id: hex(32, 5), deposit: true },
+      },
+      { deadline: 0 },
+    ]) {
+      const written = { ...record(keys, hex(32, 4)), terms }
+      const entries = await accountRecordEntries(masterSecret, written)
+      expect(assembleAccountRecords(await chunksOf(entries))).toEqual([written])
+    }
+  })
+
+  it("decodes a record written before terms, with none", () => {
+    // A sign-up passkey with an 8-byte credential id and a salt, as the layout without terms wrote it.
+    const old = hexToBytes(
+      "0x06019ad9c2978004aee18d8f00000000000000000000000000000000000000aa05616c696365034c4b4001040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dd0101080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3da020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4db0008030a11181f262d34",
+    )
+    expect(decodeAccountRecord(old)).toEqual(
+      record([{ key: { qx: hex(32, 1), qy: hex(32, 2) }, metadata: hex(8, 3) }], hex(32, 4)),
+    )
+  })
+
+  it("refuses terms that name a part they do not carry, or a part it does not know", () => {
+    const body = (flags: number) =>
+      Uint8Array.from([
+        ...encodeAccountRecord(record([authKey(1, 8)])),
+        flags,
+        ...[1, 1],
+        ...(flags & 1 ? [1, 1] : []),
+      ])
+    expect(decodeAccountRecord(body(1))?.terms).toEqual({
+      deadline: 1,
+      signed: { minDeposit: 1n, reduced: false },
+    })
+    expect(decodeAccountRecord(body(2))).toBeUndefined()
+    expect(decodeAccountRecord(body(8))).toBeUndefined()
+    expect(decodeAccountRecord(body(16))).toBeUndefined()
   })
 })
 
