@@ -1,5 +1,12 @@
 import { BlurView } from "expo-blur"
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+  type RefObject,
+} from "react"
 import {
   Keyboard,
   Modal,
@@ -69,7 +76,10 @@ export interface SearchOverlayProps {
    * coordinates: the `SearchBar` that opened it. On iOS only.
    */
   from?: LayoutRectangle
-  /** What the search found, under the field: a ScrollView that clears the keyboard. */
+  /**
+   * What the search found, under the field: a ScrollView that clears the keyboard, no taller than
+   * what it holds (`flexGrow: 0`), since a tap below it closes the search.
+   */
   children: ReactNode
 }
 
@@ -96,13 +106,8 @@ export function SearchOverlay({
   from,
   children,
 }: SearchOverlayProps) {
-  const styles = useStyles()
-  const { color } = usePalette()
   const theme = useTheme()
-  const insets = useSafeAreaInsets()
-  const sides = usePageSides()
   const reduce = useReduceMotion()
-  const screen = useWindowDimensions().width
   const input = useRef<ComponentRef<typeof TextInput>>(null)
   const shown = useSharedValue(0)
   const [mounted, setMounted] = useState(open)
@@ -164,6 +169,76 @@ export function SearchOverlay({
   }, [open, mounted])
   useEffect(() => () => pending.current?.(), [])
 
+  return (
+    <Modal
+      visible={mounted}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      navigationBarTranslucent
+      onShow={() => {
+        presented.current = true
+        // Android opens the Modal's window with light status bar icons, whatever the app shows.
+        if (android) StatusBar.setBarStyle(theme === "dark" ? "light-content" : "dark-content")
+        if (open) rise()
+      }}
+      onDismiss={onClosed}
+      onRequestClose={close.onPress}
+    >
+      <OpenSearch
+        open={open}
+        shown={shown}
+        input={input}
+        value={value}
+        onChangeText={onChangeText}
+        label={label}
+        placeholder={placeholder}
+        hints={hints}
+        reduce={reduce}
+        close={close}
+        clear={clear}
+        onSubmit={onSubmit}
+        from={from}
+      >
+        {children}
+      </OpenSearch>
+    </Modal>
+  )
+}
+
+/**
+ * What the open search draws, over the whole screen. It mounts each time the search opens, so its
+ * first frame starts the field at `from`: Reanimated draws an animated view's first frame from its
+ * style's first run, and in `SearchOverlay` that ran at launch, before any `from`. A tap outside the
+ * field and what the search found closes it, as `close` does.
+ */
+function OpenSearch({
+  open,
+  shown,
+  input,
+  value,
+  onChangeText,
+  label,
+  placeholder,
+  hints,
+  reduce,
+  close,
+  clear,
+  onSubmit,
+  from,
+  children,
+}: Omit<SearchOverlayProps, "onClosed"> & {
+  shown: SharedValue<number>
+  input: RefObject<ComponentRef<typeof TextInput> | null>
+  hints: readonly string[]
+  /** The phone asks for less motion. */
+  reduce: boolean
+}) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  const insets = useSafeAreaInsets()
+  const sides = usePageSides()
+  const screen = useWindowDimensions().width
   // The field's place once open, and where it grows from: the top bar's search, or just above.
   const end = {
     x: sides.left,
@@ -257,93 +332,84 @@ export function SearchOverlay({
     </Pressable>
   )
   return (
-    <Modal
-      visible={mounted}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      navigationBarTranslucent
-      onShow={() => {
-        presented.current = true
-        // Android opens the Modal's window with light status bar icons, whatever the app shows.
-        if (android) StatusBar.setBarStyle(theme === "dark" ? "light-content" : "dark-content")
-        if (open) rise()
-      }}
-      onDismiss={onClosed}
-      onRequestClose={close.onPress}
+    <View
+      style={styles.layer}
+      pointerEvents={open ? "auto" : "none"}
+      onAccessibilityEscape={close.onPress}
     >
-      <View
-        style={styles.layer}
-        pointerEvents={open ? "auto" : "none"}
-        onAccessibilityEscape={close.onPress}
-      >
+      {android ? (
+        <Animated.View style={[StyleSheet.absoluteFill, styles.surface, surface]}>
+          <Backdrop />
+        </Animated.View>
+      ) : (
+        // UIKit's blur draws nothing under a faded parent, so its strength is what changes.
+        <AnimatedBlur
+          tint="systemMaterial"
+          intensity={0}
+          animatedProps={blur}
+          style={StyleSheet.absoluteFill}
+        />
+      )}
+      <Pressable
+        accessible={false}
+        importantForAccessibility="no"
+        onPress={close.onPress}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View pointerEvents="box-none" style={[styles.head, { paddingTop: end.y }, head]}>
         {android ? (
-          <Animated.View style={[StyleSheet.absoluteFill, styles.surface, surface]}>
-            <Backdrop />
-          </Animated.View>
-        ) : (
-          // UIKit's blur draws nothing under a faded parent, so its strength is what changes.
-          <AnimatedBlur
-            tint="systemMaterial"
-            intensity={0}
-            animatedProps={blur}
-            style={StyleSheet.absoluteFill}
-          />
-        )}
-        <Animated.View style={[styles.head, { paddingTop: end.y }, head]}>
-          {android ? (
-            <>
-              <View
-                style={[
-                  styles.androidField,
-                  { paddingLeft: sides.left, paddingRight: sides.right },
-                ]}
+          <>
+            <View
+              style={[styles.androidField, { paddingLeft: sides.left, paddingRight: sides.right }]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={close.label}
+                hitSlop={space[8]}
+                onPress={close.onPress}
+                style={({ pressed }) => pressed && pressable.pressed}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={close.label}
-                  hitSlop={space[8]}
-                  onPress={close.onPress}
-                  style={({ pressed }) => pressed && pressable.pressed}
-                >
-                  <Icon name="chevron-left" size={24} color={color.textPrimary} />
-                </Pressable>
+                <Icon name="chevron-left" size={24} color={color.textPrimary} />
+              </Pressable>
+              {field}
+              {emptier}
+            </View>
+            <View style={styles.hairline} />
+          </>
+        ) : (
+          <View
+            pointerEvents="box-none"
+            style={[styles.row, { paddingLeft: sides.left, paddingRight: sides.right }]}
+          >
+            <Animated.View style={grown}>
+              <Glass fill={color.tile} style={styles.field}>
+                <Icon name="search-field" size={18} color={color.textSecondary} />
                 {field}
                 {emptier}
-              </View>
-              <View style={styles.hairline} />
-            </>
-          ) : (
-            <View style={[styles.row, { paddingLeft: sides.left, paddingRight: sides.right }]}>
-              <Animated.View style={grown}>
-                <Glass fill={color.tile} style={styles.field}>
-                  <Icon name="search-field" size={18} color={color.textSecondary} />
-                  {field}
-                  {emptier}
+              </Glass>
+            </Animated.View>
+            <Animated.View style={round}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={close.label}
+                onPress={close.onPress}
+                style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
+              >
+                <Glass fill={color.control} interactive style={styles.round}>
+                  <Icon name="close" size={20} color={color.textPrimary} />
                 </Glass>
-              </Animated.View>
-              <Animated.View style={round}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={close.label}
-                  onPress={close.onPress}
-                  style={({ pressed }) => pressed && !liquidGlass && pressable.pressed}
-                >
-                  <Glass fill={color.control} interactive style={styles.round}>
-                    <Icon name="close" size={20} color={color.textPrimary} />
-                  </Glass>
-                </Pressable>
-              </Animated.View>
-            </View>
-          )}
-        </Animated.View>
-        <Animated.View
-          style={[styles.body, { paddingLeft: sides.left, paddingRight: sides.right }, body]}
-        >
-          {children}
-        </Animated.View>
-      </View>
-    </Modal>
+              </Pressable>
+            </Animated.View>
+          </View>
+        )}
+      </Animated.View>
+      <Animated.View
+        pointerEvents="box-none"
+        style={[styles.body, { paddingLeft: sides.left, paddingRight: sides.right }, body]}
+      >
+        {children}
+      </Animated.View>
+    </View>
   )
 }
 
