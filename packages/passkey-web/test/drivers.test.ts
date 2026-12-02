@@ -58,6 +58,7 @@ import {
   fakePrf,
 } from "./support/fakePasskeyCeremony.js"
 import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
+import { IPADS } from "./support/iosDevices.js"
 
 /** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
@@ -1113,6 +1114,15 @@ describe("runPasskeyCreation", () => {
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
       ),
     ).toBe(true)
+  })
+
+  it("reads a zero-id platform passkey from a desktop-mode iPad as stored, as on an iPhone", async () => {
+    for (const mode of ["Safari, desktop mode", "Chrome, desktop mode"]) {
+      const userAgent = parseUserAgent(IPADS[mode]!)
+      expect(userAgent.osFamily).toBe("ios")
+      const run = await create("phone", { route: "local", aaguid: ZERO_AAGUID }, { userAgent }).run
+      expect(run.nonDiscoverable).toBeUndefined()
+    }
   })
 
   it("gives a laptop's phone five minutes to answer, and names no timeout on a phone", async () => {
