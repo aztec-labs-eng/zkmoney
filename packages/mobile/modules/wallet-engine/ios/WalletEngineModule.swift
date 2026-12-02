@@ -173,7 +173,7 @@ public final class WalletEngineModule: Module {
     /// has an `outcome`, or nil once the app has nothing to say (`AppLifecycle.describeWork`).
     Function("describeWork") { (words: WorkWords?) in
       let described = words.map {
-        ContinuedWork.Words(
+        BackgroundTask.Words(
           title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
           stalled: $0.stalled)
       }

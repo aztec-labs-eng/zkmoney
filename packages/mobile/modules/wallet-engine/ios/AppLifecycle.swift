@@ -12,11 +12,11 @@ final class AppLifecycle {
   private var pageWork: Hold?
   /// The work the app described, held as a continued processing task too, until the app says it
   /// ended.
-  private var continued: ContinuedWork?
+  private var backgroundTask: BackgroundTask?
   /// The work the app described asked iOS for that task, which it does once.
-  private var askedToContinue = false
+  private var askedForBackgroundTask = false
   /// What the Live Activity says of the work, as the app last told it, until the app says it ended.
-  private var words: ContinuedWork.Words?
+  private var words: BackgroundTask.Words?
   /// Whether the page that loaded last has heard where the app is.
   private var told = false
 
@@ -51,32 +51,32 @@ final class AppLifecycle {
 
   func pageWorkStarted() {
     if pageWork == nil { pageWork = hold("zk.money page work") }
-    continueWork()
+    startBackgroundTask()
   }
 
   /// The continued processing task outlives it until the app says how the work ended, which comes
   /// just after. A task the app says nothing more of ends as failed.
   func pageWorkEnded() {
     let away = UIApplication.shared.applicationState == .background
-    ContinuedWork.log.notice("the page's work ended, in the background: \(away)")
+    BackgroundTask.log.notice("\(WorkLogCopy.pageWorkEnded(away: away), privacy: .public)")
     pageWork?.end()
     pageWork = nil
-    guard let ending = continued else { return }
+    guard let ending = backgroundTask else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
-      guard let self, self.continued === ending, self.pageWork == nil else { return }
+      guard let self, self.backgroundTask === ending, self.pageWork == nil else { return }
       self.describedWorkEnded(nil, succeeded: false)
     }
   }
 
   /// What the Live Activity says of the work the page runs, from the app. Words that come while the
   /// page's work is held ask iOS to hold it as a continued processing task.
-  func describeWork(_ words: ContinuedWork.Words) {
+  func describeWork(_ words: BackgroundTask.Words) {
     let away = UIApplication.shared.applicationState == .background
-    ContinuedWork.log.notice(
-      "the app described step \(words.done) of \(words.total), in the background: \(away)")
+    BackgroundTask.log.notice(
+      "\(WorkLogCopy.described(done: words.done, total: words.total, away: away), privacy: .public)")
     self.words = words
-    if let continued { continued.show(words) } else { continueWork() }
+    if let backgroundTask { backgroundTask.show(words) } else { startBackgroundTask() }
   }
 
   /// The native proof ended. A page iOS suspended hears it only once the app returns, so while the
@@ -84,36 +84,36 @@ final class AppLifecycle {
   /// app, which then sends.
   func proofEnded() {
     let away = UIApplication.shared.applicationState == .background
-    ContinuedWork.log.notice("the native proof ended, in the background: \(away)")
-    guard away, let proving = words, let stalled = proving.stalled, let continued else { return }
+    BackgroundTask.log.notice("\(WorkLogCopy.proofEnded(away: away), privacy: .public)")
+    guard away, let proving = words, let stalled = proving.stalled, let backgroundTask else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
-      guard let self, self.continued === continued, self.words == proving else { return }
-      ContinuedWork.log.notice("no step followed the proof: the Live Activity says to open the app")
-      continued.show(
-        ContinuedWork.Words(
+      guard let self, self.backgroundTask === backgroundTask, self.words == proving else { return }
+      BackgroundTask.log.notice("\(WorkLogCopy.stalled, privacy: .public)")
+      backgroundTask.show(
+        BackgroundTask.Words(
           title: proving.title, subtitle: stalled, done: proving.done, total: proving.total))
     }
   }
 
   /// The app says the work it described ended: `succeeded` once it did what it set out to, with
   /// `last`, the words that say so, when it has them. The continued processing task ends with it.
-  func describedWorkEnded(_ last: ContinuedWork.Words?, succeeded: Bool) {
+  func describedWorkEnded(_ last: BackgroundTask.Words?, succeeded: Bool) {
     words = nil
-    continued?.end(succeeded: succeeded, saying: last)
-    continued = nil
-    askedToContinue = false
+    backgroundTask?.end(succeeded: succeeded, saying: last)
+    backgroundTask = nil
+    askedForBackgroundTask = false
   }
 
   /// Asks iOS, once per piece of work the app describes, to hold the page's work as a continued
   /// processing task, which only an app in front may ask for. The background time holds it
   /// whatever iOS answers.
-  private func continueWork() {
-    guard !askedToContinue, pageWork != nil, let words,
+  private func startBackgroundTask() {
+    guard !askedForBackgroundTask, pageWork != nil, let words,
       UIApplication.shared.applicationState != .background
     else { return }
-    askedToContinue = true
-    continued = ContinuedWork.start(words) { [weak self] in
+    askedForBackgroundTask = true
+    backgroundTask = BackgroundTask.start(words) { [weak self] in
       // While the background time still holds the work, its own expiry tells the page, once.
       if self?.pageWork?.ended == true { self?.tell("expired") }
     }
@@ -131,7 +131,7 @@ final class AppLifecycle {
   /// and the page hears nothing.
   func hold(_ name: String) -> Hold {
     Hold(name: name) { [weak self] in
-      if self?.continued?.running != true { self?.tell("expired") }
+      if self?.backgroundTask?.running != true { self?.tell("expired") }
     }
   }
 
