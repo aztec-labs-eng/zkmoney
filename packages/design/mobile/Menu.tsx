@@ -1,8 +1,7 @@
 import { Button, Host, Menu as SystemMenu, RNHostView, type ButtonProps } from "@expo/ui/swift-ui"
-import { accessibilityLabel } from "@expo/ui/swift-ui/modifiers"
+import { accessibilityLabel, glassEffect } from "@expo/ui/swift-ui/modifiers"
 import type { ReactElement } from "react"
 import { View } from "react-native"
-import { liquidGlassEffect } from "./glass"
 
 export interface MenuAction {
   /** The SF Symbol iOS shows beside the label. Android's menu shows the label alone, as its own menus do. */
@@ -47,7 +46,12 @@ export function Menu({ label, actions, children, glass }: MenuProps) {
             </View>
           </RNHostView>
         }
-        modifiers={[accessibilityLabel(label), ...(glass ? [liquidGlassEffect()] : [])]}
+        modifiers={[
+          accessibilityLabel(label),
+          ...(glass
+            ? [glassEffect({ glass: { variant: "regular", interactive: true }, shape: "circle" })]
+            : []),
+        ]}
       >
         {actions.map((action) => (
           <Button

@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native"
-import { liquidGlass } from "./glass"
+import { liquidGlass } from "./Glass"
 import { pressable } from "./pressable"
 import { font, radius, size } from "./tokens"
 import { themedStyles } from "./theme"

@@ -1,5 +1,5 @@
 import { Pressable, View } from "react-native"
-import { GlassButton, liquidGlass } from "./glass"
+import { Glass, liquidGlass } from "./Glass"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { opacity, radius, size, space } from "./tokens"
@@ -19,8 +19,8 @@ export interface RoundButtonProps {
   /** Something new waits behind it, such as an unread notification: a dot on its corner. */
   dot?: boolean
   /**
-   * Liquid Glass that answers the touch, as the top bar's buttons are: from iOS 26 the glass takes the place of the
-   * tile's fill, with `big`'s corners or as a circle. Earlier iOS and Android keep the fill.
+   * The tile is a `Glass` that answers the touch, as the top bar's buttons are: Liquid Glass in the tile's shape
+   * from iOS 26, and the tile's fill on earlier iOS and Android.
    */
   glass?: boolean
   /** Without it, the face of a button that wraps it, such as a `Menu`'s. */
@@ -42,34 +42,10 @@ export function RoundButton({
 }: RoundButtonProps) {
   const styles = useStyles()
   const { color } = usePalette()
-  const face = [
-    styles.round,
-    { width: diameter, height: diameter },
-    big && styles.square,
-    tone === "brand" && styles.brand,
-    disabled && styles.off,
-  ]
-  const content = (
-    <>
-      <Icon
-        name={icon}
-        size={iconSize}
-        color={tone === "brand" ? color.white : color.textPrimary}
-      />
-      {dot && <View style={styles.dot} />}
-    </>
+  const shape = [styles.round, { width: diameter, height: diameter }, big && styles.square]
+  const glyph = (
+    <Icon name={icon} size={iconSize} color={tone === "brand" ? color.white : color.textPrimary} />
   )
-  if (glass && liquidGlass)
-    return (
-      <GlassButton
-        label={label}
-        disabled={disabled}
-        cornerRadius={big ? radius[12] : undefined}
-        onPress={onPress}
-      >
-        <View style={[face, styles.onGlass]}>{content}</View>
-      </GlassButton>
-    )
   return (
     <Pressable
       accessibilityRole="button"
@@ -78,9 +54,29 @@ export function RoundButton({
       disabled={disabled}
       hitSlop={big ? 0 : space[4]}
       onPress={onPress}
-      style={({ pressed }) => [face, pressed && pressable.pressed]}
+      style={({ pressed }) =>
+        glass
+          ? pressed && !liquidGlass && pressable.pressed
+          : [
+              shape,
+              styles.tile,
+              tone === "brand" && styles.brand,
+              disabled && styles.off,
+              pressed && pressable.pressed,
+            ]
+      }
     >
-      {content}
+      {glass ? (
+        <Glass fill={color.tile} interactive style={shape}>
+          <View style={disabled && styles.off}>{glyph}</View>
+          {dot && <View style={styles.dot} />}
+        </Glass>
+      ) : (
+        <>
+          {glyph}
+          {dot && <View style={styles.dot} />}
+        </>
+      )}
     </Pressable>
   )
 }
@@ -88,13 +84,12 @@ export function RoundButton({
 const useStyles = themedStyles(({ color, gradient }) => ({
   round: {
     borderRadius: radius.full,
-    backgroundColor: color.tile,
     alignItems: "center",
     justifyContent: "center",
   },
+  tile: { backgroundColor: color.tile },
   square: { borderRadius: radius[12] },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
-  onGlass: { backgroundColor: "transparent" },
   off: { opacity: opacity.off },
   dot: {
     position: "absolute",

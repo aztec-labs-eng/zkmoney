@@ -7,4 +7,4 @@ A round tile holding an icon. At its default 44 points it is a page's back, with
 
 `dot` puts a dot on its corner when something new waits behind it, as the top bar's bell does for an unread notification.
 
-With `glass` it is a system button of Liquid Glass that answers the touch, as the top bar's scan and bell are: from iOS 26 the glass takes the place of the tile's fill, with `big`'s 12-point corners or as a circle, and earlier iOS and Android keep the fill.
+With `glass` its tile is a `Glass` that answers the touch, as the top bar's scan and bell are: Liquid Glass in the tile's shape from iOS 26, with `big`'s 12-point corners or as a circle, where the button skips its usual dimming while pressed; earlier iOS and Android keep the tile's fill. While it is off, only its icon fades, since UIKit draws no glass under a faded parent.
