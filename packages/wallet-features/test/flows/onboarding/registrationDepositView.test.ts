@@ -50,6 +50,9 @@ const BACKUP = {
   backup: { pubkey: { qx: "0x01", qy: "0x02" }, credentialId: "0x03", envelope: "0x04" },
 } satisfies Partial<PendingRegistrationRecord>
 const NON_DISCOVERABLE = { nonDiscoverable: true } satisfies Partial<PendingRegistrationRecord>
+const NON_DISCOVERABLE_BACKUP = {
+  backup: { ...BACKUP.backup, nonDiscoverable: true },
+} satisfies Partial<PendingRegistrationRecord>
 
 const record = pendingRecord({ broadcast: false })
 const nothing = { depositAdmitted: false, refunded: false, seen: 0n, deposit: undefined }
@@ -73,7 +76,7 @@ describe("the deposit detail", () => {
   })
 
   it.each<[string, Partial<PendingRegistrationRecord>]>([
-    ["a backup", BACKUP],
+    ["a backup that stores nothing", NON_DISCOVERABLE_BACKUP],
     ["a sign-up passkey that stores nothing", NON_DISCOVERABLE],
   ])(
     "holding %s, the address waits on its broadcast: publishing, never the pay block",
@@ -94,7 +97,7 @@ describe("the deposit detail", () => {
   )
 
   it.each<[string, Partial<PendingRegistrationRecord>]>([
-    ["a backup", BACKUP],
+    ["a backup that stores nothing", NON_DISCOVERABLE_BACKUP],
     ["a sign-up passkey that stores nothing", NON_DISCOVERABLE],
   ])("holding %s, a broadcast sent but not landed keeps the address withheld", (_, over) => {
     const sent = pendingRecord({ broadcast: true, ...over })
@@ -113,7 +116,7 @@ describe("the deposit detail", () => {
   it("a withheld address offers neither the pay block nor a copy, even for a short deposit", () => {
     const pay = { total: short }
     const reads = { ...nothing, seen: 1n, pay }
-    for (const over of [NON_DISCOVERABLE, BACKUP]) {
+    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
       const sent = pendingRecord({ broadcast: true, ...over })
       const held = selectRegistrationDeposit(sent, null, "reserved", {
         ...reads,
@@ -134,8 +137,20 @@ describe("the deposit detail", () => {
     expect(selectRegistrationAddressWithheld(record, undefined)).toBe(false)
   })
 
+  it("a discoverable sign-up with a discoverable backup offers its address while the job is queued", () => {
+    const sent = pendingRecord({ broadcast: true, ...BACKUP })
+    const deposit = rail("queued")
+    expect(selectRegistrationAddressWithheld(sent, deposit)).toBe(false)
+    expect(
+      selectRegistrationDeposit(sent, null, "reserved", { ...nothing, deposit }),
+    ).toMatchObject({
+      publishing: false,
+      fundingOpen: true,
+    })
+  })
+
   it("an address an older build published, with no broadcast job, is offered", () => {
-    for (const over of [BACKUP, NON_DISCOVERABLE]) {
+    for (const over of [NON_DISCOVERABLE_BACKUP, NON_DISCOVERABLE]) {
       const published = pendingRecord({ broadcast: true, ...over })
       expect(selectRegistrationAddressWithheld(published, undefined)).toBe(false)
       expect(selectRegistrationAddressWithheld(published, {})).toBe(false)
@@ -151,7 +166,7 @@ describe("the deposit detail", () => {
   it("an address whose predecessor spent the rail is never broadcast, so it waits on nothing", () => {
     const spent = pendingRecord({
       broadcast: false,
-      ...BACKUP,
+      ...NON_DISCOVERABLE_BACKUP,
       replaced: { sipaAddress: record.sipaAddress, refunded: false, broadcastSpent: true },
     })
     expect(selectRegistrationAddressWithheld(spent, undefined)).toBe(false)
