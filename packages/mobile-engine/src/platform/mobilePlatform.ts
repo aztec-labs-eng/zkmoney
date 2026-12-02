@@ -60,7 +60,6 @@ function pageErrors(usage: Pick<Usage, "report">, origin: string): PlatformError
     logoutFailed: (error) => log.error(`sign-out failed: ${toFailure(error).code}`),
     passkeyMismatch: () => new WalletError("passkey.unasked", "another passkey answered"),
     report: (error, context) => log.error(`${context}: ${toFailure(error).code}`),
-    notice: ({ title }) => log.warn(title),
     send: (report) => usage.report({ ...report, origin }),
     message: (error) => toFailure(error).code,
     words: () => undefined,
