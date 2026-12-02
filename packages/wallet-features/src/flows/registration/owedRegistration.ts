@@ -8,12 +8,10 @@ import {
   type Page,
   type PendingRegistrationRecord,
   type ReadonlyStore,
-  type RegistrationAskFacts,
   type RegistrationRecovery,
   type RegistrationTerms,
 } from "@obsidion/front-core/headless"
 import { admittedIn } from "../../registration/admission"
-import { signedWithoutSchedule } from "../../registration/registrationAsk"
 import {
   openRegistration,
   type OpenRegistration,
@@ -24,8 +22,8 @@ export interface OwedRegistration {
   record: PendingRegistrationRecord
   /**
    * The registration needs attention the deposit screen cannot give: a stalled publish, a refund, a
-   * funded admission, a ticket sign-up, or paused registrations that price nothing to ask. The
-   * pending step resolves it first.
+   * funded admission or a ticket sign-up. The pending step resolves it first. Paused registrations
+   * stay the deposit screen's, which shows its target paused.
    */
   needsCheck: boolean
 }
@@ -42,20 +40,17 @@ export function owedRegistration(
     stalled: boolean
     admitted: boolean
     refunded: boolean
-    /** Registrations are paused: the terms leave the price to a deployment that prices none. */
-    paused: boolean
   },
 ): OwedRegistration | null {
   if (!record) return null
-  const { terms, stalled, admitted, refunded, paused } = reads
+  const { terms, stalled, admitted, refunded } = reads
   const needsCheck =
     // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
     stalled ||
     // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
-    refunded ||
-    paused
+    refunded
   return { record, needsCheck }
 }
 
@@ -80,8 +75,6 @@ export function selectDepositEntry(
 
 export type OwedRegistrationReads = OpenRegistrationReads & {
   registrationRecovery: Pick<RegistrationRecovery, "refunded">
-  /** The open registration's ask facts, which hold the schedule a claim signed without one reads. */
-  registrationAsk: ReadonlyStore<RegistrationAskFacts | null>
   page: Pick<Page, "wallClock" | "platform">
 }
 
@@ -92,18 +85,11 @@ export type OwedRegistrationReads = OpenRegistrationReads & {
 export function owedRegistrationStore(
   own: OwedRegistrationReads,
 ): ReadonlyStore<OwedRegistration | null> {
-  const { registrations, sipaDeposits, withdrawals, identity, page, registrationAsk } = own
+  const { registrations, sipaDeposits, withdrawals, identity, page } = own
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [
-      registrations.view,
-      sipaDeposits.view,
-      withdrawals.list,
-      identity,
-      page.wallClock,
-      registrationAsk,
-    ],
-    ({ records }, deposits, _list, _identity, now, facts) => {
+    [registrations.view, sipaDeposits.view, withdrawals.list, identity, page.wallClock],
+    ({ records }, deposits, _list, _identity, now) => {
       const record = owedRecord(openRegistration(own))
       if (!record) return null
       const terms = claimRecord(records, record.account, record.tag)?.terms ?? null
@@ -113,10 +99,6 @@ export function owedRegistrationStore(
         stalled: !record.broadcast && registrationUiState(record, now) === "escalated",
         admitted: admittedIn(rules, deposits, record),
         refunded: own.registrationRecovery.refunded(record),
-        paused:
-          signedWithoutSchedule(terms) &&
-          facts?.record.sipaAddress === record.sipaAddress &&
-          facts.chainSchedule === null,
       }
       return owedRegistration(record, reads)
     },

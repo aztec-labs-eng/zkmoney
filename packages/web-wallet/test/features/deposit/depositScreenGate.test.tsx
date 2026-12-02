@@ -56,7 +56,32 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
   )
 })
 
+// The deployment's schedule as read on L1; `pricesNothing` reads a deployment that prices none.
+const pricesNothing = vi.hoisted(() => ({ on: false }))
+vi.mock(
+  "../../../../front-core/src/engine/registration/registrationPricing",
+  async (importOriginal) => {
+    const own = await importOriginal<
+      typeof import("../../../../front-core/src/engine/registration/registrationPricing")
+    >()
+    return {
+      ...own,
+      chainPricing: (page: Parameters<typeof own.chainPricing>[0]) => {
+        const reads = own.chainPricing(page)
+        return {
+          sweepFee: () => (pricesNothing.on ? Promise.resolve(1n) : reads.sweepFee()),
+          schedule: () =>
+            pricesNothing.on ? Promise.resolve({ min: 0n, fee: 0n }) : reads.schedule(),
+        }
+      },
+    }
+  },
+)
+
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
+const { REGISTRATIONS_PAUSED_NOTICE } = await import(
+  "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+)
 const { backToMethod, openDepositSheet } = await import("../../support/depositFlow")
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
@@ -175,6 +200,7 @@ describe("DepositScreen — claiming gate", () => {
   let check: ReturnType<typeof provideFakeDepositRail>
   beforeEach(() => {
     vi.clearAllMocks()
+    pricesNothing.on = false
     held.mockResolvedValue(0n)
     check = provideFakeDepositRail({
       addresses: () => ["0xdeadbeef", `0x${"5a".repeat(20)}`, "0xfeedbeef"],
@@ -278,6 +304,25 @@ describe("DepositScreen — claiming gate", () => {
 
     expect(container.querySelector("[data-testid='deposit-claiming']")).toBeNull()
     expect(navigate).not.toHaveBeenCalledWith("/claim/alice")
+  })
+
+  it("shows paused registrations on the deposit screen instead of sending them to the pending step", async () => {
+    pricesNothing.on = true
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId })
+    // A claim signed without a schedule leaves the price to the deployment, which prices none.
+    await saveTerms({ deadline: Math.floor(Date.now() / 1000) + 3600 })
+    await render()
+    await dismissDisclaimer()
+
+    const paused = () => container.querySelector("[data-testid='deposit-paused-status']")
+    await vi.waitFor(() => expect(paused()?.textContent).toContain(REGISTRATIONS_PAUSED_NOTICE))
+    expect(paused()?.textContent).toContain("Activation is paused")
+    expect(container.querySelector("[data-testid='deposit-claiming']")).toBeNull()
+    expect(coinRow()).toBeNull()
+    expect(document.querySelector("[data-testid='deposit-address']")).toBeNull()
+    expect(document.querySelector("[aria-label='Deposit address QR code']")).toBeNull()
+    expect(navigate).not.toHaveBeenCalledWith("/claim/alice")
+    expect(depositAddress).not.toHaveBeenCalled()
   })
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {

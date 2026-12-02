@@ -2,8 +2,8 @@
  * The owed registration runs headless over what its hooks read: only a record still owed its
  * deposit is owed, and the deposit screen hands it to the pending step's check only while it needs
  * attention: a ticket signup funds it, its publish stalled, an admitting deposit reached a funded
- * record, a refund took the deposit back, or paused registrations price nothing to ask. A lapsed
- * quote or one signed without a schedule stays the deposit screen's.
+ * record, or a refund took the deposit back. A lapsed quote, one signed without a schedule, and paused
+ * registrations stay the deposit screen's.
  */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
@@ -22,7 +22,6 @@ const reads = {
   stalled: false,
   admitted: false,
   refunded: false,
-  paused: false,
 }
 
 describe("owedRecord", () => {
@@ -64,7 +63,6 @@ describe("owedRegistration", () => {
     ["a ticket signup", { terms: terms({ paylinkFunded: true, paylinkId: "link" }) }],
     ["a stalled publish", { stalled: true }],
     ["a refunded deposit", { refunded: true }],
-    ["paused registrations", { paused: true }],
   ])("hands %s to the pending step's check", (_, over) => {
     expect(owedRegistration(record, { ...reads, ...over })).toMatchObject({
       needsCheck: true,

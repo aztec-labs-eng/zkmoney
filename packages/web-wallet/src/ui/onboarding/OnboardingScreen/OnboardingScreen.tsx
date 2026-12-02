@@ -513,7 +513,6 @@ export function OnboardingScreen({
     if (replaceUnfunded) return copy.pendingBody.replaceUnfunded
     if (quoteMismatch) return copy.pendingBody.quoteMismatch
     if (quoteExpired) return fmt(copy.pendingBody.expired, tag)
-    if (registrationsPaused) return fmt(copy.pendingBody.paused, tag)
     if (linkBurnOut && !paylinkStashed) return fmt(copy.pendingBody.sweeping, tag)
     if (awaitingDeposit && paylinkStashed) return fmt(copy.pendingBody.paylink, tag)
     if (awaitingDeposit) return fmt(copy.pendingBody.awaiting, tag)
@@ -1082,14 +1081,6 @@ export function OnboardingScreen({
           }
           notices={
             <>
-              {registrationsPaused && (
-                <>
-                  <p className={styles.feedback} data-testid="registrations-paused">
-                    {REGISTRATIONS_PAUSED_NOTICE}
-                  </p>
-                  <p className={styles.feedback}>{checkNote}</p>
-                </>
-              )}
               {gateState.kind === "awaiting-action" && (
                 <GateStep state={gateState} onPick={flow.warn} onCancel={flow.cancelPendingGate} />
               )}
@@ -1135,7 +1126,6 @@ export function OnboardingScreen({
               )}
               {paylinkPending && !ticketBlocked && <p className={styles.feedback}>{checkNote}</p>}
               {record &&
-                !registrationsPaused &&
                 !quoteMismatch &&
                 !replaceUnfunded &&
                 !depositAdmitted &&

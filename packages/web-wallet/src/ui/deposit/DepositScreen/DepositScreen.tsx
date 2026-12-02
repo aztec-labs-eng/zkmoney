@@ -30,6 +30,8 @@ import {
   Spinner,
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
+import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import noticeCopy from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/SecureNameNoticeCard.copy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
 import { useAnalytics } from "../../../lib/analytics"
@@ -311,8 +313,10 @@ function DepositScreenBody({
   const generating = !!handedOut.running || heldBack
   const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
-  // Nothing copies, scans or funds an address that waits on its broadcast.
   const withheld = !!shown?.withheld
+  const paused = !!shown?.paused
+  // Nothing copies, scans or funds an address that waits on its broadcast or on paused registrations.
+  const unoffered = withheld || paused
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [infoOpen, setInfoOpen] = useState(true)
@@ -420,7 +424,7 @@ function DepositScreenBody({
       ? formatUnits(target.fee, settlement.decimals)
       : undefined
     : fee
-  const ready = !!shown && !withheld && !generating && fee != null
+  const ready = !!shown && !unoffered && !generating && fee != null
   const qrToken = token.address
   // A swapped token is converted into its row's token before the portal credits it.
   const swap = token.swapped
@@ -722,7 +726,7 @@ function DepositScreenBody({
         data-testid="deposit-connect-link"
         // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
         disabled={
-          !offering || fee == null || (claiming && !target) || (owed && !tagConfirmed) || withheld
+          !offering || fee == null || (claiming && !target) || (owed && !tagConfirmed) || unoffered
         }
         onClick={() => {
           if (!canFund) {
@@ -817,7 +821,14 @@ function DepositScreenBody({
       </div>
     </div>
   )
-  const shownCoin = (!owed || tagConfirmed) && !claimingBlock && !holdBlock
+  // Paused registrations ask for nothing: no coin to pick and no address to send to.
+  const pausedBlock = paused && (
+    <div className="ww-deposit__unresolved" role="status" data-testid="deposit-paused-status">
+      <b>{noticeCopy.deposit.title.paused}</b>
+      <p>{REGISTRATIONS_PAUSED_NOTICE}</p>
+    </div>
+  )
+  const shownCoin = (!owed || tagConfirmed) && !claimingBlock && !holdBlock && !pausedBlock
 
   /** In the deposit modal the sheet goes back to the step before it and closes the modal. */
   type InFlow = {
@@ -834,6 +845,7 @@ function DepositScreenBody({
       paymentUri={paymentUri}
       publishing={!!shown?.publishing}
       withheld={withheld}
+      paused={paused}
       creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
       canCopy={ready}
       copied={screen.copied}
@@ -1144,7 +1156,7 @@ function DepositScreenBody({
               </button>
             )
           }
-          status={claimingBlock || holdBlock || undefined}
+          status={claimingBlock || holdBlock || pausedBlock || undefined}
           canContinue={shownCoin && offering && !(busy && !shown)}
           onContinue={() => openSheet(token)}
           onClose={closeFlow}
@@ -1349,9 +1361,9 @@ function DepositScreenBody({
             }
             account={balanceAccount(entry.saved, l1.account)}
             intent={entry.intent}
-            fundReady={fee != null && !(claiming && !target) && !withheld}
+            fundReady={fee != null && !(claiming && !target) && !unoffered}
             addressReady={!(busy && !shown)}
-            status={claimingBlock || holdBlock || undefined}
+            status={claimingBlock || holdBlock || pausedBlock || undefined}
             privacyRows={
               <>
                 {feeRow}
@@ -1408,7 +1420,7 @@ function DepositScreenBody({
           {depositCopy.title}
         </GradientText>
 
-        {claimingBlock || holdBlock || (
+        {claimingBlock || holdBlock || pausedBlock || (
           <>
             <div className="ww-deposit__fields">
               {owed && (

@@ -4,7 +4,7 @@
  * for the deposit at the address it shows, and on the tick both stop. An address withheld until its
  * broadcast lands is still the target, withheld, never a case for the pending step's check.
  */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
@@ -25,7 +25,10 @@ import {
   type PendingRegistrationRecord,
   type WalletIdentity,
 } from "@obsidion/front-core/headless"
-import { owedRegistrationStore } from "../../../src/flows/registration/owedRegistration"
+import {
+  owedRegistrationStore,
+  selectDepositEntry,
+} from "../../../src/flows/registration/owedRegistration"
 import { registrationDepositTarget } from "../../../src/flows/registration/registrationDepositTarget"
 import type { AdmissionRules } from "../../../src/registration/admission"
 import { signedWithoutSchedule } from "../../../src/registration/registrationAsk"
@@ -127,7 +130,6 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
     sipaDeposits,
     withdrawals,
     registrationRecovery: { refunded: () => false },
-    registrationAsk: facts,
     page,
   })
   const target = registrationDepositTarget({
@@ -160,6 +162,19 @@ describe("registrationDepositTarget", () => {
     expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: true })
     await job("landed")
     expect(target.get()?.address).toMatchObject({ address: SIPA, withheld: false })
+    unsubscribe()
+  })
+
+  it("keeps a paused registration the deposit sheet's, paused, with no ask", async () => {
+    const { owed, target, unsubscribe } = await world({ terms: { deadline: DEADLINE } })
+    // The deployment's schedule is read only while a surface watches the target.
+    const unwatch = target.subscribe(() => {})
+    await vi.waitFor(() => expect(target.get()?.address).toMatchObject({ paused: true }))
+    const owing = owed.get()
+    expect(owing).toMatchObject({ needsCheck: false })
+    expect(selectDepositEntry(owing, owing!.record, true)).toBe(true)
+    expect(target.get()).toMatchObject({ address: { address: SIPA }, ask: undefined })
+    unwatch()
     unsubscribe()
   })
 })

@@ -152,8 +152,8 @@ function BannerLoader({ testId }: { testId?: string }) {
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
  * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
- * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
- * lead to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
+ * waiver note. Paused registrations are a banner that opens the deposit sheet, which shows them
+ * paused; an unpublished address is a banner that leads to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
  * also publishes its address. Once funds are in it reads as claiming until the name registers.
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
@@ -448,7 +448,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={fmt(copy.activateLabel, { tag: record.tag })}
-      onClick={() => navigate(`/claim/${record.tag}`)}
+      onClick={() =>
+        paused ? session.page.depositSheet.set(true) : navigate(`/claim/${record.tag}`)
+      }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
