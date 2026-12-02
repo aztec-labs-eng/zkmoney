@@ -25,7 +25,7 @@ zk.money works with a passkey saved in:
   reach a Samsung Pass passkey through the QR code, so expect to open your wallet with it on the
   phone.
 - a YubiKey 5, Trezor or Ledger security key (a Ledger's passkey is reached only by typing your
-  account name on the sign-in screen: it does not appear under **Show passkeys**)
+  tag on the sign-in screen: it does not appear under **Show passkeys**)
 
 It refuses other passkey managers, such as Bitwarden, Proton Pass, LastPass or Windows Hello.
 zk.money has not tested that they give the same secret key on every device, and a secret key that
@@ -33,6 +33,10 @@ changes would lock you out of your wallet.
 
 A password manager syncs your passkey to your other devices, and that sync is your backup. A
 security key holds the only copy: lose the key and you lose the wallet.
+
+**Settings > Passkeys** rates how well your account survives losing a passkey: **Poor** when your
+only passkey stays on one device, such as a security key; **Good** when your only passkey syncs
+through a password manager; **Excellent** when your account has two or more passkeys.
 
 ## <span id="reaching-your-passkey"></span>Reaching your passkey
 

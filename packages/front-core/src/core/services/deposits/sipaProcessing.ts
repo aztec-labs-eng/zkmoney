@@ -115,7 +115,7 @@ export function nextSipaSweepBlocker(
 export function sipaReasonShown(
   state: SipaProcessingState | undefined,
   record: Pick<SipaDeposit, "phase" | "startTime" | "sweepTxHash" | "republishAskedAt">,
-  now: number = Date.now(),
+  now: number,
 ): state is SipaProcessingState {
   if (!state) return false
   const kind = state.reason.kind

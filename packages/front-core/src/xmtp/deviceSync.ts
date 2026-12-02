@@ -15,16 +15,14 @@
  * These are best-effort and never throw. The `local` env has no history server.
  */
 
+import { bestEffort } from "@obsidion/core/errors"
+
 export interface DeviceSyncPort {
   readonly installationId?: string | null
   sendSyncRequest(): Promise<void>
   sendSyncArchive(pin: string): Promise<void>
   processSyncArchive(pin?: string): Promise<void>
   syncAllDeviceSyncGroups(): Promise<unknown>
-}
-
-export interface DeviceSyncLogger {
-  warn(message: string, ...args: unknown[]): void
 }
 
 export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
@@ -34,33 +32,24 @@ export const ARCHIVE_PUBLISH_INTERVAL_MS = 15 * 60_000
  * are older than anything live, so an advanced cursor would skip them. An import that lands after
  * the driver started needs the driver's `requestHistoryReplay`.
  */
-export async function importHistory(port: DeviceSyncPort, log: DeviceSyncLogger): Promise<void> {
-  try {
-    await port.syncAllDeviceSyncGroups()
-    await port.processSyncArchive()
-  } catch (err) {
-    log.warn("[xmtp deviceSync] archive import skipped", err)
-  }
+export async function importHistory(port: DeviceSyncPort): Promise<void> {
+  await bestEffort(
+    "messaging.failed",
+    port.syncAllDeviceSyncGroups().then(() => port.processSyncArchive()),
+  )
   // This only sends the request. startHistoryImporter handles replies that arrive later.
-  try {
-    await port.sendSyncRequest()
-  } catch (err) {
-    log.warn("[xmtp deviceSync] sync request failed", err)
-  }
+  await bestEffort("messaging.failed", port.sendSyncRequest())
 }
 
 /** Push an archive now and every `intervalMs`; returns the stop function. */
 export function startArchivePublisher(
   port: DeviceSyncPort,
-  log: DeviceSyncLogger,
   intervalMs = ARCHIVE_PUBLISH_INTERVAL_MS,
 ): () => void {
   // ponytail: full-history archive each time; add a time window if it grows past what the
   // history server tolerates (browser-sdk takes no startNs/endNs yet).
   const publish = () =>
-    port
-      .sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`)
-      .catch((err) => log.warn("[xmtp deviceSync] archive push failed", err))
+    bestEffort("messaging.failed", port.sendSyncArchive(`${archivePinPrefix(port)}${Date.now()}`))
   void publish()
   const timer = setInterval(publish, intervalMs)
   return () => clearInterval(timer)
@@ -77,22 +66,13 @@ function archivePinPrefix(port: DeviceSyncPort): string {
  * (listAvailableArchives) panics in wasm on every call, as its archive timestamps exceed what a
  * JavaScript number holds (xmtp/libxmtp, bindings/wasm/src/device_sync.rs).
  */
-export function startHistoryImporter(
-  port: DeviceSyncPort,
-  log: DeviceSyncLogger,
-  intervalMs = 5_000,
-): () => void {
+export function startHistoryImporter(port: DeviceSyncPort, intervalMs = 5_000): () => void {
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const poll = async (): Promise<void> => {
-    try {
-      await port.syncAllDeviceSyncGroups()
-    } catch (err) {
-      log.warn("[xmtp deviceSync] history refresh failed", err)
-    } finally {
-      // Schedule after completion so slow syncs never overlap or build up a queue.
-      if (!stopped) timer = setTimeout(() => void poll(), intervalMs)
-    }
+    await bestEffort("messaging.failed", port.syncAllDeviceSyncGroups())
+    // Schedule after completion so slow syncs never overlap or build up a queue.
+    if (!stopped) timer = setTimeout(() => void poll(), intervalMs)
   }
   void poll()
   return () => {

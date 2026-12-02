@@ -19,12 +19,13 @@ export interface StrictRecords<R> {
   get(key: string): Promise<R | null>
   /**
    * Read-modify-write under `key` in one step, so a change decided over a stale copy is never
-   * written. `change` returns null to leave the record as it is. Resolves to what the store holds
-   * afterwards.
+   * written. `change` returns the next record, `null` to remove the record, or `undefined` to leave
+   * it as it is. Resolves to what the store holds afterwards, and whether the change applied.
    */
-  update(key: string, change: (current: R | null) => R | null): Promise<R | null>
-  /** Drops the record only while it still passes `when`, read in the removing write. */
-  removeIf(key: string, when: (current: R) => boolean): Promise<boolean>
+  apply(
+    key: string,
+    change: (current: R | undefined) => R | null | undefined,
+  ): Promise<{ held: R | null; applied: boolean }>
 }
 
 export function strictRecords<R>(
@@ -69,25 +70,21 @@ export function strictRecords<R>(
       await readable()
       return (await store.get(key.toLowerCase())) ?? null
     },
-    async update(key, change) {
+    async apply(key, change) {
       await readable()
-      let held: R | null = null
-      await store.apply(key.toLowerCase(), (current) => {
-        const next = change(current ?? null)
-        // A record the decoder would refuse is never saved: the write rejects instead.
-        if (next) spec.check(decodeRecord(encodeRecord(next)), key.toLowerCase())
-        held = next ?? current ?? null
-        return next ?? undefined
-      })
-      return held
-    },
-    async removeIf(key, when) {
-      await readable()
+      const id = key.toLowerCase()
       return db.write(async (w) => {
-        const current = await store.get(key.toLowerCase(), w)
-        if (current === undefined || !when(current)) return false
-        await store.remove(key.toLowerCase(), w)
-        return true
+        const current = await store.get(id, w)
+        const next = change(current)
+        if (next === undefined) return { held: current ?? null, applied: false }
+        if (next === null) {
+          if (current !== undefined) await store.remove(id, w)
+          return { held: null, applied: true }
+        }
+        // A record the decoder would refuse is never saved: the write rejects instead.
+        spec.check(decodeRecord(encodeRecord(next)), id)
+        await store.apply(id, () => next, w)
+        return { held: next, applied: true }
       })
     },
   }

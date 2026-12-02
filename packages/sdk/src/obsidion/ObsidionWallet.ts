@@ -46,6 +46,7 @@ import {
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { alphaPasskeySet } from "./alpha/account/alphaPasskeySet.js"
 import { nodeRefusal } from "./TxRejectedError.js"
+import { sponsorshipRefusal } from "./sponsorshipRefusal.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import {
   collectOffchainEffects,
@@ -658,14 +659,17 @@ export class ObsidionWallet extends BaseWallet {
    * Two legs in parallel, merged back into call order: leading public-static calls go straight to
    * `node.simulatePublicCalls`; the rest run through the stub-account entrypoint with the sender's
    * class overridden, so PXE skips kernels. Authwits pass through unchecked (the stub's
-   * `verify_private_authwit` always returns valid).
+   * `verify_private_authwit` always returns valid). A batch the ClaimFPC refuses to sponsor fails
+   * with the refusal's code.
    */
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
-    return this.readStepped(() => this.simulateTxAssumingSynced(executionPayload, opts))
+    return this.readStepped(() => this.simulateTxAssumingSynced(executionPayload, opts)).catch(
+      (err: unknown) => this.refusalOr(executionPayload, err),
+    )
   }
 
   /** `simulateTx` without the entry sync. The caller owns freshness. */
@@ -1076,15 +1080,25 @@ export class ObsidionWallet extends BaseWallet {
    * Waits its turn on the prover, which holds the anchor pin for the send's whole life. A second
    * send that started inside that window would re-select the notes the first is spending, and the
    * chain would reject it with "Existing nullifier". A send must not start another send.
+   *
+   * A batch the ClaimFPC refuses to sponsor fails with the refusal's code.
    */
   override sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     opts: SendTxOptions<W>,
   ): Promise<SendReturn<W>> {
-    return this.prover.turn(async (progress) => {
-      await this.lastSendIncluded(progress)
-      return this.sendPinned(executionPayload, opts, progress)
-    })
+    return this.prover
+      .turn(async (progress) => {
+        await this.lastSendIncluded(progress)
+        return this.sendPinned(executionPayload, opts, progress)
+      })
+      .catch((err: unknown) => this.refusalOr(executionPayload, err))
+  }
+
+  /** `err` as the ClaimFPC's refusal to sponsor `payload` when it is one, and as it is otherwise. */
+  private async refusalOr(payload: ExecutionPayload, err: unknown): Promise<never> {
+    const contracts = this.contractServiceFactory && this.contractService
+    throw (await sponsorshipRefusal(payload, err, contracts)) ?? err
   }
 
   /**

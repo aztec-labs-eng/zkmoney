@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, Page, PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -32,6 +32,7 @@ import {
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
@@ -42,7 +43,7 @@ import {
 } from "../config/features"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { errorMessage } from "../errors/catalog"
-import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
@@ -53,15 +54,7 @@ import {
   sameManagerRefused,
   securityKeyWithoutPrf,
 } from "../platform/auth/backupCreation"
-import { SessionChangedError } from "../platform/auth/sessionErrors"
-import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-  isDesktopL1SubmitActive,
-  submitViaDesktopBridge,
-} from "../platform/desktopBridge"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
@@ -80,7 +73,6 @@ import { servesAnotherAccount, stopSession, type CurrentSession } from "../sessi
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
@@ -92,6 +84,7 @@ import { WalletError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
+  report: PlatformErrors["report"],
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
@@ -156,14 +149,13 @@ export function browserHost(
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
-        showReportableError(error, "identity:logout", {
-          message: logoutCopy.failed,
-          ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
-        }),
-      sessionChanged: () => new SessionChangedError(),
+        report(
+          new WalletError("identity.logoutFailed", toFailure(error).detail, { cause: error }),
+          "identity:logout",
+          retry ? { retry: { label: logoutCopy.retry, run: retry } } : {},
+        ),
       passkeyMismatch: () => new PasskeyMismatchError(),
-      report: (error, context, options) => showReportableError(error, context, options),
-      notice: (notice) => showErrorModal(notice),
+      report,
       send: (report) =>
         sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
       message: (error) => errorMessage(error),
@@ -231,10 +223,5 @@ export function browserL1Exits(
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
     helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
     helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
-    isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
-    isTransferRefused: (error): error is Error =>
-      error instanceof DesktopRecheckTimeoutError ||
-      error instanceof DesktopBridgeUpdateRequiredError ||
-      error instanceof DesktopSendOpenError,
   }
 }

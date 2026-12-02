@@ -40,6 +40,14 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
+  # ZKM-2391: the Passkeys dialog's "Check again" button kept re-rendering, so its click in addBackup timed out after
+  # 60 s, on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e. Remove this entry
+  # once the deflake finds why the dialog re-renders the button.
+  - regex: 'web-wallet e2e/onboarding/backup-recovery\.spec\.ts'
+    error_regex: 'getByRole\(''button'', \{ name: ''Check again'' \}\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*sirasistant]
   # ZKM-2168: the recovered-wallet Savings spec failed in CI on a PR that does not touch Savings, and passed on the PR
   # below it with the same Savings code. Add an error_regex once the CI log is read; remove this entry when ZKM-2168 is fixed.
   - regex: 'scripts/run_test\.sh packages/web-wallet e2e/savings/balances\.spec\.ts'
@@ -65,10 +73,19 @@ tests:
   # ZKM-2384: the Account setup sheet did not move on after a press, on two CI3 runs of #4894, which changes only
   # ObsidionWallet.sendTx. consent.spec.ts stayed on "Create your passkey" after Continue (CI3 774ce3a5b94fbb3b), and
   # laptop-creation.spec.ts stayed on the refused card after "Choose another" (CI3 16fd39c673ecc57d). main fixed the
-  # card's height ease that moves content under a press in #4908 (ZKM-2390). Remove this entry once a sync brings #4908
-  # into the mobile branch.
+  # card's height ease that moves content under a press in #4908 (ZKM-2390), but #4848's run after it still stalled on
+  # signup-ready-continue (main's ZKM-2384 entry below). Remove this entry with that one, once the deflake finds why the
+  # sheet stalled.
   - regex: 'web-wallet e2e/onboarding/(consent|laptop-creation)\.spec\.ts'
     error_regex: 'waiting for getByTestId\(''(signup-ready-continue|phone-steps-continue)''\)'
     retry: true
     channel: *ci_channel
     owners: [*Cheetah0x]
+  # ZKM-2384: the laptop case stayed on "Create your passkey" after Continue, and its passkey-ready card never showed in
+  # 180 s, on one CI run of #4848 (CI3 cd5b11bc06beaa19). The same onboarding code passed it on #4835, #4853 and main.
+  # Remove this entry once the deflake finds why the sheet stalled.
+  - regex: 'web-wallet e2e/onboarding/passkey-policy\.spec\.ts'
+    error_regex: 'waiting for getByTestId\(''signup-ready-continue''\)'
+    retry: true
+    channel: *ci_channel
+    owners: [*Thunkar]

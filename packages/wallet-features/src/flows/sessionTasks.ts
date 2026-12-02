@@ -3,14 +3,13 @@
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
-import type { LazySyncTarget } from "@obsidion/sdk"
+import { RAIL_REGISTERED, type LazySyncTarget } from "@obsidion/sdk"
 import {
   WalletSyncCoordinator,
   balanceScope,
   createTagForwardResolver,
   claimSponsorRail,
   createWalletSyncSource,
-  RAIL_REGISTERED,
   transferScan,
   type RegistryTagResolution,
   type FeeSponsor,
@@ -138,6 +137,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
           contractService,
         }),
         db,
+        now: deps.page.now,
         transactionStore: transfers,
         operations,
         tags: createTagForwardResolver(reads.resolveTag),
@@ -164,6 +164,7 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
       secretKey: reads.secretKey,
       endpointScope: reads.endpointScope,
       linkFor: reads.linkFor,
+      now: deps.page.now,
     }),
     wake,
   )

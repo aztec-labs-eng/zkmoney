@@ -250,6 +250,23 @@ describe("TransferEventScanner", () => {
     expect(h.listIncoming).toHaveBeenLastCalledWith(100 - TRANSFER_SCAN_REORG_MARGIN, 101)
   })
 
+  it("logs an event whose ingest is deferred with its hash", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const h = harness({
+      events: [event()],
+      resolve: async () => {
+        throw new Error("registry down")
+      },
+    })
+    await h.pass()
+    expect(h.adds).toHaveLength(0)
+    expect(warn).toHaveBeenCalledWith(
+      "[scan.incomplete]",
+      expect.objectContaining({ code: "scan.incomplete", detail: "0x" + "01".repeat(32) }),
+    )
+    warn.mockRestore()
+  })
+
   it("skips a Transfer whose hash a paylink row already holds", async () => {
     // The paylink escrow pays its claimant with the same token `transfer`, so a claim lands here
     // as an ordinary incoming Transfer. Matching only send/receive rows would file it twice.

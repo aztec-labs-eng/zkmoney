@@ -31,9 +31,7 @@ import {
 } from "@obsidion/web-ds"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
-import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
-import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { writeClipboard } from "../../parts/hooks"
 import { shortL1Addr, tokenFigure, usdFigure } from "../../parts/format"
@@ -173,15 +171,6 @@ const DEPOSIT_INFO_POINTS: OneTimeAddressPoint[] = [
 const defaultCoin = (tokens: DepositTokens) =>
   tokens.offered.find((t) => t.address === tokens.settlement.address) ?? tokens.offered[0]!
 
-/** Map raw errors to something a user can act on (esp. the stale-identity resolve revert). */
-function friendlyError(e: unknown): string {
-  const msg = errorMessage(e)
-  if (/UserNotFound|User not found/i.test(msg)) {
-    return depositCopy.userNotFound
-  }
-  return errorCopy(e) ?? msg
-}
-
 /**
  * Deposit: pick a coin, then a sheet hands out a single-use SIPA address for THIS wallet's
  * `<tag>.<ensDomain>` to copy or scan, or funds it from a connected wallet. Anything sent there is
@@ -282,7 +271,6 @@ function DepositScreenBody({
         demoDepositAddress: session.demoDepositAddress,
         prover: session.page.prover.state,
         holds: session.unresolvedSends.view,
-        friendlyError,
         // Over Home the flow opens at once; on the page a card opens it. A registration skips the
         // privacy step. The default pick, when Main offers it: a pinned product row is never offered.
         initial: depositScreenStart(start, {
@@ -614,12 +602,12 @@ function DepositScreenBody({
 
   // `l1.connect` only opens the wallet picker; the account lands later, so the click that asked to
   // fund would otherwise stop at "Wallet connected" and need a second one. A successful pick cannot
-  // close the picker ahead of its account: wagmi stores the connection before RainbowKit reacts.
+  // close the picker ahead of its account: wagmi stores the connection before RainbowKit closes it,
+  // and the L1 wallet hears of the close after RainbowKit's render.
   const latestScreen: DepositScreenInputs = {
     startKey,
     clearStart: () => navigate(".", { replace: true, state: null }),
     bridgeMode,
-    pickerShown: l1.pickerShown,
     resume: (kind, saved) =>
       kind === "pick" ? steps.entry({ intent: "wallet" }) : beginWallet(kind, saved),
     watching: !!qrToken && !(import.meta.env.DEV && demoMode.active()),

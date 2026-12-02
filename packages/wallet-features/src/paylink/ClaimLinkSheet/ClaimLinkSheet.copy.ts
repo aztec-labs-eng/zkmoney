@@ -1,7 +1,6 @@
 const copy = {
   notClaimable: "This link is not currently claimable",
   statusFailed: "Could not check the link's status: {reason}",
-  unknownFailure: "Something went wrong",
   claimFailed: "Claim failed",
   claiming: "Claiming",
   registering: "Registering @{tag}",

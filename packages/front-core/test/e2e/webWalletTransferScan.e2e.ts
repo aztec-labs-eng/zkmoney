@@ -86,6 +86,7 @@ describe("web-wallet chain-native receive (real sandbox, scanner-driven)", () =>
     registry.set("mallory", bob.getAddress().toString())
 
     scanner = new TransferEventScanner({
+      now: () => Date.now(),
       source: createTransferEventSource({
         wallet: sandbox.wallet,
         tokenAddress: tokenService.tokenAddress.toString(),

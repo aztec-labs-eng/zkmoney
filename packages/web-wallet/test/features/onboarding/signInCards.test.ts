@@ -1,5 +1,6 @@
 // @vitest-environment node
 // The sign-in cards a browser earns: a Windows manager's advice, and an app's built-in browser.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import { DeviceBoundPasskeyError, NoPrfError } from "@obsidion/passkey-web"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
@@ -35,7 +36,7 @@ const UA = {
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 370.0.0.0.0 (iPhone15,2; iOS 18_5; en_US; en; scale=3.00; 1179x2556; 000000000)",
 }
 const platform = {
-  ...browserHost(currentSession(), testAnalytics()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   authErrors: browserAuthErrors,
 }
 const classify = (e: unknown, kind: SignInKind = "enter") =>

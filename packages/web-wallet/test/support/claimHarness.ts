@@ -108,6 +108,7 @@ export function claimHarness(session: Session, tag = "demo") {
       env: ENV,
       masterSecret: new Fr(123n),
       l2Address: L2,
+      now: Date.now,
       accountService: { signDomain: h.sign },
       beneficiary: OWNER,
       scheduleFee: async () => 0n,

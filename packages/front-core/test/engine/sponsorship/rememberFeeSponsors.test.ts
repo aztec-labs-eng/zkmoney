@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 
-import type { ClaimSponsorContext } from "@obsidion/sdk"
-import { RAIL_REGISTERED, RAIL_VOUCHER } from "../../../src/engine/sponsorship/rails"
+import { RAIL_REGISTERED, RAIL_VOUCHER, type ClaimSponsorContext } from "@obsidion/sdk"
 import { rememberFeeSponsors } from "../../../src/engine/sponsorship/sponsorAccounts"
 
 const address = (s: string) => ({ toString: () => s } as never)

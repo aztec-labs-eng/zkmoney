@@ -454,6 +454,30 @@ describe("XmtpInboxReceiverDriver", () => {
       const stored = await saved(storage)
       expect(stored.cursors.convA).toBe(100)
     })
+
+    it("logs a receiver that threw with the message it was for", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100), requestMsg("m2", 200)] }],
+      })
+      const requestReceiver: RequestReceiverLike = {
+        process: async (input) => {
+          if (input.content.requestId === "m2") throw new Error("kaboom")
+          return { status: "accepted", kind: "request" }
+        },
+      }
+      const storage = new AccountDb()
+      const driver = buildDriver({ xmtp, requestReceiver, storage })
+
+      await driver.pollOnce()
+
+      expect((await saved(storage)).cursors.convA).toBe(100)
+      expect(warn).toHaveBeenCalledWith(
+        "[messaging.failed]",
+        expect.objectContaining({ code: "messaging.failed", detail: "m2" }),
+      )
+      warn.mockRestore()
+    })
   })
 
   describe("content type filtering", () => {
@@ -669,6 +693,31 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("error paths", () => {
+    it("loads the saved cursors once, starts nothing and reads nothing, when that load fails", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+      })
+      const receiver = acceptingRequestReceiver()
+      const load = vi.fn(() => Promise.reject(new Error("cursors unreadable")))
+      const driver = new XmtpInboxReceiverDriver({
+        xmtp,
+        requestReceiver: receiver,
+        currentAccount: async () => SAMPLE_ACCOUNT,
+        cursors: { load, save: async () => {} },
+        logger: { log: () => {}, warn: () => {} },
+      })
+
+      expect(await driver.start()).toBe(false)
+      await driver.pollOnce()
+      await driver.probeOnce()
+
+      expect(load).toHaveBeenCalledOnce()
+      expect(receiver.process).not.toHaveBeenCalled()
+      driver.stop()
+      vi.restoreAllMocks()
+    })
+
     it("currentAccount null defers the whole cycle", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
@@ -718,6 +767,25 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(stored.cursors.convB).toBe(200)
     })
 
+    it("logs a failed message read with the conversation it was for", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+        messagesAfterThrowsFor: new Set(["convA"]),
+      })
+      const storage = new AccountDb()
+      const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver(), storage })
+
+      await driver.pollOnce()
+
+      expect((await saved(storage)).cursors.convA).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(
+        "[messaging.failed]",
+        expect.objectContaining({ code: "messaging.failed", detail: "convA" }),
+      )
+      warn.mockRestore()
+    })
+
     it("listConversations throw aborts the cycle silently", async () => {
       const xmtp = buildFakeXmtp({
         listConversationsThrows: true,
@@ -728,6 +796,30 @@ describe("XmtpInboxReceiverDriver", () => {
       await driver.pollOnce()
 
       expect(receiver.process).not.toHaveBeenCalled()
+    })
+
+    it("logs a run that threw with the run it was, and frees the driver", async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+      const receiver = acceptingRequestReceiver()
+      const driver = buildDriver({
+        xmtp: buildFakeXmtp({
+          conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+        }),
+        requestReceiver: receiver,
+        currentAccount: async () => {
+          throw new Error("vault locked")
+        },
+      })
+
+      await expect(driver.pollOnce()).resolves.toBeUndefined()
+
+      expect(receiver.process).not.toHaveBeenCalled()
+      expect((driver as any).running).toBe(false)
+      expect(warn).toHaveBeenCalledWith(
+        "[messaging.failed]",
+        expect.objectContaining({ code: "messaging.failed", detail: "pollOnce" }),
+      )
+      warn.mockRestore()
     })
   })
 
@@ -924,6 +1016,28 @@ describe("dirty-signal drain (Unit 3)", () => {
 
     await expect((driver as any).drainDirty()).resolves.toBeUndefined()
     expect(receiver.process).not.toHaveBeenCalled()
+  })
+
+  it("logs a dirty id whose lookup threw with the id, and skips it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [requestMsg("m1", 100)] }],
+    })
+    xmtp.findConversation = async () => {
+      throw new Error("db locked")
+    }
+    const receiver = acceptingRequestReceiver()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver })
+    ;(driver as any).dirtyIds.add("convA")
+
+    await expect((driver as any).drainDirty()).resolves.toBeUndefined()
+
+    expect(receiver.process).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      "[messaging.failed]",
+      expect.objectContaining({ code: "messaging.failed", detail: "convA" }),
+    )
+    warn.mockRestore()
   })
 
   it("drops a denied conversation at the drain-time consent re-check", async () => {
@@ -1379,6 +1493,40 @@ describe("payment-request dispatch", () => {
     expect(calls).toEqual([{ senderXmtpAddresses: ["0xAuthedPeer"] }])
   })
 
+  it("holds a request whose sender can't be read, and delivers it on a later cycle", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", peerAddress: "0xpeer", messages: [requestMsg("r1", 100)] }],
+    })
+    const readPeers = xmtp.getDmPeerAddresses
+    xmtp.getDmPeerAddresses = vi.fn(readPeers).mockRejectedValueOnce(new Error("offline"))
+    // The binding gate: a request with no sender to bind is ignored, never re-presented.
+    const accepted: string[] = []
+    const requestReceiver: RequestReceiverLike = {
+      process: async (input) => {
+        if (input.senderXmtpAddresses.length === 0)
+          return { status: "ignored", reason: "sender-binding-mismatch" }
+        accepted.push(input.content.requestId)
+        return { status: "accepted", kind: "request" }
+      },
+    }
+    const storage = new AccountDb()
+    const driver = buildDriver({ xmtp, requestReceiver, storage })
+
+    await driver.pollOnce()
+    expect(accepted).toEqual([])
+    expect((await saved(storage)).cursors.convA ?? 0).toBe(0)
+    expect(warn).toHaveBeenCalledWith(
+      "[messaging.failed]",
+      expect.objectContaining({ code: "messaging.failed", detail: "r1" }),
+    )
+
+    await driver.pollOnce()
+    expect(accepted).toEqual(["r1"])
+    expect((await saved(storage)).cursors.convA).toBe(100)
+    warn.mockRestore()
+  })
+
   it("skips kind-less content (old-client kind the schema dropped) and advances the cursor", async () => {
     // The XMTP SDK swallows codec schema errors and returns undefined content — e.g. an
     // old-version peer's `request-fulfilled` message after the kind was removed from the union.
@@ -1419,5 +1567,33 @@ describe("payment-request dispatch", () => {
     // cursor instead of re-hitting the message (not wedged).
     expect(processed).toBe(0)
     expect(warns.filter((w) => w.includes("undecodable payment-request content")).length).toBe(1)
+  })
+
+  it("skips a payment request whose content throws, logging its message id, and advances the cursor", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    xmtp.messagesAfter = async () => [
+      {
+        id: "r1",
+        sentNs: 100,
+        contentTypeId: REQUEST_TYPE,
+        content: () => {
+          throw new Error("bad payload")
+        },
+      },
+    ]
+    const receiver = acceptingRequestReceiver()
+    const storage = new AccountDb()
+    const driver = buildDriver({ xmtp, requestReceiver: receiver, storage })
+
+    await driver.pollOnce()
+
+    expect(receiver.process).not.toHaveBeenCalled()
+    expect((await saved(storage)).cursors.convA).toBe(100)
+    expect(warn).toHaveBeenCalledWith(
+      "[messaging.failed]",
+      expect.objectContaining({ code: "messaging.failed", detail: "r1" }),
+    )
+    warn.mockRestore()
   })
 })

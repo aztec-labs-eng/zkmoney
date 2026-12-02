@@ -1,3 +1,4 @@
+import { bestEffort } from "@obsidion/core/errors"
 import {
   derived,
   memoryStore,
@@ -83,20 +84,19 @@ export function shortLinks(query: QueryFactory, deps: ShortLinkDeps) {
       const link = linkOf(requestId)
       const { key } = link.get()
       if (!apply(link, { type: "publish" })) return
-      try {
-        await deps.announce(requestId, key, bytes, amount)
-      } catch (e) {
+      const published = await bestEffort(
+        "request.undelivered",
+        deps.announce(requestId, key, bytes, amount).then(() => true),
+      )
+      if (!published) {
         // The next hand-out shares and publishes a fresh link rather than one that never resolves.
         apply(link, { type: "failed", key: randomLinkKey() })
         // The bell row and Receive tell the user; no dialog for a background publish.
-        console.warn("[request] short link not published:", e)
         return
       }
       apply(link, { type: "published" })
       // Later shares of this request, from Activity too, use the short link.
-      await deps
-        .save(requestId, key)
-        .catch((e: unknown) => console.warn("[request] short link not saved:", e))
+      await bestEffort("storage.unavailable", deps.save(requestId, key))
     },
     /** Whether this deployment announces short links; false until read. */
     enabled: derived([enabled], (state) => state.status === "ready" && state.value),

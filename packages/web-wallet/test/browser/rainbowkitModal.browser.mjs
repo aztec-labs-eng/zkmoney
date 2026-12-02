@@ -2,16 +2,40 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { createServer } from "node:http"
+import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { build } from "vite"
+import { nodePolyfills } from "vite-plugin-node-polyfills"
 import { chromium } from "@playwright/test"
 
 const walletDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
+const require = createRequire(import.meta.url)
+
+// The page's L1 wallet loads the Aztec stack, which needs the app's Node polyfills. The resolver is
+// vite.config.ts's `shimResolveFix`: the polyfills' shims resolve from other packages' dist files.
+const polyfills = [
+  nodePolyfills({ include: ["buffer", "assert", "util", "path"] }),
+  {
+    name: "node-polyfills-shim-resolve-fix",
+    resolveId(source) {
+      if (/^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.test(source))
+        return require.resolve(source).replace(/dist\/index\.cjs$/, "dist/index.js")
+    },
+  },
+]
+
+/** Waits for `locator`'s text to read `text`. */
+const assertText = async (locator, text) => {
+  const node = await locator.elementHandle()
+  await locator
+    .page()
+    .waitForFunction(([el, expected]) => el.textContent === expected, [node, text])
+}
 
 test(
-  "RainbowKit remains interactive above retained native sheets and restores nested focus",
+  "RainbowKit remains interactive above retained native sheets, restores nested focus, and opens for the L1 wallet's ask",
   { timeout: 120_000 },
   async () => {
     // The fixture built once, as the wallet builds, into a directory of this run's own, then served as files: no
@@ -27,6 +51,7 @@ test(
         alias: { "@obsidion/web-ds": path.resolve(walletDir, "../design/web/src/index.ts") },
       },
       esbuild: { jsx: "automatic" },
+      plugins: polyfills,
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
       build: {
         outDir: path.join(outDir, "dist"),
@@ -126,6 +151,20 @@ test(
             .evaluate((node) => node === document.activeElement),
           true,
         )
+
+        // The L1 wallet asks for the picker, which opens once RainbowKit offers it, under
+        // StrictMode; its close reaches the wallet and ends the wait.
+        const pickerState = page.getByRole("status", { name: "Picker" })
+        const another = page.getByRole("status", { name: "Another" })
+        await page.getByRole("button", { name: "Connect another wallet", exact: true }).click()
+        const picker = page.locator('[data-rk][role="dialog"]')
+        await picker.waitFor({ state: "visible" })
+        assert.equal(await pickerState.textContent(), "open")
+        assert.equal(await another.textContent(), "waiting")
+        await page.keyboard.press("Escape")
+        await picker.waitFor({ state: "detached" })
+        await assertText(pickerState, "closed")
+        await assertText(another, "ended")
         assert.deepEqual(errors, [])
         await page.close()
       }

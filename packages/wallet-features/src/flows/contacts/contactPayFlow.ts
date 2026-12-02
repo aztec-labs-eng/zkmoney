@@ -72,7 +72,11 @@ export interface ContactPayDeps {
   ready(signal?: AbortSignal): Promise<unknown>
   /** The signed-in user's tag. */
   self(): string | undefined
-  pay(args: ContactPayArgs, onStage: (stage: PayStage) => void): Promise<{ txHash?: string }>
+  /** Sends or requests. A send that landed without saving the contact it was asked to says so. */
+  pay(
+    args: ContactPayArgs,
+    onStage: (stage: PayStage) => void,
+  ): Promise<{ txHash?: string; contactUnsaved?: boolean }>
   /** The wallet token's logo and price, which a send's row keeps. */
   walletAsset: WalletAsset
   /** Where the flow's events and failures go, and how it tells a closed passkey prompt. */
@@ -242,7 +246,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
       if (s().failedOnce) telemetry.event("retry_clicked", { flow: isSend ? "send" : "request" })
       if (isSend) outcome.start("resolving")
       dispatch({ type: "working" })
-      const cancellation = new Error("Cancelled")
+      const cancellation = new WalletError("aborted", "Cancelled")
       cancelled = false
       const elapsed = lapTimer(deps.clock.now)
       // Range only — never the exact amount or tag.
@@ -293,6 +297,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
             })
           }
         }
+        if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         if (isSend) return
         telemetry.event("request_created", {
           source: "contact",
