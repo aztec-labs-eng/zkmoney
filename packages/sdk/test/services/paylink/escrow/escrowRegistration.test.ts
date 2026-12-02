@@ -1,8 +1,11 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
+import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   escrowDepositMeta,
+  escrowDepositTx,
   sharedNoteRead,
 } from "../../../../src/services/paylink/escrow/escrowRegistration.js"
 import {
@@ -80,5 +83,67 @@ describe("escrowDepositMeta", () => {
     await expect(escrowDepositMeta(wallet, "0xescrow", read)).resolves.toEqual(meta)
     await expect(escrowDepositMeta(wallet, "0xescrow", read)).resolves.toEqual(meta)
     expect(read).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("escrowDepositTx", () => {
+  const instance = { address: AztecAddress.fromBigIntUnsafe(42n), initializationHash: new Fr(7n) }
+  const fundingTx = TxHash.fromBigInt(9n)
+
+  /** A node whose chain holds the escrow's funding tx while `chain.funded` is true. */
+  async function nodeFor(chain: { funded: boolean }) {
+    const init = await computeSiloedPrivateInitializationNullifier(
+      instance.address,
+      instance.initializationHash,
+    )
+    return {
+      findLeavesIndexes: async () => [chain.funded ? { data: 0n, l2BlockNumber: 7 } : undefined],
+      getBlock: async () => ({ body: { txEffects: [{ nullifiers: [init], txHash: fundingTx }] } }),
+      getTxReceipt: async () => ({
+        status: chain.funded ? TxStatus.PROPOSED : TxStatus.PENDING,
+      }),
+    }
+  }
+
+  it("keeps the escrow's note while its funding tx stays in a block", async () => {
+    const wallet = { node: await nodeFor({ funded: true }) } as never
+    const read = vi.fn(async () => raw)
+    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
+    await sharedNoteRead(wallet, instance.address, read)
+    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
+    await sharedNoteRead(wallet, instance.address, read)
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  it("drops the kept note and memo when a reorg takes the funding tx out of its block", async () => {
+    const chain = { funded: true }
+    const wallet = { node: await nodeFor(chain) } as never
+    const read = vi.fn(async () => raw)
+    const meta = vi.fn(async () => ({ from: "0xcreator", meta: [], memo: "lunch" }))
+    await escrowDepositTx(wallet, instance)
+    await sharedNoteRead(wallet, instance.address, read)
+    await escrowDepositMeta(wallet, instance.address, meta)
+
+    chain.funded = false
+    await expect(escrowDepositTx(wallet, instance)).resolves.toBeUndefined()
+    await sharedNoteRead(wallet, instance.address, read)
+    await escrowDepositMeta(wallet, instance.address, meta)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(meta).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads the note again on each call while the escrow has no funding tx", async () => {
+    const chain = { funded: true }
+    const wallet = { node: await nodeFor(chain) } as never
+    const read = vi.fn(async () => raw)
+    await escrowDepositTx(wallet, instance)
+    await sharedNoteRead(wallet, instance.address, read)
+
+    chain.funded = false
+    for (let poll = 0; poll < 2; poll++) {
+      await escrowDepositTx(wallet, instance)
+      await sharedNoteRead(wallet, instance.address, read)
+    }
+    expect(read).toHaveBeenCalledTimes(3)
   })
 })

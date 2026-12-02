@@ -4,6 +4,7 @@
  * not cheap (a tag secret clears the PXE's contract-sync cache), and a PXE refuses two registrations
  * of one contract at once. One shared promise per wallet and link covers both.
  */
+import { MinedTxStatuses, type TxStatus } from "@aztec-labs/stdlib/tx"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import type { ContractService } from "@obsidion/contracts"
@@ -114,14 +115,37 @@ export function registerEscrow(deps: EscrowDeps, params: PaylinkParams): Promise
   return shared(registrations, deps.wallet, linkKey(params), () => register(deps, params))
 }
 
-/** The escrow's funding tx, remembered once found: it never changes. Undefined until mined. */
-export function escrowDepositTx(
+/**
+ * The escrow's funding tx, remembered once found. Undefined until mined. A remembered tx is checked
+ * against its receipt on each call: when a reorg takes it out of its block, the escrow's kept
+ * note and memo are dropped with it. While no funding tx is found, they are dropped on each call,
+ * so a note the PXE read before it saw the reorg is read again.
+ */
+export async function escrowDepositTx(
   wallet: ObsidionWallet,
   instance: Pick<ContractInstanceWithAddress, "address" | "initializationHash">,
 ): Promise<DepositTx> {
-  return shared(deposits, wallet, instance.address.toString(), () =>
+  const key = instance.address.toString()
+  const forget = () => {
+    scoped(noteReads, wallet).delete(key)
+    scoped(depositMetas, wallet).delete(key)
+  }
+  const kept = scoped(deposits, wallet).get(key)
+  const deposit = kept && (await kept)
+  if (deposit) {
+    const { status } = await wallet.node.getTxReceipt(deposit.txHash)
+    if ((MinedTxStatuses as readonly TxStatus[]).includes(status)) return deposit
+    // Overlapping callers share one drop, so none wipes what another started after it.
+    if (scoped(deposits, wallet).get(key) === kept) {
+      scoped(deposits, wallet).delete(key)
+      forget()
+    }
+  }
+  const found = await shared(deposits, wallet, key, () =>
     findEscrowDepositTx(wallet.node, instance),
   )
+  if (!found) forget()
+  return found
 }
 
 /**
@@ -138,7 +162,8 @@ export function escrowDepositMeta(
 
 /**
  * One `sync_note` simulation per escrow: overlapping and later reads share its note, which never
- * changes. The view is built per call, so its window flags follow the clock.
+ * changes while its funding tx stays in a block (`escrowDepositTx` drops it otherwise). The view is
+ * built per call, so its window flags follow the clock.
  */
 export async function sharedNoteRead(
   wallet: unknown,
