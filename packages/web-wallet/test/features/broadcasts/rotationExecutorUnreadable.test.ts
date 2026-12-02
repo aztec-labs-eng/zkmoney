@@ -6,30 +6,40 @@ import {
   rotationExecutor,
   type ExecutorSession,
 } from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
-import { OWNER, SIPA, signedRecord, testRotations } from "../../support/backupAdd"
+import { OWNER, SIPA, signedRecord, testRotations, word } from "../../support/backupAdd"
 
 const job = {
   address: SIPA.toLowerCase(),
   source: { type: "rotation", owner: OWNER },
 } as unknown as BroadcastJobOf<"rotation">
 
+/** The executor over a saved record that does not read. */
+function unreadable() {
+  const backend = memoryBackend()
+  backend.entries.set(
+    `acct/backupRotations/${OWNER.toLowerCase()}`,
+    JSON.stringify({ ...signedRecord(), phase: "typo" }),
+  )
+  const backupRotations: BackupRotations = testRotations(backend)
+  return rotationExecutor(
+    {} as ObsidionWallet,
+    {
+      backupRotations,
+      page: { now: () => Date.now() },
+    } as ExecutorSession,
+  )
+}
+
 describe("the rotation executor over records that do not read", () => {
   it("defers the send rather than failing it", async () => {
-    const backend = memoryBackend()
-    backend.entries.set(
-      `acct/backupRotations/${OWNER.toLowerCase()}`,
-      JSON.stringify({ ...signedRecord(), phase: "typo" }),
-    )
-    const backupRotations: BackupRotations = testRotations(backend)
-    const executor = rotationExecutor(
-      {} as ObsidionWallet,
-      {
-        backupRotations,
-        page: { now: () => Date.now() },
-      } as ExecutorSession,
-    )
     const attempt = { onTxHash: async () => {} }
-    await expect(executor.send(job, attempt)).resolves.toMatchObject({
+    await expect(unreadable().send(job, attempt)).resolves.toMatchObject({
+      deferred: { until: expect.any(Number) },
+    })
+  })
+
+  it("defers recording a landing rather than failing it", async () => {
+    await expect(unreadable().onLanded!(job, word(0x77))).resolves.toMatchObject({
       deferred: { until: expect.any(Number) },
     })
   })

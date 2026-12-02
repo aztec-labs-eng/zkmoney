@@ -54,9 +54,10 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   ): Promise<string | BroadcastDeferral>
   /**
    * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
-   * the attempt the chain included, when the job's Operation holds it.
+   * the attempt the chain included, when the job's Operation holds it. A deferral leaves the job
+   * open: the records cannot follow yet.
    */
-  onLanded?(job: J, txHash: string | undefined): Promise<void> | void
+  onLanded?(job: J, txHash: string | undefined): Promise<BroadcastDeferral | void> | void
 }
 
 /** One executor per source type. */
@@ -199,10 +200,7 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   const landed = async (executor: BroadcastExecutor, job: BroadcastJob, txHash?: string) => {
     const recorded = await bestEffort(
       "unknown",
-      (async () => {
-        await executor.onLanded?.(current(job), txHash)
-        return true
-      })(),
+      (async () => !(await executor.onLanded?.(current(job), txHash)))(),
     )
     if (!recorded) return false
     await landBroadcast(deps, job)

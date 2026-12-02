@@ -211,8 +211,7 @@ export function rotationExecutor(
     // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
-      if (record && "deferred" in record)
-        throw new WalletError("unknown", "the rotation's records do not read")
+      if (record && "deferred" in record) return record
       if (!record || !txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))

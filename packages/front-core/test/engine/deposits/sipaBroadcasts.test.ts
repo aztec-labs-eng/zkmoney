@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   openDatabase,
   type Database,
@@ -52,6 +52,8 @@ class FakeProver implements BroadcastExecutor {
   next?: "hang" | "hang-after-hash" | "fail-after-hash" | Error | BroadcastDeferral
   /** Owner writes still to fail. */
   failRecords = 0
+  /** Landings whose owner records cannot follow yet. */
+  deferRecords = 0
   /** Whether the saved hash was readable from the database when `onTxHash` resolved, per send. */
   readonly hashDurable: boolean[] = []
   constructor(
@@ -59,7 +61,11 @@ class FakeProver implements BroadcastExecutor {
     private readonly saved: (address: string) => Promise<string | undefined>,
   ) {}
   landed = async (job: BroadcastJob) => this.chain.landed.has(job.address)
-  onLanded = (job: BroadcastJob, txHash: string | undefined) => {
+  onLanded = async (job: BroadcastJob, txHash: string | undefined) => {
+    if (this.deferRecords > 0) {
+      this.deferRecords--
+      return broadcastDeferral(clock + 30_000)
+    }
     if (this.failRecords > 0) {
       this.failRecords--
       throw new Error("storage full")
@@ -462,6 +468,24 @@ describe("sipaBroadcasts", () => {
     await p.drain()
     expect(p.job(1)).toMatchObject({ state: "queued", retryAt: clock + 5_000 })
     expect(p.prover.recorded).toEqual([])
+    clock += 5_000
+    await p.drain()
+    expect(p.job(1)?.state).toBe("landed")
+    expect(p.prover.sent).toEqual([])
+  })
+
+  it("keeps a landing open, and logs nothing, while its owner's records cannot follow it yet", async () => {
+    const p = page()
+    await p.owe(1)
+    chain.landed.add(address(1))
+    p.prover.deferRecords = 1
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    warn.mockClear()
+    await p.drain()
+    expect(p.job(1)).toMatchObject({ state: "queued", retryAt: clock + 5_000, failures: 0 })
+    expect(p.prover.recorded).toEqual([])
+    expect(warn).not.toHaveBeenCalled()
+    warn.mockRestore()
     clock += 5_000
     await p.drain()
     expect(p.job(1)?.state).toBe("landed")
