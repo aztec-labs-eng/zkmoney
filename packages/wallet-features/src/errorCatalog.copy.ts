@@ -401,7 +401,7 @@ export const reload = "Reload page"
 const localTails = {
   local: "Try again and choose {managers}, or use your phone instead.",
   phone: "Use your phone instead.",
-}
+} as const
 
 /** A line after a refusal: how to keep what answered out of the next attempt, or where it works. */
 const advice = {
@@ -415,7 +415,7 @@ const advice = {
       "If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone. Sign in on the computer or Android phone that made it.",
   },
   else: "",
-}
+} as const
 
 /** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
 export const iosFloor =
