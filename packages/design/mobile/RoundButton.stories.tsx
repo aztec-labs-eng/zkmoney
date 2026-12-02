@@ -20,9 +20,13 @@ export const Big: Story = {
 export const Off: Story = { args: { disabled: true } }
 
 export const Small: Story = {
-  args: { size: 32, icon: "pencil", iconSize: 14, label: "Rename contact" },
+  args: { size: 28, icon: "close", iconSize: 14, label: "Dismiss" },
 }
 
 export const Unread: Story = {
   args: { big: true, icon: "bell", iconSize: 24, label: "Notifications", dot: true },
+}
+
+export const LiquidGlass: Story = {
+  args: { big: true, icon: "qr-code", iconSize: 24, label: "Scan", glass: true },
 }

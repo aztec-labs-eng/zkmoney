@@ -32,7 +32,7 @@ import {
   type SentL1Tx,
   isAboveMaxFeePerGas,
 } from '../l1/l1_tx_queue.js';
-import { type PriceOracle, readTokenUnitsPerEth } from '../price_oracle/price_oracle.js';
+import { type PriceOracle, readTokenUnitsPerEth } from '@obsidion/app-client/price_oracle/price_oracle.js';
 import type { RelayerDeferReason, RelayerTelemetry } from '../relayer_telemetry.js';
 import type { PendingL1Operation, PendingL1OperationReason, StateStore } from '../state/types.js';
 import { readRecipientBalances } from './l1_operation_condition.js';

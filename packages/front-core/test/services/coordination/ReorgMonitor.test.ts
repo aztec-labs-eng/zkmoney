@@ -112,6 +112,7 @@ function setup() {
   const chain = makeNode()
   const outcomes: ConfirmationOutcome[] = []
   const deps: Deps = {
+    now: () => Date.now(),
     node: chain.node,
     networkId: NET,
     transactionStorage: transfers,

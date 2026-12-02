@@ -5,11 +5,8 @@
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import type { FundingAmount } from "@obsidion/sdk"
 import type { WithdrawalRecord } from "../../core/services/bridge/types"
-import {
-  fundingLanding,
-  type BackupRotationPhase,
-  type BackupRotationRecord,
-} from "./backupRotations"
+import type { BackupRotationPhase, BackupRotationRecord } from "./backupRotations"
+import { fundingLanding } from "./rotationTransition"
 
 /** A proven funding's release, its sweep, and Ethereum finalizing that sweep. */
 const SETTLE_MS = 15 * 60_000

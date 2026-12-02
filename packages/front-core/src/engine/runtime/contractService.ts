@@ -7,7 +7,7 @@ import {
   type ObsidionWallet,
 } from "@obsidion/sdk"
 import { logger } from "../../utils/logger"
-import { WalletError } from "../errors"
+import { bestEffort, WalletError } from "../errors"
 import { service, type Backoff, type Service } from "./service"
 
 const RETRY: Backoff = { baseMs: 4_000, maxMs: 60_000 }
@@ -51,7 +51,12 @@ export interface OpenContractServiceDeps {
 export function openContractService(deps: OpenContractServiceDeps): Service<ContractService> {
   return service("contractService", { from: [deps.wallet], retry: RETRY }, async ([wallet]) => {
     const contracts = wallet.contractService
-    void prepare(contracts, deps)
+    void bestEffort(
+      "config.unread",
+      contracts
+        .getL1Addresses()
+        .then((l1Addresses) => deps.options.onL1AddressesLoaded?.(l1Addresses)),
+    )
     return contracts
   })
 }
@@ -82,13 +87,4 @@ export function manifestGate(contractService: Service<ContractService>): Service
       return true
     },
   )
-}
-
-async function prepare(service: ContractService, deps: OpenContractServiceDeps) {
-  try {
-    const l1Addresses = await service.getL1Addresses()
-    deps.options.onL1AddressesLoaded?.(l1Addresses)
-  } catch (err) {
-    logger.warn("Failed to load L1 addresses:", err)
-  }
 }

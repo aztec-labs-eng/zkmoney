@@ -15,12 +15,12 @@ export const copy = {
   /**
    * The Live Activity iOS shows, and the notification Android shows, while a payment runs and the
    * person is away from the app: the work and its step. A send's title is `sending` instead, and a
-   * withdrawal's `withdrawing`, with its amount and payee, which the lock screen can show to anyone.
+   * withdrawal's `withdrawing`, with its amount and payee, and a paylink's `creating`, with its
+   * amount, which the lock screen can show to anyone.
    */
   away: {
     title: {
       send: "Sending money",
-      createPaylink: "Creating a paylink",
       claimPaylink: "Claiming a paylink",
       cancelPaylink: "Canceling a paylink",
       withdraw: "Withdrawing money",

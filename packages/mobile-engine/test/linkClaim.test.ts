@@ -1,6 +1,9 @@
+import { Fr } from "@aztec-labs/foundation/curves/bn254"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { Network, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { memoryStore, type ArrivalGrid } from "@obsidion/front-core/headless"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { encodePaylinkInline } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { linkClaimView, openLinkClaims, type HeardTime, type LinkRead } from "../src/app/linkClaim"
 import type { HeldLink } from "../src/app/links"
@@ -200,6 +203,32 @@ describe("openLinkClaims", () => {
     await expect(claims.claim("bad")).rejects.toMatchObject({ code: "invariant" })
     shown.set(undefined)
     expect(claims.view.get()).toBeUndefined()
+    claims.close()
+  })
+
+  it("refuses an email-locked paylink as emailLocked", async () => {
+    const fragment = encodePaylinkInline({
+      secret: new Fr(1n),
+      paylinkType: "paylinkEmail",
+      classId: new Fr(2n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(3n),
+      rollupVersion: 1,
+      escrowTagSecret: Grumpkin.generator,
+    })
+    const page = memoryStore({
+      config: { network: NETWORK },
+      platform: { errors: { report: () => {} } },
+    } as never)
+    const claims = openLinkClaims({
+      shown: memoryStore<HeldLink | undefined>({ id: "email", fragment }).readonly,
+      page: page.readonly,
+      account: memoryStore(undefined).readonly,
+      now: () => TIME.at,
+      failed: () => ({ code: "unknown" }),
+    })
+    await expect.poll(() => claims.view.get()?.refused).toBe("emailLocked")
+    expect(claims.view.get()).toMatchObject({ id: "email", reading: false })
     claims.close()
   })
 })

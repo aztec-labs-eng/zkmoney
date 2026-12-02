@@ -74,13 +74,13 @@ export type EnginePayment = {
 )
 
 /**
- * The page's run's Operation: the newest of the run's flow that began with it. The page runs one
- * payment at a time, so no other of that flow can begin in between.
+ * The page's run's Operation: the first of the run's flow that began with it. A send the pay sheet
+ * prepares next begins its own Operation after it, before any run of its own.
  */
 const operationOfRun = (run: PaymentRun, operations: readonly OperationView[]) =>
   operations
     .filter((r) => r.flow === run.flow && r.startedAt >= run.startedAt)
-    .sort((a, b) => b.startedAt - a.startedAt)[0]
+    .sort((a, b) => a.startedAt - b.startedAt)[0]
 
 /**
  * The payment from the page's run and its Operation: the run's steps until the Operation holds the
@@ -301,9 +301,9 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as the pay sheet does, its step, and how many of its two steps, proving and
- * sending, are done for the bar. Once the page's work for it ended, its `outcome`: `sent` once the
- * node has it, or `failed`.
+ * amount and payee as the pay sheet does, and for a paylink its amount, its step, and how many of
+ * its two steps, proving and sending, are done for the bar. Once the page's work for it ended, its
+ * `outcome`: `sent` once the node has it, or `failed`.
  */
 export interface AwayWords {
   title: string
@@ -340,6 +340,8 @@ export function awayWords(payment: EnginePayment | undefined): AwayWords | undef
         ? fill(copy.sending, { amount, tag: payee })
         : payment.kind === "withdraw" && payee
         ? fill(copy.withdrawing, { amount, address: payee })
+        : payment.kind === "createPaylink"
+        ? fill(copy.creating, { amount })
         : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
     done: running < 0 ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),

@@ -6,20 +6,8 @@ import {
   type PasskeyAssertResult,
   type PasskeyCeremony,
 } from "@obsidion/passkey-web"
+import { WalletError } from "@obsidion/core/errors"
 import type { WalletPasskeys } from "../../lib/passkeyTelemetry"
-
-/**
- * The passkey signed, but not with the key this browser holds for it. The recorded key is wrong —
- * a sign-in adopted the other candidate of its signature — and nothing signed with it can verify.
- */
-export class SignerKeyMismatchError extends Error {
-  constructor() {
-    super(
-      "This passkey's signature doesn't match the key this browser recorded for it. Clear this site's data and sign in again.",
-    )
-    this.name = "SignerKeyMismatchError"
-  }
-}
 
 /** Where the browser's sheet should open for a credential, and what each answer teaches. */
 export interface SigningSteering {
@@ -85,7 +73,12 @@ export function makeWebauthnSignFn(
         }
         steering?.learned(assertion)
         const signed = compactAssertion(assertion)
-        if (!(await signatureMatchesKey(signed, pubkey))) throw new SignerKeyMismatchError()
+        // The passkey signed, but not with the key this browser holds for it. The recorded key is
+        // wrong (a sign-in adopted the other candidate of its signature) and nothing signed with it
+        // can verify.
+        if (!(await signatureMatchesKey(signed, pubkey))) {
+          throw new WalletError("passkey.signerKeyMismatch")
+        }
         return signed
       })
     } catch (e) {

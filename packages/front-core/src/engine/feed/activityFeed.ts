@@ -136,6 +136,8 @@ export interface FeedSources {
   movesReplayed: boolean
   /** "Withdraw to Ethereum" runs from old versions. */
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
+  /** The read of `oldVersionWithdrawals` failed, so it may miss saved runs. */
+  oldVersionWithdrawalsUnread?: boolean
   /** Why a deposit waits for its sweep, by lowercase address. */
   processing: ReadonlyMap<string, SipaProcessingState>
   /** This device's backup passkey attempts: a stopped one's funding reads its recovery. */
@@ -355,6 +357,8 @@ export interface Feed {
   hydrated: boolean
   /** The contacts could not be read, so incoming requests are hidden. */
   requestsUnavailable: boolean
+  /** This browser's old-version withdrawals could not be read, so they are hidden. */
+  oldVersionWithdrawalsUnread: boolean
   arriving: Arriving
   /** The upgrade's deposit addresses are read, so `arriving` counts none of them. */
   upgradesLoaded: boolean
@@ -1158,6 +1162,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       (ctx.contacts.hydrated || ctx.contacts.failed) &&
       !sources.catchingUp,
     requestsUnavailable: ctx.contacts.failed,
+    oldVersionWithdrawalsUnread: sources.oldVersionWithdrawalsUnread === true,
     // The store, not the feed: the feed hides a deposit behind the burn that paid it.
     arriving: arrivingFunds({
       deposits,

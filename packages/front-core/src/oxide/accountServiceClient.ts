@@ -10,6 +10,9 @@ import { BOOTSTRAP_SIGNATURE_HEADER } from "@obsidion/core/constants"
 import type { DrawnNameResponse, NameClaimResponse } from "@obsidion/core/types"
 import type { Hex } from "viem"
 import { WalletError } from "../engine/errors"
+import { within } from "../engine/runtime/runtime"
+import { clockPasses } from "../engine/store/clock"
+import type { ReadonlyStore } from "../engine/store/store"
 
 export interface DomainInfoResponse {
   service: string
@@ -102,12 +105,6 @@ export type AvailabilityDetails = {
   grantBound?: boolean
 }
 
-/** Reads retry a rejected fetch this many times before giving up. */
-const READ_ATTEMPTS = 3
-const READ_BACKOFF_MS = 250
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 const NAME_HASH_HEX = /^0x[0-9a-fA-F]{64}$/
 
 /** A gated route was called on a read-only (detection) client. */
@@ -171,8 +168,10 @@ export interface ClaimRetryOptions {
   budgetMs?: number
   /** Fires once, with the reason, when the first refusal turns the call into a wait. */
   onWait?: (reason: string) => void
-  sleep?: (ms: number) => Promise<void>
-  now?: () => number
+  /** The page's wall time, ms epoch: the budget counts on it. */
+  now: () => number
+  /** The page's seconds clock: each wait ends on its tick. */
+  seconds: ReadonlyStore<number>
 }
 
 /**
@@ -183,11 +182,9 @@ export interface ClaimRetryOptions {
  */
 export async function withClaimRetry<T>(
   attempt: () => Promise<T>,
-  opts: ClaimRetryOptions = {},
+  opts: ClaimRetryOptions,
 ): Promise<T> {
-  const nap = opts.sleep ?? sleep
-  const clock = opts.now ?? Date.now
-  const deadline = clock() + (opts.budgetMs ?? CLAIM_RETRY_BUDGET_MS)
+  const deadline = opts.now() + (opts.budgetMs ?? CLAIM_RETRY_BUDGET_MS)
   let waiting = false
   for (let tries = 0; ; tries++) {
     try {
@@ -198,12 +195,12 @@ export async function withClaimRetry<T>(
       const backoff = Math.min(CLAIM_RETRY_MAX_GAP_MS, CLAIM_RETRY_BASE_MS * 2 ** tries)
       const asked = accountServiceRefusal(err)?.retryAfterSec
       const gap = asked === undefined ? backoff : Math.max(backoff, Number(asked) * 1000)
-      if (clock() + gap > deadline) throw err
+      if (opts.now() + gap > deadline) throw err
       if (!waiting) {
         waiting = true
         opts.onWait?.(reason)
       }
-      await nap(gap)
+      await clockPasses(opts.seconds, opts.now() + gap)
     }
   }
 }
@@ -229,23 +226,32 @@ export class AccountServiceClient {
   private readonly readOnly: boolean
   private readonly bootstrapProvider?: BootstrapKeyProvider
   private readonly grantToken?: string
+  private readonly now?: () => number
 
   constructor(
     baseUrl: string,
     opts: {
       timeoutMs?: number
       testMode?: boolean
-      /**
-       * Detection mode: construction needs no credential provider, open routes work, and gated
-       * routes throw — even under testMode, so a test can't accidentally mutate through a client
-       * meant only to read.
-       */
-      readOnly?: boolean
       /** Bootstrap-key request auth for `/domain/sign` — the sole gate registration uses (PR #1174). */
       bootstrapProvider?: BootstrapKeyProvider
       /** Single-use token from a `?grant=` link, waiving the blocklist for the one name it names. */
       grantToken?: string
-    } = {},
+    } & (
+      | {
+          /**
+           * Detection mode: construction needs no credential provider, open routes work, and gated
+           * routes throw — even under testMode, so a test can't accidentally mutate through a client
+           * meant only to read.
+           */
+          readOnly: true
+        }
+      | {
+          readOnly?: false
+          /** The page's wall time, ms epoch: a gated request signs its timestamp. */
+          now: () => number
+        }
+    ),
   ) {
     if (!baseUrl) throw new WalletError("invariant", "AccountServiceClient: empty baseUrl")
     if (!opts.readOnly && !opts.testMode && !opts.bootstrapProvider) {
@@ -260,11 +266,18 @@ export class AccountServiceClient {
     this.readOnly = opts.readOnly ?? false
     this.bootstrapProvider = opts.bootstrapProvider
     this.grantToken = opts.grantToken
+    this.now = opts.readOnly ? undefined : opts.now
   }
 
   /** The subject gated calls must carry as `keyId`: the bootstrap key's address. */
   get subject(): string | undefined {
     return this.bootstrapProvider?.subject
+  }
+
+  /** A gated request's signed timestamp, in seconds. A read-only client has no clock to sign with. */
+  private timestamp(path: string): number {
+    if (!this.now) throw readOnlyCall(path)
+    return Math.floor(this.now() / 1000)
   }
 
   /**
@@ -308,7 +321,7 @@ export class AccountServiceClient {
 
   /** GET /domain/info — open route. */
   async domainInfo(): Promise<DomainInfoResponse> {
-    return this.get("/domain/info")
+    return this.exchange("/domain/info", { method: "GET" })
   }
 
   /**
@@ -385,11 +398,10 @@ export class AccountServiceClient {
   }
 
   private async signedInvite<T>(path: string, route: InviteRoute, code?: string): Promise<T> {
-    if (this.readOnly) throw readOnlyCall(path)
+    const timestamp = this.timestamp(path)
     if (!this.bootstrapProvider)
       throw new WalletError("invariant", `AccountServiceClient: ${path} needs a bootstrap provider`)
     const keyId = this.bootstrapProvider.subject
-    const timestamp = Math.floor(Date.now() / 1000)
     const preimage = INVITE_PREIMAGE(route, keyId, timestamp, code)
     const headers = {
       [BOOTSTRAP_SIGNATURE_HEADER]: await this.bootstrapProvider.signClientDataHash(
@@ -397,8 +409,8 @@ export class AccountServiceClient {
       ),
     }
     if (code !== undefined) return this.post(path, { keyId, timestamp, code }, headers)
-    const query = new URLSearchParams({ keyId, timestamp: String(timestamp) })
-    return this.parse(await this.fetchWithTimeout(`${this.baseUrl}${path}?${query}`, { headers }))
+    const search = `?${new URLSearchParams({ keyId, timestamp: String(timestamp) })}`
+    return this.exchange(path, { headers }, { search })
   }
 
   /**
@@ -414,8 +426,7 @@ export class AccountServiceClient {
     keyId?: string
   }): Promise<Hex[]> {
     const path = "/domain/reservation"
-    if (this.readOnly) throw readOnlyCall(path)
-    const timestamp = Math.floor(Date.now() / 1000)
+    const timestamp = this.timestamp(path)
     let keyId: string
     const headers: Record<string, string> = { "Content-Type": "application/json" }
     if (this.bootstrapProvider && !this.testMode) {
@@ -432,41 +443,22 @@ export class AccountServiceClient {
       throw new WalletError("invariant", `AccountServiceClient: ${path} needs a bootstrap provider`)
     }
 
-    const controller = new AbortController()
-    let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, req.timeoutMs)
-    try {
-      const res = await fetch(`${this.baseUrl}${path}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ keyId, timestamp }),
-        signal: controller.signal,
-      })
-      const body = await this.parse<{ nameHashes?: unknown } | null>(res)
-      const nameHashes = body?.nameHashes
-      if (
-        !Array.isArray(nameHashes) ||
-        !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
-      ) {
-        throw new WalletError(
-          "accountService.malformed",
-          `account-service ${path} answered with a malformed body`,
-        )
-      }
-      return nameHashes as Hex[]
-    } catch (err) {
-      if (timedOut)
-        throw new WalletError(
-          "timeout",
-          `account-service ${path} did not answer within ${req.timeoutMs}ms`,
-        )
-      throw err
-    } finally {
-      clearTimeout(timer)
+    const body = await this.exchange<{ nameHashes?: unknown } | null>(
+      path,
+      { method: "POST", headers, body: JSON.stringify({ keyId, timestamp }) },
+      { ms: req.timeoutMs },
+    )
+    const nameHashes = body?.nameHashes
+    if (
+      !Array.isArray(nameHashes) ||
+      !nameHashes.every((h) => typeof h === "string" && NAME_HASH_HEX.test(h))
+    ) {
+      throw new WalletError(
+        "accountService.malformed",
+        `account-service ${path} answered with a malformed body`,
+      )
     }
+    return nameHashes as Hex[]
   }
 
   /**
@@ -479,12 +471,18 @@ export class AccountServiceClient {
     bootstrap?: string,
   ): Promise<AvailabilityDetails> {
     const details = grantToken
-      ? await this.postRead<AvailabilityDetails>("/domain/available", {
+      ? await this.post<AvailabilityDetails>("/domain/available", {
           nameHash,
           grantToken,
           ...(bootstrap ? { bootstrap } : {}),
         })
-      : await this.get<AvailabilityDetails>(`/domain/available?nameHash=${nameHash}`)
+      : await this.exchange<AvailabilityDetails>(
+          "/domain/available",
+          { method: "GET" },
+          {
+            search: `?nameHash=${nameHash}`,
+          },
+        )
     const { status, blocked, grantValid, grantBound } = details
     if (grantToken && (typeof grantValid !== "boolean" || typeof grantBound !== "boolean")) {
       throw new WalletError(
@@ -501,11 +499,10 @@ export class AccountServiceClient {
 
   /**
    * POST /domain/draw — open: a random free name under `ensDomain`, with the grant the later sign
-   * spends. Read-plumbed on purpose: it needs no credential, and a draw retried over a dropped
-   * connection only leaves an unspent grant to expire.
+   * spends. It needs no credential, and a draw sent again only leaves an unspent grant to expire.
    */
   async drawName(ensDomain: string): Promise<DrawnNameResponse> {
-    return this.postRead("/domain/draw", { ensDomain })
+    return this.post("/domain/draw", { ensDomain })
   }
 
   /**
@@ -517,7 +514,7 @@ export class AccountServiceClient {
     publicInputs: readonly [Hex, Hex, Hex, Hex]
     nameHash: Hex
   }): Promise<{ grantToken: string; expiresAt: number }> {
-    return this.postRead("/domain/eligibility/grant", req)
+    return this.post("/domain/eligibility/grant", req)
   }
 
   /** Existing status-only view for callers that do not need the simultaneous blocklist state. */
@@ -536,55 +533,29 @@ export class AccountServiceClient {
     body: unknown,
     extraHeaders: Record<string, string> = {},
   ): Promise<T> {
-    return this.parse(
-      await this.fetchWithTimeout(`${this.baseUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...extraHeaders },
-        body: JSON.stringify(body),
-      }),
-    )
-  }
-
-  private async get<T>(path: string): Promise<T> {
-    return this.parse(await this.fetchRead(`${this.baseUrl}${path}`, { method: "GET" }))
-  }
-
-  private async postRead<T>(path: string, body: unknown): Promise<T> {
-    return this.parse(
-      await this.fetchRead(`${this.baseUrl}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    )
+    return this.exchange(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...extraHeaders },
+      body: JSON.stringify(body),
+    })
   }
 
   /**
-   * Read-only requests retry a rejected fetch. A response of any status, 429 included, goes to
-   * `parse` without a retry. Mutating requests never come through here.
+   * One request and its reply body, bounded by `ms`. Past it the request aborts and the call throws
+   * a `timeout` code, never an `AbortError`, which web sign-in reads as a closed passkey prompt.
+   * A failed request is never sent again: whoever owns the read retries it.
    */
-  private async fetchRead(url: string, init: RequestInit): Promise<Response> {
-    let lastError: unknown
-    for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
-      try {
-        return await this.fetchWithTimeout(url, init)
-      } catch (err) {
-        lastError = err
-        if (attempt < READ_ATTEMPTS - 1) await sleep(READ_BACKOFF_MS * 2 ** attempt)
-      }
-    }
-    throw lastError
-  }
-
-  /** On abort the fetch rejects, and the caller treats it like any other transient network failure. */
-  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  private async exchange<T>(
+    path: string,
+    init: RequestInit,
+    { search = "", ms = this.timeoutMs }: { search?: string; ms?: number } = {},
+  ): Promise<T> {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs)
-    try {
-      return await fetch(url, { ...init, signal: controller.signal })
-    } finally {
-      clearTimeout(timer)
-    }
+    const answered = fetch(`${this.baseUrl}${path}${search}`, {
+      ...init,
+      signal: controller.signal,
+    }).then((res) => this.parse<T>(res))
+    return within(answered, `account-service ${path}`, { ms }).finally(() => controller.abort())
   }
 
   /** A refusal throws `accountService.refused`; see `accountServiceRefusal` for its `data`. */

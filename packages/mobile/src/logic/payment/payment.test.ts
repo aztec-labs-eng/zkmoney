@@ -574,6 +574,31 @@ test("the payment Store joins the run with its own Operation alone, and moves on
   }
 })
 
+test("a send prepared after the payment landed is not that payment's Operation", () => {
+  const run = held<PaymentRun | undefined>({ ...RUN, step: "sending" })
+  const operations = held<RecordsView<OperationView>>({
+    records: [
+      op("settled", { endedAt: NOW - 1_000 }),
+      // The pay sheet prepares the next send up to its passkey, under an Operation of its own.
+      op("local", { operationId: "send-2", startedAt: NOW - 1_000 }),
+    ],
+    loaded: true,
+    failed: false,
+  })
+  const payment = followPayment(run, operations)
+  const stop = payment.subscribe(() => {})
+  assert.deepEqual(payment.get(), {
+    ...SEND,
+    operationId: "send-1",
+    step: "settled",
+    since: NOW - 1_000,
+    txHash: HASH,
+    inBlock: true,
+  })
+  assert.equal(holdsNext(payment.get()), false)
+  stop()
+})
+
 test("a payment an earlier page left holds the next one and the balance, and gives up five minutes after its proof", () => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })
   try {
@@ -637,7 +662,7 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 0],
     [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 0],
     [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 1],
-    [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 0],
+    [at("proving", {}, LINK), "Creating a $25.00 paylink", "Proving privately…", 0],
     [
       at("sending", {}, WITHDRAW),
       "Withdrawing $25.00 to 0x1234…5678",

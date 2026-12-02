@@ -141,7 +141,6 @@ export interface SwapSimulationArgs {
 export class SwapOnWithdrawSimulator {
   private deployment?: Promise<{
     implementation: Address
-    ethUsdFeed: Address
     outputToken: Record<Exclude<SwapEscrowOutput, "ETH">, { address: Address; decimals: number }>
   }>
   private balanceOfSlot?: Promise<bigint>
@@ -171,7 +170,6 @@ export class SwapOnWithdrawSimulator {
     const tip = await quoteL1OperationTip(this.client, {
       executor: this.tuple.operationExecutor,
       sender: SIMULATION_SENDER,
-      eth: { feed: deployment.ethUsdFeed },
       payout: SIMULATION_TIP,
       operation: {
         target: this.tuple.swapEscrowFactoryV2,
@@ -286,10 +284,9 @@ export class SwapOnWithdrawSimulator {
         abi: SwapEscrowFactoryAbi,
         functionName: "IMPLEMENTATION",
       })
-      const readImplementation = (functionName: "ETH_USD_FEED" | "USDC" | "USDT") =>
+      const readImplementation = (functionName: "USDC" | "USDT") =>
         this.client.readContract({ address: implementation, abi: SwapEscrowAbi, functionName })
-      const [ethUsdFeed, usdc, usdt] = await Promise.all([
-        readImplementation("ETH_USD_FEED"),
+      const [usdc, usdt] = await Promise.all([
         readImplementation("USDC"),
         readImplementation("USDT"),
       ])
@@ -302,7 +299,6 @@ export class SwapOnWithdrawSimulator {
       ])
       return {
         implementation,
-        ethUsdFeed,
         outputToken: {
           USDC: { address: usdc, decimals: usdcDecimals },
           USDT: { address: usdt, decimals: usdtDecimals },

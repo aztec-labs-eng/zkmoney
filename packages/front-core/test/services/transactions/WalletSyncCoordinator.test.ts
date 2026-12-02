@@ -59,6 +59,7 @@ function harness(
       anchorBlock: 100,
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
+    warm: vi.fn(),
   }
   const transactions = memoryStore<RecordSet<Transaction>>({
     records: [],
@@ -87,6 +88,7 @@ function harness(
   const milestones = { mark: vi.fn() }
   const transfers = seededActivity()
   const coordinator = new WalletSyncCoordinator({
+    now: () => Date.now(),
     source,
     db: transfers.db,
     transactionStore: transfers,
@@ -161,9 +163,9 @@ function storedBalances(h: ReturnType<typeof harness>) {
   return (token: string) => selectEntry(storage.view.get(), "net:me", token)
 }
 
-/** Fires the debounce and lets the resulting tick settle. */
+/** Lets the pass a wake starts settle, with no time passing. */
 const flushRefresh = async () => {
-  await vi.advanceTimersByTimeAsync(600)
+  await vi.advanceTimersByTimeAsync(0)
 }
 
 describe("WalletSyncCoordinator", () => {
@@ -189,7 +191,7 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("a new terminal send triggers one debounced refresh; pending progress and receives do not", async () => {
+  it("a new terminal send triggers one refresh; pending progress and receives do not", async () => {
     const h = harness()
     await h.start()
     expect(h.readBalance).toHaveBeenCalledTimes(1)
@@ -421,6 +423,48 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
+  it("warms the payment's contracts after a pass, and after a balance read", async () => {
+    const h = harness({ balance: () => 5n })
+    const log: string[] = []
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 101 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    await h.start()
+    await h.refreshBalance()
+    expect(log).toEqual(["pass", "warm", "balance", "warm"])
+    h.stop()
+  })
+
+  it("leaves the warm-up to a pass still running when a balance read ends, though it stops short", async () => {
+    const h = harness({ balance: () => 5n })
+    await h.start()
+    const log: string[] = []
+    let release: (() => void) | undefined
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      await new Promise<void>((resolve) => (release = resolve))
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 99 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    const passing = h.coordinator.pass(h.ctx, { full: true })
+    while (!release) await vi.advanceTimersByTimeAsync(0)
+    await h.refreshBalance()
+    release()
+    await passing
+    expect(log).toEqual(["pass", "balance", "warm"])
+    h.stop()
+  })
+
   it("refreshBalance coalesces a burst into one read in flight plus one trailing", async () => {
     const h = harness({ balance: () => 4n })
     await h.start()
@@ -429,16 +473,12 @@ describe("WalletSyncCoordinator", () => {
     h.stop()
   })
 
-  it("refreshBalance retries a failed read before falling back to a full pass", async () => {
+  it("refreshBalance falls back to a full pass when its read fails", async () => {
     const h = harness({ balance: () => 3n })
     await h.start()
     h.source.readBalanceSnapshot.mockRejectedValueOnce(new Error("PXE anchor changed"))
     await h.refreshBalance()
-    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(2)
-    expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
-
-    h.source.readBalanceSnapshot.mockRejectedValue(new Error("PXE anchor changed"))
-    await h.refreshBalance()
+    expect(h.source.readBalanceSnapshot).toHaveBeenCalledTimes(1)
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(2)
     h.stop()
   })
