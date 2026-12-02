@@ -30,7 +30,7 @@ import {
 import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { fakeExecutors, fakeReads } from "../../support/fakeReads"
 import { setIdentity } from "../../support/identity"
-import { leaveTestPage } from "../../support/page"
+import { leaveTestPage, seedDeviceKeys, testCore } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { flush } from "../../support/signupFlowHarness"
 import { PAYLINK_FRAGMENT } from "../../../../wallet-features/test/fixtures/scanPayloads"
@@ -293,6 +293,25 @@ describe("a sign-in into an unfinished registration restores it from the account
     expect(again).toMatchObject({ recordTag: "alice" })
     expect(again.restored).toBeUndefined()
     expect(await loadRecords(again.session.registrations.view)).toEqual(held)
+  })
+
+  it("a page that served another account restores nothing under it, and the reloaded page restores", async () => {
+    // The page serves account A, whose session holds its stores.
+    await seedDeviceKeys({ storageId: "storage-a" })
+    const served = openTestSession()
+    expect(testCore().current.served).toBe("storage-a")
+    const up = await signedUp()
+    const switched = await signInWith(up, up.root.credentialId)
+    if (switched.entered || switched.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(switched.restored).toBeUndefined()
+    expect(await loadRecords(served.registrations.view)).toEqual([])
+    expect(await loadRecords(switched.session.registrations.view)).toEqual([])
+    // The page reloads for the account the sign-in committed, and enters it again.
+    leaveTestPage()
+    const again = await signInWith(up, up.root.credentialId)
+    if (again.entered || again.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(again.session.namespace.id).not.toBe("storage-a")
+    expect(again.restored).toMatchObject({ sipaAddress: up.original.derivation.sipaAddress })
   })
 
   it("a restore whose L1 read fails restores nothing, and the sign-in goes on as before", async () => {

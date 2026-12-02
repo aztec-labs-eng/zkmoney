@@ -44,6 +44,7 @@ import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPa
 import {
   claimTag,
   enterWithPasskey,
+  pageReloads,
   type EnterResult,
   type PasskeySignIn,
   type SignInPage,
@@ -344,10 +345,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
-  const storesStale = () =>
-    auth.recordsStale() ||
-    platform.session.servesAnotherAccount(device) ||
-    (session.namespace.id !== null && !platform.session.stillCommitted(session))
+  const storesStale = () => pageReloads(session)
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
