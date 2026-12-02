@@ -45,6 +45,49 @@ test("each EAS profile builds its own variant, numbered by app.config.ts, and se
   }
 })
 
+/** The hosts and schemes that open the app when app.config.ts loads with `env`. */
+function links(env: Record<string, string>) {
+  const script =
+    'const { scheme, ios, android } = (await import("./app.config.ts")).default; console.log(JSON.stringify({ scheme, domains: ios.associatedDomains, urlTypes: ios.infoPlist.CFBundleURLTypes, filters: android.intentFilters }))'
+  const out = execFileSync(
+    process.execPath,
+    ["--no-warnings", "--input-type=module", "-e", script],
+    { cwd: app, env: { ...process.env, ...env }, encoding: "utf8" },
+  )
+  return JSON.parse(out) as {
+    scheme?: string
+    domains: string[]
+    urlTypes: unknown[]
+    filters: { autoVerify: boolean; data: { scheme: string; host: string }[] }[]
+  }
+}
+
+test("each EAS profile opens links on its own variant's apex and wallet host, over https alone", () => {
+  const hosts: Record<string, string[]> = {
+    staging: ["staging.zk.money", "wallet.staging.zk.money"],
+    production: ["zk.money", "wallet.zk.money"],
+  }
+  for (const [name, profile] of Object.entries<{ env: Record<string, string> }>(eas.build)) {
+    const { scheme, domains, urlTypes, filters } = links(profile.env)
+    assert.equal(scheme, undefined, name)
+    assert.deepEqual(urlTypes, [], name)
+    assert.deepEqual(
+      domains.filter((domain) => domain.startsWith("applinks:")),
+      hosts[name].map((host) => `applinks:${host}`),
+      name,
+    )
+    assert.deepEqual(
+      filters.map(({ data }) => [...new Set(data.map(({ host }) => host))]),
+      hosts[name].map((host) => [host]),
+      name,
+    )
+    for (const filter of filters) {
+      assert.equal(filter.autoVerify, true, name)
+      assert.deepEqual([...new Set(filter.data.map(({ scheme }) => scheme))], ["https"], name)
+    }
+  }
+})
+
 test("EAS builds the app with the Xcode that the release workflow builds the prover with", () => {
   const prover = workflow.match(/Xcode_(\d+\.\d+)\.app/)?.[1]
   for (const [name, profile] of Object.entries<{ ios: { image: string } }>(eas.build)) {

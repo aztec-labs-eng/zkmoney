@@ -7,6 +7,7 @@ const lint = migrated({
   engine: ["src/**/*.ts"],
   hooks: ["src/flows/**/use*.ts"],
   pageTime: ["src/**/*.ts"],
+  timerFree: ["src/flows/**/*.ts"],
   tests: ["test/**/*.ts"],
   copyFreeTests: true,
 })

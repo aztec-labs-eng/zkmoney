@@ -4,10 +4,12 @@ import {
   isWedgedTabError,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
+import { bestEffortSync } from "@obsidion/core/errors"
 import { LIMITS_DOCS_URL } from "../lib/links"
+import { errorMessage } from "./catalog"
 import { sponsorshipErrorCopy } from "@obsidion/wallet-features/allowance/sponsorshipError"
-import { reloadPage } from "../platform/storage/walletStorage"
-import { errorCopy } from "./catalog"
+import { reloadPage } from "../platform/storage/pageExit"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 
 /**
  * Module-level emitter for the global error/info modal, callable from any
@@ -53,11 +55,7 @@ export function showErrorModal(raised: Omit<ErrorModalPayload, "env">): void {
 
 /** The device and passkey provider a report sends; undefined when they can't be described. */
 export function reportEnv(tracker: PasskeyTelemetry): PasskeyReportEnv | undefined {
-  try {
-    return passkeyReportEnvFor(tracker.snapshot())
-  } catch {
-    return undefined
-  }
+  return bestEffortSync("invariant", () => passkeyReportEnvFor(tracker.snapshot()), undefined)
 }
 
 const OUT_OF_MEMORY = {
@@ -97,7 +95,7 @@ export function showReportableError(
   if (isWedgedTabError(raw)) {
     showErrorModal({
       title: "Passkey request still open",
-      message: (raw as Error).message,
+      message: errorMessage(raw),
       context,
       retry: { label: "Reload page", run: () => void reloadPage() },
     })

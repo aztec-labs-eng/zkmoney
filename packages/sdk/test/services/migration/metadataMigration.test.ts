@@ -28,7 +28,7 @@ const destination: MetadataDestination = {
   nameRegistry: addr(1),
   metadataRegistry: addr(2),
   controller: addr(3),
-  factory: addr(4),
+  generation: { addPasskeySIPAFactory: addr(4) },
   forwardingTable: addr(20),
   portal: addr(5),
   namePortal: addr(7),

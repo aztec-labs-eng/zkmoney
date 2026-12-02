@@ -268,6 +268,7 @@ export async function buildSponsoredTeeOperation(
       payload: finalizedPayload,
       gasDelta: signed.gasDelta,
       finalizationRequests: encodeFinalizationRequests(signed.finalizationData),
+      verifyProven: signed.verifyProven,
     }
   }
 

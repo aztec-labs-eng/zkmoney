@@ -58,14 +58,14 @@ export function createLifecycle(
     async backgroundWork(reason, run) {
       const work = { reason, expired: new AbortController() }
       running.push(work)
-      if (running.length === 1) bestEffortSync(() => hold(true), undefined)
-      bestEffortSync(publish, undefined)
+      if (running.length === 1) bestEffortSync("unknown", () => hold(true), undefined)
+      bestEffortSync("unknown", publish, undefined)
       try {
         return await run(work.expired.signal)
       } finally {
         running.splice(running.indexOf(work), 1)
-        if (running.length === 0) bestEffortSync(() => hold(false), undefined)
-        bestEffortSync(publish, undefined)
+        if (running.length === 0) bestEffortSync("unknown", () => hold(false), undefined)
+        bestEffortSync("unknown", publish, undefined)
       }
     },
   }

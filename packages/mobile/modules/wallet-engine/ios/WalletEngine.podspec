@@ -15,7 +15,10 @@ Pod::Spec.new do |s|
   s.source_files = '*.swift'
   s.resource_bundles = { 'WalletEngine_privacy' => ['PrivacyInfo.xcprivacy'] }
   # The built page, copied here by `pnpm engine:sync`. A folder, so its paths survive in the app.
-  s.resources = ['engine-page']
+  # Then the native prover's CRS, copied here by `pnpm prover:sync`. Without it the first proof
+  # downloads the CRS.
+  crs = 'zkm-prover-v6-crs'
+  s.resources = ['engine-page'] + (File.exist?(File.join(__dir__, crs)) ? [crs] : [])
   # The native prover, copied here by `pnpm prover:sync`. Without it the page proves with bb.js.
   prover = 'ZkmProverV6.xcframework'
   s.vendored_frameworks = prover if File.exist?(File.join(__dir__, prover))

@@ -179,10 +179,9 @@ export const KNOWN_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_add",
   "backup_passkey_sign_in",
   "backup_rotation_unreadable",
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
+  "backup_add_checked",
   "backup_intro_answered",
   "backup_place_chosen",
   "backup_pay_submitted",
@@ -335,6 +334,8 @@ export const KNOWN_VALUES: ReadonlySet<string> = new Set([
   "proton_pass",
   "samsung_pass",
   "yubikey",
+  "ledger",
+  "trezor",
   "not_reported",
   "other",
   "unknown",
@@ -1825,7 +1826,7 @@ order by active_devices desc, region`,
         name: "Deposits and sends by country",
         formerNames: ["Entries, deposits and sends by country"],
         description:
-          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from browsers that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
+          "Per country, devices with each event in the range, counted separately: deposit_swept and send_submitted, from web wallets and app installs that agreed to analytics. Not a funnel and not a conversion rate. A count under 5 devices is blank.",
         query: hogql(
           `
 select country,
@@ -1848,7 +1849,7 @@ order by swept_deposit_devices desc, country`,
       {
         name: "Wallet events with a country, weekly",
         description:
-          "Share of wallet events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
+          "Share of the web wallet's events (platform web) that carry a country, per week. Events before the rollout, events whose edge gave no country and passkey results without an analytics id have none, so read the other panels as covering this share.",
         query: hogql(
           `
 select toStartOfWeek(timestamp) as week,
@@ -2535,6 +2536,8 @@ select properties.reason as reason,
   countIf(properties.provider = 'proton_pass') as proton_pass,
   countIf(properties.provider = 'samsung_pass') as samsung_pass,
   countIf(properties.provider = 'yubikey') as yubikey,
+  countIf(properties.provider = 'ledger') as ledger,
+  countIf(properties.provider = 'trezor') as trezor,
   countIf(properties.provider = 'not_reported') as not_reported,
   countIf(properties.provider = 'other') as other,
   countIf(properties.provider = 'unknown') as unknown
@@ -3158,38 +3161,20 @@ from (
   {
     name: "Backup passkey",
     description:
-      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the card, the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
+      "Adding a backup passkey in the wallet (docs/analytics/dashboards.md §7b): the sheet, the add, its payment and the account's change to two passkeys. Consenting devices only.",
     insights: [
-      {
-        name: "Backup prompt to protected",
-        description:
-          "From a backup card shown to the account protected, within 30 days, by the card's kind: the card opened, Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
-        query: funnel(
-          [
-            ev("backup_nudge_shown", { label: "Card shown" }),
-            ev("backup_nudge_exit", { label: "Card opened", filters: [where("control", "open")] }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_passkey_add", {
-              label: "Passkey added",
-              filters: [where("outcome", "succeeded")],
-            }),
-            ev("backup_pay_submitted", { label: "Paid" }),
-            ev("backup_rotation_phase", { label: "Protected", filters: [where("phase", "done")] }),
-          ],
-          { breakdown: "kind", windowDays: 30 },
-        ),
-      },
       {
         name: "Backup sheet to protected",
         description:
-          "The same from the Passkeys sheet opening on its keys screen, card or not, within 30 days: Add tapped on a ready sheet, the passkey added, the payment sent and the change done.",
+          "From the Passkeys sheet opening on its keys screen to the account protected, within 30 days: Add tapped, Add found ready (its Continue tapped on Before you start), the passkey added, the payment sent and the change done.",
         query: funnel(
           [
             ev("backup_sheet_opened", {
               label: "Sheet opened",
               filters: [where("screen", "keys")],
             }),
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
+            ev("backup_add_tapped", { label: "Add tapped" }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3203,14 +3188,10 @@ from (
       {
         name: "Backup add, step by step",
         description:
-          "From Add tapped on a ready sheet to the change done, within 14 days, by where the passkey is saved (the add step's choice): the intro passed, the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
+          "From Add found ready (its Continue tapped on Before you start) to the change done, within 14 days, by where the passkey is saved (the add step's choice): the passkey added, the change signed, paid, funded, the account switched to both passkeys (rerooted) and done.",
         query: funnel(
           [
-            ev("backup_add_tapped", { label: "Add tapped", filters: [where("entry", "ready")] }),
-            ev("backup_intro_answered", {
-              label: "Intro passed",
-              filters: [where("action", "continue")],
-            }),
+            ev("backup_add_checked", { label: "Add ready", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
@@ -3224,39 +3205,27 @@ from (
             }),
             ev("backup_rotation_phase", { label: "Done", filters: [where("phase", "done")] }),
           ],
-          { breakdown: "choice", breakdownStep: 2 },
+          { breakdown: "choice", breakdownStep: 1 },
         ),
       },
       {
         name: "Backup unblocking",
         description:
-          "From Add tapped on a blocked or low-balance sheet to the passkey added, within 7 days, by what blocked it: a way out taken, Add tapped on a ready sheet, the passkey added.",
+          "From an add found blocked or short of balance to the passkey added, within 7 days, by what blocked it: a way out taken, an add found ready (its Continue tapped on Before you start), the passkey added.",
         query: funnel(
           [
-            ev("backup_add_tapped", {
+            ev("backup_add_checked", {
               label: "Blocked add",
               filters: [where("entry", "blocked", "low_balance")],
             }),
             ev("backup_block_action", { label: "Way out taken" }),
-            ev("backup_add_tapped", { label: "Ready add", filters: [where("entry", "ready")] }),
+            ev("backup_add_checked", { label: "Ready add", filters: [where("entry", "ready")] }),
             ev("backup_passkey_add", {
               label: "Passkey added",
               filters: [where("outcome", "succeeded")],
             }),
           ],
           { breakdown: "block", windowDays: 7 },
-        ),
-      },
-      {
-        name: "Backup card performance",
-        description:
-          "Backup cards shown and tapped, by kind (one_key, one_device, resume, adding, finish, move_funds) and the control tapped (open or not_now). Filter surface for Home or Settings.",
-        query: trends(
-          [
-            ev("backup_nudge_shown", { label: "Cards shown" }),
-            ev("backup_nudge_exit", { label: "Card taps" }),
-          ],
-          { breakdown: ["kind", "control"] },
         ),
       },
       {
@@ -3301,8 +3270,8 @@ order by choice`,
       {
         name: "Backup entry blocks",
         description:
-          "Add taps by the screen they were on (entry: ready, blocked, low_balance, unavailable, first_passkey, unreadable) and, on a blocked screen, what held the backup back (block).",
-        query: trends([ev("backup_add_tapped", { label: "Add taps" })], {
+          "What each Add tap found, once (entry: ready when Before you start's Continue is tapped; blocked, low_balance, unavailable, first_passkey or unreadable as that sheet opens) and, on a blocked sheet, what held the backup back (block). A tap that leaves Before you start without Continue, or closes the sheet while it loads, is not counted.",
+        query: trends([ev("backup_add_checked", { label: "Add checks" })], {
           breakdown: ["entry", "block"],
         }),
       },

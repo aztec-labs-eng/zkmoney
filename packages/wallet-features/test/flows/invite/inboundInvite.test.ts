@@ -1,7 +1,12 @@
 // @vitest-environment node
 /** An invite link's code waits in device storage for the signup it brought. */
 import { beforeEach, describe, expect, it } from "vitest"
-import { captureInboundInvite, inboundInvite } from "../../../src/flows/invite/inboundInvite"
+import {
+  INBOUND_INVITE_TTL_MS,
+  captureInboundInvite,
+  inboundInvite,
+  liveInvite,
+} from "../../../src/flows/invite/inboundInvite"
 
 let local: Map<string, string>
 let refused: boolean
@@ -28,5 +33,13 @@ describe("captureInboundInvite", () => {
     refused = true
     captureInboundInvite(stash, "https://zk.money/?invite=abcd1234", 0)
     expect(inboundInvite(stash, 1)).toBeUndefined()
+  })
+})
+
+describe("liveInvite", () => {
+  it("shows the kept code until its hour ends, and none after", () => {
+    const invite = { code: "abcd1234", at: 1_000 }
+    expect(liveInvite(invite, 1_000 + INBOUND_INVITE_TTL_MS - 1)).toBe("abcd1234")
+    expect(liveInvite(invite, 1_000 + INBOUND_INVITE_TTL_MS)).toBeUndefined()
   })
 })

@@ -20,6 +20,7 @@ import {
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import { isCommittedFailure } from "../identity/passkeyAccount"
@@ -229,7 +230,6 @@ export function classifyEntryFailure(
   tag: string,
 ): { refusal?: Refusal; code?: string; reported?: boolean } {
   const { passkey, authErrors } = platform
-  const failureCode = (error: unknown) => platform.telemetry.failureCode(error)
   const pinned = kind === "pinned"
   const unusable = kind === "probe" ? undefined : passkey.inAppRefusal(e)
   if (passkey.isCancelled(e) || passkey.noCredential(e))

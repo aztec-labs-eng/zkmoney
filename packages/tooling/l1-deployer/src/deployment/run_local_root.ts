@@ -8,6 +8,7 @@ import type { OxideBridge } from '../bridge/bridges_file.js';
 import { claimFpcPasswordHash } from '../bridge/derive_claim_fpc_address.js';
 import { parseSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
+import { withPinFork } from '../feature/feature_pins.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -30,13 +31,8 @@ import { accountsInputsFor } from '../names/accounts.js';
 import { ethpvars, liveCodeHash, writeJson } from '../names/common.js';
 import { nameCoreInputs } from '../names/name_core.js';
 import { prepareOwnerCallInputs } from './owner_call_inputs.js';
-import { anvilKey } from './prepare_root_bindings.js';
-import {
-  commonVariables,
-  forwardingRowVariables,
-  operationExecutorRuntimeHash,
-  rootResources,
-} from './prepare_root_inputs.js';
+import { anvilKey, measureRootPins, moduleContractAddresses } from './prepare_root_bindings.js';
+import { commonVariables, operationExecutorRuntimeHash, rootResources } from './prepare_root_inputs.js';
 
 const environment = 'local';
 // The CREATE2 factory of every Anvil chain, which deploys the local price feed at one address per chain.
@@ -129,10 +125,10 @@ function deployOnce(rpc: string, name: string, args: unknown[]): string {
   return at.toLowerCase();
 }
 
-// The local environment of the chain: a profile with its L1 and Registry, and the app seeds of its bridges. The
-// forwarding table lists every bridge and the bridge `feeKey` pays name fees. Both seeds take v6-dev's fees, terms and
-// sweep gas ceilings, for tokens with 18 decimals, unless the overrides give the name core's terms, and the name core
-// takes that bridge's token as its fee token.
+// The local environment of the chain: a profile with its L1 and Registry, and the app seeds of its bridges. The name
+// core lists every bridge on the forwarding table, and the bridge `feeKey` pays name fees. The name-core seed takes
+// v6-dev's terms and sweep gas ceilings, and fees for tokens with 18 decimals, unless the overrides give its terms, and
+// it takes that bridge's token as its fee token.
 function writeLocalEnvironment(
   directory: string,
   ids: UnitIds,
@@ -155,27 +151,8 @@ function writeLocalEnvironment(
     allowUnprofitableRelayer: true,
     oxide: { site: 'https://localhost/' },
   });
+  writeJson(path.join(seeds, 'forwarding-tables', `${ids.forwardingTable}.json`), { beneficiaryRow: feeKey });
   const fees = (sweepTip: string) => ({ sweepTip, beneficiaryFee: '0' });
-  writeJson(path.join(seeds, 'forwarding-tables', `${ids.forwardingTable}.json`), {
-    beneficiaryRow: feeKey,
-    rows: Object.fromEntries(
-      Object.keys(bridges)
-        .sort()
-        .map(key => [
-          key,
-          {
-            intents:
-              key === feeKey
-                ? {
-                    deposit: fees('250000000000000000'),
-                    registration: fees('500000000000000000'),
-                    add_passkey: fees('350000000000000000'),
-                  }
-                : { deposit: fees('250000000000000000') },
-          },
-        ]),
-    ),
-  });
   const template = record(
     parseJson(readFileSync(path.join(root, 'environments/deployments/seeds/v6-dev/name-cores/nc.json')), 'seed'),
     'v6-dev name-core seed',
@@ -185,6 +162,15 @@ function writeLocalEnvironment(
       ...record(template.deployment, 'v6-dev name-core deployment'),
       feeTokenAddress: bridges[feeKey]!.underlying.toLowerCase(),
       feeTokenCodeHash: bridges[feeKey]!.underlyingCodeHash,
+      sweepFees: {
+        deposit: Object.fromEntries(
+          Object.keys(bridges)
+            .sort()
+            .map(key => [key, fees('250000000000000000')]),
+        ),
+        registration: { [feeKey]: fees('500000000000000000') },
+        add_passkey: { [feeKey]: fees('350000000000000000') },
+      },
       ...(overrides.registrationMin && { registrationMin: overrides.registrationMin }),
       ...(overrides.registrationFee && { registrationFee: overrides.registrationFee }),
     },
@@ -371,16 +357,14 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     head,
   );
   const table = forwardingTableInputs(environment, ids.forwardingTable, owner, rollupVersion, bridges, store);
-  const names = nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store);
-  bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
-  const variables: Record<string, unknown> = {
+  const rootVariables = (names: Awaited<ReturnType<typeof nameCoreInputs>>): Record<string, unknown> => ({
     ...commonVariables(common),
     operationExecutorCodeHash: operationExecutorRuntimeHash(),
     bridges: Object.fromEntries(Object.entries(bridges).map(([key, bridge]) => [key, bridge.variables])),
     channels: { main: { mixer: etherplanMixer(environment, 'channel', ids.channel) } },
     accounts: accounts.variables.accounts,
     forwardingTables: { main: table.variables },
-    forwardingRows: forwardingRowVariables({ main: table }),
+    forwardingRows: names.forwardingRows,
     nameCores: { main: names.variables },
     nameRows: names.nameRows,
     acrossFeatures: {},
@@ -389,8 +373,22 @@ export async function runLocalRoot(args: string[]): Promise<void> {
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
-  };
+  });
   const vars = path.join(out, 'root.ethpvars');
+  // The SIPA factories pin their runtimes, so a first spec measures them on a fork of the local chain. The rows that
+  // name-core writes on the table name the factories at their pinned addresses.
+  const unpinnedNames = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, undefined);
+  bridges[unpinnedNames.variables.feeTokenBridge]!.variables.fpcInputToken = unpinnedNames.variables.feeTokenAddress;
+  writeFileSync(vars, ethpvars(rootVariables(unpinnedNames)), { mode: 0o600 });
+  const unpinned = await rootResources(vars);
+  const rootPins = await withPinFork(rpc, fork => measureRootPins(unpinned.spec, unpinned.resources, owner, fork));
+  const names = await nameCoreInputs(environment, ids.nameCore, 'main', accounts, table, bridges, store, {
+    pins: rootPins.nameCores.main ?? {},
+    forwardingTable: moduleContractAddresses(unpinned.spec, unpinned.resources, 'forwardingTable', 'forwardingTable')
+      .main!,
+    depositSubsidies: moduleContractAddresses(unpinned.spec, unpinned.resources, 'nameRow', 'depositSubsidy'),
+  });
+  const variables = rootVariables(names);
   writeFileSync(vars, ethpvars(variables), { mode: 0o600 });
   const prepared = await rootResources(vars);
   await prepareOwnerCallInputs(
@@ -422,7 +420,7 @@ export async function runLocalRoot(args: string[]): Promise<void> {
   const { spec, resources } = await rootResources(vars);
   const contracts = (module: string, key = 'main') => {
     const instance = spec.modules!.instances.find(
-      item => item.path[0] === module && (item.path[1] as { key: string }).key === key,
+      item => item.path.length === 2 && item.path[0] === module && (item.path[1] as { key: string }).key === key,
     )!;
     return Object.fromEntries(
       Object.entries(instance.resources.contract ?? {}).flatMap(([name, id]) => {

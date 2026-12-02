@@ -23,6 +23,7 @@ import {
 import {
   decodeFunctionResult,
   encodeFunctionData,
+  isAddressEqual,
   keccak256,
   numberToHex,
   type Address,
@@ -77,7 +78,7 @@ export class SkyTipExceedsFundingError extends RangeError {
 export async function quoteSkyEscrowTip(
   client: Pick<
     PublicClient,
-    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+    "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
   >,
   deployment: SkyEscrowDeployment,
   args: {
@@ -152,7 +153,10 @@ const WITHDRAWAL_FLOW = 0
  * oxide's quote prices its measured gas.
  */
 export async function quoteSkyReleaseTip(
-  client: Pick<PublicClient, "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract">,
+  client: Pick<
+    PublicClient,
+    "call" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract" | "multicall"
+  >,
   /** The source deployment's withdrawal subsidy, which the release claims. */
   withdrawalSubsidy: Address,
   route: SkyRoute,
@@ -283,7 +287,7 @@ export function buildSkyEscrowMove(move: SkyEscrowMoveArgs): SkyEscrowMove {
 /** One `EscrowRecovered`: a token the escrow's recovery account took back. */
 export interface SkyEscrowRecovery {
   txHash: Hash
-  /** DAI, sUSDS, or the zero address for ETH. */
+  /** The token the read asked for. */
   token: Address
   amount: bigint
   to: Address
@@ -291,24 +295,44 @@ export interface SkyEscrowRecovery {
 }
 
 /**
- * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. An
- * Unstake escrow can hold sUSDS and DAI, so a recovery lists every token taken back, in log order.
- * `assets`: the run's DAI after its tip, which a Stake puts into the vault as USDS.
+ * What became of an escrow's DAI: its factory ran it, or its recovery account took tokens back. A
+ * recovery lists each time it took back the token the read asked for, in log order. `assets`: the
+ * run's DAI after its tip, which a Stake puts into the vault as USDS.
  */
 export type SkyEscrowOutcome =
-  | { kind: "ran"; assets: bigint }
+  | ({ kind: "ran"; assets: bigint; txHash: Hash } & L1LogPosition)
   | { kind: "recovered"; recoveries: SkyEscrowRecovery[] }
 
+/** Where a log sits on L1: chain order is by block, then by the log's index in its block. */
+export interface L1LogPosition {
+  blockNumber: bigint
+  logIndex: number
+}
+
+const loggedBefore = (log: L1LogPosition, at: L1LogPosition) =>
+  log.blockNumber < at.blockNumber ||
+  (log.blockNumber === at.blockNumber && log.logIndex < at.logIndex)
+
 /**
- * The escrow's outcome in `fromBlock..toBlock`, from its `SkyEscrowExecuted` or `EscrowRecovered`;
- * undefined while it waits. The caller bounds the range to what its provider serves. A run wins: a
- * recovery after it took back only what reached the escrow later.
+ * The escrow's outcome in `fromBlock..toBlock`: the first of its `SkyEscrowExecuted` and its
+ * `EscrowRecovered` of `token` logged after the `release` that paid it; undefined while it waits.
+ * The caller bounds the range to what its provider serves. Anyone can fund and run the escrow, any
+ * number of times, and anyone can submit the release in a tx of their own, so a run logged before
+ * the release's log is a stranger's: neither Sky executor runs the escrow, they only pay it. The
+ * first run or recovery after the release takes all it paid, and whatever reaches the escrow later
+ * is someone else's. A recovery lists the `token` taken back before any such run.
  */
 export async function readSkyEscrowOutcome(
   client: Pick<PublicClient, "getContractEvents">,
-  args: { escrow: Address; fromBlock: bigint; toBlock: bigint },
+  args: {
+    escrow: Address
+    fromBlock: bigint
+    toBlock: bigint
+    release: L1LogPosition
+    token: Address
+  },
 ): Promise<SkyEscrowOutcome | undefined> {
-  const { escrow, fromBlock, toBlock } = args
+  const { escrow, fromBlock, toBlock, release, token } = args
   const [ran, recovered] = await Promise.all([
     client.getContractEvents({
       address: escrow,
@@ -327,19 +351,28 @@ export async function readSkyEscrowOutcome(
       strict: true,
     }),
   ])
-  const [run] = ran
-  if (run) return { kind: "ran", assets: run.args.daiAmount }
-  if (recovered.length === 0) return undefined
-  return {
-    kind: "recovered",
-    recoveries: recovered.map((log) => ({
-      txHash: log.transactionHash,
-      token: log.args.token,
-      amount: log.args.amount,
-      to: log.args.target,
-      blockNumber: log.blockNumber,
-    })),
+  const run = ran.find((log) => loggedBefore(release, log))
+  const back = recovered.filter(
+    (log) =>
+      loggedBefore(release, log) &&
+      isAddressEqual(log.args.token, token) &&
+      !(run && loggedBefore(run, log)),
+  )
+  if (back.length > 0) {
+    return {
+      kind: "recovered",
+      recoveries: back.map((log) => ({
+        txHash: log.transactionHash,
+        token: log.args.token,
+        amount: log.args.amount,
+        to: log.args.target,
+        blockNumber: log.blockNumber,
+      })),
+    }
   }
+  if (!run) return undefined
+  const { transactionHash: txHash, blockNumber, logIndex } = run
+  return { kind: "ran", assets: run.args.daiAmount, txHash, blockNumber, logIndex }
 }
 
 /** `factory.deploy(args)`: the Sky clone without the run. */

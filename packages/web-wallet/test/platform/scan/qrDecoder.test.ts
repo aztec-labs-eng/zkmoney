@@ -50,10 +50,11 @@ describe("QR worker client", () => {
   })
   it("terminates a worker which never answers", async () => {
     const decoder = createQrDecoder()
-    const rejected = expect(decoder.decode(frame())).rejects.toThrow("stopped")
+    const rejected = expect(decoder.decode(frame())).rejects.toMatchObject({ code: "timeout" })
     await vi.advanceTimersByTimeAsync(10_000)
     await rejected
     expect(FakeWorker.last.terminate).toHaveBeenCalledOnce()
+    await expect(decoder.decode(frame())).rejects.toThrow("stopped")
   })
   it("handles failed worker loading without a global error", async () => {
     const decoder = createQrDecoder()

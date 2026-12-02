@@ -1,6 +1,7 @@
 package money.zk.walletengine
 
 import android.app.Activity
+import android.app.KeyguardManager
 import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
@@ -10,10 +11,23 @@ import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
+import androidx.credentials.exceptions.domerrors.ConstraintError
+import androidx.credentials.exceptions.domerrors.DomError
+import androidx.credentials.exceptions.publickeycredential.CreatePublicKeyCredentialDomException
+import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
+import expo.modules.kotlin.exception.CodedException
 import java.security.SecureRandom
 import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+
+/**
+ * The phone has no screen lock, which Android needs to create or use a passkey, so no passkey sheet
+ * came up. The app's JavaScript reads it by its code, and a sign-up answers the page with
+ * `PasskeyCreator.NO_SCREEN_LOCK`.
+ */
+internal class NoScreenLockException :
+  CodedException("WalletEngineNoScreenLock", "This phone has no screen lock, which a passkey needs.", null)
 
 /**
  * Asks Android for a passkey of the build's domain through Credential Manager, or for a new one,
@@ -32,9 +46,10 @@ internal class PasskeyPrompt(private val activity: Activity) {
    * A sign-in: the passkey's answer as the page's `PasskeyAssertion`, with the passkey's id, or
    * null when the user dismissed the sheet. With `credential`, Android offers that passkey alone;
    * without, every passkey of the domain, another device's included. Throws `WalletEngineNoPasskey`
-   * when Android has none to offer.
+   * when Android has none to offer, and `NoScreenLockException` on a phone with no screen lock.
    */
   suspend fun ask(request: PasskeyRequest, credential: ByteArray? = null): Pair<String, ByteArray>? {
+    requireScreenLock()
     val options = options(request, challenge()).put("extensions", JSONObject().put("prf", prf(request)))
     if (credential != null) {
       val allowed = JSONObject().put("type", "public-key").put("id", encode(credential))
@@ -44,6 +59,8 @@ internal class PasskeyPrompt(private val activity: Activity) {
       perform(options) ?: return null
     } catch (_: NoCredentialException) {
       throw EngineException("WalletEngineNoPasskey", "This phone has no passkey for zk.money to offer.")
+    } catch (e: GetPublicKeyCredentialDomException) {
+      throw if (lockMissing(e.domError, e.errorMessage)) NoScreenLockException() else e
     }
     return json(passkey) to passkey.rawId
   }
@@ -51,13 +68,15 @@ internal class PasskeyPrompt(private val activity: Activity) {
   /**
    * A new passkey for `userName`, as the page's `PasskeyRegistration`, with the passkey's id, or
    * null when the user dismissed the sheet. The page wrote `userHandle`; Android stores it with the
-   * passkey and hands it back at each sign-in.
+   * passkey and hands it back at each sign-in. Throws `NoScreenLockException` on a phone with no
+   * screen lock.
    */
   suspend fun create(
     userName: String,
     userHandle: ByteArray,
     request: PasskeyRequest,
   ): Pair<String, ByteArray>? {
+    requireScreenLock()
     val options = JSONObject()
       // Random, as for a sign-in: the page never picks what a passkey signs.
       .put("challenge", encode(challenge()))
@@ -86,6 +105,8 @@ internal class PasskeyPrompt(private val activity: Activity) {
         .createCredential(activity, CreatePublicKeyCredentialRequest(options.toString()))
     } catch (_: CreateCredentialCancellationException) {
       return null
+    } catch (e: CreatePublicKeyCredentialDomException) {
+      throw if (lockMissing(e.domError, e.errorMessage)) NoScreenLockException() else e
     }
     val passkey = created as? CreatePublicKeyCredentialResponse
       ?: throw EngineException(
@@ -118,6 +139,13 @@ internal class PasskeyPrompt(private val activity: Activity) {
     return signature(passkey).toString()
   }
 
+  /** Refuses before any sheet comes up on a phone with no screen lock, whose sheet Android refuses. */
+  private fun requireScreenLock() {
+    if (activity.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == false) {
+      throw NoScreenLockException()
+    }
+  }
+
   private fun options(request: PasskeyRequest, challenge: ByteArray): JSONObject =
     JSONObject()
       .put("challenge", encode(challenge))
@@ -140,6 +168,13 @@ internal class PasskeyPrompt(private val activity: Activity) {
   }
 
   companion object {
+    /**
+     * Whether Credential Manager refused for want of a screen lock: Google Play services' constraint
+     * error, in its words for it. The check before the sheet and the sheet itself can disagree.
+     */
+    internal fun lockMissing(error: DomError, message: CharSequence?): Boolean =
+      error is ConstraintError && message?.contains("screen lock", ignoreCase = true) == true
+
     /**
      * Random: an account accepts a passkey's signature over a transaction's hash, so a challenge
      * someone chose could be a payment.

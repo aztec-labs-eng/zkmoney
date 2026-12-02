@@ -1,4 +1,4 @@
-import { Pressable } from "react-native"
+import { Pressable, View } from "react-native"
 import { Icon, type IconName } from "./Icon"
 import { pressable } from "./pressable"
 import { opacity, radius, size, space } from "./tokens"
@@ -15,6 +15,8 @@ export interface RoundButtonProps {
   /** `brand` sits on the action gradient, as the menu's button does. */
   tone?: "tile" | "brand"
   disabled?: boolean
+  /** Something new waits behind it, such as an unread notification: a dot on its corner. */
+  dot?: boolean
   onPress(): void
 }
 
@@ -27,6 +29,7 @@ export function RoundButton({
   size: diameter = big ? size.iconButton : size.glassCircle,
   tone = "tile",
   disabled,
+  dot,
   onPress,
 }: RoundButtonProps) {
   const styles = useStyles()
@@ -53,6 +56,7 @@ export function RoundButton({
         size={iconSize}
         color={tone === "brand" ? color.white : color.textPrimary}
       />
+      {dot && <View style={styles.dot} />}
     </Pressable>
   )
 }
@@ -67,4 +71,13 @@ const useStyles = themedStyles(({ color, gradient }) => ({
   square: { borderRadius: radius[12] },
   brand: { backgroundColor: color.action, backgroundImage: gradient.brand },
   off: { opacity: opacity.off },
+  dot: {
+    position: "absolute",
+    top: space[4],
+    right: space[4],
+    width: size.dot,
+    height: size.dot,
+    borderRadius: radius.full,
+    backgroundColor: color.good,
+  },
 }))

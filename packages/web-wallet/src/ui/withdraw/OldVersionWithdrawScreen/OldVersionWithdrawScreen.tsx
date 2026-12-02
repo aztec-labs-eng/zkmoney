@@ -55,7 +55,6 @@ import {
 import { useNetworkReady } from "@obsidion/wallet-features/flows/cutover/useNetworkReady"
 import { notifyIfArmed } from "../../../platform/notify"
 import { TextButton } from "../../cutover/parts"
-import { WINDOW_ENDS } from "../../../upgradeFreeze"
 import { DestinationSheet, ReviewSheet } from "../../cutover/withdrawSheets"
 import { WalletProgress, WithdrawChoice, WithdrawDone, ZkProgress } from "../withdrawScreens"
 import {
@@ -230,7 +229,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       : l1.wrongChain
       ? null
       : l1.account
-  const screening = useScreenedAddress(to, "withdraw")
+  const screening = useScreenedAddress(to)
   const refundable = !!funds && funds.main.refundable + (funds.savings?.refundable ?? 0n) > 0n
   // A run must refund every source, so an unread Savings asks for another scan first.
   const unread = failed || !!funds?.savingsFailed
@@ -293,6 +292,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
                 display: { title: "Withdraw from zk.money", lines: [["To", to]] },
                 onStage: setStage,
                 pace,
+                clock: session.page,
               })
             : await injectedWalletChannel(config, {
                 wagmi: l1.wagmi,
@@ -503,11 +503,7 @@ export function OldVersionWithdrawScreen({ pace }: { pace: Pick<Pace, "wait" | "
       zkMoneyFee={zkFee}
       zkMoneyFeeFailed={feeFailed}
       receive={{ "zk-money": zkReceive, "wallet": walletReceive }}
-      waiting={
-        networkReady
-          ? undefined
-          : { until: `${new Date(WINDOW_ENDS).toISOString().slice(11, 16)} UTC` }
-      }
+      waiting={!networkReady}
       walletFee={gasUsd}
       route={route}
       onRoute={setRoute}

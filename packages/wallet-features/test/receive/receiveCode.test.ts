@@ -1,59 +1,17 @@
 import { describe, expect, it } from "vitest"
-import {
-  createReceiveCodes,
-  memoryBackend,
-  openDatabase,
-  type MintedRequestLink,
-  type ReceiveCode,
-} from "@obsidion/front-core/headless"
+import type { ReceiveCode } from "@obsidion/front-core/headless"
 import {
   CODE_LIFETIME_MS,
   codeNeedsReplacing,
   currentCode,
   openCode,
   setCodeAmount,
-  type CodeDeps,
-  type ReadyAddress,
 } from "../../src/receive/receiveCode"
+import { addr, harness } from "./codeHarness"
 
 const DAY_MS = 86_400_000
 const NOW = 1_800_000_000_000
 const TODAY = Math.floor(NOW / DAY_MS)
-const addr = (n: number): ReadyAddress["address"] => `0x${n.toString(16).padStart(40, "0")}`
-
-let seq = 0
-/** With `requester`, each code is minted for the account's address then. */
-function harness(ready: Array<ReadyAddress | null> = [], requester?: string) {
-  ++seq
-  const db = openDatabase(memoryBackend())
-  const cancelled: string[] = []
-  const minted: Array<{ amountInput: string; sipaAddress?: ReadyAddress["address"] }> = []
-  const paidIds = new Set<string>()
-  const deps: CodeDeps = {
-    codes: createReceiveCodes({ db, legacy: db }),
-    id: "test.river",
-    requester,
-    readyAddress: async () => ready.shift() ?? null,
-    mint: async (args) => {
-      minted.push(args)
-      const id = `0x${seq}${minted.length}`
-      const amount = Number(args.amountInput) || 0
-      return {
-        url: `https://wallet.test/pay/river#${id}`,
-        row: {
-          id,
-          amount,
-          expiresAt: args.now + args.durationMs,
-          requesterAddress: deps.requester,
-        },
-        note: args.noteInput || undefined,
-      } as MintedRequestLink
-    },
-    cancel: async (id: string) => cancelled.push(id),
-    paid: async (code) => paidIds.has(code.requestId),
-  }
-  return { deps, cancelled, paidIds }
-}
 
 describe("receive code", () => {
   it("carries no address while none is ready, and takes one once it is", async () => {

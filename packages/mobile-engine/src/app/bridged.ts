@@ -1,10 +1,15 @@
 // The signed-in Session's Stores and payments, as the app reaches them by name.
-import { WalletError } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
   derived,
   loadRecords,
   normalizeTag,
+  upsertSavedL1WalletContact,
+  type Contacts,
+  within,
   type OperationRecord,
+  type PaylinkRecord,
+  type QueryEntry,
 } from "@obsidion/front-core/headless"
 import {
   sendToContact,
@@ -12,19 +17,28 @@ import {
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
 import {
   createSponsoredLink,
+  recoverSponsoredLink,
   voucherAvailable,
   type CreateLinkSession,
 } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
-import { formatUnits } from "viem"
+import {
+  submitSponsoredWithdrawal,
+  type WithdrawSession,
+} from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
+import type { AddressScreener } from "@obsidion/front-core/headless"
+import { formatUnits, getAddress, isAddress, parseUnits } from "viem"
 import type { BridgedActions, BusyWork, OperationView, PaymentRun } from "../protocol"
 import type { Bridged } from "./storeBridge"
 
 // ponytail: the app draws no token logo; the wallet token is a dollar.
 const WALLET_ASSET = { logo: "", price: 1 }
+/** How long a payment waits on the fee read before it leaves the payment to the node. */
+export const FEE_READ_MS = 15_000
 
 /**
  * A flow that pays, by the Operation it records. `link` hears a paylink's address once the create
- * names it, before its passkey prompt.
+ * names it, before its passkey prompt. `about` says what the payment moves when its params don't:
+ * a claim's or a cancel's amount is the link's.
  */
 export interface BridgedPayment<K extends BusyWork> {
   flow: string
@@ -32,13 +46,21 @@ export interface BridgedPayment<K extends BusyWork> {
     params: BridgedActions[K]["params"],
     link: (url: string) => void,
   ): Promise<BridgedActions[K]["result"]>
+  about?(params: BridgedActions[K]["params"]): { amount: string; tag?: string }
 }
+
+/** The payments a Session runs itself. A paylink's claim runs on the page's link (`linkClaim.ts`). */
+export type SessionWork = Exclude<BusyWork, "claimPaylink">
 
 /** What a Session bridges: its Stores, and the flows that pay, which the engine runs one at a time. */
 export interface BridgedSession {
   stores: Pick<Bridged["stores"], "operations">
-  payments: { [K in BusyWork]: BridgedPayment<K> }
-  /** Gives the Session's token what a payment needs and a balance read does not: its TEE signer. */
+  payments: { [K in SessionWork]: BridgedPayment<K> }
+  /**
+   * Readies a payment, before its passkey: refuses it with `sponsorship.feesTooHigh` while network
+   * fees are above what the ClaimFPC pays, then gives the Session's token what a payment needs and a
+   * balance read does not: its TEE signer.
+   */
   prepare(): Promise<unknown>
   /**
    * The payment an earlier page ran, rebuilt from its Operation, while this page has yet to show
@@ -48,11 +70,26 @@ export interface BridgedSession {
   lastPayment(pageStart: number): Promise<PaymentRun | undefined>
 }
 
-export interface BridgedDeps extends Pick<BridgedSession, "prepare"> {
+export interface BridgedDeps {
+  /** Gives the Session's token its TEE signer. */
+  prepare(): Promise<unknown>
+  /**
+   * Whether network fees are above what the ClaimFPC pays, from front-core's `highFees`. While they
+   * are, the node refuses every payment the ClaimFPC pays.
+   */
+  feesTooHigh: QueryEntry<boolean>
   /** The account's name, which a payment carries. */
   tag: string
   /** What a link names its rollup by. */
   networkId: string
+  /** Checks a withdrawal's recipient before its burn. */
+  screener: AddressScreener
+  /** Main's decimals, which a withdrawal's amount is typed in. */
+  decimals: number
+  /** Where a withdrawal's recipient is saved, so the app offers it again. */
+  book: Pick<Contacts, "upsertL1WalletContact">
+  /** The paylink this account made that its activity lists as `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
 }
 
 /** An Operation's fields that the app reads. */
@@ -67,22 +104,36 @@ const operationView = (r: OperationRecord): OperationView => ({
 })
 
 /** The request that pays, by the flow its Operation records. */
-const WORK: Record<string, BusyWork> = { "send": "send", "paylink-create": "createPaylink" }
+const WORK: Record<string, BusyWork> = {
+  "send": "send",
+  "paylink-create": "createPaylink",
+  "withdraw": "withdraw",
+  "paylink-claim": "claimPaylink",
+  "paylink-reclaim": "cancelPaylink",
+}
 
 /**
- * What an Operation the page's payments recorded pays: a send's transfer names it, and a paylink's
- * link record holds its amount.
+ * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it.
  */
 async function paidBy(
-  session: Pick<CreateLinkSession, "paylinks">,
+  session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
   op: OperationRecord,
-): Promise<Pick<PaymentRun, "amount" | "tag" | "url"> | undefined> {
+): Promise<Pick<PaymentRun, "amount" | "tag" | "url" | "address"> | undefined> {
+  if (op.flow === "withdraw") {
+    const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
+    return record && { amount: record.amount, address: record.recipient }
+  }
   if (op.kind === "send") {
     const { amountAtomic, token, toTag } = op.payload
     return {
       amount: formatUnits(BigInt(amountAtomic), token.decimals),
       ...(toTag && { tag: toTag }),
     }
+  }
+  if (op.kind === "paylink-claim" || op.kind === "paylink-refund") {
+    const { amountAtomic, token } = op.payload
+    return { amount: formatUnits(BigInt(amountAtomic), token.decimals) }
   }
   const [link] = await loadRecords(
     session.paylinks.where("operation", op.operationId.toLowerCase()),
@@ -95,11 +146,22 @@ async function paidBy(
 }
 
 export function bridgedSession(
-  session: SendSession & CreateLinkSession,
+  session: SendSession & CreateLinkSession & WithdrawSession,
   deps: BridgedDeps,
 ): BridgedSession {
   return {
-    prepare: deps.prepare,
+    async prepare() {
+      // The node would refuse it after the passkey and the proof. A failed or slow read lets the node
+      // decide.
+      deps.feesTooHigh.refresh()
+      const above = within(deps.feesTooHigh.read(), "network fees", { ms: FEE_READ_MS })
+      if (await bestEffort("unknown", above))
+        throw new WalletError(
+          "sponsorship.feesTooHigh",
+          "network fees are above the ClaimFPC's cap",
+        )
+      return deps.prepare()
+    },
     async lastPayment(pageStart) {
       const [op] = (await loadRecords(session.operations.view))
         .filter((r) => !r.background && WORK[r.flow] && r.startedAt < pageStart)
@@ -164,6 +226,52 @@ export function bridgedSession(
             voucher: await voucherAvailable(linkDeps),
           })
           return { txHash: made.txHash, url: made.url }
+        },
+      },
+      cancelPaylink: {
+        flow: "paylink-reclaim",
+        async run({ id }) {
+          const url = deps.madeLink(id)?.paylink
+          if (!url?.includes("#"))
+            throw new WalletError(
+              "invariant",
+              "the activity lists no paylink this account made by that id",
+            )
+          const fragment = url.slice(url.indexOf("#") + 1)
+          // The flow decides from the chain's time, as the web's: a cancel inside the link's window, or
+          // a reclaim once it expired.
+          const txHash = await recoverSponsoredLink(
+            { rollupAddress: deps.networkId, session },
+            fragment,
+          )
+          return { txHash }
+        },
+        about({ id }) {
+          const link = deps.madeLink(id)
+          return {
+            amount: link
+              ? formatUnits(link.amountAtomic, link.token?.decimals ?? deps.decimals)
+              : "0",
+          }
+        },
+      },
+      withdraw: {
+        flow: "withdraw",
+        async run({ amount, address }) {
+          // viem's getAddress re-checksums a mistyped address rather than refusing it.
+          if (!isAddress(address))
+            throw new WalletError("invariant", "the address fails its checksum")
+          const record = await submitSponsoredWithdrawal(
+            { screener: deps.screener, session },
+            getAddress(address),
+            parseUnits(amount, deps.decimals),
+            () => {},
+          )
+          // The burn's hash is stamped when it is submitted.
+          if (!record.l2TxHash) throw new WalletError("invariant", "the burn has no hash")
+          // Best effort, as the web's: the withdrawal stands whether or not the save lands.
+          void upsertSavedL1WalletContact(deps.book, { address: record.recipient })
+          return { txHash: record.l2TxHash }
         },
       },
     },

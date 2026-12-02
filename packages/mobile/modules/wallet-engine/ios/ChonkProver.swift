@@ -63,6 +63,7 @@ enum ChonkProver {
 
   private static func proveLogged(_ steps: Data) throws -> Proof {
     let mode = lowMemory ? "low" : "normal"
+    seed()
     let started = Date()
     let cached = crsSizes()
     log.notice("proof started, \(mode, privacy: .public) memory mode")
@@ -93,6 +94,19 @@ enum ChonkProver {
         """)
     }
     return try made.get()
+  }
+
+  /// Copies the app's CRS into the folder, once, so the first proof downloads none. Barretenberg
+  /// reads this file before it downloads, and replaces it when a proof needs more points.
+  private static func seed() {
+    let name = "bn254_g1_compressed.dat"
+    let file = crs.appendingPathComponent(name)
+    guard !FileManager.default.fileExists(atPath: file.path),
+      let bundled = Bundle.main.url(
+        forResource: name, withExtension: nil, subdirectory: crs.lastPathComponent)
+    else { return }
+    try? FileManager.default.createDirectory(at: crs, withIntermediateDirectories: true)
+    try? FileManager.default.copyItem(at: bundled, to: file)
   }
 
   /// Each CRS file's size, by name. Sizes alone: a file's dates are an API the App Store asks a

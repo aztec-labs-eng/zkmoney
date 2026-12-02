@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { reloadPage } from "../platform/storage/walletStorage"
+import { reloadPage } from "../platform/storage/pageExit"
 import { clearConfigDraft, hasConfigDraft } from "./configDraft"
 
 export function PreviewDraftRecovery() {
@@ -11,7 +11,6 @@ export function PreviewDraftRecovery() {
       clearConfigDraft("profile")
       await reloadPage()
     } catch (cause) {
-      // eslint-disable-next-line local/message-in-state -- ZKM-1895
       setError((cause as Error).message)
     }
   }

@@ -58,6 +58,20 @@ describe("the page's identity check", () => {
     )
   })
 
+  it("keeps the node's mismatch, with its field and values, as the cause", () => {
+    expect(() =>
+      checkedIdentity(read(L1), read(nodeInfo({ rollupVersion: 7 })), expectations),
+    ).toThrowError(
+      expect.objectContaining({
+        code: "config.invalid",
+        cause: expect.objectContaining({
+          code: "node.identityMismatch",
+          data: { field: "rollupVersion", expected: L1.rollupVersion, got: "7" },
+        }),
+      }),
+    )
+  })
+
   it("leaves a node that did not answer as the failure it was", () => {
     const unreachable = new Error("fetch failed")
     expect(() => checkedIdentity(read(L1), failed(unreachable), expectations)).toThrow(unreachable)

@@ -1,4 +1,5 @@
 import type { WithdrawalRecord } from "@obsidion/front-core/headless"
+import { errorCatalog, type ErrorEntry } from "../errorCatalog"
 import copy from "./withdrawalFailure.copy"
 
 /** What a failed withdrawal says about its failure; a code without words of its own reads failed. */
@@ -9,5 +10,6 @@ export function withdrawalFailureText(
   if (code === undefined) return undefined
   if (code === "withdrawal.dropped" && record.source === "paylink")
     return copy["withdrawal.droppedLink"]
-  return code in copy ? copy[code as keyof typeof copy] : copy["withdrawal.failed"]
+  const entry: ErrorEntry = errorCatalog[code]
+  return entry.words ?? errorCatalog["withdrawal.failed"].words
 }

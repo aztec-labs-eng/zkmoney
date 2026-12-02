@@ -1,7 +1,17 @@
-import type { ActivityItem, EngineContact, EngineReply } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineContact,
+  EngineReply,
+  EngineL1Wallet,
+} from "@obsidion/mobile-engine/protocol"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/search/search.copy"
-import { linkLike, searchResults, type SearchAction } from "@obsidion/wallet-features/search/search"
+import {
+  linkLike,
+  searchResults,
+  type SearchAction,
+  type SearchResults,
+} from "@obsidion/wallet-features/search/search"
 import {
   enterTarget,
   type Offer,
@@ -11,16 +21,18 @@ import {
   registryQuery,
   registryRow,
 } from "@obsidion/wallet-features/search/searchView"
-import { useEffect, useState } from "react"
-import { Keyboard, ScrollView, StyleSheet } from "react-native"
-import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
+import { useEffect, useRef, useState } from "react"
+import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
+  ChipRow,
   Disc,
+  ExampleChip,
   GroupLabel,
   type IconName,
-  layout,
   ListRow,
-  SearchField,
+  SearchBar,
+  SearchOverlay,
+  ShortcutTile,
   size,
   space,
 } from "@obsidion/mobile-ds"
@@ -29,9 +41,21 @@ import { rowView } from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { shownAmount } from "../../logic/pay/pay"
 import { afterScan, type ScanNext } from "../../logic/scan/scan"
+import { fill } from "../../logic/fill/fill"
+import { exampleL1WalletName, exampleTag } from "../../logic/search/search"
+import {
+  shortAddress,
+  l1WalletNameAsWord,
+  l1WalletSpelled,
+  l1WalletsNamed,
+  l1WalletTitle,
+} from "../../logic/withdraw/withdraw"
 import { ActivityItemRow } from "../ActivityItemRow/ActivityItemRow"
 import { ContactItem } from "../ContactItem/ContactItem"
 import { copy as scanCopy } from "../ScanScreen/ScanScreen.copy"
+import { copy as searchCopy } from "./UniversalSearch.copy"
+import type { PayTo } from "../PaySheet/PaySheet"
+import { copy as withdrawCopy } from "../WithdrawScreen/WithdrawScreen.copy"
 import { LookupRow, useTagLookup } from "../TagSearch/TagSearch"
 
 const ICONS: Record<SearchAction, IconName> = {
@@ -42,11 +66,16 @@ const ICONS: Record<SearchAction, IconName> = {
   activity: "history-clock",
   settings: "settings",
 }
+const NO_TARGETS = { people: [], activity: [] }
+/** The empty search's pages, three to a row. */
+const ROW = 3
 const OFFER_ICONS: Record<Offer["kind"], IconName> = { send: ICONS.send, request: ICONS.receive }
 
 interface Props {
   engine: EngineClient
   contacts: readonly EngineContact[]
+  /** The Ethereum wallets the account used, which a typed send names by their names. */
+  l1Wallets: readonly EngineL1Wallet[]
   /** The tags the account last paid or was paid by, newest first; absent until they are read. */
   recent?: readonly string[]
   activity: readonly ActivityItem[]
@@ -56,14 +85,12 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Send with a tag in its search, as a pasted pay link asks. */
   onSend(tag: string): void
-  /** Opens the pay sheet for a typed send. */
-  onPay(tag: string, amount: string): void
+  /** Opens the pay sheet for a typed send, to a tag or a saved wallet. */
+  onPay(to: PayTo): void
   /** Opens Receive for a typed request, with its amount. */
   onRequest(amount: string): void
   onDetail(item: ActivityItem): void
   onAction(action: SearchAction): void
-  /** Whether the search is open: focused, or holding a query. */
-  onOpenChange(open: boolean): void
   /** The field takes no typing, while no account is open to search for. */
   disabled?: boolean
 }
@@ -72,6 +99,7 @@ interface Props {
 export function UniversalSearch({
   engine,
   contacts,
+  l1Wallets,
   recent,
   activity,
   ownTag,
@@ -81,65 +109,97 @@ export function UniversalSearch({
   onRequest,
   onDetail,
   onAction,
-  onOpenChange,
   disabled,
 }: Props) {
   const [query, setQuery] = useState("")
-  const [focused, setFocused] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [from, setFrom] = useState<LayoutRectangle>()
   const typed = query.trim() !== ""
   const now = Date.now()
   const shown = typed
     ? activity.map((item) => ({ ...item, status: rowView(item).status?.label }))
     : []
-  const found = searchResults(
-    query,
-    { people: recentFirst(contacts, recent), activity: shown },
-    now,
-  )
+  const parsed = l1WalletNameAsWord(query, l1Wallets)
+  // "withdraw 20 to etherfi" pays a saved wallet only. A send pays a tag, or a wallet it names.
+  const withdrawal = /^\s*withdraw\s/i.test(query)
+    ? searchResults(parsed.trim().replace(/^withdraw/i, "send"), NO_TARGETS, now).intent
+    : undefined
+  const found: SearchResults<EngineContact, (typeof shown)[number]> = withdrawal
+    ? { intent: withdrawal, people: [], activity: [], actions: [] }
+    : searchResults(parsed, { people: recentFirst(contacts, recent), activity: shown }, now)
   const { intent } = found
-  const lookup = useTagLookup(engine, contacts, registryQuery(query, intent), ownTag)
+  const lookup = useTagLookup(
+    engine,
+    contacts,
+    withdrawal ? "" : registryQuery(parsed, intent),
+    ownTag,
+  )
   const scanned = useScanned(engine, linkLike(query) ? query.trim() : undefined, contacts)
-  const open = focused || query !== ""
-  const frame = useSafeAreaFrame()
-  const insets = useSafeAreaInsets()
-
-  useEffect(() => onOpenChange(open), [open, onOpenChange])
 
   const registered = lookup.kind === "add-offer" ? lookup.tag : undefined
   const payees = intent
     ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
     : []
-  const offers = intent ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const toL1Wallets =
+    intent?.kind !== "send"
+      ? []
+      : intent.tag
+      ? l1WalletsNamed(l1Wallets, intent.tag)
+      : withdrawal
+      ? l1Wallets
+      : []
   const matched = found.people.length + found.activity.length + found.actions.length > 0
-  const registry = registryRow({ query, intent, offered: offers.length > 0, matched, lookup })
+  const awaitingTag = intent?.kind === "send" && !intent.tag && !withdrawal
+  const registry = registryRow({
+    query,
+    intent,
+    offered: offers.length + toL1Wallets.length > 0,
+    matched,
+    lookup,
+  })
 
-  const leave = () => {
-    setQuery("")
-    setFocused(false)
+  // What a result opens waits for the search to leave the screen: iOS would take a sheet presented
+  // over it down with it. Once the search is closing, the first choice stands.
+  const then = useRef<() => void>(undefined)
+  const leave = (next?: () => void) => {
+    if (!open) return
+    then.current = next
+    setOpen(false)
     Keyboard.dismiss()
   }
-  const leaveTo = (next: () => void) => {
-    leave()
-    next()
+  const closed = () => {
+    setQuery("")
+    const next = then.current
+    then.current = undefined
+    next?.()
   }
   const take = (offer: Offer) => {
     if (!intent) return
-    leave()
-    if (intent.kind === "send") onPay(offer.tag, intent.amount)
-    else onRequest(intent.amount)
+    const { amount } = intent
+    if (intent.kind === "send") leave(() => onPay({ kind: "tag", tag: offer.tag, amount }))
+    else leave(() => onRequest(amount))
   }
   const go = (next: ScanNext) => {
-    leave()
-    if (next.kind === "send") onSend(next.tag)
-    else if (next.kind === "contact") onOpen(next.contact)
+    if (next.kind === "send") leave(() => onSend(next.tag))
+    else if (next.kind === "contact") leave(() => onOpen(next.contact))
+  }
+  const withdraw = (l1Wallet: EngineL1Wallet) => {
+    if (!intent) return
+    const { amount } = intent
+    leave(() => onPay({ kind: "address", address: l1Wallet.address, amount }))
   }
   const submit = () => {
     const target = enterTarget(intent, offers)
+    const l1Wallet = intent?.tag ? l1WalletSpelled(l1Wallets, intent.tag) : undefined
     if (target) take(target)
+    // A tag being looked up may yet be offered, and it wins over a wallet's name.
+    else if (lookup.kind === "looking-up") return
+    else if (l1Wallet) withdraw(l1Wallet)
     else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
 
-  const results = open && (
+  const results = (
     <ScrollView
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
@@ -156,46 +216,81 @@ export function UniversalSearch({
           onPress={() => take(offer)}
         />
       ))}
+      {intent &&
+        toL1Wallets.map((l1Wallet, index) => (
+          <IntentRow
+            key={l1Wallet.address}
+            announce={offers.length === 0 && index === 0}
+            icon={ICONS.send}
+            title={fill(withdrawal ? searchCopy.withdrawToL1Wallet : searchCopy.sendToL1Wallet, {
+              amount: shownAmount(intent.amount),
+              name: l1WalletTitle(l1Wallet),
+            })}
+            subtitle={l1Wallet.name ? shortAddress(l1Wallet.address) : withdrawCopy.l1Wallet}
+            onPress={() => withdraw(l1Wallet)}
+          />
+        ))}
       {scanned && <LinkRow next={scanned} onGo={go} />}
       {!intent && (
         <PeopleSection
           people={found.people}
-          onOpen={(contact) => leaveTo(() => onOpen({ tag: contact.tag }))}
+          onOpen={(contact) => leave(() => onOpen({ tag: contact.tag }))}
         />
       )}
       {registry === "lookup" && (
-        <LookupRow lookup={lookup} onOpen={(person) => leaveTo(() => onOpen(person))} />
+        <LookupRow
+          lookup={lookup}
+          reports={engine.reports}
+          onOpen={(person) => leave(() => onOpen(person))}
+        />
       )}
-      {registry === "noResults" && <ListRow size="large" title={copy.noResults} announce />}
+      {registry === "noResults" && !awaitingTag && (
+        <ListRow size="large" title={copy.noResults} announce />
+      )}
       <ActivitySection
         items={found.activity}
         now={now}
-        onOpen={(item) => leaveTo(() => onDetail(item))}
+        onOpen={(item) => leave(() => onDetail(item))}
       />
-      <PagesSection
-        actions={found.actions}
-        labelled={typed}
-        onOpen={(action) => leaveTo(() => onAction(action))}
-      />
+      {typed ? (
+        <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
+      ) : (
+        <StartSection
+          actions={found.actions}
+          examples={examplesOf({ contacts, recent, l1Wallets, activity, now })}
+          onOpen={(action) => leave(() => onAction(action))}
+          onTry={setQuery}
+        />
+      )}
     </ScrollView>
   )
 
   return (
-    <SearchField
-      value={query}
-      onChangeText={setQuery}
-      focused={focused}
-      onFocusChange={setFocused}
-      label={copy.label}
-      placeholder={copy.placeholder}
-      cancel={open ? { label: copy.cancel, onPress: leave } : undefined}
-      onSubmit={submit}
-      fill={
-        frame.height - insets.top - layout.topBarInset - size.iconButton - insets.bottom - space[24]
-      }
-      disabled={disabled}
-      results={results}
-    />
+    <>
+      <SearchBar
+        label={copy.label}
+        placeholder={searchCopy.placeholder}
+        onPress={(at) => {
+          setFrom(at)
+          setOpen(true)
+        }}
+        disabled={disabled}
+      />
+      <SearchOverlay
+        open={open}
+        value={query}
+        onChangeText={setQuery}
+        label={copy.label}
+        placeholder={searchCopy.placeholder}
+        close={{ label: copy.cancel, onPress: () => leave() }}
+        clear={{ label: searchCopy.clear, onPress: () => setQuery("") }}
+        onSubmit={submit}
+        onClosed={closed}
+        from={from}
+      >
+        {results}
+      </SearchOverlay>
+    </>
   )
 }
 
@@ -260,20 +355,18 @@ function ActivitySection({
   )
 }
 
-/** The pages a query names. With no query, every page, under no heading. */
+/** The pages a query names. */
 function PagesSection({
   actions,
-  labelled,
   onOpen,
 }: {
   actions: readonly SearchAction[]
-  labelled: boolean
   onOpen(action: SearchAction): void
 }) {
   if (actions.length === 0) return null
   return (
     <>
-      {labelled && <GroupLabel>{copy.sections.actions}</GroupLabel>}
+      <GroupLabel>{copy.sections.actions}</GroupLabel>
       {actions.map((action) => (
         <ListRow
           key={action}
@@ -284,6 +377,101 @@ function PagesSection({
         />
       ))}
     </>
+  )
+}
+
+interface Example {
+  icon: IconName
+  label: string
+  /** What a tap types into the field. */
+  typed: string
+}
+
+/**
+ * The commands the empty search offers, in the person's own words: a send to the contact they last
+ * paid, a withdrawal to their first named wallet, and a week that finds some of their activity.
+ */
+function examplesOf({
+  contacts,
+  recent,
+  l1Wallets,
+  activity,
+  now,
+}: {
+  contacts: readonly EngineContact[]
+  recent?: readonly string[]
+  l1Wallets: readonly EngineL1Wallet[]
+  activity: readonly ActivityItem[]
+  now: number
+}): Example[] {
+  const tag = exampleTag(contacts, recent)
+  const name = exampleL1WalletName(l1Wallets)
+  const week = [copy.lastWeek, copy.thisWeek].find(
+    (words) => searchResults(words, { people: [], activity }, now).activity.length > 0,
+  )
+  const send = tag ? fill(searchCopy.examples.send, { tag }) : undefined
+  const examples: Example[] = [
+    send
+      ? { icon: ICONS.send, label: send, typed: send }
+      : { icon: ICONS.send, ...searchCopy.examples.sendAnyone },
+  ]
+  if (name) {
+    const withdraw = fill(searchCopy.examples.withdraw, { name })
+    examples.push({ icon: ICONS.send, label: withdraw, typed: withdraw })
+  }
+  if (week) examples.push({ icon: "search-field", label: week, typed: week })
+  return examples
+}
+
+/** The empty search: every page as a square tile, then commands to try, which a tap types in. */
+function StartSection({
+  actions,
+  examples,
+  onOpen,
+  onTry,
+}: {
+  actions: readonly SearchAction[]
+  examples: readonly Example[]
+  onOpen(action: SearchAction): void
+  onTry(typed: string): void
+}) {
+  const rows = Array.from({ length: Math.ceil(actions.length / ROW) }, (_, index) =>
+    actions.slice(index * ROW, (index + 1) * ROW),
+  )
+  return (
+    <View style={styles.start}>
+      <View style={styles.grid}>
+        {rows.map((row) => (
+          <View key={row.join()} style={styles.gridRow}>
+            {row.map((action) => (
+              <ShortcutTile
+                key={action}
+                icon={ICONS[action]}
+                label={copy.actions[action].title}
+                onPress={() => onOpen(action)}
+              />
+            ))}
+            {Array.from({ length: ROW - row.length }, (_, index) => (
+              <View key={index} style={styles.cell} />
+            ))}
+          </View>
+        ))}
+      </View>
+      <View style={styles.examples}>
+        <GroupLabel>{searchCopy.tryTyping}</GroupLabel>
+        <ChipRow>
+          {examples.map((example) => (
+            <ExampleChip
+              key={example.typed}
+              icon={example.icon}
+              label={example.label}
+              accessibilityHint={searchCopy.exampleHint}
+              onPress={() => onTry(example.typed)}
+            />
+          ))}
+        </ChipRow>
+      </View>
+    </View>
   )
 }
 
@@ -339,4 +527,11 @@ function IntentRow({
   )
 }
 
-const styles = StyleSheet.create({ results: { gap: space[4] } })
+const styles = StyleSheet.create({
+  results: { gap: space[4], paddingBottom: space[24] },
+  start: { gap: space[16], padding: space[4] },
+  grid: { gap: space[8] },
+  gridRow: { flexDirection: "row", gap: space[8] },
+  cell: { flex: 1 },
+  examples: { gap: space[8] },
+})

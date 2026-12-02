@@ -111,7 +111,7 @@ export function ExternalWalletPayModal({
   const txAmountCap = useRowTxAmountCap(session, rowToken)
   const { page } = session
   const { config } = page
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(page)
   const [qr, setQr] = useState(false)
   const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
   // Copy or Show QR waiting on the capacity warning.

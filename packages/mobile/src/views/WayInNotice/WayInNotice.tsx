@@ -1,13 +1,25 @@
 import { Notice, type NoticeProps } from "@obsidion/mobile-ds"
 import { failureWords } from "../../logic/failure/failure"
+import type { Reports } from "../../logic/report/report"
 import { elapsed } from "../../logic/time/time"
 import type { WalletNotice } from "../../logic/walletFirst/walletFirst"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./WayInNotice.copy"
 
-/** Wallet's notice on the way in: one tile that changes in place from the boot to the first balance. */
-export function WayInNotice({ notice }: { notice: WalletNotice }) {
-  return <Notice {...propsOf(notice)} />
+/**
+ * Wallet's notice on the way in: one tile that changes in place from the boot to the first balance.
+ * A boot that failed offers Report.
+ */
+export function WayInNotice({ notice, reports }: { notice: WalletNotice; reports: Reports }) {
+  const props = propsOf(notice)
+  return (
+    <Notice {...props}>
+      {notice.kind === "retrying" && (
+        <ReportAction failure={notice.failure} title={props.title} reports={reports} />
+      )}
+    </Notice>
+  )
 }
 
 function propsOf(notice: WalletNotice): NoticeProps {

@@ -5,6 +5,7 @@
 # hashes in the run's summary (docs/mobile/README.md#releasing-the-app). Each prover job caches its
 # build under a key made from the prover's pin, scripts and sources, so a later run with the same
 # inputs takes it instead of compiling, and the summary names the run that compiled each prover.
+# Before EAS starts, the page job checks that each endpoint the page calls answers the app's origins.
 #
 # Start it from the Actions tab or with `gh workflow run mobile-eas.yml --ref <branch>`. GitHub
 # offers a workflow_dispatch workflow only from the default branch, so until this file is on main a
@@ -14,11 +15,11 @@
 #
 # Secrets: EXPO_TOKEN, a token of the Expo account that owns the project; OXIDE_SUBMODULE_PAT;
 # MOBILE_STAGING_NODE_API_KEY and MOBILE_PRODUCTION_NODE_API_KEY, the app's own node gateway keys for
-# the staging and production pages, separate from the web wallet's; and
+# the staging and production pages, separate from the web wallet's; MOBILE_STAGING_L1_RPC_URL, a
+# Sepolia L1 RPC whose key allows the app's origins, separate from the web wallet's; and
 # MOBILE_PRODUCTION_L1_RPC_URL, a mainnet L1 RPC that keeps old event logs. The staging page's
-# other settings are the `Preview` environment's,
-# which mirror staging, as the web wallet's staging previews use them. The signing credentials and
-# the App Store Connect and Play keys stay on EAS.
+# other settings are the `Preview` environment's, which mirror staging, as the web wallet's staging
+# previews use them. The signing credentials and the App Store Connect and Play keys stay on EAS.
 
 name: Mobile — EAS build
 
@@ -108,8 +109,8 @@ jobs:
           aztec-version: ${{ env.AZTEC_VERSION }}
 
       # The step env is the page's whole configuration (packages/mobile/README.md#sign-in-with-a-passkey).
-      # Its node key is the app's own; its other settings are the ones the web wallet's staging previews
-      # build with.
+      # Its node key and L1 RPC are the app's own; its other settings are the ones the web wallet's
+      # staging previews build with.
       - name: Build the page for staging
         if: needs.plan.outputs.variant == 'staging'
         env:
@@ -117,12 +118,18 @@ jobs:
           VITE_CONFIG_PROFILE_URL: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_PROFILE_URL }}
           VITE_CONFIG_EXPECTED_PROFILE_ID: ${{ vars.WEB_WALLET_PREVIEW_CONFIG_EXPECTED_PROFILE_ID }}
           VITE_NODE_API_KEY: ${{ secrets.MOBILE_STAGING_NODE_API_KEY }}
-          VITE_L1_RPC_URL:
-            ${{ secrets.WEB_WALLET_L1_RPC_URL || vars.WEB_WALLET_PREVIEW_L1_RPC_URL }}
+          VITE_L1_RPC_URL: ${{ secrets.MOBILE_STAGING_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: staging
+          # Usage data and error reports go to staging's proxy; the build refuses another tier's.
+          VITE_METRICS_ENVIRONMENT: staging
+          VITE_ZKMONEY_API_URL: https://wallet.staging.zk.money/svc/usage
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_STAGING_NODE_API_KEY secret: the mobile app's own staging gateway key, not the web wallet's (packages/mobile/README.md#sign-in-with-a-passkey)."
+            exit 1
+          fi
+          if [ -z "$VITE_L1_RPC_URL" ]; then
+            echo "::error::Set the MOBILE_STAGING_L1_RPC_URL secret: a Sepolia L1 RPC that keeps old event logs, whose key allows the app's origins app (how Alchemy reads the iOS app's zkm-engine://app) and appassets.androidplatform.net (Android), or has no origin allowlist. The web wallet's key refuses the app (packages/mobile/README.md#sign-in-with-a-passkey)."
             exit 1
           fi
           pnpm --filter @obsidion/mobile-engine build --mode staging
@@ -138,6 +145,8 @@ jobs:
           VITE_NODE_API_KEY: ${{ secrets.MOBILE_PRODUCTION_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.MOBILE_PRODUCTION_L1_RPC_URL }}
           VITE_PASSKEY_ENVIRONMENT: production
+          VITE_METRICS_ENVIRONMENT: production
+          VITE_ZKMONEY_API_URL: https://wallet.zk.money/svc/usage
         run: |
           if [ -z "$VITE_NODE_API_KEY" ]; then
             echo "::error::Set the MOBILE_PRODUCTION_NODE_API_KEY secret: the mobile app's own production gateway key, not the web wallet's (packages/mobile/README.md#build-the-production-version)."
@@ -155,6 +164,14 @@ jobs:
           path: packages/mobile-engine/dist
           if-no-files-found: error
           retention-days: 30
+
+      # The page calls its L1 RPC, node, profile, manifest, account service and usage proxy from the
+      # app's own origins, which a key that allows only the web wallet's refuses. The eas job waits
+      # for this job, so a page that can't reach the network never reaches EAS. The check reads the
+      # values the page baked in and masks its keys
+      # (packages/mobile/README.md#check-a-page-before-a-release).
+      - name: Check that the page's endpoints answer the app
+        run: node packages/mobile/scripts/check-endpoints.mts --page packages/mobile-engine/dist
 
   # The cache key holds the inputs the repository fixes: the pin, the prover's scripts and sources,
   # and the selected Xcode. A miss compiles from an empty build cache.
@@ -184,6 +201,7 @@ jobs:
             packages/mobile-prover/dist/ZkmProverV6.xcframework
             packages/mobile-prover/dist/ZkmProverV6.json
             packages/mobile-prover/dist/ios.origin
+            packages/mobile-prover/dist/zkm-prover-v6-crs
           key:
             mobile-prover-ios-xcode-${{ steps.xcode.outputs.version }}-${{
             hashFiles('packages/mobile-prover/pins/v6.json', 'packages/mobile-prover/scripts/**',
@@ -206,6 +224,7 @@ jobs:
         working-directory: packages/mobile-prover
         run:
           tar -czf prover-ios.tgz dist/ZkmProverV6.xcframework dist/ZkmProverV6.json dist/ios.origin
+          dist/zkm-prover-v6-crs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -232,6 +251,7 @@ jobs:
             packages/mobile-prover/dist/android
             packages/mobile-prover/dist/ZkmProverV6.android.json
             packages/mobile-prover/dist/android.origin
+            packages/mobile-prover/dist/zkm-prover-v6-crs
           key:
             mobile-prover-android-${{ hashFiles('packages/mobile-prover/pins/v6.json',
             'packages/mobile-prover/scripts/**', 'packages/mobile-prover/src/**') }}
@@ -252,6 +272,7 @@ jobs:
         working-directory: packages/mobile-prover
         run:
           tar -czf prover-android.tgz dist/android dist/ZkmProverV6.android.json dist/android.origin
+          dist/zkm-prover-v6-crs
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

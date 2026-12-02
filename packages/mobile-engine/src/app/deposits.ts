@@ -1,5 +1,6 @@
 // The account's own deposit addresses, as the app's Add funds screens read them.
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { sipaFactoryFor } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -13,12 +14,16 @@ import {
   loadDepositTokens,
   loadRecords,
   settlementOf,
+  within,
   type ReadonlyStore,
   type Session,
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { MINIMUM_DEPOSIT } from "@obsidion/wallet-features/deposit/minimumDeposit"
+import { registrationDepositOwed } from "@obsidion/wallet-features/flows/registration/openRegistration"
+import { registrationDepositTarget } from "@obsidion/wallet-features/flows/registration/registrationDepositTarget"
+import { until } from "@obsidion/wallet-features/operations/operations"
 import { SIPA_POOL_MAX_AGE_MS } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { usdFigureGrouped } from "@obsidion/wallet-features/limits/publicLimitWords"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
@@ -30,6 +35,9 @@ import type {
   EngineDeposit,
   RecordsView,
 } from "../protocol"
+
+/** How long the registration's address may take to be known once the registration is owed. */
+const TARGET_MS = 30_000
 
 const ARRIVING: readonly SipaDeposit["phase"][] = ["funding", "funded", "sweeping", "pendingClaim"]
 const STUCK: readonly SipaDeposit["phase"][] = ["failed", "recoverable", "recovered"]
@@ -65,15 +73,17 @@ const same = (a: string | undefined, b: string | undefined) =>
 
 /**
  * Whether `record`'s address sweeps `token` through `tuple`'s deployment, so the terms read off the
- * pinned table are its terms. A legacy address sweeps the one token it was derived for.
+ * pinned table are its terms. Its factory must be the one that deploys the deployment's deposit
+ * addresses. A per-type factory's address commits to no rollup version, and a legacy address sweeps
+ * the one token it was derived for.
  */
 export function onPinnedRoute(record: SipaDeposit, tuple: OxideEnvTuple, token: string): boolean {
   const { origin } = record
-  if (!origin || origin.rollupVersion !== tuple.rollupVersion) return false
-  if (!same(origin.sipaFactory, tuple.sipaFactory)) return false
-  return origin.protocol === "account"
-    ? same(origin.forwardingTable, tuple.forwardingTable)
-    : same(record.tokenAddress, token)
+  if (!origin || !same(origin.sipaFactory, sipaFactoryFor(tuple, "deposit"))) return false
+  if (origin.protocol !== "factory" && origin.rollupVersion !== tuple.rollupVersion) return false
+  return origin.protocol === "legacy-eoa"
+    ? same(record.tokenAddress, token)
+    : same(origin.forwardingTable, tuple.forwardingTable)
 }
 
 /**
@@ -142,16 +152,34 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
         page.chain.oxideTuple.read(),
       ])
       const now = page.now()
+      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
+      const max = usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals))
+      // A registration still owed its deposit takes it at its own address, whose sweep registers
+      // the tag: its fee is the registration's, and its least is the registration's ask.
+      if (registrationDepositOwed(session)) {
+        const target = await within(
+          until(registrationDepositTarget(session), (known) => known),
+          "registration deposit address",
+          { ms: TARGET_MS },
+        )
+        const least = target.ask ?? target.floor
+        return {
+          address: getAddress(target.address.address),
+          fee: usdFigure(formatUnits(target.fee ?? 0n, row.decimals)),
+          min: least === undefined ? MINIMUM_DEPOSIT : usdFigure(formatUnits(least, row.decimals)),
+          max,
+          minutes: depositArrivalMinutes(seconds),
+        }
+      }
       const records = await loadRecords(session.sipaDeposits.view)
       const shown = shownUnfunded(records, account, now, tuple, picked.address)
       if (shown) await session.sipaDeposits.apply(shown, { type: "shown", at: now })
       const address = shown ?? (await derive())
-      const seconds = depositArrivalSeconds({ nowSeconds: now / 1000, ...grid })
       return {
         address: getAddress(address),
         fee: usdFigure(facts.fee),
         min: MINIMUM_DEPOSIT,
-        max: usdFigureGrouped(formatUnits(facts.txAmountCap, row.decimals)),
+        max,
         minutes: depositArrivalMinutes(seconds),
       }
     },
@@ -159,7 +187,8 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
     list: derived(
       [session.sipaDeposits.view, sipaPipeline.observedAt] as const,
       ({ records, loaded, failed }) => ({
-        records: records.filter((r) => r.slot).map(engineDeposit),
+        // The account's own addresses, and its registration's.
+        records: records.filter((r) => r.slot || r.intent === "registration").map(engineDeposit),
         loaded,
         failed,
       }),

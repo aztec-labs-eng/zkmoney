@@ -1,26 +1,33 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
 import type { Network } from "@obsidion/core/constants"
 import {
+  chainSeconds,
   derived,
   fulfillingReceive,
   isZeroAddress,
   l1TxUrl,
+  isUserLabel,
   l2ExplorerTxEffectsBase,
   normalizeTag,
   payerForPaidLink,
   selectContactDirectory,
   selectFeed,
   validateAddress,
+  type ChainClock,
   type ContactRow,
   type Contacts,
   type FeedItem,
   type FeedSources,
+  type PaylinkRecord,
   type ReadonlyStore,
   type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { usdFigure } from "@obsidion/wallet-features/format"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
   depositRow,
   linkRow,
@@ -40,10 +47,14 @@ export interface ActivityDeps {
   nodeUrl: string
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
+  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
+  chainClock: ChainClock
 }
 
 export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
+  /** The paylink this account made that `list` names `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
 }
 
 /** The account's feed, in the words the app lists. */
@@ -51,28 +62,38 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   const { wallet, account } = deps
   const accountAddress = account.getAddress().toString()
   const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
-  const list = derived(
-    [deps.feed, deps.contacts.view] as const,
-    (sources, book): EngineActivity => {
+  // Each poll reads a new time, and only a new block's moves the seconds.
+  const chainNowSec = derived([deps.chainClock], chainSeconds)
+  const read = derived(
+    [deps.feed, deps.contacts.view, chainNowSec] as const,
+    (sources, book, nowSec) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
         registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
+        ...(nowSec !== undefined && { chainNowSec: nowSec }),
       })
-      return {
-        items: activityItems(feed.items, (hash) => `${explorer}${hash}`, {
-          rows: sources.rows.records,
-          contacts,
-        }),
-        complete: feed.hydrated,
-      }
+      return { feed, rows: sources.rows.records, contacts }
     },
+  )
+  const list = derived(
+    [read],
+    ({ feed, rows, contacts }): EngineActivity => ({
+      items: activityItems(feed.items, (hash) => `${explorer}${hash}`, { rows, contacts }),
+      complete: feed.hydrated,
+    }),
     (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
 
-  return { list }
+  return {
+    list,
+    madeLink(id) {
+      const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
+      return item?.kind === "link" ? item.link : undefined
+    },
+  }
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
@@ -92,17 +113,20 @@ function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
   return { ...(tag && { tag }), ...(address && { address }) }
 }
 
-/** The feed's items the page has sources for, as the app lists them. */
+/** The feed's items the page has sources for, as the app lists them, newest first. */
 export function activityItems(
   items: readonly FeedItem[],
   txUrl: (hash: string) => string,
-  /** The rows that hold the receive that paid a request link, and the contacts that name its payer. */
+  /**
+   * The rows that hold the receive that paid a request link, and the contacts that name its payer
+   * and a withdrawal's wallet.
+   */
   paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
     rows: [],
     contacts: [],
   },
 ): ActivityItem[] {
-  return items.flatMap((item): ActivityItem[] => {
+  const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
     const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
     const noted = (note: string | undefined) => (note ? { note } : {})
@@ -142,6 +166,7 @@ export function activityItems(
             ...(item.link.untilClaimable !== undefined && {
               claimableUntil: item.link.untilClaimable,
             }),
+            ...(item.creatorAction === "cancel" && { cancellable: true as const }),
           },
         ]
       }
@@ -158,6 +183,40 @@ export function activityItems(
             ...labeled(row.statusLabel),
             ...(hash && url && { tx: { hash, url } }),
             kind: "deposit",
+            // As the web's chat: a resolved address was never funded.
+            ...(record.walletAddress &&
+              record.phase !== "resolved" && { from: record.walletAddress }),
+          },
+        ]
+      }
+      case "withdrawal": {
+        // The page sends only plain withdrawals. The web's other burns list there.
+        if (item.intent) return []
+        const { record } = item
+        const to = record.recipient.toLowerCase()
+        const saved = paidBy.contacts.find(
+          (c) =>
+            c.addressKind === "ethereum-l1" &&
+            c.address.toLowerCase() === to &&
+            isUserLabel(c.name),
+        )
+        return [
+          {
+            ...base,
+            // When it was sent, then when its burn was mined, not when the release lands.
+            ts: record.minedAt ?? record.startTime,
+            title: saved?.name ?? record.recipientAlias ?? shortenAddressSm(record.recipient),
+            amount: `-${usdFigure(record.amount)}`,
+            ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
+            ...onChain(record.l2TxHash),
+            kind: "withdrawal",
+            state:
+              record.phase === "done"
+                ? "success"
+                : record.phase === "failed" || record.phase === "recovered"
+                ? "failed"
+                : "pending",
+            address: record.recipient,
           },
         ]
       }
@@ -200,4 +259,5 @@ export function activityItems(
         return []
     }
   })
+  return listed.sort((a, b) => b.ts - a.ts)
 }

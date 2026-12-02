@@ -7,6 +7,11 @@
     "tag": "v6.0.0",
     "commit": "0219f11d8133970df3974fe5ae65e006bf8c193a"
   },
+  "crs": {
+    "url": "https://crs.aztec-cdn.foundation/g1_compressed.dat",
+    "points": 262144,
+    "sha256": "5107a7926d504236331b4872b7218a1ca18921b5358d894822576e1aeb684934"
+  },
   "tools": {
     "darwin-arm64": {
       "zig": {
@@ -38,6 +43,10 @@
     }
   },
   "ndk": {
+    "darwin-arm64": {
+      "url": "https://dl.google.com/android/repository/android-ndk-r30-darwin.zip",
+      "sha256": "d125634de97b26deb1e1bb1a562f9d839aa5803d1784a1e414485f5ccbe6739f"
+    },
     "linux-x64": {
       "url": "https://dl.google.com/android/repository/android-ndk-r30-linux.zip",
       "sha256": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2"

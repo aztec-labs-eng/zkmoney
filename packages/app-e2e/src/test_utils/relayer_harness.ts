@@ -27,7 +27,7 @@ import type { Hex } from 'viem';
 import { expect } from 'vitest';
 
 import type { Portal } from './portal/portal.js';
-import type { RollupSetup } from './rollup/rollup_setup.js';
+import type { AppRollupRoot } from './rollup/rollup_setup.js';
 
 /** What the relayer decided about an operation it evaluated: executed it, or deferred it below its profit floor. */
 export type RelayerDecision = 'executed' | 'unprofitable';
@@ -35,14 +35,14 @@ export type RelayerDecision = 'executed' | 'unprofitable';
 export interface RelayerHarnessDeployment {
   chainId: bigint;
   label: string;
-  /** The Portal the deployment settles into; the key its SIPA implementations are blessed under. */
+  /** The Portal the deployment settles into. */
   portal: string;
   l2Token: string;
   token: string;
   rollupVersion: bigint;
   nameRegistry: string;
   accountMetadataRegistry: string;
-  sipaFactory: string;
+  depositSIPAFactory: string;
   broadcaster: string;
   enclaveUrl: string;
   depositSubsidy: string;
@@ -53,7 +53,7 @@ export interface RelayerHarnessDeployment {
 }
 
 export interface RelayerHarnessStartArgs {
-  rollupSetup: RollupSetup;
+  rollupSetup: AppRollupRoot;
   tempDirPrefix: string;
   relayerPrivateKey: Hex;
   /** The deployment that the relayer is pinned to. `store` reads its state. */
@@ -318,7 +318,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   l2Token: AztecAddress.ZERO.toString(),
   nameRegistry: EthAddress.ZERO.toString(),
   accountMetadataRegistry: EthAddress.ZERO.toString(),
-  sipaFactory: EthAddress.ZERO.toString(),
+  depositSIPAFactory: EthAddress.ZERO.toString(),
   broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidy: EthAddress.ZERO.toString(),
@@ -335,7 +335,7 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
  */
 export function relayerDeploymentAt(
   portal: string,
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   overrides: Partial<RelayerHarnessDeployment> & Pick<RelayerHarnessDeployment, 'token'>,
 ): RelayerHarnessDeployment {
   const { l1Client, rollupVersion } = rollupSetup.context.deployL1ContractsValues;
@@ -356,14 +356,14 @@ export function relayerDeploymentAt(
  */
 export function relayerDeploymentFor(
   portal: Portal,
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   overrides: Partial<RelayerHarnessDeployment> = {},
 ): RelayerHarnessDeployment {
   return relayerDeploymentAt(portal.portal.address.toString(), rollupSetup, {
     l2Token: portal.contract.address.toString(),
     token: portal.token.address,
     nameRegistry: rollupSetup.nameRegistry.toString(),
-    sipaFactory: rollupSetup.sipaFactory.toString(),
+    depositSIPAFactory: rollupSetup.depositSIPAFactory.toString(),
     proverSubsidy: portal.proverSubsidyAddress.toString(),
     plainWithdrawalExecutor: portal.plainWithdrawalExecutor.address.toString(),
     ...overrides,
@@ -408,7 +408,7 @@ function manifestDeployment(entry: RelayerManifestInput) {
     enclaveUrl: deployment.enclaveUrl,
     nameRegistry: deployment.nameRegistry,
     accountMetadataRegistry: deployment.accountMetadataRegistry,
-    sipaFactory: deployment.sipaFactory,
+    depositSIPAFactory: deployment.depositSIPAFactory,
     l2Broadcaster: deployment.broadcaster,
     operationExecutor: deployment.operationExecutor,
     bridges: [

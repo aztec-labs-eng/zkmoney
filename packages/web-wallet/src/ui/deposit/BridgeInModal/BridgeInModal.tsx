@@ -219,7 +219,7 @@ export function BridgeInModal({
 
   const routeChain = route?.chain
   // The depositor is screened where it sends from, as a wallet deposit's is on L1.
-  const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit", {
+  const { verdict, cleared, rescreen } = useScreenedAddress(account, {
     chainId: routeChain?.chainId,
   })
   const originChain = useMemo(() => routeChain && bridgeChainFor(routeChain), [routeChain])
@@ -639,6 +639,7 @@ export function BridgeInModal({
           )}
           {account && !cleared && (
             <ScreeningNotice
+              flow="deposit"
               verdict={verdict}
               checkingCopy={copy.checkingWallet}
               blockedFallback={toLabel ? copy.payerBlocked : copy.walletBlocked}

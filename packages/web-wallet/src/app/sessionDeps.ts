@@ -57,11 +57,6 @@ import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
-import {
-  pageBackupReminder,
-  type BackupReminder,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
@@ -109,7 +104,12 @@ import {
   provePastUserForGrant,
   signPastUserMessage,
 } from "../platform/pastUser/pastUserProver"
-import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
+import {
+  browserPlatform,
+  browserProvers,
+  type BrowserPasskey,
+  type BrowserPlatform,
+} from "../platform/browserPlatform"
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
@@ -162,6 +162,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   current: CurrentSession
   /** This tab's signup before its passkey. */
   signup: SignupStash
+  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
+  depositSheet: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -209,7 +211,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   screening: Screenings
   /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
-  backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
@@ -220,7 +221,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
-  onboardingMock?: () => OnboardingMock | null
+  onboardingMock?: () => OnboardingMock<BrowserPasskey> | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** A demo page's screens, each opening where its start says on its first showing. */
@@ -263,6 +264,7 @@ export function openPage(
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
+    now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -280,18 +282,23 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo test's clock in place of this browser's. */
+    now?: () => number
   } = {},
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current, analytics, demo)
-  const platform = browserPlatform(config.network, pace, {
-    ...host,
-    provers: browserProvers(noirWasm, host.telemetry),
-    l1Wallet: browserL1Wallet(wagmi),
-    l1: browserL1Exits(config, wagmi, pace),
-  })
+  const host = browserHost(current, analytics)
+  const platform = {
+    ...browserPlatform(config.network, pace, {
+      ...host,
+      provers: browserProvers(noirWasm, host.telemetry, () => engine),
+      l1Wallet: browserL1Wallet(wagmi),
+      l1: browserL1Exits(config, wagmi, pace, () => engine),
+    }),
+    ...(demoNow && { now: demoNow }),
+  }
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -304,7 +311,7 @@ export function openPage(
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics },
+    { ...core, signing: prover.signing, analytics, now },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -332,6 +339,7 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
+    depositSheet: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -378,7 +386,7 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet),
+    chainClock: chainClock(query, wallet, now),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
@@ -406,7 +414,6 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    backupReminder: pageBackupReminder(),
     speedupEstimator: pageSpeedupEstimator(wallet, config),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
@@ -464,7 +471,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
               handoff,
               backupRotationUnreadable: (row) =>
                 reportBackupRotationUnreadable(page.analytics, row),
-              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

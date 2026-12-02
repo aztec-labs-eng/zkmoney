@@ -14,20 +14,20 @@ import {
   shownQuote,
   SWAP_DEBOUNCE_MS,
   swapsTo,
-  swapTipIsHigh,
   type RouteKey,
   type SwapKey,
 } from "@obsidion/front-core"
 import { useDebouncedKey, useStore } from "@obsidion/front-core/react"
 import { DEFAULT_DECIMALS, Network } from "@obsidion/core/constants"
 import { formatUnits, type Address } from "viem"
-import { Warning } from "../parts/Warning"
 import { useSession } from "../../session/session"
 import { shortL1Addr, tokenAmount, usdFigure } from "../parts/format"
 import {
   withdrawalReceiveAsset,
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
+import { fmtNodes } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"
 
 /**
  * Live pricing for one receive asset: the route's fee and, for an amount, its output estimate. The
@@ -91,40 +91,19 @@ export function useSwapSimulation({
   return shownQuote(typed, { key, state: read }, carry && { key: carry, state: earlier })
 }
 
-/** Shown wherever a route's fee cannot be read, so no screen prices a withdrawal it cannot quote. */
-export const FEE_UNAVAILABLE_COPY =
-  "The fee can't be read right now. Check your connection and try again."
-
 /** The executor's protocol fee inside a quoted fee, and who receives it; nothing when it takes none. */
 export function ProtocolFeeNote({ fee, beneficiary }: { fee?: bigint; beneficiary?: Address }) {
   if (!fee) return null
+  const shown = usdFigure(formatUnits(fee, DEFAULT_DECIMALS))
   return (
     <small className="ww-withdraw__fee-note">
-      Includes a {usdFigure(formatUnits(fee, DEFAULT_DECIMALS))} protocol fee
-      {beneficiary && (
-        <>
-          {" "}
-          paid to <span title={beneficiary}>{shortL1Addr(beneficiary)}</span>
-        </>
-      )}
-      .
+      {beneficiary
+        ? fmtNodes(copy.protocolFeeTo, {
+            fee: shown,
+            beneficiary: <span title={beneficiary}>{shortL1Addr(beneficiary)}</span>,
+          })
+        : fmtNodes(copy.protocolFee, { fee: shown })}
     </small>
-  )
-}
-
-export function SwapGasWarning({
-  state,
-  amountAtomic,
-}: {
-  state: WithdrawalQuoteState
-  amountAtomic?: bigint
-}) {
-  if (!swapTipIsHigh(state, amountAtomic)) return null
-  return (
-    <Warning title="L1 gas is over 20% of this amount">
-      It costs the same whatever you withdraw, so a larger amount loses less of it. Withdrawing DAI
-      costs less.
-    </Warning>
   )
 }
 
@@ -139,15 +118,15 @@ export function WithdrawalEstimate({
   const value = (() => {
     switch (state.status) {
       case "loading":
-        return "Loading…"
+        return copy.loading
       case "unavailable":
-        return "Estimate unavailable"
+        return copy.unavailable
       case "ready":
         return state.estimate
           ? `${tokenAmount(formatUnits(state.estimate.amountOut, state.estimate.decimals))} ${
               option.symbol
             }`
-          : "—"
+          : copy.none
     }
   })()
 
@@ -159,15 +138,10 @@ export function WithdrawalEstimate({
       aria-busy={state.status === "loading"}
     >
       <div>
-        <span>Estimated received:</span>
+        <span>{copy.estimated}</span>
         <b>{value}</b>
       </div>
-      {!option.direct && (
-        <small>
-          Already net of withdrawal and swap fees. Estimate uses current pool state; the final
-          amount can change before L1 execution.
-        </small>
-      )}
+      {!option.direct && <small>{copy.netOfFees}</small>}
     </div>
   )
 }

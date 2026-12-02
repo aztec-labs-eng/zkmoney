@@ -28,7 +28,6 @@ import {
 } from "../../support/signIn"
 import { signInSuite } from "../../support/signInFlow"
 import { askRules } from "../../../src/app/askRules"
-import { testDemo } from "../../support/demo"
 
 const open = signInSuite()
 let events: PasskeyCeremonyProps[]
@@ -96,7 +95,7 @@ describe("the sign-in's own IO", () => {
     const analytics = testAnalytics()
     const begin = vi.spyOn(analytics.passkeys.tracker, "begin")
     const io = signInIo({
-      ...browserHost(currentSession(), analytics, testDemo()),
+      ...browserHost(currentSession(), analytics),
       identityMap: browserIdentityMap,
     })
     io.telemetry().begin({ ceremony: "sign_in", flow: "enter" })

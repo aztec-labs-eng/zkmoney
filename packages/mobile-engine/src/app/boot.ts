@@ -7,7 +7,14 @@ import {
 } from "@obsidion/config-client"
 import { l1ChainIdForNetwork, Network } from "@obsidion/core/constants"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
-import { openPage, readNodeIdentity, walletBaseUrl } from "@obsidion/front-core/headless"
+import {
+  openPage,
+  passThroughScreener,
+  PredicateScreeningService,
+  readNodeIdentity,
+  walletBaseUrl,
+  type AddressScreener,
+} from "@obsidion/front-core/headless"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import {
   createClassArtifactResolver,
@@ -20,7 +27,7 @@ import type { Eip1193 } from "@obsidion/front-core/headless"
 import type { StoreKey } from "../platform/host"
 import { providerL1Wallet } from "../platform/l1Wallet"
 import { NativeChonkProver, type NativeProve } from "../platform/nativeProver"
-import { mobilePlatform } from "../platform/mobilePlatform"
+import { mobilePlatform, refuse } from "../platform/mobilePlatform"
 import { openPageStores } from "../platform/pageStores"
 import { openAccounts, type PageDeps } from "./account"
 import type { EngineConfig } from "./config"
@@ -105,6 +112,8 @@ export async function bootWallet(
       now: page.now,
       linkOrigin,
       ...(wallet && { l1Wallet: providerL1Wallet(wallet) }),
+      usage: page.usage,
+      origin: page.origin,
     }),
     {
       network,
@@ -134,7 +143,7 @@ export async function bootWallet(
     engine.openWallet((contractService) =>
       ObsidionWallet.create(
         node,
-        { proverEnabled: true, l1ChainId },
+        { proverEnabled: true, l1ChainId, concurrentContractSyncEnabled: true },
         {
           loggers: { pxe: createLogger("pxe"), prover: proverLog },
           store,
@@ -153,6 +162,16 @@ export async function bootWallet(
       ),
     )
     const wallet = await engine.wallet.ready()
+    const shared = mobilePage(
+      engine,
+      {
+        assets: profile.version.assets ?? [],
+        portals: profile.version.portals,
+      },
+      profile.profile.shared.rollupVersion,
+      node,
+      screenerFor(config.predicate, network),
+    )
     const accounts = openAccounts(
       {
         wallet,
@@ -163,10 +182,7 @@ export async function bootWallet(
         l1ChainId,
         rollupVersion: String(identity.rollupVersion),
         linkOrigin,
-        page: mobilePage(engine, {
-          assets: profile.version.assets ?? [],
-          portals: profile.version.portals,
-        }),
+        page: shared,
       },
       page,
     )
@@ -176,9 +192,12 @@ export async function bootWallet(
       store: kind,
       rollupAddress: identity.rollupAddress,
       identity: unverified ? "node" : "l1",
+      page: shared,
       blockNumber: () => node.getBlockNumber(),
       find: accounts.find,
       reopen: accounts.reopen,
+      drawTag: accounts.drawTag,
+      created: accounts.created,
       stop: () => (stopped ??= wallet.pxe.stop().finally(() => saved.close())),
     }
   } catch (e) {
@@ -187,4 +206,15 @@ export async function bootWallet(
     await bestEffort("unknown", saved.close())
     throw e
   }
+}
+
+/**
+ * As the web wallet's: a build with no screening passes every address, except on mainnet, where
+ * the relayer would refuse to pay a blocked recipient a burn already taken.
+ */
+function screenerFor(predicate: EngineConfig["predicate"], network: Network): AddressScreener {
+  if (predicate) return new PredicateScreeningService(predicate)
+  return network === Network.MAINNET
+    ? { screen: refuse("withdrawal screening") }
+    : passThroughScreener
 }

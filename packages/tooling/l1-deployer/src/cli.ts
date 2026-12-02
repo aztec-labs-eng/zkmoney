@@ -2,13 +2,13 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 
 import { composeDeployment } from './composer/compose_deployment.js';
-import { copyOxideManifest, publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
+import { publishDeploymentManifest } from './composer/publish_deployment_manifest.js';
 import { checkRootPlan } from './deployment/check_root_plan.js';
 import { prepareRoot, prepareRootBindings, publishRootL2 } from './deployment/prepare_root_bindings.js';
 import { prepareRootInputs } from './deployment/prepare_root_inputs.js';
 import { runLocalRoot } from './deployment/run_local_root.js';
 import { publishRootRecords } from './deployment/publish_root_records.js';
-import { root, subprocesses } from './lib/commands.js';
+import { root } from './lib/commands.js';
 import { selectL2 } from './lib/l2.js';
 import { fundL1Key, fundL2Account } from './lib/operations_funder.js';
 import { fetchCatalogObject, publishCatalogArtifact } from './lib/s3_catalog_store.js';
@@ -17,7 +17,6 @@ import { rememberPointers } from './lib/unit_record.js';
 import { loadAwsParams } from './load_aws_params.js';
 import { publishNamesPlan } from './names/common.js';
 import { namesSmoke } from './names/names_smoke.js';
-import { convertOxideRecords, exportOxideRecords, importOxideRecords } from './operations/adopt_oxide_records.js';
 import { ensCutover } from './operations/ens_cutover.js';
 import { freezePortals } from './operations/freeze_portals.js';
 import { fundMigrationSubsidies } from './operations/fund_migration_subsidies.js';
@@ -49,9 +48,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   freeze_portals: freezePortals,
   ens_cutover: ensCutover,
   fund_migration_subsidies: fundMigrationSubsidies,
-  export_oxide_records: exportOxideRecords,
-  convert_oxide_records: convertOxideRecords,
-  import_oxide_records: importOxideRecords,
   verify_etherscan: verifyEtherscan,
   load_aws_params: loadAwsParams,
   seed_aws_params: seedAwsParams,
@@ -65,7 +61,6 @@ const commands: Record<string, (args: string[]) => unknown | Promise<unknown>> =
   check_resolver_bootstrap: checkResolverBootstrap,
   check_operator_runtime: checkOperatorRuntimeCommand,
   compose_deployment: composeDeployment,
-  copy_oxide_manifest: copyOxideManifest,
   publish_deployment_manifest: publishDeploymentManifest,
   write_resolver_db_url: writeResolverDbUrl,
   deploy_l2_broadcaster: async args => (await import('./channel/deploy_l2_broadcaster.js')).deployL2Broadcaster(args),
@@ -125,15 +120,11 @@ if (command === 'help' && args.length === 0) {
   if (result.error) console.error(`${command}: ${result.error.message}`);
   process.exitCode = result.status ?? 1;
 } else {
-  const started = Date.now();
   rememberPointers();
   try {
     await commands[command]!(args);
   } catch (error) {
     console.error(`${command}: ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
-  } finally {
-    // Where the time of the command went. It goes to stderr, because callers read stdout as data.
-    console.error(`timing ${JSON.stringify({ command, ms: Date.now() - started, subprocesses })}`);
   }
 }

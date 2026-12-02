@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest"
+import { describe, it, expect, vi } from "vitest"
 
 import {
   XmtpInboxReceiverDriver,
@@ -271,10 +271,6 @@ function fedRequestIds(receiver: ReturnType<typeof acceptingRequestReceiver>): s
 }
 
 describe("XmtpInboxReceiverDriver", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   describe("pollNow", () => {
     it("runs a fresh cycle even when a cycle is already in flight (does not no-op)", async () => {
       let listCalls = 0
@@ -605,6 +601,40 @@ describe("XmtpInboxReceiverDriver", () => {
     })
   })
 
+  describe("history replay", () => {
+    it("reads every conversation again on its next cycle only, under the request budget", async () => {
+      const convA: FakeConversation = { id: "convA", messages: [requestMsg("r3", 300)] }
+      const xmtp = buildFakeXmtp({ conversations: [convA] })
+      const receiver = acceptingRequestReceiver()
+      const storage = new AccountDb()
+      const driver = buildDriver({
+        xmtp,
+        requestReceiver: receiver,
+        storage,
+        requestBudgetPerCycle: 2,
+      })
+      await driver.pollOnce()
+      // History imported below the cursor.
+      convA.messages.unshift(requestMsg("r1", 100), requestMsg("r2", 200))
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3"])
+
+      driver.requestHistoryReplay()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2"])
+      expect(await saved(storage)).toMatchObject({
+        installationId: "install-A",
+        cursors: { convA: 200 },
+        resumeConversationId: "convA",
+      })
+
+      await driver.pollOnce()
+      await driver.pollOnce()
+      expect(fedRequestIds(receiver)).toEqual(["r3", "r1", "r2", "r3"])
+      expect((await saved(storage)).cursors.convA).toBe(300)
+    })
+  })
+
   describe("carried cursors", () => {
     it("resumes from an older build's cursor, so nothing replays", async () => {
       const storage = new AccountDb({
@@ -864,10 +894,6 @@ describe("streaming/probe fake surface (Unit 1)", () => {
 })
 
 describe("dirty-signal drain (Unit 3)", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   it("drains only the dirty conversations, not the whole consented set", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [
@@ -1031,10 +1057,6 @@ describe("dirty-signal drain (Unit 3)", () => {
 })
 
 describe("tiered backstop probe (Unit 5)", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   it("syncs once and reads locally — no per-conversation network sync", async () => {
     const convs = Array.from({ length: 5 }, (_, i) => ({
       id: `c${i}`,
@@ -1060,7 +1082,6 @@ describe("tiered backstop probe (Unit 5)", () => {
       })
       const driver = buildDriver({ xmtp, requestReceiver: acceptingRequestReceiver() })
       await driver.probeOnce()
-      XmtpInboxReceiverDriver.resetInstance()
       // Count the FULL per-tick network surface: syncAllConversations (1) +
       // listConversations (1, the local sweep's enumerate) + per-conversation
       // network syncs (0 — the sweep reads messagesAfterLocal). Summing all three
@@ -1105,10 +1126,6 @@ describe("tiered backstop probe (Unit 5)", () => {
 })
 
 describe("characterization (U3 hoist)", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   it("cursor map round-trips through storage across driver instances (no re-feed)", async () => {
     const storage = new AccountDb()
     const conversations = [{ id: "convA", messages: [requestMsg("m1", 100)] }]
@@ -1123,7 +1140,6 @@ describe("characterization (U3 hoist)", () => {
     expect(receiver1.process).toHaveBeenCalledTimes(1)
 
     // Fresh driver instance, same storage: the persisted cursor must prevent a re-feed.
-    XmtpInboxReceiverDriver.resetInstance()
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
       xmtp: buildFakeXmtp({ conversations }),
@@ -1157,7 +1173,6 @@ describe("characterization (U3 hoist)", () => {
     expect(BigInt(stored.cursors.convA)).toBe(BigInt(NS1))
 
     // Reload from storage: m1 must NOT be re-fed; a strictly-newer m2 must be.
-    XmtpInboxReceiverDriver.resetInstance()
     conversations[0].messages.push(requestMsg("m2", NS2))
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
@@ -1192,7 +1207,6 @@ describe("characterization (U3 hoist)", () => {
     expect(BigInt(stored.cursors.convA)).toBe(NS1)
 
     // Reload: m1 (== cursor) must not re-feed; m2 (cursor + 1) must.
-    XmtpInboxReceiverDriver.resetInstance()
     conversations[0].messages.push(requestMsg("m2", NS2))
     const receiver2 = acceptingRequestReceiver()
     const driver2 = buildDriver({
@@ -1245,10 +1259,6 @@ describe("characterization (U3 hoist)", () => {
 })
 
 describe("stream fast-path (Unit 4)", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   it("marks the right conversation dirty from a streamed message's topic", async () => {
     vi.useFakeTimers()
     try {
@@ -1343,10 +1353,6 @@ describe("stream fast-path (Unit 4)", () => {
 })
 
 describe("payment-request dispatch", () => {
-  beforeEach(() => {
-    XmtpInboxReceiverDriver.resetInstance()
-  })
-
   it("passes the authenticated DM peer address to the request receiver", async () => {
     const xmtp = buildFakeXmtp({
       conversations: [

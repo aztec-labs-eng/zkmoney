@@ -5,7 +5,6 @@ import {
   PrimaryGradientButton,
   StatusBadge,
 } from "@obsidion/web-ds"
-import googleLogo from "../../assets/paylink/google-logo.png"
 import { useSession, useOpenSession } from "../../session/session"
 import { l2TxUrl } from "../../lib/explorer"
 import { rowTimestamp, shortAddr } from "../parts/format"
@@ -19,21 +18,13 @@ import {
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
-import { OperationHandOff } from "../operations/OperationHandOff"
-import { WORKING_WARNING } from "../contacts/PayWorking"
+import { OperationHandOff } from "../operations/OperationHandOff/OperationHandOff"
+import working from "@obsidion/wallet-features/operations/workingWarning.copy"
 import {
   actionUpgradeTitle,
   claimUpgradeLead,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
-import type { ClaimBeat } from "@obsidion/wallet-features/flows/paylink/claimFlow"
-import { fmt } from "../../lib/fmt"
 import copy from "@obsidion/wallet-features/paylink/ClaimLinkModal/ClaimLinkModal.copy"
-
-const BEAT_LABEL: Record<ClaimBeat, string> = {
-  "signing-in": copy.beats.signingIn,
-  "proving-jwt": copy.beats.provingJwt,
-  "building": copy.beats.building,
-}
 
 const BADGE_STYLE = {
   unclaimed: "awaitingClaim",
@@ -43,8 +34,7 @@ const BADGE_STYLE = {
 } as const satisfies Record<LinkStatus, string>
 
 /**
- * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6). Direct flavor offers
- * Decline / Accept; email flavor offers Claim with Google (the zkJWT path). Declining only dismisses the prompt — the link stays claimable from its URL. The claim
+ * Claim prompt for an inbound paylink, shown over Home (ULT-671 page 6): Decline / Accept. Declining only dismisses the prompt — the link stays claimable from its URL. The claim
  * itself runs through useClaimLinkFlow, which swaps this prompt for ClaimProvingModal.
  */
 export function ClaimLinkModal({
@@ -105,8 +95,6 @@ export function ClaimLinkModal({
                 ? claimUpgradeLead
                 : waiting
                 ? waiting
-                : link.flavor === "email"
-                ? fmt(copy.confirmEmail, { email: link.email ?? copy.yourEmail })
                 : copy.acceptLead}
             </span>
           </div>
@@ -169,28 +157,6 @@ export function ClaimLinkModal({
             </div>
             <PrimaryGradientButton title={copy.close} buttonStyle="secondary" onClick={onClose} />
           </div>
-        ) : link.flavor === "email" ? (
-          <div className="ww-claim-modal__brand-actions">
-            {onClaimToL1 && (
-              <button
-                type="button"
-                className="zkm-btn-reset ww-claim-modal__alt"
-                disabled={timingPending}
-                onClick={onClaimToL1}
-              >
-                {copy.claimToL1}
-              </button>
-            )}
-            <button
-              type="button"
-              className="zkm-btn-reset zkm-pressable ww-brand-claim-btn"
-              disabled={busy || timingPending || !link.commitment}
-              onClick={onClaim}
-            >
-              <img src={googleLogo} alt="" width={20} height={20} />
-              {link.commitment && !timingPending ? copy.claimWithGoogle : copy.readingLink}
-            </button>
-          </div>
         ) : (
           <>
             <div className="ww-claim-modal__actions">
@@ -225,18 +191,9 @@ export function ClaimLinkModal({
 /**
  * The claim sheet (ULT-671 page 7): the beats that need the user present, with the don't-close
  * warning, until the claim is handed to the bell. No close control: leaving mid-beat is what the
- * warning is about. `onCancel` is offered only while the Google popup is up: nothing has moved yet,
- * so backing out is safe.
+ * warning is about.
  */
-export function ClaimProvingModal({
-  beat,
-  onCancel,
-  onLeave,
-}: {
-  beat?: ClaimBeat
-  onCancel?: () => void
-  onLeave: () => void
-}) {
+export function ClaimProvingModal({ onLeave }: { onLeave: () => void }) {
   return (
     <Modal variant="create" label={copy.claiming}>
       <OperationHandOff
@@ -246,28 +203,15 @@ export function ClaimProvingModal({
             <div className="ww-claim-proving__status">
               <GradientSpinner size={48} />
               <span className="ww-claim-proving__label">
-                {passkey === "signing"
-                  ? copy.signing
-                  : (beat ?? "building") === "building" && child
-                  ? child
-                  : BEAT_LABEL[beat ?? "building"]}
+                {passkey === "signing" ? copy.signing : child ?? copy.beats.building}
               </span>
               {hint}
             </div>
-            {/* Cancel is offered only while nothing has moved; the warning takes over after. */}
-            {onCancel ? (
-              <PrimaryGradientButton
-                title={copy.cancel}
-                buttonStyle="secondary"
-                onClick={onCancel}
-              />
-            ) : (
-              <span className="ww-claim-proving__warning">
-                {WORKING_WARNING[0]}
-                <br />
-                {WORKING_WARNING[1]}
-              </span>
-            )}
+            <span className="ww-claim-proving__warning">
+              {working.keepOpen}
+              <br />
+              {working.closing}
+            </span>
           </div>
         )}
       />

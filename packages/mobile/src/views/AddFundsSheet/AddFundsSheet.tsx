@@ -40,7 +40,8 @@ interface Props {
   wallet?: Connected
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
-  onBack(): void
+  /** Absent while the account has no money yet, when Receive opens this sheet itself. */
+  onBack?(): void
   onClose(): void
 }
 
@@ -154,6 +155,7 @@ export function AddFundsSheet({ engine, onPick, wallet, onConnectWallet, onBack,
         {failure && (
           <FailureMessage
             failure={failure}
+            reports={engine.reports}
             onRetry={() => {
               setFailure(undefined)
               setAttempt((n) => n + 1)

@@ -49,7 +49,7 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
  *                       address was available from the packet or registry yet.
  *                       `connectBack` was still kicked off fire-and-forget.
  *   • `error`        — clean failure (malformed/tampered packet, unknown
- *                       version/kind); NO partial contact, NO connect-back.
+ *                       version/kind, a failed add); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
@@ -380,9 +380,9 @@ export async function commitQRHandshake(
     contact = await deps.addOrMergeContact(preview.contact)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
-    // it as a generic error so no half-state navigation happens.
+    // it as its own error so no half-state navigation happens.
     log("[useQRHandshakeScan] addOrMergeContact failed", err)
-    return { kind: "error", code: "connect.invalid" }
+    return { kind: "error", code: "contact.unsaved" }
   }
 
   const scannedTag = preview.contact.tag?.toLowerCase()
@@ -442,40 +442,4 @@ export async function runQRHandshakeScan(
   })
   if (previewed.kind !== "preview") return previewed
   return commitQRHandshake(previewed.preview, deps)
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Synchronous re-entrancy guard                                             */
-/* -------------------------------------------------------------------------- */
-
-/** A 1-cell mutable holder (a `useRef`-like seam, but plain so it's testable). */
-export interface ReentrancyGuard {
-  inFlight: boolean
-}
-
-/**
- * Run `body` under a SYNCHRONOUS in-flight guard. A camera scanner can fire
- * `onScanResult` twice in the same event-loop turn (before any `busy`
- * re-render lands), so the gate must flip BEFORE the first `await` — async
- * state can't catch the second call. The guard flips synchronously here and
- * resets in `finally`; a second call while the first is in flight returns the
- * `error` short-circuit without running `body` (no double add / connect-back).
- *
- * Pulled out of the React hook as a pure helper so the same-tick double-fire
- * guarantee is unit-testable without the router / XMTP / crypto import chain
- * the full hook drags in.
- */
-export async function withReentrancyGuard(
-  guard: ReentrancyGuard,
-  body: () => Promise<QRHandshakeScanResult>,
-): Promise<QRHandshakeScanResult> {
-  if (guard.inFlight) {
-    return { kind: "error", code: "connect.scanInFlight" }
-  }
-  guard.inFlight = true
-  try {
-    return await body()
-  } finally {
-    guard.inFlight = false
-  }
 }

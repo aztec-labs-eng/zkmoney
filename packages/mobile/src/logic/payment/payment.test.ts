@@ -10,6 +10,7 @@ import type {
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
+import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
 import {
   droppedNotice,
@@ -21,6 +22,7 @@ import {
   paymentFigure,
   paymentNotice,
   paymentOf,
+  payeeOf,
   paymentRow,
   paymentSince,
   queuePayment,
@@ -115,7 +117,9 @@ test("a pay sheet spends the balance less the payment the page still holds", () 
   const balance = { atomic: "100000000", decimals: 6 }
   for (const last of [at("proving"), SENT])
     assert.equal(spendable(balance, last)?.atomic, "75000000")
-  for (const last of [MINED, failed("sent"), undefined])
+  const claim = at("proving", {}, { kind: "claimPaylink", amount: "25", since: NOW })
+  const cancel = at("proving", {}, { kind: "cancelPaylink", amount: "25", since: NOW })
+  for (const last of [MINED, failed("sent"), claim, cancel, undefined])
     assert.deepEqual(spendable(balance, last), balance, last?.step ?? "none")
   assert.equal(spendable({ atomic: "10000000", decimals: 6 }, SENT)?.atomic, "0")
   assert.equal(spendable(undefined, SENT), undefined)
@@ -336,6 +340,14 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
+test("Wallet's notice leaves a paylink's claim and its cancel to their own sheets", () => {
+  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
+    const ran = { kind, amount: "25", since: NOW - 1_000 }
+    assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined, kind)
+    assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined, kind)
+  }
+})
+
 test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
@@ -365,6 +377,8 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     kind: "link",
     amount: "12.5",
   })
+  const address = `0x${"ab".repeat(20)}`
+  assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })
 
 test("a send's row leads Wallet's activity from its proof until the page lists its transfer", () => {
@@ -592,4 +606,13 @@ test("a payment an earlier page left holds the next one and the balance, and giv
   } finally {
     mock.timers.reset()
   }
+})
+
+test("a payment names its payee by @tag, a saved wallet's name, else the short address", () => {
+  const address = "0x2823b9e3b8e5a1c6c0f4d1f6f0b7a9e2d4c552CE"
+  const l1Wallets = [{ address: address.toLowerCase(), name: "Meta Test" }]
+  assert.equal(payeeOf({ tag: "ada" }, l1Wallets), "@ada")
+  assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
+  assert.equal(payeeOf({ address }), shortAddress(address))
+  assert.equal(payeeOf({}), undefined)
 })

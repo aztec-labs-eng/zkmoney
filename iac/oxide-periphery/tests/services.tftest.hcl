@@ -156,6 +156,10 @@ run "dev_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -197,6 +201,10 @@ run "devnext_names_match_the_backend" {
   assert {
     condition     = local.relayer_allow_unprofitable == true && jsonencode(local.l1_observer_token_symbols) == jsonencode([])
     error_message = "The target's relayer or observer settings changed."
+  }
+  assert {
+    condition     = local.global_otel_endpoint == null
+    error_message = "The target's global metrics forwarding changed."
   }
   assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
@@ -242,6 +250,10 @@ run "staging_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
+    error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -285,6 +297,10 @@ run "prod_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
+    condition     = local.global_otel_endpoint == null
+    error_message = "The target's global metrics forwarding changed."
+  }
+  assert {
     condition     = aws_dynamodb_table.etherplan.name == "zkmoney-etherplan-${var.environment}" && aws_kms_alias.etherplan.name == "alias/zkmoney-etherplan-${var.environment}" && aws_s3_bucket.this["etherplan"].bucket == "zkmoney-etherplan-${var.environment}-${local.account_id}" && aws_s3_bucket.this["records"].bucket == "zkmoney-periphery-records-${var.environment}-${local.account_id}"
     error_message = "The backend no longer names its resources after the target the services use."
   }
@@ -315,7 +331,7 @@ run "records_keep_every_service" {
     error_message = "The recorded relayer is kept, named after the target, with the Oxide environment on its metrics."
   }
   assert {
-    condition     = aws_ssm_parameter.release["relayer/rly-a"].value == local.recorded["relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
+    condition     = aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"] && aws_ssm_parameter.release["l1-observer"].value == local.recorded["l1-observer"]
     error_message = "A run that sets no release rewrites no record."
   }
 }
@@ -334,7 +350,7 @@ run "a_release_changes_only_its_own_record" {
     }
   }
   assert {
-    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.release["relayer/rly-a"].value == local.recorded["relayer/rly-a"]
+    condition     = aws_ssm_parameter.release["l1-observer"].value == jsonencode(var.l1_observer) && aws_ssm_parameter.relayer_release["rly-a"].value == local.recorded["relayer/rly-a"]
     error_message = "The observer's record takes the new release, the relayer's stays."
   }
 }

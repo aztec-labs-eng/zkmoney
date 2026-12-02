@@ -14,6 +14,7 @@ import {
 } from "node:fs"
 import path from "node:path"
 import {
+  bundleCrs,
   host,
   IOS_SLICES,
   linkSlice,
@@ -107,6 +108,7 @@ const built = IOS_SLICES.map((slice) => {
 })
 
 mkdirSync(dist, { recursive: true })
+bundleCrs(pin, dist)
 run("xcodebuild", [
   "-create-xcframework",
   ...built.flatMap(({ framework }) => ["-framework", framework]),
