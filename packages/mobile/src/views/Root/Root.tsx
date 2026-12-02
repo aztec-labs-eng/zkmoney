@@ -421,6 +421,13 @@ export function Root({
     if (tab !== "contacts") setContactsFrom(tab)
     open("contacts")
   }
+  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
+  // iOS ended.
+  const account = screen.name === "home" ? screen.account : paying?.account
+  // The request's sheet follows its bubble, and goes once the request is no longer open.
+  const askedLine =
+    asked &&
+    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   const where: Where = { tab, contactsFrom, person: !!over }
   const openPerson = (next: Person) => setOver({ kind: "person", person: next })
   /** Leaves the open page for the one under it. */
@@ -429,7 +436,15 @@ export function Root({
   const action =
     screen.name === "home"
       ? backAction(where, {
-          sheet: !!(paying || detail || asked || scanning || receiving || sending || signUp),
+          sheet: !!(
+            paying ||
+            detail ||
+            askedLine?.request ||
+            scanning ||
+            receiving ||
+            sending ||
+            signUp
+          ),
           signingOut: !!signOut.leaving,
         })
       : undefined
@@ -461,9 +476,6 @@ export function Root({
   }
   if (notHosted && !state) return <BootScreen notHosted={notHosted} />
 
-  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
-  // iOS ended.
-  const account = screen.name === "home" ? screen.account : paying?.account
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
@@ -506,10 +518,6 @@ export function Root({
           },
         )
       : undefined
-  // The request's sheet follows its bubble, and goes once the request is no longer open.
-  const askedLine =
-    asked &&
-    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
     claiming && state?.signIn?.step !== "needsTag" ? (
