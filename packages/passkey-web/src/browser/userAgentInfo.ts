@@ -4,6 +4,7 @@
  * so every consumer treats the values as claims.
  */
 import { bestEffort } from "@obsidion/core/errors"
+import { type TouchSnapshot, iosBehindMacUserAgent } from "./devicePosture.js"
 
 export type OsFamily = "ios" | "macos" | "android" | "windows" | "linux" | "chromeos" | "unknown"
 /** Brave only where its brand is exposed; elsewhere it reads as the family it imitates. */
@@ -31,8 +32,7 @@ export type UserAgentInfo = {
   browserFromHints?: true
 }
 
-export type UserAgentSnapshot = {
-  userAgent: string
+export type UserAgentSnapshot = TouchSnapshot & {
   userAgentData?: {
     platform?: string
     /** Client Hints high-entropy `platformVersion`, when the caller asked for it. */
@@ -48,6 +48,9 @@ export const UNKNOWN = "unknown"
 const dotted = (raw: string | undefined) => (raw ? raw.replace(/_/g, ".") : UNKNOWN)
 
 const HINTED_PLATFORMS = ["Android", "macOS", "Windows", "Chrome OS", "Linux"]
+
+/** Chrome, Firefox and Edge on iOS name themselves; a `Version/` token beside one copies a Safari's. */
+const IOS_BROWSER_TOKEN = /(?:CriOS|FxiOS|EdgiOS)\//
 
 function osFrom(
   snapshot: UserAgentSnapshot,
@@ -71,6 +74,12 @@ function osFrom(
     hinted === platform || (!named && pattern.test(ua))
   const ios = ua.match(/(?:iPhone|iPad|iPod).*?OS (\d+(?:[_.]\d+)*)/)
   if (ios) return { osFamily: "ios", osVersionReported: dotted(ios[1]) }
+  // An iOS device behind a Mac's string names no iOS version. Safari's own version is its iOS
+  // release; another browser's `Version/` token is a frozen Safari's (Chrome sends 11.1.1).
+  if (!named && iosBehindMacUserAgent(snapshot)) {
+    const safari = IOS_BROWSER_TOKEN.test(ua) ? undefined : ua.match(/Version\/(\d+(?:\.\d+)*)/)
+    return { osFamily: "ios", osVersionReported: dotted(safari?.[1]) }
+  }
   if (says("Android", /Android/)) {
     const m = ua.match(/Android (\d+(?:\.\d+)*)/)
     return { osFamily: "android", ...version(dotted(m?.[1])) }
@@ -171,6 +180,7 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   const architecture = values?.architecture
   return parseUserAgent({
     userAgent: nav.userAgent ?? "",
+    maxTouchPoints: nav.maxTouchPoints,
     userAgentData: hints
       ? { platform: hints.platform, brands: hints.brands, platformVersion, architecture }
       : undefined,
@@ -179,8 +189,10 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
 
 /** The live browser's claims from its user-agent string alone, for callers that cannot wait. */
 export function currentUserAgentInfoSync(): UserAgentInfo {
+  if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   return parseUserAgent({
-    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
+    userAgent: navigator.userAgent ?? "",
+    maxTouchPoints: navigator.maxTouchPoints,
   })
 }
 

@@ -8,7 +8,7 @@ import {
   type UserAgentInfo,
   UNKNOWN,
   currentUserAgentInfo,
-  parseUserAgent,
+  currentUserAgentInfoSync,
   versionBelow,
 } from "./userAgentInfo.js"
 
@@ -89,10 +89,9 @@ export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
   return !versionBelow(version, MISLABEL_FLOOR) && versionBelow(version, MISLABEL_CEILING)
 }
 
-/** The live browser's answer from its user-agent string alone; Safari sends no Client Hints. */
+/** The live browser's answer from its user-agent string and touch points; Safari sends no Client Hints. */
 export function currentMisreportsCrossDevice(): boolean {
-  if (typeof navigator === "undefined") return false
-  return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+  return safariMislabelsCrossDevice(currentUserAgentInfoSync())
 }
 
 /** The first Safari seen labelling a phone's answer as another device's. */
@@ -121,8 +120,7 @@ export function trustsAttachmentLabel(ua: UserAgentInfo): boolean {
 
 /** The live browser's answer; no browser to read is not trusted. */
 export function currentTrustsAttachmentLabel(): boolean {
-  if (typeof navigator === "undefined") return false
-  return trustsAttachmentLabel(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+  return trustsAttachmentLabel(currentUserAgentInfoSync())
 }
 
 /** The parts of a create answer the gate below reads. */
@@ -230,10 +228,9 @@ export function macCopyMayBeWrong(
 
 /** The live browser's answer. */
 export function currentMacCopyMayBeWrong(answer: MissedAnswer | undefined): boolean {
-  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent ?? ""
   return macCopyMayBeWrong(answer, {
     posture: currentDevicePosture(),
-    osFamily: parseUserAgent({ userAgent }).osFamily,
+    osFamily: currentUserAgentInfoSync().osFamily,
     labelTrusted: currentTrustsAttachmentLabel() && !currentMisreportsCrossDevice(),
   })
 }
