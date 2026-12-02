@@ -1,6 +1,7 @@
 import { useContext, useMemo, type ReactNode } from "react"
 import { Animated, Pressable, StyleSheet, View } from "react-native"
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg"
+import { liquidGlass } from "./Glass"
 import { pressable } from "./pressable"
 import { RoundButton } from "./RoundButton"
 import { copy } from "./SheetHead.copy"
@@ -22,9 +23,10 @@ export interface SheetHeadProps {
 
 /**
  * A sheet's head: back and close on a row of their own, then a mark, the title and the line under it.
- * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, on a strip of the
- * sheet's color that fades out below it with rounded corners, so back and close stay in view while
- * the rest scrolls under them, as when the keyboard scrolls the sheet to its end.
+ * In a `Sheet` that scrolls, the row rises toward the sheet's top and stays there, so back and close
+ * stay in view while the rest scrolls under them, as when the keyboard scrolls the sheet to its end.
+ * From iOS 26 they are Liquid Glass over what scrolls. Earlier iOS and Android set them on a strip of
+ * the sheet's color that fades out below it with rounded corners.
  */
 export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
   const { color } = usePalette()
@@ -34,7 +36,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
       scroll && [
         styles.pinned,
         {
-          backgroundColor: color.sheet,
+          backgroundColor: liquidGlass ? undefined : color.sheet,
           transform: [
             {
               translateY: scroll.interpolate({
@@ -59,6 +61,7 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
               size={size.sheetButton}
               label={copy.back}
               onPress={onBack}
+              glass
             />
           ) : (
             <View />
@@ -70,9 +73,10 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
               size={size.sheetButton}
               label={copy.close}
               onPress={onClose}
+              glass
             />
           )}
-          {scroll && <Fade color={color.sheet} />}
+          {scroll && !liquidGlass && <Fade color={color.sheet} />}
         </Animated.View>
       )}
       <View style={styles.words}>
