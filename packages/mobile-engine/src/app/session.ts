@@ -255,6 +255,7 @@ export function mobilePage(
         // The page funds deposits from a booted Session only.
         preBootNode: refuse("pre-boot node"),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet,
       query,
