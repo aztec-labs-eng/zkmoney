@@ -330,9 +330,12 @@ export async function sendShareAgain(
 const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
 
 /**
- * The account's split Tasks. `splitsRebuild` counts the splits up from the chain once per session,
- * with their share requests: what a new device has never seen. `splitsPublish` publishes a split's
- * next version whenever a share's request reads paid, or unpaid after a reorg, so payers see it.
+ * The account's split Tasks. `splitsRebuild` reads the chain's splits past the highest index the
+ * Store holds once per session, with their share requests, at most 64 a pass: what a new device has
+ * never seen, or a split another device made since. The Store is its cursor, so it never reads a held
+ * split again; `republish` reads the chain's newest version of one before it publishes.
+ * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
+ * after a reorg, so payers see it.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -345,7 +348,8 @@ export function splitTasks(session: SplitSession): Task[] {
     every: "once",
     backoff: BACKOFF,
     run: async ({ wallet, contractService }) => {
-      for (let index = 0; index < MAX_SPLIT_SCAN; index++) {
+      const from = await pastHeld(store)
+      for (let index = from; index < from + MAX_SPLIT_SCAN; index++) {
         const { seed } = await keyAt(session, index)
         const found = await readSplit(wallet.node, contractService, seed)
         if (!found) return
