@@ -807,10 +807,13 @@ export class ContractService {
     try {
       const address = instance.address
 
-      // Check if contract instance is already registered in PXE
+      // Registered once the PXE holds both the instance and its class's artifact: a PXE whose store
+      // keeps artifacts only in memory holds the instance alone after a reopen.
       const existingInstance = await pxe.getContractInstance(address)
+      const registered =
+        existingInstance && (await pxe.getContractArtifact(instance.currentContractClassId))
 
-      if (!existingInstance) {
+      if (!registered) {
         // The instance in hand is the anchor. A user account is deployed privately, so the node
         // never holds it, and the PXE holds it only once this writes it.
         const artifact = await this.artifactForClass(

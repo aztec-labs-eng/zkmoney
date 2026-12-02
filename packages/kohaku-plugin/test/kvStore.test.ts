@@ -2,6 +2,7 @@ import { MemoryStorage } from "@kohaku-eth/plugins"
 import { Buffer } from "buffer"
 import { describe, expect, it } from "vitest"
 import { KohakuKvStore } from "../src/kvStore"
+import { MeteredStorage } from "./support"
 
 async function collect<T>(it: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = []
@@ -118,5 +119,32 @@ describe("KohakuKvStore", () => {
     expect(
       await compacted.openMultiMap<string, Buffer>("capsules").getValueCountAsync("deposit"),
     ).toBe(2)
+  })
+
+  it("keeps a memory-only container out of the journal and the snapshot", async () => {
+    const storage = new MeteredStorage()
+    const options = { memoryOnly: ["map:contract_artifacts"] }
+    const store = await KohakuKvStore.open(storage, "pxe", options)
+    const artifacts = store.openMap<string, Buffer>("contract_artifacts")
+    const notes = store.openMap<string, Buffer>("notes")
+    const big = Buffer.alloc(64 * 1024, 7)
+    await store.transactionAsync(async () => {
+      for (let i = 0; i < 40; i++) await artifacts.set(`class-${i}`, big)
+      await notes.set("note", Buffer.from("kept"))
+    })
+    await expect(
+      store.transactionAsync(async () => {
+        await artifacts.set("class-0", Buffer.from("rolled back"))
+        throw new Error("abort")
+      }),
+    ).rejects.toThrow("abort")
+    expect((await artifacts.getAsync("class-0"))!.equals(big)).toBe(true)
+    await store.close()
+
+    expect(storage.held()).toBeLessThan(10_000)
+
+    const reopened = await KohakuKvStore.open(storage, "pxe", options)
+    expect(await reopened.openMap<string, Buffer>("contract_artifacts").sizeAsync()).toBe(0)
+    expect(String(await reopened.openMap<string, Buffer>("notes").getAsync("note"))).toBe("kept")
   })
 })

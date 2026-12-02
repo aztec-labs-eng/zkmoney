@@ -21,14 +21,14 @@ plugin: shield to its own deposit address, the relayer's sweep, balance, a priva
 unshield to L1. A browser page that hosts the plugin ran the same flow, with the prover's threads.
 Balance also runs on mainnet through only what the host hands the plugin, and both cross-chain
 routes price there. One network gap is left: the Oxide TEE co-signer client calls the global `fetch`
-and takes no injected one, so unshield reaches the TEE fleet outside the host. Two costs need
-decisions before this ships: the PXE writes about 16 MB of contract artifacts into the host's
-storage, and the prover downloads about 20 MB of CRS plus up to 30 MB (gzip) of circuits and
-artifacts on demand.
+and takes no injected one, so unshield reaches the TEE fleet outside the host. The plugin keeps the
+PXE's contract artifacts in memory, so the host's storage holds about 100 to 160 K characters per
+account. One cost needs a decision before this ships: the prover downloads about 20 MB of CRS plus
+up to 30 MB (gzip) of circuits and artifacts on demand.
 
 | Question   | Answer                                                                                        | Evidence                                                                          |
 | ---------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 1. Storage | **Go**, with one upstream change to keep artifacts out of the store                           | Live mainnet run, `test/kvStore.test.ts`                                          |
+| 1. Storage | **Go**; the plugin keeps contract artifacts out of the store                                  | Live mainnet, testnet and browser runs, `test/kvStore.test.ts`                    |
 | 2. Network | **Go for balance and shield; no-go for unshield** until `@oxide/oxide-client` takes a `fetch` | Live runs with a global-fetch trap, static audit                                  |
 | 3. Keys    | **Go with passkeys or keystore keys**; both are built                                         | Contract source, live testnet run, `test/passkey.test.ts`, `test/account.test.ts` |
 | 4. Size    | 0.67 MB gzip with the plugin; up to 36 MB gzip on demand; 20 MB CRS on the first proof        | `pnpm measure:bundle`                                                             |
@@ -146,7 +146,7 @@ transactions plus a snapshot in 512 KiB chunks, and writes a new snapshot once t
 the last one. A commit writes its journal entry before the head, so a crash between the two loses
 only that commit.
 
-Measured after the first session, over the same four runs:
+Measured after the first session, over the same four runs, with the artifacts in the store:
 
 |                                                                                        |                                                     |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------- |
@@ -162,11 +162,33 @@ so it persists through the same journal and snapshot. The unit test reopens the 
 the journal and a compacted snapshot and reads the values back. A real swept deposit was not claimed
 in the live run.
 
+**Contract artifacts stay in memory.** The PXE stores every contract artifact in its own store, and
+stored them again on each boot (the 3.6 to 6.1 M characters the reopened session added). Each boot
+loads them from the bundle anyway, so `KohakuKvStore.open` takes containers to keep in memory only,
+and the plugin names `map:contract_artifacts`. Their writes reach neither the journal nor a
+snapshot. Measured on testnet with the keystore account:
+
+|                                            |                  |
+| ------------------------------------------ | ---------------- |
+| Held after the first session               | 104 K characters |
+| Held after a reopen and a private transfer | 156 K characters |
+| Restore: first open and `balance`          | 10.6 s           |
+| Reopen and `balance`                       | 5.3 s            |
+| Private transfer after the reopen          | 23 s             |
+
+The browser demo wrote 0.1 M characters through a deposit, a private transfer and an unshield.
+
+A reopen without the artifacts needs two fixes, both in this change:
+
+- **The token's immutables.** A restored account's first sync processes its notes on the token,
+  which reads the immutables the PXE stores for the token. Without the token's artifact the sync
+  fails with "Immutables of token … are not stored". The plugin now loads each row's token contract,
+  which registers its artifact, before the deposit scan.
+- **The account's artifact.** `ContractService` skipped registering the user's account when the PXE
+  held its instance. It now also checks that the PXE holds the class's artifact.
+
 What to fix:
 
-- **The PXE stores every contract artifact in its own store**, and stores them again on each boot
-  (the 3.6 to 6.1 M characters the reopened session added). Per-account state is about 30 K
-  characters. With artifacts kept out of the store, Kohaku storage holds only that.
 - **Host write cost.** kohaku-cli's `Storage` re-encrypts and rewrites its whole JSON file on each
   `set`. With a 16 MB store, 150 writes cost gigabytes of disk writes per session. The plugin
   batches writes into one journal entry per transaction, but the host should be able to batch too.
@@ -342,7 +364,8 @@ Oxide:
 Aztec:
 
 3. PXE: keep contract artifacts out of the per-wallet store, or take an artifact source the host
-   keeps elsewhere, and do not store an artifact again when it is already stored.
+   keeps elsewhere, and do not store an artifact again when it is already stored. The plugin keeps
+   them in a memory-only container today, which depends on the PXE's container name.
 4. bb.js: take the CRS as bytes or through a `fetch`, and keep its cache in host storage; take the
    WASM as bytes or a module.
 5. `@aztec-labs/foundation`: a `fetch` in `JsonRpcFetchConfig`, so the plugin's `JsonRpcFetch` goes
@@ -413,10 +436,10 @@ Kohaku:
 >    kernel circuits (a transaction uses a few of them), up to 6.5 MB gzip of contract artifacts,
 >    and downloads a 20 MB proving key (CRS). Would you bundle a plugin of this size with the SDK,
 >    or should it be a separate package that a wallet installs?
-> 2. **State size.** The private state is small (about 30 KB for a new account), but the PXE keeps
->    about 16 MB of contract artifacts in its store today. We are working to move those out. Is
->    there a size limit you expect a plugin to keep in `host.storage`? Would you add a delete and a
->    batched write to `Storage`?
+> 2. **State size.** The plugin keeps about 100 to 160 KB per account in `host.storage`: the private
+>    state and the PXE's sync state. It keeps the PXE's contract artifacts (about 16 MB) in memory
+>    and loads them from its bundle on each boot. Is there a size limit you expect a plugin to keep
+>    in `host.storage`? Would you add a delete and a batched write to `Storage`?
 > 3. **Passkey signing.** zk.money accounts are signed by a passkey (WebAuthn P-256), and the
 >    account key derives from the passkey's PRF output, so existing users open their account with no
 >    new seed. The host has no way to prompt today, so the plugin takes the prompt as a parameter.

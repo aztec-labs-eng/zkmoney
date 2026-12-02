@@ -7,6 +7,9 @@
  * Storage keys under `namespace`: `head` names the live snapshot and journal, `snap/<gen>/<i>` holds
  * the snapshot's chunks and `log/<seq>` one commit each. A commit writes its journal entry before the
  * head, so a crash between the two loses that commit and nothing else.
+ *
+ * A container named in `memoryOnly` lives only in memory: its writes reach neither the journal nor a
+ * snapshot, so the store opens without it.
  */
 import type {
   AztecAsyncArray,
@@ -96,15 +99,24 @@ export class KohakuKvStore implements AztecAsyncKVStore {
     private readonly storage: Storage,
     private readonly namespace: string,
     private head: Head,
+    private readonly memoryOnly: ReadonlySet<string>,
   ) {}
 
-  /** Opens the store `namespace` holds in `storage`, replaying its snapshot and journal. */
-  static async open(storage: Storage, namespace: string): Promise<KohakuKvStore> {
+  /**
+   * Opens the store `namespace` holds in `storage`, replaying its snapshot and journal. `memoryOnly`
+   * names containers by their kind and name, such as `map:contract_artifacts`.
+   */
+  static async open(
+    storage: Storage,
+    namespace: string,
+    { memoryOnly = [] }: { memoryOnly?: readonly string[] } = {},
+  ): Promise<KohakuKvStore> {
     const raw = await storage.get(`${namespace}/head`)
     const store = new KohakuKvStore(
       storage,
       namespace,
       raw ? (JSON.parse(raw) as Head) : EMPTY_HEAD,
+      new Set(memoryOnly),
     )
     await store.load()
     return store
@@ -174,16 +186,21 @@ export class KohakuKvStore implements AztecAsyncKVStore {
     const before = container.values.get(hex)
     if (slot === undefined) this.remove(container, hex)
     else this.put(container, hex, slot)
+    const undo = () => {
+      if (before === undefined) this.remove(container, hex)
+      else this.put(container, hex, before)
+    }
+    if (this.memoryOnly.has(name)) {
+      if (this.txOps) this.undo.push(undo)
+      return
+    }
     this.record(
       slot === undefined
         ? ["del", name, hex]
         : slot instanceof Uint8Array
         ? ["set", name, hex, b64(slot)]
         : ["many", name, hex, slot.map(b64)],
-      () => {
-        if (before === undefined) this.remove(container, hex)
-        else this.put(container, hex, before)
-      },
+      undo,
     )
   }
 
@@ -305,6 +322,7 @@ export class KohakuKvStore implements AztecAsyncKVStore {
   private async compact(): Promise<void> {
     const snapshot: Record<string, [string, string | string[]][]> = {}
     for (const [name, { keys, values }] of this.containers) {
+      if (this.memoryOnly.has(name)) continue
       snapshot[name] = keys.map((hex) => {
         const slot = values.get(hex)!
         return [hex, slot instanceof Uint8Array ? b64(slot) : slot.map(b64)]

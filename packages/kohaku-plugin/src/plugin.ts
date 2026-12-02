@@ -236,7 +236,9 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
     const deferring = deferringNode(
       hostNodeClient(host.network, version.nodeUrl, params.nodeApiKey),
     )
-    const store = await KohakuKvStore.open(host.storage, `zkmoney/${tuple.rollupVersion}`)
+    const store = await KohakuKvStore.open(host.storage, `zkmoney/${tuple.rollupVersion}`, {
+      memoryOnly: ["map:contract_artifacts"],
+    })
     const bridges = new Map(
       deployment.bridges.map(({ tuple }) => [tuple.l2Token.toLowerCase(), tuple]),
     )
@@ -293,8 +295,11 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       l1ChainId,
       tokenFor: (l2Token) => tokenOf(tokens, l2Token),
     })
-    // The deposit scan reads events on each row's token, which must be registered first.
-    await Promise.all(rows.map((row) => tokenOf(tokens, row.l2Token)))
+    // The deposit scan syncs each row's token, whose note processing reads the immutables the PXE
+    // stores for it: a restored account with notes on a token fails its first sync without them.
+    await Promise.all(
+      rows.map(async (row) => (await tokenOf(tokens, row.l2Token)).getTokenContract()),
+    )
     return {
       ...tokens,
       network,
