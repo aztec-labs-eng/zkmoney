@@ -6,19 +6,27 @@ import {
   memoryStore,
   type FeedBase,
   type Milestones,
+  type OperationRecord,
   type Operations,
   type PreviousMove,
 } from "@obsidion/front-core/headless"
 import { notificationSources, type BellRows } from "../../src/notifications/notifications"
+import {
+  funding,
+  fundingOp,
+  signedRecord,
+} from "../../../front-core/test/__test-helpers__/backupRotation"
 
 const EARLIER = `0x${"aa".repeat(32)}`
 const MOVING: PreviousMove = { address: EARLIER, state: "moving" }
 const read = <T>(records: T[]) => ({ records, loaded: true, failed: false })
+const NOW = 1_800_000_000_000
 
 async function sourcesOf(
   rotations: FeedBase["rotations"],
   previousMove: PreviousMove | "unread",
   rotationsFailed = false,
+  ops: OperationRecord[] = [],
   requestsLoaded = true,
 ) {
   const feed = {
@@ -31,12 +39,15 @@ async function sourcesOf(
     upgrades: { items: [], recipients: new Set<string>(), loaded: true },
     moves: read([]),
     processing: new Map(),
+    operations: read(ops),
   } as unknown as FeedBase
   const rows: BellRows = { ...read([]), links: [] }
   const milestones: Pick<Milestones, "after"> = { after: async () => true }
+  // Listed as the operations list them: background ones are left out.
+  const listed = ops.filter((op) => !op.background)
   const operations = {
-    ended: memoryStore([]).readonly,
-    running: memoryStore([]).readonly,
+    ended: memoryStore(listed.filter((op) => op.endedAt !== undefined)).readonly,
+    running: memoryStore(listed.filter((op) => op.endedAt === undefined)).readonly,
   } as unknown as Pick<Operations, "ended" | "running">
   const sources = notificationSources(
     memoryStore(feed).readonly,
@@ -74,7 +85,7 @@ describe("the bell's sources", () => {
   })
 
   it("are not loaded while the requests are unread, so a share already owed never rings as new", async () => {
-    expect((await sourcesOf([], MOVING, false, false)).loaded).toBe(false)
+    expect((await sourcesOf([], MOVING, false, [], false)).loaded).toBe(false)
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {
@@ -83,5 +94,21 @@ describe("the bell's sources", () => {
     expect(sources.rotations).toBe("unread")
     const entries = deriveNotifications(sources, new Map(), Date.now())
     expect(entries.filter((entry) => entry.about.kind === "backupAdd")).toEqual([])
+  })
+
+  it.each([
+    ["a fresh pay", false],
+    ["a pay the version 2 step carried in the background", true],
+  ])("hold every operation, so a backup add reads %s once sent", async (_, background) => {
+    const pay = funding()
+    const sent = fundingOp(pay, "sent", { startedAt: NOW - 60_000, background })
+    const sources = await sourcesOf([signedRecord("funded", { fundings: [pay] })], MOVING, false, [
+      sent,
+    ])
+    expect(sources.operations.running).toEqual([])
+    const adds = deriveNotifications(sources, new Map(), NOW).filter(
+      (entry) => entry.about.kind === "backupAdd",
+    )
+    expect(adds.map((entry) => entry.about)).toEqual([{ kind: "backupAdd", step: 3 }])
   })
 })

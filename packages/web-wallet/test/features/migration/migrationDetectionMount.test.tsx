@@ -95,7 +95,7 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
     processing: new Map(),
     registrations: [],
     requests: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   }
   const get = (id: string) => {

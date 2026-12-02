@@ -11,6 +11,7 @@ import {
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type FpcRefuel,
   type HighFees,
   createClock,
   memoryStore,
@@ -39,13 +40,7 @@ import {
   pageSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import {
-  createNode,
-  Network,
-  TokenService,
-  type FpcRefuelService,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { createNode, Network, TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
@@ -114,7 +109,12 @@ import {
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { chainClock, type ChainClock } from "@obsidion/front-core"
+import {
+  chainClock,
+  checkpointedTip,
+  type ChainClock,
+  type CheckpointedTip,
+} from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
@@ -203,6 +203,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The newest block an L1 checkpoint holds, which a spend or a move send is final at. */
+  checkpointedTip: CheckpointedTip
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
   /** A split by the seed its link carries (0x-hex); a visitor with no account reads it too. */
@@ -231,7 +233,7 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  fpcRefuel: Service<FpcRefuelService>
+  fpcRefuel: Service<FpcRefuel>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
@@ -410,6 +412,7 @@ export function openPage(
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
     chainClock: chainClock(query, wallet, now),
+    checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, pageNode),
@@ -446,11 +449,18 @@ export function openPage(
     speedupEstimator: pageSpeedupEstimator(wallet, config, now),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: () =>
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
-      threshold: config.fpcRefuelThreshold,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: () =>
+          createPublicClient({
+            chain: l1ChainFor(config.l1ChainId),
+            transport: l1Transport(config),
+          }),
+        threshold: config.fpcRefuelThreshold,
+      },
+      chain,
+    ),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,

@@ -20,7 +20,7 @@ import {
   type L1ExitStage,
   registrationOverLimit,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -480,10 +480,7 @@ export function ManualSweepAction({
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
-      analytics.fireEvent("action_failed", {
-        action: "registration_deposit",
-        code: failureCode(err),
-      })
+      actionFailed(analytics.fireEvent, "registration_deposit", err)
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: errorMessage(err) })
         return

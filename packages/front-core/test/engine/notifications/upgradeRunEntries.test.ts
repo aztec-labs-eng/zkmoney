@@ -48,7 +48,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   processing: new Map(),
   registrations: [],
   requests: [],
-  operations: { ended: [], running: [] },
+  operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
 })

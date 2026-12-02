@@ -174,7 +174,7 @@ export const RUN_OPTIONS: readonly CliOptionSpec[] = [
   },
   {
     flags: '--fpc-funding-poll-interval-ms <ms>',
-    description: 'interval between FPC funder bounty checks',
+    description: 'interval between FPC funder checks',
     env: 'OXIDE_RELAYER_FPC_FUNDING_POLL_INTERVAL_MS',
     defaultValue: DEFAULT_FPC_FUNDING_POLL_INTERVAL_MS,
     parseVal: value => parsePositiveInteger(value, 'FPC funding poll interval'),

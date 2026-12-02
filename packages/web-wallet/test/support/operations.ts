@@ -40,7 +40,7 @@ export function operationEntry(record: OperationRecord) {
       processing: new Map(),
       registrations: [],
       requests: [],
-      operations: { ended: [record], running: [] },
+      operations: { ended: [record], running: [], records: [] },
       loaded: true,
     },
     new Map(),

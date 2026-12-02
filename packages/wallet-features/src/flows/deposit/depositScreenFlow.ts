@@ -23,7 +23,7 @@ import {
   amountBucket,
   clockPasses,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
 import type { SipaAddresses } from "./sipaAddresses"
 import {
@@ -199,11 +199,7 @@ export function openDepositScreenFlow(
       const { error } = entry.get()
       if (error === undefined || error === failure) return
       failure = error
-      const { telemetry } = platform
-      telemetry.event("action_failed", {
-        action: "deposit:facts",
-        code: failureCode(error),
-      })
+      actionFailed(platform.telemetry.event, "deposit:facts", error)
     }
     quoted = { entry, off: entry.subscribe(report) }
   }

@@ -4,7 +4,8 @@
  * no deposit broadcast is sponsored before the name lands; then funded addresses, then the user's
  * own, then the pool, each oldest first. One runs at a time because every sponsored broadcast spends
  * the account's subscription note, and the PXE cannot see a pending spend. Each attempt first asks
- * whether the broadcast already landed, and a failed one retries after a backoff, without end.
+ * whether the broadcast already landed, and a failed one retries after a backoff, without end. Every
+ * attempt runs as the job's Operation, which holds the hash the chain decides.
  */
 import { bestEffort, WalletError, toFailure } from "../errors"
 import type { Database } from "../store/database"
@@ -15,6 +16,7 @@ import { task, within, type Task } from "../runtime/runtime"
 import type {
   BroadcastJob,
   BroadcastSource,
+  SipaBroadcast,
   SipaBroadcastWait,
   SipaDeposit,
   SipaDeposits,
@@ -45,8 +47,11 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
     job: J,
     attempt: { operationId?: string; onTxHash: (txHash: string) => Promise<void> },
   ): Promise<string>
-  /** The broadcast landed, however the task learned it: the owner's records follow. */
-  onLanded?(job: J): Promise<void> | void
+  /**
+   * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
+   * the attempt the chain included, when the job's Operation holds it.
+   */
+  onLanded?(job: J, txHash: string | undefined): Promise<void> | void
 }
 
 /** One executor per source type. */
@@ -156,8 +161,12 @@ export interface SipaBroadcastsDeps<W> {
   runExclusive<T>(attempt: () => Promise<T>): Promise<T>
   /** True while the user's own transaction, or another background proof, runs. */
   busy?(): boolean
-  /** The operation a job's attempts run as; none for a job nobody has seen. */
-  describe(job: BroadcastJob): { flow: string; summary: string; background?: boolean } | undefined
+  /** The Operation a job's attempts run as. */
+  describe(job: Pick<SipaBroadcast, "source">): {
+    flow: string
+    summary: string
+    background?: boolean
+  }
   now(): number
 }
 
@@ -178,38 +187,33 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   const jobs = () => broadcastJobs(store.view.get().records).filter((job) => !held.has(job.address))
   const current = (job: BroadcastJob) => broadcastJob(store.view.get().records, job.address) ?? job
 
-  /** The owner's records follow first. False when they could not: the job stays open. */
-  const landed = async (executor: BroadcastExecutor, job: BroadcastJob) => {
+  /**
+   * The owner's records follow first, told `txHash` when the chain included a sent one. False when
+   * they could not: the job stays open.
+   */
+  const landed = async (executor: BroadcastExecutor, job: BroadcastJob, txHash?: string) => {
     const recorded = await bestEffort(
       "unknown",
       (async () => {
-        await executor.onLanded?.(current(job))
+        await executor.onLanded?.(current(job), txHash)
         return true
       })(),
     )
     if (!recorded) return false
-    await deps.db.write(async (w) => {
-      await store.apply(job.address, { type: "broadcastLanded" }, w)
-      const { operationId, txHash } = job
-      if (operationId)
-        await operations.apply(operationId, { type: "settled", txHash, at: now() }, w)
-    })
+    await landBroadcast(deps, job)
     return true
   }
 
   /**
-   * Marks the job proving, under the operation this page owns for the attempt: resumed, or begun
-   * once. Linked first: an operation begun but never linked would hold the leave guard with no owner.
+   * Marks the job proving under the Operation this page owns for the attempt: its own, resumed, or
+   * one begun once. Linked first: an Operation begun but never linked would belong to no job.
    */
-  const own = async (job: BroadcastJob): Promise<string | undefined> => {
-    const shown = deps.describe(job)
-    const resumed =
-      job.operationId && (await operations.get(job.operationId)) ? job.operationId : undefined
-    const operationId = shown && (resumed ?? job.operationId ?? `broadcast_${job.address}_${now()}`)
+  const own = async (job: BroadcastJob): Promise<string> => {
+    const operationId = job.operationId ?? `broadcast_${job.address}_${now()}`
+    const saved = await operations.get(operationId)
     await store.apply(job.address, { type: "broadcastProving", operationId })
-    if (resumed) await operations.resume(resumed)
-    else if (shown && operationId)
-      await operations.begin({ operationId, ...shown, resumable: true }, now())
+    if (saved) await operations.resume(operationId)
+    else await operations.begin({ operationId, ...deps.describe(job), resumable: true }, now())
     return operationId
   }
 
@@ -222,15 +226,18 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       return
     }
     let operationId: string | undefined
-    let txHash: string
     try {
-      operationId = await own(job)
-      txHash = await deps.runExclusive(() =>
+      const owned = await own(job)
+      operationId = owned
+      await deps.runExclusive(() =>
         executor.send(job, {
-          operationId,
-          onTxHash: async (hash) => {
-            await store.apply(job.address, { type: "broadcastHash", txHash: hash })
-          },
+          operationId: owned,
+          // The Operation takes the hash as the job goes sent: the chain decides both from here.
+          onTxHash: (txHash) =>
+            deps.db.write(async (w) => {
+              await store.apply(job.address, { type: "broadcastSent" }, w)
+              await operations.apply(owned, { type: "sent", txHash }, w)
+            }),
         }),
       )
     } catch (err) {
@@ -242,30 +249,18 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
         })
       } else if (err instanceof WalletError && err.code === "deposit.addressRetired") {
         // Nothing was lost and nothing is worth reporting: the owner moved on.
-        await store.apply(job.address, { type: "broadcastAbandoned" })
-        if (operationId) await operations.remove(operationId)
-      } else {
-        // A hash means the node may hold the tx (a wait that timed out): the chain decides it.
-        const noted = current(job).txHash
-        await store.apply(
-          job.address,
-          noted
-            ? { type: "broadcastSent", txHash: noted }
-            : {
-                type: "broadcastFailed",
-                failure: toFailure(err, "deposit.broadcastFailed"),
-                at: now(),
-              },
-        )
+        await dropBroadcast(deps, job.address)
+      } else if (current(job).state !== "sent") {
+        // A sent job's tx may be on the node (a wait that timed out): the chain decides it.
+        await store.apply(job.address, {
+          type: "broadcastFailed",
+          failure: toFailure(err, "deposit.broadcastFailed"),
+          at: now(),
+        })
       }
-      return
     } finally {
       if (operationId) operations.release(operationId)
     }
-    await store.apply(job.address, { type: "broadcastSent", txHash })
-    // The record holds the hash; the operation's copy only feeds the bell.
-    if (operationId)
-      await bestEffort("unknown", operations.apply(operationId, { type: "sent", txHash }))
   }
 
   /** One step. True when another may follow at once. */
@@ -275,9 +270,11 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
     const open = jobs()
     const sent = open.find((job) => job.state === "sent")
     if (sent) {
-      const state = await within(deps.txState(wallet, sent.txHash!), "broadcast state", { signal })
+      const txHash = sent.operationId && (await operations.get(sent.operationId))?.txHash
+      if (!txHash) throw new WalletError("invariant", `sipaBroadcasts: ${sent.address} has no hash`)
+      const state = await within(deps.txState(wallet, txHash), "broadcast state", { signal })
       if (state === "pending") return false
-      if (state === "included") return landed(executor(sent), sent)
+      if (state === "included") return landed(executor(sent), sent, txHash)
       await store.apply(sent.address, {
         type: "broadcastFailed",
         failure: { code: "deposit.broadcastDropped" },
@@ -302,7 +299,7 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       async run({ wallet, signal }) {
         const records = await within(loadRecords(store.view), "sipaBroadcasts", { signal })
         // Runs go one at a time, so no attempt of this page is proving: a proving job is one an
-        // earlier page or run left. It is owed again, or decided by the chain.
+        // earlier page or run left before its hash was saved. It is owed again.
         for (const job of broadcastJobs(records).filter((j) => j.state === "proving"))
           await store.apply(job.address, { type: "broadcastInterrupted" })
         while (!signal.aborted && (await step(wallet, signal)));
@@ -321,4 +318,32 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
       }
     },
   }
+}
+
+/** What a job's writes take: its Store, the Operations and the clock. */
+export type BroadcastWrites = Pick<
+  SipaBroadcastsDeps<unknown>,
+  "db" | "store" | "operations" | "now"
+>
+
+/** The job landed: it and its Operation's settle commit in one write. */
+export function landBroadcast(
+  deps: BroadcastWrites,
+  job: Pick<BroadcastJob, "address" | "operationId">,
+): Promise<void> {
+  const { store, operations, now } = deps
+  return deps.db.write(async (w) => {
+    await store.apply(job.address, { type: "broadcastLanded" }, w)
+    if (job.operationId) await operations.apply(job.operationId, { type: "settled", at: now() }, w)
+  })
+}
+
+/** Nothing is left to publish: the job leaves its record, and its Operation goes in the same write. */
+export function dropBroadcast(deps: BroadcastWrites, address: string): Promise<void> {
+  const { store, operations } = deps
+  return deps.db.write(async (w) => {
+    const operationId = broadcastJob(store.view.get().records, address)?.operationId
+    await store.apply(address, { type: "broadcastAbandoned" }, w)
+    if (operationId) await operations.remove(operationId, w)
+  })
 }

@@ -621,7 +621,7 @@ describe("a rebuilt claim in the bell", () => {
       processing: new Map(),
       registrations: [],
       requests: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     }
     return deriveNotifications(sources, new Map(), now).filter((e) => e.id.startsWith("paylink:"))

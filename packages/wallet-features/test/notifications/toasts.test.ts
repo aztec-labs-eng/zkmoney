@@ -170,7 +170,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     processing: new Map(),
     registrations: [],
     requests: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
   const rows = (...ids: [string, number][]) =>

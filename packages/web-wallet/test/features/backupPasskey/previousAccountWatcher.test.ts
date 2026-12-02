@@ -9,6 +9,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { TxExecutionResult, TxStatus } from "@aztec-labs/stdlib/tx"
 import {
   createSavedPreviousAccount,
+  loadRecords,
   memoryBackend,
   openDatabase,
   type SavedPreviousAccount,
@@ -23,6 +24,8 @@ import type {
   PreviousAccountReads,
   PreviousAccountState,
 } from "@obsidion/wallet-features/flows/backupPasskey/previousAccountWatcher"
+import copy from "@obsidion/wallet-features/operations/operation.copy"
+import { fmt } from "../../../src/lib/fmt"
 
 const h = vi.hoisted(() => {
   return {
@@ -182,6 +185,7 @@ function fakeWallet() {
 }
 
 let saved: SavedPreviousAccount
+let operations: ReturnType<typeof openTestSession>["operations"]
 let watcher: InstanceType<typeof PreviousAccountWatcher>
 let offSaved: () => void
 /** Savings' shares priced as `h.savingsValue` stands when the watcher reads them. */
@@ -196,6 +200,20 @@ function deferred<T = void>() {
   return { promise, resolve }
 }
 
+/** A chunk an earlier run left in flight, its Operation sent with `txHash`. */
+async function leftInFlight(txHash: string) {
+  const operationId = `send-${txHash}`
+  await operations.begin({ operationId, flow: "backup-move", summary: "" })
+  await operations.apply(operationId, { type: "sent", txHash })
+  operations.release(operationId)
+  await saved.saveMove(PREVIOUS_KEY, {
+    destination: SESSION.toString(),
+    operationId,
+    expiresAtMs: Date.now() + 60_000,
+    amount: ONE,
+  })
+}
+
 const idle = async () => {
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0))
 }
@@ -204,8 +222,6 @@ beforeEach(() => {
   h.now = T0
   h.pageNow = undefined
   vi.spyOn(Date, "now").mockImplementation(() => h.now)
-  saved = createSavedPreviousAccount(openDatabase(memoryBackend()))
-  offSaved = saved.address.subscribe(() => {})
   h.balance = 0n
   h.txStatus = TxStatus.PENDING
   h.signGate = undefined
@@ -241,6 +257,9 @@ beforeEach(() => {
     oxideGenerations: async () =>
       ({ rollupVersion: "7", admissibleRollupVersions: new Set(["6", "7"]) } as never),
   })
+  operations = session.operations
+  saved = createSavedPreviousAccount({ db: openDatabase(memoryBackend()), operations })
+  offSaved = saved.address.subscribe(() => {})
   const pageNow = session.page.now
   Object.assign(session.page, {
     now: () => h.pageNow ?? pageNow(),
@@ -596,6 +615,32 @@ describe("the history read", () => {
 })
 
 describe("moving", () => {
+  it("runs each chunk as the user's Operation, and leaves it sent for the chain once its hash is out", async () => {
+    h.balance = 5n * ONE
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const [, , , { operationId }] = h.tokenService.sendTokenSponsored!.mock.calls[0]!
+    const op = (await loadRecords(operations.view)).find((r) => r.operationId === operationId)
+    expect(op).toMatchObject({ flow: "backup-move", state: "sent", txHash: HASH })
+    expect(op).not.toHaveProperty("background")
+    expect(op).not.toHaveProperty("endedAt")
+  })
+
+  it("names a chunk of Savings' shares on its Operation by their dollars at the session's price", async () => {
+    h.savingsTuple = { portal: SAVINGS_PORTAL, l2Token: SAVINGS_L2 }
+    h.savingsBalance = 3n * ONE
+    h.savingsValue = async (shares) => (shares * 107n) / 100n
+    const pxe = fakeWallet()
+    signIn(ROOT)
+    await watcher.check(pxe.wallet)
+    expect(await watcher.move()).toEqual({ kind: "done" })
+    const [, , , { operationId }] = h.savingsService.sendTokenSponsored!.mock.calls[0]!
+    const op = (await loadRecords(operations.view)).find((r) => r.operationId === operationId)
+    expect(op?.summary).toBe(fmt(copy.moves.fromPreviousAccount, { amount: "$3.21" }))
+  })
+
   it("joins a second move to the one running: one move, one signature, to the session's account", async () => {
     h.balance = 5n * ONE
     const pxe = fakeWallet()
@@ -616,6 +661,7 @@ describe("moving", () => {
       {
         userAccount: pxe.previousAccount,
         useRawAmount: true,
+        operationId: expect.any(String),
         onTxHash: expect.any(Function),
         signal: expect.any(AbortSignal),
       },
@@ -968,12 +1014,7 @@ describe("moving", () => {
       const pxe = fakeWallet()
       signIn(ROOT)
       await watcher.check(pxe.wallet)
-      await saved.saveMove(PREVIOUS_KEY, {
-        destination: SESSION.toString(),
-        txHash: `0x${"0e".repeat(32)}`,
-        expiresAtMs: Date.now() + 60_000,
-        amount: ONE,
-      })
+      await leftInFlight(`0x${"0e".repeat(32)}`)
       vi.useFakeTimers({ toFake: ["setTimeout"] })
       try {
         const moving = watcher.move()
@@ -1081,12 +1122,7 @@ describe("moving", () => {
       const pxe = fakeWallet()
       signIn(ROOT)
       await watcher.locate(pxe.wallet)
-      await saved.saveMove(PREVIOUS_KEY, {
-        destination: SESSION.toString(),
-        txHash: HASH,
-        expiresAtMs: Date.now() + 60_000,
-        amount: ONE,
-      })
+      await leftInFlight(HASH)
 
       await watcher.check(pxe.wallet)
       await idle()

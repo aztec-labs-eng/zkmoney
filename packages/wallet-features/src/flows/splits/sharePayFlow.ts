@@ -18,7 +18,7 @@ import {
   type PaymentRequest,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { fireRequestOpened } from "../requestOpened"
 import {
@@ -154,7 +154,7 @@ export function openSharePayFlow(deps: SharePayDeps, latest: () => SharePayInput
         outcome.finish()
         // Reached the node, outcome unknown: the chain settles the operation, and the bell has it.
         if (e instanceof TxInFlightError) return latest().close()
-        telemetry.event("action_failed", { action: "contact:send", code: failureCode(e) })
+        actionFailed(telemetry.event, "contact:send", e)
         dispatch({ type: "failed", error: e })
       }
     },

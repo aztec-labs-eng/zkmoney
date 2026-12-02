@@ -11,7 +11,7 @@ import {
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -454,7 +454,7 @@ export function MoveFundsSheet({
         setPhase("confirm")
         return
       }
-      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      actionFailed(analytics.fireEvent, "savings:move", e)
       if (left.current) return
       session.page.platform.errors.report(e, "savings:move")
       setPhase("confirm")

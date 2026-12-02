@@ -401,7 +401,7 @@ describe("saving", () => {
       processing: new Map(),
       registrations: [],
       requests: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
     const stop = writing(sources.readonly, memoryStore(NOW).readonly, n)
@@ -578,7 +578,7 @@ describe("notificationStamps and claimReversalReports", () => {
       processing: new Map(),
       registrations: [],
       requests: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     })
     const clock = memoryStore(Date.now())
@@ -611,7 +611,7 @@ describe("notificationStamps and claimReversalReports", () => {
     processing: new Map(),
     registrations: [],
     requests: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
   const token = {
@@ -717,7 +717,7 @@ describe("backupAddEndingReports", () => {
     processing: new Map(),
     registrations: [],
     requests: [],
-    operations: { ended: [], running: [] },
+    operations: { ended: [], running: [], records: [] },
     loaded: true,
   })
 

@@ -4,7 +4,7 @@ import { useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { exceedsBalance, parseEscrowAmount, TxInFlightError, UNREAD } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { PAYLINK_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
@@ -193,7 +193,7 @@ export function NewLinkScreen() {
         return
       }
       outcome.finish()
-      analytics.fireEvent("action_failed", { action: "paylink:create", code: failureCode(e) })
+      actionFailed(analytics.fireEvent, "paylink:create", e)
       // Past the hand-off the create's operation row reports it.
       if (left.current) return
       errors.report(e, "paylink:create")

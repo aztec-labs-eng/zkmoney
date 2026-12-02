@@ -30,6 +30,7 @@ import type {
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
 import type { AccountRecord } from "../account/account"
 import type { IdentityView, WalletIdentity } from "../account/identity"
+import { createFpcRefuelCursors, type FpcRefuelCursors } from "../fees/fpcRefuelCursors"
 import {
   contractServiceFactory,
   manifestGate,
@@ -62,6 +63,7 @@ import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import type { IXmtpSender } from "../../xmtp/types"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
+  CHAIN_READS_PREFIX,
   l1PublicClient,
   openPageChain,
   type PageChainConfig,
@@ -901,6 +903,8 @@ export interface Page extends PageWallet {
   config: PageIdentityConfig
   /** The page's chain core: its manifest facts, L1 clients, node generations and oxide env. */
   chain: PageChainCore
+  /** Where each FPC's next refuel scan starts. */
+  fpcRefuelCursors: FpcRefuelCursors
   /** Who pays each sponsored batch, over the auth service of the session it runs in. */
   sponsors: PageSponsors
   /** The identity generations an account resolves over: this rollup's ClaimFPC catalog and the retired rollups the manifest names. */
@@ -972,6 +976,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     registrationTurn: createTurn(),
     config,
     chain,
+    fpcRefuelCursors: createFpcRefuelCursors({ db: database.scoped(CHAIN_READS_PREFIX) }),
     sponsors: pageSponsors(),
     oxideGenerations: (wallet, contractService) =>
       loadOxideGenerations(wallet, contractService, { chain }),
