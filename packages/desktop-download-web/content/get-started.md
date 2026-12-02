@@ -19,8 +19,9 @@ no escrow and no reset. Read [Trust model](/docs/trust) before you put funds int
 
 ## Your tag
 
-Your tag is the name people pay you by, like `bob.zk.money`. You can pick any name that is not
-already taken. A small number of names are reserved; see below.
+Your tag is the name people pay you by, like `bob.zk.money`. zk.money starts you with a random
+tag, which is free. You can keep it, shuffle it for another, or choose any name that is not already
+taken. A small number of names are reserved; see below.
 
 Claiming a tag records it alongside your account address as a public pair on Ethereum, **although
 no one can see the transfers, amounts, or participants in the transactions that occur on the
@@ -44,28 +45,26 @@ Reserved names are the only exception. Every other tag is first come, first serv
   on a Galaxy phone (sign up on the phone), or a YubiKey 5, Trezor or Ledger security
   key. A computer can save it in its own password manager, on your phone, or on a security key. See
   [Which passkeys work](/docs/passkeys#which-passkeys-work).
-- A first deposit of at least $10 in USDC, USDT or DAI. Claiming a tag costs $5, and you'll pay
-  $0.60 in fees to cover registration, so $10 in DAI leaves you with $4.40. USDC and USDT are
-  swapped to DAI on the way in, so the opening balance also moves with the swap rate; see
-  [Limits](/docs/limits).
-- The sign-up flow has two ways to waive the $5 tag fee. With it waived, a first deposit of at
-  least $5 is still required, and you'll pay $0.60 in fees to cover registration, so $5 in DAI
-  leaves you with $4.40.
-  1. Prove that you own a wallet from the prior zk.money system that sunset in 2024.
-  2. Get one person to claim a zk.money tag through your share link.
-
+- A first deposit in USDC, USDT or DAI. For the random tag zk.money gives you, the tag is free
+  and zk.money asks for $1: $0.50 is network funding and the rest is your opening balance. To choose
+  your own tag and pay for it, zk.money asks for $5, which covers the tag price, the $0.50 network
+  funding and your opening balance. USDC and USDT are swapped to DAI on the way in, so the opening
+  balance also moves with the swap rate; see [Limits](/docs/limits).
+- Choosing your own tag is free in two cases:
+  1. You prove that you own a wallet from the prior zk.money system that sunset in 2024.
+  2. One person claims a zk.money tag through your invite link.
 ## How to get started
 
 1. Navigate to the sign-up flow.
-2. You type the tag you want.
+2. zk.money gives you a random tag. Keep it, tap **Shuffle tag** for another, or choose your own.
 3. You create a passkey. On a computer, zk.money asks where the passkey should live: this computer's
    password manager (Google Password Manager in Chrome, Apple Passwords on a Mac on macOS 15 or
    later, or 1Password), your phone through a QR code, or a security key. See
    [Reaching your passkey](/docs/passkeys#reaching-your-passkey). On a phone, you confirm with your
    face or fingerprint, or tap your security key.
-4. You send a first deposit of at least $10 in USDC, USDT or DAI, and pay the Ethereum gas on it.
-   $5.60 of it covers the tag and the fees, so $10 leaves you with $4.40. If your tag fee is waived,
-   zk.money asks for $5 instead.
+4. You send the first deposit zk.money asks for, in USDC, USDT or DAI, and pay the Ethereum
+   network fee on it. Before you send, the deposit screen shows what it covers: the tag price
+   (**Waived** for a free tag), the network funding and your opening balance.
 5. Your tag becomes active. The claim usually settles in about one minute. zk.money tells you when
    it takes longer.
 

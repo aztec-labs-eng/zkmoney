@@ -220,18 +220,13 @@ async function coldStart(
 ): Promise<NativeClient> {
   for (let attempt = 1; ; attempt++) {
     if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
-    try {
-      await freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal)
-      break
-    } catch (err) {
-      if (signal?.aborted) throw err
-      if (attempt === XMTP_CAP_CHECK_ATTEMPTS) {
-        // A failed check does not block construction.
-        console.warn("[xmtp] installation cap check failed", err)
-        break
-      }
-      await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
-    }
+    const checked = await bestEffort(
+      "messaging.failed",
+      freeInstallationSlot(signer, identifier, env, inbox, clock.now, signal).then(() => true),
+    )
+    // A failed check does not block construction.
+    if (checked || signal?.aborted || attempt === XMTP_CAP_CHECK_ATTEMPTS) break
+    await clockPasses(clock.seconds, clock.now() + XMTP_CAP_CHECK_BACKOFF_MS * attempt, signal)
   }
   if (signal?.aborted) throw new WalletError("aborted", XMTP_ABANDONED)
   const client = (await Client.create(signer, {
@@ -368,18 +363,15 @@ export class WebXmtpClient implements XmtpClientManagerLike, IXmtpSender, Device
   }
 
   async getDmPeerAddresses(conversation: InboxConversation): Promise<string[]> {
-    const read = async () => {
-      const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
-      if (typeof native.peerInboxId !== "function") return []
-      const peerInboxId = await native.peerInboxId()
-      if (!peerInboxId) return []
-      // Sender verification must see identities linked or revoked since the inbox was cached.
-      const states = await this.client.preferences.fetchInboxStates([peerInboxId])
-      return (states?.[0]?.accountIdentifiers ?? [])
-        .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
-        .map((identity) => identity.identifier)
-    }
-    return (await bestEffort("messaging.failed", read())) ?? []
+    const native = this.nativeOf(conversation) as Partial<Dm<unknown>>
+    if (typeof native.peerInboxId !== "function") return []
+    const peerInboxId = await native.peerInboxId()
+    if (!peerInboxId) return []
+    // Sender verification must see identities linked or revoked since the inbox was cached.
+    const states = await this.client.preferences.fetchInboxStates([peerInboxId])
+    return (states?.[0]?.accountIdentifiers ?? [])
+      .filter((identity) => identity.identifierKind === IdentifierKind.Ethereum)
+      .map((identity) => identity.identifier)
   }
 
   // ── Sender surface (front-core's `IXmtpSender` + the connect-back outbox port) ─

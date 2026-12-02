@@ -1,18 +1,21 @@
 // @vitest-environment node
 import { WalletError } from "@obsidion/core/errors"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { Grumpkin } from "@aztec-labs/foundation/crypto/grumpkin"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import {
   deriveBootstrapKey,
   fixed,
   fundingLocalId,
+  linkIdFor,
   memoryStore,
   persistedRotation,
+  type PaylinkRecord,
   type Session,
 } from "@obsidion/front-core"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { encodeUserHandle, runBackupPasskeyCreation } from "@obsidion/passkey-web"
-import { RevertingSweepError } from "@obsidion/sdk"
+import { decodePaylinkInline, encodePaylinkInline, RevertingSweepError } from "@obsidion/sdk"
 import type { FundingAmount, ObsidionWallet } from "@obsidion/sdk"
 import { TransactionReceiptNotFoundError } from "viem"
 import type { Address, PublicClient } from "viem"
@@ -32,11 +35,22 @@ import {
   testRotations,
   word,
 } from "../support/backupAdd"
-import type { BackupFlowReads } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
+import {
+  depositedAmount,
+  signedChangeFor,
+  sweepFunding,
+  type BackupFlowReads,
+} from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
+import { creatorLinkFor } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
+import {
+  backupUserName,
+  buildBackupAddDeps,
+  buildBackupFlowDeps,
+} from "../../src/app/backupPasskeyRuntime"
 
 // What the flow's dependencies read off the session and the other services, set per test.
-const fakes = vi.hoisted(() => ({
+const fakes = {
   store: {} as unknown,
   /** The unlocked session's signer and the account its wallet builds for it. */
   keys: undefined as { authProvider: unknown; account: unknown } | undefined,
@@ -64,11 +78,9 @@ const fakes = vi.hoisted(() => ({
   readSpendShape: vi.fn(),
   prepareBackupRotation: vi.fn(),
   fundingAmount: vi.fn(),
-  rows: [] as Record<string, unknown>[],
-  ops: [] as Record<string, unknown>[],
   recover: vi.fn(async (..._args: unknown[]) => "0xrefund"),
   linkRefundable: vi.fn(async (..._args: unknown[]) => "now" as const),
-}))
+}
 
 const DAI = 10n ** 18n
 const L1_DAI = `0x${"d4".repeat(20)}`
@@ -77,57 +89,29 @@ const SAVINGS_TOKEN = `0x${"5a".repeat(32)}`
 const SAVINGS_PORTAL = `0x${"5b".repeat(20)}`
 
 const ACCOUNT_FACTORY = `0x${"af".repeat(20)}`
-const h = vi.hoisted(() => ({ auth: { providerFor: () => ({}) } as Record<string, unknown> }))
+const h = { auth: { providerFor: () => ({}) } as Record<string, unknown> }
 const fakeAuth = () => h.auth
-vi.mock("../../../wallet-features/src/flows/deposit/strandedToken", async (importOriginal) => ({
-  ...(await importOriginal<
-    typeof import("@obsidion/wallet-features/flows/deposit/strandedToken")
-  >()),
-  readStrandedToken: fakes.readStrandedToken,
-}))
-vi.mock(
-  "../../../wallet-features/src/flows/backupPasskey/rotationPublish",
-  async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import("../../../wallet-features/src/flows/backupPasskey/rotationPublish")
-    >()),
-    seedRotationDeposit: fakes.seed,
-  }),
-)
-vi.mock("../../../wallet-features/src/flows/paylink/sponsoredPaylink", () => ({
-  recoverSponsoredLink: fakes.recover,
-  linkRefundable: fakes.linkRefundable,
-  // Found by the link's secret, as the real lookup does.
-  creatorLinkFor: async (_stores: unknown, fragment: string) =>
-    fakes.rows.find((row) => `frag-${row.secret}` === fragment) ?? null,
-}))
-vi.mock("@obsidion/sdk", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@obsidion/sdk")>()),
-  readBridgeDestination: async () => fakes.tuple,
-  readSpendShape: fakes.readSpendShape,
-  prepareBackupRotation: fakes.prepareBackupRotation,
-  fundingAmount: fakes.fundingAmount,
-  buildBackupSweep: async () => ({ sweep: true }),
-  // The sweep pays out what the deposit address holds, against the relayer floor the test sets.
-  quoteBackupSweep: async (_client: unknown, { funding }: { funding: bigint }) => ({
-    payout: funding,
-    floor: fakes.sweepFloor,
-  }),
-}))
-const { backupUserName, buildBackupAddDeps, buildBackupFlowDeps } = await import(
-  "../../src/app/backupPasskeyRuntime"
-)
-const { depositedAmount, signedChangeFor, sweepFunding } = await import(
-  "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
-)
 
-/** The front-core reads the flow runs over: the test's L1 client, SIPA observations and tokens. */
+/** The reads and chain calls the flow runs over, each the test's. */
 const FLOW_READS: BackupFlowReads = {
   l1PublicClient: () => fakes.client as PublicClient,
   observeSipas: fakes.observe,
   getOxideToken: (async (_wallet: unknown, _contracts: unknown, token: string) => ({
     token,
   })) as never,
+  readBridgeDestination: async () => fakes.tuple as never,
+  fundingAmount: fakes.fundingAmount,
+  buildBackupSweep: async () => ({ sweep: true } as never),
+  // The sweep pays out what the deposit address holds, against the relayer floor the test sets.
+  quoteBackupSweep: async (_client, { funding }) =>
+    ({ payout: funding, floor: fakes.sweepFloor } as never),
+  prepareBackupRotation: fakes.prepareBackupRotation,
+  readSpendShape: fakes.readSpendShape,
+  seedRotationDeposit: fakes.seed,
+  readStrandedToken: fakes.readStrandedToken,
+  creatorLinkFor,
+  linkRefundable: fakes.linkRefundable as never,
+  recoverSponsoredLink: fakes.recover as never,
 }
 
 const OWNER = `0x${"ab".repeat(20)}` as Address
@@ -191,10 +175,6 @@ beforeEach(async () => {
   openReading()
 })
 
-const view = (records: () => unknown[]) => ({
-  get: () => ({ records: records(), loaded: true, failed: false }),
-  subscribe: () => () => {},
-})
 /**
  * Unlocks the session over `root`: its auth hands out `secretKey` and a signer over the key, and its
  * wallet builds `account` for that signer.
@@ -224,17 +204,12 @@ const sessionWallet = (wallet: unknown) =>
     },
   })
 
-/** The open session over `wallet`, with the paylink and operation rows this file drives, over `rotations`. */
-const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session => {
-  const open = openSession()
-  return Object.assign(Object.create(open), {
-    paylinks: { view: view(() => fakes.rows) },
-    // The listed rows are the test's; the writes stay the store's, for the funding's operation.
-    operations: { ...open.operations, view: view(() => fakes.ops) },
+/** The open session over `wallet` and `rotations`, its paylinks and operations its own stores. */
+const sessionWith = (rotations: unknown = fakes.store, wallet: unknown = {}): Session =>
+  Object.assign(Object.create(openSession()), {
     backupRotations: rotations,
     wallet: fixed("wallet", sessionWallet(wallet)),
   })
-}
 
 describe("buildBackupAddDeps", () => {
   it("creates through the auth service under the session's name, with the pick and the signal, and saves what it made", async () => {
@@ -481,12 +456,25 @@ describe("the move's send", () => {
 describe("the move's paylinks", () => {
   const rotation = storedRotation()
   const source = rotation.builtOver.l2Address
-  const link = (id: string, over: Record<string, unknown> = {}) => ({
-    id,
+  /** Link `n`'s fragment, which carries its secret. */
+  const fragment = (n: number) =>
+    encodePaylinkInline({
+      secret: new Fr(BigInt(n)),
+      paylinkType: "paylinkDirect",
+      classId: new Fr(2n),
+      chainId: 31337,
+      fallbackKeyHash: new Fr(3n),
+      rollupVersion: 1,
+      escrowTagSecret: Grumpkin.generator,
+    })
+  /** Link `n` the one-key account made, filed under the record id its fragment names. */
+  const link = (n: number, over: Partial<PaylinkRecord> = {}): PaylinkRecord => ({
+    id: linkIdFor(decodePaylinkInline(fragment(n))),
+    timestamp: 1_000,
     flavor: "direct",
-    txHash: `0x${id}`,
-    secret: id,
-    paylink: `https://wallet.example/link#frag-${id}`,
+    txHash: word(n),
+    payToEmailSecret: word(0x500 + n),
+    paylink: `https://wallet.example/link#${fragment(n)}`,
     fallbackSecret: "0x55",
     obsidionAccountAddress: source,
     untilClaimable: 4_000_000_000,
@@ -495,7 +483,14 @@ describe("the move's paylinks", () => {
     ...over,
   })
 
-  const linkDeps = async () => {
+  beforeEach(() => {
+    // The suite's session outlives each test; the links need one whose stores load.
+    closeTestSession()
+    openReading()
+  })
+
+  /** The flow's deps over a rerooted record, and their session, whose paylinks hold `links`. */
+  const linkDeps = async (...links: PaylinkRecord[]) => {
     const root = rotation.expectedKeys[0]!.key
     unlock(root, { getAddress: () => ({ toString: () => source }) })
     const store = testRotations()
@@ -509,67 +504,67 @@ describe("the move's paylinks", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
-    return buildBackupFlowDeps({
-      reads: FLOW_READS,
-      owner: RECORD_OWNER,
-      session: sessionWith(undefined, wallet),
-    })
+    const session = sessionWith(undefined, wallet)
+    for (const row of links) await session.paylinks.put(row)
+    const deps = await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session })
+    return { session, deps }
   }
 
   it("lists the one-key account's open links, leaving out another account's and a create in flight", async () => {
-    fakes.rows = [
-      link("a"),
-      link("b", { obsidionAccountAddress: `0x${"99".repeat(32)}` }),
-      link("c", { operationId: "op-c" }),
-      link("d", { isRefunded: true }),
-    ]
-    fakes.ops = [{ operationId: "op-c", state: "sent", txHash: "0xc" }]
-    const deps = await linkDeps()
-    expect(await deps.move.links()).toEqual(["frag-a"])
-    fakes.ops = []
+    const { session, deps } = await linkDeps(
+      link(1),
+      link(2, { obsidionAccountAddress: `0x${"99".repeat(32)}` }),
+      link(4, { isRefunded: true }),
+    )
+    await session.operations.begin({ operationId: "op-c", flow: "paylink-create", summary: "$1" })
+    await session.operations.apply("op-c", { type: "sent", txHash: word(3) })
+    await session.paylinks.put(link(3, { operationId: "op-c" }))
+    expect(await deps.move.links()).toEqual([fragment(1)])
   })
 
   it("lists a link a recipient claimed while no checkpoint holds the claim, which a reorg can undo", async () => {
-    fakes.rows = [
-      link("a"),
-      link("e", { isClaimed: true, claimedBy: "0xrecipient" }),
-      link("f", { isClaimed: true, claimedBy: "0xrecipient" }),
-    ]
-    fakes.linkRefundable.mockImplementation(
-      async (_deps: unknown, _row: unknown, fragment: unknown) =>
-        fragment === "frag-e" ? ("spending" as never) : ("spent" as never),
+    const { deps } = await linkDeps(
+      link(1),
+      link(5, { isClaimed: true, claimedBy: "chain" }),
+      link(6, { isClaimed: true, claimedBy: "chain" }),
+    )
+    fakes.linkRefundable.mockImplementation(async (_deps: unknown, _row: unknown, at: unknown) =>
+      at === fragment(5) ? ("spending" as never) : ("spent" as never),
     )
     try {
-      const deps = await linkDeps()
-      expect(await deps.move.links()).toEqual(["frag-a", "frag-e"])
+      expect(await deps.move.links()).toEqual([fragment(1), fragment(5)])
     } finally {
       fakes.linkRefundable.mockImplementation(async () => "now" as const)
     }
   })
 
-  it("finds a link by its secret after the history was rebuilt", async () => {
-    fakes.rows = [link("a")]
-    const deps = await linkDeps()
-    const [fragment] = await deps.move.links()
-    fakes.rows = [{ ...link("a"), timestamp: 1 }]
-    await deps.move.refundable(fragment!)
-    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+  it("finds a listed link again by its secret when it checks it, as the store holds it then", async () => {
+    const { session, deps } = await linkDeps(link(1))
+    const [listed] = await deps.move.links()
+    // The rescan saw the recipient's claim since the listing.
+    const claimed = await session.paylinks.apply(link(1).id, {
+      type: "claimed",
+      at: 2_000,
+      refundInFlight: false,
+      by: "chain",
+    })
+    await deps.move.refundable(listed!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([claimed, fragment(1)])
   })
 
   it("takes a link back again after a reorg dropped its refund, once its record has lost the URL", async () => {
-    fakes.rows = [link("a")]
-    const deps = await linkDeps()
-    const [fragment] = await deps.move.links()
+    const { session, deps } = await linkDeps(link(1))
+    const [listed] = await deps.move.links()
     // An included refund drops the URL from the link.
-    fakes.rows = [{ ...link("a"), paylink: undefined, isRefunded: true }]
-    await deps.move.refundable(fragment!)
-    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
-    await deps.move.refund(fragment!, vi.fn())
-    expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe("frag-a")
+    const refunded = await session.paylinks.apply(link(1).id, { type: "refunded" })
+    expect(refunded?.paylink).toBeUndefined()
+    await deps.move.refundable(listed!)
+    expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([refunded, fragment(1)])
+    await deps.move.refund(listed!, vi.fn())
+    expect(fakes.recover.mock.calls.at(-1)?.[1]).toBe(fragment(1))
   })
 
   it("takes a link back as the one-key account, its hash checkpointed by the flow first", async () => {
-    fakes.rows = [link("a")]
     let signalOf: (() => AbortSignal | undefined) | undefined
     const providerFor = h.auth.providerFor
     h.auth.providerFor = (passkey: { signal?: () => AbortSignal | undefined }) => {
@@ -582,20 +577,23 @@ describe("the move's paylinks", () => {
       return "0xrefund"
     })
     try {
-      const deps = await linkDeps()
+      const { session, deps } = await linkDeps(link(1))
       const onTxHash = vi.fn()
       const screen = new AbortController()
-      await deps.move.refund("frag-a", onTxHash, screen.signal)
-      const [paylinkDeps, fragment, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
+      await deps.move.refund(fragment(1), onTxHash, screen.signal)
+      const [paylinkDeps, at, onStage, passed] = fakes.recover.mock.calls.at(-1) as [
         { account: { getAddress(): unknown } },
         ...unknown[],
       ]
       expect(String(paylinkDeps.account.getAddress())).toBe(source)
-      expect([fragment, onStage, passed]).toEqual(["frag-a", undefined, onTxHash])
+      expect([at, onStage, passed]).toEqual([fragment(1), undefined, onTxHash])
       expect(asked).toEqual([screen.signal])
       expect(signalOf?.()).toBeUndefined()
-      expect(await deps.move.refundable("frag-a")).toBe("now")
-      expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([fakes.rows[0], "frag-a"])
+      expect(await deps.move.refundable(fragment(1))).toBe("now")
+      expect(fakes.linkRefundable.mock.calls.at(-1)?.slice(1)).toEqual([
+        await session.paylinks.get(link(1).id),
+        fragment(1),
+      ])
     } finally {
       h.auth.providerFor = providerFor
     }
