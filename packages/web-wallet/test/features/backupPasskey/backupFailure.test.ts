@@ -1,6 +1,12 @@
 // @vitest-environment node
 /** The error table: each failure's kind, where it shows, and what it had charged. */
-import { RotationFlowError, type BackupFundingOutcome, WalletError } from "@obsidion/front-core"
+import {
+  operationIndex,
+  RotationFlowError,
+  WalletError,
+  type BackupFundingOutcome,
+  type OperationRecord,
+} from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
   BackupPasskeyRefusedError,
@@ -27,7 +33,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
-import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
+import { sent, signedRecord, word, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const IPHONE = parseUserAgent({
@@ -35,10 +41,26 @@ const IPHONE = parseUserAgent({
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
     "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
 })
-const paid = (outcome: BackupFundingOutcome = "pending") =>
-  signedRecord({ phase: "published", ...sent(5, { outcome }) })
+/** A record whose funding went out: still landing unless a chain fact holds it. */
+const paid = (outcome?: BackupFundingOutcome) =>
+  signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
+const NONE = operationIndex([])
+/** The Operations holding `paid`'s withdraw, `state` with its hash. */
+const withdrawn = (state: "sent" | "failed", over: Partial<OperationRecord> = {}) =>
+  operationIndex([
+    {
+      operationId: "withdraw-attempt-1",
+      flow: "withdraw",
+      summary: "",
+      state,
+      startedAt: 5,
+      txHash: word(0x101),
+      ...(state === "failed" && { endedAt: 6 }),
+      ...over,
+    } as OperationRecord,
+  ])
 const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
-  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, record))
+  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, charged(record, NONE)))
 
 describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
@@ -76,12 +98,21 @@ describe("backupFailure", () => {
 
 describe("charged", () => {
   it("counts a funding sent or still able to land, and none that never moved money", () => {
-    expect(charged(undefined)).toBe("nothing")
-    expect(charged(signedRecord())).toBe("nothing")
-    for (const outcome of ["pending", "mined", "swept"] as const)
-      expect(charged(paid(outcome))).toBe("funding")
-    for (const outcome of ["never-sent", "reverted", "dead"] as const)
-      expect(charged(paid(outcome))).toBe("nothing")
+    expect(charged(undefined, NONE)).toBe("nothing")
+    expect(charged(signedRecord(), NONE)).toBe("nothing")
+    // Pending, its Operation sent or gone with the hash saved; then mined and swept.
+    expect(charged(paid(), withdrawn("sent"))).toBe("funding")
+    expect(charged(paid(), NONE)).toBe("funding")
+    for (const outcome of ["mined", "swept"] as const)
+      expect(charged(paid(outcome), NONE)).toBe("funding")
+    // Its Operation failed with the hash, before the chain's word is saved: it may still land.
+    expect(charged(paid(), withdrawn("failed"))).toBe("funding")
+    expect(charged(paid(), withdrawn("failed", { cause: "dropped" }))).toBe("funding")
+    // Never sent, reverted and dead.
+    const unsent = paid().fundings.map(({ expiresAtMs: _, session: __, ...f }) => f)
+    expect(charged(signedRecord({ phase: "published", fundings: unsent }), NONE)).toBe("nothing")
+    expect(charged(paid("reverted"), withdrawn("failed"))).toBe("nothing")
+    expect(charged(paid("dead"), withdrawn("failed", { cause: "dropped" }))).toBe("nothing")
   })
 })
 
@@ -124,8 +155,8 @@ describe("failureScreen", () => {
 
   it("gives a state the record is in its own sheet, with what it charged", () => {
     for (const kind of ["changed", "route", "corrupt"] as const) {
-      expect(failureScreen(stateFailure(kind, signedRecord()))).toBe("failed")
-      expect(stateFailure(kind, paid()).charged).toBe("funding")
+      expect(failureScreen(stateFailure(kind, charged(signedRecord(), NONE)))).toBe("failed")
+      expect(stateFailure(kind, charged(paid(), NONE)).charged).toBe("funding")
     }
   })
 })

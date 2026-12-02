@@ -19,12 +19,15 @@ import copy from "@obsidion/wallet-features/requests/IncomingRequestDetailModal/
 export function IncomingRequestDetailModal({
   request,
   fromNonContact = false,
+  now,
   onClose,
   onDecline,
   onSend,
 }: {
   request: PaymentRequest
   fromNonContact?: boolean
+  /** Which day reads as today. */
+  now: number
   onClose: () => void
   onDecline: () => void
   onSend: () => void
@@ -39,7 +42,7 @@ export function IncomingRequestDetailModal({
         subtitle={
           <>
             <span className="ww-txd__owe">{copy.youOwe}</span>
-            {whenLabel(request.createdAt)}
+            {whenLabel(request.createdAt, now)}
           </>
         }
         onClose={onClose}

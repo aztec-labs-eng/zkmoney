@@ -15,7 +15,7 @@ import {
   sameManagerRefused,
   securityKeyWithoutPrf,
 } from "../../../src/platform/auth/backupCreation"
-import { signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
+import { BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const PLACE: BackupAddOptions = {
@@ -84,11 +84,11 @@ describe("failedSheet", () => {
     expect(
       sheet(backupFailure(conflict, "approve", BACKUP_PASSKEY), { canCancel: true }).primary,
     ).toBe("keys")
-    expect(sheet(stateFailure("changed", signedRecord())).primary).toBe("keys")
+    expect(sheet(stateFailure("changed", "nothing")).primary).toBe("keys")
   })
 
   it("rechecks a route that is not paying, and retries an unknown failure with a report", () => {
-    expect(sheet(stateFailure("route", signedRecord()), { canCancel: true })).toEqual({
+    expect(sheet(stateFailure("route", "nothing"), { canCancel: true })).toEqual({
       kind: "fees",
       primary: "check",
       secondary: "cancel",
