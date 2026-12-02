@@ -61,6 +61,8 @@ function palette(theme: Theme, background: Background) {
       tile,
       /** A secondary button's, a chip's and an initial disc's fill, and a menu item that is on. */
       control,
+      /** A danger button's fill: the bad tone, faint. */
+      danger: design["surface-pink"],
       /** A focused field's rim. */
       fieldFocus: design["border-active"],
       /** The flat color under the action gradient, for what cannot draw a gradient, such as the tab bar. */
@@ -201,6 +203,8 @@ export const size = {
   waitMark: 44,
   /** The disc or spinner leading a compact notice, such as a payment's on Wallet. */
   noticeMark: 32,
+  /** The disc or spinner leading a notification. */
+  notificationMark: 36,
   /** The light along a running notice's foot. */
   noticeSweep: 3,
   /** The icon leading a note line. */
@@ -225,6 +229,15 @@ export const size = {
   balanceEye: 16,
   /** The disc on the card of the person Send found. */
   foundAvatar: 48,
+  /** An icon tile's disc, its icon, and the width its label may take under it. */
+  iconTileDisc: 56,
+  iconTileIcon: 24,
+  iconTile: 72,
+  /** A shortcut tile's disc and its icon. */
+  shortcutDisc: 40,
+  shortcutIcon: 20,
+  /** The icon before an example chip's words. */
+  exampleIcon: 14,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -245,7 +258,7 @@ export const size = {
   emptyCopy: 222,
   /** A row's button, such as Add contact. */
   rowButton: 32,
-  /** A page dot under the balance. */
+  /** A dot that marks something new. */
   dot: 6,
   /** The arms of the corners a scanned code lines up in. */
   viewfinderCorner: 32,
@@ -364,4 +377,5 @@ export const type = {
   captionBold: text("app-caption-bold"),
   fine: text("app-fine"),
   fineMed: text("app-fine-med"),
+  micro: text("app-micro"),
 } as const

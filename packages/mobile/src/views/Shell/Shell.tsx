@@ -1,14 +1,20 @@
 import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import { fmt } from "@obsidion/wallet-features/fmt"
+import notificationsCopy from "@obsidion/wallet-features/notifications/notifications.copy"
 import type { SearchAction } from "@obsidion/wallet-features/search/search"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import {
   Alert,
+  Animated,
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -34,25 +40,35 @@ import {
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
+import { unreadCount } from "../../logic/notifications/notifications"
+import type { Reports } from "../../logic/report/report"
+import type { LogOutStops } from "../../logic/signOut/signOut"
 import type { BarTab, Page, Tab } from "../../logic/stack/stack"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import type { PayTo } from "../PaySheet/PaySheet"
 import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
-/** A page with its own head, as Receive, Send, Contacts and Settings have, so the top bar and the tab bar step aside. */
+/**
+ * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
+ * the top bar and the tab bar step aside.
+ */
 const bare = (page: Page) =>
+  page === "activity" ||
+  page === "notifications" ||
   page === "request" ||
   page === "deposit" ||
   page === "recover" ||
   page === "send" ||
+  page === "withdraw" ||
   page === "contacts" ||
   page === "settings"
 
 const NONE: readonly never[] = []
 
+/** The tab bar shows once it holds a second tab. */
 const TABS: readonly TabBarItem<BarTab>[] = [
   { name: "wallet", icon: "wallet", label: copy.nav.wallet },
-  { name: "activity", icon: "history-clock", label: copy.nav.activity },
 ]
 
 interface Props {
@@ -70,7 +86,7 @@ interface Props {
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
   /** Opens the pay sheet for a send typed into the search. */
-  onPay(tag: string, amount: string): void
+  onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
   onRequest(amount: string): void
   /** Opens an activity item the search found. */
@@ -79,6 +95,8 @@ interface Props {
   onAction(action: SearchAction): void
   /** Opens the scanner. */
   onScan(): void
+  /** Opens the bell's page. */
+  onNotifications(): void
   /** A swipe from the left edge can take the open page back, on iOS. */
   swipeBack: boolean
   /** iOS took the open page away at the end of a swipe. */
@@ -87,9 +105,12 @@ interface Props {
   /** Why the page could not be asked to sign out. */
   signOutFailure?: EngineFailure
   onSignOut(): void
-  /** The @tag the phone remembers, which the menu offers to forget and the way in greets. */
+  /** The payment a log out would stop, which Log out names and waits for. */
+  logOutStops?: LogOutStops
+  /** The last @tag used on the phone, whose avatar the menu's button shows on the way in. */
   remembered?: string
-  onForget(): void
+  /** Present for a guest, who has no account: the account button logs in. */
+  onLogIn?(): void
   /** Present while the demo runs: each page wears a Demo pill, and the menu offers to leave. */
   onLeaveDemo?(): void
   /** The menu is open. The app holds it, so Android's back key can close it before the page under it. */
@@ -104,8 +125,6 @@ interface Props {
   sheet?: ReactNode
   /** Called once per page length as the open page nears its end, so a long list can show more. */
   onEnd?(): void
-  /** The open page keeps its end in view as it grows or the keyboard narrows it, as a chat does. */
-  toEnd?: boolean
 }
 
 /**
@@ -124,20 +143,21 @@ export function Shell({
   onDetail,
   onAction,
   onScan,
+  onNotifications,
   swipeBack,
   onSwipedBack,
   signingOut,
   signOutFailure,
   onSignOut,
+  logOutStops,
   remembered,
-  onForget,
+  onLogIn,
   onLeaveDemo,
   menu,
   onMenu,
   children,
   sheet,
   onEnd,
-  toEnd,
 }: Props) {
   const styles = useStyles()
   const open = pages[0]
@@ -156,33 +176,55 @@ export function Shell({
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
   const face = account ? account.tag : remembered
+  const unread = unreadCount(account?.notifications)
   const confirmSignOut = () => {
     if (asking.current) return
     asking.current = true
     const answered = () => {
       asking.current = false
     }
-    Alert.alert(copy.logOutConfirm.title, undefined, [
-      { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
-      {
-        text: copy.logOut,
-        style: "destructive",
-        onPress: () => {
-          answered()
-          onSignOut()
+    if (account?.registering) {
+      Alert.alert(copy.logOutHeld.title, copy.logOutHeld.body(account.tag), [
+        { text: copy.logOutHeld.ok, onPress: answered },
+      ])
+      return
+    }
+    if (logOutStops) {
+      Alert.alert(copy.logOutWait.title, copy.logOutWait.body(logOutStops), [
+        { text: copy.logOutWait.ok, onPress: answered },
+      ])
+      return
+    }
+    Alert.alert(
+      account?.unregistered ? copy.logOutLost.title : copy.logOutConfirm.title,
+      account?.unregistered ? copy.logOutLost.body(account.tag) : undefined,
+      [
+        { text: copy.logOutConfirm.cancel, style: "cancel", onPress: answered },
+        {
+          text: copy.logOut,
+          style: "destructive",
+          onPress: () => {
+            answered()
+            onSignOut()
+          },
         },
-      },
-    ])
+      ],
+    )
   }
-  const topBar = (
-    scrolled: boolean,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ) => (
-    <TopBar scrolled={scrolled}>
-      {searching ? null : !account ? (
+  const topBar = (scroll: Animated.Value) => (
+    <TopBar scroll={scroll}>
+      {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
+        ) : onLogIn ? (
+          <RoundButton
+            big
+            tone="brand"
+            icon="person"
+            iconSize={size.menuIcon}
+            label={copy.logIn}
+            onPress={onLogIn}
+          />
         ) : (
           <BrandTile size={size.iconButton} />
         )
@@ -202,6 +244,7 @@ export function Shell({
         key={account?.tag}
         engine={engine}
         contacts={account?.contacts?.all ?? NONE}
+        l1Wallets={account?.contacts?.l1Wallets ?? NONE}
         recent={account?.contacts?.complete ? account.contacts.recent : undefined}
         activity={account?.activity?.items ?? NONE}
         ownTag={account?.tag}
@@ -211,27 +254,47 @@ export function Shell({
         onRequest={onRequest}
         onDetail={onDetail}
         onAction={onAction}
-        onOpenChange={onSearching}
         disabled={!account}
       />
-      {!searching && (
-        <RoundButton
-          big
-          icon="qr-code"
-          iconSize={size.menuIcon}
-          label={copy.scan}
-          disabled={!account}
-          onPress={() => {
-            Keyboard.dismiss()
-            onScan()
-          }}
-        />
-      )}
+      <RoundButton
+        big
+        icon="qr-code"
+        iconSize={size.menuIcon}
+        label={copy.scan}
+        disabled={!account}
+        onPress={() => {
+          Keyboard.dismiss()
+          onScan()
+        }}
+      />
+      <RoundButton
+        big
+        icon="bell"
+        iconSize={size.menuIcon}
+        label={
+          unread > 0
+            ? `${notificationsCopy.bell.label}, ${fmt(notificationsCopy.panel.new, {
+                count: unread,
+              })}`
+            : notificationsCopy.bell.label
+        }
+        disabled={!account}
+        dot={unread > 0}
+        onPress={() => {
+          Keyboard.dismiss()
+          onNotifications()
+        }}
+      />
     </TopBar>
   )
   return (
     <View style={styles.screen}>
-      <TabBar<BarTab> tabs={TABS} activeTab={open} onTabChange={go} hidden={bare(top)}>
+      <TabBar<BarTab>
+        tabs={TABS}
+        activeTab={open}
+        onTabChange={go}
+        hidden={TABS.length < 2 || bare(top)}
+      >
         {(holds) =>
           opened.has(holds) && (
             <PageStack
@@ -244,9 +307,9 @@ export function Shell({
                   page: (
                     <Page
                       bare={bare(page)}
+                      fixed={page === "person"}
                       demo={!!onLeaveDemo}
                       onEnd={on ? onEnd : undefined}
-                      toEnd={on && !!toEnd}
                       topBar={bare(page) ? undefined : topBar}
                     >
                       {children(page)}
@@ -264,9 +327,8 @@ export function Shell({
           onSettings={() => go("settings")}
           signingOut={signingOut}
           failure={signOutFailure}
+          reports={engine.reports}
           onSignOut={confirmSignOut}
-          remembered={remembered}
-          onForget={onForget}
           onLeaveDemo={onLeaveDemo}
           // Signing out keeps the menu up: nothing else may start while the page wipes the account.
           onClose={() => !signingOut && onMenu(false)}
@@ -279,92 +341,104 @@ export function Shell({
 /**
  * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
- * The top bar is the page's own, so it leaves with the page.
+ * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
+ * rename form over a small phone's keyboard, and then keeps its foot in view.
  */
 function Page({
   bare,
+  fixed,
   demo,
   onEnd,
-  toEnd,
   topBar,
   children,
 }: {
   bare: boolean
+  fixed: boolean
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  toEnd: boolean
-  topBar?(
-    scrolled: boolean,
-    searching: boolean,
-    onSearching: (searching: boolean) => void,
-  ): ReactNode
+  topBar?(scroll: Animated.Value): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
   const keyboard = useAndroidKeyboardOverlap()
-  const [scrolled, setScrolled] = useState(false)
-  const [searching, setSearching] = useState(false)
+  const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
-  const scroll = useRef<ScrollViewInstance>(null)
+  const fixedScroll = useRef<ScrollViewInstance>(null)
+  const toEnd = () => fixedScroll.current?.scrollToEnd({ animated: false })
+  const body = [
+    styles.pageBody,
+    {
+      paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+      paddingBottom: insets.bottom + space[24],
+      paddingLeft: sides.left,
+      paddingRight: sides.right,
+    },
+  ]
+  const content = (
+    <>
+      {demo && (
+        <View style={styles.demo}>
+          <Pill label={copy.demo} />
+        </View>
+      )}
+      {children}
+    </>
+  )
   return (
     <>
       <Backdrop />
-      <ScrollView
-        ref={scroll}
-        // The search's panel covers the page.
-        accessibilityElementsHidden={searching}
-        importantForAccessibility={searching ? "no-hide-descendants" : "auto"}
-        style={[styles.page, { marginBottom: keyboard }]}
-        automaticallyAdjustKeyboardInsets
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        scrollEventThrottle={16}
-        onLayout={() => {
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onContentSizeChange={(_, height) => {
-          // A shorter page, such as another page or filter, starts the paging over.
-          if (height < endedAt.current) endedAt.current = 0
-          if (toEnd) scroll.current?.scrollToEnd({ animated: false })
-        }}
-        onScroll={(e) => {
-          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-          setScrolled(contentOffset.y > 8)
-          // Within a screen of the end, once per length: the rows it adds move the end away.
-          const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-          if (!onEnd || !near || endedAt.current === contentSize.height) return
-          endedAt.current = contentSize.height
-          onEnd()
-        }}
-        contentContainerStyle={[
-          styles.pageBody,
-          {
-            paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
-            paddingBottom: insets.bottom + space[24],
-            paddingLeft: sides.left,
-            paddingRight: sides.right,
-          },
-        ]}
-      >
-        {demo && (
-          <View style={styles.demo}>
-            <Pill label={copy.demo} />
-          </View>
-        )}
-        {children}
-      </ScrollView>
-      {searching && (
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-          onPress={() => Keyboard.dismiss()}
-        />
+      {fixed ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          // The body's own bottom padding already clears the tab bar the keyboard covers.
+          keyboardVerticalOffset={insets.bottom}
+          style={[styles.page, { marginBottom: keyboard }]}
+        >
+          <ScrollView
+            ref={fixedScroll}
+            style={styles.page}
+            contentContainerStyle={body}
+            alwaysBounceVertical={false}
+            keyboardShouldPersistTaps="handled"
+            onLayout={toEnd}
+            onContentSizeChange={toEnd}
+          >
+            {content}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      ) : (
+        <Animated.ScrollView
+          style={[styles.page, { marginBottom: keyboard }]}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          scrollEventThrottle={16}
+          onContentSizeChange={(_, height) => {
+            // A shorter page, such as another page or filter, starts the paging over.
+            if (height < endedAt.current) endedAt.current = 0
+          }}
+          // The top bar's fill follows the offset on the UI thread.
+          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+            useNativeDriver: true,
+            listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+              // Within a screen of the end, once per length: the rows it adds move the end away.
+              const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+              if (!onEnd || !near || endedAt.current === contentSize.height) return
+              endedAt.current = contentSize.height
+              onEnd()
+            },
+          })}
+          contentContainerStyle={body}
+        >
+          {content}
+        </Animated.ScrollView>
       )}
-      {topBar?.(scrolled, searching, setSearching)}
+      {topBar?.(scroll)}
     </>
   )
 }
@@ -390,25 +464,23 @@ function useAndroidKeyboardOverlap() {
 }
 
 /**
- * The menu, dropped from its button: Settings, forget the remembered account, and log out. The demo
- * offers to leave it in place of both.
+ * The menu, dropped from its button: Settings and Log out. Log out keeps the account on the log-in
+ * sheet, which removes it. The demo offers to leave it in place of Log out.
  */
 function Menu({
   onSettings,
   signingOut,
   failure,
+  reports,
   onSignOut,
-  remembered,
-  onForget,
   onLeaveDemo,
   onClose,
 }: {
   onSettings(): void
   signingOut: boolean
   failure?: EngineFailure
+  reports: Reports
   onSignOut(): void
-  remembered?: string
-  onForget(): void
   onLeaveDemo?(): void
   onClose(): void
 }) {
@@ -439,16 +511,10 @@ function Menu({
           <MenuItem icon="logout" label={copy.leaveDemo} onPress={onLeaveDemo} />
         ) : (
           <>
-            {remembered && (
-              <MenuItem
-                icon="user-unfollow"
-                label={copy.forget(remembered)}
-                disabled={signingOut}
-                onPress={onForget}
-              />
-            )}
             <MenuItem icon="logout" label={copy.logOut} busy={signingOut} onPress={onSignOut} />
-            {failure && <FailureMessage failure={failure} style={styles.menuFailure} />}
+            {failure && (
+              <FailureMessage failure={failure} reports={reports} style={styles.menuFailure} />
+            )}
           </>
         )}
       </View>

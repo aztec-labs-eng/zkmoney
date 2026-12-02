@@ -10,10 +10,12 @@ const KEY = "mobile/queued"
 /** `value` as a queued payment, or undefined when it is not one. */
 export function queuedOf(value: unknown): QueuedPayment | undefined {
   if (typeof value !== "object" || value === null) return undefined
-  const { kind, amount, tag } = value as Record<string, unknown>
-  if ((kind !== "send" && kind !== "createPaylink") || typeof amount !== "string") return undefined
+  const { kind, amount, tag, address } = value as Record<string, unknown>
+  if (kind !== "send" && kind !== "createPaylink" && kind !== "withdraw") return undefined
+  if (typeof amount !== "string") return undefined
   if (tag !== undefined && typeof tag !== "string") return undefined
-  return { kind, amount, ...(tag && { tag }) }
+  if (address !== undefined && typeof address !== "string") return undefined
+  return { kind, amount, ...(tag && { tag }), ...(address && { address }) }
 }
 
 export interface QueuedPayments {
@@ -45,7 +47,9 @@ export async function openQueued(db: Database): Promise<QueuedPayments> {
   const left = await bestEffort("unknown", db.get(KEY))
   if (left !== undefined) await bestEffort("unknown", keep(undefined))
   const dropped = memoryStore(
-    left === undefined ? undefined : bestEffortSync(() => queuedOf(JSON.parse(left)), undefined),
+    left === undefined
+      ? undefined
+      : bestEffortSync("unknown", () => queuedOf(JSON.parse(left)), undefined),
   )
   return {
     dropped: dropped.readonly,

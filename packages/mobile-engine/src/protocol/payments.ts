@@ -57,14 +57,16 @@ export type PaymentRunningStep =
  * no payment.
  */
 export interface PaymentRun {
-  /** The request that pays: a send to a name, or a paylink. */
+  /** The request that pays: a send to a name, a paylink, a paylink's claim, or a withdrawal. */
   kind: BusyWork
   /** The `flow` of the Operation the payment records. */
   flow: string
   /** Decimal text in whole tokens, as the request gave it. */
   amount: string
-  /** Whom a send pays, in its registered form without the @. */
+  /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
   startedAt: number
   /** The last step the page heard, and when it began. */
@@ -97,13 +99,18 @@ export interface QueuedPayment {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
 }
 
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
-  /** A link that asks for the amount, or for any amount when it is blank. It sends nothing. */
-  createRequestLink: { params: Payment; result: { url: string } }
+  /**
+   * A link that asks for the amount, or for any amount when it is blank. It sends nothing. `id` is
+   * its Activity item's.
+   */
+  createRequestLink: { params: Payment; result: { url: string; id: string } }
   /**
    * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
    * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it

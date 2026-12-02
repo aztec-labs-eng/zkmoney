@@ -7,9 +7,16 @@ import {
   memoryStore,
   openDatabase,
   type OperationRecord,
+  type QueryState,
   type ReadonlyStore,
 } from "@obsidion/front-core/headless"
-import { NoWalletForPasskeyError, bytesToHex, encodeUserHandle } from "@obsidion/passkey-web"
+import {
+  NoWalletForPasskeyError,
+  bytesToHex,
+  encodeUserHandle,
+  type PasskeyCeremony,
+  type PasskeyCreation,
+} from "@obsidion/passkey-web"
 import { namehash } from "viem"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
@@ -26,7 +33,9 @@ import { createPaymentStage } from "../src/app/paymentStage"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
 import { openQueued } from "../src/app/queued"
 import { serve, type PageEntry } from "../src/app/serve"
+import { signIn } from "../src/app/signIn"
 import type { AccountActivity } from "../src/app/activity"
+import { pageUsage } from "../src/platform/usage"
 import type { BridgedSession } from "../src/app/bridged"
 import type {
   AppEvent,
@@ -41,6 +50,7 @@ import type {
   PaymentRun,
   RecordsView,
 } from "../src/protocol"
+import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
 import { read, registration } from "./support/passkeyAnswers"
 
@@ -57,6 +67,11 @@ const ASSERTION: PasskeyAssertion = {
   signature: "30",
 }
 const SIGN_IN = JSON.stringify(ASSERTION)
+/** The tag a sign-up draws, and the grant its claim spends. */
+const DRAWN = "brave-otter-42"
+const GRANT = "grant"
+/** A new passkey, as the app's sheet makes it. The fake wallet reads none of it. */
+const CREATION = { created: { credentialId: "new" } } as PasskeyCreation
 /** What the app kept of the account a passkey opened. */
 const KEPT: KeptAccount = {
   version: 1,
@@ -71,18 +86,22 @@ const REOPEN = JSON.stringify(KEPT)
 
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
-const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b" }
+const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
-const NOBODY: EngineContacts = { all: [], recent: [], complete: true }
+const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
-const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({ list })
+const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
+  list,
+  madeLink: () => undefined,
+})
 
 /** The Session's payments, each made at once unless `over` says otherwise. */
 const bridged = (
   over: {
     send?: BridgedSession["payments"]["send"]["run"]
     createPaylink?: BridgedSession["payments"]["createPaylink"]["run"]
+    cancelPaylink?: BridgedSession["payments"]["cancelPaylink"]["run"]
   } = {},
   operations = memoryStore<RecordsView<OperationView>>({
     records: [],
@@ -97,6 +116,12 @@ const bridged = (
       flow: "paylink-create",
       run: over.createPaylink ?? ((_params, link) => (link(PAYLINK.url), Promise.resolve(PAYLINK))),
     },
+    cancelPaylink: {
+      flow: "paylink-reclaim",
+      run: over.cancelPaylink ?? (() => Promise.resolve(SENT)),
+      about: () => ({ amount: "5" }),
+    },
+    withdraw: { flow: "withdraw", run: () => Promise.resolve(SENT) },
   },
   prepare: () => Promise.resolve(),
   lastPayment: () => Promise.resolve(undefined),
@@ -105,11 +130,17 @@ const bridged = (
 const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   address: ADDRESS,
   activity: activity(memoryStore(NOTHING_YET).readonly),
+  notifications: {
+    list: memoryStore({ items: [] }).readonly,
+    action: () => null,
+    close: () => {},
+  },
   contacts: {
     list: memoryStore(NOBODY).readonly,
     addContact: () => Promise.resolve("added"),
     renameContact: () => Promise.resolve(null),
     removeContact: () => Promise.resolve(null),
+    renameL1Wallet: () => Promise.resolve(null),
   },
   deposits: {
     tokens: () => Promise.resolve([]),
@@ -118,11 +149,17 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     list: memoryStore({ records: [], loaded: true, failed: false }).readonly,
   },
   balance: memoryStore<EngineBalance | undefined>({ ...DAI, complete: true }).readonly,
+  registering: memoryStore(false).readonly,
+  unregistered: memoryStore(false).readonly,
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
+  // A claim's Session: no test here opens a link that reads it.
+  claim: { session: {} as never, deps: {} as never },
   running: memoryStore<readonly OperationRecord[]>([]).readonly,
+  feesTooHigh: memoryStore<QueryState<boolean>>({ status: "pending", refreshing: false }).readonly,
   bridged: bridged(),
   kept: KEPT,
   queued: {
@@ -131,9 +168,16 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
     forget: () => Promise.resolve(),
     asked: () => Promise.resolve(),
   },
+  claimTag: () => Promise.resolve(),
   close: () => {},
   ...over,
 })
+
+/** The wallet's page, which reads only a link that decodes. */
+const PAGE = {
+  config: { network: "sandbox" },
+  platform: { errors: { report: () => {} } },
+} as never
 
 const found = (held = account(), stale = false): FoundAccount => ({
   stale,
@@ -146,9 +190,12 @@ const booted = (over: Partial<BootedWallet> = {}): BootedWallet => ({
   store: "opfs",
   rollupAddress: ROLLUP,
   identity: "l1",
+  page: PAGE,
   blockNumber: () => Promise.resolve(BLOCK),
   find: () => Promise.resolve(found()),
   reopen: () => Promise.resolve(found()),
+  drawTag: () => Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+  created: () => Promise.resolve(found()),
   stop: () => Promise.resolve(),
   ...over,
 })
@@ -165,7 +212,12 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 7, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 18, ...facts, prefs: NONE_SET } as const
+
+/** The usage proxy of the tier the build reports to. */
+const USAGE_URL = "https://usage.test/svc/usage"
+/** What the iOS app answers the page. */
+const RELEASE = { platform: "ios", version: "1.0.0", build: "202611271200" } as const
 
 /** A page with no app to ask for a passkey, as in a plain browser. */
 const BROWSER: Pick<EngineDeps, "ceremony" | "createPasskey"> = {
@@ -182,6 +234,7 @@ function running(
   /** The phone's storage refuses every write. */
   unwritable = false,
   keeper?: AccountKeeper,
+  creator: Pick<EngineDeps, "ceremony" | "createPasskey"> = BROWSER,
 ) {
   /** Each time the page kept the phone's settings, what it kept. */
   const written: EnginePrefs[] = []
@@ -194,6 +247,20 @@ function running(
   let reloads = 0
   /** Each batch of Store values the page posted to the app. */
   const stored: unknown[] = []
+  /** Each body the page posted to the usage proxy, with its path. */
+  const sent: { path: string; body: Record<string, unknown> }[] = []
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    sent.push({
+      path: new URL(url).pathname,
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    })
+    return Promise.resolve(new Response(null, { status: 201 }))
+  })
+  const kept = new Map<string, string>()
+  const usage = pageUsage(USAGE_URL, RELEASE, {
+    getItem: (key) => kept.get(key) ?? null,
+    setItem: (key, value) => void kept.set(key, value),
+  })
   const engine = createEngine({
     ...facts,
     boot,
@@ -202,7 +269,7 @@ function running(
     removeData,
     reload: () => void reloads++,
     postStores: (values) => stored.push(JSON.parse(values)),
-    ...BROWSER,
+    ...creator,
     keeper,
     prefs: {
       read: () => saved,
@@ -212,6 +279,8 @@ function running(
       },
     },
     payment,
+    usage,
+    origin: "zkm-engine://app",
   })
   const states: EngineState[] = []
   const scope: { zkmEngine?: PageEntry } = {}
@@ -243,6 +312,8 @@ function running(
     written,
     payment,
     stored,
+    usage,
+    sent,
   }
 }
 
@@ -252,6 +323,7 @@ afterEach(() => {
   open?.engine.close()
   open = undefined
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 describe("engine state", () => {
@@ -275,7 +347,7 @@ describe("engine state", () => {
     expect(page.states.at(-1)).toEqual({
       ...posted,
       wallet: "failed",
-      failure: { code: "config.invalid" },
+      failure: { code: "config.invalid", report: expect.any(String) },
     })
     await vi.advanceTimersByTimeAsync(2_000)
     expect(page.states.at(-1)?.wallet).toBe("ready")
@@ -296,7 +368,10 @@ describe("engine state", () => {
       unreachable: true,
     })
     await vi.advanceTimersByTimeAsync(2_000)
-    expect(page.states.at(-1)?.failure).toEqual({ code: "config.invalid" })
+    expect(page.states.at(-1)?.failure).toEqual({
+      code: "config.invalid",
+      report: expect.any(String),
+    })
   })
 
   it("tells the app the phone's settings, and keeps those the app changes", async () => {
@@ -355,6 +430,20 @@ describe("engine account", () => {
     states
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("says while network fees are above what the ClaimFPC pays", async () => {
+    const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
+    const page = (open = running(holding(account({ feesTooHigh: fees.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const said = () => page.states.at(-1)?.account?.feesTooHigh
+    await vi.waitFor(() => expect(page.states.at(-1)?.account?.address).toBe(ADDRESS))
+    expect(said()).toBeUndefined()
+    fees.set({ status: "ready", value: true, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBe(true))
+    fees.set({ status: "ready", value: false, refreshing: false })
+    await vi.waitFor(() => expect(said()).toBeUndefined())
+  })
 
   it("posts where a sign-in asked during the boot stands, until its account opens", async () => {
     vi.useFakeTimers()
@@ -730,6 +819,124 @@ describe("engine kept account", () => {
   })
 })
 
+describe("engine sign-in of a new account whose @tag still registers", () => {
+  /** The app's keeper. `refuse` is a phone that keeps no key: no Face ID set up, or Face ID refused. */
+  const keeping = (refuse = false) => {
+    const asked: unknown[] = []
+    const keeper: AccountKeeper = {
+      keep: async (account) => {
+        asked.push(["keep", account])
+        if (refuse) throw new Error("no Face ID is set up")
+      },
+      forget: async () => void asked.push("forget"),
+    }
+    return { keeper, asked }
+  }
+
+  /**
+   * A phone whose page holds the account a sign-up made, or holds nothing, on an Ethereum that
+   * names no account yet: the app's own sign-in runs over it.
+   */
+  const phone = async (holds = true) => {
+    const key = passkey({ handle: handleNaming(DRAWN) })
+    const made = await accountOf(key)
+    const held = holds ? [made.l2Address] : []
+    const boot =
+      (over: Partial<BootedWallet> = {}) =>
+      () =>
+        Promise.resolve(
+          booted({
+            find: async (assertion) => {
+              const found = await signIn(chain(undefined, held), assertion)
+              return {
+                stale: false,
+                ...(found.tag && { tag: found.tag }),
+                name: found.name,
+                open: async (tag) =>
+                  account({
+                    address: found.address,
+                    tag,
+                    kept: { ...KEPT, address: found.address, tag },
+                  }),
+              }
+            },
+            ...over,
+          }),
+        )
+    return { boot, made, signIn: JSON.stringify(key.assert()) }
+  }
+  const opened = (address: string) => ({ ok: true, value: { address, tag: DRAWN } })
+
+  it("opens it with the passkey on a launch that has no Face ID copy", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper } = keeping(true)
+    const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+  })
+
+  it("opens it with the passkey once a new face or finger cost the copy, and keeps a new one", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    // The record the phone still hands over no longer opens: the page refuses and forgets it.
+    const refused = () =>
+      Promise.reject(
+        new WalletError("account.unlockFailed", "the kept key derives another account"),
+      )
+    const page = (open = running(boot({ reopen: refused }), undefined, NONE_SET, false, keeper))
+    await page.settled()
+    expect(await page.request("reopen", REOPEN)).toMatchObject({
+      ok: false,
+      failure: { code: "account.unlockFailed" },
+    })
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(asked).toEqual(["forget", ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }]])
+  })
+
+  it("opens it with the passkey at each relaunch of a phone without biometrics", async () => {
+    const { boot, made, signIn } = await phone()
+    for (let launch = 0; launch < 2; launch++) {
+      const { keeper } = keeping(true)
+      const page = (open = running(boot(), undefined, NONE_SET, false, keeper))
+      await page.settled()
+      expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+      page.stop()
+      page.engine.close()
+    }
+    open = undefined
+  })
+
+  it("opens it with the passkey at the launch after the person turned off Face ID", async () => {
+    const { boot, made, signIn } = await phone()
+    const { keeper, asked } = keeping()
+    const before = running(boot(), undefined, NONE_SET, false, keeper)
+    await before.settled()
+    expect(await before.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    await before.request("savePrefs", JSON.stringify({ biometricUnlock: false }))
+    before.stop()
+    before.engine.close()
+    const off = { ...NONE_SET, biometricUnlock: false }
+    const page = (open = running(boot(), undefined, off, false, keeper))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toEqual(opened(made.l2Address))
+    expect(page.states.at(-1)?.account).toMatchObject({ address: made.l2Address, tag: DRAWN })
+    expect(asked).toEqual([
+      ["keep", { ...KEPT, address: made.l2Address, tag: DRAWN }],
+      "forget",
+      "forget",
+    ])
+  })
+
+  it("refuses the passkey of a new account this phone doesn't hold", async () => {
+    const { boot, signIn } = await phone(false)
+    const page = (open = running(boot()))
+    await page.settled()
+    expect(await page.request("signIn", signIn)).toMatchObject({ ok: false })
+    expect(page.states.at(-1)?.account).toBeUndefined()
+  })
+})
+
 describe("engine sign-in with a passkey that carries no tag", () => {
   const TAG = "anothertest"
   const TOKEN = `0x${"0c".repeat(32)}`
@@ -842,9 +1049,272 @@ describe("engine sign-in with a passkey that carries no tag", () => {
   })
 })
 
+describe("engine sign-up", () => {
+  /** The app's passkey sheet, which makes `made`'s next answer for each name it is asked. */
+  const sheet = (names: string[], made: (() => Promise<PasskeyCreation>)[] = []) => ({
+    ceremony: {} as PasskeyCeremony,
+    createPasskey: (_ceremony: PasskeyCeremony, name: string) => {
+      names.push(name)
+      return made.shift()?.() ?? Promise.resolve(CREATION)
+    },
+  })
+  /** Each step a sign-up posted, once per step. */
+  const stepsOf = (states: EngineState[]) =>
+    states
+      .flatMap((state) => (state.signUp ? [state.signUp.step] : []))
+      .filter((step, i, steps) => step !== steps[i - 1])
+  const closed = () => Promise.reject(new WalletError("aborted", "the sheet closed"))
+
+  it("draws a tag, creates its passkey, opens the account and claims the tag", async () => {
+    const names: string[] = []
+    const grants: string[] = []
+    const held = account({
+      tag: DRAWN,
+      claimTag: (grant) => (grants.push(grant), Promise.resolve()),
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect(names).toEqual([DRAWN])
+    expect(grants).toEqual([GRANT])
+    expect(stepsOf(page.states)).toEqual(["drawing", "creating", "opening", "claiming"])
+    expect(page.states.find((state) => state.signUp?.step === "creating")?.signUp?.tag).toBe(DRAWN)
+    expect(page.states.at(-1)).not.toHaveProperty("signUp")
+    expect(page.states.at(-1)?.account).toMatchObject({ address: ADDRESS, tag: DRAWN })
+  })
+
+  /** The sign-up funnel's events the page posted, each with its props. */
+  const funnel = (sent: { path: string; body: Record<string, unknown> }[]) =>
+    sent
+      .filter(({ path }) => path === "/svc/usage/events")
+      .map(({ body }) => [body.event, body.props as Record<string, unknown> | undefined] as const)
+
+  it("reports each step on the web's sign-up funnel, whatever the consent answer", async () => {
+    const held = account({
+      tag: DRAWN,
+      claimTag: (_grant, onStage) => {
+        onStage("derive")
+        onStage("reserve")
+        onStage("claim")
+        return Promise.resolve()
+      },
+    })
+    const wallet = booted({ created: () => Promise.resolve(found(held)) })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(false)
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUpOffered")).toEqual({ ok: true, value: null })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    const ms = expect.any(Number) as number
+    expect(funnel(page.sent)).toEqual([
+      ["onboarding_started", { entry: "direct" }],
+      ["onboarding_create_attempted", { attempt: "1" }],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_account_created", { mode: "create", route: "random", duration_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "derive", prev_stage_ms: ms }],
+      ["onboarding_oxide_stage", { stage: "claim", prev_stage_ms: ms }],
+      ["onboarding_completed", { total_duration_ms: ms, named: true, resumed: false }],
+      ["wallet_entered", { entry: "direct" }],
+    ])
+    for (const { body } of page.sent) {
+      expect(body).toMatchObject({ platform: "ios", app_version: "1.0.0+202611271200" })
+      expect(body).not.toHaveProperty("session_id")
+    }
+  })
+
+  it("reports the step each try failed at, but not a closed passkey sheet", async () => {
+    const draws = [() => Promise.reject(new Error("draw failed"))]
+    const claims = [() => Promise.reject(new WalletError("registration.claimConflict"))]
+    const held = account({
+      tag: DRAWN,
+      claimTag: () => claims.shift()?.() ?? Promise.resolve(),
+    })
+    const wallet = booted({
+      drawTag: () => draws.shift()?.() ?? Promise.resolve({ tag: DRAWN, grantToken: GRANT }),
+      created: () => Promise.resolve(found(held)),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false })
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(await page.request("signUp")).toMatchObject({ ok: true })
+    expect(
+      funnel(page.sent).map(([event, props]) => [event, props?.step ?? props?.attempt]),
+    ).toEqual([
+      ["onboarding_create_attempted", "1"],
+      ["onboarding_failed", "draw"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_tag_drawn", undefined],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_account_created", undefined],
+      ["onboarding_failed", "claim"],
+      ["onboarding_create_attempted", "2+"],
+      ["onboarding_completed", undefined],
+      ["wallet_entered", undefined],
+    ])
+  })
+
+  it("goes on from the claim after the claim failed, with the same tag and passkey", async () => {
+    const names: string[] = []
+    let draws = 0
+    let opens = 0
+    const claims = [
+      () => Promise.reject(new WalletError("registration.claimConflict")),
+      () => Promise.resolve(),
+    ]
+    const held = account({ tag: DRAWN, claimTag: () => claims.shift()!() })
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () =>
+        Promise.resolve({ ...found(held), open: () => (opens++, Promise.resolve(held)) }),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "registration.claimConflict" },
+    })
+    expect(page.states.at(-1)).not.toHaveProperty("account")
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+    expect(await page.request("signUp")).toEqual({
+      ok: true,
+      value: { address: ADDRESS, tag: DRAWN },
+    })
+    expect({ draws, names, opens }).toEqual({ draws: 1, names: [DRAWN], opens: 1 })
+  })
+
+  it("asks for the passkey again under the same tag when the person tries again", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("fails on a phone with no screen lock by its own code, with nothing to report, and goes on from the tag", async () => {
+    const names: string[] = []
+    let draws = 0
+    const wallet = booted({
+      drawTag: () => (draws++, Promise.resolve({ tag: DRAWN, grantToken: GRANT })),
+      created: () => Promise.resolve(found(account({ tag: DRAWN }))),
+    })
+    const page = (open = running(
+      () => Promise.resolve(wallet),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet(names, [() => Promise.reject(new WalletError("passkey.noScreenLock"))]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toEqual({
+      ok: false,
+      failure: { code: "passkey.noScreenLock" },
+    })
+    expect(await page.request("signUp")).toMatchObject({ ok: true, value: { tag: DRAWN } })
+    expect({ draws, names }).toEqual({ draws: 1, names: [DRAWN, DRAWN] })
+  })
+
+  it("leaves the way in to a sign-in after the person closed the passkey sheet", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([], [closed]),
+    ))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({ ok: false, failure: { code: "aborted" } })
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true, value: { tag: "ada" } })
+  })
+
+  it("is refused once an account has signed in", async () => {
+    const page = (open = running(
+      holding(account({ tag: "ada" })),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      sheet([]),
+    ))
+    await page.settled()
+    expect(await page.request("signIn", SIGN_IN)).toMatchObject({ ok: true })
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+
+  it("is refused in a page with no app to ask for a passkey", async () => {
+    const page = (open = running(holding(account())))
+    await page.settled()
+    expect(await page.request("signUp")).toMatchObject({
+      ok: false,
+      failure: { code: "invariant" },
+    })
+  })
+})
+
 describe("engine payments", () => {
   const PAYMENT = JSON.stringify({ amount: "5", tag: "bob" })
-  const IN_FLIGHT = { ok: false, failure: { code: "operation.running" } }
+  const IN_FLIGHT = {
+    ok: false,
+    failure: { code: "operation.running", report: expect.any(String) },
+  }
   type Page = ReturnType<typeof running>
   const run = (page: Page) => page.payment.run.get()
   /** A step the test lets the fake flow pass. */
@@ -929,6 +1399,26 @@ describe("engine payments", () => {
     expect(run(page)).toEqual(left)
     await page.request("send", PAYMENT)
     expect(run(page)).toMatchObject({ amount: "5", tag: "bob" })
+  })
+
+  it("says the account's @tag is registering until its registration lands", async () => {
+    const registering = memoryStore(true)
+    const page = (open = running(holding(account({ registering: registering.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.registering).toBe(true)
+    registering.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("registering")
+  })
+
+  it("says the account's @tag never registered once nothing holds Log out", async () => {
+    const unregistered = memoryStore(true)
+    const page = (open = running(holding(account({ unregistered: unregistered.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(page.states.at(-1)?.account?.unregistered).toBe(true)
+    unregistered.set(false)
+    expect(page.states.at(-1)?.account).not.toHaveProperty("unregistered")
   })
 
   it("says the queued payment a restart dropped until the app asks for a payment", async () => {
@@ -1070,7 +1560,10 @@ describe("engine payments", () => {
     page = open = running(holding(account({ bridged: bridged({ send: () => sends.shift()!() }) })))
     await page.settled()
     await page.request("signIn", SIGN_IN)
-    expect(await page.request("send", PAYMENT)).toEqual({ ok: false, failure: { code: c.code } })
+    expect(await page.request("send", PAYMENT)).toEqual({
+      ok: false,
+      failure: { code: c.code, report: expect.any(String) },
+    })
     expect(run(page)).toMatchObject({ step: c.step, failure: { code: c.code } })
     // The refused payment gave its background time back.
     expect(page.holds).toEqual([true, false])
@@ -1092,6 +1585,38 @@ describe("engine payments", () => {
       failure: { code: "aborted" },
     })
     expect(run(page)).toBeUndefined()
+  })
+
+  it.each([
+    { revert: "Existing nullifier", said: { linkCancel: "spent" } },
+    { revert: "Invalid expiration timestamp", said: { linkCancel: "windowClosed" } },
+    { revert: "node said no", said: { report: expect.any(String) } },
+  ] as const)("says a cancel that reverted with $revert moved nothing", async (c) => {
+    const cancelPaylink = () => Promise.reject(new Error(c.revert))
+    const page = (open = running(holding(account({ bridged: bridged({ cancelPaylink }) }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const failure = { code: "unknown", detail: c.revert, ...c.said }
+    expect(await page.request("cancelPaylink", '{"id":"link-1"}')).toEqual({ ok: false, failure })
+    expect(run(page)).toMatchObject({ kind: "cancelPaylink", amount: "5", failure })
+  })
+
+  it("runs no flow once the payment's preparation refuses it, as while network fees are high", async () => {
+    const send = vi.fn(() => Promise.resolve(SENT))
+    const refused = new WalletError("sponsorship.feesTooHigh", "network fees are above the cap")
+    const prepare = () => Promise.reject(refused)
+    const page = (open = running(holding(account({ bridged: { ...bridged({ send }), prepare } }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("send", PAYMENT)).toMatchObject({
+      ok: false,
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(run(page)).toMatchObject({
+      step: "preparing",
+      failure: { code: "sponsorship.feesTooHigh" },
+    })
   })
 
   it("reads the balance again once an Operation ends, ahead of the scan's cadence", async () => {
@@ -1143,7 +1668,10 @@ describe("engine lifecycle", () => {
 
 describe("engine requests", () => {
   const ready = () => Promise.resolve(booted())
-  const unknown = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+  const unknown = {
+    ok: false,
+    failure: { code: "invariant", detail: expect.any(String), report: expect.any(String) },
+  }
 
   it.each([
     { method: "blockNumber", params: "null", boot: ready, reply: { ok: true, value: BLOCK } },
@@ -1151,7 +1679,7 @@ describe("engine requests", () => {
       method: "blockNumber",
       params: "null",
       boot: () => Promise.reject(new WalletError("wallet.notReady")),
-      reply: { ok: false, failure: { code: "wallet.notReady" } },
+      reply: { ok: false, failure: { code: "wallet.notReady", report: expect.any(String) } },
     },
     { method: "constructor", params: "null", boot: ready, reply: unknown },
     { method: "blockNumber", params: "{", boot: ready, reply: unknown },
@@ -1162,11 +1690,54 @@ describe("engine requests", () => {
   })
 })
 
+describe("engine links", () => {
+  const LINK = JSON.stringify({ url: "https://zk.money/link#garbage" })
+
+  it("holds a paylink under an id and shows its read before any sign-in, until it closes", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(await page.subscribe("l", "linkClaim")).toEqual({ ok: true, value: null })
+    const opened = (await page.request("openLink", LINK)) as { value: { id: string } }
+    expect(opened).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
+    expect(await page.request("openLink", LINK)).toEqual(opened)
+    const { id } = opened.value
+    await vi.waitFor(() =>
+      expect(page.posted("l")?.l).toMatchObject({ id, refused: "unreadable", signedIn: false }),
+    )
+    expect(await page.request("closeLink", JSON.stringify({ id }))).toEqual({
+      ok: true,
+      value: null,
+    })
+    await vi.waitFor(() => expect(page.posted("l")?.l).toBeNull())
+    expect(JSON.stringify(page.stored)).not.toContain("garbage")
+  })
+
+  it("gives a scanned paylink an id, and refuses a claim or a read again of a link it can't read", async () => {
+    const held = account({
+      readScan: () => Promise.resolve({ kind: "paylink", fragment: "garbage" }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const scanned = (await page.request("readScan", JSON.stringify({ text: "garbage" }))) as {
+      value: { id: string }
+    }
+    expect(scanned).toEqual({ ok: true, value: { kind: "paylink", id: expect.any(String) } })
+    const refused = { ok: false, failure: { code: "invariant" } }
+    const id = JSON.stringify({ id: scanned.value.id })
+    expect(await page.request("claimPaylink", id)).toMatchObject(refused)
+    expect(await page.request("readLinkAgain", id)).toMatchObject(refused)
+  })
+})
+
 describe("engine passkey creation", () => {
   const recording = (userHandle: string) =>
     JSON.stringify({ userHandle, created: registration(), read })
   const ADA = bytesToHex(encodeUserHandle("ada"))
-  const refused = { ok: false, failure: { code: "invariant", detail: expect.any(String) } }
+  const refused = {
+    ok: false,
+    failure: { code: "invariant", detail: expect.any(String), report: expect.any(String) },
+  }
 
   it.each([
     {
@@ -1199,7 +1770,12 @@ describe("engine passkey creation", () => {
     const noRead = JSON.stringify({ userHandle: ADA, created: registration() })
     expect(await page.request("createPasskeyFromRecord", noRead)).toEqual({
       ok: false,
-      failure: { code: "invariant", detail: expect.any(String), passkeyWritten: true },
+      failure: {
+        code: "invariant",
+        detail: expect.any(String),
+        passkeyWritten: true,
+        report: expect.any(String),
+      },
     })
   })
 
@@ -1208,5 +1784,67 @@ describe("engine passkey creation", () => {
     await page.settled()
     await page.request("signIn", SIGN_IN)
     expect(await page.request("createPasskeyFromRecord", recording(ADA))).toEqual(refused)
+  })
+})
+
+describe("engine usage and reports", () => {
+  it("sends usage only while the person agrees to share it", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(false)
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: true }))
+    expect(page.usage.enabled()).toBe(true)
+    await page.request("savePrefs", JSON.stringify({ analyticsConsent: false }))
+    expect(page.usage.enabled()).toBe(false)
+  })
+
+  it("keeps the agreement the phone saved", async () => {
+    const saved = { hideBalances: false, biometricUnlock: true, analyticsConsent: true }
+    const page = (open = running(() => Promise.resolve(booted()), undefined, saved))
+    await page.settled()
+    expect(page.usage.enabled()).toBe(true)
+  })
+
+  it("names a failed boot for the app's Report, and sends it with the app's release", async () => {
+    vi.useFakeTimers()
+    const page = (open = running(() => Promise.reject(new Error("disk full"))))
+    await vi.advanceTimersByTimeAsync(0)
+    const report = page.states.at(-1)?.failure?.report
+    expect(report).toMatch(/^[0-9a-f-]{36}$/)
+    await page.request("savePrefs", JSON.stringify({ hideBalances: true }))
+    expect(page.states.at(-1)?.failure?.report).toBe(report)
+    const sent = page.request("sendReport", JSON.stringify({ failure: report, title: "Boot" }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await sent).toEqual({ ok: true, value: true })
+    expect(page.sent).toEqual([
+      {
+        path: "/svc/usage/error-reports",
+        body: expect.objectContaining({
+          title: "Boot",
+          context: "boot",
+          platform: "ios",
+          app_version: "1.0.0+202611271200",
+        }),
+      },
+    ])
+  })
+
+  it("refuses to report a failure it does not hold, and sends nothing", async () => {
+    const page = (open = running(() => Promise.resolve(booted())))
+    await page.settled()
+    const reply = await page.request("sendReport", JSON.stringify({ failure: "gone", title: "t" }))
+    expect(reply).toMatchObject({ ok: false, failure: { code: "invariant" } })
+    expect(page.sent).toEqual([])
+  })
+
+  it("gives a sign-out's failure no id, since the page reloads", async () => {
+    const page = (open = running(
+      () => Promise.resolve(booted()),
+      () => Promise.reject(new Error("locked")),
+    ))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    const reply = (await page.request("signOut")) as { failure: object }
+    expect(reply.failure).not.toHaveProperty("report")
   })
 })

@@ -1,7 +1,7 @@
 import type { Hex } from "viem"
 import {
   AccountServiceClient,
-  AccountServiceError,
+  accountServiceRefusal,
   composeWireNameHash,
   deriveBootstrapKey,
   requireTupleField,
@@ -44,7 +44,7 @@ export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Pr
       publicInputs: publicInputs as [Hex, Hex, Hex, Hex],
     })
   } catch (err) {
-    if (err instanceof AccountServiceError && err.status === 409) {
+    if (Number(accountServiceRefusal(err)?.status) === 409) {
       throw new PastUserAlreadyUsedError("This address was already used")
     }
     throw err
@@ -72,9 +72,9 @@ export async function grantPastUser(
     })
     return grantToken
   } catch (err) {
-    if (err instanceof AccountServiceError && err.status === 409) {
-      const code = (err.body as { error?: string } | undefined)?.error
-      if (code === "past_user_claimed") {
+    const refusal = accountServiceRefusal(err)
+    if (Number(refusal?.status) === 409) {
+      if (refusal?.error === "past_user_claimed") {
         throw new PastUserAlreadyUsedError("This address was already used")
       }
       throw new PastUserNameTakenError("That tag was just taken. Choose another.")

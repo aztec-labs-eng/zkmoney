@@ -88,7 +88,7 @@ export async function setupStack(
   )
   // The bracket keeps a wrapper whose argv carries this literal from matching as the relayer.
   await waitUntil(
-    () => execFileAsync("pgrep", ["-f", "[o]xide-relayer/dest/bin/oxide-relayer.js"]),
+    () => execFileAsync("pgrep", ["-f", "[o]xide-relayer/dist/bin/oxide-relayer.js"]),
     timeouts.relayer,
     signal,
   )

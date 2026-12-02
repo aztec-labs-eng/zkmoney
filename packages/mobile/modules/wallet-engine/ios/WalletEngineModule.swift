@@ -76,9 +76,17 @@ public final class WalletEngineModule: Module {
       let (reply, created) = try await host.creator.approving {
         try await host.request(method: method, params: params)
       }
+      // A sign-up that failed after its passkey tries again with that passkey, which the page
+      // doesn't create again.
+      let signingUp = method == "signUp"
+      let credential = created ?? (signingUp ? Self.signUpPasskey : nil)
+      if signingUp { Self.signUpPasskey = Self.accepted(reply) ? nil : credential }
       // The page creates a passkey only while no account is signed in, and the account that
-      // follows opens with it.
-      if Self.accepted(reply), let created { host.signer.credential = created }
+      // follows opens with it. A sign-up's account is the one the phone remembers.
+      if Self.accepted(reply), let credential {
+        host.signer.credential = credential
+        if signingUp { Self.remember(reply, credential.base64url, signingUp: true) }
+      }
       return reply
     }
 
@@ -92,17 +100,23 @@ public final class WalletEngineModule: Module {
       PasskeyRequest.bundled?.rpId
     }
 
-    /// The account the phone remembers, `{ tag, credentialId }` in JSON, or nil. Read at once, so
-    /// the app can greet it on its first frame.
-    Function("rememberedAccount") { () -> String? in
-      RememberedAccount.read()?.json
+    /// The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
+    /// used first. Read at once, so the app can offer them on its first frame.
+    Function("rememberedAccounts") { () -> String in
+      RememberedAccount.json(RememberedAccount.read()) ?? "[]"
     }
 
-    /// Forgets the account the phone remembers, and the key it kept of it: the next launch asks
-    /// for a passkey and greets no one.
-    Function("forgetRememberedAccount") {
-      RememberedAccount.write(nil)
-      try? KeptAccount.shared.forget()
+    /// Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
+    /// account's, so it goes with that account.
+    Function("forgetRememberedAccount") { (credentialId: String) in
+      let remembered = RememberedAccount.read()
+      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
+    }
+
+    /// The account `tag` has registered its @tag, so the way in lists it with the others.
+    Function("rememberRegistered") { (tag: String) in
+      RememberedAccount.write(RememberedAccount.registered(tag, in: RememberedAccount.read()))
     }
 
     /// Whether the phone keeps an account that opens with Face ID or Touch ID. Read at once, so the
@@ -159,11 +173,7 @@ public final class WalletEngineModule: Module {
 
     /// The app's version and build number, from its bundle.
     Function("appVersion") { () -> [String: String] in
-      let info = Bundle.main.infoDictionary ?? [:]
-      return [
-        "version": info["CFBundleShortVersionString"] as? String ?? "",
-        "build": info["CFBundleVersion"] as? String ?? "",
-      ]
+      AppVersion.bundled.fields
     }
 
     /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
@@ -202,26 +212,29 @@ public final class WalletEngineModule: Module {
   }
 
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
-  private static let creating: Set<String> = ["createPasskey"]
+  private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The passkey a sign-up created whose account the page has not opened yet.
+  @MainActor private static var signUpPasskey: Data?
   /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
   /// release build refuses from JavaScript.
   private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]
 
-  /// Remembers the account a sign-in by `credential` opened, as its reply says.
-  private static func remember(_ reply: String, _ credential: String) {
+  /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.
+  private static func remember(_ reply: String, _ credential: String, signingUp: Bool = false) {
     RememberedAccount.write(
       RememberedAccount.after(
-        reply: reply, credentialId: credential, remembered: RememberedAccount.read()))
+        reply: reply, credentialId: credential, signingUp: signingUp,
+        remembered: RememberedAccount.read()))
   }
 
   /// Whether the page's reply, an `EngineReply`, says the request went through.
-  private static func accepted(_ reply: String) -> Bool {
+  static func accepted(_ reply: String) -> Bool {
     let fields = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
     return fields?["ok"] as? Bool == true
   }
 
   @MainActor
-  private static func started() throws -> EngineHost {
+  static func started() throws -> EngineHost {
     guard let host else {
       throw Exception(
         name: "WalletEngineNotStarted", description: "The wallet page has not started.")

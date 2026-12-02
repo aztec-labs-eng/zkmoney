@@ -1,8 +1,8 @@
 import { holdingCatalog } from "@obsidion/core/oxide"
 import type { ChainReads } from "../../oxide/chainReads"
-import { deadline, TimeoutError } from "../../utils/withTimeout"
 import { bestEffort } from "../errors"
 import type { QueryEntry, QueryFactory } from "../runtime/query"
+import { within } from "../runtime/runtime"
 import type { CorePage } from "../session/session"
 import { highestRate } from "./savingsLine"
 
@@ -31,15 +31,19 @@ export const landingRate = (
 ): LandingRate =>
   query<[], LiveRate>("landingRate", {
     load: async () => {
-      const wait = deadline(LANDING_RATE_WAIT_MS, () => new TimeoutError(LANDING_RATE_WAIT_MS))
-      const read = <T>(work: Promise<T>) => bestEffort("holding.rateUnread", wait.within(work))
-      try {
-        const deployment = await read(chain.holdings.read())
-        const listed = deployment ? holdingCatalog(deployment, config.holdings).holdings : []
-        const prices = await Promise.all(listed.map((h) => read(chain.holdingPrice(h).read())))
-        return { rate: highestRate(prices.map((price) => price?.rate)) }
-      } finally {
-        wait.clear()
-      }
+      const rates: (bigint | undefined)[] = []
+      const reads = (async () => {
+        const deployment = await chain.holdings.read()
+        const listed = holdingCatalog(deployment, config.holdings).holdings
+        await Promise.all(
+          listed.map(async (holding, i) => {
+            const price = await bestEffort("holding.rateUnread", chain.holdingPrice(holding).read())
+            rates[i] = price?.rate
+          }),
+        )
+      })()
+      const wait = within(reads, "landing rate", { ms: LANDING_RATE_WAIT_MS })
+      await bestEffort("holding.rateUnread", wait)
+      return { rate: highestRate([...rates]) }
     },
   })()

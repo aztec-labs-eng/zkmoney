@@ -139,4 +139,32 @@ describe("onPinnedRoute", () => {
     expect(onPinnedRoute(legacy, tuple, "0xUsdc")).toBe(false)
     expect(onPinnedRoute(legacy, { ...tuple, rollupVersion: "8" }, "0xda1")).toBe(false)
   })
+
+  const perType = {
+    rollupVersion: "7",
+    depositSIPAFactory: "0xDe9",
+    registrationSIPAFactory: "0xBe9",
+    forwardingTable: "0xAb1",
+  } as OxideEnvTuple
+
+  it("takes no legacy address on a deployment with a factory per type", () => {
+    expect(onPinnedRoute(legacy, perType, "0xda1")).toBe(false)
+  })
+
+  it.each([
+    ["through the deposit factory and the pinned table", {}, true],
+    ["under another forwarding table", { forwardingTable: "0xAb0" }, false],
+    ["through another type's factory", { sipaFactory: "0xbe9" }, false],
+  ] as const)("keeps a per-type deposit %s on the route: %s", (_, over, onRoute) => {
+    const deposit = record({
+      origin: {
+        protocol: "factory",
+        sipaFactory: "0xde9",
+        forwardingTable: "0xab1",
+        ...over,
+      } as unknown as SipaDeposit["origin"],
+      tokenAddress: "0xDa1",
+    })
+    expect(onPinnedRoute(deposit, perType, "0xUsdc")).toBe(onRoute)
+  })
 })

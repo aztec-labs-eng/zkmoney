@@ -15,12 +15,13 @@ import {
   serviceStatus,
   withdrawKind,
 } from "@obsidion/front-core"
+import { failureCode } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useStore } from "@obsidion/front-core/react"
 import { ConfirmationSheetDetailRow } from "@obsidion/web-ds"
 import { l1ChainFor } from "@obsidion/wallet-features/flows/walletChains"
 import { showReportableError } from "../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../lib/analytics"
+import { useAnalytics } from "../../lib/analytics"
 import type { DemoMode } from "../../dev/demoFlag"
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { ManualExitSheet } from "./ManualExitSheet"
@@ -30,22 +31,9 @@ import {
   type FinalizationBuilder,
 } from "@obsidion/wallet-features/flows/withdraw/selfFinalize"
 import { useSession } from "../../session/session"
-
-const WALLET_LEAD = "This withdrawal has already been deducted from your Aztec balance. "
-const PAYLINK_LEAD = "The link's funds have already left Aztec. "
-
-const EXPLAINER =
-  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas, the tip this withdrawal set aside for whoever sends it comes back to your wallet, and the funds go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
-
-// The desktop helper page picks its account after the calldata is built, so the tip goes to the recipient.
-const DESKTOP_EXPLAINER =
-  "All that's left is one Ethereum transaction that sends the funds to the recipient, and you can send it yourself. You pay the gas; the funds, and the tip this withdrawal set aside for whoever sends it, go to the address the withdrawal already named, so nobody can redirect them. If a relayer gets there first, your transaction fails without moving anything and the withdrawal still finishes."
-
-// A swap withdrawal burned to a counterfactual escrow, so this transaction releases DAI THERE, not
-// to the recipient and not in the asset they chose. A separate L1 operation deploys the escrow and
-// runs the swap; finalizing here does not do it.
-const SWAP_EXPLAINER =
-  "All that's left is one Ethereum transaction, and you can send it yourself. It releases the DAI to the swap escrow this withdrawal committed to — not to your recipient directly. The swap into your chosen asset is a separate step a relayer runs once the escrow is funded, so the recipient is paid after that, not by this transaction."
+import { fmt } from "../../lib/fmt"
+import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
+import copy from "@obsidion/wallet-features/withdraw/WithdrawalExitModal.copy"
 
 /**
  * The dev demo's calldata, which has no node or enclave to derive it from. `import.meta.env.DEV` is
@@ -84,32 +72,35 @@ export function WithdrawalExitModal({
 
   return (
     <ManualExitSheet
-      label="Withdrawal recovery"
-      title="Withdrawal taking too long"
-      doneTitle="Withdrawal released"
+      label={recovery.label}
+      title={recovery.title}
+      doneTitle={recovery.doneTitle}
       explainer={
         <>
-          {record.source === "paylink" ? PAYLINK_LEAD : WALLET_LEAD}
-          {swap ? SWAP_EXPLAINER : bridgeMode ? DESKTOP_EXPLAINER : EXPLAINER}
+          {record.source === "paylink" ? copy.paylinkLead : copy.walletLead}
+          {swap ? copy.swapExplainer : bridgeMode ? copy.desktopExplainer : copy.explainer}
         </>
       }
       facts={
         <>
-          <ConfirmationSheetDetailRow label="Amount" value={amount} />
+          <ConfirmationSheetDetailRow label={recovery.amount} value={amount} />
           <ConfirmationSheetDetailRow
-            label={swap ? "Released to" : "Recipient"}
+            label={swap ? copy.releasedTo : recovery.recipient}
             value={releasedTo}
           />
           {swap && (
             <ConfirmationSheetDetailRow
-              label="Then swapped to"
-              value={`${swap} for ${recipient}`}
+              label={copy.swappedTo}
+              value={fmt(copy.swappedFor, { swap, recipient })}
             />
           )}
-          <ConfirmationSheetDetailRow label="Network" value={l1ChainFor(config.l1ChainId).name} />
+          <ConfirmationSheetDetailRow
+            label={recovery.network}
+            value={l1ChainFor(config.l1ChainId).name}
+          />
         </>
       }
-      buttonTitle="Finalize this withdrawal"
+      buttonTitle={copy.button}
       run={async ({ from, onHelperOpened, onStage }) => {
         // Null when the session is locked or still connecting; `selfFinalize` refuses it, except in
         // the dev demo, whose stubbed builder needs no wallet at all.
@@ -141,12 +132,12 @@ export function WithdrawalExitModal({
           action: "withdrawal:self-finalize",
           code: failureCode(e),
         })
-        showReportableError(e, "withdrawal:finalize", { title: "Finalization failed" })
+        showReportableError(e, "withdrawal:finalize", { title: copy.failed })
       }}
       done={
         swap
-          ? `${amount} released to the swap escrow. Your recipient is paid in ${swap} once a relayer runs the swap.`
-          : `${amount} released to ${recipient}.`
+          ? fmt(copy.releasedToEscrow, { amount, swap })
+          : fmt(recovery.released, { amount, recipient })
       }
       onClose={onClose}
     />

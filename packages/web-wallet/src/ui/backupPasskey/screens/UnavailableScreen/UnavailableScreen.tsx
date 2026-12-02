@@ -6,7 +6,7 @@ import copy from "@obsidion/wallet-features/backupPasskey/screens/UnavailableScr
 
 /**
  * B2, no route on this network: entered from A1's button, or raised over the step a missing route
- * stopped. Close goes back to where it was entered from. With the flag off, a saved attempt keeps
+ * stopped. Close leaves the sheet as its close button does. With the flag off, a saved attempt keeps
  * today's line.
  */
 export function UnavailableScreen({ screen, actions }: BackupScreenProps<"unavailable">) {
@@ -19,7 +19,7 @@ export function UnavailableScreen({ screen, actions }: BackupScreenProps<"unavai
       primary={{
         label: copy.close,
         style: "plain",
-        onClick: () => (screen.under ? actions.dismiss() : actions.start()),
+        onClick: () => actions.close?.(),
         testId: "backup-unavailable-close",
       }}
     />

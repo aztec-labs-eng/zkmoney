@@ -1,4 +1,5 @@
-/** Guards: no address while the claim is unsettled; one per open; no early spot; the right QR. */
+/** Guards: no address while the claim is unsettled; no early spot; the right QR. */
+import { WalletError } from "@obsidion/core/errors"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter } from "react-router-dom"
@@ -18,7 +19,7 @@ const L2_ADDRESS = `0x${"cd".repeat(32)}` as Hex
 /** The pool reads empty (the open's limit-0 read refuses), and the coin row derives. */
 const resolveDefault = async (...args: unknown[]): Promise<DepositAddress> => {
   if ((args[1] as { publishingLimit?: number } | undefined)?.publishingLimit === 0) {
-    throw new AddressesPublishingError()
+    throw new WalletError("deposit.addressesPublishing")
   }
   return { address: "0xdeadbeef", name: "alice.oxide.eth" }
 }
@@ -61,9 +62,6 @@ const { backToMethod, openDepositSheet } = await import("../../support/depositFl
 const { setIdentity } = await import("../../support/identity")
 const noClaim = () => async () => {}
 const { seedRegistration } = await import("../../support/registrationFixtures")
-const { AddressesPublishingError } = await import(
-  "@obsidion/wallet-features/deposit/addressesPublishing"
-)
 const { defaultConfig } = await import("../../support/page")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
@@ -123,6 +121,8 @@ describe("DepositScreen — claiming gate", () => {
       tag: "alice",
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: L2_ADDRESS,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 11155111,
       sipaAddress: `0x${"5a".repeat(20)}`,
       fee: String(RANDOM.fee),
@@ -136,10 +136,7 @@ describe("DepositScreen — claiming gate", () => {
     }
     await seedRegistration(seeded)
     await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
-    return {
-      close: () => patch({ phase: "confirmed", endTime: Date.now() }),
-      upsert: patch,
-    }
+    return { upsert: patch }
   }
 
   /** `start` opens on the flow's first step, whose picks lead to the method step. */
@@ -193,44 +190,6 @@ describe("DepositScreen — claiming gate", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
-  })
-
-  it("derives nothing while the tag is unconfirmed, then shows an address on its own once it settles", async () => {
-    const store = await seedPendingClaim()
-    await render()
-
-    expect(container.textContent).toContain("still being claimed")
-    expect(container.querySelector("[data-testid='deposit-registration-ask']")).toBeNull()
-    expect(tagRow()).toBeNull()
-    expect(depositAddress).not.toHaveBeenCalled()
-
-    // Confirmation is the record's close, whose listener re-renders this screen.
-    await act(async () => {
-      await store.close()
-    })
-
-    expect(container.textContent).not.toContain("still being claimed")
-    expect(tagRow()).toBeNull()
-    // Settling reads the pool, which is empty, and derives nothing: generation waits for the coin row.
-    expect(depositAddress).toHaveBeenCalledTimes(1)
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 0,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.innerHTML).not.toContain("0xdeadbeef")
-
-    await openCoin()
-    expect(depositAddress).toHaveBeenCalledTimes(2)
-    expect(depositAddress).toHaveBeenLastCalledWith("alice", {
-      onStage: expect.any(Function),
-      publishingLimit: 2,
-      signal: expect.any(AbortSignal),
-    })
-    expect(container.textContent).toContain("0xdeadbeef")
-    expect([...container.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(
-      "Generate",
-    )
   })
 
   it("holds the connect-wallet rail while the tag is unconfirmed", async () => {

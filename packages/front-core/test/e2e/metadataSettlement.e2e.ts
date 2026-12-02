@@ -472,7 +472,6 @@ describe.each(MODES)("metadata migration through the real relayer", (mode) => {
         rollupVersion: sandbox.rollupVersion,
         nameRegistry: d.nameRegistry,
         accountMetadataRegistry: d.accountMetadataRegistry,
-        sipaFactory: d.sipaFactory,
         l2Broadcaster: broadcasterAddress,
         plainWithdrawalExecutor: d.plainWithdrawalExecutor,
         ...sweep,

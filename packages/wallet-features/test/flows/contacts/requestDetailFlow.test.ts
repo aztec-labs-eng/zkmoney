@@ -19,10 +19,11 @@ function world(over: Partial<RequestDetailDeps> = {}) {
   let closed = 0
   let now = 10_000
   const seconds = memoryStore(now)
-  /** Moves the page's clock on, ticking its seconds as the page does. */
-  const pass = (ms: number) => {
+  /** Moves the page's clock on, ticking its seconds as the page does, and lets the beats it ends land. */
+  const pass = async (ms: number) => {
     now += ms
     seconds.set(Math.floor(now / 1000) * 1000)
+    await new Promise((resolve) => setTimeout(resolve, 0))
   }
   const deps: RequestDetailDeps = {
     requestId: ROW.id,
@@ -30,7 +31,7 @@ function world(over: Partial<RequestDetailDeps> = {}) {
     all: async () => [ROW],
     cancel: async () => true,
     platform: {
-      telemetry: { event: () => {}, failureCode: () => "unknown" },
+      telemetry: { event: () => {} },
       errors: { report: (error: unknown) => void reported.push(error) },
     } as unknown as RequestDetailDeps["platform"],
     clock: { now: () => now, seconds: seconds.readonly },
@@ -54,17 +55,15 @@ describe("the request detail sheet", () => {
     expect(w.closed()).toBe(1)
   })
 
-  it("closes on a failed read, and logs the failure under its code", async () => {
-    const failure = new Error("closed")
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  it("leaves a failed read's code in place of the row, and stays open", async () => {
     const all = async (): Promise<readonly PaymentRequest[]> => {
-      throw failure
+      throw new Error("closed")
     }
-    const w = await opened(world({ all }))
+    const w = world({ all })
+    w.flow.start(w.shown.signal)
+    await vi.waitFor(() => expect(w.flow.state.get().failure).toBe("unknown"))
     expect(w.flow.state.get().row).toBeUndefined()
-    expect(w.closed()).toBe(1)
-    expect(warn).toHaveBeenCalledWith("[unknown]", failure)
-    warn.mockRestore()
+    expect(w.closed()).toBe(0)
   })
 
   it("closes nothing for a row that loads after the sheet went", async () => {
@@ -81,12 +80,12 @@ describe("the request detail sheet", () => {
       w.flow.confirm()
       await w.flow.cancel()
       expect(w.flow.state.get()).toMatchObject({ step: "cancelled", busy: false })
-      w.pass(1000)
+      await w.pass(1000)
       expect(w.closed()).toBe(0)
       if (leaves) w.shown.abort()
-      w.pass(1000)
+      await w.pass(1000)
       expect(w.closed()).toBe(leaves ? 0 : 1)
-      w.pass(1000)
+      await w.pass(1000)
       expect(w.closed()).toBe(leaves ? 0 : 1)
     }
   })

@@ -191,6 +191,8 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       onL1(lastL1, json)
     case ("storeKey", _):
       answer(replyHandler) { try await StoreKey.read() }
+    case ("app", _):
+      answer(replyHandler) { try AppVersion.bundled.json() }
     case ("forgetStoreKey", _):
       do {
         try StoreKey.forget()

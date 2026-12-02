@@ -36,5 +36,9 @@ export function splitCents(figure: string): { whole: string; cents: string } {
 export const decimalText = (value: bigint) =>
   `${value / 100n}.${String(value % 100n).padStart(2, "0")}`
 
+/** `$0.11` for a fee of 0.1049: rounded up to the cent, so a fee never reads as less than it is. */
+export const feeDollars = (atomic: string, decimals: number) =>
+  dollars(String(BigInt(atomic) + tenTo(Math.max(decimals - 2, 0)) - 1n), decimals)
+
 /** The balance as an amount field takes it, for MAX. */
 export const maxAmount = (atomic: string, decimals: number) => decimalText(cents(atomic, decimals))

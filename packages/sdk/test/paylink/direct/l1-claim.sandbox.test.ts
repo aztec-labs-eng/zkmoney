@@ -103,7 +103,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
       senderAccount,
       tokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -124,7 +123,6 @@ describe("PaylinkDirect: claim_to_l1", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       sandbox.teeSigner,
     )
   }, 600_000)

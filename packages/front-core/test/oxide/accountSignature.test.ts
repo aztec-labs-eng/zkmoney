@@ -70,7 +70,7 @@ describe("account signatures", () => {
           readAuthKeys: async () => [{ key: { ...key, qx: auth.r }, metadata: "0x" }],
         },
       }),
-    ).rejects.toThrow("not installed")
+    ).rejects.toMatchObject({ code: "recovery.passkeyNotInstalled" })
     expect(sign).not.toHaveBeenCalled()
   })
 
@@ -113,7 +113,7 @@ describe("passkey-only account signatures", () => {
           passkey: { key, sign },
           reader: { getCode: async () => code as Hex, readAuthKeys: async () => [] },
         }),
-      ).rejects.toThrow("Finish setting up your account's passkey, then try again")
+      ).rejects.toMatchObject({ code: "account.passkeyUnset" })
       expect(sign).not.toHaveBeenCalled()
     },
   )
@@ -137,12 +137,12 @@ describe("passkey-only account signatures", () => {
   it("refuses a missing or uninstalled passkey", async () => {
     const sign = vi.fn(async () => auth)
     const reader = installed([{ key: { ...key, qx: auth.r }, metadata: "0x" }])
-    await expect(signAccountDigestWithPasskey({ account, hash, chainId, reader })).rejects.toThrow(
-      "Unlock the installed account passkey",
-    )
+    await expect(
+      signAccountDigestWithPasskey({ account, hash, chainId, reader }),
+    ).rejects.toMatchObject({ code: "account.passkeyLocked" })
     await expect(
       signAccountDigestWithPasskey({ account, hash, chainId, passkey: { key, sign }, reader }),
-    ).rejects.toThrow("not installed")
+    ).rejects.toMatchObject({ code: "recovery.passkeyNotInstalled" })
     expect(sign).not.toHaveBeenCalled()
   })
 })

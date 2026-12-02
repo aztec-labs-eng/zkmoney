@@ -8,6 +8,7 @@ import {
   type SipaDeposit,
 } from "@obsidion/front-core/headless"
 import type { PersistedRotation } from "@obsidion/sdk"
+import type { SipaGeneration } from "@obsidion/core/types"
 import type { Address } from "viem"
 import { oweRotationBroadcast, type RotationSession } from "../broadcasts/rotationBroadcastExecutor"
 
@@ -21,7 +22,8 @@ export interface RotationDepositInput {
   /** The wallet's network, stamped on the deposit record. */
   networkId: string
   token: Address
-  sipaFactory: Address
+  /** The deployment's SIPA sets, the current one first. */
+  generations: readonly SipaGeneration[]
   /** The factory that predicts the account from its bootstrap key. */
   accountFactory: Address
 }

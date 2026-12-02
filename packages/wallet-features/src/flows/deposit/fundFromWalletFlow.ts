@@ -1,6 +1,5 @@
 /** The send-from-wallet sheet's flow: Send switches the wallet's chain when it must, then transfers. */
 import type { Address, Hex } from "viem"
-import type { Pace } from "@obsidion/core/cadence"
 import {
   isHoldRefusal,
   memoryStore,
@@ -10,16 +9,19 @@ import {
   type DepositTokenOption,
   saveSendingWallet,
   type SavedWallets,
-  InsufficientL1BalanceError,
   type L1TokenBalance,
-  WalletPromptOpenError,
   type L1Wallet,
   type PlatformErrors,
   type WalletPlatform,
   type WalletPrompt,
   type WalletPromptToken,
   amountBucket,
+  clockPasses,
+  l1TokenBalance,
+  lapTimer,
+  WalletError,
 } from "@obsidion/front-core/headless"
+import { failureCode } from "../../failureCode"
 import { browserSubmission, holdEnds, type FundDepositParams } from "./fundDeposit"
 import { isFundingRefusal, runFundingPreflight, UNKNOWN_CAPACITY } from "./fundingPreflight"
 import {
@@ -78,7 +80,8 @@ export interface FundDeps {
   /** Where the sheet reports, and how the wallet's and the helper page's failures read. */
   platform: Pick<WalletPlatform, "telemetry" | "errors" | "l1" | "l1Wallet">
   walletPrompt: WalletPrompt
-  pace: Pace
+  /** The page's seconds clock, which the chain switch's wait reads. */
+  seconds: ReadonlyStore<number>
   now: () => number
   /** The chain the transfer is sent on. */
   chainId: number
@@ -104,7 +107,7 @@ export interface FundFlow {
 }
 
 export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow {
-  const { l1Wallet, platform, walletPrompt: prompt, pace, now, chainId } = deps
+  const { l1Wallet, platform, walletPrompt: prompt, seconds, now, chainId } = deps
   const { telemetry } = platform
   const report = deps.report ?? platform.errors.report
   const state = memoryStore<FundState>(fundStart(deps.start, deps.fee))
@@ -119,9 +122,7 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     const quit = () => waiting.abort()
     ended.addEventListener("abort", quit)
     check()
-    const deadline = now() + SWITCH_WAIT_MS
-    while (!waiting.signal.aborted && now() < deadline)
-      await pace.wait(deadline - now(), waiting.signal)
+    await clockPasses(seconds, now() + SWITCH_WAIT_MS, waiting.signal)
     off()
     ended.removeEventListener("abort", quit)
     return l1Wallet.view.get().chainId === chainId
@@ -132,10 +133,10 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
     const { canSubmit, transfer, deposit, token, payee, capacity } = inputs
     if (!canSubmit || !transfer || transfer.admission.problem) return
     if (prompt.openElsewhere()) {
-      return dispatch({ type: "failed", at: "ready", note: { error: new WalletPromptOpenError() } })
+      return dispatch({ type: "failed", at: "ready", note: { code: "wallet.promptOpen" } })
     }
     dispatch({ type: "depositing", from: inputs.account })
-    const elapsed = telemetry.lapTimer()
+    const elapsed = lapTimer(now)
     // Once the transfer is broadcast the caller owns the UI; this sheet is gone.
     let submitted = false
     let approving: string | undefined
@@ -200,20 +201,25 @@ export function openFundFlow(deps: FundDeps, latest: () => FundInputs): FundFlow
         ...(inputs.target === "registration" && { registration: true }),
       })
     } catch (e) {
-      if (e instanceof WalletPromptOpenError)
-        return dispatch({ type: "failed", at: "ready", note: { error: e } })
+      if (e instanceof WalletError && e.code === "wallet.promptOpen")
+        return dispatch({ type: "failed", at: "ready", note: { code: e.code } })
       if (approving && !submitted && holdEnds(approving, e, platform))
         latest().onNotApproved(approving)
       if (!submitted && (prompt.cancelled(request) || platform.l1Wallet.isRejection(e)))
         return dispatch({ type: "failed", at: "ready" })
-      telemetry.event("action_failed", { action: "deposit:send", code: telemetry.failureCode(e) })
+      telemetry.event("action_failed", { action: "deposit:send", code: failureCode(e) })
       if (submitted) {
         latest().onSendFailed()
         return report(e, "deposit:confirm")
       }
-      if (e instanceof InsufficientL1BalanceError) {
-        const shortfall = { balance: e.balance, over: inputs.balance }
-        return dispatch({ type: "failed", at: "form", shortfall })
+      if (e instanceof WalletError && e.code === "deposit.insufficientBalance") {
+        const { raw, symbol, decimals } = e.data!
+        const balance = l1TokenBalance(BigInt(raw), Number(decimals), symbol)
+        return dispatch({
+          type: "failed",
+          at: "form",
+          shortfall: { balance, over: inputs.balance },
+        })
       }
       // Stopped before any transfer: the form shows why.
       if (isHoldRefusal(e)) return dispatch({ type: "failed", at: "form", note: { code: e.code } })

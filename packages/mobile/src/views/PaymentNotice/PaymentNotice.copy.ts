@@ -1,4 +1,4 @@
-/** `{amount}` is dollars and `{tag}` a tag with its @. */
+/** `{amount}` is dollars and `{tag}` a tag with its @, or a withdrawal's short address. */
 export const copy = {
   beat: { proving: "Proving privately…", sending: "Sending…" },
   sent: "Sent to {tag}",

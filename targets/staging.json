@@ -46,6 +46,7 @@
     "allowAccountsAdoption": true,
     "allowUnprofitableRelayer": true,
     "sharedSeeds": false,
+    "globalMetricsEnabled": true,
     "bridgeSite": "https://v6-stg.staging.oxide.zk.money/v6/v6-staging/"
   }
 }

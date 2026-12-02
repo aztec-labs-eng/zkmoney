@@ -52,9 +52,6 @@ vi.mock("../../../../src/errors/errorModal", () => ({
   showReportableError: h.report,
   showErrorModal: vi.fn(),
 }))
-vi.mock("../../../../src/ui/parts/hooks", () => ({
-  useCopy: () => ({ copied: false, copy: vi.fn() }),
-}))
 vi.mock("@obsidion/web-ds", () => ({
   Icon: ({ name }: { name: string }) => <span data-testid={`icon-${name}`} />,
   Spinner: () => <span data-testid="spinner" />,
@@ -137,6 +134,8 @@ function fundingStore() {
     }),
     policy: { maxHeadAgeMs: Infinity },
     query: testQuery(),
+    // The page's clock, which follows faked time.
+    now: () => Date.now(),
   })
 }
 
@@ -202,7 +201,7 @@ beforeEach(async () => {
   document.body.appendChild(el)
   root = pageRoot(el)
   void render()
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
 })
 afterEach(async () => {
   vi.useRealTimers()
@@ -215,9 +214,10 @@ afterEach(async () => {
 it("offers a way back after 30 seconds; Cancel closes the sheet and holds the row until the wallet answers", async () => {
   const held = atPrompt()
   await confirm()
-  await act(async () => vi.advanceTimersByTime(29_999))
+  // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+  await act(async () => vi.advanceTimersByTime(30_000))
   expect(note()).toBeNull()
-  await act(async () => vi.advanceTimersByTime(1))
+  await act(async () => vi.advanceTimersByTime(1_000))
   expect(el.querySelector("dialog")).not.toBeNull()
   expect(note()!.textContent).toContain("Still waiting for Rainbow.")
   await cancel()

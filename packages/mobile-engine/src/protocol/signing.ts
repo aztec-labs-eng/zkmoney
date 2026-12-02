@@ -10,6 +10,9 @@ import type { EngineMethod, EngineRequests } from "../protocol"
 export const signedRequests = {
   send: true,
   createPaylink: true,
+  claimPaylink: true,
+  cancelPaylink: true,
+  withdraw: true,
   recoverDeposit: true,
 } as const satisfies {
   [M in EngineMethod]?: true | Extract<EngineRequests[M]["params"], { action: string }>["action"]

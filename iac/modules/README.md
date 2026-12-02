@@ -36,7 +36,6 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `config-service` | Private S3 + CloudFront for `profiles/<generation>/*.json` |
 | `web-wallet` | Wallet bucket, distribution, viewer functions, basic-auth KeyValueStore, svc proxy Lambda, staging preview distribution |
 | `web-wallet/preview-host` | The prod-backed preview host for `*.preview.zk.money` (staging) |
-| [`cloud-console-reader`](app-tier/modules/cloud-console-reader/README.md) | Deprecated. IAM role and KMS key so the cloud console can read one tier's error reports |
 
 ## oxide-periphery
 
@@ -51,7 +50,6 @@ Arrows only point down. Nothing outside `app-tier` uses `app-tier/modules/*` (bo
 | `cloudfront-origin` | CloudFront in front of an HTTPS origin, with cache and header-forwarding policies | `origin_domain_name`, `aliases`, `forward_headers`, `origin_custom_headers`, `web_acl_arn`, `cache_ttl` | app-tier (account-service, zkmoney-api) |
 | `ecr-repo` | ECR repo with a lifecycle policy, immutable by default | `name`, `keep_image_count`, `image_tag_mutability` | app-tier, oxide-periphery |
 | [`ecs-service`](lib/ecs-service/README.md) | One Fargate HTTP service behind the ALB | `name`, `image`, `container_port`, `listener_rule`, `runtime_secret_arns` | app-tier |
-| `eventbridge-cron-task` | Scheduled one-shot Fargate task (EventBridge Scheduler) | `name`, `image`, `command`, `schedule_expression` | No active consumers |
 | `geo-policy` | Nothing; outputs the blocked countries and regions | none | app-tier WAFs |
 | `github-oidc-role` | IAM role GitHub Actions can assume through OIDC | `role_name`, `repo`, `sub_claim_prefix`, `allowed_refs`, policies, boundary | `accounts/*`, `zkmoney-app` |
 | `kms-signing-key` | secp256k1 signing key, AWS-generated or BYOK; key policy grants the account root only | `name`, `byok` | app-tier (domain owner) |

@@ -22,13 +22,18 @@ import { debugText, failureWords } from "../../logic/failure/failure"
 import { fill } from "../../logic/fill/fill"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
 import type { SignInRoute } from "../../logic/passkey/passkey"
-import type { WalletSheet } from "../../logic/walletFirst/walletFirst"
+import type { Reports } from "../../logic/report/report"
+import type { KeptMissed, WalletSheet } from "../../logic/walletFirst/walletFirst"
+import { AccountRow } from "../AccountRow/AccountRow"
 import { copy as failureCopy } from "../FailureMessage/FailureMessage.copy"
 import { Debug, FailureMessage } from "../FailureMessage/FailureMessage"
+import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./WayInSheet.copy"
 
 interface Props {
   sheet: WalletSheet
+  /** The failures the person reported, for Report under a failure the sheet shows. */
+  reports: Reports
   /** Absent when this build cannot sign in. */
   route?: SignInRoute["kind"]
   /** The last sign-out could not delete the account's data. */
@@ -39,8 +44,14 @@ interface Props {
   onUnlock(): void
   /** Logs in with any passkey of the domain, another device's included. */
   onAnotherPasskey(): void
-  /** Forgets the remembered account, so the phone greets nobody. */
-  onForget(): void
+  /** Opens a remembered account: with Face ID for the one the phone kept, else with its passkey. */
+  onOpen(tag: string): void
+  /** Removes a remembered account from the phone, once the person said yes. */
+  onRemove(tag: string): void
+  /** Opens the sign-up. */
+  onCreate(): void
+  /** Closes the first-run sheet to a guest's Wallet. */
+  onGuest(): void
   /** Answers the page's ask for the account's @tag with what the person typed. */
   onConfirmTag(typed: string): Promise<unknown>
   /** Ends the sign-in that asks for the @tag. */
@@ -93,53 +104,104 @@ function TagForm({
 }
 
 /**
- * The app's own sheet over Wallet, for a way in that waits on the person: the remembered account's
- * Welcome back, a passkey that opens no wallet, the @tag a passkey doesn't carry, and a first run's
- * log in and sign-up.
+ * The app's own sheet over Wallet, for a way in that waits on the person: the accounts the phone
+ * remembers, a new account's Welcome back, a passkey that opens no wallet, the @tag a passkey
+ * doesn't carry, and a first run's log in and sign-up.
  */
 export function WayInSheet({
-  sheet,
+  sheet: asked,
+  reports,
   route,
   dataStayed,
   onLogIn,
   onUnlock,
   onAnotherPasskey,
-  onForget,
+  onOpen,
+  onRemove,
+  onCreate,
+  onGuest,
   onConfirmTag,
   onCancelTag,
   onDemo,
 }: Props) {
   const held = useRef(false)
+  /** The account whose Remove a swipe shows. */
+  const [swiped, setSwiped] = useState<string>()
+  /** The person chose another account on a one-account Welcome back. */
+  const [elsewhere, setElsewhere] = useState(false)
+  /** Welcome back gives way to the first run's Log in and Create an account, until it closes. */
+  const left = elsewhere && asked.kind === "welcomeBack" && !asked.registering
+  const sheet: WalletSheet = left
+    ? { kind: "firstRun", closed: asked.closed, ...(asked.failure && { failure: asked.failure }) }
+    : asked
   const off = !route
   const note = route === "recorded" ? copy.testPasskey : route ? undefined : copy.unavailable
-  const create = () => Alert.alert(copy.signUp.title, copy.signUp.body)
-  const notYou = (tag: string) =>
-    Alert.alert(fill(copy.notYou.title, { tag }), fill(copy.notYou.body, { tag }), [
-      { text: copy.create, onPress: create },
-      { text: fill(copy.notYou.forget, { tag }), style: "destructive", onPress: onForget },
-      { text: copy.notYou.cancel, style: "cancel" },
+  const remove = (tag: string) =>
+    Alert.alert(fill(copy.remove.title, { tag }), fill(copy.remove.body, { tag }), [
+      { text: copy.remove.cancel, style: "cancel", onPress: () => setSwiped(undefined) },
+      {
+        text: copy.remove.confirm,
+        style: "destructive",
+        onPress: () => {
+          setSwiped(undefined)
+          onRemove(tag)
+        },
+      },
     ])
+  /** A line under the title once Face ID or a fingerprint didn't open the account the phone kept. */
+  const unlockLine = (unlock: KeptMissed) =>
+    unlock.kind === "cancelled" ? copy.unlockLine[unlock.method] : copy.relearnLine[unlock.method]
   const links = (...buttons: ReactNode[]) => <View style={styles.links}>{buttons}</View>
   let head: ReactNode
   let actions: ReactNode
   let failure: EngineFailure | undefined
   let closed = false
   let legal = false
+  let close: (() => void) | undefined
   switch (sheet.kind) {
+    case "accounts": {
+      const { tags, unlock } = sheet
+      head = (
+        <SheetHead
+          title={copy.accounts.title}
+          subtitle={unlock ? unlockLine(unlock) : copy.accounts.line}
+        />
+      )
+      actions = (
+        <>
+          <View>
+            {tags.map((tag) => (
+              <AccountRow
+                key={tag}
+                tag={tag}
+                open={swiped === tag}
+                onOpen={() => {
+                  setSwiped(undefined)
+                  if (!off) onOpen(tag)
+                }}
+                onSwipe={(open) => setSwiped(open ? tag : undefined)}
+                onRemove={() => remove(tag)}
+              />
+            ))}
+          </View>
+          {links(
+            <TextButton key="another" label={copy.accounts.another} onPress={onAnotherPasskey} />,
+            <TextButton key="create" label={copy.create} onPress={onCreate} />,
+          )}
+        </>
+      )
+      failure = sheet.failure
+      closed = sheet.closed
+      break
+    }
     case "welcomeBack": {
-      const { tag, unlock } = sheet
+      const { tag, unlock, registering } = sheet
       const again = unlock?.kind === "cancelled"
       head = (
         <SheetHead
           mark={<Avatar name={tag} size={size.sheetAvatar} />}
           title={fill(copy.welcomeBack, { tag })}
-          subtitle={
-            !unlock
-              ? copy.logInLine
-              : again
-                ? copy.unlockLine[unlock.method]
-                : copy.relearnLine[unlock.method]
-          }
+          subtitle={!unlock ? copy.logInLine : unlockLine(unlock)}
         />
       )
       actions = (
@@ -152,8 +214,15 @@ export function WayInSheet({
             onPress={onLogIn}
           />
           {links(
-            <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />,
-            <TextButton key="not" label={fill(copy.notYou.label, { tag })} onPress={() => notYou(tag)} />,
+            registering ? (
+              <TextButton key="another" label={copy.anotherPasskey} onPress={onAnotherPasskey} />
+            ) : (
+              <TextButton
+                key="elsewhere"
+                label={copy.accounts.another}
+                onPress={() => setElsewhere(true)}
+              />
+            ),
           )}
         </>
       )
@@ -177,32 +246,45 @@ export function WayInSheet({
             tag ? (
               <TextButton key="as" label={fill(copy.logInAs, { tag })} onPress={onLogIn} />
             ) : (
-              <TextButton key="create" label={copy.create} onPress={create} />
+              <TextButton key="create" label={copy.create} onPress={onCreate} />
             ),
           )}
           <Debug text={debugText(sheet.failure)} />
+          {sheet.failure.report && (
+            <View style={styles.centered}>
+              <ReportAction
+                failure={sheet.failure}
+                title={failureWords(sheet.failure, failureCopy)}
+                reports={reports}
+              />
+            </View>
+          )}
         </>
       )
       break
     }
-    case "firstRun":
+    case "firstRun": {
+      const away = left ? () => setElsewhere(false) : onGuest
+      close = away
       head = (
         <SheetHead
           mark={<BrandTile size={size.sheetAvatar} />}
           title={copy.title}
           subtitle={copy.lead}
+          onClose={away}
         />
       )
       actions = (
         <>
-          <Button title={copy.logIn} isDisabled={off} onPress={onLogIn} />
-          <Button buttonStyle="secondary" title={copy.create} onPress={create} />
+          <Button title={copy.logIn} isDisabled={off} onPress={left ? onAnotherPasskey : onLogIn} />
+          <Button buttonStyle="secondary" title={copy.create} onPress={onCreate} />
         </>
       )
       failure = sheet.failure
       closed = sheet.closed
       legal = true
       break
+    }
     case "noPasskey":
       head = (
         <SheetHead
@@ -213,7 +295,7 @@ export function WayInSheet({
       )
       actions = (
         <>
-          <Button title={copy.create} onPress={create} />
+          <Button title={copy.create} onPress={onCreate} />
           <Button
             buttonStyle="secondary"
             title={copy.otherDevice}
@@ -238,7 +320,7 @@ export function WayInSheet({
       break
   }
   return (
-    <Sheet>
+    <Sheet onClose={close}>
       {onDemo && DEMO_ENTRY.kind === "hold" ? (
         // Nothing shows the hold: the App Review notes describe it. The phone taps once when the
         // hold registers, and the demo opens as the finger lifts: a sheet taken down under a touch
@@ -269,7 +351,7 @@ export function WayInSheet({
           </Text>
         )}
         {failure ? (
-          <FailureMessage failure={failure} style={styles.centered} />
+          <FailureMessage failure={failure} reports={reports} style={styles.centered} />
         ) : (
           dataStayed && (
             <View style={styles.centered}>
@@ -277,6 +359,7 @@ export function WayInSheet({
                 {copy.dataStayed}
               </Announced>
               <Debug text={debugText(dataStayed)} />
+              <ReportAction failure={dataStayed} title={copy.dataStayed} reports={reports} />
             </View>
           )
         )}
@@ -301,5 +384,5 @@ export function WayInSheet({
 const styles = StyleSheet.create({
   actions: { gap: space[12] },
   links: { flexDirection: "row", justifyContent: "center", flexWrap: "wrap", gap: space[12] },
-  centered: { alignItems: "center" },
+  centered: { alignItems: "center", gap: space[4] },
 })

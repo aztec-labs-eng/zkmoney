@@ -4,7 +4,6 @@
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Pace } from "@obsidion/core/cadence"
-import type { ErrorCode } from "@obsidion/core/errors"
 import type {
   PasskeyChoice,
   PasskeyCreation,
@@ -29,9 +28,7 @@ import type {
   RecoveryMetadata,
 } from "@obsidion/sdk"
 import type { Address, Chain, Hex, PublicClient, WalletClient } from "viem"
-import type { RequestBroadcaster } from "../../xmtp/RequestBroadcaster"
 import type { AccountRecord } from "../account/account"
-import type { ProofSealer } from "../account/zkJwtProofs"
 import type { IdentityView, WalletIdentity } from "../account/identity"
 import {
   contractServiceFactory,
@@ -40,8 +37,10 @@ import {
 } from "../runtime/contractService"
 import { createProver, type Prover } from "../runtime/prover"
 import { queries, type QueryFactory } from "../runtime/query"
+import type { Task } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import { createPageWallet, type PageWallet } from "../runtime/wallet"
+import { openPageTasks, stopPageWallet } from "./pageLeave"
 import { createClock } from "../store/clock"
 import { openDatabase, type Database, type DatabaseBackend, type Write } from "../store/database"
 import { memoryStore, type ReadonlyStore, type Store } from "../store/store"
@@ -49,13 +48,11 @@ import { createTurn, type Turn } from "../store/turns"
 import type { Namespace, Session, SessionParts } from "../session/session"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 import type { frontAskRules } from "../registration/askRules"
-import type { IZkJwtProver } from "../../core/services/zkJwt"
 import type { RecoveredCandidates } from "../../core/services/resolveRecoveredMsk"
 import type { InstalledPasskey } from "../../oxide/passkeyCredentialByTag"
 import type { PrimedReads } from "../../oxide/chainFacts"
 import type { RetiredDatabase } from "../../core/migration/historicActivityImport"
 import type { IStorageAdapter } from "../../core/storages/adapter"
-import type { KnownDerivedKeyDomain } from "../../core/storages/derived-key-domains"
 import type { OxideIdentityDeps } from "../../oxide/oxideIdentityGeneration"
 import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
@@ -159,6 +156,8 @@ export interface PasskeyPolicy<
   backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
   /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
   securityKeyWithoutPrf(error: unknown): boolean
+  /** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
+  sameManagerRefused(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
   /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
@@ -201,13 +200,16 @@ export interface PasskeyPolicy<
 }
 
 /** The front's session holder, and its storage of the session a sign-out ends. */
+/** `SessionHolder.saveIdentity`'s stage for a save with nothing to write beside the identity. */
+export const STAGE_NOTHING = async (_w: Write): Promise<void> => {}
+
 export interface SessionHolder {
   /** The namespace the device's pointers name: where the session's identity is saved. */
   activeNamespace(device: ReadonlyStore<unknown>): Namespace
   /** Stops the open session's tasks. */
   stopSession(): void
   /** Removes the session from every other rollup's database, and any copy an older build left. */
-  clearSessionEverywhere(rollupVersion: string): Promise<void>
+  clearSessionEverywhere(): Promise<void>
   /** Stages the device's session as signed out: the cached key alone when the pointers stay. */
   stageSignedOutKeys(w: Write, keepPointers: boolean): void
   /** The session over `account` that a sign-in hands off to: the page makes it current. */
@@ -218,10 +220,15 @@ export interface SessionHolder {
   stillCommitted(session: CommittedSession): boolean
   /** Whether the device committed an account this page does not serve. */
   servesAnotherAccount(device: ReadonlyStore<unknown>): boolean
-  /** Saves the committed account's identity; it stops once `stillOwns` says the page moved on. */
+  /**
+   * Saves the committed account's identity; it stops once `stillOwns` says the page moved on.
+   * `stage` writes in the identity's transaction, on the committed namespace's database: a front
+   * that drops it drops every rotation mark, so each caller names it, `STAGE_NOTHING` included.
+   */
   saveIdentity(
     page: Session["page"],
     identity: WalletIdentity,
+    stage: (w: Write) => Promise<void>,
     stillOwns?: () => boolean,
   ): Promise<void>
   /**
@@ -269,9 +276,19 @@ export type OpenSourceChain = (
   historic: OxideEnvTuple,
 ) => Promise<SourceChain>
 
-/** The keys a retired rollup's account opens under: the session's secret key and passkey provider. */
-export interface SourceChainKeys extends Pick<AlphaAuthService, "getSecretKey"> {
+/**
+ * The keys a retired rollup's account opens under: the session's secret key and passkey provider,
+ * and the account's record with a provider for its root passkey, since an older network's account
+ * derives from the identity's root key, whichever passkey the session holds.
+ */
+export interface SourceChainKeys {
   sessionKeys(): Promise<{ secretKey: Fr; authProvider: AlphaAuthProvider } | undefined>
+  accountRecord(l2Address: string): Promise<RecoveryMetadata | undefined>
+  providerFor(passkey: {
+    credentialId: string
+    pubkeyHex: string
+    passkeys: readonly string[]
+  }): AlphaAuthProvider
 }
 
 /** Where the front goes when the wallet leaves the page. */
@@ -360,14 +377,6 @@ export interface PlatformErrors {
   words(error: unknown): string | undefined
 }
 
-/** How the front sends a payment request between contacts. */
-export interface PlatformMessaging {
-  /** A broadcaster over the front's live sender, or null while it cannot send. */
-  broadcaster(): RequestBroadcaster | null
-  /** The code a send fails with while the front cannot send. */
-  unavailableCode(): ErrorCode
-}
-
 /** An analytics event's properties: flat values only. */
 export type TelemetryProps = Record<string, string | number | boolean | undefined>
 
@@ -385,14 +394,10 @@ export interface PlatformTelemetry {
   paylinkEvent(event: PaylinkLifecycleEvent): void
   /** Reports the first page a visitor with no account sees in a tab, once per tab. */
   landing(page: string): void
-  /** The analytics code a failure reports under. */
-  failureCode(error: unknown): string
   /** True the first time this tab asks for `name`, and false after. */
   firstInTab(name: string): boolean
   /** True the first time this page asks for `key`, and false after. */
   firstInPage(key: string): boolean
-  /** A stopwatch: each call returns the milliseconds since the last, or since it started. */
-  lapTimer(): () => number
   /** Names the flow the passkey signatures report under until the returned release runs. */
   signingFlow(flow: string): () => void
   /**
@@ -411,32 +416,7 @@ export interface GoldenTicketProver {
 
 /** The circuits the front proves in its own runtime. */
 export interface PlatformProvers {
-  /** An email-locked payment link's zkJWT. */
-  zkJwt: IZkJwtProver
   goldenTicket: GoldenTicketProver
-}
-
-/** How the front signs the user in with Google for an ID token. */
-export interface GoogleSignIn {
-  /**
-   * Google's ID token for the account the user picks, its `nonce` claim set to `nonce`.
-   * `loginHint` pre-selects an account; the token is checked whichever account comes back.
-   * Rejects with {@link GoogleSignInCancelled} when the user backs out or `signal` aborts.
-   */
-  idToken(request: {
-    nonce: string
-    clientId: string
-    loginHint?: string
-    signal?: AbortSignal
-  }): Promise<string>
-}
-
-/** The sign-in ended without a token because the user backed out, not because anything failed. */
-export class GoogleSignInCancelled extends Error {
-  constructor() {
-    super("Google sign-in was cancelled")
-    this.name = "GoogleSignInCancelled"
-  }
 }
 
 /** A remembered account for the sign-in screen: a record that opens a wallet and names the tag it claimed. */
@@ -548,6 +528,12 @@ export interface IdentityMap<K = unknown> {
   ):
     | Pick<StoredRecoveryMetadata, "backupEligible" | "securityKey" | "backup" | "passkeySet">
     | undefined
+  /** The backup passkey the device's records keep for the account at `l2Address` under `rpId`. */
+  accountBackupFor(
+    map: string | null,
+    rpId: string,
+    l2Address: string,
+  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */
@@ -641,12 +627,16 @@ export type UnsettledRecovery = RecoveredCandidates & {
   pubkeyCandidates: readonly string[]
   /** Which device answered the first assertion; a key-settling second one never overwrites it. */
   observed?: Observation
+  /** The name the passkey's user handle carries, a hint for reading its account on L1. */
+  userHandle?: string
   /** `passkeys` is the account's whole key set when the caller read it beside `pubkey`. */
   settle: (
     pubkey?: string,
     attempt?: AbortSignal,
     passkeys?: readonly string[],
   ) => Promise<RecoverResult>
+  /** Settle against an account's installed keys, as `adoptAccountPasskey` does, with no new prompt. */
+  adopt: (account: AccountPasskeys) => Promise<RecoverResult>
 }
 
 export type BeginRecoveryResult = RecoverResult | UnsettledRecovery
@@ -698,6 +688,8 @@ export interface SignupAuth extends AlphaAuthService {
   useLaptopCreation(creation: PasskeyCreation, choice?: PasskeyChoice): void
   /** The credential this origin opens `l2Address`'s wallet with, if one was recorded. */
   rootCredentialId(l2Address?: string): Promise<string | undefined>
+  /** What this page's creation of the passkey learned of where it lives, before any record. */
+  createdFacts(credentialId: string): { securityKey: boolean; backupEligible?: boolean }
 }
 
 /** What the front's auth service puts on the errors a sign-in ends in. */
@@ -739,8 +731,6 @@ export interface LinkOrigins {
   origin: string
   /** Whether the zk.money apex routes short links. */
   linkHost: boolean
-  /** Whether this build opens and makes email-locked links. */
-  emailLocked: boolean
   /** E2e builds only: the seconds a new link's claim waits after its funding, in place of the default. */
   claimGraceSeconds?: bigint
   /** The origin a request link opens on, while the apex doesn't route short links. */
@@ -850,14 +840,7 @@ export interface WalletPlatform {
   startProver(): Promise<unknown>
   errors: PlatformErrors
   telemetry: PlatformTelemetry
-  messaging: PlatformMessaging
   provers: PlatformProvers
-  googleSignIn: GoogleSignIn
-  /** Seals an account's proofs under its key for `domain`, so only that account opens them. */
-  proofSealer(
-    auth: Pick<AlphaAuthService, "getDerivedKey">,
-    domain: KnownDerivedKeyDomain,
-  ): ProofSealer
   links: LinkOrigins
   identityMap: IdentityMap<SignInKey>
   authErrors: AuthErrors
@@ -883,6 +866,12 @@ export interface PageConfig extends PageIdentityConfig {
   contractServiceOptions: ContractServiceOptions
 }
 
+/**
+ * A page exit: `leaving` from its sign-out, `stopping` once that commits and the page's PXE stops,
+ * up to the reload, and `stuck` when that shutdown failed.
+ */
+export type Leaving = "no" | "leaving" | "stopping" | "stuck"
+
 /** The engine's page: every session it opens shares it. */
 export interface Page extends PageWallet {
   /** The host the page was built on: the capabilities that differ between fronts. */
@@ -900,7 +889,11 @@ export interface Page extends PageWallet {
   /** Wall time every 30 s, for selectors: request expiry, stuck clocks, elapsed waits. */
   wallClock: ReadonlyStore<number>
   /** Set by a page exit that writes its sign-out first: the gates hold until the page goes. */
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
+  /** The page's own tasks, which outlive every session: `leave` ends a page exit. */
+  tasks: { leave: Task }
+  /** Runs the page's task now, or after its run in flight. */
+  wake(task: Task): Promise<void>
   /** When this page became the active one: the interrupted-operations sweep ends what started before. */
   activeSince: Store<number>
   /** The one prover every proof of the page goes through: user flows go before background proofs. */
@@ -949,8 +942,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const contractService = openContractService({
     wallet: wallet.wallet,
     options: config.contractServiceOptions,
-    // Every sponsored rail here pays through the ClaimFPC, which each registers itself.
-    registerSponsorFpc: false,
   })
   const chain = openPageChain(
     config,
@@ -958,6 +949,7 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     config.contractServiceOptions.resolveClassArtifact,
     primed,
   )
+  const leaving = memoryStore<Leaving>("no")
   return {
     platform,
     database,
@@ -967,7 +959,16 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
-    leaving: memoryStore(false),
+    leaving,
+    ...openPageTasks({
+      database,
+      leaving,
+      stopPxe: () => stopPageWallet(wallet),
+      platform,
+      visible,
+      pace,
+      now,
+    }),
     // The host sets it once the page is the active one; until then the page's start stands.
     activeSince: memoryStore(platform.startedAt),
     prover: createProver({ now }),

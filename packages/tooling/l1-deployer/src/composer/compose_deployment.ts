@@ -16,11 +16,8 @@ import { createdContractName } from '../feature/feature_seed.js';
 import {
   type ForwardingTableReceipt,
   bridgeRole,
-  feeTokenRow,
   forwardingTableUnit,
-  readLiveRow,
   rowKeyPattern,
-  sameRow,
 } from '../forwarding_table/forwarding_table.js';
 import { deploymentAztecNode } from '../lib/aztec_node.js';
 import {
@@ -60,7 +57,14 @@ import {
 } from '../lib/unit_record.js';
 import type { DeploymentProof } from '../lib/unit_result.js';
 import { type AccountsReceipt, accountsUnit } from '../names/accounts.js';
-import { type NameCoreReceipt, nameCoreSeed, nameCoreUnit } from '../names/name_core.js';
+import {
+  type NameCoreReceipt,
+  nameCoreSeed,
+  nameCoreSipaFactories,
+  nameCoreTableRows,
+  nameCoreUnit,
+} from '../names/name_core.js';
+import { feeTokenRow, planRowWrites } from '../names/table_rows.js';
 import { type OperatorReceipt, operatorGatewayUrl, operatorUnit } from '../resolver/operator.js';
 import { deletedEntryValues } from './entry_diff.js';
 import { type ServingRelayer, servingRelayer } from './serving_relayer.js';
@@ -163,7 +167,9 @@ export type AppEntry = ChannelEntry & {
   accountMetadataRegistry: string;
   registrationController: string;
   namePortal: string;
-  sipaFactory: string;
+  depositSIPAFactory: string;
+  registrationSIPAFactory: string;
+  addPasskeySIPAFactory: string;
   sipaRecoveryProtocol: 'account';
   depositSIPAImplementation: string;
   registrationSIPAImplementation: string;
@@ -227,7 +233,7 @@ export function upgradeEntry<T extends Json>(value: T): T {
 }
 
 // One bridge of a request. A bridge deployment has one bridge under the role `bridge`; an app deployment has the
-// bridges of its forwarding-table rows, under `bridge:<key>`.
+// bridges of its rows, under `bridge:<key>`.
 export type RequestBridge = { key: string | null; ref: CatalogRef };
 
 export type ComposeRequest = {
@@ -275,7 +281,7 @@ export function requestRole(bridge: { key: string | null }): string {
 // a bridge deployment.
 export function smokeBridge(records: Records): BridgeRecords {
   if (!records.forwardingTable || !records.nameCore) return records.bridges[0]!;
-  const key = feeTokenRow(records.forwardingTable, nameCoreSeed(records.nameCore).feeTokenAddress);
+  const key = feeTokenRow(nameCoreTableRows(records.nameCore), nameCoreSeed(records.nameCore).feeTokenAddress);
   return records.bridges.find(item => item.key === key)!;
 }
 
@@ -444,30 +450,33 @@ export function resolveRecords(
     "forwarding-table reference is not the forwarding table's current revision",
   );
   requireCurrentRevision(store, operatorUnit, operator.id, request.operator, "operator reference is not the operator's current revision");
-  // name-core is bound to its accounts, and serves this exact table revision: it approved it and holds its subsidies.
+  // name-core is bound to its accounts, and its SIPA factories pin the table.
   requireSatisfied(nameCore.requires.accounts, request.accounts, accounts, 'name-core is bound to other accounts');
+  nameCoreSipaFactories(nameCore);
   requireSatisfied(
     nameCore.requires.forwardingTable,
     request.forwardingTable,
     forwardingTable,
-    'name-core serves another forwarding-table revision',
+    'the SIPA factories of name-core pin another forwarding table',
   );
   if (nameCore.requires.channel)
     requireSatisfied(nameCore.requires.channel, request.channel, channel, 'name-core is bound to another channel');
-  // The deployment's bridges are the table's rows.
+  // The deployment's bridges are the rows that name-core wrote on the table.
+  const tableRows = nameCoreTableRows(nameCore);
   const keys = bridges.map(item => item.key!).sort();
   requireValue(
-    JSON.stringify(keys) === JSON.stringify(Object.keys(forwardingTable.rows).sort()),
-    `the deployment's bridges (${keys.join(', ')}) are not the forwarding-table rows ` +
-      `(${Object.keys(forwardingTable.rows).sort().join(', ')})`,
+    JSON.stringify(keys) === JSON.stringify(Object.keys(tableRows).sort()),
+    `the deployment's bridges (${keys.join(', ')}) are not the forwarding-table rows of name-core ` +
+      `(${Object.keys(tableRows).sort().join(', ')})`,
   );
   for (const { key, ref, bridge, seed } of bridges) {
-    const row = forwardingTable.rows[key!]!;
-    requireSatisfied(forwardingTable.requires[bridgeRole(key!)], ref, bridge, `row ${key} serves another bridge than ${bridge.id}`);
+    const row = tableRows[key!]!;
+    requireSatisfied(nameCore.requires[bridgeRole(key!)], ref, bridge, `name-core binds another bridge than ${bridge.id} for row ${key}`);
+    requireValue(row.bridge === bridge.id, `row ${key} serves another bridge than ${bridge.id}`);
     requireValue(equalHex(row.portal, bridge.portal), `row ${key} routes to another Portal than ${bridge.id}`);
     requireValue(equalHex(row.token, seed.underlyingAddress), `row ${key} lists another token than the Portal holds`);
   }
-  feeTokenRow(forwardingTable, nameCoreSeed(nameCore).feeTokenAddress);
+  feeTokenRow(tableRows, nameCoreSeed(nameCore).feeTokenAddress);
   requireValue(equalHex(forwardingTable.rollupVersion, first.rollupVersion), 'the forwarding table is on another L2');
   // The operator configured its watcher from this exact name-core revision.
   requireSatisfied(operator.requires.nameCore, request.nameCore, nameCore, 'operator serves another name-core revision');
@@ -571,6 +580,7 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
   };
   if (!records.accounts || !records.nameCore || !records.forwardingTable || !records.operator) return channelEntry;
   const { accounts, nameCore, forwardingTable, operator } = records;
+  const sipaFactories = nameCoreSipaFactories(nameCore);
   const publicUrl = stringField(record(operator.runtime, 'operator runtime').public_url, 'resolver public URL', /^https:\/\/[^@]+$/);
   return {
     ...channelEntry,
@@ -578,11 +588,13 @@ export function buildEntry(records: Records, live: LiveState, meta: EntryMeta): 
     accountMetadataRegistry: accounts.contracts.accountMetadataRegistry,
     registrationController: nameCore.contracts.registrationController,
     namePortal: nameCore.contracts.namePortal,
-    sipaFactory: nameCore.contracts.sipaFactory,
+    depositSIPAFactory: sipaFactories.deposit,
+    registrationSIPAFactory: sipaFactories.registration,
+    addPasskeySIPAFactory: sipaFactories.add_passkey,
     sipaRecoveryProtocol: 'account',
-    depositSIPAImplementation: nameCore.contracts.depositSIPA,
-    registrationSIPAImplementation: nameCore.contracts.registrationSIPA,
-    addPasskeySIPAImplementation: nameCore.contracts.addPasskeySIPA ?? zeroAddress,
+    depositSIPAImplementation: nameCore.contracts.depositSIPA!,
+    registrationSIPAImplementation: nameCore.contracts.registrationSIPA!,
+    addPasskeySIPAImplementation: nameCore.contracts.addPasskeySIPA!,
     forwardingTable: forwardingTable.table,
     feeToken: nameCoreSeed(nameCore).feeTokenAddress,
     sipaResolver: nameCore.contracts.resolver,
@@ -899,7 +911,7 @@ async function liveChannel(records: Records, rpc: string, node: ReturnType<typeo
 }
 
 // The units whose contracts or entry a deposit resolves through. A funded smoke runs when one of them moves. A new
-// bridge moves the forwarding table, so the table stands for the bridges.
+// row moves name-core, and a new bridge for a listed row moves the forwarding table, so they stand for the bridges.
 const smokeRoles = ['accounts', 'nameCore', 'forwardingTable', 'operator'] as const;
 
 // The funded-deposit step of a smoke: `passed` carries the sweep evidence; `skipped` means the step has not been
@@ -1064,7 +1076,7 @@ export async function verifySmokeEvidence(records: Records, evidence: Json, rpc:
 // and the gateway still serves a proof the Resolver accepts. A smoke whose deposit step was skipped leaves the
 // entry with a warning until a later smoke passes it.
 async function liveFull(records: Records, rpc: string, smoke: Json | undefined, warnings: string[]): Promise<void> {
-  const { accounts, nameCore, forwardingTable, operator } = records;
+  const { accounts, nameCore, operator, forwardingTable } = records;
   const registry = accounts!.contracts.nameRegistry;
   requireEqual(call(rpc, registry, 'resolver()(address)'), nameCore!.contracts.resolver, 'NameRegistry resolver');
   requireEqual(
@@ -1086,18 +1098,13 @@ async function liveFull(records: Records, rpc: string, smoke: Json | undefined, 
       live.publicKey.y.toString() === operator!.entry.publicKey.y,
     'the live operator entry differs from the operator receipt',
   );
-  // The table is approved on the factory and still routes each row to the Portal its receipt recorded.
-  const table = forwardingTable!;
-  requireEqual(
-    call(rpc, nameCore!.contracts.sipaFactory, 'approvedTable(address)(bool)', [table.table]),
-    'true',
-    'forwarding-table approval',
+  // The table still routes each row that name-core wrote to its Portal, with the fees of name-core's factories.
+  const missing = await planRowWrites(
+    createPublicClient({ transport: http(rpc) }),
+    forwardingTable!.table as Address,
+    nameCoreTableRows(nameCore!),
   );
-  const client = createPublicClient({ transport: http(rpc) });
-  for (const [key, row] of Object.entries(table.rows)) {
-    const liveRow = await readLiveRow(client, table.table as Address, row.token as Address);
-    requireValue(sameRow(liveRow, { portal: row.portal, intents: row.intents }), `forwarding-table row ${key} moved on chain`);
-  }
+  requireValue(missing.length === 0, `forwarding-table rows ${missing.map(write => write.key).join(', ')} moved on chain`);
   await liveSmoke(records, rpc, smoke, warnings);
 }
 

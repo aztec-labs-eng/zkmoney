@@ -1,5 +1,6 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
+import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
@@ -19,31 +20,57 @@ import {
   usePalette,
 } from "@obsidion/mobile-ds"
 import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logic/activity/activity"
+import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
+import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import { copy } from "./TxDetailSheet.copy"
 
-/** A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status. */
+/**
+ * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
+ * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
+ * place.
+ */
 export function TxDetailSheet({
+  engine,
   item,
   onClose,
   contact,
   onRecover,
 }: {
+  engine: EngineClient
   item: ActivityItem
   onClose(): void
   /** Opens a stuck deposit's recovery. */
   onRecover?(): void
-  /** The counterparty's contact page, which their avatar opens; absent when there is none to open. */
-  contact?: { tag: string; open(): void }
+  /** The page its mark opens: the counterparty's, or the wallet a bridge moved funds with. */
+  contact?: { name: string; open(): void }
 }) {
+  const [cancelling, setCancelling] = useState(false)
+  const run = useCancelLink(engine, item)
+  // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
+  if (cancelling) {
+    return (
+      <Sheet onClose={run.closable ? onClose : undefined}>
+        <CancelLink
+          run={run}
+          item={item}
+          reports={engine.reports}
+          onKeep={() => setCancelling(false)}
+          onClose={onClose}
+        />
+      </Sheet>
+    )
+  }
   const now = Date.now()
   const head = sheetHead(item)
   const status = sheetStatus(item)
   const amount = figure(item)
   const { tx } = item
-  const date = item.pending ? copy.noValue : rowTime(item.ts, now)
+  // A bridge is dated from its L1 transfer or its burn, while it waits on the other side.
+  const dated = !item.pending || item.kind === "withdrawal" || item.kind === "deposit"
+  const date = dated ? rowTime(item.ts, now) : copy.noValue
   const hash: DetailItem = tx
     ? {
         label: copy.row.txHash,
@@ -85,6 +112,7 @@ export function TxDetailSheet({
   const recoverable =
     item.kind === "deposit" &&
     ((item.deposit.stage === "stuck" && !!item.deposit.exit) || item.deposit.stage === "recovering")
+  const cancellable = item.kind === "paylink" && item.cancellable
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
     onClose()
@@ -96,8 +124,9 @@ export function TxDetailSheet({
         subtitle={head.subtitle}
         mark={<Mark item={item} />}
         markAction={
-          contact && "name" in rowView(item).avatar
-            ? { label: fill(copy.openContact, { tag: contact.tag }), onPress: contact.open }
+          // A pending transfer's mark is a clock, not the person.
+          contact && (item.kind !== "transfer" || "name" in rowView(item).avatar)
+            ? { label: fill(copy.openContact, { name: contact.name }), onPress: contact.open }
             : undefined
         }
         onClose={onClose}
@@ -120,6 +149,9 @@ export function TxDetailSheet({
       )}
       {recoverable && onRecover && (
         <Button buttonStyle="gradient" title={copy.recover} onPress={onRecover} />
+      )}
+      {cancellable && (
+        <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
     </Sheet>
   )

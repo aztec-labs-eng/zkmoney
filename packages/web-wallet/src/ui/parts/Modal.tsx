@@ -12,7 +12,9 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from "react"
+import { createPortal } from "react-dom"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
+import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
@@ -59,25 +61,6 @@ function present(dialog: HTMLDialogElement, layers: DialogLayers) {
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
-}
-
-/**
- * Runs `then` once every finite animation under `el` whose target `pick` keeps has finished or been
- * canceled, and returns what cancels the wait. With none running, as under reduced motion, it runs
- * on the next microtask.
- */
-function afterAnimations(el: Element, pick: (target: Element) => boolean, then: () => void) {
-  let live = true
-  const running = (el.getAnimations?.({ subtree: true }) ?? []).filter((animation) => {
-    const effect = animation.effect as KeyframeEffect | null
-    return effect?.getTiming().iterations !== Infinity && !!effect?.target && pick(effect.target)
-  })
-  void Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
-    if (live) then()
-  })
-  return () => {
-    live = false
-  }
 }
 
 /**
@@ -215,7 +198,8 @@ function useDialogFocus() {
         opener.current.focus({ preventScroll: true })
     }
   }, [])
-  // Previous passive cleanups (including the menu) restore their opener before this capture.
+  // Earlier cleanups, and the layout effect that starts the menu's close, return focus to their
+  // openers before this capture.
   useDomEffect(() => {
     const dialog = overlay.current
     if (!dialog?.isConnected || closing.current) return
@@ -460,140 +444,140 @@ const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: redu
  * `leave`; the new card, its step hidden, resizes from the old size (`resize`); then its step plays
  * `enter`. Content that changes in place eases the card's height. Reduced motion swaps at once.
  */
-function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean) {
+function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: boolean, auto = true) {
   const card = useRef<HTMLElement | null>(null)
   const size = useRef<{ w: number; h: number } | null>(null)
   const detach = useRef<(() => void) | null>(null)
   const stop = useRef<(() => void) | null>(null)
-  function animate(el: HTMLElement): void {
-    if (stop.current) return
-    const prev = size.current?.h ?? null
-    el.style.height = ""
-    // Layout size, so the card's own open transform does not skew it.
-    const measured = layoutSize(el)
-    const next = measured.h || 0
-    // A closed dialog lays out nothing, so the card opens at its first real height.
-    size.current = next ? measured : null
-    if (prev === null || !next || Math.abs(next - prev) <= 1) return
-    if (reducedMotion()) return
-    el.style.overflow = "hidden"
-    el.style.height = `${prev}px`
-    void el.offsetHeight
-    el.style.transition = HEIGHT_TRANSITION
-    el.style.height = `${next}px`
-    let cancelEnd = () => {}
-    const clear = () => {
-      cancelEnd()
-      el.style.transition = ""
-      el.style.height = ""
-      el.style.overflow = ""
-      stop.current = null
-    }
-    // Content that changed mid-transition is caught up from where the card landed.
-    const done = () => {
-      clear()
-      if (el === card.current) animate(el)
-    }
-    cancelEnd = afterAnimations(el, own(el), done)
-    stop.current = clear
-  }
-  /**
-   * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
-   * dialog shows after this layout pass, so the wait starts with the card's first animation.
-   */
-  function open(next: HTMLElement) {
-    next.dataset.phase = "open"
-    const done = () => {
-      delete next.dataset.phase
-      stop.current = null
-      if (next === card.current) animate(next)
-    }
-    let cancel = () => {}
-    const shown = () => {
-      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), done)
-    }
-    next.addEventListener("animationstart", shown, { once: true })
-    stop.current = () => {
-      next.removeEventListener("animationstart", shown)
-      cancel()
-      delete next.dataset.phase
-      stop.current = null
-    }
-  }
-  function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
-    let cancel = () => {}
-    const enterDelay = (delay: string) => {
-      for (const child of Array.from(next.children))
-        (child as HTMLElement).style.animationDelay = delay
-    }
-    const unsize = () => {
-      next.style.transition = ""
-      next.style.width = ""
-      next.style.height = ""
-      next.style.overflow = ""
-    }
-    // The card keeps its measured height until the step has entered; a change meanwhile eases after.
-    const finish = () => {
-      delete next.dataset.phase
-      enterDelay("")
-      stop.current = null
-      next.style.transition = ""
-      next.style.width = ""
-      next.style.overflow = ""
-      if (next === card.current) animate(next)
-      else next.style.height = ""
-    }
-    const enter = (height: number) => {
-      next.style.transition = ""
-      next.style.width = ""
-      // Clips the step to the card while the card's shadow stays.
-      next.style.overflow = "hidden"
-      next.style.height = `${height}px`
-      next.dataset.phase = "enter"
-      cancel = afterAnimations(next, steps(next), finish)
-    }
-    const resize = () => {
-      prev.remove()
-      next.style.display = ""
-      next.dataset.phase = "resize"
-      const to = layoutSize(next)
-      size.current = to
-      if (Math.abs(to.w - from.w) <= 1 && Math.abs(to.h - from.h) <= 1) return enter(to.h)
-      next.style.overflow = "hidden"
-      next.style.width = `${from.w}px`
-      next.style.height = `${from.h}px`
-      void next.offsetHeight
-      const ms = resizeMs(next)
-      next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
-      next.style.width = `${to.w}px`
-      next.style.height = `${to.h}px`
-      // The step starts entering part way through the resize; the card settles once both end.
-      enterDelay(`${ms * ENTER_AT}ms`)
-      next.dataset.phase = "enter"
-      cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
-    }
-    if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
-    else delete prev.dataset.dir
-    // A finished entrance left its own inline `none`; the leave needs the rule's animation.
-    for (const child of Array.from(prev.children)) (child as HTMLElement).style.animation = ""
-    prev.setAttribute("inert", "")
-    prev.setAttribute("aria-hidden", "true")
-    prev.dataset.phase = "leave"
-    next.style.display = "none"
-    next.before(prev)
-    cancel = afterAnimations(prev, steps(prev), resize)
-    stop.current = () => {
-      cancel()
-      prev.remove()
-      next.style.display = ""
-      unsize()
-      enterDelay("")
-      delete next.dataset.phase
-      stop.current = null
-    }
-  }
   /** Swaps in the card React rendered, when it is not the one shown. */
   const sync = useCallback(() => {
+    function animate(el: HTMLElement): void {
+      if (stop.current) return
+      const prev = size.current?.h ?? null
+      el.style.height = ""
+      // Layout size, so the card's own open transform does not skew it.
+      const measured = layoutSize(el)
+      const next = measured.h || 0
+      // A closed dialog lays out nothing, so the card opens at its first real height.
+      size.current = next ? measured : null
+      if (prev === null || !next || Math.abs(next - prev) <= 1) return
+      if (reducedMotion()) return
+      el.style.overflow = "hidden"
+      el.style.height = `${prev}px`
+      void el.offsetHeight
+      el.style.transition = HEIGHT_TRANSITION
+      el.style.height = `${next}px`
+      let cancelEnd = () => {}
+      const clear = () => {
+        cancelEnd()
+        el.style.transition = ""
+        el.style.height = ""
+        el.style.overflow = ""
+        stop.current = null
+      }
+      // Content that changed mid-transition is caught up from where the card landed.
+      const done = () => {
+        clear()
+        if (el === card.current) animate(el)
+      }
+      cancelEnd = afterAnimations(el, own(el), done)
+      stop.current = clear
+    }
+    /**
+     * A flow's first card, when it opens on the picker: the step rises as the dialog opens. The
+     * dialog shows after this layout pass, so the wait starts with the card's first animation.
+     */
+    function open(next: HTMLElement) {
+      next.dataset.phase = "open"
+      const done = () => {
+        delete next.dataset.phase
+        stop.current = null
+        if (next === card.current) animate(next)
+      }
+      let cancel = () => {}
+      const shown = () => {
+        cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), done)
+      }
+      next.addEventListener("animationstart", shown, { once: true })
+      stop.current = () => {
+        next.removeEventListener("animationstart", shown)
+        cancel()
+        delete next.dataset.phase
+        stop.current = null
+      }
+    }
+    function swap(prev: HTMLElement, next: HTMLElement, from: { w: number; h: number }) {
+      let cancel = () => {}
+      const enterDelay = (delay: string) => {
+        for (const child of Array.from(next.children))
+          (child as HTMLElement).style.animationDelay = delay
+      }
+      const unsize = () => {
+        next.style.transition = ""
+        next.style.width = ""
+        next.style.height = ""
+        next.style.overflow = ""
+      }
+      // The card keeps its measured height until the step has entered; a change meanwhile eases after.
+      const finish = () => {
+        delete next.dataset.phase
+        enterDelay("")
+        stop.current = null
+        next.style.transition = ""
+        next.style.width = ""
+        next.style.overflow = ""
+        if (next === card.current) animate(next)
+        else next.style.height = ""
+      }
+      const enter = (height: number) => {
+        next.style.transition = ""
+        next.style.width = ""
+        // Clips the step to the card while the card's shadow stays.
+        next.style.overflow = "hidden"
+        next.style.height = `${height}px`
+        next.dataset.phase = "enter"
+        cancel = afterAnimations(next, steps(next), finish)
+      }
+      const resize = () => {
+        prev.remove()
+        next.style.display = ""
+        next.dataset.phase = "resize"
+        const to = layoutSize(next)
+        size.current = to
+        if (Math.abs(to.w - from.w) <= 1 && Math.abs(to.h - from.h) <= 1) return enter(to.h)
+        next.style.overflow = "hidden"
+        next.style.width = `${from.w}px`
+        next.style.height = `${from.h}px`
+        void next.offsetHeight
+        const ms = resizeMs(next)
+        next.style.transition = `height ${ms}ms ${EASE}, width ${ms}ms ${EASE}`
+        next.style.width = `${to.w}px`
+        next.style.height = `${to.h}px`
+        // The step starts entering part way through the resize; the card settles once both end.
+        enterDelay(`${ms * ENTER_AT}ms`)
+        next.dataset.phase = "enter"
+        cancel = afterAnimations(next, (t) => own(next)(t) || steps(next)(t), finish)
+      }
+      if (next.dataset.dir) prev.dataset.dir = next.dataset.dir
+      else delete prev.dataset.dir
+      // A finished entrance left its own inline `none`; the leave needs the rule's animation.
+      for (const child of Array.from(prev.children)) (child as HTMLElement).style.animation = ""
+      prev.setAttribute("inert", "")
+      prev.setAttribute("aria-hidden", "true")
+      prev.dataset.phase = "leave"
+      next.style.display = "none"
+      next.before(prev)
+      cancel = afterAnimations(prev, steps(prev), resize)
+      stop.current = () => {
+        cancel()
+        prev.remove()
+        next.style.display = ""
+        unsize()
+        enterDelay("")
+        delete next.dataset.phase
+        stop.current = null
+      }
+    }
     if (!enabled) return
     // A leaving ghost is inert; the live card is the one React rendered.
     const next =
@@ -608,6 +592,8 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     if (!next) return
     if (prev && from && !prev.isConnected && !reducedMotion()) swap(prev, next, from)
     else {
+      // A first card plays the dialog's open animation, which a sideways direction would cancel.
+      if (!prev && next.dataset.dir !== "up") delete next.dataset.dir
       animate(next)
       if (!prev && next.dataset.dir === "up" && !reducedMotion()) open(next)
     }
@@ -617,19 +603,171 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
     })
     observer.observe(next)
     detach.current = () => observer.disconnect()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1945
   }, [dialog, enabled])
-  useDomLayoutEffect(sync)
-  useDomLayoutEffect(
-    () => () => {
-      detach.current?.()
-      stop.current?.()
-      card.current = null
-      size.current = null
-    },
-    [],
+  /** Forgets the card in view: the overlay closed, so the next card is a first one. */
+  const reset = useCallback(() => {
+    detach.current?.()
+    detach.current = null
+    stop.current?.()
+    card.current = null
+    size.current = null
+  }, [])
+  useDomLayoutEffect(() => {
+    if (auto) sync()
+  })
+  useDomLayoutEffect(() => reset, [reset])
+  return { sync, reset }
+}
+
+/** The page's sheet overlay, as a sequence hosted on it sees it. */
+type SheetHost = {
+  /** The overlay, once it is open. */
+  node: HTMLDialogElement | null
+  setClose: StepsHost["setClose"]
+  sync: () => void
+  /** Counts a mounted sequence, and returns its release. */
+  mount: () => () => void
+  /** Names the overlay after the sequence it shows, until that sequence goes. */
+  setLabel: (label: string | undefined) => void
+}
+const HostContext = createContext<SheetHost | null>(null)
+
+/**
+ * The page's one sheet overlay. A hosted sequence anywhere under it renders its cards into it, so
+ * the overlay stays up while one screen's sheet gives way to another's, and the cards swap as steps.
+ * `pending` is the card shown while a sheet is asked for and no sequence has mounted one. `label`
+ * names the overlay until a hosted sequence names it after itself.
+ */
+export function ModalHost({
+  label,
+  pending,
+  children,
+}: {
+  label: string
+  pending?: ReactNode
+  children: ReactNode
+}) {
+  const dialog = useRef<HTMLDialogElement | null>(null)
+  const [node, setNode] = useState<HTMLDialogElement | null>(null)
+  const [mounted, setMounted] = useState(0)
+  const [hostedLabel, setLabel] = useState<string>()
+  const { sync, reset } = useCardSteps(dialog, true, false)
+  const close = useRef<(() => void) | undefined>(undefined)
+  const [closable, setClosable] = useState(false)
+  const setClose = useCallback((next: (() => void) | undefined) => {
+    close.current = next
+    setClosable(!!next)
+  }, [])
+  const mount = useCallback(() => {
+    setMounted((n) => n + 1)
+    return () => setMounted((n) => n - 1)
+  }, [])
+  const host = useMemo<SheetHost>(
+    () => ({ node, setClose, sync, mount, setLabel }),
+    [node, setClose, sync, mount],
   )
-  return sync
+  const waiting = mounted === 0 && pending !== undefined && pending !== null && pending !== false
+  const open = mounted > 0 || waiting
+  useDomLayoutEffect(() => {
+    setNode(open ? dialog.current : null)
+    if (!open) reset()
+  }, [open, reset])
+  const steps = useMemo<StepsHost>(() => ({ dir: "fwd", setClose, sync }), [setClose, sync])
+  return (
+    <HostContext.Provider value={host}>
+      {children}
+      {open && (
+        <ModalFrame
+          label={hostedLabel ?? label}
+          frameRef={dialog}
+          onClose={closable ? () => close.current?.() : undefined}
+        >
+          {waiting && <StepsContext.Provider value={steps}>{pending}</StepsContext.Provider>}
+        </ModalFrame>
+      )}
+    </HostContext.Provider>
+  )
+}
+
+/** A sequence's cards, rendered into the page's overlay. */
+function Hosted({
+  host,
+  label,
+  steps,
+  card,
+  onClose,
+  children,
+}: {
+  host: SheetHost
+  /** The overlay's name while this sequence shows; without it, the host's own. */
+  label?: string
+  /** The sequence's cards are `Modal` steps; without it they are cards of their own, as under `ModalFrame`. */
+  steps?: StepsHost
+  /** What a card of the sequence's own puts on itself to swap as a step. */
+  card?: HostedCard
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const { mount, setClose, setLabel, sync, node } = host
+  useDomLayoutEffect(() => mount(), [mount])
+  useDomLayoutEffect(() => {
+    if (label === undefined) return
+    setLabel(label)
+    return () => setLabel(undefined)
+  }, [label, setLabel])
+  useDomLayoutEffect(() => {
+    if (steps) return
+    setClose(onClose)
+    sync()
+  })
+  if (!node) return null
+  return createPortal(
+    <FrameContext.Provider value={true}>
+      <CardContext.Provider value={card ?? null}>
+        <StepsContext.Provider value={steps ?? null}>{children}</StepsContext.Provider>
+      </CardContext.Provider>
+    </FrameContext.Provider>,
+    node,
+  )
+}
+
+type HostedCard = { className?: string; dir?: StepDir }
+const CardContext = createContext<HostedCard | null>(null)
+/** The class and `data-dir` a card of a `HostedFrame` takes, so the page's overlay swaps it as a step. */
+export const useHostedCard = () => useContext(CardContext)
+
+/**
+ * A sheet sequence whose cards are its own, as under `ModalFrame`, on the page's overlay where
+ * there is one.
+ */
+export function HostedFrame({
+  label,
+  className,
+  dir,
+  onClose,
+  children,
+}: {
+  label?: string
+  /** Added to each card on the page's overlay. */
+  className?: string
+  /** The direction the current card swapped in from. */
+  dir?: StepDir
+  onClose?: () => void
+  children: ReactNode
+}) {
+  const host = useContext(HostContext)
+  const card = useMemo<HostedCard>(() => ({ className, dir }), [className, dir])
+  if (!host)
+    return (
+      <ModalFrame label={label} onClose={onClose}>
+        {children}
+      </ModalFrame>
+    )
+  return (
+    <Hosted host={host} label={label} card={card} onClose={onClose}>
+      {children}
+    </Hosted>
+  )
 }
 
 /**
@@ -637,13 +775,17 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
  * overlay's card, so steps swap in place. The current step's onClose is the overlay's.
  */
 export function ModalSteps({
-  label,
-  className,
-  dir,
-  animateHeight = false,
-  onAnimationEnd,
-  children,
-}: {
+  hosted = false,
+  ...props
+}: StepsProps & {
+  /** On the page's overlay, where there is one: its steps swap with whatever sheet was up. */
+  hosted?: boolean
+}) {
+  const host = useContext(HostContext)
+  return hosted && host ? <HostedSteps host={host} {...props} /> : <OwnSteps {...props} />
+}
+
+type StepsProps = {
   label: string
   /** Added to every step's card. */
   className?: string
@@ -652,9 +794,31 @@ export function ModalSteps({
   animateHeight?: boolean
   onAnimationEnd?: AnimationEventHandler<HTMLElement>
   children: ReactNode
-}) {
+}
+
+function HostedSteps({ host, label, className, dir, children }: StepsProps & { host: SheetHost }) {
+  const { setClose, sync } = host
+  const steps = useMemo<StepsHost>(
+    () => ({ className, dir, setClose, sync }),
+    [className, dir, setClose, sync],
+  )
+  return (
+    <Hosted host={host} label={label} steps={steps}>
+      {children}
+    </Hosted>
+  )
+}
+
+function OwnSteps({
+  label,
+  className,
+  dir,
+  animateHeight = false,
+  onAnimationEnd,
+  children,
+}: StepsProps) {
   const dialog = useRef<HTMLDialogElement | null>(null)
-  const sync = useCardSteps(dialog, animateHeight)
+  const { sync } = useCardSteps(dialog, animateHeight)
   const close = useRef<(() => void) | undefined>(undefined)
   const [closable, setClosable] = useState(false)
   const host = useMemo<StepsHost>(

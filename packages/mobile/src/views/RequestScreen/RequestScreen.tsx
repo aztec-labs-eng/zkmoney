@@ -13,7 +13,14 @@ import {
   shownAmount,
   type TagCheck,
 } from "../../logic/pay/pay"
-import { FailureMessage } from "../FailureMessage/FailureMessage"
+import { paidRequest } from "../../logic/receive/receive"
+import { Debug } from "../FailureMessage/FailureMessage"
+import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
+import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
+import { RequestReceived } from "../RequestReceived/RequestReceived"
+import { ReportAction } from "../ReportAction/ReportAction"
+import { ShareTag } from "../ShareTag/ShareTag"
+import { debugText } from "../../logic/failure/failure"
 import { copy } from "./RequestScreen.copy"
 
 /** The first link is made at once, and again once the user stops typing. It sends nothing. */
@@ -32,9 +39,11 @@ interface Props {
 export function RequestScreen({ engine, account, initialAmount = "", onBack }: Props) {
   const [amount, setAmount] = useState(initialAmount)
   const [note, setNote] = useState("")
-  /** The link made last, and the params it was made for. */
-  const [link, setLink] = useState<{ url: string; params: string }>()
+  /** The link made last, and the params and attempt it was made for. */
+  const [link, setLink] = useState<{ url: string; id: string; params: string; attempt: number }>()
   const [failure, setFailure] = useState<EngineFailure>()
+  /** Bumped by Try again and Create new link, to make a link for the same params. */
+  const [attempt, setAttempt] = useState(0)
   /** The link Copy link copied last. */
   const [copied, setCopied] = useState<string>()
   const request = payRequest("request", { amount, note, target: "tag", tag: "" }, IDLE)
@@ -53,7 +62,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
         void engine.request("createRequestLink", asked).then((reply) => {
           if (!current) return
           setFailure(reply.ok ? undefined : reply.failure)
-          if (reply.ok) setLink({ url: reply.value.url, params })
+          if (reply.ok) setLink({ ...reply.value, params, attempt })
         })
       },
       minted.current ? MINT_AFTER_MS : 0,
@@ -62,15 +71,19 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
       current = false
       clearTimeout(timer)
     }
-  }, [engine, named, params])
+  }, [engine, named, params, attempt])
 
-  const current = link && link.params === params ? link.url : undefined
+  const current =
+    link && link.params === params && link.attempt === attempt && !failure ? link.url : undefined
   const isCopied = !!current && copied === current
+  const asksAmount = checkAmount(amount) === "ok"
+  const paid = paidRequest(account.activity?.items, link?.id)
+
   const onShare = async () => {
     if (!current) return
     const message = engine.demo
       ? copy.demo.shareText
-      : checkAmount(amount) === "ok"
+      : asksAmount
       ? fill(copy.shareText.amount, { amount: shownAmount(amount) })
       : copy.shareText.any
     try {
@@ -84,14 +97,43 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     await Clipboard.setStringAsync(current)
     setCopied(current)
   }
+  const again = () => {
+    setFailure(undefined)
+    setAttempt((n) => n + 1)
+  }
+  const newLink = () => {
+    setLink(undefined)
+    setAmount("")
+    setNote("")
+    again()
+  }
 
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
       {!named ? (
         <Text tone="secondary">{copy.noTag}</Text>
+      ) : paid ? (
+        <RequestReceived paid={paid} onBack={onBack} onNewLink={newLink} />
       ) : (
         <>
+          <QrCard
+            value={link?.url}
+            busy={!current && !failure}
+            failed={!!failure}
+            label={copy.code}
+            title={failure ? copy.notReady : copy.scan}
+            lead={failure ? copy.notReadyLine : engine.demo ? copy.demo.payFrom : copy.payFrom}
+            // Kept while a new link mints, so the card holds its height.
+            action={link && !failure && <FullScreenCode value={current} label={copy.code} />}
+            footer={<ShareTag tag={account.tag ?? ""} />}
+          />
+          {failure && (
+            <>
+              <Debug text={debugText(failure)} />
+              <ReportAction failure={failure} title={copy.notReady} reports={engine.reports} />
+            </>
+          )}
           <Field
             label={copy.amount}
             leading="$"
@@ -113,31 +155,30 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
             placeholder={copy.notePlaceholder}
             autoCorrect
           />
-          <QrCard
-            value={link?.url}
-            busy={!current}
-            label={copy.code}
-            title={copy.scan}
-            lead={engine.demo ? copy.demo.payFrom : copy.payFrom}
-          />
-          {failure && <FailureMessage failure={failure} />}
           <View style={styles.foot}>
-            <View style={styles.half}>
-              <Button
-                buttonStyle="secondary"
-                icon="share-forward"
-                title={copy.share}
-                isDisabled={!current}
-                onPress={() => void onShare()}
-              />
-            </View>
-            <View style={styles.half}>
-              <Button
-                icon={isCopied ? "check" : "copy"}
-                title={isCopied ? copy.copied : copy.copy}
-                isDisabled={!current}
-                onPress={() => void onCopy()}
-              />
+            {isCopied && <LinkReadyLine amount={asksAmount ? shownAmount(amount) : undefined} />}
+            <View style={styles.buttons}>
+              <View style={styles.half}>
+                <Button
+                  buttonStyle="secondary"
+                  icon="share-forward"
+                  title={copy.share}
+                  isDisabled={!current}
+                  onPress={() => void onShare()}
+                />
+              </View>
+              <View style={styles.half}>
+                {failure ? (
+                  <Button title={copy.tryAgain} onPress={again} />
+                ) : (
+                  <Button
+                    icon={isCopied ? "check" : "copy"}
+                    title={isCopied ? copy.copied : copy.copy}
+                    isDisabled={!current}
+                    onPress={() => void onCopy()}
+                  />
+                )}
+              </View>
             </View>
           </View>
         </>
@@ -148,6 +189,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
 
 const styles = StyleSheet.create({
   // The buttons sit at the foot of the page, as the redesign's do.
-  foot: { flexGrow: 1, flexDirection: "row", alignItems: "flex-end", gap: space[16] },
+  foot: { flexGrow: 1, justifyContent: "flex-end", gap: space[12] },
+  buttons: { flexDirection: "row", gap: space[16] },
   half: { flex: 1 },
 })

@@ -14,8 +14,8 @@ import {
   reservationCandidateProbe,
   reservedNameHashes,
 } from "../../../src/engine/registration/recoveryProbes"
+import { WalletError } from "../../../src/engine/errors"
 import {
-  AccountServiceTimeoutError,
   BOOTSTRAP_SIGNATURE_HEADER,
   DOMAIN_RESERVATION_PREIMAGE,
 } from "../../../src/oxide/accountServiceClient"
@@ -82,9 +82,9 @@ describe("reservationCandidateProbe", () => {
 
   it("a lookup that cannot answer aborts instead of reading as absent", async () => {
     const probe = reservationCandidateProbe(CONFIG, async () => {
-      throw new AccountServiceTimeoutError("/domain/reservation", 15_000)
+      throw new WalletError("timeout", "/domain/reservation")
     })
-    await expect(probe(Fr.random(), "0xignored")).rejects.toBeInstanceOf(AccountServiceTimeoutError)
+    await expect(probe(Fr.random(), "0xignored")).rejects.toMatchObject({ code: "timeout" })
   })
 
   it("names the one candidate with claims once the Registry and campaign named no one", async () => {

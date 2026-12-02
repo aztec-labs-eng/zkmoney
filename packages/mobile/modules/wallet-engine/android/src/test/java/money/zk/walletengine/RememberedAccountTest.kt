@@ -1,30 +1,48 @@
 package money.zk.walletengine
 
+import org.json.JSONArray
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * The account the phone remembers across sign-ins and sign-outs (docs/mobile/README.md, "Signing
+ * The accounts the phone remembers across sign-ins and sign-outs (docs/mobile/README.md, "Signing
  * in"). The rules are the same on iOS (`RememberedAccountTests.swift`).
  */
 class RememberedAccountTest {
   private val ada = RememberedAccount("ada", "a1")
+  private val bob = RememberedAccount("bob", "b2")
+  private val opensBob = """{"ok":true,"value":{"address":"0x1","tag":"bob"}}"""
 
   @Test
-  fun `a sign-in remembers its account, in place of the one before`() {
-    val reply = """{"ok":true,"value":{"address":"0x1","tag":"bob"}}"""
-    val bob = RememberedAccount("bob", "b2")
-    assertEquals(bob, RememberedAccount.after(reply, "b2", null))
-    assertEquals(bob, RememberedAccount.after(reply, "b2", ada))
+  fun `a sign-in puts its account first`() {
+    assertEquals(listOf(bob), RememberedAccount.after(opensBob, "b2", emptyList()))
+    assertEquals(listOf(bob, ada), RememberedAccount.after(opensBob, "b2", listOf(ada)))
+    assertEquals(listOf(bob, ada), RememberedAccount.after(opensBob, "b2", listOf(ada, bob)))
   }
 
   @Test
-  fun `a refused sign-in leaves the account remembered`() {
+  fun `another passkey of the same account takes its place`() {
+    val older = RememberedAccount("bob", "b1")
+    assertEquals(listOf(bob, ada), RememberedAccount.after(opensBob, "b2", listOf(ada, older)))
+  }
+
+  @Test
+  fun `a sign-up's account registers until the app says it has`() {
+    val signedUp = RememberedAccount.after(opensBob, "b2", listOf(ada), signingUp = true)
+    val registering = RememberedAccount("bob", "b2", registering = true)
+    assertEquals(listOf(registering, ada), signedUp)
+    // Opening it again, as a fingerprint does, keeps it registering.
+    assertEquals(listOf(registering, ada), RememberedAccount.after(opensBob, "b2", signedUp))
+    assertEquals(listOf(bob, ada), RememberedAccount.registered("bob", signedUp))
+    assertEquals(signedUp, RememberedAccount.registered("cat", signedUp))
+  }
+
+  @Test
+  fun `a refused sign-in leaves the accounts remembered`() {
     val refused = """{"ok":false,"failure":{"code":"account.unlockFailed"}}"""
-    assertEquals(ada, RememberedAccount.after(refused, "b2", ada))
-    assertEquals(ada, RememberedAccount.after("not json", "b2", ada))
-    assertNull(RememberedAccount.after(refused, "b2", null))
+    assertEquals(listOf(ada), RememberedAccount.after(refused, "b2", listOf(ada)))
+    assertEquals(listOf(ada), RememberedAccount.after("not json", "b2", listOf(ada)))
+    assertEquals(emptyList<RememberedAccount>(), RememberedAccount.after(refused, "b2", emptyList()))
   }
 
   @Test
@@ -34,15 +52,39 @@ class RememberedAccountTest {
       """{"ok":true,"value":{"address":"0x1","tag":""}}""",
       """{"ok":true,"value":{"address":"0x1","tag":null}}""",
     )) {
-      assertNull(reply, RememberedAccount.after(reply, "b2", ada))
+      assertEquals(reply, emptyList<RememberedAccount>(), RememberedAccount.after(reply, "b2", listOf(ada)))
     }
   }
 
   @Test
-  fun `the app reads it back as the JSON it was kept as`() {
-    assertEquals(ada, RememberedAccount.parse(ada.json()))
+  fun `removing an account keeps the others`() {
+    assertEquals(listOf(bob), RememberedAccount.removing("a1", listOf(bob, ada)))
+    assertEquals(listOf(ada), RememberedAccount.removing("b2", listOf(bob, ada)))
+    assertEquals(listOf(bob, ada), RememberedAccount.removing("c3", listOf(bob, ada)))
+  }
+
+  @Test
+  fun `the app reads them back as the JSON they were kept as`() {
+    val registering = RememberedAccount("bob", "b2", registering = true)
+    val json = RememberedAccount.json(listOf(registering, ada))
+    val items = JSONArray(json)
+    assertEquals(2, items.length())
+    assertEquals(true, items.getJSONObject(0).get("registering"))
+    assertEquals(setOf("tag", "credentialId"), items.getJSONObject(1).keySet())
+    assertEquals(listOf(registering, ada), RememberedAccount.parse(json, null))
+    assertEquals(listOf(ada), RememberedAccount.parse("""[{"tag":"ada","credentialId":"a1"},{},1]""", null))
+    for (list in listOf("", "{}", "not json")) {
+      assertEquals(list, emptyList<RememberedAccount>(), RememberedAccount.parse(list, null))
+    }
+  }
+
+  @Test
+  fun `the list starts from the one account an earlier build kept`() {
+    val legacy = """{"tag":"ada","credentialId":"a1"}"""
+    assertEquals(listOf(ada.copy(registering = true)), RememberedAccount.parse(null, legacy))
+    assertEquals(listOf(bob), RememberedAccount.parse("""[{"tag":"bob","credentialId":"b2"}]""", legacy))
     for (json in listOf(null, "", "{}", """{"tag":"ada"}""", """{"tag":1,"credentialId":"a1"}""")) {
-      assertNull(json, RememberedAccount.parse(json))
+      assertEquals(json, emptyList<RememberedAccount>(), RememberedAccount.parse(null, json))
     }
   }
 }

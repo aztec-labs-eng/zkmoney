@@ -1,11 +1,13 @@
 import { ConfirmationSheetDetailRow, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { usd } from "../parts/format"
-import { LocalPasskeyHint } from "../identity/LocalPasskeyHint"
+import { LocalPasskeyHint } from "../identity/LocalPasskeyHint/LocalPasskeyHint"
 import { useCurrentOperation } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useOpenSession } from "../../session/session"
 import { busyLabelOf } from "@obsidion/wallet-features/operations/operationCopy"
 import { SponsoredActionNotice, useSponsoredActionBlock } from "../allowance/SponsoredActionNotice"
 import balanceCopy from "../parts/balance.copy"
+import { fmt } from "../../lib/fmt"
+import copy from "@obsidion/wallet-features/contacts/PayConfirmForm.copy"
 
 export function PayConfirmForm({
   title,
@@ -38,7 +40,9 @@ export function PayConfirmForm({
   const unsponsored = useSponsoredActionBlock(isSend)
   // A send waits for this session's balance read; paying a request opens here.
   const checking = isSend && balanceUnconfirmed
-  const cta = payee ? `Pay ${usd(amount)}` : `Confirm & ${isSend ? "send" : "request"}`
+  const cta = payee
+    ? fmt(copy.pay, { amount: usd(amount) })
+    : copy.confirm[isSend ? "send" : "request"]
   return (
     <div className="ww-pay__form">
       {payee ? (
@@ -48,30 +52,30 @@ export function PayConfirmForm({
             {note.trim() && <span className="ww-paylink-summary__note">{note.trim()}</span>}
           </div>
           <div className="ww-pay__summary">
-            <ConfirmationSheetDetailRow label="To" value={`@${payee.tag}`} />
+            <ConfirmationSheetDetailRow label={copy.to} value={`@${payee.tag}`} />
             <ConfirmationSheetDetailRow
-              label="Fee"
-              value={<span className="ww-pay__free">Free</span>}
+              label={copy.fee}
+              value={<span className="ww-pay__free">{copy.free}</span>}
             />
-            <ConfirmationSheetDetailRow label="Privacy" value="Private" />
+            <ConfirmationSheetDetailRow label={copy.privacy} value={copy.private} />
           </div>
           {payee.savesContact && (
             <p className="ww-pay__notice">
-              <Icon name="user-follow" size={16} color="currentColor" />@{payee.tag} will be added
-              to your contacts.
+              <Icon name="user-follow" size={16} color="currentColor" />
+              {fmt(copy.savesContact, { tag: payee.tag })}
             </p>
           )}
         </>
       ) : (
         <div className="ww-pay__summary">
-          <ConfirmationSheetDetailRow label="Type" value={title} />
-          <ConfirmationSheetDetailRow label="Amount" value={usd(amount)} />
-          {note.trim() && <ConfirmationSheetDetailRow label="Note" value={note.trim()} />}
+          <ConfirmationSheetDetailRow label={copy.type} value={title} />
+          <ConfirmationSheetDetailRow label={copy.amount} value={usd(amount)} />
+          {note.trim() && <ConfirmationSheetDetailRow label={copy.note} value={note.trim()} />}
         </div>
       )}
       {/* Reachable when the balance lands after Continue — the CTA is dead without this. */}
       {overspent ? (
-        <span className="ww-pay__error">Balance not enough</span>
+        <span className="ww-pay__error">{copy.overspent}</span>
       ) : (
         limitError && <span className="ww-pay__error">{limitError}</span>
       )}
@@ -79,7 +83,7 @@ export function PayConfirmForm({
       {/* A request is not signed with the passkey. */}
       {isSend && <LocalPasskeyHint />}
       <PrimaryGradientButton
-        title={busy ? busyLabel : !ready ? "Connecting…" : checking ? balanceCopy.checking : cta}
+        title={busy ? busyLabel : !ready ? copy.connecting : checking ? balanceCopy.checking : cta}
         isDisabled={!ready || checking || overspent || !!limitError || busy || !!unsponsored}
         onClick={onConfirm}
       />

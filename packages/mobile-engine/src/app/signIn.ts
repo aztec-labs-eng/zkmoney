@@ -1,5 +1,5 @@
-// The wallet's sign-in for a device that has never held the account, over a passkey's answer. It
-// reads Ethereum and sends nothing.
+// The wallet's sign-in over a passkey's answer, for a device that has never held the account and
+// for a new account this phone holds before its @tag registers. It reads Ethereum and sends nothing.
 import type { Fr } from "@aztec-labs/foundation/curves/bn254"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -9,7 +9,6 @@ import {
   readInstalledPasskeyKey,
   registryCandidateProbe,
   signIn as verifyAnswer,
-  UnverifiedOxideIdentityError,
   type OxideIdentityDeps,
   type OxideL1Reader,
 } from "@obsidion/front-core/headless"
@@ -34,6 +33,8 @@ export interface SignInChain {
   identity: OxideIdentityDeps & { reader: OxideL1Reader }
   /** The domain every name registers under. */
   ensDomain: string
+  /** The accounts this phone's page holds, which name a new account before the Registry does. */
+  held: readonly string[]
 }
 
 /** What a sign-in found. It stays in the page. */
@@ -74,12 +75,13 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
   // With no factory to predict an account from, finding none says nothing about the passkey.
   if (factories.length === 0)
     throw new WalletError("wallet.notReady", "no account factory to predict an account from")
-  const installed = await readInstalledPasskeyKey(keys, await candidatePubkeys(assertion), {
+  const pubkeys = await candidatePubkeys(assertion)
+  const installed = await readInstalledPasskeyKey(keys, pubkeys, {
     reader: identity.reader,
     registry: identity.registry,
     accountFactories: factories,
   })
-  if (installed.kind === "none") throw new NoWalletForPasskeyError()
+  if (installed.kind === "none") return heldAccount(chain, assertion, candidates, pubkeys)
   if (installed.kind === "ambiguous") throw new AmbiguousPasskeyError()
   if (installed.kind === "incomplete")
     throw new WalletError("account.unlockFailed", "the account lists more keys than were read")
@@ -100,9 +102,72 @@ export async function signIn(chain: SignInChain, answer: PasskeyAssertion): Prom
     },
   )
   if (step.kind === "ambiguous") throw new AmbiguousPasskeyError()
-  if (step.kind === "unverified") throw new UnverifiedOxideIdentityError(step.accounts)
+  if (step.kind === "unverified") throw unverifiedIdentity(step.accounts)
   if (step.kind !== "claimed") throw new NoWalletForPasskeyError()
   const { key, identity: claim, tag } = step
   const name = (typed: string | undefined) => claimedTag([typed], chain.ensDomain, claim.nameHash)
   return { msk: key.msk, address: key.address, pubkeyHex, passkeys, ...(tag && { tag }), name }
+}
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+/** The key holds a registered account this device cannot confirm, worded as front-core words it. */
+const unverifiedIdentity = (accounts: readonly string[]) =>
+  new WalletError(
+    "identity.unverified",
+    "this passkey holds a registered account this device cannot confirm: " + accounts.join(", "),
+  )
+
+/**
+ * A new account this phone holds, which no Registry record names until its @tag registers: a
+ * phone with no Face ID copy of its key opens it with the passkey alone. The address must be one
+ * the page's PXE kept, and of the signature's two keys only one derives it. The only nameless
+ * account a phone holds is one its own sign-up made, and that sign-up named the passkey with the
+ * tag it drew, so the tag comes from the passkey's handle.
+ */
+async function heldAccount(
+  chain: SignInChain,
+  assertion: PasskeyAssertResult,
+  candidates: ReturnType<typeof masterKeys>,
+  pubkeys: readonly string[],
+): Promise<SignedIn> {
+  const tag = decodeUserHandle(assertion.userHandle)
+  if (!tag || chain.held.length === 0) throw new NoWalletForPasskeyError()
+  const steps = await Promise.all(
+    pubkeys.map(async (pubkeyHex) => ({
+      pubkeyHex,
+      step: await verifyAnswer(
+        {
+          deriveAddress: collectingDeriver((msk) => chain.deriveAddress(msk, [pubkeyHex])).derive,
+          tiers: [
+            {
+              name: "device",
+              probes: [
+                async (_msk, address) =>
+                  chain.held.some((other) => same(other, address)) ? "anchored" : "absent",
+              ],
+            },
+          ],
+          identity: chain.identity,
+          ensDomain: chain.ensDomain,
+        },
+        {
+          candidates,
+          preferredSlot: preferredSlot(assertion.authenticatorAttachment),
+          candidateSource: "webauthn",
+          names: [tag],
+        },
+      ),
+    })),
+  )
+  const opened = steps.filter(({ step }) => step.kind !== "unknown")
+  if (opened.length > 1 || opened.some(({ step }) => step.kind === "ambiguous"))
+    throw new AmbiguousPasskeyError()
+  const [match] = opened
+  if (match?.step.kind === "unverified") throw unverifiedIdentity(match.step.accounts)
+  // An account the Registry names lists its keys on Ethereum, and this passkey's is not among them.
+  if (match?.step.kind !== "unclaimed") throw new NoWalletForPasskeyError()
+  const { msk, address } = match.step.key
+  const { pubkeyHex } = match
+  return { msk, address, pubkeyHex, passkeys: [pubkeyHex], tag, name: () => undefined }
 }

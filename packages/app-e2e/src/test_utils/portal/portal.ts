@@ -24,7 +24,7 @@ import type { BroadcasterContract } from '@obsidion/contracts';
 import type { BroadcastL1Operation } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { buildPlainExecutorCall } from '@obsidion/l1-contracts/plain_withdrawal_executor.js';
 
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 
 /** The contracts that zk.money deploys next to each test portal. */
 export interface PortalPeriphery {
@@ -129,7 +129,7 @@ export function bridgeOf(portal: Portal): BridgePortal {
 }
 
 /** Adds `periphery` and the withdrawals and refunds through it to `bridge`. */
-export function withPeriphery(bridge: BridgePortal, rollupSetup: RollupSetup, periphery: PortalPeriphery): Portal {
+export function withPeriphery(bridge: BridgePortal, rollupSetup: AppRollupRoot, periphery: PortalPeriphery): Portal {
   const broadcastParams = (broadcaster?: BroadcasterContract) =>
     broadcaster && {
       broadcaster,

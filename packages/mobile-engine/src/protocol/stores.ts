@@ -2,7 +2,10 @@
 import type { EngineActivity } from "./activity"
 import type { EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
+import type { LinkClaim } from "./links"
+import type { EngineNotifications } from "./notifications"
 import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
+import type { WithdrawTo } from "./withdraw"
 
 /**
  * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
@@ -32,10 +35,23 @@ export interface BridgedStores {
   /** The payment the page runs, or ran last. Undefined before the first. */
   paymentRun: PaymentRun | undefined
   activity: EngineActivity
+  /**
+   * The bell's list. The page stamps its entries and records its facts whether or not the app
+   * reads it.
+   */
+  notifications: EngineNotifications
   contacts: EngineContacts
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
+  /**
+   * The paylink the app opened last, until it closes. The page's own Store, which needs no account
+   * and outlives a sign-in. Undefined while no paylink is open.
+   */
+  linkClaim: LinkClaim | undefined
 }
+
+/** The Stores the page holds for itself, which the app reads before any account signs in. */
+export type PageStoreName = "linkClaim"
 
 export type StoreName = keyof BridgedStores
 
@@ -63,4 +79,20 @@ export interface BridgedActions {
    * claim. It asks for one signature.
    */
   createPaylink: { params: Payment; result: Sent & { url: string } }
+  /**
+   * wallet-features' `openClaimFlow` claim: moves the paylink the page holds as `id` to the account,
+   * paid by the link's voucher or the account's ClaimFPC rail. It asks for one signature.
+   */
+  claimPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `recoverSponsoredLink`: takes back the money in the paylink this account made
+   * that the activity lists as `id`, to the balance. Offered while the item is `cancellable`. It
+   * asks for one signature.
+   */
+  cancelPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
+   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   */
+  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
 }
