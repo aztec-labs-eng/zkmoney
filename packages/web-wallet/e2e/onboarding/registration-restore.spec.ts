@@ -69,9 +69,6 @@ for (const passkey of ["backup", "sign-up"] as const) {
     )!
 
     const signedUp = await whereEachLives(page)
-    const answering = Object.keys(signedUp).find(
-      (id) => (id === rootId) === (passkey === "sign-up"),
-    )!
     // A new device: nothing local, and the authenticator holds the one passkey under test.
     await wipeBrowserData(context, page)
     await authenticator.cdp.send("WebAuthn.removeCredential", {
@@ -100,11 +97,10 @@ for (const passkey of ["backup", "sign-up"] as const) {
     expect([...shown], "the sign-in showed a step of a new sign-up").toEqual([])
 
     // Where each passkey lives, as the sign-up browser knew it, comes back from the record for both
-    // of them, and the answering passkey's assertion adds the backup flag this laptop authenticator
-    // reports.
-    expect(await whereEachLives(page), "the sign-up passkey and its backup").toEqual({
-      ...signedUp,
-      [answering]: { ...signedUp[answering], backupEligible: false },
-    })
+    // of them: this laptop authenticator names no AAGUID, answers as a security key and reports no
+    // backup.
+    const laptop = { prfAaguid: undefined, securityKey: true, backupEligible: false }
+    expect(Object.values(signedUp), "the sign-up browser's passkeys").toEqual([laptop, laptop])
+    expect(await whereEachLives(page), "the sign-up passkey and its backup").toEqual(signedUp)
   })
 }
