@@ -17,7 +17,7 @@ export function ConfirmShareModal({
   method,
   note,
   busy,
-  failed,
+  failure,
   onConfirm,
   onClose,
 }: {
@@ -27,7 +27,8 @@ export function ConfirmShareModal({
   method?: PayMethod
   note: string
   busy: boolean
-  failed: boolean
+  /** Why the last confirm failed, in words. */
+  failure?: string
   onConfirm: () => void
   onClose: () => void
 }) {
@@ -55,7 +56,7 @@ export function ConfirmShareModal({
             <ConfirmationSheetDetailRow label={copy.paidInto} value={payWayAccount(method)} />
           )}
         </div>
-        {failed && <span className="ww-receive__error">{copy.confirmFailed}</span>}
+        {failure && <span className="ww-receive__error">{failure}</span>}
         <div className={styles.actions}>
           <PrimaryGradientButton
             title={copy.notYet}

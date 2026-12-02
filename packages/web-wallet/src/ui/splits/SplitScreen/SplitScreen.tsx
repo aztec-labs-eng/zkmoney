@@ -11,11 +11,16 @@ import {
   TopNavIconButton,
   avatarColors,
 } from "@obsidion/web-ds"
+import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { usdCents } from "@obsidion/wallet-features/money"
 import { payWayInline, payWayName } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import type { ShareWho, SplitShareRow } from "@obsidion/wallet-features/flows/splits/splitPage"
-import { openSplitPageFlow } from "@obsidion/wallet-features/flows/splits/splitPageFlow"
+import {
+  openSplitPageFlow,
+  type SplitPageFailure,
+} from "@obsidion/wallet-features/flows/splits/splitPageFlow"
 import { useSplitPage } from "@obsidion/wallet-features/flows/splits/useSplitPage"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
@@ -51,6 +56,13 @@ export function SplitScreen() {
     (latest) => openSplitPageFlow({ session, index, unsent }, latest),
   )
   const s = useStore(flow.state)
+  const failedLine = (kind: SplitPageFailure["kind"], line: string) =>
+    s.failed?.kind === kind
+      ? (s.failed.code &&
+          errorCopy(new WalletError(s.failed.code, undefined, { data: s.failed.data }))) ||
+        line
+      : undefined
+  const resendFailed = failedLine("resend", copy.notSent)
   const { copied, copy: copyLink, share } = useLinkSharing(session.page, s.url, copy.shareTitle)
   const [full, setFull] = useState(false)
 
@@ -214,7 +226,7 @@ export function SplitScreen() {
               />
             )}
           </section>
-          {s.failed === "resend" && <span className="ww-receive__error">{copy.notSent}</span>}
+          {resendFailed && <span className="ww-receive__error">{resendFailed}</span>}
           {record.cancelled ? (
             <span className="ww-receive__hint">{copy.cancelled}</span>
           ) : view.everyonePaid ? (
@@ -288,7 +300,7 @@ export function SplitScreen() {
           method={confirming.method}
           note={record.note}
           busy={s.busy}
-          failed={s.failed === "confirm"}
+          failure={failedLine("confirm", copy.confirmFailed)}
           onConfirm={() => void flow.confirm()}
           onClose={flow.close}
         />
@@ -296,7 +308,7 @@ export function SplitScreen() {
       {s.sheet?.kind === "cancel" && (
         <CancelSplitModal
           busy={s.busy}
-          failed={s.failed === "cancel"}
+          failure={failedLine("cancel", copy.cancelFailed)}
           onCancel={() => void flow.cancel()}
           onClose={flow.close}
         />

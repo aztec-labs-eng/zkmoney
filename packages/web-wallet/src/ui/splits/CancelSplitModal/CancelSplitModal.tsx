@@ -6,12 +6,13 @@ import styles from "./CancelSplitModal.module.css"
 /** Cancel a split: nobody can pay it once the cancel publishes. */
 export function CancelSplitModal({
   busy,
-  failed,
+  failure,
   onCancel,
   onClose,
 }: {
   busy: boolean
-  failed: boolean
+  /** Why the last cancel failed, in words. */
+  failure?: string
   onCancel: () => void
   onClose: () => void
 }) {
@@ -23,7 +24,7 @@ export function CancelSplitModal({
       </div>
       <div className={styles.body}>
         <p className={styles.text}>{copy.cancelWarning}</p>
-        {failed && <span className="ww-receive__error">{copy.cancelFailed}</span>}
+        {failure && <span className="ww-receive__error">{failure}</span>}
         <PrimaryGradientButton
           title={copy.cancel}
           buttonStyle="danger"

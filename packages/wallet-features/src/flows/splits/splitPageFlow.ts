@@ -2,8 +2,9 @@
  * The split page's screen flow: its link, a payment made another way confirmed, the split
  * cancelled, and a share's request sent to its payer's wallet again.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
+import type { SplitFailure } from "./splitForm"
 import {
   cancelSplit,
   confirmSharePaid,
@@ -15,6 +16,11 @@ import {
 /** The sheet over the page: a share's payment to confirm, or the split to cancel. */
 export type SplitPageSheet = { kind: "confirm"; share: number } | { kind: "cancel" }
 
+/** What failed last: a confirm, the cancel, or sending a share again, with its error's code. */
+export interface SplitPageFailure extends SplitFailure {
+  kind: "confirm" | "cancel" | "resend"
+}
+
 export interface SplitPageState {
   /** The link every payer opens, once its key is read. */
   url?: string
@@ -22,8 +28,7 @@ export interface SplitPageState {
   unsent: readonly number[]
   sheet?: SplitPageSheet
   busy: boolean
-  /** What failed last: a confirm, the cancel, or sending a share again. */
-  failed?: "confirm" | "cancel" | "resend"
+  failed?: SplitPageFailure
 }
 
 export type SplitPageEvent =
@@ -33,7 +38,7 @@ export type SplitPageEvent =
   | { type: "busy" }
   | { type: "done" }
   | { type: "sent"; share: number }
-  | { type: "failed"; failed: NonNullable<SplitPageState["failed"]> }
+  | { type: "failed"; failed: SplitPageFailure }
 
 export function splitPageTransition(s: SplitPageState, e: SplitPageEvent): SplitPageState {
   switch (e.type) {
@@ -73,13 +78,16 @@ export function openSplitPageFlow(
   const { session, index } = deps
   const state = memoryStore<SplitPageState>({ unsent: deps.unsent, busy: false })
   const dispatch = (event: SplitPageEvent) => state.set(splitPageTransition(state.get(), event))
-  const run = async (failed: NonNullable<SplitPageState["failed"]>, work: () => Promise<void>) => {
+  const run = async (kind: SplitPageFailure["kind"], work: () => Promise<void>) => {
     if (state.get().busy) return
     dispatch({ type: "busy" })
     try {
       await work()
-    } catch {
-      dispatch({ type: "failed", failed })
+    } catch (e) {
+      dispatch({
+        type: "failed",
+        failed: { kind, ...(e instanceof WalletError && { code: e.code, data: e.data }) },
+      })
     }
   }
   return {
@@ -104,7 +112,7 @@ export function openSplitPageFlow(
     resend: (share) =>
       run("resend", async () => {
         if (await sendShareAgain(session, index, share)) dispatch({ type: "sent", share })
-        else dispatch({ type: "failed", failed: "resend" })
+        else dispatch({ type: "failed", failed: { kind: "resend" } })
       }),
     start(signal) {
       void bestEffort("unknown", splitUrl(session, index)).then((url) => {
