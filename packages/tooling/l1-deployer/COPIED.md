@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md), or the deposit configs of the name-core seeds, which moved there from the bridge seeds (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md), the deposit configs of the name-core seeds, which moved there from the bridge seeds, or bridges with no ClaimFPC (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -140,7 +140,7 @@ oxide#1678 deletes these files.
 | `etherplan/modules/name-row/ceiling/main.ethp` | `etherplan/modules/name-row/ceiling/main.ethp` | adapted |
 | `etherplan/modules/name-row/main.ethp` | `etherplan/modules/name-row/main.ethp` | adapted |
 | `etherplan/modules/name-row/variables.ethp` | `etherplan/modules/name-row/variables.ethp` | adapted |
-| `deployer/src/bridge/derive_claim_fpc_address.ts` | `src/bridge/derive_claim_fpc_address.ts` | byte for byte |
+| `deployer/src/bridge/derive_claim_fpc_address.ts` | `src/bridge/derive_claim_fpc_address.ts` | adapted |
 | `deployer/src/bridge/withdrawal_executor_pins.ts` | `src/bridge/withdrawal_executor_pins.ts` | adapted |
 | `deployer/src/channel/channel_record.ts` | `src/channel/channel_record.ts` | byte for byte |
 | `deployer/src/channel/deploy_l2_broadcaster.ts` | `src/channel/deploy_l2_broadcaster.ts` | adapted |

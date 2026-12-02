@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { readBridge } from '../bridge/bridge_receipt.js';
 import type { OxideBridge } from '../bridge/bridges_file.js';
 import {
   bridgeGadgetFields,
@@ -15,7 +16,7 @@ import {
 } from '../bridge/parse_bridge_seed.js';
 import { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { forwardingTableBeneficiary } from '../forwarding_table/forwarding_table.js';
-import { hex, memoryStore } from './fixtures.js';
+import { addBridge, bridgeCandidate, hex, memoryStore } from './fixtures.js';
 
 type Json = Record<string, unknown>;
 
@@ -132,7 +133,45 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
   // The executors pay the jar either way, so they keep the runtimes of the bridge with a funder.
   assert.equal(unfunded.evidence.withdrawalFeeBeneficiary, jar);
   assert.deepEqual(unfunded.evidence.pins, funded.evidence.pins);
+  // Only the ClaimFPC address differs between the two bridges' module inputs.
+  assert.deepEqual({ ...unfunded.variables, fpcBeneficiary: funded.variables.fpcBeneficiary }, funded.variables);
   // A new forwarding table's first beneficiary is the funder of its beneficiary row's bridge.
   assert.equal(forwardingTableBeneficiary(funded), funded.fpcFunder!.toLowerCase());
   assert.throws(() => forwardingTableBeneficiary(unfunded), /bridge brg-dai-v6 has no FPC funder/);
+});
+
+test('a missing pricing field is "0", unless the seed turns the withdrawal subsidy on', () => {
+  const weth = readSeed('v6-prod', 'brg-weth-v6.json');
+  const partial = parseSeedFile({ ...weth, policies: { pricing: { maxSubsidyPerRefund: '5' } } });
+  assert.deepEqual(partial.policies.pricing, { ...unpriced, maxSubsidyPerRefund: '5' });
+  const dai = readSeed('v6-prod', 'brg-dai-v6.json');
+  assert.equal(dai.deployment.withdrawalSubsidyEnabled, true);
+  const { maxSubsidyPerRefund: _, ...incomplete } = dai.policies.pricing;
+  assert.throws(
+    () => parseSeedFile({ ...dai, policies: { ...dai.policies, pricing: incomplete } }),
+    /withdrawal subsidy on misses maxSubsidyPerRefund/,
+  );
+});
+
+test('a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them', () => {
+  const store = memoryStore();
+  const { gadgetDeployment } = bridgeCandidate('brg-weth-v1', { key: '', sha256: '' } as never) as unknown as {
+    gadgetDeployment: Record<string, unknown>;
+  };
+  const { fpcFunder: _, ...gadgetsWithoutFunder } = gadgetDeployment;
+  const funderless = { fpcFunder: undefined, claimFpc: undefined, gadgetDeployment: gadgetsWithoutFunder };
+  const record = readBridge(store, addBridge(store, 'brg-weth-v1', funderless).ref);
+  assert.equal(record.fpcFunder, undefined);
+  assert.equal(record.claimFpc, undefined);
+  assert.equal(record.gadgetDeployment.fpcFunder, undefined);
+  for (const [id, overrides] of [
+    ['brg-noclaim-v1', { claimFpc: undefined }],
+    ['brg-nofunder-v1', { fpcFunder: undefined }],
+    ['brg-noproof-v1', { gadgetDeployment: gadgetsWithoutFunder }],
+  ] as const)
+    assert.throws(
+      () => readBridge(store, addBridge(store, id, overrides).ref),
+      /has an FPC funder, its ClaimFPC and its creation proof, or none of them/,
+      id,
+    );
 });

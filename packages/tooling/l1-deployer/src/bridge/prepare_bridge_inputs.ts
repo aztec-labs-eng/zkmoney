@@ -35,15 +35,16 @@ export type SubsidyPricing = { startPriceWei: string; maxSubsidy: string };
 // plain withdrawal executor's subsidy has a pricing for each flow, in IExecutor.Flow order: the withdrawal, then the
 // three refunds. The stablecoin withdrawal executor's subsidy pays only withdrawals, and it has its own withdrawal
 // pricing in the seed. A seed without the withdrawal subsidy keeps zero pricing, so the subsidies pay nothing.
-export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
+export function withdrawalSubsidyPricing(
+  document: BridgeSeedDocument,
+  gadgets: BridgeGadgetFields,
+): {
   withdrawalFlowPricing: SubsidyPricing[];
   stablecoinWithdrawalPricing: SubsidyPricing;
 } {
   const { pricing } = document.policies;
   const priced = (startPriceWei: string, maxSubsidy: string): SubsidyPricing =>
-    document.deployment.withdrawalSubsidyEnabled
-      ? { startPriceWei, maxSubsidy }
-      : { startPriceWei: '0', maxSubsidy: '0' };
+    gadgets.withdrawalSubsidyEnabled ? { startPriceWei, maxSubsidy } : { startPriceWei: '0', maxSubsidy: '0' };
   const withdrawal = priced(pricing.withdrawalSubsidyStartPriceWei, pricing.maxSubsidyPerWithdrawal);
   const refund = priced(pricing.refundSubsidyStartPriceWei, pricing.maxSubsidyPerRefund);
   return {
@@ -85,7 +86,7 @@ export async function bridgeInputs(
   );
   const portal = stringField(oxide.portal, `${id} Portal`, address);
   const portalCodeHash = stringField(oxide.portalCodeHash, `${id} Portal code hash`, bytes32);
-  const pricing = withdrawalSubsidyPricing(document);
+  const pricing = withdrawalSubsidyPricing(document, gadgets);
   const seedSha256 = deploymentSeedSha256(document);
   const current = readCurrent(store, bridgeUnit, id);
   if (current) {
@@ -168,7 +169,7 @@ export function bridgeVariables(
   },
 ) {
   const seed = document.deployment;
-  const pricing = withdrawalSubsidyPricing(document);
+  const pricing = withdrawalSubsidyPricing(document, gadgets);
   return {
     mixer: etherplanMixer(environment, 'bridge', id),
     underlyingAddress: seed.underlyingAddress,

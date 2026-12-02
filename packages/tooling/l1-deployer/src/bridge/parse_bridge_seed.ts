@@ -177,11 +177,16 @@ export function parseClaimFpc(value: unknown): BridgeClaimFpc {
   return { classId: classId!, salt: salt!, passwordHash: passwordHash! };
 }
 
-// A missing pricing field is "0".
-function parsePricing(value: unknown): BridgePolicies['pricing'] {
+// A missing pricing field is "0", unless the seed turns the withdrawal subsidy on: then the seed must give every field.
+function parsePricing(value: unknown, subsidized: boolean): BridgePolicies['pricing'] {
   const pricing = record(value, 'policies.pricing');
   const unexpected = Object.keys(pricing).filter(field => !(pricingFields as readonly string[]).includes(field));
   requireValue(unexpected.length === 0, `policies.pricing has unexpected fields: ${unexpected.join(', ')}`);
+  const missing = pricingFields.filter(field => !(field in pricing));
+  requireValue(
+    !subsidized || missing.length === 0,
+    `policies.pricing of a bridge with the withdrawal subsidy on misses ${missing.join(', ')}`,
+  );
   return Object.fromEntries(
     pricingFields.map(field => [
       field,
@@ -223,9 +228,10 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     'pricing' in policies && Object.keys(policies).every(policy => policy === 'pricing' || policy === 'deposits'),
     'policies must contain pricing, and can contain deposits',
   );
+  const deployment = parseSeed(document.deployment);
   return {
-    deployment: parseSeed(document.deployment),
-    policies: { pricing: parsePricing(policies.pricing) },
+    deployment,
+    policies: { pricing: parsePricing(policies.pricing, deployment.withdrawalSubsidyEnabled === true) },
     token: { name, symbol, decimals: token.decimals as number },
     ...(document.claimFpc === undefined ? {} : { claimFpc: parseClaimFpc(document.claimFpc) }),
   };

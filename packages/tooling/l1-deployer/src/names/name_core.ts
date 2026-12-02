@@ -3,7 +3,13 @@ import path from 'node:path';
 import { type Address, createPublicClient, http, parseAbi } from 'viem';
 
 import { type BridgeReceipt, readBridge } from '../bridge/bridge_receipt.js';
-import { type BridgeSeedDocument, deploymentSeedSha256, parseSeed, readSeedDocument } from '../bridge/parse_bridge_seed.js';
+import {
+  type BridgeSeedDocument,
+  bridgeGadgetFields,
+  deploymentSeedSha256,
+  parseSeed,
+  readSeedDocument,
+} from '../bridge/parse_bridge_seed.js';
 import type { bridgeInputs } from '../bridge/prepare_bridge_inputs.js';
 import { type ChannelReceipt, channelUnit } from '../channel/channel_record.js';
 import { type FeaturePins } from '../feature/feature_pins.js';
@@ -726,8 +732,9 @@ export async function nameCoreInputs(
   };
   const nameRows = Object.fromEntries(
     Object.entries(rows)
-      .filter(([, row]) => row.document.deployment.withdrawalSubsidyEnabled)
-      .map(([key, row]) => [
+      .map(([key, row]) => [key, row, bridgeGadgetFields(row.document.deployment, key)] as const)
+      .filter(([, , gadgets]) => gadgets.withdrawalSubsidyEnabled)
+      .map(([key, row, gadgets]) => [
         key,
         {
           nameCore: 'main',
@@ -737,8 +744,8 @@ export async function nameCoreInputs(
           mixer,
           owner,
           token: row.token,
-          priceFeedAddress: row.document.deployment.withdrawalPriceFeedAddress,
-          priceFeedCodeHash: row.document.deployment.withdrawalPriceFeedCodeHash,
+          priceFeedAddress: gadgets.withdrawalPriceFeedAddress,
+          priceFeedCodeHash: gadgets.withdrawalPriceFeedCodeHash,
           depositConfig: depositConfig(seed, key),
           previousDepositConfig: (sameSubsidy(key) && calls[`setDepositConfig_${key}`]) || ['0', '0', '0'],
           sweepGasCeilings: Object.fromEntries(
@@ -914,7 +921,9 @@ export async function publishNameCore(input: {
   const linked = (actual: string, expectedValue: string, what: string) =>
     requireValue(actual.toLowerCase() === expectedValue.toLowerCase(), `${what} does not match the deployed contracts`);
   // The deposit subsidy of each row that has one, with the settings that the name-core seed gives.
-  const subsidized = Object.entries(resolved.rows).filter(([, row]) => row.document.deployment.withdrawalSubsidyEnabled);
+  const subsidized = Object.entries(resolved.rows).filter(
+    ([key, row]) => bridgeGadgetFields(row.document.deployment, key).withdrawalSubsidyEnabled,
+  );
   const depositSubsidies: Record<string, string> = {};
   const subsidyCalls: Json = {};
   for (const [key] of subsidized) {
