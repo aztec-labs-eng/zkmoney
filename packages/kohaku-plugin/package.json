@@ -1,0 +1,48 @@
+{
+  "name": "@obsidion/kohaku-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Spike: zk.money as a Kohaku SDK privacy pool plugin (shield, balance, unshield)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "measure:bundle": "node scripts/measureBundle.mjs"
+  },
+  "dependencies": {
+    "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/foundation": "v6.0.0",
+    "@aztec-labs/kv-store": "v6.0.0",
+    "@aztec-labs/pxe": "v6.0.0",
+    "@aztec-labs/stdlib": "v6.0.0",
+    "@kohaku-eth/plugins": "0.0.1-alpha.20",
+    "@kohaku-eth/provider": "0.1.0-alpha.14",
+    "@noble/curves": "^1.9.7",
+    "@obsidion/config-client": "workspace:*",
+    "@obsidion/contracts": "workspace:*",
+    "@obsidion/core": "workspace:*",
+    "@obsidion/front-core": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
+    "@oxide/l1-contracts": "workspace:*",
+    "buffer": "^6.0.3",
+    "msgpackr": "1.11.14",
+    "ordered-binary": "1.6.1",
+    "viem": "2.57.1"
+  },
+  "devDependencies": {
+    "@obsidion/lint-config": "workspace:*",
+    "@obsidion/oxide-build": "workspace:*",
+    "@types/node": "^22.15.17",
+    "tsx": "^4.21.0",
+    "typescript": "5.7.3",
+    "vite": "^8.3.7",
+    "vite-plugin-node-polyfills": "^0.28.0",
+    "vitest": "^4.1.12"
+  }
+}

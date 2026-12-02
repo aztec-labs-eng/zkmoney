@@ -24,6 +24,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
 | `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
 | `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
+| `proposal` | [`proposals/kohaku-plugin.md`](proposals/kohaku-plugin.md) | Spike findings for zk.money as a Kohaku SDK plugin: storage on Kohaku's host, network routing, passkey keys, bundle size, the upstream changes, and a draft issue for the Kohaku maintainers. |
 
 Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
 
