@@ -9,6 +9,7 @@ import { getAddress, type Address } from "viem"
 import { describe, expect, it } from "vitest"
 import { bridgedSession } from "../src/app/bridged"
 import { quoteWithdrawal, withdrawNetworks, type WithdrawQuoteDeps } from "../src/app/withdraw"
+import { feeCap } from "./support/feeCap"
 
 const PORTAL = getAddress(`0x${"0b".repeat(20)}`)
 const PLAIN = getAddress(`0x${"0e".repeat(20)}`)
@@ -150,11 +151,13 @@ describe("sending a withdrawal to another chain", () => {
       { page: deps, operations: { view: NO_OPERATIONS } } as never,
       {
         prepare: async () => {},
+        feesTooHigh: feeCap(false),
         tag: "ada",
         networkId: "1",
         screener: passThroughScreener,
         decimals: 18,
         book: { upsertL1WalletContact: async () => ({} as never) },
+        madeLink: () => undefined,
       },
     )
     const sent = payments.withdraw.run(
