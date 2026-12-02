@@ -34,7 +34,10 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
 const paymentActivity =
   PaymentActivity && showPaymentActivity(PaymentActivity, () => AppState.currentState === "active")
-if (paymentActivity) WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
+if (paymentActivity) {
+  WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
+  WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
+}
 if (WalletEngine.describeWork)
   followLiveNotificationCopy(engine.payment, (words) => {
     WalletEngine.describeWork?.(words)

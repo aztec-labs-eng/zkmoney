@@ -11,6 +11,9 @@ final class AppLifecycle {
   /// Hears that the app can no longer follow the work it described while it is away, so the app's
   /// own Live Activity says so too.
   var onStalled: () -> Void = {}
+  /// Hears that the work the app described ended, and whether it was sent, as the continued
+  /// processing task ends, so the app's own Live Activity ends with it.
+  var onEnded: (Bool) -> Void = { _ in }
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
   var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
@@ -153,9 +156,11 @@ final class AppLifecycle {
   }
 
   /// The app says the work it described ended: `succeeded` once it did what it set out to, with
-  /// `last`, the words that say so, when it has them. The continued processing task ends with it.
+  /// `last`, the words that say so, when it has them. The continued processing task ends with it,
+  /// and so does the app's own Live Activity.
   func describedWorkEnded(_ last: BackgroundTask.Words?, succeeded: Bool) {
     stopWatching()
+    if words != nil { onEnded(succeeded) }
     words = nil
     backgroundTask?.end(succeeded: succeeded, saying: last)
     backgroundTask = nil

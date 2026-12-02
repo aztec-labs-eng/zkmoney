@@ -1,5 +1,5 @@
 import type { LiveActivity, LiveActivityFactory } from "expo-widgets"
-import type { LiveNotificationCopy } from "./liveNotificationCopy.ts"
+import { endedCopy, type LiveNotificationCopy } from "./liveNotificationCopy.ts"
 
 /**
  * What the payment's Live Activity shows (src/views/PaymentActivity/PaymentActivity.tsx): the
@@ -13,12 +13,17 @@ export interface PaymentActivityProps extends LiveNotificationCopy {
 
 export interface PaymentActivity {
   /**
-   * Shows the payment's live notification copy, ends the activity with its outcome, or ends it at
-   * null.
+   * Shows the payment's live notification copy while it runs. Copy that says how it ended, or null,
+   * stops the beat and leaves the end to `ended`.
    */
   describe(words: LiveNotificationCopy | null): void
   /** The app can no longer follow the payment while the person is away. */
   stalled(): void
+  /**
+   * The work the app described ended, `sent` or not, as iOS's own card heard it (the native
+   * module's `onWorkEnded`), so both cards end on the same word.
+   */
+  ended(sent: boolean): void
 }
 
 export interface ActivityClock {
@@ -52,8 +57,9 @@ const ignore = () => {}
  * The payment's own Live Activity on iOS, in the Dynamic Island and on the Lock Screen, from its
  * live notification copy (docs/mobile/README.md, "Leaving the app"). It starts with the payment's
  * first words, which come while the app is in front, as iOS requires, and it tries again at each
- * new step while iOS refuses it. It ends at once when the payment ends with the app in front, or
- * goes. Activities a previous run of the app left end at once, since nothing follows them.
+ * new step while iOS refuses it. It ends when the native module says the work ended, as iOS's own
+ * card does: at once with the app in front, and otherwise showing how for a minute. Activities a
+ * previous run of the app left end at once, since nothing follows them.
  */
 export function showPaymentActivity(
   factory: Pick<LiveActivityFactory<PaymentActivityProps>, "start" | "getInstances">,
@@ -73,15 +79,7 @@ export function showPaymentActivity(
   return {
     describe(words) {
       stopBeating()
-      if (!words || words.outcome) {
-        const policy =
-          words && !inFront() ? { after: new Date(now() + ENDED_SHOWN_MS) } : "immediate"
-        const ended = words && props ? { ...words, since: props.since } : undefined
-        void activity?.end(policy, ended).catch(ignore)
-        activity = undefined
-        props = undefined
-        return
-      }
+      if (!words || words.outcome) return
       props = { ...words, since: props?.since ?? now() }
       try {
         if (activity) void activity.update(props, staleDate()).catch(ignore)
@@ -97,6 +95,17 @@ export function showPaymentActivity(
       if (!activity || !props) return
       stopBeating()
       void activity.update(props, new Date(now() - 1)).catch(ignore)
+    },
+    ended(sent) {
+      stopBeating()
+      const ending = activity
+      const last = props
+      activity = undefined
+      props = undefined
+      if (!ending || !last) return
+      const policy = inFront() ? "immediate" : { after: new Date(now() + ENDED_SHOWN_MS) }
+      const final = { ...endedCopy(last, sent ? "sent" : "failed"), since: last.since }
+      void ending.end(policy, final).catch(ignore)
     },
   }
 }
