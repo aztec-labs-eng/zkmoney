@@ -20,6 +20,12 @@ export default {
   askToAdd: "Not on the list? Ask {tag} to add you.",
   continue: "Continue",
   settled: "Everyone has paid their share",
+  /** The fully paid page's heading; the marketing site's closing heading, word for word. */
+  yourMoneyIs: "Your money is",
+  yourBusiness: "your business",
+  /** The fully paid page's switch; "You see" is the marketing site's hero card's. */
+  youSee: "You see",
+  blockchainSees: "The blockchain sees",
   cancelled: "{tag} cancelled this request.",
   payNamed: "{name}, pay {tag}",
   payTag: "Pay {tag}",
@@ -35,6 +41,11 @@ export default {
   tryAgain: "Try again",
   youPaid: "You paid your {amount} share",
   payPrivately: "Pay privately next time",
+  /** The paid page's card: a private payment as the people outside it see it. */
+  from: "From",
+  to: "To",
+  privatePayment: "Private payment · Today",
+  onlyYouSee: "Only you and the recipient can see this",
   createAccount: "Create account",
   haveAccount: "Already have an account?",
   signIn: "Sign in",

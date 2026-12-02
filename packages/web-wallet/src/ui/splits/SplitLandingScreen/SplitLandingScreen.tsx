@@ -16,8 +16,12 @@ import { useStore } from "@obsidion/front-core/react"
 import type { ChainIdentity } from "@obsidion/core/types"
 import {
   GradientInitialAvatar,
+  GradientText,
   Icon,
+  LiquidGlassPill,
   PrimaryGradientButton,
+  PrivacyFlipCard,
+  PrivatePaymentCard,
   Spinner,
   TopNavIconButton,
 } from "@obsidion/web-ds"
@@ -39,6 +43,7 @@ import { resolveAccountlessRequest } from "@obsidion/wallet-features/flows/reque
 import { payMethodPage } from "@obsidion/wallet-features/flows/requests/payMethods"
 import {
   paidTitle,
+  settledAmount,
   shareAsk,
   shareHeading,
   splitPicker,
@@ -53,6 +58,7 @@ import type { CryptoPay } from "@obsidion/wallet-features/flows/splits/splitLand
 import { useSplitLink } from "@obsidion/wallet-features/flows/splits/useSplitLink"
 import { payProblemCopy } from "@obsidion/wallet-features/requests/payProblem"
 import copy from "@obsidion/wallet-features/splits/SplitLandingScreen/SplitLandingScreen.copy"
+import styles from "./SplitLandingScreen.module.css"
 
 interface LandingProps {
   node: AztecNode
@@ -109,6 +115,28 @@ function Notice({
         {retry && <PrimaryGradientButton title={copy.tryAgain} onClick={retry} />}
       </div>
     </InvitationChrome>
+  )
+}
+
+/** The pill over a paid page: a tick, and what was paid. */
+function PaidPill({ label, mine }: { label: string; mine: boolean }) {
+  return (
+    <LiquidGlassPill
+      className={styles.pill}
+      label={label}
+      iconLeading
+      customIcon={
+        <span className={mine ? styles.mineTick : styles.allTick}>
+          <Icon name="check" size={14} />
+        </span>
+      }
+      foreground="var(--text-primary)"
+      fallbackFill="var(--surface-raised)"
+      labelFontSize={15}
+      horizontalPadding={16}
+      verticalPadding={8}
+      style={{ paddingLeft: 8 }}
+    />
   )
 }
 
@@ -260,14 +288,15 @@ function SplitLanding({
       case "paid":
         return (
           <>
-            <span className="ww-invite-modal-badge">
-              <Icon name="check" size={32} color="#fff" />
-            </span>
-            <div className="ww-paylink-summary">
-              <span className="ww-paylink-summary__amount">{paidTitle(split, state.share)}</span>
-              <span className="ww-paylink-summary__note">{copy.payPrivately}</span>
-            </div>
-            {accountFoot}
+            <PaidPill label={paidTitle(split, state.share)} mine />
+            <h1 className={styles.heading}>{copy.payPrivately}</h1>
+            <PrivatePaymentCard
+              fromLabel={copy.from}
+              toLabel={copy.to}
+              caption={copy.privatePayment}
+              note={copy.onlyYouSee}
+            />
+            {accountFoot && <div className={styles.foot}>{accountFoot}</div>}
           </>
         )
     }
@@ -311,14 +340,33 @@ function Picker({
   const tag = split.requester.tag
   const picker = splitPicker(split)
   const splitting = fmt(copy.splitting, { tag })
-  if (picker.settled)
+  if (picker.cancelled)
     return (
       <>
         <Hero tag={tag} title={splitting} amount={split.note || copy.title} />
-        <p className="ww-paylink-summary__caption">
-          {picker.cancelled ? fmt(copy.cancelled, { tag }) : copy.settled}
-        </p>
+        <p className="ww-paylink-summary__caption">{fmt(copy.cancelled, { tag })}</p>
         {foot}
+      </>
+    )
+  if (picker.settled)
+    return (
+      <>
+        <PaidPill label={copy.settled} mine={false} />
+        <div className={styles.lead}>
+          <h1 className={styles.heading}>
+            {copy.yourMoneyIs}
+            <br />
+            <GradientText gradient="brand" style={{ fontSize: "inherit", fontWeight: "inherit" }}>
+              {copy.yourBusiness}
+            </GradientText>
+          </h1>
+          <PrivacyFlipCard
+            {...settledAmount(split)}
+            mineLabel={copy.youSee}
+            publicLabel={copy.blockchainSees}
+          />
+        </div>
+        {foot && <div className={styles.foot}>{foot}</div>}
       </>
     )
   return (

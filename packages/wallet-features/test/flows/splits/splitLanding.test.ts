@@ -3,7 +3,12 @@
 import type { PayDetails, Split } from "@obsidion/front-core/headless"
 import { describe, expect, it } from "vitest"
 import { payMethodPage } from "../../../src/flows/requests/payMethods"
-import { shareAsk, splitLink, splitPicker } from "../../../src/flows/splits/splitLanding"
+import {
+  settledAmount,
+  shareAsk,
+  splitLink,
+  splitPicker,
+} from "../../../src/flows/splits/splitLanding"
 
 const DOLLAR = 1_000_000n
 const NOTE = "Dinner at Taberna"
@@ -90,6 +95,19 @@ describe("the list a payer picks from", () => {
     expect(picker.settled).toBe(true)
     expect(picker.cancelled).toBe(cancelled)
     expect(picker.choices).toEqual([])
+  })
+})
+
+describe("what everyone paid into a fully paid split", () => {
+  it("adds every share, rounds the cents up and sets them apart", () => {
+    const paid = (amountAtomic: bigint) =>
+      ({ payer: { open: true }, amountAtomic, state: "paid" } as const)
+    const split = splitOf({ shares: [paid(1_000n * DOLLAR), paid(359_145_001n), paid(0n)] })
+    expect(settledAmount(split)).toEqual({ amount: "$1,359", cents: ".15" })
+    expect(settledAmount(splitOf({ shares: [paid(31n * DOLLAR), paid(31n * DOLLAR)] }))).toEqual({
+      amount: "$62",
+      cents: ".00",
+    })
   })
 })
 
