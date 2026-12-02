@@ -6,6 +6,8 @@ The manifest is the schema 5 deployment-env document. Its `deployments` list hol
 
 `oxide.l1_observer.portal_escrow_balance` is the sum of the underlying ERC-20 balance in each unique portal address in the manifest, grouped by token symbol.
 
+The escrow metrics also include each migration source portal: the `sourcePortal` of each `migration` feature, if the manifest does not list it as a deployment. A source portal is a frozen portal of an earlier rollup that still holds user funds until the users refund or migrate them. The observer reads only its escrow: `portal_escrow_balance` and `portal.escrow_unexplained`, under the label of the migration's destination deployment. It leaves the source portal out of the portal, frozen and per-label counts and the event counters, and does not read its L2. Thus the escrow drop and unexplained escrow alarms watch the frozen portals, and the observer needs no node of the earlier rollup.
+
 The portal balance metric excludes unswept SIPA balances, subsidy reserves, and FPC-funder balances. It includes unreleased processor and prover tips and direct transfers of the underlying token to a portal. The observer reads the token symbol and decimals from the ERC-20 contract. It uses the token address if the contract does not return a valid symbol. It reports balances smaller than 0.000001 token as zero.
 
 `oxide.l1_observer.sipa.deployed` is the total number of clone deployments through the distinct SIPA factories in the manifest. It includes deposit SIPAs, registration SIPAs, and clones of other implementations because factory deployment is permissionless. It excludes counterfactual SIPAs that were resolved or funded but not deployed.

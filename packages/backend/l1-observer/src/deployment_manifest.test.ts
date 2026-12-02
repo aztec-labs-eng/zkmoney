@@ -12,6 +12,7 @@ import {
   readManifest,
   readPortalTokens,
   singleAddress,
+  sourcePortals,
 } from './deployment_manifest.js';
 import {
   ACCOUNT_FACTORY,
@@ -21,6 +22,7 @@ import {
   MANIFEST_URL,
   NAME_REGISTRY,
   SIPA_FACTORY,
+  SOURCE_PORTAL,
   STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
@@ -28,6 +30,7 @@ import {
   deploymentOf,
   entry,
   manifestDocument,
+  migrationManifestOf,
   releasesDocument,
 } from './test_helpers.js';
 
@@ -671,6 +674,20 @@ describe('manifest handles', () => {
   });
 });
 
+describe('sourcePortals', () => {
+  it('lists each migration source portal once, under the label of its destination', () => {
+    const manifest = migrationManifestOf([SOURCE_PORTAL, SOURCE_PORTAL], { portal: PORTAL_A, label: 'v6' });
+
+    expect(sourcePortals(manifest)).toEqual([{ portal: SOURCE_PORTAL, label: 'v6' }]);
+  });
+
+  it('leaves out a source portal that is also a deployment of the manifest', () => {
+    const manifest = migrationManifestOf([PORTAL_A], { portal: PORTAL_A });
+
+    expect(sourcePortals(manifest)).toEqual([]);
+  });
+});
+
 describe('readPortalTokens', () => {
   const OTHER_TOKEN = '0x0000000000000000000000000000000000000031' as Address;
   const underlyingClient = (underlyings: Record<string, Address>) => ({
@@ -700,6 +717,15 @@ describe('readPortalTokens', () => {
     const tokens = await readPortalTokens(client as never, manifest);
 
     expect(portalToken(tokens, PORTAL_A)).toBe(TOKEN);
+  });
+
+  it('also reads the underlying token of a migration source portal', async () => {
+    const manifest = migrationManifestOf([SOURCE_PORTAL], { portal: PORTAL_A });
+    const client = underlyingClient({ [PORTAL_A.toLowerCase()]: TOKEN, [SOURCE_PORTAL.toLowerCase()]: OTHER_TOKEN });
+
+    const tokens = await readPortalTokens(client as never, manifest);
+
+    expect(portalToken(tokens, SOURCE_PORTAL)).toBe(OTHER_TOKEN);
   });
 
   it('rejects a lookup for a portal it did not read', () => {

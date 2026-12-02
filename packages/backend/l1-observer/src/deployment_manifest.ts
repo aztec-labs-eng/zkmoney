@@ -54,6 +54,13 @@ export interface MigrationSource {
   fromBlock?: string;
 }
 
+/** A frozen portal that a migration of the manifest drains. The observer reads only its escrow. */
+export interface SourcePortal {
+  portal: Address;
+  /** The label of the deployment that the migration pays into. */
+  label: string;
+}
+
 export type PortalTokens = Map<Address, Address>;
 
 type DeploymentAddressField = {
@@ -168,16 +175,30 @@ function onePerPortal(url: string, entries: ParsedEntry[]): ParsedEntry[] {
   return [...byPortal.values()];
 }
 
+/** Reads the underlying token of each portal of the manifest and of each migration source portal. */
 export async function readPortalTokens(
   client: Pick<PublicClient, 'readContract'>,
   manifest: DeploymentManifest,
 ): Promise<PortalTokens> {
+  const portals = [...portalAddresses(manifest), ...sourcePortals(manifest).map(source => source.portal)];
   const underlyings = await Promise.all(
-    manifest.deployments.map(deployment =>
-      client.readContract({ address: deployment.portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' }),
-    ),
+    portals.map(portal => client.readContract({ address: portal, abi: OxidePortalAbi, functionName: 'UNDERLYING' })),
   );
-  return new Map(manifest.deployments.map((deployment, index) => [deployment.portal, getAddress(underlyings[index])]));
+  return new Map(portals.map((portal, index) => [portal, getAddress(underlyings[index])]));
+}
+
+/** Lists each migration source portal once, except a portal that is also a deployment of the manifest. */
+export function sourcePortals(manifest: DeploymentManifest): SourcePortal[] {
+  const deployed = new Set(portalAddresses(manifest));
+  const sources = new Map<Address, SourcePortal>();
+  for (const deployment of manifest.deployments) {
+    for (const { portal } of deployment.migrationSources ?? []) {
+      if (!deployed.has(portal) && !sources.has(portal)) {
+        sources.set(portal, { portal, label: deployment.label });
+      }
+    }
+  }
+  return [...sources.values()];
 }
 
 export function portalToken(tokens: PortalTokens, portal: Address): Address {

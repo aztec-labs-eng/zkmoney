@@ -17,7 +17,9 @@ import {
   type PortalTokens,
   defaultToken,
   distinctAddresses,
+  portalAddresses,
   portalToken,
+  sourcePortals,
 } from './deployment_manifest.js';
 
 const STATE_SCHEMA_VERSION = 2;
@@ -194,8 +196,12 @@ async function scanEventRange(
     existing: state.registrationControllers,
     range,
   });
-  const [portal, registration] = await Promise.all([
-    scanPortalEventsByToken(client, { manifest, portalTokens, fpc, range }),
+  // A migration source portal is frozen and belongs to an earlier rollup. Its events reconcile its escrow, but they
+  // do not count in the stats of the manifest's portals.
+  const sources = sourcePortals(manifest).map(source => source.portal);
+  const [portal, source, registration] = await Promise.all([
+    scanPortalEventsByToken(client, { portals: portalAddresses(manifest), portalTokens, fpc, range }),
+    scanPortalEventsByToken(client, { portals: sources, portalTokens, fpc, range }),
     scanRegistrationEvents(client, controllers, range),
   ]);
   const delta = emptyEventState();
@@ -219,7 +225,7 @@ async function scanEventRange(
   Object.assign(delta, registration);
   delta.registrationControllers = controllers;
   delta.claimedWithdrawals = portal.flatMap(entry => entry.claimedWithdrawals);
-  return { delta, flows: Object.assign({}, ...portal.map(entry => entry.escrowFlows)) };
+  return { delta, flows: Object.assign({}, ...[...portal, ...source].map(entry => entry.escrowFlows)) };
 }
 
 async function readEscrowBalances(
@@ -247,7 +253,7 @@ function reconcileEscrows(
   args: { after: Record<string, bigint>; flows: Record<string, bigint> },
 ): EscrowUnexplained[] {
   const byPortal = new Map<string, EscrowUnexplained>();
-  for (const { portal, label } of scan.manifest.deployments) {
+  for (const { portal, label } of [...scan.manifest.deployments, ...sourcePortals(scan.manifest)]) {
     const before = scan.state.escrowBalances[portal];
     const after = args.after[portal];
     if (before === undefined || after === undefined) {
@@ -572,17 +578,17 @@ function min(a: bigint, b: bigint): bigint {
 function scanPortalEventsByToken(
   client: PublicClient,
   args: {
-    manifest: DeploymentManifest;
+    portals: Address[];
     portalTokens: PortalTokens;
     fpc: Map<Address, FpcFunding>;
     range: BlockRange;
   },
 ) {
-  const { manifest, portalTokens, fpc, range } = args;
+  const { portals, portalTokens, fpc, range } = args;
   const groups = new Map<Address, Address[]>();
-  for (const deployment of manifest.deployments) {
-    const token = portalToken(portalTokens, deployment.portal);
-    groups.set(token, [...(groups.get(token) ?? []), deployment.portal]);
+  for (const portal of portals) {
+    const token = portalToken(portalTokens, portal);
+    groups.set(token, [...(groups.get(token) ?? []), portal]);
   }
   return Promise.all(
     [...groups].map(async ([token, portals]) => ({

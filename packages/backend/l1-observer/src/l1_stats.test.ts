@@ -11,6 +11,7 @@ import {
   PORTAL,
   PROVER_SUBSIDY,
   SIPA_FACTORY,
+  SOURCE_PORTAL,
   STABLECOIN_WITHDRAWAL_SUBSIDY,
   TOKEN,
   WITHDRAWAL_SUBSIDY,
@@ -18,6 +19,7 @@ import {
   deploymentOf,
   entry,
   manifestOf,
+  migrationManifestOf,
   portalTokensOf,
   releasesDocument,
 } from './test_helpers.js';
@@ -399,6 +401,30 @@ describe('readL1Stats', () => {
 
     await expect(readL1Stats(client as unknown as PublicClient, singleEntryManifest())).resolves.toMatchObject({
       tokens: [{ portalBalance: 0n }],
+    });
+  });
+
+  it('adds a migration source portal to the escrow but not to the portal counts', async () => {
+    const client = new FakeL1Client({
+      balances: { [PORTAL]: 2_000_000n, [SOURCE_PORTAL]: 9_000_000n },
+      frozenPortals: [SOURCE_PORTAL],
+    });
+    const manifest = migrationManifestOf([SOURCE_PORTAL]);
+
+    const stats = await readL1Stats(
+      client as unknown as PublicClient,
+      manifest,
+      new Map([
+        [PORTAL, TOKEN],
+        [SOURCE_PORTAL, TOKEN],
+      ]),
+    );
+
+    expect(stats).toMatchObject({
+      frozenPortalCount: 0,
+      portalCount: 1,
+      tokens: [{ address: TOKEN, portalBalance: 11_000_000n }],
+      labels: [{ label: 'v1', portalBalance: 2_000_000n }],
     });
   });
 

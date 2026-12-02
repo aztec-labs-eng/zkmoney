@@ -16,11 +16,13 @@ import {
   MANIFEST_URL,
   NAME_REGISTRY,
   PORTAL,
+  SOURCE_PORTAL,
   TOKEN,
   ZERO_ADDRESS,
   deploymentOf,
   entry,
   manifestOf,
+  migrationManifestOf,
   portalTokensOf,
   releasesDocument,
 } from './test_helpers.js';
@@ -351,6 +353,47 @@ describe('updateEventStats', () => {
       { portal: PORTAL, label: 'v1', token: TOKEN, amount: -30n },
       { portal: PORTAL_B, label: 'v1', token: TOKEN, amount: 30n },
     ]);
+  });
+
+  it('reconciles the escrow of a migration source portal and leaves its events out of the counts', async () => {
+    const manifest = migrationManifestOf([SOURCE_PORTAL]);
+    const client = new FakeEventClient({
+      finalizedBlock: 105n,
+      balances: { [PORTAL]: 100n, [SOURCE_PORTAL]: 40n },
+      eventsByAddress: {
+        [SOURCE_PORTAL]: {
+          WithdrawalOrRefund: [{ args: { flow: 1, nullifier: '0x07', executionAmount: 50n } }],
+          TipReleased: [{ args: { amount: 5n } }],
+        },
+      },
+    });
+    const store = new FakeEventStore({
+      ...emptyState(),
+      lastFinalizedBlock: 100n,
+      escrowBalances: { [PORTAL]: 100n, [SOURCE_PORTAL]: 100n },
+    });
+
+    const result = await updateEventStats({
+      client: client as unknown as PublicClient,
+      manifest,
+      portalTokens: new Map([
+        [PORTAL, TOKEN],
+        [SOURCE_PORTAL, OTHER_TOKEN],
+      ]),
+      store,
+    });
+
+    expect(result).toMatchObject({
+      refundCount: 0n,
+      tipReleasedCount: 0n,
+      tokenVolumes: {},
+      escrowBalances: { [PORTAL]: 100n, [SOURCE_PORTAL]: 40n },
+      claimedWithdrawals: [],
+      escrowUnexplained: [
+        { portal: PORTAL, label: 'v1', token: TOKEN, amount: 0n },
+        { portal: SOURCE_PORTAL, label: 'v1', token: OTHER_TOKEN, amount: -5n },
+      ],
+    });
   });
 
   it('keeps a first escrow balance without a reconciliation', async () => {
