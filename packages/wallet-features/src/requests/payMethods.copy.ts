@@ -1,5 +1,28 @@
-/** The names of the ways a requester takes payment outside zk.money, as a payer reads them. */
+/** The ways a requester takes payment outside zk.money, as a payer reads and pays them. */
 export default {
+  otherWays: "Other ways to pay",
+  bankTransfer: "Bank transfer",
+  bankBody: "From your own bank app",
+  /** A way's page: its title, what to do, and its details to copy. */
+  method: {
+    bank: "Pay {tag} by bank transfer",
+    bankHow: "Use your bank app and these details.",
+    app: "Pay {tag} on {app}",
+    appHow: "Use your {app} app and this handle.",
+    crypto: "Pay {tag} on {network}",
+    cryptoHow: "Use your wallet and this address.",
+    other: "Pay {tag} with {label}",
+    otherHow: "Use these details.",
+    name: "Name",
+    reference: "Reference",
+    amount: "Amount",
+    note: "Note",
+    sent: "I’ve sent it",
+    open: "Open {app}",
+    confirms: "{tag} will confirm it once the money arrives.",
+  },
+  copy: "Copy {label}",
+  back: "Back",
   /** Each app's own name. */
   apps: {
     pix: "Pix",
