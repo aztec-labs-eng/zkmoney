@@ -47,6 +47,24 @@ describe("a backup passkey the account already has", () => {
     expect(ceremony.asserts).toEqual([undefined, [backup.credentialId]])
   })
 
+  it.each([
+    ["a synced passkey", {}, { securityKey: false, backupEligible: true, transports: undefined }],
+    [
+      "a device-bound key from another device",
+      { route: "cross-device", backupEligible: false },
+      { securityKey: true, backupEligible: false },
+    ],
+  ] as const)(
+    "keeps what its assertion says of %s, as a new backup's record would",
+    async (_, opts, facts) => {
+      const { backup, pick, run } = await holding(opts)
+      pick(backup.credentialId)
+      const picked = await run()
+      expect({ securityKey: picked.securityKey, ...picked.created }).toMatchObject(facts)
+      if (facts.securityKey) expect(picked.created.transports?.length).toBeGreaterThan(0)
+    },
+  )
+
   it("is never the sign-up passkey, which ends before a second prompt", async () => {
     const { ceremony, signUp, pick, run } = await holding()
     pick(signUp.credentialId)

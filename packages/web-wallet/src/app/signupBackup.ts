@@ -162,10 +162,7 @@ export const signupBackup: SignupBackupFront = {
     return {
       account: added.account,
       session: added.session,
-      passkey: createdPasskey({
-        created: { backupEligible: added.creation.asserted.backupEligible },
-        securityKey: false,
-      }),
+      passkey: createdPasskey(added.creation),
     }
   },
 

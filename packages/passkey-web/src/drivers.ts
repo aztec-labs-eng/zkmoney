@@ -60,6 +60,7 @@ import {
   checkCreationRoute,
   creationHintsFor,
   creationTimeoutMs,
+  impliedKeyTransports,
   isSecurityKey,
   offerableTransports,
   requestedAttachment,
@@ -678,16 +679,20 @@ export async function runExistingBackupAssertion(
   if (settled.credentialId !== asserted.credentialId) throw new WalletError("passkey.unasked")
   const pubkey = await recoverPubkeyFromAssertions(asserted, settled)
   options.signal?.throwIfAborted()
+  // An assertion carries no transports: a device-bound answer from another device reads as a key,
+  // as a key with nothing recorded for it is read everywhere else.
+  const transports = impliedKeyTransports(asserted)
   return {
     created: {
       credentialId: asserted.credentialId,
       pubkey,
-      transports: undefined,
+      transports,
       userHandle: asserted.userHandle ?? new Uint8Array(),
+      ...(asserted.backupEligible !== undefined && { backupEligible: asserted.backupEligible }),
     },
     slot: read.slot,
     prfOutput: read.prfOutput,
-    securityKey: false,
+    securityKey: transports !== undefined,
     asserted,
     settled,
     facts: backupSignInFacts(asserted),
