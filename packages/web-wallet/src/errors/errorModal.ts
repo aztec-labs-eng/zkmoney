@@ -5,7 +5,12 @@ import {
   type PasskeyTelemetry,
   passkeyReportEnvFor,
 } from "@obsidion/passkey-web"
-import { errorCatalog, errorCopy, type ErrorEntry } from "@obsidion/wallet-features/errorCatalog"
+import {
+  codeCopy,
+  errorCatalog,
+  errorCopy,
+  type ErrorEntry,
+} from "@obsidion/wallet-features/errorCatalog"
 import { reload } from "@obsidion/wallet-features/errorCatalog.copy"
 import { createContext, useContext } from "react"
 import { LIMITS_DOCS_URL } from "../lib/links"
@@ -88,7 +93,7 @@ export function errorPayload(
   const error = raw instanceof Error ? raw : new Error(nonErrorMessage(raw))
   const code = toFailure(raw).code
   const entry: ErrorEntry = errorCatalog[code]
-  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : entry.words)
+  const words = errorCopy(raw) ?? (code === "unknown" ? undefined : codeCopy({ code }))
   const retry =
     entry.retry === "reload" ? reloadRetry : entry.retry === "step" ? options.retry : undefined
   return {
