@@ -151,7 +151,6 @@ const config: ExpoConfig = {
       },
     ],
     "./plugins/withLaunchScreen",
-    "./plugins/withReleaseSigning",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
   ],
