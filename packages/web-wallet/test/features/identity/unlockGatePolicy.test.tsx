@@ -550,9 +550,9 @@ describe("UnlockGate in an app's built-in browser", () => {
   beforeEach(async () => {
     sessionStorage.clear()
     h.wallet = new FakeWallet()
-    const { subscribeErrorModal } = await import("../../../src/errors/errorModal")
+    const { onReported } = await import("../../support/errors")
     reports.length = 0
-    unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
+    unsubscribe = onReported((payload) => reports.push(payload))
   })
   afterEach(() => {
     unsubscribe()

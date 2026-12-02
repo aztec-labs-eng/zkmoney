@@ -5,11 +5,11 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   base64UrlToBytes,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
@@ -93,7 +93,7 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
       const record = view.get().records.find((r) => r.operationId === operationId)
       if (record?.state === "settled") resolve()
       else if (!record || record.state === "failed")
-        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
+        reject(new WalletError("tx.failed", record?.failure?.code ?? record?.cause ?? "dropped"))
       else return
       off()
     }

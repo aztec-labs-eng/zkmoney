@@ -9,7 +9,7 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useActionState, useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { balanceMovingCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { ClaimReviewStep } from "../../onboarding/steps/ClaimReviewStep"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
@@ -21,7 +21,6 @@ import { ClaimToL1Modal } from "../ClaimToL1Modal"
 import { useClaimCountdown } from "@obsidion/wallet-features/flows/paylink/useClaimCountdown"
 import { closedLinkMessage } from "@obsidion/wallet-features/paylink/claimWindow"
 import claimWindowCopy from "@obsidion/wallet-features/paylink/claimWindow.copy"
-import { claimWindowRevertCopy } from "@obsidion/wallet-features/paylink/claimWindowRevert"
 import { paylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
 import { useRegistrationSpeed } from "@obsidion/wallet-features/flows/paylink/useRegistrationSpeed"
 import {
@@ -246,7 +245,7 @@ export function ClaimLinkSheet({
     windowState === "checking"
       ? copy.windowChecking
       : windowState === "notYet"
-      ? claimWindowRevertCopy("notOpen")?.message
+      ? errorCatalog["paylink.windowNotOpen"].words
       : undefined
   // The tap commits the speed the review shows; the claim burns it once saved.
   const onClaim = () =>
@@ -379,7 +378,9 @@ export function ClaimLinkSheet({
       countdown={countdown}
       loading={loading}
       mustUpgrade={claimVerdict === "upgrade"}
-      waiting={claimVerdict === "moving" ? balanceMovingCopy.message : undefined}
+      waiting={
+        claimVerdict === "moving" ? errorCatalog["backupPasskey.balanceMoving"].words : undefined
+      }
       onRetryRead={offerRetry ? flow.retryRead : undefined}
       onClose={flow.dismiss}
       onClaim={onClaim}

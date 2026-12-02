@@ -62,7 +62,6 @@ import {
   TopNavIconButton,
 } from "@obsidion/web-ds"
 import { formatUnits, type Address } from "viem"
-import { showReportableError } from "../../../errors/errorModal"
 import { BootSplash } from "../../shell/PxeBoot/PxeBoot"
 import { useAnalytics } from "../../../lib/analytics"
 import {
@@ -1899,7 +1898,7 @@ export function MigrationDetectionMount({
           error,
           runSource,
         )
-        showReportableError(error, "migration:upgrade")
+        session.page.platform.errors.report(error, "migration:upgrade")
       }
     } finally {
       if (migrationRun.current === run) migrationRun.current = undefined

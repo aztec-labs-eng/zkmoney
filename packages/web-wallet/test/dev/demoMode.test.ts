@@ -25,6 +25,7 @@ import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { closeSession } from "../../src/session/currentSession"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { closeTestSession } from "../support/page"
+import { testErrors } from "../support/errors"
 const pace = createPace()
 
 // Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
@@ -87,7 +88,7 @@ async function bootConfig() {
 async function seed(scenario: string, now?: () => number): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const page = await seedDemo(scenario as never, boot, demo, { now })
+  const page = await seedDemo(scenario as never, boot, demo, testErrors(), { now })
   if (page) pages.push((seeded = page))
   return page !== null
 }

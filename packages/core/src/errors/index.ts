@@ -65,6 +65,8 @@ export type ErrorCode =
   | "identity.unavailable"
   /** The key holds a registered account this device cannot confirm; `detail` names it. */
   | "identity.unverified"
+  /** A sign-out failed before the page left. */
+  | "identity.logoutFailed"
   | "wallet.notReady"
   | "wallet.missing"
   /** The connected L1 wallet still holds an earlier request, so a new one is refused. */
@@ -84,6 +86,8 @@ export type ErrorCode =
   /** A signup restart found another attempt, begun in another tab. */
   | "onboarding.attemptRestarted"
   | "registration.ticketRefused"
+  /** The connected wallet disconnected while it paid a registration. */
+  | "registration.walletDisconnected"
   | "registration.replaceWaiting"
   /**
    * No rail can bill the account yet: `data.pending` is `message`, `import` or `read-error`,
@@ -112,6 +116,8 @@ export type ErrorCode =
    * tag the registry doesn't know is not a mismatch.
    */
   | "connect.tagMismatch"
+  /** A connect landing's preview failed to read its code. */
+  | "connect.unreadable"
   | "request.undelivered"
   /** A decline failed to read or write the request, so it is still open. */
   | "request.undeclined"
@@ -467,6 +473,8 @@ export type ErrorCode =
   | "paylink.windowClosed"
   /** The escrow's time gate refused a claim whose window has yet to open. */
   | "paylink.windowNotOpen"
+  /** A link's cancel or reclaim found its escrow already claimed or refunded. */
+  | "paylink.alreadySpent"
   /** The link's note holds another amount than its withdrawal was planned for. */
   | "paylink.balanceChanged"
   /** No deployment this wallet knows holds the link's token. */
@@ -490,6 +498,12 @@ export type ErrorCode =
   /** A sponsored claim's preparation ran past its budget, so nothing was sent. */
   | "paylink.claimTimedOut"
   | "backupPasskey.changeMismatch"
+  /** A backup passkey's rotation is moving the balance, so a sponsored spend waits. */
+  | "backupPasskey.balanceMoving"
+  /** A Savings move waits for the backup passkey being added. */
+  | "backupPasskey.savingsWaits"
+  /** A new paylink waits for the backup passkey being added. */
+  | "backupPasskey.linkWaits"
   /** An upgrade run has yet to finish: a backup add would move the account out from under it. */
   | "backupPasskey.upgradeUnfinished"
   /** Only the account's first passkey signs on an older network, and the session's is a backup. */
@@ -577,6 +591,8 @@ export type ErrorCode =
   | "node.unreachable"
   /** Device storage (tab stash, `localStorage`, the wallet's key-value store) refused a read, write or close. */
   | "storage.unavailable"
+  /** The browser refused the memory the page asked for. */
+  | "browser.outOfMemory"
   /** The browser has no Web Locks, which the active-tab lock needs. */
   | "tab.locksUnavailable"
   | "timeout"
@@ -584,6 +600,23 @@ export type ErrorCode =
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
+
+/** Why the ClaimFPC refused to sponsor a batch: the codes the sdk's wallet throws for one. */
+export type SponsorshipRefusalCode = Extract<
+  ErrorCode,
+  "sponsorship.paused" | "sponsorship.feesTooHigh" | "sponsorship.allowanceExhausted"
+>
+
+const SPONSORSHIP_REFUSALS: ReadonlySet<ErrorCode> = new Set<SponsorshipRefusalCode>([
+  "sponsorship.paused",
+  "sponsorship.feesTooHigh",
+  "sponsorship.allowanceExhausted",
+])
+
+/** Whether `code` is the ClaimFPC refusing to sponsor a batch. */
+export function isSponsorshipRefusal(code: ErrorCode | undefined): code is SponsorshipRefusalCode {
+  return code !== undefined && SPONSORSHIP_REFUSALS.has(code)
+}
 
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */
 export interface Failure {
@@ -617,11 +650,20 @@ export class TxInFlightError extends Error {
   }
 }
 
-/** `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. */
-export function toFailure(e: unknown, fallback: ErrorCode = "unknown"): Failure {
+/**
+ * `e` as a failure: a `WalletError` keeps its code, anything else takes `fallback`. With no
+ * fallback, the browser's out-of-memory failure, which it gives no type, is `browser.outOfMemory`.
+ */
+export function toFailure(e: unknown, fallback?: ErrorCode): Failure {
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
-  return { code: fallback, detail: e instanceof Error ? e.message : String(e) }
+  const code = fallback ?? (isOutOfMemory(e) ? "browser.outOfMemory" : "unknown")
+  return { code, detail: e instanceof Error ? e.message : String(e) }
+}
+
+function isOutOfMemory(e: unknown): boolean {
+  if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
+  return e instanceof Error && e.message === "Out of memory"
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

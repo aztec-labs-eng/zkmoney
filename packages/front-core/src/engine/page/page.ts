@@ -366,8 +366,6 @@ export interface PlatformErrors {
     context: string,
     options?: { title?: string; message?: string; retry?: { label: string; run: () => void } },
   ): void
-  /** Shows a known failure in the front's own words, with nothing to report. */
-  notice(notice: { title: string; message: string }): void
   /** Sends a bug report with the device's details; whether the reports took it. */
   send(report: { title: string; message: string; context: string }): Promise<boolean>
   /** The words a failure shows, with the front's fallback for one it has no words for. */

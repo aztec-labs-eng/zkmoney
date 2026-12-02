@@ -23,11 +23,11 @@ import {
   type SponsorAccounts,
   claimSponsorContext,
   noteSubscribed,
-  RAIL_REGISTERED,
 } from "@obsidion/front-core"
 import { openTestSession } from "../../support/session"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import { answered } from "../../support/query"
+import { RAIL_REGISTERED } from "@obsidion/sdk"
 
 const RAIL = { railId: 1, name: RAIL_REGISTERED, gate: "nameClaim", policy: { root: "0xp" } }
 const REGISTERED = { name: "ClaimFPC:registered" }

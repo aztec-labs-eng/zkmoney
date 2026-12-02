@@ -243,18 +243,12 @@ export function openDepositExitFlow(
       })
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
-      if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
-        latest().onClose()
-        return platform.errors.notice({
-          title: copy.errors.alreadySwept,
-          message: platform.errors.message(e),
-        })
-      }
       const scope = !sweep
         ? "deposit:recovery"
         : inputs.registered
         ? "registration:sweep"
         : "deposit:sweep"
+      if (e instanceof WalletError && e.code === "deposit.alreadySwept") latest().onClose()
       platform.errors.report(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
     } finally {
       prompt.settle(request)

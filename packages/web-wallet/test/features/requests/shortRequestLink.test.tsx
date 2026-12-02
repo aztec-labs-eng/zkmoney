@@ -28,7 +28,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     return payloads.map(() => ({ request: async () => ({ calls: [] }) }))
   },
 }))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: () => {} }))
 
 const { decodeLinkFragment } = await import("@obsidion/sdk")
 const { requestLinkOrigin } = await import(
