@@ -12,6 +12,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
+  devicePasskeyFacts,
   rotationRecoveryEntries,
   BROADCAST_WAIT_MS,
   broadcastDeferredError,
@@ -39,6 +40,8 @@ import {
   getOxideToken,
   requireTupleField,
   type KeyedSession,
+  type Page,
+  type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -65,7 +68,11 @@ export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
   KeyedSession &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "identity">
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "identity"> & {
+    page: Pick<Page, "platform">
+    /** The device's records of its passkeys, which name where each key of the set lives. */
+    device: ReadonlyStore<{ passkeyMap: string | null }>
+  }
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -106,7 +113,7 @@ async function recordOf(
 
 /** The recovery entries the rotation's broadcast writes, under the account's tag when it has one. */
 async function rotationEntries(
-  session: Pick<ExecutorSession, "identity" | "page">,
+  session: Pick<ExecutorSession, "identity" | "page" | "device">,
   masterSecret: Fr,
   record: BackupRotationRecord,
   rotation: PersistedRotation,
@@ -119,6 +126,7 @@ async function rotationEntries(
     record,
     rotation,
     env: { factory: env.factory as Address, ensDomain: env.ensDomain },
+    facts: (key) => devicePasskeyFacts(session.page, session.device, key),
     ...(handle && { tag: handle }),
   })
 }

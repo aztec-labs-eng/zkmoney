@@ -34,6 +34,7 @@ import {
 } from "./registrationFacts"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
+import { devicePasskeyFacts } from "../recovery/accountRecovery"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
 
 function bigintTo32(value: bigint): Uint8Array {
@@ -176,6 +177,7 @@ export async function registrationSessionDeps(
     ...(identityMap.authenticatorFor(passkeyMap, keys.pubkeyHex)?.nonDiscoverable && {
       nonDiscoverable: true,
     }),
+    passkeyFacts: (key) => devicePasskeyFacts(page, own.device, key),
     ...(backup && {
       backup: {
         pubkey: pubkeyToR1KeyArg(backup.pubkeyHex),
@@ -217,6 +219,7 @@ export async function buildRetrySignDeps(
         device.get().passkeyMap,
         `${qx.slice(2)}${qy.slice(2)}`,
       )?.nonDiscoverable === true,
+    passkeyFacts: (key) => devicePasskeyFacts(page, device, key),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,

@@ -278,7 +278,7 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
   return (
     <span>
       <b>{row.name}</b>
-      <span>{row.detail}</span>
+      {row.detail && <span>{row.detail}</span>}
     </span>
   )
 }

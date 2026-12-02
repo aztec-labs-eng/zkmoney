@@ -63,6 +63,8 @@ export interface BackupRotationPasskey {
   prfSlot: PrfSlot
   prfAaguid?: string
   securityKey: boolean
+  /** The authenticator's backup-eligible flag, as its creation reported; absent when unread. */
+  backupEligible?: boolean
   transports?: readonly string[]
 }
 
@@ -709,6 +711,7 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   if (!isObj(b) || !isStr(b.credentialId) || !isStr(b.pubkeyHex) || !isStr(b.userHandle))
     return false
   if (!oneOf(PRF_SLOTS, b.prfSlot) || !isBool(b.securityKey)) return false
+  if (!optional(b.backupEligible, isBool)) return false
   if (
     b.envelopeHex === undefined
       ? !STRIPPED.includes(v.phase)
