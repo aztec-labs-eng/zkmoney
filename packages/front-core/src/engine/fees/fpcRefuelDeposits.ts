@@ -36,8 +36,8 @@ export class FpcRefuelDeposits {
       AztecNode,
       "getNodeInfo" | "findLeavesIndexes" | "getL1ToL2MessageIndex" | "getBlockData"
     >,
-    /** The FPC's claim secret and the nullifiers its claims leave. */
-    private readonly claims: Pick<FpcRefuelService, "claimSecret" | "claimNullifiers">,
+    /** The FPC's refuel config and the nullifiers its claims leave. */
+    private readonly claims: Pick<FpcRefuelService, "refuelConfig" | "claimNullifiers">,
     private readonly options: {
       /** The first L1 block a deposit to the FPC can be in; undefined when unknown. */
       scanFloor: () => Promise<bigint | undefined>
@@ -119,8 +119,8 @@ export class FpcRefuelDeposits {
    * send can pay can never pay for its own claim. No other deposit holds the cursor.
    */
   private async refuelable(fpc: FpcRefuelTarget, logs: DepositLog[]) {
-    const minAmount = claimFpcRefuelMaxFee()
-    const secret = await this.claims.claimSecret(fpc)
+    const { claimSecret: secret, maxFeesPerGas } = await this.claims.refuelConfig(fpc)
+    const minAmount = claimFpcRefuelMaxFee(maxFeesPerGas)
     const skimSecretHash = (await computeSecretHash(secret)).toString().toLowerCase()
     const claimable = logs.filter(
       (entry): entry is SkimLog =>

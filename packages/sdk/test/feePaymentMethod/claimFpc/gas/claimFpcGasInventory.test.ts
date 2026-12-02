@@ -26,6 +26,7 @@ import { fileURLToPath } from "node:url"
 import { dirname, join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { GasFees } from "@aztec-labs/stdlib/gas"
 import { claimFpcGateGas, claimFpcOverheadGas, claimFpcRefuelGas } from "@obsidion/contracts"
 import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 import {
@@ -266,6 +267,17 @@ describe("ClaimFPC flat batch caps", () => {
     }
   })
 
+  it("declares the fee-per-gas its FPC sponsors at", async () => {
+    const fee = 10n ** 15n
+    const budget = maxPossibleFee(CLAIM_FPC_BATCH_CAPS, fee, fee)
+    const policy = await buildClaimFpcPolicy(
+      [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: budget }],
+      fee,
+    )
+    const { maxFeesPerGas } = claimFpcSponsoredFee(policy, []).gasSettings
+    expect([maxFeesPerGas.feePerDaGas, maxFeesPerGas.feePerL2Gas]).toEqual([fee, fee])
+  })
+
   it("covers every measured shape and every per-call inventory sum", () => {
     for (const [tableKey, measured] of batchFlavors) {
       expect(CLAIM_FPC_BATCH_CAPS.daGas, `${tableKey} daGas`).toBeGreaterThanOrEqual(measured.daGas)
@@ -311,7 +323,7 @@ describe("ClaimFPC refuel", () => {
     // exactly; claimFpcRefuelFee declares the table entry, and the sandbox e2e pins the live send.
     const measured = CLAIM_FPC_GAS_TABLE["refuel"]!
     expect(claimFpcRefuelGas()).toEqual({ daGas: measured.daGas, l2Gas: measured.l2Gas })
-    const { gasSettings } = claimFpcRefuelFee()
+    const { gasSettings } = claimFpcRefuelFee(new GasFees(CONFIG_FEE_PER_GAS, CONFIG_FEE_PER_GAS))
     expect(gasSettings.teardownGasLimits.l2Gas).toBe(0)
     expect({ daGas: gasSettings.gasLimits.daGas, l2Gas: gasSettings.gasLimits.l2Gas }).toEqual(
       claimFpcRefuelGas(),

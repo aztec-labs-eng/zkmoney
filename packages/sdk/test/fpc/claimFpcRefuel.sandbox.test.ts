@@ -194,7 +194,14 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         finalize?: PayloadFinalizer
       } = {
         from: NO_FROM,
-        fee: claimFpcRefuelFee(),
+        fee: claimFpcRefuelFee(
+          (
+            await new FpcRefuelService(wallet, wallet.node).refuelConfig({
+              address: fpc.fpcAddress,
+              artifact: fpc.fpcArtifact,
+            })
+          ).maxFeesPerGas,
+        ),
       }
       const sent = await wallet.sendTx(
         payload,
@@ -250,9 +257,8 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
       // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
-      const [nullifier] = await service.claimNullifiers(await service.claimSecret(target), [
-        messageHash,
-      ])
+      const { claimSecret } = await service.refuelConfig(target)
+      const [nullifier] = await service.claimNullifiers(claimSecret, [messageHash])
       expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
 

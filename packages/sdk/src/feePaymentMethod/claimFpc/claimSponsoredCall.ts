@@ -12,6 +12,7 @@ import {
 import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ExecutionPayload, HashedValues, type Capsule } from "@aztec-labs/stdlib/tx"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
+import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 import {
   MAX_SPONSORED_CALLS,
   buildIntentCapsule,
@@ -59,6 +60,9 @@ export interface ClaimFpcPolicy {
   root: Fr
   witnesses: ClaimFpcPolicyMerkleProof[]
   emptyWitness: ClaimFpcPolicyMerkleProof
+  /** The fee-per-gas the FPC sponsors at, in both dimensions: the price its entries' budgets were
+   * set at, and the price a sponsored batch declares (`claimFpcSponsoredFee`). */
+  maxFeePerGas: bigint
 }
 
 /**
@@ -96,6 +100,9 @@ export interface ClaimFpcRail {
 export interface ClaimFpcPolicyManifest {
   version: typeof CLAIM_FPC_POLICY_VERSION
   depth: typeof CLAIM_FPC_POLICY_DEPTH
+  /** The fee-per-gas the FPC sponsors at, as a decimal string. A manifest published before the deploy
+   * target set it has none, and its FPC sponsors at the core default. */
+  maxFeePerGas?: string
   rails: Array<{
     name: string
     gate: ClaimFpcGateKind
@@ -298,9 +305,14 @@ export async function claimFpcPolicyMerkleRoot(witness: ClaimFpcPolicyMerkleProo
   return current
 }
 
-/** Build the fixed 64-leaf policy and every proof once; payloads only select and encode them. */
+/**
+ * Build the fixed 64-leaf policy and every proof once; payloads only select and encode them.
+ * `maxFeePerGas` is the price the entries were set at, the core default unless the deploy target set
+ * another.
+ */
 export async function buildClaimFpcPolicy(
   entries: ClaimFpcWhitelistEntry[],
+  maxFeePerGas: bigint = CLAIM_FPC_MAX_FEE_PER_GAS,
 ): Promise<ClaimFpcPolicy> {
   validatePolicyEntries(entries)
   const paddedEntries = [
@@ -331,6 +343,7 @@ export async function buildClaimFpcPolicy(
     root: levels[CLAIM_FPC_POLICY_DEPTH]![0]!,
     witnesses: entries.map((_, index) => witnessAt(index)),
     emptyWitness: witnessAt(entries.length < CLAIM_FPC_POLICY_LEAVES ? entries.length : 0),
+    maxFeePerGas,
   }
 }
 
@@ -343,10 +356,12 @@ export interface ClaimFpcRailPolicySpec {
 
 export function serializeClaimFpcPolicyManifest(
   rails: ClaimFpcRailPolicySpec[],
+  maxFeePerGas: bigint,
 ): ClaimFpcPolicyManifest {
   return {
     version: CLAIM_FPC_POLICY_VERSION,
     depth: CLAIM_FPC_POLICY_DEPTH,
+    maxFeePerGas: maxFeePerGas.toString(),
     rails: rails.map(({ name, gate, policy }) => ({
       name,
       gate,
@@ -361,6 +376,16 @@ export function serializeClaimFpcPolicyManifest(
       },
     })),
   }
+}
+
+/** The fee-per-gas a published policy manifest's FPC sponsors at. */
+export function claimFpcPolicyManifestMaxFeePerGas(raw: unknown): bigint {
+  const fee = (raw as Partial<ClaimFpcPolicyManifest> | undefined)?.maxFeePerGas
+  if (fee === undefined) return CLAIM_FPC_MAX_FEE_PER_GAS
+  if (typeof fee !== "string" || !/^[1-9][0-9]*$/.test(fee)) {
+    throw new Error(`invalid ClaimFPC policy maxFeePerGas ${String(fee)}`)
+  }
+  return BigInt(fee)
 }
 
 /**
@@ -391,6 +416,8 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
         `the contract holds ${CLAIM_FPC_MAX_RAILS}`,
     )
   }
+
+  const maxFeePerGas = claimFpcPolicyManifestMaxFeePerGas(manifest)
 
   const names = new Set<string>()
   const rails: ClaimFpcRailPolicy[] = []
@@ -426,7 +453,7 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
       throw new Error(`invalid ClaimFPC rail "${rail.name}": ${String(error)}`)
     }
 
-    const policy = await buildClaimFpcPolicy(entries)
+    const policy = await buildClaimFpcPolicy(entries, maxFeePerGas)
     if (!policy.root.equals(declaredRoot)) {
       throw new Error(
         `ClaimFPC rail "${rail.name}" policy root mismatch: declared ${declaredRoot}, ` +

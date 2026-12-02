@@ -68,6 +68,7 @@ import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
+  claimFpcMaxFeePerGas,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcPerCallPins,
@@ -362,6 +363,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey,
+      maxFeePerGas: claimFpcMaxFeePerGas(),
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
+import { GasFees } from "@aztec-labs/stdlib/gas"
 import { claimFpcRefuelMaxFee } from "@obsidion/sdk"
 import type { FpcRefuelCursor } from "../../../src/engine/fees/fpcRefuelCursors"
 import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefuelDeposits"
@@ -10,8 +11,10 @@ import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefu
 const FPC = { address: AztecAddress.fromBigIntUnsafe(0xfcn), artifact: {} as never }
 const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
-/** The least a deposit holds for `refuel` to claim it. */
-const MIN_AMOUNT = claimFpcRefuelMaxFee()
+/** The fee-per-gas the FPC's config sponsors at. */
+const FEES = new GasFees(10n ** 15n, 10n ** 15n)
+/** The least a deposit holds for `refuel` to claim it, at the FPC's own fee-per-gas. */
+const MIN_AMOUNT = claimFpcRefuelMaxFee(FEES)
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
 
@@ -204,7 +207,7 @@ function chain(deposits: Deposit[]) {
     }),
   }
   const claims = {
-    claimSecret: async () => SECRET,
+    refuelConfig: async () => ({ claimSecret: SECRET, maxFeesPerGas: FEES }),
     claimNullifiers: async (_secret: Fr, messageHashes: readonly Fr[]) => [...messageHashes],
   }
   return { state, l1, node, claims }

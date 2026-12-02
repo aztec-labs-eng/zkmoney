@@ -3,8 +3,9 @@
  * `refuel` entrypoint. The FPC pays for the tx out of the claimed amount itself
  * (`claim_and_end_setup`), so this needs no user account, no signature, and no FPC balance.
  *
- * Everything is recoverable from chain + the FPC's own config: its caller finds candidate messages
- * in the canonical FeeJuicePortal's `DepositToAztecPublic` L1 logs filtered by recipient, whichever
+ * Everything is recoverable from chain + the FPC's own config (its claim secret and fee-per-gas):
+ * its caller finds candidate messages in the canonical FeeJuicePortal's `DepositToAztecPublic` L1
+ * logs filtered by recipient, whichever
  * funder sent them, and the claim secret is public (oxide's `PORTAL_CONSTANT_SECRET`, mirrored in
  * `config.claim_secret`). Losing a claim race to another wallet is the expected common case and
  * costs only local proving time — the duplicate message nullifier drops the tx before any fee is
@@ -20,6 +21,7 @@ import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { computeFeeJuiceMessageNullifier } from "@aztec-labs/stdlib/messaging"
 import { siloNullifier } from "@aztec-labs/stdlib/hash"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import { GasFees } from "@aztec-labs/stdlib/gas"
 import { createLogger } from "@aztec-labs/foundation/log"
 import { ensureContractRegisteredInPXE } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
@@ -57,13 +59,23 @@ export class FpcRefuelService {
     return (await this.node.getPublicStorageAt("latest", feeJuice, slot)).toBigInt()
   }
 
-  /** The public secret the FPC's skim deposits hash to, read from its config. */
-  async claimSecret(fpc: FpcRefuelTarget): Promise<Fr> {
+  /**
+   * What `refuel` needs from the FPC's config: the public secret its skim deposits hash to, and the
+   * fee-per-gas it sponsors at, which a refuel send declares and its claimed deposit has to cover.
+   */
+  async refuelConfig(fpc: FpcRefuelTarget): Promise<{ claimSecret: Fr; maxFeesPerGas: GasFees }> {
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
     // Utility read of public state; `from` only scopes note views, and this reads none.
     const sim = await contract.methods.get_config!().simulate({ from: NO_FROM })
-    const config = sim.result as { claim_secret: bigint }
-    return new Fr(config.claim_secret)
+    const config = sim.result as {
+      claim_secret: bigint
+      max_fee_per_da_gas: bigint
+      max_fee_per_l2_gas: bigint
+    }
+    return {
+      claimSecret: new Fr(config.claim_secret),
+      maxFeesPerGas: new GasFees(config.max_fee_per_da_gas, config.max_fee_per_l2_gas),
+    }
   }
 
   /**
@@ -85,6 +97,7 @@ export class FpcRefuelService {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, fpc.address, () =>
       Promise.resolve(fpc.artifact),
     )
+    const { maxFeesPerGas } = await this.refuelConfig(fpc)
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
     const requested = await contract.methods.refuel!(deposit.amount, deposit.leafIndex).request()
     // Declare the FPC as feePayer (it set_as_fee_payer()s in-circuit) so no wallet default
@@ -98,7 +111,7 @@ export class FpcRefuelService {
     )
     await this.wallet.sendTx(payload, {
       from: NO_FROM,
-      fee: claimFpcRefuelFee(),
+      fee: claimFpcRefuelFee(maxFeesPerGas),
       wait: NO_WAIT,
     })
     log.info(`refuel submitted: ${deposit.amount} fee juice (leaf ${deposit.leafIndex})`)

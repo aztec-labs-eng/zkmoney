@@ -425,8 +425,9 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
-/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
- * fails the FPC's fee cap. */
+/** The default fee-per-gas a ClaimFPC sponsors at, in both dimensions: what a deploy target without
+ * `claimFpcMaxFeePerGas` configures, and what a policy manifest from before that setting was priced
+ * at. Above an FPC's fee-per-gas every sponsored tx fails its fee cap. */
 export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on

@@ -82,7 +82,7 @@ import type {
 } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
-import { CLAIM_FPC_MAX_FEES_PER_GAS } from "../feePaymentMethod/claimFpc/gas/claimFpcBatchGas.js"
+import { claimFpcPolicyManifestMaxFeePerGas } from "../feePaymentMethod/claimFpc/claimSponsoredCall.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
@@ -353,11 +353,14 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  /** Whether network fees are above what the ClaimFPC sponsors, so every sponsored tx would fail now. */
+  /** Whether network fees are above what the current ClaimFPC sponsors, so every sponsored tx would fail now. */
   async sponsoredFeesAboveCap(): Promise<boolean> {
-    const fees = await this.getMinFees()
-    const cap = CLAIM_FPC_MAX_FEES_PER_GAS
-    return fees.feePerDaGas > cap.feePerDaGas || fees.feePerL2Gas > cap.feePerL2Gas
+    const [fees, { meta }] = await Promise.all([
+      this.getMinFees(),
+      this.contractService.getContractRecord(DEFAULT_CONTRACTS.claimFpc),
+    ])
+    const cap = claimFpcPolicyManifestMaxFeePerGas(meta?.policyManifest)
+    return fees.feePerDaGas > cap || fees.feePerL2Gas > cap
   }
 
   /** The pinned identity as numbers, else the node's; for account builds and link stamps. */

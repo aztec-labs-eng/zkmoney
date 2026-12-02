@@ -7,7 +7,7 @@
  * address on every network.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { Gas } from "@aztec-labs/stdlib/gas"
+import { Gas, type GasFees } from "@aztec-labs/stdlib/gas"
 import { poseidon2Hash } from "@aztec-labs/foundation/crypto/poseidon"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import {
@@ -15,7 +15,7 @@ import {
   type ContractInstanceWithAddress,
 } from "@aztec-labs/stdlib/contract"
 import { CLAIM_FPC_GAS_TABLE } from "./gas/claimFpcGasTable.js"
-import { CLAIM_FPC_MAX_FEES_PER_GAS, type claimFpcSponsoredFee } from "./gas/claimFpcBatchGas.js"
+import type { claimFpcSponsoredFee } from "./gas/claimFpcBatchGas.js"
 
 /** TS mirror of the circuit's `password_hash_of`: the `str<31>` packed as one big-endian field
  * (FieldCompressedString), poseidon2-hashed. ASCII-only. */
@@ -50,13 +50,13 @@ export async function getClaimFpcInstance(
 /**
  * The `fee` for a `refuel` send: the contract's own `REFUEL_OVERHEAD_GAS` declared exactly as the
  * limits, mirroring `claimFpcSponsoredFee` — the circuit bounds declared gas x fee-per-gas, so the
- * declaration must be the budget, at the config's fee-per-gas.
+ * declaration must be the budget, at the config's fee-per-gas (`maxFeesPerGas`, read from the FPC).
  *
  * refuel is a fixed shape, so its measured table entry is that global to the gas; the inventory
  * test pins the two equal. Reading the table keeps the ClaimFPC artifact out of the wallet's boot
  * bundle.
  */
-export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
+export function claimFpcRefuelFee(maxFeesPerGas: GasFees): ReturnType<typeof claimFpcSponsoredFee> {
   const gas = CLAIM_FPC_GAS_TABLE["refuel"]
   if (!gas) {
     throw new Error(
@@ -67,7 +67,7 @@ export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
     gasSettings: {
       gasLimits: new Gas(gas.daGas, gas.l2Gas),
       teardownGasLimits: Gas.empty(),
-      maxFeesPerGas: CLAIM_FPC_MAX_FEES_PER_GAS,
+      maxFeesPerGas,
     },
   }
 }
@@ -77,7 +77,7 @@ export function claimFpcRefuelFee(): ReturnType<typeof claimFpcSponsoredFee> {
  * declared gas and teardown gas, both DA and L2, at its max fees. `refuel` caps the fee at the
  * deposit it claims, so it can never claim a deposit smaller than this.
  */
-export function claimFpcRefuelMaxFee(): bigint {
-  const { gasLimits, teardownGasLimits, maxFeesPerGas } = claimFpcRefuelFee().gasSettings
+export function claimFpcRefuelMaxFee(maxFeesPerGas: GasFees): bigint {
+  const { gasLimits, teardownGasLimits } = claimFpcRefuelFee(maxFeesPerGas).gasSettings
   return gasLimits.add(teardownGasLimits).computeFee(maxFeesPerGas).toBigInt()
 }

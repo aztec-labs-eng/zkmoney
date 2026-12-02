@@ -3,6 +3,7 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { describe, expect, it } from "vitest"
 import type { ContractService } from "@obsidion/contracts"
+import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 
 import {
   CLAIM_FPC_POLICY_DEPTH,
@@ -31,31 +32,40 @@ const entries = [
 /** A narrow rail beside an open one, as a client reads a manifest back. */
 const STRICT_ENTRIES = [entries[0]!]
 const OPEN_ENTRIES = [{ kind: KIND_BY_ANY, target: Fr.ZERO, selector: Fr.ZERO, max_fee: 99n }]
+/** A deploy target's fee, away from the core default so a dropped one shows. */
+const FEE = 10n ** 15n
 
 async function twoRailManifest() {
-  return serializeClaimFpcPolicyManifest([
-    {
-      name: "registration-broadcast",
-      gate: "nameClaim",
-      policy: await buildClaimFpcPolicy(STRICT_ENTRIES),
-    },
-    { name: "registered", gate: "nameClaim", policy: await buildClaimFpcPolicy(OPEN_ENTRIES) },
-  ])
+  return serializeClaimFpcPolicyManifest(
+    [
+      {
+        name: "registration-broadcast",
+        gate: "nameClaim",
+        policy: await buildClaimFpcPolicy(STRICT_ENTRIES, FEE),
+      },
+      {
+        name: "registered",
+        gate: "nameClaim",
+        policy: await buildClaimFpcPolicy(OPEN_ENTRIES, FEE),
+      },
+    ],
+    FEE,
+  )
 }
 
-async function expectedRails() {
+async function expectedRails(fee = FEE) {
   return [
     {
       railId: 0,
       name: "registration-broadcast",
       gate: "nameClaim",
-      policy: await buildClaimFpcPolicy(STRICT_ENTRIES),
+      policy: await buildClaimFpcPolicy(STRICT_ENTRIES, fee),
     },
     {
       railId: 1,
       name: "registered",
       gate: "nameClaim",
-      policy: await buildClaimFpcPolicy(OPEN_ENTRIES),
+      policy: await buildClaimFpcPolicy(OPEN_ENTRIES, fee),
     },
   ]
 }
@@ -120,6 +130,13 @@ describe("ClaimFPC Merkle policy", () => {
     await expect(parseClaimFpcPolicyManifest(manifest)).resolves.toEqual(await expectedRails())
   })
 
+  it("prices a manifest from before the fee field at the core default", async () => {
+    const { maxFeePerGas: _fee, ...legacy } = await twoRailManifest()
+    await expect(parseClaimFpcPolicyManifest(legacy)).resolves.toEqual(
+      await expectedRails(CLAIM_FPC_MAX_FEE_PER_GAS),
+    )
+  })
+
   it("refuses a rail whose entries do not reproduce its declared root", async () => {
     const manifest = await twoRailManifest()
     const tampered = {
@@ -144,6 +161,11 @@ describe("ClaimFPC Merkle policy", () => {
       "version",
     )
     await expect(parseClaimFpcPolicyManifest({ ...manifest, depth: 5 })).rejects.toThrow("depth")
+    for (const maxFeePerGas of ["0", "1e15", 10 ** 15]) {
+      await expect(parseClaimFpcPolicyManifest({ ...manifest, maxFeePerGas })).rejects.toThrow(
+        "maxFeePerGas",
+      )
+    }
     await expect(parseClaimFpcPolicyManifest({ ...manifest, rails: [] })).rejects.toThrow(
       "no rails",
     )
