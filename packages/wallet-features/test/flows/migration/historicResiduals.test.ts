@@ -6,6 +6,7 @@
  */
 import { describe, expect, it, vi } from "vitest"
 import type { OxideEnvTuple } from "@obsidion/core/types"
+import { TokenService } from "@obsidion/sdk"
 
 import {
   countPendingWithdrawals,
@@ -231,6 +232,55 @@ describe("probeHistoricResiduals", () => {
       }),
     )
     expect(summary).toMatchObject({ incomplete: true, hasResiduals: false, inTransitDeposits: 0 })
+  })
+
+  it("logs a failed frozen read with the source's portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const [summary] = await probeHistoricResiduals(
+      deps({ frozenSource: async () => Promise.reject(new Error("node down")) }),
+    )
+    expect(summary).toMatchObject({ balance: 0n, incomplete: true })
+    expect(warn).toHaveBeenCalledWith(
+      "[refund.unchecked]",
+      expect.objectContaining({ code: "refund.unchecked", detail: tuple().portal }),
+    )
+    warn.mockRestore()
+  })
+
+  it("logs a failed balance read with the source's token", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const create = vi.spyOn(TokenService, "create").mockRejectedValue(new Error("pxe down"))
+    const [summary] = await probeHistoricResiduals(deps())
+    expect(summary).toMatchObject({ balance: 0n, incomplete: true })
+    expect(warn).toHaveBeenCalledWith(
+      "[balance.unread]",
+      expect.objectContaining({ code: "balance.unread", detail: HISTORIC_L2_TOKEN }),
+    )
+    create.mockRestore()
+    warn.mockRestore()
+  })
+
+  it("logs a failed SIPA scan with the source's portal", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const create = vi
+      .spyOn(TokenService, "create")
+      .mockResolvedValue({ getBalance: async () => 0n } as never)
+    const [summary] = await probeHistoricResiduals(
+      deps({
+        sipaDiscovery: {
+          scanRange: async () => ({ fromBlock: 0n, toBlock: 20n }),
+          sources: async () => Promise.reject(new Error("429")),
+          consumed: async () => [],
+        },
+      }),
+    )
+    expect(summary).toMatchObject({ balance: 0n, incomplete: true, inTransitDeposits: 0 })
+    expect(warn).toHaveBeenCalledWith(
+      "[scan.incomplete]",
+      expect.objectContaining({ code: "scan.incomplete", detail: tuple().portal }),
+    )
+    create.mockRestore()
+    warn.mockRestore()
   })
 })
 

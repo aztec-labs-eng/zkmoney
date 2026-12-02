@@ -1,4 +1,5 @@
 /** The withdraw flow's commands: the burn and its cancel, and the To→From solve. */
+import { testErrors } from "../../support/errors"
 import { describe, expect, it } from "vitest"
 import { getAddress, parseUnits } from "viem"
 import { WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
@@ -175,7 +176,7 @@ function harness(
     now: () => 0,
     saveRecipient: async (plan) => void saved.push(plan),
     recordBurn: async () => {},
-    l1Wallet: openL1Wallet({ wagmi: testWagmi }),
+    l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     bridgeOutQuote: bridge.query,
     swapQuote: testQuery()<[SwapKey], SwapQuote>("swapQuote", {
       load: async () => {

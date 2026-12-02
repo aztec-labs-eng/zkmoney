@@ -75,10 +75,15 @@ describe("operationTransition", () => {
     [
       "failed keeps the flow's code",
       local,
-      { type: "failed", at: 6, error: "x", failure: { code: "timeout" } },
-      { state: "failed", error: "x", failure: { code: "timeout" }, endedAt: 6 },
+      { type: "failed", at: 6, failure: { code: "timeout" } },
+      { state: "failed", failure: { code: "timeout" }, endedAt: 6 },
     ],
-    ["failed leaves an ended record", settled, { type: "failed", at: 9, error: "x" }, undefined],
+    [
+      "failed leaves an ended record",
+      settled,
+      { type: "failed", at: 9, failure: { code: "timeout" } },
+      undefined,
+    ],
     [
       "resumed runs a resumable record afresh",
       resumable,
@@ -333,6 +338,22 @@ describe("the move out of the page-wide blob", () => {
       record({ operationId: "mine", state: "sent", txHash: hash }),
     ])
     expect(entries.get(OPERATIONS_STORAGE_KEY)).toBe(blob)
+  })
+
+  it("carries a failure's message as the code the bell read off it, without the message", async () => {
+    const failed = { state: "failed", endedAt: 5, error: "Insufficient fee payer balance" }
+    const raw = JSON.stringify({
+      mine: { ...record({ operationId: "mine" }), ...failed, scope: "acct" },
+    })
+    const { operations } = open(new Map([[OPERATIONS_STORAGE_KEY, raw]]))
+    expect(await loadRecords(operations.view)).toEqual([
+      record({
+        operationId: "mine",
+        state: "failed",
+        endedAt: 5,
+        failure: { code: "sponsorship.paused" },
+      }),
+    ])
   })
 
   it("carries a visitor's records into the anonymous namespace", async () => {

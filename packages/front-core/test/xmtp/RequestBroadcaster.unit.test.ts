@@ -102,6 +102,19 @@ describe("RequestBroadcaster.announce", () => {
     const result = await new RequestBroadcaster(fake).announce(announceInput())
     expect(result.status).toBe("failed")
   })
+
+  it("answers a send that threw with its code, and keeps the error's text as detail only", async () => {
+    const fake = new FakeXmtpSender()
+    const closed = new Error("closed")
+    fake.sendRequestImpl = async () => {
+      throw closed
+    }
+    const result = await new RequestBroadcaster(fake).announce(announceInput())
+    expect(result).toEqual({
+      status: "failed",
+      failure: { code: "request.undelivered", detail: closed.message },
+    })
+  })
 })
 
 describe("RequestBroadcaster.signalDeclined", () => {

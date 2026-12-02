@@ -1,3 +1,6 @@
+const RESERVATION_UNREFRESHED =
+  "Couldn't refresh the reservation for this name. No money moved. Try again in a moment."
+
 export default {
   "account.unlockFailed": "Authentication failed. Tap retry to unlock your account.",
   "account.creationCancelled": "Security-key wallet creation was cancelled",
@@ -61,6 +64,8 @@ export default {
   // Proposed copy, pending review.
   "registration.replaceWaiting":
     "The original address is still being published. Try again in a few minutes.",
+  "registration.walletDisconnected":
+    "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
   "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
@@ -70,11 +75,13 @@ export default {
   "contact.unverified": "Couldn't verify this contact. Try adding it again.",
   "connect.invalid": "Invalid QR code",
   "connect.tagMismatch": "Couldn't verify this code — it may be unsafe",
-  "request.undelivered": "Request delivery failed: {reason}",
+  "connect.unreadable": "Couldn't read this code",
+  "request.undelivered": "We couldn't deliver your request. Try again.",
   "request.undeclined": "We couldn't decline this request, so it's still open.",
   "request.unread": "We couldn't open this request, so no funds were sent.",
   "share.linkUncopied": "Couldn't copy the link. Nothing was shared. Tap Share to try again.",
   "request.invalidAmount": "Enter a valid amount",
+  "receive.cardUnsaved": "Couldn't save your printable code. Try again.",
   "messaging.unsupported": "Messaging isn't supported in this browser — contacts still work",
   "messaging.failed":
     "Requests are paused because we couldn't connect. We'll keep trying, and you can still send and receive money.",
@@ -86,6 +93,12 @@ export default {
   "deposit.registrationMoved":
     "This deposit's registration has moved on, so the sweep was stopped before signing. Close and reopen the deposit for its current options.",
   "migration.noResolverRegistry": "The source deployment has no resolver registry",
+  "migration.sourceOpen": "The old version is not closed yet.",
+  "migration.amountBelowMinimum": "This amount is too small to move.",
+  "migration.priceStale": "Price data is out of date. Try again later.",
+  "migration.subsidyLow": "The fund that pays for moves is low. Try again later.",
+  "migration.subsidyPaused": "Moves are paused. Try again later.",
+  "migration.subsidyUnavailable": "Moves are not available now. Try again later.",
   "deposit.broadcastDropped": "The network dropped the broadcast",
   "deposit.broadcastFailed": "The address was not published",
   "deposit.addressUnpublished": "This address is no longer published",
@@ -118,7 +131,7 @@ export default {
   "deposit.mintUnavailable":
     "Minting test tokens isn't available through the browser bridge — use a browser with an injected wallet",
   "deposit.alreadySwept":
-    "This deposit has already been swept. It will appear in your balance shortly.",
+    "This deposit has already been added. It will appear in your balance shortly.",
   "deposit.untrackedEmpty":
     "This deposit reads as already swept, but it predates token tracking — if it was made on an older deployment, report it from Settings before assuming the funds moved.",
   "account.unlockWithPasskey": "Unlock your wallet with your passkey and try again.",
@@ -200,9 +213,8 @@ export default {
     "This name is still reserved to another address on this device. That reservation clears by itself, so try the sweep again in a few minutes.",
   "registration.claimInflight":
     "A name claim for this device is still going through. Try the sweep again in a moment.",
-  "registration.claimUnrefreshed": "Couldn't refresh the reservation for this name: {reason}",
-  "registration.quoteUnrenewed":
-    "Couldn't refresh the reservation for this name. No money moved. Try again in a moment.",
+  "registration.claimUnrefreshed": RESERVATION_UNREFRESHED,
+  "registration.quoteUnrenewed": RESERVATION_UNREFRESHED,
   "registration.earnedUnconfirmed":
     "Your earned tag price has not been confirmed yet. Wait a few minutes, then try again.",
   "registration.nameLocked":
@@ -252,6 +264,7 @@ export default {
   "paylink.windowNotOpen": "This link isn't claimable yet. Try again in a moment.",
   "paylink.windowClosed":
     "The window for this action has closed. Refresh the link to see what it offers now.",
+  "paylink.alreadySpent": "This paylink has already been claimed or refunded.",
   "paylink.balanceChanged": "The link balance changed; reopen the withdrawal",
   "paylink.deploymentUnavailable": "This link's token deployment is unavailable",
   "paylink.notCreator": "Only the account that made this link can take it back",
@@ -345,5 +358,41 @@ export default {
   // Proposed copy, pending review.
   "backupPasskey.firstPasskeyRequired":
     "Only your first passkey can approve this on the old network. Sign in with it, then try again.",
+  "backupPasskey.balanceMoving":
+    "Your balance is moving to your new account. Sending, withdrawing, Savings and payment links open again once the move finishes.",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits":
+    "Funds moved in or out of Savings now couldn't reach your account once your backup passkey is added. Finish adding it in Settings first.",
+  "backupPasskey.linkWaits":
+    "A paylink made now couldn't be cancelled or reclaimed once your backup passkey is added. Finish adding it in Settings first.",
+  "identity.logoutFailed": "Couldn't sign out. Try again.",
+  "browser.outOfMemory":
+    "The browser could not give zk.money the memory it needs. Wait a few seconds, then reload the page.",
   "unknown": "Something went wrong. Try again.",
 } as const
+
+/** The modal's title for a code that has its own. */
+export const titles = {
+  "sponsorship.paused": "Sponsored transactions paused",
+  "sponsorship.feesTooHigh": "Network fees are too high",
+  "sponsorship.allowanceExhausted": "No sponsored transactions left",
+  "registration.walletDisconnected": "Wallet disconnected",
+  "deposit.alreadySwept": "Deposit already added",
+  "paylink.windowNotOpen": "Not claimable yet",
+  "paylink.windowClosed": "Window closed",
+  "paylink.alreadySpent": "Already claimed",
+  "backupPasskey.balanceMoving": "Moving your balance",
+  // Proposed: new copy for a Savings move held while an add has yet to switch the account.
+  "backupPasskey.savingsWaits": "Finish adding your backup passkey",
+  "backupPasskey.linkWaits": "Finish adding your backup passkey",
+  "browser.outOfMemory": "Not enough memory",
+  "passkey.tabWedged": "Passkey request still open",
+} as const
+
+/** A docs link's label, for a code whose docs page explains it. */
+export const links = {
+  "sponsorship.feesTooHigh": "How sponsored fees work",
+} as const
+
+/** The button a code whose `retry` is `reload` offers. */
+export const reload = "Reload page"

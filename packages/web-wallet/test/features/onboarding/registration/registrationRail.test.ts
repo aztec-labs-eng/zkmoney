@@ -28,12 +28,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
 
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { bootstrapKeyProof } from "@obsidion/sdk"
+import { RAIL_REGISTERED, bootstrapKeyProof } from "@obsidion/sdk"
 import {
   deriveBootstrapKey,
   deriveBootstrapScalar,
   registrationGateWitness,
-  RAIL_REGISTERED,
   claimSponsorContext,
 } from "@obsidion/front-core"
 import { selfPayingSession } from "../../../support/sponsors"

@@ -4,6 +4,7 @@
  * the SIPA pipeline.
  */
 import type { Pace } from "@obsidion/core/cadence"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   encodeFunctionData,
   erc20Abi,
@@ -194,15 +195,14 @@ export async function fundDeposit(
    * display row and nothing more. Reporting it as a failed deposit would be a lie.
    */
   const stampFunding = async (stamp: FundingStamp) => {
-    try {
-      // A wallet's own transfer: its receipt needs no read for a bridge fill.
-      await deps.deposits.apply(address, {
+    // A wallet's own transfer: its receipt needs no read for a bridge fill.
+    await bestEffort(
+      "storage.unavailable",
+      deps.deposits.apply(address, {
         type: "fundingSent",
         fields: { ...stamp, funding: "plain" },
-      })
-    } catch (err) {
-      console.warn("[fundDeposit] could not record the funding transaction locally", err)
-    }
+      }),
+    )
     // Funds wait on its broadcast now: it goes first among what is owed.
     deps.wakeBroadcasts()
   }

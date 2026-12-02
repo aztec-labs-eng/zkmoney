@@ -515,6 +515,36 @@ describe("withdrawal tracker (chain-watching)", () => {
       expect((await store.get("w1"))?.withdrawalId).toBe(WID_1)
       expect((await store.get("w1"))?.phase).toBe("done")
     })
+
+    it("logs a failed derivation with its withdrawal's L2 hash", async () => {
+      const store = await seedStore()
+      await store.create(submittingRecord("w1"))
+      await store.apply("w1", {
+        type: "mined",
+        l2TxHash: L2TX_1,
+        blockNumber: 100,
+        rawAmount: "1000000",
+      })
+      const missing = new Error("Tx effect not found for hash 0x…")
+      mockFetch.mockRejectedValueOnce(missing)
+      const tracker = stepper({
+        store,
+        node: makeNode(TxStatus.PROVEN),
+        finalizationReader: makeReader(),
+      })
+
+      await tracker.syncOnce()
+
+      expect((await store.get("w1"))?.withdrawalId).toBeUndefined()
+      expect(warnSpy).toHaveBeenCalledWith(
+        "[withdrawal.stepUnfinished]",
+        expect.objectContaining({
+          code: "withdrawal.stepUnfinished",
+          detail: L2TX_1,
+          cause: missing,
+        }),
+      )
+    })
   })
 
   describe("proven-or-finalized predicate", () => {

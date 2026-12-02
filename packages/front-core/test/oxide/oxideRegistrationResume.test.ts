@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** The detection tick, the broadcast rebuild and the late broadcast, over a real store. */
 
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Address, Hex } from "viem"
 
 import { WalletError } from "../../src/engine/errors"
@@ -212,6 +212,18 @@ describe("resumeOxideRegistration", () => {
     })
   })
 
+  it("logs a rebuild that must wait under its code on a forced tick, and stays pending", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const sign = signDeps(vi.fn(async () => Promise.reject(new Error("network"))))
+    const { deps } = resumeDeps({ broadcast: false }, { getSignDeps: vi.fn(async () => sign) })
+    expect((await resumeOxideRegistration(deps, { force: true })).outcome).toBe("pending")
+    expect(warn).toHaveBeenCalledWith("[accountService.refused]", {
+      code: "accountService.refused",
+      detail: "network",
+    })
+    warn.mockRestore()
+  })
+
   const spent = { sipaAddress: OTHER_SIPA, refunded: true, broadcastSpent: true }
 
   it("renews a spent-rail record's claim on a forced tick, publishing nothing", async () => {
@@ -235,6 +247,12 @@ describe("resumeOxideRegistration", () => {
 })
 
 describe("rebuildRegistrationBroadcast", () => {
+  let warn: MockInstance<typeof console.warn>
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  })
+  afterEach(() => warn.mockRestore())
+
   it.each([
     ["one passkey", {}, {}],
     ["a backup passkey", { backup: BACKUP }, {}],
@@ -291,6 +309,7 @@ describe("rebuildRegistrationBroadcast", () => {
     l1.predictAccountAddress.mockResolvedValue(FACTORY)
     const sign = signDeps()
     expect((await rebuildRegistrationBroadcast(deps, record, sign)).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[account.changed]", { code: "account.changed" })
     expect(sign.accountService.signDomain).not.toHaveBeenCalled()
     expect((await at(SIPA))?.retries).toBe(0)
   })
@@ -298,7 +317,31 @@ describe("rebuildRegistrationBroadcast", () => {
   it("waits when the re-issued quote prices another fee than the address committed", async () => {
     const { deps, deposits, record } = resumeDeps({ broadcast: false })
     deposits.scheduleFee.mockResolvedValue(2n)
+    const detail = `committed ${BigInt(record.fee)}, quoted 2`
     expect((await rebuildRegistrationBroadcast(deps, record, signDeps())).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[registration.priceCommitted]", {
+      code: "registration.priceCommitted",
+      detail,
+    })
+  })
+
+  it.each([
+    [
+      "a refusal",
+      new WalletError("accountService.refused", "busy", { data: { status: "503" } }),
+      { code: "accountService.refused", detail: "busy" },
+    ],
+    [
+      "a failed request",
+      new Error("network"),
+      { code: "accountService.refused", detail: "network" },
+    ],
+  ])("waits on %s a retry may clear, and logs it as a code", async (_, error, failure) => {
+    const { deps, at, record } = resumeDeps({ broadcast: false })
+    const sign = signDeps(vi.fn(async () => Promise.reject(error)))
+    expect((await rebuildRegistrationBroadcast(deps, record, sign)).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[accountService.refused]", failure)
+    expect((await at(SIPA))?.phase).toBe(record.phase)
   })
 
   it("renews the claim of a spent-rail record and publishes nothing", async () => {
@@ -326,6 +369,9 @@ describe("rebuildRegistrationBroadcast", () => {
     })
     deposits.readBalance.mockImplementation(balance)
     expect((await rebuildRegistrationBroadcast(deps, record, signDeps())).kind).toBe("wait")
+    expect(warn).toHaveBeenCalledWith("[registration.addressRetired]", {
+      code: "registration.addressRetired",
+    })
     expect(await at(MOVED)).toMatchObject({ phase: record.phase })
   })
 

@@ -166,7 +166,7 @@ export async function startInbox(
   void late?.then(() => {
     if (!disposed) driver.requestHistoryReplay()
   })
-  const stopImporter = deviceSync ? startHistoryImporter(client, console) : null
+  const stopImporter = deviceSync ? startHistoryImporter(client) : null
   void driver.startStream()
   const drain = bestEffort("messaging.failed", driver.pollNow())
   void bestEffort(
@@ -263,7 +263,7 @@ export function openMessaging(port: MessagingPort, session: MessagingSession): M
         contacts: session.contacts,
         xmtpCursors: session.xmtpCursors,
         deviceSync: port.deviceSync,
-        historyImport: () => importHistory(client, console),
+        historyImport: () => importHistory(client),
         verifyTag: session.verifyTag,
         allowNonContactRequests: port.allowNonContactRequests,
         onState: session.xmtpCatchUp.set,
