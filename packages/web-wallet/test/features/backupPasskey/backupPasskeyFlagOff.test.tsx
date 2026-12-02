@@ -1,5 +1,4 @@
 /** Guards: with the flag off, no add shows, a funded rotation drives on, a bad record reloads. */
-import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import type { Root } from "react-dom/client"
 import { TxStatus } from "@aztec-labs/stdlib/tx"
@@ -54,8 +53,6 @@ const h = vi.hoisted(() => ({
   resolveOxideIdentity: vi.fn(),
   sessionKeys: vi.fn(),
   buildBackupAddDeps: vi.fn(),
-  flowDeps: undefined as unknown,
-  depsBuilt: 0,
   obsidionWallet: {},
 }))
 vi.mock("@obsidion/front-core", async (importOriginal) => ({
@@ -64,14 +61,8 @@ vi.mock("@obsidion/front-core", async (importOriginal) => ({
 }))
 vi.mock("../../../src/config/oxideTuple", () => ({ l1PublicClient: () => ({}) }))
 const fakeAuth = () => ({ sessionKeys: h.sessionKeys })
-/** The session's backup deps: the add's are counted, and the flow's are the test's. */
-const backupPasskeyDeps = {
-  add: h.buildBackupAddDeps,
-  flow: async () => {
-    h.depsBuilt++
-    return h.flowDeps
-  },
-}
+/** The session's backup add deps, counted. */
+const backupPasskeyDeps = { add: h.buildBackupAddDeps }
 
 import { memoryBackend, type BackupRotations, WalletError } from "@obsidion/front-core"
 import {
@@ -82,21 +73,23 @@ import {
   sent,
   signedRecord,
   testRotations,
+  TWO_KEY,
   word,
 } from "../../support/backupAdd"
 import { openTestSession } from "../../support/session"
-import { openedTestSession, pageRoot } from "../../support/page"
+import { pageRoot } from "../../support/page"
+import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
 const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
-/** The open session's rotation driver, which the wallet's mount starts. */
-const sessionDriver = () => openedTestSession()!.rotationDriver
-
 let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
 let rotations: BackupRotations
+/** The session's rotations Task, which drives the saved rotations whatever the flag. */
+let rotation: ReturnType<typeof rotationWork>
+const ends: (() => void)[] = []
 const chain = () => ({
   wallet: h.obsidionWallet,
   contractService: {},
@@ -109,6 +102,19 @@ const chain = () => ({
 
 const flush = async (rounds = 1) => {
   for (let i = 0; i < rounds; i++) await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+}
+
+/** A session over `rotations`, its rotations Task over the test's flow, as the session builds it. */
+function open() {
+  rotation = rotationWork(rotations, flow.deps, { address: TWO_KEY })
+  ends.push(rotation.end)
+  openTestSession({
+    ...chain(),
+    auth: fakeAuth(),
+    backupRotations: rotations,
+    backupPasskeyDeps,
+    backupRotation: rotation.work,
+  })
 }
 
 async function render(node: React.ReactNode) {
@@ -129,9 +135,11 @@ const rename = () => byTestId("passkey-rename")
 
 beforeEach(() => {
   rotations = testRotations()
-  openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
+  flow = makeFlowDeps({ store: rotations })
+  // The funding stays on its way, so the record stays funded while the panel watches it.
+  flow.world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
+  open()
   localStorage.clear()
-  h.depsBuilt = 0
   h.resolveOxideIdentity.mockResolvedValue({
     kind: "verified",
     identity: { account: OWNER, nameHash: "0x", generations: [] },
@@ -149,14 +157,10 @@ beforeEach(() => {
       ],
     },
   })
-  flow = makeFlowDeps({ store: rotations })
-  // The funding stays on its way, so the record stays funded while the panel watches it.
-  flow.world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
-  h.flowDeps = flow.deps
 })
 
 afterEach(async () => {
-  openedTestSession()?.rotationDriver.stop()
+  for (const end of ends.splice(0)) end()
   await act(async () => root.unmount())
   container.remove()
   vi.clearAllMocks()
@@ -171,24 +175,18 @@ describe("the Passkeys modal with the backup flag off", () => {
     expect(entry()).toBeNull()
     expect(panel()).toBeNull()
     expect(h.buildBackupAddDeps).not.toHaveBeenCalled()
-    expect(h.depsBuilt).toBe(0)
+    expect(rotation.flow).not.toHaveBeenCalled()
   })
 
   it("shows a funded rotation and keeps driving it, with no new entry", async () => {
+    // The session's Task drives it whatever the flag.
     await rotations.put(FUNDED())
-    // The wallet's mount starts the session's driver whatever the flag; it does the driving.
-    sessionDriver().start({
-      store: rotations,
-      deps: async () => flow.deps,
-      owns: () => true,
-      pace: createPace(),
-      now: () => Date.now(),
-    })
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()
     expect(rename()).not.toBeNull()
     expect(entry()).toBeNull()
-    expect(h.depsBuilt).toBe(1)
+    // One build serves the Task and the sheet.
+    expect(rotation.flow).toHaveBeenCalledTimes(1)
     expect(flow.deps.node.getTxReceipt).toHaveBeenCalledWith(word(0x101))
     expect((await rotations.get(OWNER))?.phase).toBe("funded")
   })
@@ -212,7 +210,7 @@ describe("the Passkeys modal with the backup flag off", () => {
       JSON.stringify({ ...FUNDED(), phase: "typo" }),
     )
     rotations = testRotations(backend)
-    openTestSession({ ...chain(), auth: fakeAuth(), backupRotations: rotations, backupPasskeyDeps })
+    open()
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).toBeNull()
     expect(entry()).toBeNull()
