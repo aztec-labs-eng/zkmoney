@@ -24,7 +24,7 @@ import {
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { useEnsName } from "@obsidion/front-core/react"
+import { useEnsName, useStore } from "@obsidion/front-core/react"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
@@ -429,7 +429,8 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
   const host = useActivityHost()
   const { page } = useSession()
   const { record } = item
-  const stuck = oldVersionRefundOffer(record, page.now())
+  const now = useStore(page.wallClock)
+  const stuck = oldVersionRefundOffer(record, now)
   const hash = record.refunds.at(-1)?.l1TxHash
   const url = hash && l1TxUrl(hash)
   return (

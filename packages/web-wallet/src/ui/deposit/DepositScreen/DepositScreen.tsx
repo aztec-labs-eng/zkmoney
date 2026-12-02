@@ -294,7 +294,7 @@ function DepositScreenBody({
   const sheetOpen = openSheetKind?.kind === "address"
   const fundOpen = openSheetKind?.kind === "fund"
   const bridging = openSheetKind?.kind === "bridge"
-  const sent = openSheetKind?.kind === "sent" ? openSheetKind.deposit : undefined
+  const sent = openSheetKind?.kind === "sent" ? openSheetKind : undefined
   const { carried, holdError, token } = screen
   const entry = selectEntry(screen, startKey)
   const step = screen.awaiting ? "awaiting" : "address"
@@ -332,7 +332,7 @@ function DepositScreenBody({
   // Nothing new is offered while the saved holds are still being read.
   const offering = depositsOffered(hold)
   const stored = sent
-    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
+    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.deposit.address.toLowerCase())
     : undefined
   const shownRecord = useStore(session.sipaDeposits.view, (set) =>
     shown ? selectSipaDeposit(set, shown.address) : undefined,
@@ -368,7 +368,7 @@ function DepositScreenBody({
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
   const sentRecord = sent
-    ? sentDepositRecord(sent, stored, l1ChainId, sentFacts, session.page.now())
+    ? sentDepositRecord(sent.deposit, stored, l1ChainId, sentFacts, sent.at)
     : undefined
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
@@ -905,7 +905,7 @@ function DepositScreenBody({
         onBack={flow?.onBack}
         onClose={flow?.onClose ?? (() => steps.shut("fund"))}
         onSent={(next) => {
-          steps.open({ kind: "sent", deposit: next })
+          steps.open({ kind: "sent", deposit: next, at: session.page.now() })
           // The address was spent; the next visit derives a fresh one.
           dropAddress()
           // A known hash replaces the hold; if it cannot be removed, the funded record ends it.
