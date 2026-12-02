@@ -55,7 +55,13 @@ const NON_DISCOVERABLE_BACKUP = {
 } satisfies Partial<PendingRegistrationRecord>
 
 const record = pendingRecord({ broadcast: false })
-const nothing = { depositAdmitted: false, refunded: false, seen: 0n, deposit: undefined }
+const nothing = {
+  depositAdmitted: false,
+  refunded: false,
+  seen: 0n,
+  deposit: undefined,
+  loaded: true,
+}
 const short = BigInt(RANDOM.fee) + 1n
 
 describe("the deposit detail", () => {
@@ -88,10 +94,10 @@ describe("the deposit detail", () => {
         fundingOpen: false,
         addressOffered: false,
       })
-      expect(selectRegistrationAddressWithheld(held, undefined)).toBe(true)
+      expect(selectRegistrationAddressWithheld(held, undefined, true)).toBe(true)
       const sent = pendingRecord({ broadcast: true, ...over })
       const landed = { ...nothing, deposit: rail("landed") }
-      expect(selectRegistrationAddressWithheld(sent, landed.deposit)).toBe(false)
+      expect(selectRegistrationAddressWithheld(sent, landed.deposit, true)).toBe(false)
       expect(selectRegistrationDeposit(sent, null, "reserved", landed).fundingOpen).toBe(true)
     },
   )
@@ -103,7 +109,7 @@ describe("the deposit detail", () => {
     const sent = pendingRecord({ broadcast: true, ...over })
     for (const state of ["queued", "proving", "sent"] satisfies BroadcastState[]) {
       const deposit = rail(state)
-      expect(selectRegistrationAddressWithheld(sent, deposit)).toBe(true)
+      expect(selectRegistrationAddressWithheld(sent, deposit, true)).toBe(true)
       expect(selectRegistrationDeposit(sent, null, "reserved", { ...nothing, deposit })).toEqual({
         needsRefund: false,
         publishing: true,
@@ -134,13 +140,13 @@ describe("the deposit detail", () => {
   })
 
   it("an address whose passkeys any authenticator returns is offered before its broadcast", () => {
-    expect(selectRegistrationAddressWithheld(record, undefined)).toBe(false)
+    expect(selectRegistrationAddressWithheld(record, undefined, true)).toBe(false)
   })
 
   it("a discoverable sign-up with a discoverable backup offers its address while the job is queued", () => {
     const sent = pendingRecord({ broadcast: true, ...BACKUP })
     const deposit = rail("queued")
-    expect(selectRegistrationAddressWithheld(sent, deposit)).toBe(false)
+    expect(selectRegistrationAddressWithheld(sent, deposit, true)).toBe(false)
     expect(
       selectRegistrationDeposit(sent, null, "reserved", { ...nothing, deposit }),
     ).toMatchObject({
@@ -152,15 +158,35 @@ describe("the deposit detail", () => {
   it("an address an older build published, with no broadcast job, is offered", () => {
     for (const over of [NON_DISCOVERABLE_BACKUP, NON_DISCOVERABLE]) {
       const published = pendingRecord({ broadcast: true, ...over })
-      expect(selectRegistrationAddressWithheld(published, undefined)).toBe(false)
-      expect(selectRegistrationAddressWithheld(published, {})).toBe(false)
+      expect(selectRegistrationAddressWithheld(published, undefined, true)).toBe(false)
+      expect(selectRegistrationAddressWithheld(published, {}, true)).toBe(false)
       expect(selectRegistrationDeposit(published, null, "reserved", nothing)).toMatchObject({
         fundingOpen: true,
         publishing: false,
       })
       const unsent = pendingRecord({ broadcast: false, ...over })
-      expect(selectRegistrationAddressWithheld(unsent, undefined)).toBe(true)
+      expect(selectRegistrationAddressWithheld(unsent, undefined, true)).toBe(true)
     }
+  })
+
+  it("a broadcast that landed once keeps the address offered when the address is paid again", () => {
+    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
+      const sent = pendingRecord({ broadcast: true, ...over })
+      const republished = { broadcast: { ...rail("queued").broadcast, republishSince: 7 } }
+      expect(selectRegistrationAddressWithheld(sent, republished, true)).toBe(false)
+    }
+  })
+
+  it("withholds the address of a passkey that stores nothing until the deposits have loaded", () => {
+    for (const over of [NON_DISCOVERABLE, NON_DISCOVERABLE_BACKUP]) {
+      const sent = pendingRecord({ broadcast: true, ...over })
+      expect(selectRegistrationAddressWithheld(sent, undefined, false)).toBe(true)
+      expect(
+        selectRegistrationDeposit(sent, null, "reserved", { ...nothing, loaded: false }),
+      ).toMatchObject({ fundingOpen: false, addressOffered: false })
+      expect(selectRegistrationAddressWithheld(sent, undefined, true)).toBe(false)
+    }
+    expect(selectRegistrationAddressWithheld(pendingRecord(BACKUP), undefined, false)).toBe(false)
   })
 
   it("an address whose predecessor spent the rail is never broadcast, so it waits on nothing", () => {
@@ -169,7 +195,7 @@ describe("the deposit detail", () => {
       ...NON_DISCOVERABLE_BACKUP,
       replaced: { sipaAddress: record.sipaAddress, refunded: false, broadcastSpent: true },
     })
-    expect(selectRegistrationAddressWithheld(spent, undefined)).toBe(false)
+    expect(selectRegistrationAddressWithheld(spent, undefined, true)).toBe(false)
   })
 
   it("waits on the stage", () => {

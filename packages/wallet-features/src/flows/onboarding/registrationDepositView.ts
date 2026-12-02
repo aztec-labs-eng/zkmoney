@@ -26,6 +26,7 @@ export function selectRegistrationDeposit<Pay>(
     refunded,
     seen,
     deposit,
+    loaded,
     pay,
   }: {
     depositAdmitted: boolean
@@ -33,6 +34,8 @@ export function selectRegistrationDeposit<Pay>(
     seen: bigint
     /** The address's record on the deposit rail, which holds its broadcast. */
     deposit: Pick<SipaDeposit, "broadcast"> | undefined
+    /** The deposits have loaded, so `deposit` is known. */
+    loaded: boolean
     /** The ask the pay block shows, while the address still needs funds. */
     pay?: Pay
   },
@@ -41,7 +44,7 @@ export function selectRegistrationDeposit<Pay>(
   const reached = depositAdmitted || refunded
   const needsRefund = registrationNeedsRefund(record, terms, reached, seen, sweepFee)
   const closed = isTerminalRegistrationPhase(record.phase) || record.sweptAt !== undefined
-  const withheld = selectRegistrationAddressWithheld(record, deposit)
+  const withheld = selectRegistrationAddressWithheld(record, deposit, loaded)
   // While the address still takes funds, its only copy is the pay block's, which the limits and
   // capacity gate; the record row shows the address without offering it. A withheld address is
   // offered once its broadcast lands.

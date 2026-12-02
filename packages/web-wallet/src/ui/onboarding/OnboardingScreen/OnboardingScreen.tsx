@@ -15,6 +15,7 @@ import {
   registrationAddressPublished,
   reservedUntil,
   selectPendingEntry,
+  selectSipaDeposit,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -90,10 +91,7 @@ import { ChooseTagStep } from "../steps/ChooseTagStep/ChooseTagStep"
 import { TicketPaymentCard, ticketClaimLabel } from "../steps/GoldenTicketHead"
 import { PaylinkSignupRows } from "../steps/PaylinkSignupRows/PaylinkSignupRows"
 import { WelcomeStep } from "../steps/WelcomeStep"
-import {
-  useDepositWatch,
-  useSipaRecord,
-} from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
+import { useDepositWatch } from "@obsidion/wallet-features/flows/sipa/useDepositWatch"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import {
   quotedRegistrationKind,
@@ -450,8 +448,16 @@ export function OnboardingScreen({
       : null,
   )
   // Until its broadcast lands, a withheld address is offered nowhere.
-  const railRecord = useSipaRecord(rendered, record?.sipaAddress ?? null)
-  const addressWithheld = !!record && selectRegistrationAddressWithheld(record, railRecord)
+  const addressWithheld = useStore(
+    rendered.sipaDeposits.view,
+    (set) =>
+      !!record &&
+      selectRegistrationAddressWithheld(
+        record,
+        selectSipaDeposit(set, record.sipaAddress),
+        set.loaded,
+      ),
+  )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
   const shown = useDepositShown(rendered, record)
