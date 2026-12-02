@@ -4,7 +4,7 @@
 // as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
 // receipt is the source of truth, so reorgs need no separate detection channel.
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
@@ -106,11 +106,7 @@ export class ReorgMonitor {
   }
 
   private emit(outcome: ConfirmationOutcome): void {
-    try {
-      this.deps.onOutcome?.(outcome)
-    } catch (err) {
-      console.warn("[ReorgMonitor] listener threw:", err)
-    }
+    bestEffortSync("invariant", () => this.deps.onOutcome?.(outcome), undefined)
   }
 
   /** One pass; its caller runs one at a time. */

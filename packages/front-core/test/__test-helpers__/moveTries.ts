@@ -55,7 +55,6 @@ export function moveTries(
       else if (isFailedSubmission(await node.getTxReceipt(hashed)))
         await operations.apply(operationId, {
           type: "failed",
-          error: String(err),
           failure: { code: "unknown" },
           at: now(),
         })
