@@ -1,0 +1,107 @@
+/** A split's page: each share's status from its request, and how a paid one was paid. */
+import { expect, it } from "vitest"
+import type {
+  PaymentRequest,
+  SipaDeposit,
+  SplitRecord,
+  Transaction,
+} from "@obsidion/front-core/headless"
+import { splitPageView } from "../../../src/flows/splits/splitPage"
+
+const USD = 10n ** 6n
+
+const record: SplitRecord = {
+  index: 2,
+  version: 1,
+  createdAt: 1_000,
+  note: "Dinner",
+  token: { address: "0x" + "1".repeat(64), decimals: 6, symbol: "USDC" },
+  requester: { tag: "joe" },
+  mineAtomic: 36n * USD,
+  shares: [
+    { payer: { tag: "ada" }, amountAtomic: 42n * USD, state: "owed" },
+    { payer: { tag: "bo" }, amountAtomic: 24n * USD, state: "owed" },
+    { payer: { name: "Sam" }, amountAtomic: 31n * USD, state: "owed" },
+    { payer: { name: "Kit" }, amountAtomic: 27n * USD, state: "owed" },
+    { payer: { open: true }, amountAtomic: 31n * USD, state: "owed" },
+    { payer: { open: true }, amountAtomic: 11n * USD, state: "owed" },
+  ],
+  cancelled: false,
+}
+
+const request = (share: number, fields: Partial<PaymentRequest> = {}): PaymentRequest => ({
+  id: "r" + share,
+  contactTag: "",
+  amount: 0,
+  asset: "USDC",
+  direction: "outgoing",
+  status: "pending",
+  createdAt: 1_000,
+  split: { index: record.index, share },
+  ...fields,
+})
+
+const deposit = (fields: Partial<SipaDeposit>) => fields as SipaDeposit
+const receive = (fields: object) => ({ action: "receive", ...fields } as unknown as Transaction)
+
+const sources = {
+  requests: [
+    request(0, { status: "fulfilled", fulfillmentTxHash: "0xaa" }),
+    request(1),
+    request(2, { claimedPaid: { method: 4, at: 5_000 } }),
+    request(3, { status: "fulfilled", paidOutside: true }),
+    request(4, { status: "fulfilled", paidByDeposit: { sipaAddress: "0xSIPA" } }),
+    request(5),
+    { ...request(0), id: "other", split: { index: 9, share: 0 } },
+  ],
+  deposits: [deposit({ sipaAddress: "0xsipa", startTime: 3_000, fundingFromAddress: "0xFUND" })],
+  rows: [receive({ txHash: "0xAA", timestamp: 4_000, from: "ada" })],
+  methods: [{ id: 4, kind: "app" as const, app: "revolut" as const, handle: "joe" }],
+}
+
+it("counts the paid shares and what they add up to", () => {
+  expect(splitPageView(record, sources)).toMatchObject({
+    count: 6,
+    paidCount: 3,
+    owed: 166n * USD,
+    paid: 100n * USD,
+    even: false,
+    openPlaces: 1,
+    everyonePaid: false,
+  })
+})
+
+it("lists paid shares in the order they were paid, with how and by whom", () => {
+  const { paidRows } = splitPageView(record, sources)
+  expect(paidRows).toEqual([
+    {
+      share: 4,
+      who: { address: "0xFUND" },
+      amount: 31n * USD,
+      status: "paid",
+      via: "wallet",
+      at: 3_000,
+    },
+    { share: 0, who: { tag: "ada" }, amount: 42n * USD, status: "paid", via: "zkMoney", at: 4_000 },
+    { share: 3, who: { name: "Kit" }, amount: 27n * USD, status: "paidOutside" },
+  ])
+})
+
+it("puts a share its payer says is paid first among those owing, with the way they named", () => {
+  const { owing } = splitPageView(record, sources)
+  expect(owing.map((row) => [row.share, row.status, row.method?.id])).toEqual([
+    [2, "claimed", 4],
+    [1, "owed", undefined],
+  ])
+})
+
+it("reads a share with no request yet as the split records it", () => {
+  const paid = {
+    ...record,
+    shares: record.shares.map((s) => ({ ...s, state: "paidOutside" as const })),
+  }
+  expect(splitPageView(paid, { ...sources, requests: [] })).toMatchObject({
+    paidCount: 6,
+    everyonePaid: true,
+  })
+})

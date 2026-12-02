@@ -51,6 +51,9 @@ import { DepositScreen } from "./ui/deposit/DepositScreen/DepositScreen"
 import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { askRules } from "./app/askRules"
 import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
+import { PayWaysScreen } from "./ui/payDetails/PayWaysScreen/PayWaysScreen"
+import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
+import { SplitScreen } from "./ui/splits/SplitScreen/SplitScreen"
 import { ContactsScreen } from "./ui/contacts/ContactsScreen/ContactsScreen"
 import { SendScreen } from "./ui/contacts/SendScreen/SendScreen"
 import { ContactDetailScreen } from "./ui/activity/ContactDetailScreen/ContactDetailScreen"
@@ -530,6 +533,9 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                             path={NON_CONTACT_REQUESTS_PATH}
                                             element={<NonContactRequestsScreen />}
                                           />
+                                          <Route path="pay-ways" element={<PayWaysScreen />} />
+                                          <Route path="splits/new" element={<SplitFormScreen />} />
+                                          <Route path="splits/:index" element={<SplitScreen />} />
                                         </Route>
                                         <Route path="connect" element={<ConnectReceiveScreen />} />
                                         <Route path="contacts/:idOrTag" element={<ContactRoute />}>

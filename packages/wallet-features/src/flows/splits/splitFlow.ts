@@ -1,0 +1,143 @@
+/**
+ * The split form's screen flow: the bill and who pays it, then how they can pay, then the split
+ * created and its page opened.
+ */
+import { WalletError } from "@obsidion/core/errors"
+import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
+import { fixedCents } from "../../money"
+import {
+  payerOf,
+  shownWays,
+  splitFormView,
+  splitScreenStart,
+  splitScreenTransition,
+  type SplitScreenEvent,
+  type SplitScreenState,
+} from "./splitForm"
+import type { CreatedSplit, NewSplit } from "./splits"
+
+/** The account token's decimals, once its Service is ready. */
+export async function tokenDecimals(
+  session: Pick<Session, "token">,
+  signal: AbortSignal,
+): Promise<number> {
+  if (!session.token) throw new WalletError("wallet.notReady", "no token yet")
+  return (await (await session.token.ready(signal)).fetchTokenInformation()).decimals
+}
+
+export interface SplitInputs {
+  /** The account's own tag, which can't pay its split. */
+  ownTag?: string
+  /** The ids of the account's saved ways to pay. */
+  saved: readonly number[]
+  /** Opens the split's page once it is created. */
+  opened(created: CreatedSplit): void
+}
+
+export interface SplitFlow {
+  state: ReadonlyStore<SplitScreenState>
+  setTotal(value: string): void
+  setNote(value: string): void
+  more(): void
+  fewer(): void
+  /** Adds a typed name or @tag; false when it is refused, with the reason in the state. */
+  add(typed: string): boolean
+  remove(place: number): void
+  /** Custom amounts, each starting at its even share. */
+  custom(): void
+  even(): void
+  setAmount(place: number, value: string): void
+  setMine(value: string): void
+  /** Gives the place what is left of the bill. */
+  fill(place: number): void
+  /** On to how they can pay, once the amounts add up. */
+  next(): void
+  back(): void
+  editWays(): void
+  setWay(id: number, on: boolean): void
+  create(): Promise<void>
+  start(signal: AbortSignal): void
+}
+
+const text = (atomic: bigint | undefined, decimals: number) =>
+  atomic === undefined ? "" : fixedCents({ atomic, decimals })
+
+export function openSplitFlow(
+  deps: {
+    create: (split: NewSplit) => Promise<CreatedSplit>
+    decimals: (signal: AbortSignal) => Promise<number>
+    /** A bill to start from, such as Receive's amount and note. */
+    from?: { total?: string; note?: string }
+  },
+  latest: () => SplitInputs,
+): SplitFlow {
+  const state = memoryStore(splitScreenStart(deps.from?.total, deps.from?.note))
+  const dispatch = (event: SplitScreenEvent) => state.set(splitScreenTransition(state.get(), event))
+  return {
+    state: state.readonly,
+    setTotal: (value) => dispatch({ type: "total", value }),
+    setNote: (value) => dispatch({ type: "note", value }),
+    more: () => dispatch({ type: "more" }),
+    fewer: () => dispatch({ type: "fewer" }),
+    add(typed) {
+      const payer = payerOf(typed, state.get(), latest().ownTag)
+      if (typeof payer === "string") {
+        dispatch({ type: "refused", refusal: payer })
+        return false
+      }
+      dispatch({ type: "add", payer })
+      return true
+    },
+    remove: (place) => dispatch({ type: "remove", place }),
+    custom() {
+      const s = state.get()
+      const view = splitFormView(s)
+      const decimals = s.decimals ?? 0
+      dispatch({ type: "custom", each: text(view.each, decimals), mine: text(view.mine, decimals) })
+    },
+    even: () => dispatch({ type: "even" }),
+    setAmount: (place, value) => dispatch({ type: "amount", place, value }),
+    setMine: (value) => dispatch({ type: "mine", value }),
+    fill(place) {
+      const s = state.get()
+      const { left } = splitFormView(s)
+      if (left !== undefined && left > 0n && s.decimals !== undefined)
+        dispatch({ type: "amount", place, value: text(left, s.decimals) })
+    },
+    next() {
+      if (splitFormView(state.get()).ready) dispatch({ type: "step", step: "ways" })
+    },
+    back: () => dispatch({ type: "step", step: state.get().step === "payWays" ? "ways" : "form" }),
+    editWays: () => dispatch({ type: "step", step: "payWays" }),
+    setWay: (id, on) => dispatch({ type: "way", id, on, saved: latest().saved }),
+    async create() {
+      const s = state.get()
+      const view = splitFormView(s)
+      if (s.creating || !view.ready || view.mine === undefined) return
+      const split: NewSplit = {
+        note: s.note,
+        mineAtomic: view.mine,
+        shares: s.places.map((place, i) => ({
+          payer: place.payer,
+          amountAtomic: view.amounts[i]!,
+        })),
+        ways: shownWays(s, latest().saved),
+      }
+      dispatch({ type: "creating" })
+      try {
+        latest().opened(await deps.create(split))
+      } catch (e) {
+        dispatch({
+          type: "failed",
+          failure: e instanceof WalletError ? { code: e.code, data: e.data } : {},
+        })
+      }
+    },
+    start(signal) {
+      void deps.decimals(signal).then(
+        (decimals) => dispatch({ type: "token", decimals }),
+        () => dispatch({ type: "failed", failure: { code: "wallet.notReady" } }),
+      )
+    },
+  }
+}

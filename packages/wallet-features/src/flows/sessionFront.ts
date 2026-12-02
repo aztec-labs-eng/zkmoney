@@ -943,6 +943,8 @@ export function sessionFront(
                 sipaAddresses,
                 requests: signedIn.requests,
                 page,
+                auth: page.auth,
+                payDetails: core.payDetails,
               },
               owner,
             )

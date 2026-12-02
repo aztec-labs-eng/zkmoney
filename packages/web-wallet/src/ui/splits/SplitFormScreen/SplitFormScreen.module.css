@@ -1,0 +1,98 @@
+.body {
+  padding-bottom: var(--space-24);
+}
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}
+.logo {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.check {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--blue-400);
+  cursor: pointer;
+}
+.stepper {
+  gap: var(--space-8);
+}
+.count {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+.note {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.note b {
+  color: var(--text-primary);
+}
+.note .back {
+  color: var(--accent-green);
+}
+.person {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.person > :first-child {
+  align-self: stretch;
+}
+.trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+:global(.zkm-field__box).amount {
+  width: 112px;
+  height: 40px;
+  gap: 4px;
+  padding: 0 12px;
+}
+.amount input {
+  min-width: 0;
+  text-align: right;
+  font-weight: 700;
+}
+.currency {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+.addInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  color: var(--text-primary);
+}
+.addInput:focus {
+  outline: none;
+}
+.suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+}

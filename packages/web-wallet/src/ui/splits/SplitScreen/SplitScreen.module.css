@@ -1,0 +1,71 @@
+.body {
+  padding-bottom: var(--space-24);
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  padding: 20px;
+  border-radius: 22px;
+  background: var(--surface-card);
+  box-shadow: inset 0 0 0 1px rgba(var(--ink-rgb), 0.1);
+}
+.progressHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.progressHead > b {
+  font-size: 16px;
+  color: var(--text-primary);
+}
+.bar {
+  height: 8px;
+  border-radius: 9999px;
+  background: rgba(var(--ink-rgb), 0.08);
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent-green);
+}
+.rule {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--border-hairline);
+}
+.paid {
+  font-weight: 700;
+  color: var(--accent-green);
+}
+.rowAction {
+  flex: none;
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.owed {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-16);
+}
+.actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.fullyPaid {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
