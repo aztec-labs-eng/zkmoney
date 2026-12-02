@@ -47,6 +47,7 @@ import { ScreeningNotice, useScreenedAddress } from "../parts/screening"
 import { waitedLabel } from "../deposit/DepositExitModal/DepositExitModal"
 import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
@@ -156,6 +157,7 @@ export function SwapExitModal({
   const readyToRecover = connected && !!target && cleared
   const startedAt = record?.startTime ?? moved?.startTime ?? 0
   const enteredAt = record ? waitingSince(record) : startedAt
+  const now = useStore(session.page.wallClock)
 
   /**
    * The move's run or recovery, with the account's keys; each opens its own L1 channel, which
@@ -301,10 +303,13 @@ export function SwapExitModal({
 
             <div>
               <ConfirmationSheetDetailRow label={exitCopy.amount} value={amount} />
-              <ConfirmationSheetDetailRow label={exitCopy.started} value={whenLabel(startedAt)} />
+              <ConfirmationSheetDetailRow
+                label={exitCopy.started}
+                value={whenLabel(startedAt, now)}
+              />
               <ConfirmationSheetDetailRow
                 label={exitCopy.waiting}
-                value={waitedLabel(Date.now() - enteredAt)}
+                value={waitedLabel(now - enteredAt)}
               />
               {(moveEscrow ?? swap?.swapEscrow) && (
                 <ConfirmationSheetDetailRow

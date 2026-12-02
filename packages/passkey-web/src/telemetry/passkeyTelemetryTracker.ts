@@ -153,7 +153,8 @@ export type PasskeyTelemetryOptions = {
   /** The front's own error names and tests, tried after the policy's. */
   extraNames?: Readonly<Record<string, PasskeyClassification>>
   extraPredicates?: readonly PasskeyErrorPredicate[]
-  now?: () => number
+  /** The front's clock, in ms, which times each request. */
+  now: () => number
   /** The full environment, Client Hints included; read once, when the tracker is created. */
   environment?: () => Promise<PasskeyTelemetryEnvironment>
   /** What an event or snapshot uses until `environment` resolves. */
@@ -251,8 +252,6 @@ function quiet<T>(action: () => T): T | undefined {
   return bestEffortSync("unknown", action, undefined)
 }
 
-const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())
-
 const defaultEnvironment = async (): Promise<PasskeyTelemetryEnvironment> => ({
   posture: currentDevicePosture(),
   userAgent: await currentUserAgentInfo(),
@@ -274,7 +273,7 @@ const defaultPageHideTarget = (): EventTarget | undefined => {
 }
 
 export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): PasskeyTelemetry {
-  const now = options.now ?? defaultNow
+  const { now } = options
   const syncEnvironment = options.syncEnvironment ?? defaultSyncEnvironment
   const pageHideTarget = options.pageHideTarget ?? defaultPageHideTarget()
 

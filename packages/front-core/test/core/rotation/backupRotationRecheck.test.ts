@@ -94,14 +94,14 @@ describe("the sweep re-check", () => {
   })
 
   it("keeps the watch open through a declined move and its retry", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, failing } = harness()
     world.sweep = seen()
     const send = deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     await store.put(rerooted())
     const declined = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
     expect(declined).toMatchObject({ wait: "declined", watch: true })
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     const again = await retryMove(deps, declined.record)
     expect(again).toMatchObject({ wait: "declined", watch: true })
     const retried = await retryMove(deps, again.record)

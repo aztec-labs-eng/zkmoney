@@ -117,6 +117,7 @@ export async function runMetadataMigration(
     const { page } = options
     if (retry)
       await clockPasses(page.seconds, page.now() + pollMs * 2 ** (failures - 1), options.signal)
+    // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     else await page.pace.wait(pollMs, options.signal)
   }
   return controller.getSnapshot()
