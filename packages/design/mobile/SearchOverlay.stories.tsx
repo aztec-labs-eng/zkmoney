@@ -19,6 +19,7 @@ function Search({ found }: { found: boolean }) {
         onChangeText={setQuery}
         label="Search"
         placeholder="Search or send"
+        hints={["send 10 to @alex", "request 20", "@alex", "last week", "hide balance"]}
         close={{ label: "Cancel", onPress: () => setOpen(false) }}
         clear={{ label: "Clear", onPress: () => setQuery("") }}
       >
