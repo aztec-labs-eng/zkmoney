@@ -40,7 +40,7 @@
  *     cursors would replay the inbox.
  */
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { AztecPaymentRequestContent } from "@obsidion/sdk"
 
 import type { XmtpCursorMap, XmtpCursors } from "../engine/messaging/xmtpCursors"
@@ -284,13 +284,9 @@ export class XmtpInboxReceiverDriver {
 
   private async runProbe(): Promise<void> {
     if (!this.opts.xmtp.isReady()) return
-    try {
-      await this.opts.xmtp.syncAllConversations()
-    } catch (err) {
-      // Proceed to the local sweep anyway — it reads whatever is already local;
-      // the next probe / full sweep retries the network sync.
-      this.warn("syncAllConversations failed", err)
-    }
+    // Proceed to the local sweep anyway — it reads whatever is already local;
+    // the next probe / full sweep retries the network sync.
+    await bestEffort("messaging.failed", this.opts.xmtp.syncAllConversations())
     await this.runCycle(true)
   }
 
@@ -354,17 +350,17 @@ export class XmtpInboxReceiverDriver {
   private startRun(label: string, body: () => Promise<void>): Promise<void> {
     const gen = this.beginConsumer(label)
     const run = (async () => {
-      try {
-        await body()
-      } catch (err) {
-        this.warn(`${label} threw`, err)
-      } finally {
-        // Clear currentRun BEFORE releasing: releaseConsumer may synchronously
-        // start a trailing drainDirty that publishes its own currentRun, and
-        // clearing after would clobber that handle.
-        this.currentRun = null
-        this.releaseConsumer(gen)
-      }
+      await bestEffort(
+        "messaging.failed",
+        body().catch((error: unknown) => {
+          throw new WalletError("messaging.failed", label, { cause: error })
+        }),
+      )
+      // Clear currentRun BEFORE releasing: releaseConsumer may synchronously
+      // start a trailing drainDirty that publishes its own currentRun, and
+      // clearing after would clobber that handle.
+      this.currentRun = null
+      this.releaseConsumer(gen)
     })()
     this.currentRun = run
     return run
@@ -410,25 +406,25 @@ export class XmtpInboxReceiverDriver {
     this.streamStarting = true
     try {
       await this.refreshTopicMap()
-      const cancel = await this.opts.xmtp.subscribeAllMessages(
-        (msg) => void this.onStreamMessage(msg),
-        () => this.onStreamClose(),
+      const cancel = await bestEffort(
+        "messaging.failed",
+        this.opts.xmtp.subscribeAllMessages(
+          (msg) => void this.onStreamMessage(msg),
+          () => this.onStreamClose(),
+        ),
       )
+      if (!cancel) {
+        this.scheduleReconnect()
+        return
+      }
       // stop()/stopStream() may have fired while we awaited; honour the latest
       // intent rather than installing a subscription nobody wants.
       if (!this.streamWanted) {
-        try {
-          cancel()
-        } catch (err) {
-          this.warn("stream cancel threw", err)
-        }
+        bestEffortSync("messaging.failed", cancel, undefined)
         return
       }
       this.streamCancel = cancel
       this.reconnectAttempts = 0
-    } catch (err) {
-      this.warn("subscribeAllMessages failed", err)
-      this.scheduleReconnect()
     } finally {
       this.streamStarting = false
     }
@@ -445,11 +441,7 @@ export class XmtpInboxReceiverDriver {
       this.reconnectTimer = null
     }
     if (this.streamCancel) {
-      try {
-        this.streamCancel()
-      } catch (err) {
-        this.warn("stream cancel threw", err)
-      }
+      bestEffortSync("messaging.failed", this.streamCancel, undefined)
       this.streamCancel = null
     }
   }
@@ -490,13 +482,8 @@ export class XmtpInboxReceiverDriver {
    * is keyed by `conversation.id`.
    */
   private async refreshTopicMap(): Promise<void> {
-    let convs: InboxConversation[]
-    try {
-      convs = await this.opts.xmtp.listConversations()
-    } catch (err) {
-      this.warn("refreshTopicMap listConversations failed", err)
-      return
-    }
+    const convs = await bestEffort("messaging.failed", this.opts.xmtp.listConversations())
+    if (!convs) return
     this.topicToId.clear()
     for (const c of convs) {
       if (c.topic) this.topicToId.set(c.topic, c.id)
@@ -548,13 +535,11 @@ export class XmtpInboxReceiverDriver {
     // Enumerate consented conversations. listConversations doesn't return
     // consent state inline — it's a per-conversation async call. Treat throw
     // as "unknown" to keep the conversation eligible.
-    let allConversations: InboxConversation[]
-    try {
-      allConversations = await this.opts.xmtp.listConversations()
-    } catch (err) {
-      this.warn("listConversations threw", err)
-      return
-    }
+    const allConversations = await bestEffort(
+      "messaging.failed",
+      this.opts.xmtp.listConversations(),
+    )
+    if (!allConversations) return
     this.debug("listConversations", { total: allConversations.length })
 
     const { consented, deniedCount } = await this.filterConsentedDebug(allConversations)
@@ -645,13 +630,12 @@ export class XmtpInboxReceiverDriver {
 
     const resolved: InboxConversation[] = []
     for (const id of ids) {
-      let conv: InboxConversation | undefined
-      try {
-        conv = await this.opts.xmtp.findConversation(id)
-      } catch (err) {
-        this.warn("findConversation failed", { id, err })
-        continue
-      }
+      const conv = await bestEffort(
+        "messaging.failed",
+        this.opts.xmtp.findConversation(id).catch((error: unknown) => {
+          throw new WalletError("messaging.failed", id, { cause: error })
+        }),
+      )
       // An unresolvable id (conversation not in the local DB yet) is dropped;
       // the probe / full sweep picks it up once listConversations sees it.
       if (conv) resolved.push(conv)
@@ -753,15 +737,18 @@ export class XmtpInboxReceiverDriver {
     const convId = conv.id
     const cursor = this.state.cursors[convId] ?? 0n
 
-    let messages: InboxMessage[]
-    try {
-      // The probe reads locally (syncAllConversations already pulled the network
-      // state); the full sweep does a per-conversation network sync.
-      messages = local
-        ? await this.opts.xmtp.messagesAfterLocal(conv, cursor)
-        : await this.opts.xmtp.messagesAfter(conv, cursor)
-    } catch (err) {
-      this.warn("messagesAfter failed", { convId, err })
+    // The probe reads locally (syncAllConversations already pulled the network
+    // state); the full sweep does a per-conversation network sync.
+    const messages = await bestEffort(
+      "messaging.failed",
+      (local
+        ? this.opts.xmtp.messagesAfterLocal(conv, cursor)
+        : this.opts.xmtp.messagesAfter(conv, cursor)
+      ).catch((error: unknown) => {
+        throw new WalletError("messaging.failed", convId, { cause: error })
+      }),
+    )
+    if (!messages) {
       return {
         requestBudgetRemaining: requestBudget,
         exhaustedMidConversation: false,
@@ -814,11 +801,18 @@ export class XmtpInboxReceiverDriver {
           }
         }
 
-        let requestContent: AztecPaymentRequestContent
-        try {
-          requestContent = msg.content() as AztecPaymentRequestContent
-        } catch (err) {
-          this.warn("decoding payment-request failed", { convId, msgId: msg.id, err })
+        const requestContent = bestEffortSync<AztecPaymentRequestContent | null>(
+          "messaging.failed",
+          () => {
+            try {
+              return msg.content() as AztecPaymentRequestContent
+            } catch (error) {
+              throw new WalletError("messaging.failed", msg.id, { cause: error })
+            }
+          },
+          null,
+        )
+        if (requestContent === null) {
           advancedTo = sentNs
           continue
         }
@@ -842,17 +836,21 @@ export class XmtpInboxReceiverDriver {
           requestSenders = []
         }
 
-        let requestResult: RequestReceiveStatus
-        try {
-          requestResult = await this.opts.requestReceiver.process({
-            content: requestContent,
-            senderXmtpAddresses: requestSenders,
-            sentAt: Number(sentNs / 1_000_000n),
-          })
-        } catch (err) {
+        const requestResult = await bestEffort(
+          "messaging.failed",
+          this.opts.requestReceiver
+            .process({
+              content: requestContent,
+              senderXmtpAddresses: requestSenders,
+              sentAt: Number(sentNs / 1_000_000n),
+            })
+            .catch((error: unknown) => {
+              throw new WalletError("messaging.failed", msg.id, { cause: error })
+            }),
+        )
+        if (!requestResult) {
           // The receiver never throws; a throw is treated as deferred — hold
           // the cursor and re-present next cycle.
-          this.warn("requestReceiver.process threw", { convId, msgId: msg.id, err })
           this.state.cursors[convId] = advancedTo
           return { requestBudgetRemaining, exhaustedMidConversation: false }
         }
@@ -903,11 +901,7 @@ export class XmtpInboxReceiverDriver {
   }
 
   private async persist(): Promise<void> {
-    try {
-      await this.opts.cursors.save(this.state)
-    } catch (err) {
-      this.warn("persisting cursor map failed", err)
-    }
+    await bestEffort("storage.unavailable", this.opts.cursors.save(this.state))
   }
 
   private warn(...args: unknown[]): void {

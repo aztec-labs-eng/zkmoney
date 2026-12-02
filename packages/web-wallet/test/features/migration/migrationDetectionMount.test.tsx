@@ -1260,6 +1260,43 @@ describe("MigrationDetectionMount — frozen sources", () => {
     ])
   })
 
+  it("logs a failed share price read with the destination it was for, and fails the check", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    withTokenService()
+    h.tokenCreate.mockResolvedValue("savings-token-service")
+    const unheld = { ...current, portal: "0x" + "07".repeat(20), l2Token: "0x" + "08".repeat(32) }
+    const susds = frozen({
+      tuple: { ...incomplete.tuple, portal: "0x" + "0b".repeat(20) } as never,
+      balance: 10n ** 18n,
+    })
+    h.metadataSession.mockResolvedValue({
+      controller: { load: async () => {}, getSnapshot: () => null, subscribe: () => () => {} },
+      service: {
+        quote: async () => ({ movable: 0n, stranded: 0n, waiting: 0n }),
+        needsMigration: async () => false,
+      },
+      holdings: async () => true,
+    })
+    h.probe.mockResolvedValue({
+      current,
+      historic: [susds.tuple],
+      destinations: new Map([
+        [susds.tuple.portal.toLowerCase(), { tuple: unheld, symbol: "sUSDS" }],
+      ]),
+      residuals: [susds],
+      pendingWithdrawals: 0,
+    })
+
+    await render()
+
+    expect(upgradeStatus().state).toBe("failed")
+    expect(warn).toHaveBeenCalledWith(
+      "[price.unavailable]",
+      expect.objectContaining({ code: "price.unavailable", detail: unheld.portal }),
+    )
+    warn.mockRestore()
+  })
+
   it("names deposits that wait for L1 finality", async () => {
     withTokenService()
     session({})
@@ -1726,6 +1763,31 @@ describe("MigrationDetectionMount — registration with nothing to move", () => 
     await startUpgrade()
     expect(sessionFor).toHaveBeenCalledWith(incomplete.tuple.portal)
     expect(h.runMetadata.mock.calls[0]?.[1]).toMatchObject({ prepareOnly: true })
+    h.runMetadata.mockReset()
+  })
+
+  it("logs an old version it could not open for the queue with its portal, and queues the rest", async () => {
+    movable.mockResolvedValue(true)
+    probe(frozen({ balance: 85n * 10n ** 18n }))
+    await render()
+    const open = h.metadataSession.getMockImplementation()!
+    h.metadataSession.mockImplementation(async (params) => {
+      if (params.historic.portal !== current.portal) throw new Error("manifest unreadable")
+      return open(params)
+    })
+    h.runMetadata.mockImplementation(async (_c, opts: { prepareOnly?: boolean }) =>
+      opts.prepareOnly
+        ? { phase: "broadcasting", plan: "plan" }
+        : { phase: "arriving", plan: "plan" },
+    )
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await startUpgrade()
+    expect(h.runMetadata).toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledWith(
+      "[migration.recordUnread]",
+      expect.objectContaining({ code: "migration.recordUnread", detail: incomplete.tuple.portal }),
+    )
+    warn.mockRestore()
     h.runMetadata.mockReset()
   })
 
@@ -2678,6 +2740,27 @@ describe("MigrationDetectionMount — old-version holdings", () => {
     await render({ request: false })
 
     expect(upgradeStatus().state).toBe("failed")
+  })
+
+  it("logs an old version it could not read with its portal, and fails the check", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    withTokenService()
+    h.metadataSession.mockRejectedValue(new Error("rpc down"))
+    h.probe.mockResolvedValue({
+      current,
+      historic: [funded.tuple],
+      residuals: [funded],
+      pendingWithdrawals: 0,
+    })
+
+    await render({ request: false })
+
+    expect(upgradeStatus().state).toBe("failed")
+    expect(warn).toHaveBeenCalledWith(
+      "[balance.unread]",
+      expect.objectContaining({ code: "balance.unread", detail: funded.tuple.portal }),
+    )
+    warn.mockRestore()
   })
 
   it("says the check failed while a source's holdings are unread, even with an upgrade to offer", async () => {

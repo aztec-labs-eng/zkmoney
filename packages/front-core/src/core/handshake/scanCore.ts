@@ -308,13 +308,7 @@ export async function previewQRHandshake(
   let verified = false
   let resolvedL2Address = resolved.l2Address
   if (resolved.tag && deps.verifyTag) {
-    let record: { l2Address?: string; xmtpAddress?: string } | null = null
-    try {
-      record = await deps.verifyTag(resolved.tag)
-    } catch (err) {
-      log("[useQRHandshakeScan] tag verify unavailable — proceeding unverified", err)
-      record = null
-    }
+    const record = (await bestEffort("contact.unavailable", deps.verifyTag(resolved.tag))) ?? null
     if (record) {
       const match = matchesRegistry(resolved, record)
       if (match === "mismatch") {
