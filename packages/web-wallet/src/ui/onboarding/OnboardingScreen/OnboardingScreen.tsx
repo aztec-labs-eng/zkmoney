@@ -1129,6 +1129,15 @@ export function OnboardingScreen({
                 </section>
               )}
               {paylinkPending && !ticketBlocked && <p className={styles.feedback}>{checkNote}</p>}
+              {record &&
+                !registrationsPaused &&
+                !quoteMismatch &&
+                !replaceUnfunded &&
+                !depositAdmitted &&
+                !needsRefund &&
+                !(paylinkPending && !ticketBlocked) && (
+                  <p className={styles.feedback}>{checkNote}</p>
+                )}
               {s.pendingRefusal && (
                 <PasskeyRefusal
                   error={s.pendingRefusal}

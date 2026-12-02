@@ -69,12 +69,16 @@ vi.mock("@obsidion/web-ds", () => ({
 
 const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
+const { seedOnboarded } = await import("../../support/identity")
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
 
 /** An open reservation at its pending step, funded by a payment link or by an external deposit. */
-async function seedPending(funding: "paylink" | "external") {
+async function seedPending(
+  funding: "paylink" | "external",
+  over: Partial<PendingRegistrationRecord> = {},
+) {
   await seedRegistration({
     account: ACCOUNT,
     tag: "taga",
@@ -91,6 +95,7 @@ async function seedPending(funding: "paylink" | "external") {
     phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
+    ...over,
     terms: {
       deadline: Math.floor(Date.now() / 1000) + 7200,
       fee: "500000000000000000",
@@ -195,5 +200,39 @@ describe("the signup wizard with the token started", () => {
     // No passkey here holds its key: sign-in brings it back and opens the deposit sheet.
     await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(started()).toBe(false)
+  })
+})
+
+describe("the pending step of a registration that needs a check", () => {
+  it("keeps Check again and Retry for a stalled publish", async () => {
+    await seedOnboarded({ handle: "taga", address: L2_ADDRESS }, "localhost")
+    await seedPending("external", {
+      broadcast: false,
+      retries: 3,
+      startTime: Date.now() - 6 * 60_000,
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/" element={<div>home</div>} />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(crash()).toBeNull()
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === name)
+    await vi.waitFor(() => expect(button("Check again")).toBeDefined())
+    expect(button("Retry")).toBeDefined()
   })
 })
