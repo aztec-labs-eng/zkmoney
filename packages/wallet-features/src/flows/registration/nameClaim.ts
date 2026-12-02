@@ -103,8 +103,8 @@ export async function requireNameClaim(
   } catch (err) {
     const waitedOut = selfClearingCode(claimRefusalReason(err))
     if (waitedOut) throw new WalletError(waitedOut, undefined, { cause: err })
-    const reason = err instanceof Error ? err.message : String(err)
-    throw new WalletError("registration.claimUnrefreshed", reason, { cause: err, data: { reason } })
+    const detail = err instanceof Error ? err.message : String(err)
+    throw new WalletError("registration.claimUnrefreshed", detail, { cause: err })
   }
   const claim: NameClaimRecord = {
     address: record.l2Address,

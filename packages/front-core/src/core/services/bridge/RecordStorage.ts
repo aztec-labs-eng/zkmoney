@@ -19,7 +19,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { logger } from "../../../utils/logger"
-import { WalletError } from "../../../engine/errors"
+import { bestEffort, bestEffortSync, WalletError } from "../../../engine/errors"
 
 export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
@@ -105,17 +105,20 @@ export class RecordStorage<TRecord> {
     this.loadPromise = (async () => {
       // Only a store with retryable loads can hold records here: ones written while it could not load.
       let rewritten = this.records.size > 0
-      let raw: string | null
-      try {
-        raw = await this.storage.getItem(this.storageKey)
-      } catch (err) {
-        logger.warn(`[${this.label}] Failed to read from storage: ${describe(err)}`)
-        if (this.retryLoadOnReadError) {
-          this.loadPromise = null
-          return
-        }
-        raw = null
+      const read = await bestEffort(
+        "storage.unavailable",
+        this.storage
+          .getItem(this.storageKey)
+          .then((raw) => ({ raw }))
+          .catch((error: unknown) => {
+            throw new WalletError("storage.unavailable", this.label, { cause: describe(error) })
+          }),
+      )
+      if (!read && this.retryLoadOnReadError) {
+        this.loadPromise = null
+        return
       }
+      const raw = read ? read.raw : null
       try {
         // Empty text is a damaged blob, not an absent one.
         if (raw !== null) {
@@ -126,12 +129,23 @@ export class RecordStorage<TRecord> {
           // behind for the retry to mistake for a newer write.
           const loaded = new Map<string, TRecord>()
           for (const [k, record] of Object.entries(parsed as Record<string, TRecord>)) {
-            let next: TRecord
-            try {
-              next = this.normalize ? this.normalize(record, k) : record
-            } catch (err) {
-              if (this.retryLoadOnReadError) throw err
-              logger.warn(`[${this.label}] Dropped record ${k}: ${describe(err)}`)
+            const normalized = () => (this.normalize ? this.normalize(record, k) : record)
+            const next = this.retryLoadOnReadError
+              ? normalized()
+              : bestEffortSync<TRecord | undefined>(
+                  "storage.unavailable",
+                  () => {
+                    try {
+                      return normalized()
+                    } catch (error) {
+                      throw new WalletError("storage.unavailable", `${this.label} ${k}`, {
+                        cause: describe(error),
+                      })
+                    }
+                  },
+                  undefined,
+                )
+            if (next === undefined) {
               rewritten = true
               continue
             }
@@ -199,15 +213,18 @@ export class RecordStorage<TRecord> {
     for (const [k, record] of snapshot.entries()) {
       obj[k] = record
     }
-    try {
-      await this.storage.setItem(this.storageKey, JSON.stringify(obj))
+    const write = this.storage.setItem(this.storageKey, JSON.stringify(obj)).then(() => {
       this.committed = snapshot
       // The write replaced a blob that could not be read, so there is nothing left to load.
       if (!this.loaded && this.retryLoadOnReadError) this.loaded = true
-    } catch (err) {
-      logger.warn(`[${this.label}] Failed to persist: ${describe(err)}`)
-      if (strict) throw err
-    }
+    })
+    if (strict) return write
+    await bestEffort(
+      "storage.unavailable",
+      write.catch((error: unknown) => {
+        throw new WalletError("storage.unavailable", this.label, { cause: describe(error) })
+      }),
+    )
   }
 
   // ============================================================================
@@ -409,22 +426,34 @@ export class RecordStorage<TRecord> {
 
   private emitUpdated(record: TRecord): void {
     for (const listener of this.updatedListeners) {
-      try {
-        listener(record)
-      } catch (err) {
-        logger.warn(`[${this.label}] updated listener error:`, err)
-      }
+      bestEffortSync(
+        "invariant",
+        () => {
+          try {
+            listener(record)
+          } catch (error) {
+            throw new WalletError("invariant", this.label, { cause: error })
+          }
+        },
+        undefined,
+      )
     }
   }
 
   private emitListChanged(): void {
     const snapshot = this.list()
     for (const listener of this.listChangedListeners) {
-      try {
-        listener(snapshot)
-      } catch (err) {
-        logger.warn(`[${this.label}] listChanged listener error:`, err)
-      }
+      bestEffortSync(
+        "invariant",
+        () => {
+          try {
+            listener(snapshot)
+          } catch (error) {
+            throw new WalletError("invariant", this.label, { cause: error })
+          }
+        },
+        undefined,
+      )
     }
   }
 

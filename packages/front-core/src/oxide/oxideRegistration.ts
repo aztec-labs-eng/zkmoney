@@ -65,7 +65,7 @@ import { credentialIdToMetadata } from "./oxideWebAuthn"
 import { consentDigest } from "./oxideRegistrationData"
 import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
-import { WalletError, bestEffort } from "../engine/errors"
+import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
 import { logger } from "../utils/logger"
 
@@ -940,14 +940,14 @@ async function resumeTickBody(
 
 /**
  * `payload`: ready to send. `spent`: the rail was spent by a predecessor, so the claim was renewed
- * and nothing is published. `wait`: not possible yet, ask again in `ms`. `closed`: the record ended
- * (the name was lost, the claim budget ran out, or its address no longer derives), so nothing is
- * owed.
+ * and nothing is published. `wait`: not possible yet, ask again in `ms`; why is logged under its
+ * code. `closed`: the record ended (the name was lost, the claim budget ran out, or its address no
+ * longer derives), so nothing is owed.
  */
 export type RegistrationRebuild =
   | { kind: "payload"; payload: RegistrationBroadcastPayload }
   | { kind: "spent" }
-  | { kind: "wait"; ms: number; reason: string }
+  | { kind: "wait"; ms: number }
   | { kind: "closed"; outcome: "failed" | "taken" }
 
 /**
@@ -1000,13 +1000,16 @@ async function rebuildBody(
   const sipa = record.sipaAddress as Address
   const account = record.account as Address
   const nameHash = record.nameHash as Hex
-  const wait = (ms: number, reason: string): RegistrationRebuild => ({ kind: "wait", ms, reason })
+  const wait = (ms: number, failure: Failure): RegistrationRebuild => {
+    console.warn(`[${failure.code}]`, failure)
+    return { kind: "wait", ms }
+  }
 
   // Account-scoped: the unlocked secret must derive THIS record's account.
   const bootstrap = deriveBootstrapKey(signDeps.masterSecret)
   const predicted = await l1.predictAccountAddress(env.factory, bootstrap.address as Address)
   if (!eqAddr(predicted, account))
-    return wait(RESUME_TRANSIENT_RETRY_MS, "Another account is unlocked")
+    return wait(RESUME_TRANSIENT_RETRY_MS, { code: "account.changed" })
 
   // Counted before anything is spent; a strict-write failure aborts.
   await registrations.apply(sipa, { type: "retried" })
@@ -1030,7 +1033,7 @@ async function rebuildBody(
   // pending step recovers what the address holds and replaces it, keeping the user on the tag.
   if (!eqAddr(derivation.sipaAddress, record.sipaAddress)) {
     await registrations.apply(sipa, { type: "derived", lands: false })
-    return wait(RESUME_TRANSIENT_RETRY_MS, "The address no longer derives")
+    return wait(RESUME_TRANSIENT_RETRY_MS, { code: "registration.addressRetired" })
   }
   await registrations.apply(sipa, { type: "derived", lands: true })
   if (signDeps.seedSipaDeposit)
@@ -1058,19 +1061,20 @@ async function rebuildBody(
       await deps.close(record, { type: "closed", outcome: "taken" })
       return { kind: "closed", outcome: "taken" }
     }
-    return wait(retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS), "The claim server did not answer")
+    return wait(
+      retryDelayMs(err, RESUME_TRANSIENT_RETRY_MS),
+      toFailure(err, "accountService.refused"),
+    )
   }
 
   // The re-issued quote must price the fee the address committed to: the sweep pays exactly that
   // fee and the controller refuses any other, so a payload carrying different terms cannot land.
   const quotedFee = claim.terms ? BigInt(claim.terms.fee) : await deposits.scheduleFee()
-  if (quotedFee !== committedFee) {
-    logger.warn("[oxideRegistration] re-issued quote does not match the committed fee", {
-      committed: committedFee.toString(),
-      quoted: quotedFee.toString(),
+  if (quotedFee !== committedFee)
+    return wait(RESUME_TRANSIENT_RETRY_MS, {
+      code: "registration.priceCommitted",
+      detail: `committed ${committedFee}, quoted ${quotedFee}`,
     })
-    return wait(RESUME_TRANSIENT_RETRY_MS, "The quote no longer matches the address")
-  }
   // The renewed claim is all a spent rail gets: nothing to publish.
   if (record.replaced?.broadcastSpent === true) return { kind: "spent" }
 

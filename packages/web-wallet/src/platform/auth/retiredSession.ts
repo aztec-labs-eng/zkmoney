@@ -5,6 +5,7 @@
  * sign-in. Nothing is copied here: that sign-in writes this rollup's session.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort } from "@obsidion/core/errors"
 import type { ReadonlyStore } from "@obsidion/front-core"
 import { SESSION_TUPLE_KEYS, sessionCacheIn, storageIdFromSecret } from "../storage/activeStorage"
 import type { DeviceState } from "../storage/deviceKeys"
@@ -27,12 +28,7 @@ export async function findRetiredSession(
   rpId: string,
 ): Promise<RetiredSession | undefined> {
   if (device.get().storageId !== null) return undefined
-  try {
-    return await readRetiredSession(rpId)
-  } catch (e) {
-    console.warn("[retiredSession] could not read retired sessions:", e)
-    return undefined
-  }
+  return bestEffort("storage.unavailable", readRetiredSession(rpId))
 }
 
 async function readRetiredSession(rpId: string): Promise<RetiredSession | undefined> {

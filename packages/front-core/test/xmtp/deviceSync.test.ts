@@ -19,26 +19,29 @@ function fakePort(overrides: Partial<DeviceSyncPort> = {}) {
   return { port, calls }
 }
 
-const log = { warn: () => undefined }
-
 describe("importHistory", () => {
   it("syncs the sync group, imports the newest archive, then requests a live sync", async () => {
     const { port, calls } = fakePort()
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "process", "request"])
   })
 
   it("still sends the sync request when no archive is available", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    const none = new Error("no archive")
     const { port, calls } = fakePort({
       processSyncArchive: async () => {
-        throw new Error("no archive")
+        throw none
       },
     })
-    await importHistory(port, log)
+    await importHistory(port)
     expect(calls).toEqual(["syncGroups", "request"])
+    expect(warn.mock.calls).toEqual([["[messaging.failed]", none]])
+    warn.mockRestore()
   })
 
   it("never throws", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const boom = async () => {
       throw new Error("offline")
     }
@@ -47,7 +50,9 @@ describe("importHistory", () => {
       processSyncArchive: boom,
       sendSyncRequest: boom,
     })
-    await expect(importHistory(port, log)).resolves.toBeUndefined()
+    await expect(importHistory(port)).resolves.toBeUndefined()
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
   })
 })
 
@@ -96,25 +101,27 @@ describe("startArchivePublisher", () => {
 describe("startHistoryImporter", () => {
   it("syncs the device sync groups every interval, past a failed sync", async () => {
     vi.useFakeTimers()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     try {
-      const warn = vi.fn()
+      const transient = new Error("transient")
       let attempt = 0
       const { port, calls } = fakePort({
         syncAllDeviceSyncGroups: async () => {
           attempt += 1
           calls.push("syncGroups")
-          if (attempt === 1) throw new Error("transient")
+          if (attempt === 1) throw transient
         },
       })
-      const stop = startHistoryImporter(port, { warn }, 1_000)
+      const stop = startHistoryImporter(port, 1_000)
       await vi.advanceTimersByTimeAsync(5_500)
       expect(calls.filter((call) => call === "syncGroups")).toHaveLength(6)
-      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls).toEqual([["[messaging.failed]", transient]])
       expect(calls).not.toContain("process")
       stop()
       await vi.advanceTimersByTimeAsync(5_000)
       expect(calls.filter((call) => call === "syncGroups")).toHaveLength(6)
     } finally {
+      warn.mockRestore()
       vi.useRealTimers()
     }
   })

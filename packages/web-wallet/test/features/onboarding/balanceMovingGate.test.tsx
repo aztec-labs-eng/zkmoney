@@ -3,10 +3,17 @@ import { testErrors } from "../../support/errors"
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import type { BackupRotationRecord, BackupRotations } from "@obsidion/front-core"
+import type { BackupRotationRecord } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
-import { signedRecord, storedRotation, testRotations, TWO_KEY, word } from "../../support/backupAdd"
+import {
+  signedRecord,
+  storedRotation,
+  testRotations,
+  TWO_KEY,
+  word,
+  type SeededRotations,
+} from "../../support/backupAdd"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 const ONE_KEY = word(10)
@@ -52,7 +59,7 @@ const { useSession } = await import("../../../src/session/session")
 describe("sponsored spends during a backup passkey's balance move", () => {
   let host: HTMLDivElement
   let root: Root
-  let rotations: BackupRotations
+  let rotations: SeededRotations
 
   beforeEach(async () => {
     // The wallet's mount reads each account's upgrade runs once a page; until then flows wait.

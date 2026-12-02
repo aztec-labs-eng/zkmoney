@@ -35,6 +35,7 @@ import {
   dataKey,
   hardHalt,
   loadRecords,
+  parseMetadataMigrationRecord,
   retryableStop,
   runMetadataMigration,
   savingsValue,
@@ -146,6 +147,7 @@ import {
   upgradePhaseText,
   upgradeStopReason,
   upgradeStopText,
+  upgradeWaitText,
 } from "@obsidion/wallet-features/migration/upgradeCopy"
 import "../migration.css"
 import { sourceChainOpener } from "../../../platform/sourceChain"
@@ -433,31 +435,33 @@ export function MigrationDetectionMount({
       const scan = ++scans.current
       probing.current++
       setRefreshing(true)
-      let found: Awaited<ReturnType<typeof probeAccountResiduals>>
-      try {
-        found = await probeAccountResiduals(
+      const probed = await bestEffort(
+        "scan.incomplete",
+        probeAccountResiduals(
           session,
           obsidionWallet,
           obsidionAccount,
           identity.get().value?.handle,
-        )
-      } catch (error) {
-        console.warn("[migration] re-probe failed:", error)
-        if (
-          error instanceof WalletError &&
-          error.code === "config.unread" &&
-          scan === scans.current
-        ) {
-          clearTimeout(probeRetry.current)
-          // eslint-disable-next-line local/timer-in-view -- ZKM-1625
-          probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
-        }
-        return
-      } finally {
-        probing.current--
-        if (scan === scans.current) setRefreshing(false)
-      }
-      if (scan !== scans.current) return
+        ).then(
+          (found) => ({ found }),
+          (error: unknown) => {
+            if (
+              error instanceof WalletError &&
+              error.code === "config.unread" &&
+              scan === scans.current
+            ) {
+              clearTimeout(probeRetry.current)
+              // eslint-disable-next-line local/timer-in-view -- ZKM-1625
+              probeRetry.current = setTimeout(() => void refresh({ ifIdle: true }), FREEZE_POLL_MS)
+            }
+            throw error
+          },
+        ),
+      )
+      probing.current--
+      if (scan === scans.current) setRefreshing(false)
+      if (!probed || scan !== scans.current) return
+      const { found } = probed
       setScanRevision((n) => n + 1)
       setScanned(!!found)
       if (!found) {
@@ -662,7 +666,7 @@ export function MigrationDetectionMount({
         )
         if (cancelled) return
         if (!raw) continue
-        const record = JSON.parse(raw) as MetadataMigrationRecord
+        const record = parseMetadataMigrationRecord(raw)
         if (record.phase !== "done") saved.push({ source, record })
       }
       const onItsOwn = ({ source, record }: (typeof saved)[number]) =>
@@ -761,12 +765,14 @@ export function MigrationDetectionMount({
         const destination = destinationOf(r.tuple)!
         const portal = destination.portal.toLowerCase()
         if (destination === current || prices.has(portal)) continue
-        try {
-          prices.set(portal, await sharePriceAt(session.page.chain, destination.portal))
-        } catch (error) {
-          failed = true
-          console.warn(`[migration] share price read failed for ${destination.portal}:`, error)
-        }
+        const price = await bestEffort(
+          "price.unavailable",
+          sharePriceAt(session.page.chain, destination.portal).catch((error: unknown) => {
+            throw new WalletError("price.unavailable", destination.portal, { cause: error })
+          }),
+        )
+        if (price === undefined) failed = true
+        else prices.set(portal, price)
       }
       let unread = false
       const quoteOrder = [...historic].sort(
@@ -804,41 +810,47 @@ export function MigrationDetectionMount({
           if (!written) unread = true
           continue
         }
-        try {
-          const destination = destinationOf(tuple)!
-          const migration = await createWebMetadataMigrationQuietly(
-            {
-              wallet: obsidionWallet,
-              account: obsidionAccount,
-              deposits: sipaDeposits,
-              auth,
-              own: session,
-              sourceChain: sourceChainOpener(session.page, auth),
-              handle: identity.get().value?.handle,
-              contractService,
-              toTokenService: await destinationTokenService(
-                obsidionWallet,
-                obsidionAccount,
-                destination,
-                current,
-                tokenService,
-              ),
-              historic: tuple,
-              current: destination,
-              // A frozen source moves only funds, through its destination's migration executor.
-              ...(r?.frozen ? { recoveryOnly: true } : {}),
-            },
-            reading.signal,
-            FREEZE_POLL_MS,
-            () => setManifestUnread(true),
-          )
-          if (!(await migration.holdings())) unread = true
-          if (quoting) next.set(portal, await migration.service.quote())
-          logStep(`quote ${tuple.portal}`)
-        } catch (error) {
+        const sourceRead = await bestEffort(
+          "balance.unread",
+          (async () => {
+            const destination = destinationOf(tuple)!
+            const migration = await createWebMetadataMigrationQuietly(
+              {
+                wallet: obsidionWallet,
+                account: obsidionAccount,
+                deposits: sipaDeposits,
+                auth,
+                own: session,
+                sourceChain: sourceChainOpener(session.page, auth),
+                handle: identity.get().value?.handle,
+                contractService,
+                toTokenService: await destinationTokenService(
+                  obsidionWallet,
+                  obsidionAccount,
+                  destination,
+                  current,
+                  tokenService,
+                ),
+                historic: tuple,
+                current: destination,
+                // A frozen source moves only funds, through its destination's migration executor.
+                ...(r?.frozen ? { recoveryOnly: true } : {}),
+              },
+              reading.signal,
+              FREEZE_POLL_MS,
+              () => setManifestUnread(true),
+            )
+            if (!(await migration.holdings())) unread = true
+            if (quoting) next.set(portal, await migration.service.quote())
+            logStep(`quote ${tuple.portal}`)
+            return true
+          })().catch((error: unknown) => {
+            throw new WalletError("balance.unread", tuple.portal, { cause: error })
+          }),
+        )
+        if (!sourceRead) {
           unread = true
           if (quoting) failed = true
-          console.warn(`[migration] old version read failed for ${tuple.portal}:`, error)
         }
       }
       if (cancelled) return
@@ -1623,24 +1635,33 @@ export function MigrationDetectionMount({
     const raw = await webStorage.getItem(
       webMetadataMigrationKey(current!, current!, obsidionAccount),
     )
-    if (!raw || (JSON.parse(raw) as MetadataMigrationRecord).phase === "done") return undefined
+    if (!raw || parseMetadataMigrationRecord(raw).phase === "done") return undefined
     return queueJob(current!, signal)
   }
   /** The queue's jobs. An old version's source that can't be opened waits for the next check. */
   const queueJobs = async (lead: QueueJob | undefined, signal: AbortSignal) => {
     const jobs = lead ? [lead] : []
-    let unavailable: unknown
+    let unavailable: Promise<QueueJob> | undefined
     for (const tuple of upgradeSources) {
-      try {
-        jobs.push(await queueJob(tuple, signal))
-      } catch (error) {
-        if (signal.aborted || tuple.portal.toLowerCase() === current!.portal.toLowerCase())
-          throw error
-        console.warn(`[migration] upgrade source unavailable: ${tuple.portal}`, error)
-        unavailable ??= error
+      const opening = queueJob(tuple, signal)
+      if (tuple.portal.toLowerCase() === current!.portal.toLowerCase()) {
+        jobs.push(await opening)
+        continue
       }
+      const job = await bestEffort(
+        "migration.recordUnread",
+        opening.catch((error: unknown) => {
+          throw new WalletError("migration.recordUnread", tuple.portal, { cause: error })
+        }),
+      )
+      if (job) {
+        jobs.push(job)
+        continue
+      }
+      if (signal.aborted) await opening
+      unavailable ??= opening
     }
-    if (!jobs.length) throw unavailable
+    if (!jobs.length) await unavailable
     return jobs
   }
 
@@ -1823,7 +1844,10 @@ export function MigrationDetectionMount({
               run.signal.throwIfAborted()
               if (record?.phase === "needsAttention" || record?.phase === "needsApproval") {
                 console.warn("[migration] stopped:", record.error)
-                throw new WalletError("migration.stopped", record.error)
+                throw new WalletError(
+                  "migration.stopped",
+                  record.error?.detail ?? record.error?.code,
+                )
               }
             }
             // The user's own pass asks for the approvals and builds the proofs. It sends
@@ -1987,7 +2011,7 @@ export function MigrationDetectionMount({
     )
   }
   if (flowRun && !(!runActive && (runStopped || abandoned.current))) {
-    const waitReason = metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined
+    const waitReason = upgradeWaitText(metadataRecord)
     const preparing = (signing = false) => (
       <UpgradePreparing
         balance={balance}
@@ -2038,7 +2062,7 @@ export function MigrationDetectionMount({
         balance={balance}
         ring={ring}
         steps={steps}
-        waitReason={metadataRecord?.phase === "waiting" ? metadataRecord.waitReason : undefined}
+        waitReason={upgradeWaitText(metadataRecord)}
         updateOnly={updateOnly}
       />
     )
