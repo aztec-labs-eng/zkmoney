@@ -22,8 +22,6 @@ import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requ
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
-import { payWayInline } from "@obsidion/wallet-features/flows/payDetails/payWays"
-import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import paidCopy from "@obsidion/wallet-features/requests/paidAnotherWay.copy"
 import paylinkCopy from "@obsidion/wallet-features/requests/SharePaylinkModal/SharePaylinkModal.copy"
 import chips from "./rowAction.module.css"
@@ -37,6 +35,7 @@ export function SharePaylinkModal({
   request,
   requesterTag,
   payer,
+  claimedMethod,
   justCreated = false,
   onCancel,
   onConfirm,
@@ -45,6 +44,8 @@ export function SharePaylinkModal({
   request: PaymentRequest
   requesterTag: string
   payer?: { displayName: string }
+  /** The pay method the payer said they paid with, by name, while it is still saved. */
+  claimedMethod?: string
   /** Opened straight from the create step: the sheet reads as a result, not a form. */
   justCreated?: boolean
   /** Offers Cancel beside Share on an unpaid link. */
@@ -54,7 +55,6 @@ export function SharePaylinkModal({
   onClose: () => void
 }) {
   const session = useSession()
-  const { details } = usePayWays(session)
   const { network } = session
   const full =
     buildRequestShareUrl(request, requesterTag, requestLinkOrigin(location.origin, network)) ??
@@ -93,8 +93,6 @@ export function SharePaylinkModal({
     request.amount > 0
       ? fmt(paylinkCopy.nextStepAmount, { amount: amountLabel })
       : paylinkCopy.nextStep
-  const claimed = request.claimedPaid
-  const method = claimed && details?.methods.find((m) => m.id === claimed.method)
 
   return (
     <Modal variant="create" label={paylinkCopy.title} onClose={onClose}>
@@ -115,14 +113,14 @@ export function SharePaylinkModal({
           </div>
         </div>
 
-        {status.active && claimed && onConfirm && (
+        {status.active && request.claimedPaid && onConfirm && (
           <SettingsRow
             leading={<IconCircle name="wallet" />}
             label={paidCopy.someone}
             labelSize={15}
             description={
-              method
-                ? fmt(paidCopy.saysPaid, { method: payWayInline(method) })
+              claimedMethod
+                ? fmt(paidCopy.saysPaid, { method: claimedMethod })
                 : paidCopy.saysPaidAnotherWay
             }
             trailing={
