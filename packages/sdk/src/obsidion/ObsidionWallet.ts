@@ -890,6 +890,7 @@ export class ObsidionWallet extends BaseWallet {
     pinned: () => boolean,
     { fresh = false, readsTx }: { fresh?: boolean; readsTx?: TxHash } = {},
   ): Promise<void> {
+    if (this.anchorPinDepth > 0) console.warn("[dbg-anchor] send pin held", this.anchorPinDepth)
     if (pinned()) return
     if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale(readsTx))) return
     if (!pinned()) await this.moveAnchor()
@@ -897,7 +898,9 @@ export class ObsidionWallet extends BaseWallet {
 
   /** Syncs the PXE to the newest block. */
   private async moveAnchor(): Promise<void> {
+    const dbgFrom = Number((await this.pxe.getSyncedBlockHeader().catch(() => undefined))?.globalVariables.blockNumber)
     await this.pxe.sync()
+    console.warn("[dbg-anchor] moved", JSON.stringify({ t: Date.now() % 1e6, from: dbgFrom, to: Number((await this.pxe.getSyncedBlockHeader()).globalVariables.blockNumber) }))
     this.anchorMovedAt = Date.now()
   }
 
@@ -914,6 +917,7 @@ export class ObsidionWallet extends BaseWallet {
       const anchor = await this.pxe.getSyncedBlockHeader()
       const anchorBlock = Number(anchor.globalVariables.blockNumber)
       const ahead = tip - anchorBlock
+      if (ahead !== 0) console.warn("[dbg-anchor] stale?", JSON.stringify({ t: Date.now() % 1e6, tip, anchorBlock, ahead, since: Date.now() - this.anchorMovedAt, readsTx: !!readsTx }))
       if (ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS) return true
       if (ahead > 0 && Date.now() - this.anchorMovedAt >= ANCHOR_STEP_MS) return true
       if (!readsTx || ahead === 0) return false
@@ -973,6 +977,16 @@ export class ObsidionWallet extends BaseWallet {
    * cut short, or that a failed sync undid, runs again at the same anchor.
    */
   async warmContractSyncs(targets: readonly LazySyncTarget[]): Promise<void> {
+    const dbgStart = Date.now()
+    console.warn("[dbg-warm] start", dbgStart % 1e6)
+    try {
+      await this.dbgWarm(targets)
+    } finally {
+      console.warn("[dbg-warm] end", JSON.stringify({ t: Date.now() % 1e6, ms: Date.now() - dbgStart }))
+    }
+  }
+
+  private async dbgWarm(targets: readonly LazySyncTarget[]): Promise<void> {
     const sending = () => this.anchorPinDepth > 0
     if (sending()) return
     try {
