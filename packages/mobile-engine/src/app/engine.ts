@@ -95,6 +95,12 @@ export interface OpenedAccount extends Payments {
   activity: AccountActivity
   notifications: AccountNotifications
   contacts: AccountContacts
+  /** Answers the open requests in a contact's chat. */
+  requests: {
+    [M in "declineRequest" | "cancelRequest" | "remindRequest"]: (
+      params: EngineRequests[M]["params"],
+    ) => Promise<EngineRequests[M]["result"]>
+  }
   deposits: AccountDeposits
   /** Reads a scanned or pasted text against the account and its contacts. */
   readScan(text: string): Promise<PageScanReading>
@@ -422,6 +428,8 @@ export function createEngine(deps: EngineDeps): Engine {
   }
   /** A payment runs, from its request until its flow ends. */
   let paying = false
+  /** Ends the request to a contact on its way, once the page that asked it closes. */
+  let asking: AbortController | undefined
   /** A send the pay sheet prepared, held at its passkey until a `send` with the same params. */
   let prepared:
     | { key: string; at: number; made: Promise<Sent>; open(): void; cancel(): void }
@@ -545,6 +553,7 @@ export function createEngine(deps: EngineDeps): Engine {
         chainId,
         someoneElse,
       }: Paid = about?.(params) ?? (params as Paid)
+      const { requestId } = params as { requestId?: unknown }
       const tag = typeof typed === "string" ? normalizeTag(typed) : null
       deps.payment.hear({
         kind: "begin",
@@ -552,6 +561,7 @@ export function createEngine(deps: EngineDeps): Engine {
         flow,
         amount,
         ...(tag && { tag }),
+        ...(typeof requestId === "string" && requestId && { requestId }),
         ...(typeof address === "string" && { address }),
         ...(typeof chainId === "number" && { chainId }),
         ...(someoneElse === true && { someoneElse }),
@@ -602,6 +612,7 @@ export function createEngine(deps: EngineDeps): Engine {
             activity: held.activity.list,
             notifications: held.notifications.list,
             contacts: held.contacts.list,
+            chats: held.activity.chats,
             deposits: held.deposits.list,
           },
           actions: {
@@ -885,8 +896,24 @@ export function createEngine(deps: EngineDeps): Engine {
     addContact: async (contact) => signedIn().contacts.addContact(contact),
     renameContact: async (name) => signedIn().contacts.renameContact(name),
     removeContact: async (query) => signedIn().contacts.removeContact(query),
+    declineRequest: async (request) => signedIn().requests.declineRequest(request),
+    cancelRequest: async (request) => signedIn().requests.cancelRequest(request),
+    remindRequest: async (request) => signedIn().requests.remindRequest(request),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async requestFromContact(request) {
+      const asked = new AbortController()
+      asking = asked
+      try {
+        return await signedIn().requestFromContact(request, asked.signal)
+      } finally {
+        if (asking === asked) asking = undefined
+      }
+    },
+    async abandonContactRequest() {
+      asking?.abort()
+      return null
+    },
     quoteWithdrawal: async (to) => signedIn().quoteWithdrawal(to),
     withdrawNetworks: async () => signedIn().withdrawNetworks(),
     notificationsAction: async (params) => signedIn().notifications.action(params),

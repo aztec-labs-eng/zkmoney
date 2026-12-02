@@ -4,7 +4,7 @@
 // as the chain advances. The session's reorg task (engine/runtime/reorg.ts) runs the passes — the
 // receipt is the source of truth, so reorgs need no separate detection channel.
 
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   hasBlockMoved,
@@ -67,8 +67,8 @@ export interface ReorgMonitorDeps {
   /** How long a demoted payment may stay un-re-included before the alert fires. */
   graceWindowMs?: number
   onOutcome?: ConfirmationListener
-  /** Optional clock for tests; defaults to `Date.now`. */
-  now?: () => number
+  /** The page's wall time, ms epoch. */
+  now: () => number
 }
 
 export interface ReorgPassSummary {
@@ -101,15 +101,11 @@ export class ReorgMonitor {
   constructor(deps: ReorgMonitorDeps) {
     this.deps = deps
     this.graceWindowMs = deps.graceWindowMs ?? DEFAULT_GRACE_WINDOW_MS
-    this.now = deps.now ?? Date.now
+    this.now = deps.now
   }
 
   private emit(outcome: ConfirmationOutcome): void {
-    try {
-      this.deps.onOutcome?.(outcome)
-    } catch (err) {
-      console.warn("[ReorgMonitor] listener threw:", err)
-    }
+    bestEffortSync("invariant", () => this.deps.onOutcome?.(outcome), undefined)
   }
 
   /** One pass; its caller runs one at a time. */
@@ -125,11 +121,7 @@ export class ReorgMonitor {
 
     const jobs: Promise<void>[] = []
     const push = (fn: () => Promise<void>) => {
-      jobs.push(
-        limit(fn).catch((err) => {
-          console.warn("[ReorgMonitor] record reconcile failed:", err)
-        }),
-      )
+      jobs.push(bestEffort("storage.unavailable", limit(fn)))
     }
 
     // --- Activity rows: every txHash-bearing row across all kinds, including

@@ -23,7 +23,6 @@ export { DetailRow, DetailRows, type DetailItem, type DetailRowProps } from "./D
 export { Disc, type DiscProps } from "./Disc"
 export { Divider } from "./Divider"
 export { EmptyState } from "./EmptyState"
-export { ExampleChip, type ExampleChipProps } from "./ExampleChip"
 export { Field, type FieldProps } from "./Field"
 export { Glass, liquidGlass, type GlassProps } from "./Glass"
 export { GlyphShimmer, type GlyphShimmerProps } from "./GlyphShimmer"

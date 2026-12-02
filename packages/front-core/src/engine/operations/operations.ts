@@ -192,7 +192,7 @@ export function createOperations({
 }): Operations {
   const store = persistentStore<OperationRecord>(db, {
     prefix: PREFIX,
-    version: 2,
+    version: 3,
     id: (r) => r.operationId,
     load: "all",
     after: transfers?.ready,

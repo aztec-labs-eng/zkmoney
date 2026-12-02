@@ -1,6 +1,5 @@
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
-  fundingStarted,
   sealMasterKey,
   type BackupRotationRecord,
   type BackupRotations,
@@ -12,7 +11,7 @@ import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
 import type { Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
-import type { BackupFlowDeps, BackupFlowInput } from "./backupFlowDeps"
+import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 
 /** What creating the backup passkey and saving the attempt needs. The rotation itself runs on the flow's deps. */
@@ -48,8 +47,11 @@ export interface BackupPasskeyDeps {
     /** Where the account's upgrade stands, read when the add starts. */
     upgrade: Pick<ReadonlyStore<UpgradeStatus>, "get">
   }): Promise<BackupAddDeps>
-  /** The rotation flow's deps for the session and `owner`. */
-  flow(input: Omit<BackupFlowInput, "front">): Promise<BackupFlowDeps>
+  /**
+   * The rotation flow's deps for the session and `owner`; the front's own re-root hands the page
+   * the two-key account.
+   */
+  flow(input: { session: Session; owner: Address }): Promise<BackupFlowDeps>
 }
 
 declare module "@obsidion/front-core/headless" {
@@ -133,20 +135,15 @@ async function saveCreated(
     createdAt: at,
     updatedAt: at,
   }
-  // The abort is read in the same step as the insert, so an add ended while the store was being
-  // read saves nothing.
-  const stored = await deps.store.update(deps.owner, (current) => {
-    signal?.throwIfAborted()
-    return current ? null : record
-  })
-  if (stored !== record) throw new BackupStepError("pending", "an attempt is already pending")
+  // An add ended before its insert saves nothing.
+  signal?.throwIfAborted()
+  const { applied } = await deps.store.apply(deps.owner, { type: "created", record })
+  if (!applied) throw new BackupStepError("pending", "an attempt is already pending")
   // An add ended while its record was being written drops that record, as long as it is still
   // this attempt and nothing was sent for it.
   if (signal?.aborted) {
-    await deps.store.removeIf(
-      deps.owner,
-      (c) => c.attemptId === record.attemptId && c.phase === "created" && !fundingStarted(c),
-    )
+    const abandoned = { type: "abandoned", attemptId: record.attemptId, at: deps.now() } as const
+    await deps.store.apply(deps.owner, abandoned)
     signal.throwIfAborted()
   }
   return record

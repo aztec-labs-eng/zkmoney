@@ -63,9 +63,12 @@ import { copy as noticeCopy } from "../PaymentNotice/PaymentNotice.copy"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./PaySheet.copy"
 
-/** Where a payment goes: the account of a tag the search found, an Ethereum address, or a paylink. */
+/**
+ * Where a payment goes: the account of a tag the search found or a contact's, with the request a
+ * send to them pays, an Ethereum address, or a paylink.
+ */
 export type PayTo = (
-  | { kind: "tag"; tag: string }
+  | { kind: "tag"; tag: string; request?: PaidRequest }
   /** `network` is another chain the funds land on; undefined is Ethereum. */
   | { kind: "address"; address: string; network?: WithdrawNetwork; someoneElse?: boolean }
   | { kind: "link" }
@@ -75,6 +78,13 @@ export type PayTo = (
    * again repeats.
    */
   amount?: string
+}
+
+/** A contact's request, which the sheet opens with. */
+export interface PaidRequest {
+  id: string
+  amount: string
+  note?: string
 }
 
 interface Props {
@@ -98,9 +108,22 @@ interface Props {
 
 const IDLE: TagCheck = { status: "idle" }
 
+/** A request's amount is what paying it sends, as on the web; one that names none is typed. */
+const fixedAmount = (to: PayTo) => {
+  const asked = to.kind === "tag" ? to.request : undefined
+  return asked && Number(asked.amount) > 0 ? asked.amount : undefined
+}
+
+/** The form the sheet opens with: a request's amount and message, or the amount `to` names. */
+export const openingForm = (to: PayTo) => ({
+  amount: fixedAmount(to) ?? to.amount ?? "",
+  note: (to.kind === "tag" && to.request?.note) || "",
+})
+
 /**
  * Tells the page the send `form` makes to `to`, which it prepares once the form holds still, or that
- * the form makes none, which drops the send it prepared.
+ * the form makes none, which drops the send it prepared. A request's send carries its id, as its
+ * confirm does.
  */
 export function draftSend(
   engine: EngineClient,
@@ -109,9 +132,10 @@ export function draftSend(
   balance: WalletAccount["balance"],
 ) {
   const tag = to.kind === "tag" ? to.tag : ""
+  const requestId = to.kind === "tag" ? to.request?.id : undefined
   const request = payRequest(
     "send",
-    { ...form, target: to.kind, tag },
+    { ...form, target: to.kind, tag, ...(requestId && { requestId }) },
     to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
     spendable(balance, engine.payment.get()),
   )
@@ -150,8 +174,11 @@ export function PaySheet({
   const working = askedAt !== undefined && !replied
   /** The sheet's latest ask, so a reply to an earlier one changes nothing. */
   const attempt = useRef(0)
-  const [amount, setAmount] = useState(to.amount ?? "")
-  const [note, setNote] = useState("")
+  const asked = to.kind === "tag" ? to.request : undefined
+  const fixed = fixedAmount(to)
+  const opening = openingForm(to)
+  const [amount, setAmount] = useState(opening.amount)
+  const [note, setNote] = useState(opening.note)
   const [failure, setFailure] = useState<EngineFailure>()
   const [outcome, setOutcome] = useState<PayOutcome>()
   /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
@@ -197,6 +224,7 @@ export function PaySheet({
       note,
       target: to.kind,
       tag: toTag ? to.tag : "",
+      ...(asked && { requestId: asked.id }),
       ...(address && { address }),
       ...(fee && { fee }),
       ...(network && { chainId: network.chainId, ...(lands && { lands: lands.atomic }) }),
@@ -273,11 +301,13 @@ export function PaySheet({
     kept.current = true
     const { amount } = request.params
     const tag = "tag" in request.params ? request.params.tag : undefined
+    const requestId = "requestId" in request.params ? request.params.requestId : undefined
     void engine.request("queueAction", {
       action: "hold",
       kind: request.method,
       amount,
       ...(tag && { tag }),
+      ...(requestId && { requestId }),
       ...(address && { address }),
       ...("chainId" in request.params && { chainId: request.params.chainId }),
       ...("someoneElse" in request.params && { someoneElse: request.params.someoneElse }),
@@ -404,16 +434,19 @@ export function PaySheet({
         label={copy.amount}
         value={amount}
         onChangeText={(text) => edit({ amount: amountText(text), note })}
-        autoFocus
+        autoFocus={fixed === undefined}
+        editable={fixed === undefined}
         note={fill(copy.available, {
           amount: hidden ? copy.hidden : balance ? dollars(balance.atomic, balance.decimals) : "…",
         })}
         noteLabel={hidden ? fill(copy.available, { amount: copy.hiddenSpoken }) : undefined}
         action={
-          balance && {
-            label: copy.max,
-            onPress: () => edit({ amount: maxAmount(balance.atomic, balance.decimals), note }),
-          }
+          fixed !== undefined || !balance
+            ? undefined
+            : {
+                label: copy.max,
+                onPress: () => edit({ amount: maxAmount(balance.atomic, balance.decimals), note }),
+              }
         }
         error={error}
       />

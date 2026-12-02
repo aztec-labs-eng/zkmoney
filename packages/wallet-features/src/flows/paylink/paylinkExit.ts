@@ -13,7 +13,12 @@
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
-import { decodePaylinkInline, exitPaylinkWithVoucher, paylinkVoucherUses } from "@obsidion/sdk"
+import {
+  RAIL_VOUCHER,
+  decodePaylinkInline,
+  exitPaylinkWithVoucher,
+  paylinkVoucherUses,
+} from "@obsidion/sdk"
 import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -23,7 +28,6 @@ import {
   type ChainSession,
   owePaylinkClaim,
   paylinkIdentity,
-  RAIL_VOUCHER,
   type Page,
   reportPaylinkClaims,
   type Session,
@@ -159,8 +163,7 @@ async function planCashOutSwap(
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
+  if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
   const recoverer = { account: recipient, secret: params.secret }
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
@@ -182,8 +185,10 @@ async function cashOutLinkFlow(
   // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+    const reason = verdict.reason?.message
+    throw reason
+      ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
+      : new WalletError("withdraw.addressBlocked")
   }
 
   const { params, note, tuple, ...voucher } = await voucherDeps(deps.session, fragment)
@@ -243,8 +248,6 @@ async function cashOutLinkFlow(
   const { record, result } = await runBurn({
     op,
     session: deps.session,
-    // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
-    reportContext: "paylink:claim",
     record: {
       recipient,
       // Whoever held the link typed this address; no contact in this browser stands behind it.

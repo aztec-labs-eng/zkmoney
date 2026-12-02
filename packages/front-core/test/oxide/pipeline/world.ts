@@ -211,6 +211,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     },
     scan: (over: Partial<SipaScanDeps> = {}) =>
       scanSipaDeposits({
+        now: () => Date.now(),
         publicClient: l1.client,
         wallet: l2.wallet as never,
         node: l2.node as never,
@@ -238,6 +239,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       }),
     claim: (over: Partial<SipaClaimDeps> = {}) =>
       claimSipaDeposits({
+        now: () => Date.now(),
         store,
         node: l2.node as never,
         recipient: RECIPIENT,

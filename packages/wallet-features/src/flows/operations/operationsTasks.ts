@@ -18,9 +18,6 @@ import {
 
 const RESOLVE_SENT_MS = 10_000
 
-const warn = (err: unknown) =>
-  console.warn("[operations] could not recover interrupted operations:", err)
-
 /** A session's operation tasks, which the front lists where they run. */
 export interface OperationsWork {
   /** Writes from the session's own stores, so it runs with no wallet. */
@@ -138,7 +135,7 @@ export async function recoverInterrupted(
   )
     return
   await Promise.all([
-    operations.sweep(activeSince, now).catch(warn),
-    withdrawals.failInterrupted(now, now - activeSince).catch(warn),
+    bestEffort("storage.unavailable", operations.sweep(activeSince, now)),
+    bestEffort("storage.unavailable", withdrawals.failInterrupted(now, now - activeSince)),
   ])
 }

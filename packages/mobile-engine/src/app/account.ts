@@ -21,6 +21,7 @@ import {
   type ReadonlyStore,
   type Usage,
 } from "@obsidion/front-core/headless"
+import type { WebXmtpEnv } from "@obsidion/front-core/opfs"
 import type { PasskeyCreation } from "@obsidion/passkey-web"
 import {
   TokenService,
@@ -33,6 +34,12 @@ import { claimTag } from "@obsidion/wallet-features/flows/onboarding/oxideOnboar
 import { defineChain, type Address, type PublicClient } from "viem"
 import type { NativeSign } from "../platform/host"
 import type { KeptAccount, PasskeyAssertion } from "../protocol"
+import { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import {
+  cancelRequestById,
+  declineRequestById,
+  remindRequestById,
+} from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
 import { openActivity } from "./activity"
 import { openNotifications } from "./notifications"
@@ -63,6 +70,8 @@ export interface WalletContext {
   rollupVersion: string
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The XMTP network the config profile names, which each account's client joins. */
+  xmtpEnv: WebXmtpEnv
   /** What each account's Session reads of the page. */
   page: MobilePage
 }
@@ -86,6 +95,9 @@ export interface PageDeps {
 
 /** Past the minute one connect is given: the service waits without end for a deployment that names no enclave. */
 const TEE_READY_MS = 90_000
+
+/** The Session's token wraps main's, built already, so only a build that keeps failing waits this long. */
+const TOKEN_READY_MS = 30_000
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
@@ -199,6 +211,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       },
       passkey: { credentialId, pubkeyHex: found.pubkeyHex, passkeys: found.passkeys },
       signerOver,
+      xmtpEnv: ctx.xmtpEnv,
       held: page.payment.holdsTasks,
     })
     const { teeSigner } = session
@@ -223,6 +236,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       networkId: wallet.networkId,
       linkOrigin: ctx.linkOrigin,
       requests: session.requests,
+      askContact: async (request, signal) => {
+        if (session.token)
+          await within(session.token.ready(), "token", { ms: TOKEN_READY_MS, signal })
+        await requestFromContact(session, request, signal)
+      },
       now: page.now,
     })
 
@@ -234,7 +252,9 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       tag,
       network,
       nodeUrl: ctx.nodeUrl,
+      links: ctx.page.platform.links,
       contacts: book,
+      clock: ctx.page.wallClock,
       chainClock: ctx.page.chainClock,
     })
     const contacts = openContacts({
@@ -263,6 +283,11 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
         book,
         madeLink: activity.madeLink,
       }),
+      requests: {
+        declineRequest: ({ id }) => declineRequestById(session, id),
+        cancelRequest: ({ id }) => cancelRequestById(session, id),
+        remindRequest: ({ id }) => remindRequestById(session, id, tag, mainToken),
+      },
       feesTooHigh: ctx.page.highFees.aboveCap,
       quoteWithdrawal: (to) =>
         quoteWithdrawal(

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { rowView } from "../activity/activity.ts"
-import { chatOf, recentOf } from "../contacts/contacts.ts"
+import { recentOf } from "../contacts/contacts.ts"
 import { PROTOCOL } from "../engineClient/engineClient.ts"
 import { copy } from "./demo.copy.ts"
 import { ACCOUNT, atomicOf, demoState, PEOPLE } from "./demoState.ts"
@@ -58,7 +58,7 @@ test("no sample item carries a transaction, so no detail sheet opens an explorer
 test("each of the five contacts has a chat, and recent lists them by their last transfer", () => {
   assert.equal(contacts.all.length, 5)
   for (const contact of contacts.all) {
-    assert.ok(chatOf(items, contact, NOW).length > 0, contact.tag)
+    assert.ok((account.chats?.byTag[contact.tag]?.length ?? 0) > 0, contact.tag)
   }
   assert.deepEqual(contacts.recent, [
     "dmitri-vale",

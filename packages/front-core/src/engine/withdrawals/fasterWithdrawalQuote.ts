@@ -20,12 +20,16 @@ export interface FasterWithdrawalQuote {
 export const pageSpeedupEstimator = (
   wallet: Service<ObsidionWallet>,
   config: Pick<PageChainConfig, "l1Chain" | "l1RpcUrl">,
+  now: () => number,
 ): Service<WithdrawalSpeedupEstimator> =>
   service(
     "speedupEstimator",
     { from: [wallet], retry: "manual" },
     async ([wallet]) =>
-      new WithdrawalSpeedupEstimator({ node: wallet.node, publicClient: l1PublicClient(config) }),
+      new WithdrawalSpeedupEstimator(
+        { node: wallet.node, publicClient: l1PublicClient(config) },
+        { now: () => Math.floor(now() / 1000) },
+      ),
   )
 
 /** The offer's reads, a demo page's in place of {@link loadFasterWithdrawal}. */

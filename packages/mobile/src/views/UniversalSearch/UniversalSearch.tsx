@@ -24,9 +24,7 @@ import {
 import { useEffect, useRef, useState } from "react"
 import { Keyboard, ScrollView, StyleSheet, View, type LayoutRectangle } from "react-native"
 import {
-  ChipRow,
   Disc,
-  ExampleChip,
   GroupLabel,
   type IconName,
   ListRow,
@@ -202,6 +200,7 @@ export function UniversalSearch({
 
   const results = (
     <ScrollView
+      style={styles.scroll}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={query ? "on-drag" : "none"}
       automaticallyAdjustKeyboardInsets
@@ -260,12 +259,7 @@ export function UniversalSearch({
       {typed ? (
         <PagesSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
       ) : (
-        <StartSection
-          actions={found.actions}
-          examples={examplesOf({ contacts, recent, l1Wallets, activity, now })}
-          onOpen={(action) => leave(() => onAction(action))}
-          onTry={setQuery}
-        />
+        <StartSection actions={found.actions} onOpen={(action) => leave(() => onAction(action))} />
       )}
     </ScrollView>
   )
@@ -287,6 +281,7 @@ export function UniversalSearch({
         onChangeText={setQuery}
         label={copy.label}
         placeholder={searchCopy.placeholder}
+        hints={hintsOf({ contacts, recent, l1Wallets, activity, now })}
         close={{ label: copy.cancel, onPress: () => leave() }}
         clear={{ label: searchCopy.clear, onPress: () => setQuery("") }}
         onSubmit={submit}
@@ -385,18 +380,13 @@ function PagesSection({
   )
 }
 
-interface Example {
-  icon: IconName
-  label: string
-  /** What a tap types into the field. */
-  typed: string
-}
-
 /**
- * The commands the empty search offers, in the person's own words: a send to the contact they last
- * paid, a withdrawal to their first named wallet, and a week that finds some of their activity.
+ * What the empty field shows in turn, in the person's own words: a send to the contact they last
+ * paid, a request, a withdrawal to their first named wallet, that contact found, a week that finds
+ * some of their activity, and a setting. Each finds or does what it says when typed, and what the
+ * account can't use yet is left out.
  */
-function examplesOf({
+function hintsOf({
   contacts,
   recent,
   l1Wallets,
@@ -408,74 +398,56 @@ function examplesOf({
   l1Wallets: readonly EngineL1Wallet[]
   activity: readonly ActivityItem[]
   now: number
-}): Example[] {
+}): string[] {
+  const { examples } = searchCopy
   const tag = exampleTag(contacts, recent)
   const name = exampleL1WalletName(l1Wallets)
   const week = [copy.lastWeek, copy.thisWeek].find(
     (words) => searchResults(words, { people: [], activity }, now).activity.length > 0,
   )
-  const send = tag ? fill(searchCopy.examples.send, { tag }) : undefined
-  const examples: Example[] = [
-    send
-      ? { icon: ICONS.send, label: send, typed: send }
-      : { icon: ICONS.send, ...searchCopy.examples.sendAnyone },
-  ]
-  if (name) {
-    const withdraw = fill(searchCopy.examples.withdraw, { name })
-    examples.push({ icon: ICONS.send, label: withdraw, typed: withdraw })
-  }
-  if (week) examples.push({ icon: "search-field", label: week, typed: week })
-  return examples
+  const withdraw = name
+    ? fill(examples.withdraw, { name })
+    : l1Wallets.length > 0
+    ? examples.withdrawAny
+    : undefined
+  return [
+    tag ? fill(examples.send, { tag }) : examples.sendAnyone,
+    examples.request,
+    withdraw,
+    tag ? fill(examples.person, { tag }) : undefined,
+    week,
+    examples.setting,
+  ].filter((hint) => hint !== undefined)
 }
 
-/** The empty search: every page as a square tile, then commands to try, which a tap types in. */
+/** The empty search: every page as a square tile. */
 function StartSection({
   actions,
-  examples,
   onOpen,
-  onTry,
 }: {
   actions: readonly SearchAction[]
-  examples: readonly Example[]
   onOpen(action: SearchAction): void
-  onTry(typed: string): void
 }) {
   const rows = Array.from({ length: Math.ceil(actions.length / ROW) }, (_, index) =>
     actions.slice(index * ROW, (index + 1) * ROW),
   )
   return (
-    <View style={styles.start}>
-      <View style={styles.grid}>
-        {rows.map((row) => (
-          <View key={row.join()} style={styles.gridRow}>
-            {row.map((action) => (
-              <ShortcutTile
-                key={action}
-                icon={ICONS[action]}
-                label={copy.actions[action].title}
-                onPress={() => onOpen(action)}
-              />
-            ))}
-            {Array.from({ length: ROW - row.length }, (_, index) => (
-              <View key={index} style={styles.cell} />
-            ))}
-          </View>
-        ))}
-      </View>
-      <View style={styles.examples}>
-        <GroupLabel>{searchCopy.tryTyping}</GroupLabel>
-        <ChipRow>
-          {examples.map((example) => (
-            <ExampleChip
-              key={example.typed}
-              icon={example.icon}
-              label={example.label}
-              accessibilityHint={searchCopy.exampleHint}
-              onPress={() => onTry(example.typed)}
+    <View style={styles.grid}>
+      {rows.map((row) => (
+        <View key={row.join()} style={styles.gridRow}>
+          {row.map((action) => (
+            <ShortcutTile
+              key={action}
+              icon={ICONS[action]}
+              label={copy.actions[action].title}
+              onPress={() => onOpen(action)}
             />
           ))}
-        </ChipRow>
-      </View>
+          {Array.from({ length: ROW - row.length }, (_, index) => (
+            <View key={index} style={styles.cell} />
+          ))}
+        </View>
+      ))}
     </View>
   )
 }
@@ -533,10 +505,9 @@ function IntentRow({
 }
 
 const styles = StyleSheet.create({
+  scroll: { flexGrow: 0 },
   results: { gap: space[4], paddingBottom: space[24] },
-  start: { gap: space[16], padding: space[4] },
-  grid: { gap: space[8] },
+  grid: { gap: space[8], padding: space[4] },
   gridRow: { flexDirection: "row", gap: space[8] },
   cell: { flex: 1 },
-  examples: { gap: space[8] },
 })

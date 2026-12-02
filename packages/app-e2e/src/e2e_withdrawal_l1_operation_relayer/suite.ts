@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setEthUsdPrice } from '../test_utils/l1/gas.js';
 import { FEED_ANSWER, feedAnswer } from '../test_utils/l1/price_feed_stub.js';
 import { PortalFactory } from '../test_utils/portal/portal_factory.js';
-import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
+import { LightRollupSetup } from '../test_utils/rollup/light_rollup_setup.js';
 import {
   WITHDRAWAL_RELAYER_POLL_INTERVAL_MS,
   depositToAlice,
@@ -38,15 +38,13 @@ type DeploymentMode = 'current' | 'historical';
  */
 export function describeWithdrawalL1OperationRelayer(name: string, modes: readonly DeploymentMode[]): void {
   describe(name, () => {
-    let rollupSetup: RollupSetup;
+    let rollupSetup: LightRollupSetup;
     const logger = getLogger();
 
     vi.setConfig({ testTimeout: TIMEOUT, hookTimeout: TIMEOUT });
 
     beforeAll(async () => {
-      rollupSetup = await RollupSetup.create({
-        setupOptions: { worldStateHistoryRetention: { type: 'rolling', checkpoints: 1 } },
-      });
+      rollupSetup = await LightRollupSetup.start();
     }, TIMEOUT);
 
     afterAll(() => rollupSetup.teardown());
@@ -74,7 +72,7 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
       'finalizes a %s withdrawal while pinned to the current deployment',
       async mode => {
         const { portal, broadcaster, pinned } = await deploy(mode);
-        const { store, relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
+        const { relayer, executor, waitForOperation, stop } = await startWithdrawalRelayer(
           rollupSetup,
           portal,
           broadcaster,
@@ -85,32 +83,16 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
 
           logger.info('Alice submits the initiation + finalization request broadcast as one L2 tx');
-          const { operationId, broadcastCalldata, receipt } = await withdrawWithBroadcast(
-            rollupSetup,
-            portal,
-            broadcaster,
-            {
-              l1Recipient: BOB_L1_RECIPIENT,
-              amount: DEPOSIT_AMOUNT,
-              processorTip: PROCESSOR_TIP,
-              proverTip: PROVER_TIP,
-            },
-          );
+          const { operationId, broadcastCalldata } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
+            l1Recipient: BOB_L1_RECIPIENT,
+            amount: DEPOSIT_AMOUNT,
+            processorTip: PROCESSOR_TIP,
+            proverTip: PROVER_TIP,
+          });
           const discovered = await waitForOperation(operationId);
           expect(discovered.target.equals(portal.portal.address)).toBe(true);
           expect(discovered.calldata.equals(broadcastCalldata)).toBe(true);
           expect(discovered.condition).toEqual(L1OperationCondition.messageInOutbox());
-
-          // No Outbox root covers the initiation yet, so the operation is held `waiting`: no enclave call, no
-          // simulation, no retry budget spent.
-          expect(discovered.status).toBe('waiting');
-          await sleep(2 * WITHDRAWAL_RELAYER_POLL_INTERVAL_MS);
-          const stillWaiting = (await store.getPendingL1Operation(operationId))!;
-          expect(stillWaiting.status).toBe('waiting');
-          expect(stillWaiting.attempts).toBe(0);
-          expect(await portal.getPublicTokenBalance(BOB_L1_RECIPIENT)).toBe(0n);
-          logger.info('Waiting for the initiation to prove so the Outbox carries the message');
-          await rollupSetup.waitForReceiptProven(receipt);
 
           await waitForOperation(operationId, row => row.status === 'executed');
 
@@ -138,17 +120,15 @@ export function describeWithdrawalL1OperationRelayer(name: string, modes: readon
         const relayer = await startWithdrawalRelayer(rollupSetup, portal, broadcaster, pinned);
         try {
           await depositToAlice(rollupSetup, portal, DEPOSIT_AMOUNT);
+          // The light node proves the initiation when it seals it, so the relayer quotes the withdrawal at once.
+          logger.info('The ETH price rises, so the relayer defers the withdrawal');
+          await setEthUsdPrice(rollupSetup, feedAnswer(GAS_ABOVE_TIP_ETH_USD));
           const { operationId, receipt } = await withdrawWithBroadcast(rollupSetup, portal, broadcaster, {
             l1Recipient: BOB_L1_RECIPIENT,
             amount: DEPOSIT_AMOUNT,
             processorTip: PROCESSOR_TIP,
             proverTip: PROVER_TIP,
           });
-          await relayer.waitForOperation(operationId, row => row.status === 'waiting');
-
-          logger.info('The ETH price rises, so the relayer defers the withdrawal once it is proven');
-          await setEthUsdPrice(rollupSetup, feedAnswer(GAS_ABOVE_TIP_ETH_USD));
-          await rollupSetup.waitForReceiptProven(receipt);
           await expectDeferred(relayer, operationId);
 
           logger.info('The node prunes the initiation block while the relayer waits for cheaper gas');

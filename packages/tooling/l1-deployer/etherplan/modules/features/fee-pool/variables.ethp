@@ -1,0 +1,61 @@
+variable "mixer" {
+  type = string
+}
+
+variable "owner" {
+  type = address
+}
+
+variable "registry" {
+  type = address
+}
+
+variable "rollupVersion" {
+  type = string
+}
+
+variable "rollup" {
+  type = address
+}
+
+# The FPC of the bridge bound as role `funded`, which the funder bridges to.
+variable "fundedFpcBeneficiary" {
+  type = bytes32
+}
+
+# The fee asset of the rollup: the token of the pool.
+variable "feeAssetAddress" {
+  type = address
+}
+
+variable "feeAssetCodeHash" {
+  type = bytes32
+}
+
+# The funder's minimum, in fee-asset wei.
+variable "minFundableBalance" {
+  type = string
+}
+
+# The funder's spender terms in the pool. `amountPerPeriod` must be at least `minFundableBalance`, and `idleTimeout`
+# longer than the time that the pool takes to collect the minimum.
+variable "amountPerPeriod" {
+  type = string
+}
+
+variable "period" {
+  type = string
+}
+
+variable "idleTimeout" {
+  type = string
+}
+
+variable "activeUntil" {
+  type = string
+}
+
+# The part of the pool's balance that spenders appended after the funder must leave to it, in fee-asset wei.
+variable "reserve" {
+  type = string
+}

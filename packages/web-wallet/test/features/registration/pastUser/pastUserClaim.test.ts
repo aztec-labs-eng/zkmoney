@@ -2,10 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Hex } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { deriveBootstrapKey, WalletError } from "@obsidion/front-core"
-import {
-  claimPastUser,
-  PastUserAlreadyUsedError,
-} from "@obsidion/wallet-features/flows/registration/pastUserClaim"
+import { claimPastUser } from "@obsidion/wallet-features/flows/registration/pastUserClaim"
 
 const SECRET = new Fr(7n)
 const OWNER = deriveBootstrapKey(SECRET).address.toLowerCase()
@@ -42,6 +39,8 @@ describe("claimPastUser", () => {
         data: { status: "409", error: "past_user_claimed" },
       }),
     )
-    await expect(claimPastUser("0x5151", deps())).rejects.toBeInstanceOf(PastUserAlreadyUsedError)
+    await expect(claimPastUser("0x5151", deps())).rejects.toMatchObject({
+      code: "pastUser.alreadyUsed",
+    })
   })
 })

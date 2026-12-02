@@ -39,6 +39,8 @@ export type EnginePayment = {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays. */
+  requestId?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
@@ -100,6 +102,7 @@ export function paymentOf(
     kind: run.kind,
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
+    ...(run.requestId && { requestId: run.requestId }),
     ...(run.address && { address: run.address }),
     ...(run.chainId !== undefined && { chainId: run.chainId }),
     ...(run.someoneElse && { someoneElse: true }),
@@ -401,11 +404,24 @@ export function paymentNotice(
 
 /**
  * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
- * None for a withdrawal to another chain, whose network the sheet could not show again.
+ * A send that paid a contact's request pays that request again, for the amount it sent. None for a
+ * withdrawal to another chain, whose network the sheet could not show again.
  */
-export const retryOf = ({ amount, tag, address, chainId, someoneElse }: Payee) =>
+export const retryOf = ({
+  amount,
+  tag,
+  address,
+  chainId,
+  someoneElse,
+  requestId,
+}: Payee & Pick<EnginePayment, "requestId">) =>
   tag
-    ? ({ kind: "tag", tag, amount } as const)
+    ? ({
+        kind: "tag",
+        tag,
+        amount,
+        ...(requestId && { request: { id: requestId, amount } }),
+      } as const)
     : chainId !== undefined
     ? undefined
     : address

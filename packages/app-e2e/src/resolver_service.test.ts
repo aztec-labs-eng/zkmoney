@@ -34,7 +34,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
+import { type L1Chain, L1_POLLING_INTERVAL_MS, startL1Chain } from './test_utils/l1/chain.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -76,7 +76,11 @@ describe('resolver service e2e', () => {
 
   beforeAll(async () => {
     chain = await startL1Chain();
-    publicClient = createPublicClient({ chain: foundry, transport: http(chain.rpcUrl) });
+    publicClient = createPublicClient({
+      chain: foundry,
+      transport: http(chain.rpcUrl),
+      pollingInterval: L1_POLLING_INTERVAL_MS,
+    });
     const deployerWallet = chain.walletFor(deployer);
 
     // The gateway refuses a name unless the portal of a deposit token is open, so the portal holds a real token.

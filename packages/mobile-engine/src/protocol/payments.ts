@@ -1,4 +1,4 @@
-/** Paying a name, making a paylink and asking with a request link. */
+/** Paying a name, making a paylink, and asking with a request link or a request to a contact. */
 import type { EngineFailure } from "../protocol"
 import type { BusyWork } from "./lifecycle"
 
@@ -33,6 +33,12 @@ export interface Payment {
   note?: string
 }
 
+/** Asking a contact for an amount. The amount is never blank. */
+export interface ContactRequest extends Payment {
+  /** The contact's name, with or without its @. */
+  tag: string
+}
+
 /** A transaction its Operation holds the hash of. It is not in a block yet. */
 export interface Sent {
   txHash: string
@@ -65,6 +71,8 @@ export interface PaymentRun {
   amount: string
   /** Whom a send pays, or who sent a claimed paylink, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays, so Try again pays that request again. */
+  requestId?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
@@ -103,6 +111,8 @@ export interface QueuedPayment {
   amount: string
   /** Whom a send pays, in its registered form without the @. */
   tag?: string
+  /** The contact's request a send pays, so Try again pays that request again. */
+  requestId?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** The chain a withdrawal lands on beside Ethereum. */
@@ -119,6 +129,16 @@ export interface PaymentRequests {
    * its Activity item's.
    */
   createRequestLink: { params: Payment; result: { url: string; id: string } }
+  /**
+   * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
+   * request once it reached them. It fails while the account's XMTP client is not running.
+   */
+  requestFromContact: { params: ContactRequest; result: null }
+  /**
+   * Stops the request `requestFromContact` is sending, for a contact page that closed under it: the
+   * request fails `aborted` unless it already went.
+   */
+  abandonContactRequest: { params: null; result: null }
   /**
    * `hold` keeps the queued payment in the account's records until the app asks for one, so a restart
    * of the page or the app that drops it can say so (`EngineAccount.dropped`). `forget` takes it

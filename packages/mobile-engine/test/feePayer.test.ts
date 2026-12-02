@@ -72,7 +72,6 @@ function phone(passkeys: readonly string[], opts: { subscribed: string[]; databa
         wallet,
         session: auth,
         registering: createKeyedTurn(),
-        errors: { sessionChanged: () => new Error("session changed") },
         holdsSubscription,
       },
       held.get(address)!,

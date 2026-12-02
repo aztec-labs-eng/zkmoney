@@ -62,8 +62,13 @@ export type * from "./protocol/withdraw"
  * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
  * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
  * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
- * Store and `notificationsAction`. Version 18 lands a withdrawal on another chain:
- * `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
+ * Store and `notificationsAction`.
+ * Version 17 lists the requests the account sent its contacts beside its request links, told apart
+ * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
+ * web's contact page builds it, requests both ways included, which `declineRequest`,
+ * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
+ * a queued payment keep the `requestId` their send pays. Version 18 lands a withdrawal on another
+ * chain: `withdrawNetworks`, and `chainId` on `quoteWithdrawal` and `withdraw`.
  */
 export type ProtocolVersion = 18
 

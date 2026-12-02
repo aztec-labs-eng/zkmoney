@@ -31,11 +31,6 @@ import {
   type TransferScanPass,
 } from "./TransferEventScanner"
 
-/** Collapses a burst of refresh requests (e.g. several terminal writes) into one refresh. */
-const REFRESH_DEBOUNCE_MS = 500
-/** Balance-only reads before falling back to a full pass; a concurrent sync can move the anchor. */
-const BALANCE_READ_ATTEMPTS = 3
-
 export interface WalletSyncCoordinatorOptions
   extends Omit<TransferEventScannerOptions, "onSynced" | "onCaughtUp"> {
   source: WalletSyncSource
@@ -66,6 +61,7 @@ export class WalletSyncCoordinator {
   private readonly scanner: TransferEventScanner
   private balanceRead: Promise<boolean> | null = null
   private balanceReadQueued: Promise<boolean> | null = null
+  private passesRunning = 0
 
   constructor(options: WalletSyncCoordinatorOptions) {
     this.opts = options
@@ -79,44 +75,47 @@ export class WalletSyncCoordinator {
     })
   }
 
-  /** One scan pass. */
-  pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
-    return this.scanner.pass(context, opts)
+  /** One scan pass, then a warm-up of the payment's contracts at the anchor it leaves. */
+  async pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
+    this.passesRunning++
+    try {
+      return await this.scanner.pass(context, opts)
+    } finally {
+      // Once per anchor in the wallet, so an idle pass's call costs one header read.
+      if (--this.passesRunning === 0 && !opts.signal?.aborted) this.opts.source.warm?.()
+    }
   }
 
-  /** Wakes `link`, debounced, on a new terminal send or a withdrawal leaving `submitting`. Returns the detach. */
+  /** Wakes `link` on a new terminal send or a withdrawal leaving `submitting`. Returns the detach. */
   attach(link: SyncLink): () => void {
-    let debounce: ReturnType<typeof setTimeout> | undefined
-    const wake = () => {
-      clearTimeout(debounce)
-      debounce = setTimeout(() => void link.wake(), REFRESH_DEBOUNCE_MS)
-    }
+    const wake = () => void link.wake()
     const off: (() => void)[] = []
     const { transactions, withdrawals } = this.opts
     if (transactions) {
-      const seen = watch(wake)
-      const left = watchLeaving(wake)
+      const seen = grows()
+      const left = shrinks()
       const check = () => {
         const rows = transactions.get()
         if (!rows.loaded) return
-        seen(terminalKeys(rows.records))
-        left(pendingKeys(rows.records))
+        // Both baselines move on every snapshot; a send that settles is in both, and wakes once.
+        const sent = seen(terminalKeys(rows.records))
+        const settled = left(pendingKeys(rows.records))
+        if (sent || settled) wake()
       }
       off.push(transactions.subscribe(check))
       check()
     }
     if (withdrawals) {
-      const seen = watch(wake)
+      const seen = grows()
       const check = () => {
         const list = withdrawals.get()
-        if (list.hydrated) seen(advancedKeys(list.records))
+        if (list.hydrated && seen(advancedKeys(list.records))) wake()
       }
       off.push(withdrawals.subscribe(check))
       check()
     }
     return () => {
       for (const stop of off) stop()
-      clearTimeout(debounce)
     }
   }
 
@@ -166,36 +165,33 @@ export class WalletSyncCoordinator {
 
   /** Whether Main's balance was stored, not passed over for a newer read. */
   private async readBalanceNow(): Promise<boolean> {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        const { anchorBlock, ...read } = await this.opts.source.readBalanceSnapshot()
-        return await this.writeBalances(read, anchorBlock)
-      } catch (err) {
-        if (attempt >= BALANCE_READ_ATTEMPTS) throw err
-      }
-    }
+    const { anchorBlock, ...read } = await this.opts.source.readBalanceSnapshot()
+    const stored = await this.writeBalances(read, anchorBlock)
+    // A running pass warms when it ends; a warm-up now would queue ahead of its reads.
+    if (this.passesRunning === 0) this.opts.source.warm?.()
+    return stored
   }
 }
 
 const noop = () => {}
 
-/** Calls `changed` when a snapshot holds a key the last one lacked; the first only baselines. */
-function watch(changed: () => void): (current: Set<string>) => void {
+/** Whether a snapshot holds a key the last one lacked; the first only baselines. */
+function grows(): (current: Set<string>) => boolean {
   let previous: Set<string> | undefined
   return (current) => {
     const grew = previous !== undefined && [...current].some((key) => !previous!.has(key))
     previous = current
-    if (grew) changed()
+    return grew
   }
 }
 
-/** Calls `changed` when a key of the previous set is gone from the current one. */
-function watchLeaving(changed: () => void): (current: Set<string>) => void {
+/** Whether a key of the previous set is gone from the current one. */
+function shrinks(): (current: Set<string>) => boolean {
   let previous: Set<string> | undefined
   return (current) => {
     const shrank = previous !== undefined && [...previous].some((key) => !current.has(key))
     previous = current
-    if (shrank) changed()
+    return shrank
   }
 }
 

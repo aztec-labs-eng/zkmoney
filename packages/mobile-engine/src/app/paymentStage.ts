@@ -11,6 +11,7 @@ export type PaymentEvent =
       flow: string
       amount: string
       tag?: string
+      requestId?: string
       address?: string
       chainId?: number
       someoneElse?: boolean
@@ -56,12 +57,23 @@ export function paymentTransition(
 ): PaymentRun | undefined {
   if (event.kind === "restored") return current ?? event.run
   if (event.kind === "begin") {
-    const { work, flow, amount, tag, address, chainId, someoneElse, startedAt = at } = event
+    const {
+      work,
+      flow,
+      amount,
+      tag,
+      requestId,
+      address,
+      chainId,
+      someoneElse,
+      startedAt = at,
+    } = event
     return {
       kind: work,
       flow,
       amount,
       ...(tag && { tag }),
+      ...(requestId && { requestId }),
       ...(address && { address }),
       ...(chainId !== undefined && { chainId }),
       ...(someoneElse && { someoneElse }),
