@@ -543,6 +543,22 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  it("a cancel during a retry wait ends the wait at once", async () => {
+    const controller = new AbortController()
+    get.mockImplementation(() => {
+      setTimeout(() => controller.abort(), 5)
+      return Promise.reject(pendingError())
+    })
+
+    const asserting = new BrowserPasskeyCeremony(timerClock, {
+      ...timing,
+      pendingRetryDelaysMs: [60_000],
+    }).assert({ ...request, signal: controller.signal })
+    const ranOn = new Promise((resolve) => setTimeout(() => resolve("the wait ran on"), 500))
+    await expect(Promise.race([asserting, ranOn])).rejects.toThrow(/abort/i)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
   it("the caller's signal closes an issued sheet", async () => {
     const controller = new AbortController()
     get.mockImplementation(wedged())
