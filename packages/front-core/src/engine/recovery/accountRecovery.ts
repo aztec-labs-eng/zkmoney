@@ -10,9 +10,11 @@ import {
   credentialListEntries,
   recoveryEntryFromHex,
   type AccountRecord,
+  type PasskeyFacts,
   type PersistedRotation,
   type RecoveryEntry,
 } from "@obsidion/sdk"
+import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
@@ -55,7 +57,8 @@ export async function accountRecoveryEntries(input: {
  * The entries for a registration `record` whose broadcast installs `keys`. The record's start
  * orders its snapshots: a rebuild of the same registration writes an equal one, and the later write
  * wins. Its terms go with it, so a restored sign-up quotes what it was signed on: the hold's end, the
- * signed schedule when it priced the committed fee, and the link that funds the deposit.
+ * signed schedule when it priced the committed fee, and the link that funds the deposit. Each key
+ * carries where its passkey lives, as `facts` reads the device's record of it.
  */
 export function registrationRecoveryEntries(input: {
   masterSecret: FieldLike
@@ -71,7 +74,8 @@ export function registrationRecoveryEntries(input: {
     | "terms"
   >
   env: Pick<AccountRecord, "factory" | "rollupVersion">
-  keys: Readonly<AccountRecord["keys"]>
+  keys: readonly AuthKeyEntry[]
+  facts: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
   /** The shared secret salt the record's deposit address was derived under. */
   salt: Hex
 }): Promise<RecoveryEntry[]> {
@@ -92,7 +96,10 @@ export function registrationRecoveryEntries(input: {
       tag: record.tag,
       fee: BigInt(record.fee),
       salt: input.salt,
-      keys: [...input.keys],
+      keys: input.keys.map((entry) => {
+        const facts = input.facts(entry.key)
+        return facts ? { ...entry, facts } : entry
+      }),
       ...(terms && {
         terms: {
           deadline: terms.deadline,
@@ -120,6 +127,8 @@ export function registrationRecoveryEntries(input: {
  * pending registration, the backup's pointer, and the tag's credential list when the backup's
  * authenticator stores nothing. Without a `tag` only the pointer is written. The nonce the rotation
  * moves the account to orders its snapshot after the registration's and every earlier rotation's.
+ * The backup's key carries where it lives as its creation reported it; the rotation holds nothing
+ * of where the account's earlier keys live.
  */
 export async function rotationRecoveryEntries(input: {
   masterSecret: FieldLike
@@ -139,7 +148,16 @@ export async function rotationRecoveryEntries(input: {
       factory: env.factory,
       tag,
       fee: 0n,
-      keys: [...rotation.expectedKeys, backupKeyEntry(rotation.add)],
+      keys: [
+        ...rotation.expectedKeys,
+        {
+          ...backupKeyEntry(rotation.add),
+          facts: {
+            ...(record.backup.prfAaguid && { aaguid: record.backup.prfAaguid }),
+            securityKey: record.backup.securityKey,
+          },
+        },
+      ],
     },
     nameHash: composeWireNameHash(tag, env.ensDomain),
     ...(pointer && { pointer }),

@@ -33,7 +33,8 @@ import {
   type RegistrationPage,
 } from "./registrationFacts"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
+import type { NameClaimWitness, OxideAccountBinding, PasskeyFacts } from "@obsidion/sdk"
+import type { R1PublicKeyArg } from "@obsidion/l1-contracts/account.js"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
 
 function bigintTo32(value: bigint): Uint8Array {
@@ -129,6 +130,24 @@ export async function registrationAddressDeps(
   }
 }
 
+/** Where the device's record of the passkey holding `key` says it lives, as its creation reported. */
+function devicePasskeyFacts(
+  page: Pick<Page, "platform">,
+  device: ReadonlyStore<{ passkeyMap: string | null }>,
+  { qx, qy }: R1PublicKeyArg,
+): PasskeyFacts | undefined {
+  const record = page.platform.identityMap.authenticatorFor(
+    device.get().passkeyMap,
+    `${qx.slice(2)}${qy.slice(2)}`,
+  )
+  if (!record) return undefined
+  return {
+    ...(record.prfAaguid && { aaguid: record.prfAaguid }),
+    securityKey: record.securityKey === true,
+    ...(record.backupEligible !== undefined && { backupEligible: record.backupEligible }),
+  }
+}
+
 /** Assemble the deposit-driven registration session deps (shared by claimTag + the retry sign deps). */
 export async function registrationSessionDeps(
   handle: string,
@@ -176,6 +195,7 @@ export async function registrationSessionDeps(
     ...(identityMap.authenticatorFor(passkeyMap, keys.pubkeyHex)?.nonDiscoverable && {
       nonDiscoverable: true,
     }),
+    passkeyFacts: (key) => devicePasskeyFacts(page, own.device, key),
     ...(backup && {
       backup: {
         pubkey: pubkeyToR1KeyArg(backup.pubkeyHex),
@@ -217,6 +237,7 @@ export async function buildRetrySignDeps(
         device.get().passkeyMap,
         `${qx.slice(2)}${qy.slice(2)}`,
       )?.nonDiscoverable === true,
+    passkeyFacts: (key) => devicePasskeyFacts(page, device, key),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,

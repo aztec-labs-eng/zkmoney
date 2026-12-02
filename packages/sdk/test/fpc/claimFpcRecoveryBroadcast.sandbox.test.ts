@@ -86,10 +86,12 @@ const post = (calls: number) => Array.from({ length: calls }, () => "noticeboard
 
 const random = (length: number) => crypto.getRandomValues(new Uint8Array(length))
 const randomHex = (length: number): Hex => bytesToHex(random(length))
+const randomUuid = () => crypto.randomUUID()
 
 /**
  * A sign-up's or a rotation's entries: the account record with both keys, the backup's pointer,
- * and the credential list. A longer device credential id spans more logs. A sign-up's record also
+ * and the credential list. A longer device credential id spans more logs. Each key carries where
+ * its passkey lives, a password manager's and a security key's AAGUID. A sign-up's record also
  * carries a ticket's signed terms; a rotation's carries none.
  */
 async function recoveryEntries(deviceIdBytes: number, listed: "both" | "backup") {
@@ -104,10 +106,15 @@ async function recoveryEntries(deviceIdBytes: number, listed: "both" | "backup")
       fee: 5_000_000n,
       salt: randomHex(32),
       keys: [
-        { key: { qx: randomHex(32), qy: randomHex(32) }, metadata: deviceId },
+        {
+          key: { qx: randomHex(32), qy: randomHex(32) },
+          metadata: deviceId,
+          facts: { aaguid: randomUuid(), securityKey: false, backupEligible: true },
+        },
         {
           key: { qx: randomHex(32), qy: randomHex(32) },
           metadata: randomHex(BACKUP_METADATA_BYTES),
+          facts: { aaguid: randomUuid(), securityKey: true, backupEligible: false },
         },
       ],
       ...(listed === "both" && {
