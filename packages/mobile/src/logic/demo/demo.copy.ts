@@ -27,6 +27,17 @@ export const copy = {
     "ada-lumen": "Ada",
     "francesca-montgomery": "Francesca Montgomery-Whitfield",
   } as Record<string, string>,
+  /** A sample chat's words, as the web wallet's contact chat says them. */
+  chat: {
+    sent: "Sent",
+    received: "Received",
+    pending: "Pending",
+    failed: "Failed",
+    owesYou: "Owes you",
+    youOwe: "You owe",
+    youPaid: "You paid",
+    declined: "Declined",
+  },
   /** The notes the sample payments carry. */
   notes: {
     dinner: "Dinner at Lupa 🍝",

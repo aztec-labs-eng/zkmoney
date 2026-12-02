@@ -1,4 +1,5 @@
 import type {
+  ContactRequest,
   EngineBalance,
   EngineFailure,
   EngineReply,
@@ -20,6 +21,8 @@ export interface PayForm {
   target: PayTarget
   tag: string
   note: string
+  /** The request a send to `tag` pays. */
+  requestId?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
@@ -128,8 +131,22 @@ export function payRequest(
       : undefined
   // Only the tag the lookup found, and only while its text is the one on screen.
   return tag.status === "payable" && tag.typed === form.tag.trim()
-    ? { method: "send", params: { ...payment, tag: tag.tag } }
+    ? {
+        method: "send",
+        params: { ...payment, tag: tag.tag, ...(form.requestId && { requestId: form.requestId }) },
+      }
     : undefined
+}
+
+/** A request to a contact, which asks for an amount above zero, unlike a request link. */
+export function contactRequest(
+  form: Pick<PayForm, "amount" | "note">,
+  tag: string,
+): ContactRequest | undefined {
+  const value = cents(form.amount)
+  if (value === undefined) return undefined
+  const note = form.note.trim()
+  return { tag, amount: decimalText(value), ...(note && { note }) }
 }
 
 /** What a payment made. */

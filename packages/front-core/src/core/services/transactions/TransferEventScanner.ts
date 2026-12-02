@@ -172,7 +172,7 @@ export class TransferEventScanner {
   private readonly ingestAttempts = new Map<string, number>()
   /** The anchor the last scan read up to; undefined forces the next pass to scan. */
   private lastScannedAnchor: number | undefined
-  /** When the last scan read, by `Date.now()`. */
+  /** When the last scan read, by the page's `now`. */
   private lastReadAt = 0
   private idleTicks = 0
 
@@ -246,7 +246,9 @@ export class TransferEventScanner {
     const behind = last === undefined ? -1 : head - last
     const anchorUnmoved =
       behind === 0 ||
-      (behind > 0 && behind < ANCHOR_STEP_BLOCKS && Date.now() - this.lastReadAt < ANCHOR_STEP_MS)
+      (behind > 0 &&
+        behind < ANCHOR_STEP_BLOCKS &&
+        this.opts.now() - this.lastReadAt < ANCHOR_STEP_MS)
     if (anchorUnmoved && this.idleTicks < IDLE_TICKS_PER_FULL_PASS) {
       this.idleTicks++
       return true
@@ -301,13 +303,13 @@ export class TransferEventScanner {
       if (!ingested.complete || !balanceComplete) return false
       if (anchor < chunkEnd) {
         this.lastScannedAnchor = anchor // the scan resumes once the wallet moves its anchor
-        this.lastReadAt = Date.now()
+        this.lastReadAt = this.opts.now()
         return true
       }
       from = chunkEnd + 1
     }
     this.lastScannedAnchor = anchor
-    this.lastReadAt = Date.now()
+    this.lastReadAt = this.opts.now()
     this.opts.onCaughtUp?.()
     return true
   }
