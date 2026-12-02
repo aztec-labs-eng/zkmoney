@@ -131,6 +131,41 @@ describe("the signup's failure counts", () => {
       [],
     )
   })
+
+  it("count nothing for a claim the session moved under", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { flow, io, session } = await open()
+    const authProvider = { getPubkeys: async () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)] }
+    const made = {
+      getAddress: () => ({ toString: () => `0x${"cd".repeat(32)}` }),
+      getAuthProvider: () => authProvider,
+    }
+    Object.assign(session.auth, { sessionKeys: async () => ({ secretKey: {}, authProvider }) })
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    io.saveMadeAccount.mockResolvedValueOnce(made)
+    io.claimTag.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
+    flow.leaveTerms(true)
+    await vi.waitFor(() => expect(flow.state.get().modalError).toMatchObject({ kind: "claim" }))
+    expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
+    expect(io.fireOnboarding.mock.calls.filter(([name]) => name === "onboarding_failed")).toEqual(
+      [],
+    )
+  })
+
+  it("count nothing for a draw the session moved under", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { flow, io } = await open(
+      vi.fn(async () => {
+        throw new WalletError("account.sessionChanged")
+      }),
+    )
+    void flow.createDrawnWallet()
+    await vi.waitFor(() => expect(flow.state.get().inviteNote).toEqual({ kind: "drawFailed" }))
+    expect(io.fire.mock.calls.filter(([name]) => name === "action_failed")).toEqual([])
+    expect(io.fireOnboarding.mock.calls.filter(([name]) => name === "onboarding_failed")).toEqual(
+      [],
+    )
+  })
 })
 
 describe("the signup's lifecycle", () => {
