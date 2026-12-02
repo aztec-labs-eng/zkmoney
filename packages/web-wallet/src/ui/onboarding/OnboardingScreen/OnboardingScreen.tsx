@@ -100,6 +100,7 @@ import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registra
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+import enterCopy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import styles from "./OnboardingScreen.module.css"
 import {
   reopenChoiceFor,
@@ -318,12 +319,18 @@ export function OnboardingScreen({
   const alreadyEntered = enteredIdentity(identityView, passkeyMap, config.rpId) !== null
   const stage = useRegistrationStage(rendered, record)
   // An owed record that needs no check goes to Home's deposit sheet: the step holds a loader until
-  // it does, and until the record's stage says which way it goes.
+  // it does, and while the record's stage loads. Deposits that can't be read leave the stage
+  // unknown for good, so the step shows instead, with its actions.
+  const entered = identityView.value !== null
   const toDeposit =
-    useStore(rendered.owedRegistration, (owed) =>
-      selectDepositEntry(owed, record, identityView.value !== null),
-    ) && !fromPaylink
-  const pendingHeld = !mock && record !== null && (stage === undefined || toDeposit)
+    useStore(rendered.owedRegistration, (owed) => selectDepositEntry(owed, record, entered)) &&
+    !fromPaylink
+  const depositsFailed = useStore(rendered.sipaDeposits.view, (view) => view.failed)
+  const pendingHeld =
+    !mock && record !== null && ((stage === undefined && !depositsFailed) || toDeposit)
+  // With no key here, the hand-off is a sign-in that opens the sheet.
+  const heldLabel =
+    toDeposit && !entered && !s.keys ? enterCopy.signingIn : copy.busyLabel.preparing
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)
   const sweepBlocker = sweepHold?.blocker
@@ -1049,7 +1056,7 @@ export function OnboardingScreen({
       )}
       {step === "pending" && pendingHeld && (
         <OnboardingCard>
-          <OnboardingSpinnerBody label={copy.busyLabel.preparing} />
+          <OnboardingSpinnerBody label={heldLabel} />
         </OnboardingCard>
       )}
       {step === "pending" && !pendingHeld && (
