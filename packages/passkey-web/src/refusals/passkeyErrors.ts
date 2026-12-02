@@ -1,198 +1,107 @@
+import { WalletError, type PasskeyRefusalCode } from "@obsidion/core/errors"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import { PROTON_PASS, WINDOWS_HELLO, localManagersClause } from "../rules/passkeyProviders.js"
+import { PROTON_PASS, WINDOWS_HELLO } from "../rules/passkeyProviders.js"
+import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
 import {
+  IOS_PASSKEY_FLOOR,
   MACOS_APPLE_PRF_FLOOR,
   type UserAgentInfo,
   windowsReleaseFromHints,
 } from "../browser/userAgentInfo.js"
 
 /**
- * Typed refusals from the passkey policy. Each carries a plain-language message the screens can
- * show as-is and a stable `name` the screens and tests can branch on.
+ * The passkey policy's refusals, as `WalletError` codes. Each carries in `data` the facts other
+ * code branches on and the keys and names its words pick; wallet-features' catalog words each code.
  */
 
-import { IOS_FLOOR_COPY, MAC_BROWSER_FLOOR_COPY } from "./refusalCopy.js"
+type Data = Readonly<Record<string, string | undefined>>
 
-/** Every refusal the passkey policy raises; a screen stays put and offers a retry on one. */
-export class PasskeyPolicyError extends Error {}
+/** A passkey refusal: its code, and the data its words and its readers pick from. */
+function refusal(code: PasskeyRefusalCode, data: Data = {}, cause?: unknown): WalletError {
+  const set: Record<string, string> = {}
+  for (const [key, value] of Object.entries(data)) if (value !== undefined) set[key] = value
+  return new WalletError(code, undefined, { data: set, ...(cause !== undefined && { cause }) })
+}
 
 /**
  * The managers the laptop's own route admits, carried by a refusal raised on that route so its
- * copy names those and the phone instead of the phone-route list.
+ * words name those and the phone instead of the phone-route list.
  */
 export type LocalRouteOptions = { localManagers?: readonly LocalManager[] }
 
-/** A line added after the message, saying how to keep what answered out of the next attempt. */
-type Advice = { advice?: string }
+/** A line after a refusal, saying how to keep what answered out of the next attempt; Bitwarden's names the page's host. */
+export type Advice = { advice: "bitwarden"; host: string } | { advice: "samsungPass" }
 
-const withAdvice = (message: string, advice?: string): string =>
-  advice ? `${message} ${advice}` : message
-
-/** "Try again and choose X or Y, or use your phone instead."; with no manager left, the phone. */
-const tryAgainLocally = (managers: readonly LocalManager[]): string =>
-  managers.length
-    ? `Try again and choose ${localManagersClause(managers)}, or use your phone instead.`
-    : "Use your phone instead."
-
-/**
- * A ceremony that began on a security key was answered by something else. Sending this user to a
- * phone or a QR code would be wrong twice over: they are holding the right device, and on a phone
- * that route is refused anyway.
- */
-export class SecurityKeyRequiredError extends PasskeyPolicyError {
-  constructor() {
-    super("Use the same security key you started with, and keep it in place until it finishes.")
-    this.name = "SecurityKeyRequiredError"
-  }
-}
+/** The laptop's own route ends on the managers its retry names, or the phone when none is left. */
+const localTail = (managers: readonly LocalManager[]): Data =>
+  managers.length ? { tail: "local", managers: managers.join(",") } : { tail: "phone" }
 
 /**
  * A laptop ceremony answered from the laptop's own passkey instead of another device. A sign-up
  * whose answering provider is known names it, so the retry can get past that provider's offer; an
- * unnamed sign-up is told where to create the passkey, since it has none yet.
+ * unnamed sign-up is told where to create the passkey, since it has none yet. A sign-in carries no
+ * data.
  */
-export class PhoneRequiredError extends PasskeyPolicyError {
-  readonly providerName?: string
-
-  constructor(
-    options: { providerName?: string; ceremony?: "create" | "sign-in" } & LocalRouteOptions &
-      Advice = {},
-  ) {
-    super(
-      withAdvice(
-        options.localManagers
-          ? "The browser didn't say where that passkey was saved. " +
-              tryAgainLocally(options.localManagers)
-          : phoneRequiredMessage(options.providerName, options.ceremony ?? "sign-in"),
-        options.advice,
-      ),
-    )
-    this.providerName = options.providerName
-    this.name = "PhoneRequiredError"
-  }
-}
-
-function phoneRequiredMessage(
-  providerName: string | undefined,
-  ceremony: "create" | "sign-in",
-): string {
-  if (providerName === WINDOWS_HELLO) {
-    return (
-      "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a " +
-      "QR code, or a security key. When you try again and Windows offers to save it with Windows " +
-      "Hello, choose another way to save it, then pick your phone or a security key."
-    )
-  }
-  // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
-  if (providerName) {
-    return (
-      `${providerName} saved this passkey on this device, but a sign-up here needs a phone over a ` +
-      `QR code, or a security key. When you try again, skip ${providerName}'s offer on this ` +
-      "device. If a QR code appears, scan it with your phone. Or use your security key."
-    )
-  }
-  if (ceremony === "create") {
-    return (
-      "To sign up on this computer, create your passkey on your phone or a security key. When you " +
-      "try again, skip any offer from a password manager on this computer. If a QR code appears, " +
-      "scan it with your phone. Or use your security key."
-    )
-  }
-  return "Scan the QR code with the phone that holds your passkey, or plug in your security key."
-}
-
-/** A phone creation was handed to another phone over QR instead of answering on this device. */
-export class LocalPasskeyRequiredError extends PasskeyPolicyError {
-  constructor() {
-    super(
-      "Use this phone's own passkey, or a security key you can plug in or tap — not another phone.",
-    )
-    this.name = "LocalPasskeyRequiredError"
-  }
-}
+export const phoneRequired = (
+  options: {
+    providerName?: string
+    ceremony?: "create" | "sign-in"
+    advice?: Advice
+  } & LocalRouteOptions = {},
+): WalletError =>
+  refusal("passkey.phoneRequired", {
+    ...(options.localManagers
+      ? { variant: "local", ...localTail(options.localManagers) }
+      : {
+          variant:
+            options.providerName === WINDOWS_HELLO
+              ? "windowsHello"
+              : options.providerName
+              ? "named"
+              : options.ceremony === "create"
+              ? "create"
+              : undefined,
+        }),
+    provider: options.providerName,
+    ...options.advice,
+  })
 
 /** The passkey is device-bound (or its backup flag could not be read), so no other device could ever open the wallet. */
-export class DeviceBoundPasskeyError extends PasskeyPolicyError {
-  constructor(options: LocalRouteOptions = {}) {
-    super(
-      "This passkey can't be backed up, so it can't protect a wallet. " +
-        (options.localManagers
-          ? tryAgainLocally(options.localManagers)
-          : "Try again with a passkey manager that syncs, such as iCloud Keychain or Google " +
-            "Password Manager."),
-    )
-    this.name = "DeviceBoundPasskeyError"
-  }
-}
+export const deviceBound = (options: LocalRouteOptions = {}): WalletError =>
+  refusal("passkey.deviceBound", options.localManagers ? localTail(options.localManagers) : {})
 
 /**
  * A laptop's own passkey the local route cannot keep: saved in Apple Passwords where it gives no
- * key or is not admitted (`apple`), by a manager that withheld its id (`unnamed`), by one that
- * withheld it on a row admitting Windows Hello, the only admitted manager measured to do so
- * (`windows-hello`), or not by a manager on this computer at all (`not-local`, an extension
- * relabelling its in-page answer). Each names the managers the row admits and the phone.
+ * key (`apple`) or where the row withdrew it (`apple-withdrawn`), by a manager that withheld its id
+ * (`unnamed`), by one that withheld it on a row admitting Windows Hello, the only admitted manager
+ * measured to do so (`windows-hello`), or not by a manager on this computer at all (`not-local`, an
+ * extension relabelling its in-page answer). Each names the managers the row admits and the phone.
  */
-export type LaptopRefusalKind = "apple" | "unnamed" | "windows-hello" | "not-local"
+export type LaptopRefusalKind =
+  | "apple"
+  | "apple-withdrawn"
+  | "unnamed"
+  | "windows-hello"
+  | "not-local"
 
-export class LaptopPasskeyRefusedError extends PasskeyPolicyError {
-  /**
-   * Apple Passwords refused on this computer, rather than withdrawn from the row: the card leads
-   * with the phone and links the docs entry that explains it.
-   */
-  readonly appleRefusedHere: boolean
-
-  constructor(
-    readonly kind: LaptopRefusalKind,
-    readonly managers: readonly LocalManager[] = [],
-    options: { appleWithdrawn?: boolean } = {},
-  ) {
-    super(
-      `${laptopRefusalLead(kind, options.appleWithdrawn === true)} ${tryAgainLocally(managers)}`,
-    )
-    this.name = "LaptopPasskeyRefusedError"
-    this.appleRefusedHere = kind === "apple" && options.appleWithdrawn !== true
-  }
-}
-
-function laptopRefusalLead(kind: LaptopRefusalKind, appleWithdrawn: boolean): string {
-  if (kind === "apple") {
-    return appleWithdrawn
-      ? "Apple Passwords isn't available for a wallet on this browser yet."
-      : `Apple Passwords can't protect a wallet on macOS before ${MACOS_APPLE_PRF_FLOOR}. Update ` +
-          "macOS to use it."
-  }
-  if (kind === "unnamed") {
-    return "zk.money couldn't tell which passkey manager saved this one, so it can't use it."
-  }
-  if (kind === "windows-hello") {
-    // Proposed: an id-less answer on a row admitting Windows Hello.
-    return (
-      "This PC saved a passkey without the details zk.money needs, most likely in " +
-      `${WINDOWS_HELLO}, so zk.money can't use it.`
-    )
-  }
-  return (
-    "The passkey wasn't saved by a password manager on this computer, so zk.money can't use it " +
-    "from here."
-  )
-}
+export const laptopRefused = (
+  kind: LaptopRefusalKind,
+  managers: readonly LocalManager[] = [],
+): WalletError =>
+  refusal("passkey.laptopRefused", {
+    kind,
+    ...localTail(managers),
+    macosFloor: kind === "apple" ? MACOS_APPLE_PRF_FLOOR : undefined,
+  })
 
 /**
- * A security key answered but returned no key material, on either ceremony. Its own refusal rather
- * than `NoPrfError`, whose advice — pick a different provider in the sheet — means nothing to
- * someone holding a key. Known causes: iOS below 26.4, where a key's key material is unavailable
- * to the browser at all; a YubiKey Bio, which returns nothing; and an Android below the Play
- * Services floor. None is detectable before the credential is written.
+ * Apple Passwords refused on this computer, rather than withdrawn from the row: the card leads with
+ * the phone and links the docs entry that explains it.
  */
-export class SecurityKeyNoPrfError extends PasskeyPolicyError {
-  constructor() {
-    super(
-      "Your security key answered, but this device couldn't get the key material a wallet needs. " +
-        "On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
-    )
-    this.name = "SecurityKeyNoPrfError"
-  }
-}
+export const appleRefusedHere = (e: {
+  code?: string
+  data?: Readonly<Record<string, string>>
+}): boolean => e.code === "passkey.laptopRefused" && e.data?.kind === "apple"
 
 /**
  * A creation that could not be finished from what came back: a laptop creation the browser
@@ -200,135 +109,61 @@ export class SecurityKeyNoPrfError extends PasskeyPolicyError {
  * a follow-up answered by a different passkey than the one just made (`other-credential`), or
  * one on this computer's route, without key material, in a browser whose label for where the
  * answer came from can't be trusted (`unverified`); see the creation driver. Its own refusal: the
- * provider is fine, so neither `NoPrfError` nor `PhoneUnreachableError` tells the truth.
+ * provider is fine, so neither `passkey.noPrf` nor `passkey.phoneUnreachable` tells the truth.
  */
-export class IncompleteCreationError extends PasskeyPolicyError {
-  constructor(readonly kind: "mislabelled" | "other-credential" | "unverified" = "mislabelled") {
-    super(
-      kind === "mislabelled"
-        ? "This browser didn't return everything the wallet needs from your phone. Update Safari " +
-            "or use Chrome, then try again."
-        : kind === "unverified"
-        ? "Browser passkey creation unavailable, please use your mobile instead."
-        : "This browser didn't return everything the wallet needs from your new passkey. Try " +
-          "again, or use your phone.",
-    )
-    this.name = "IncompleteCreationError"
-  }
-}
+export const creationIncomplete = (
+  kind: "mislabelled" | "other-credential" | "unverified",
+): WalletError => refusal("passkey.creationIncomplete", { kind })
 
-/** By reports, Windows Hello gives key material only from Windows 11's February 2026 update. */
-const WINDOWS_HELLO_NO_PRF =
-  "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the " +
-  "February 2026 update or later. "
-
-/** "This device": the same branch answers a laptop's extension and an Android phone's app. */
-// Proposed copy, pending review.
-const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
-
-/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
-// Proposed copy, pending review.
-const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
-  "on the computer or Android phone that made it."
-
-function noPrfLead(manager: LocalManager | undefined): string {
-  if (manager === "windows_hello") return WINDOWS_HELLO_NO_PRF
-  if (manager === "proton") return PROTON_NO_PRF
-  return "This passkey provider can't create a wallet key. "
-}
-
-/** The provider returned no PRF output at creation nor on the follow-up assertion. */
-export class NoPrfError extends PasskeyPolicyError {
-  /** The laptop manager a creation's answer named; a sign-in names none. */
-  readonly manager?: LocalManager
-
-  constructor(options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {}) {
-    super(
-      noPrfLead(options.manager) +
-        (options.localManagers
-          ? tryAgainLocally(options.localManagers)
-          : "Try again and pick a different passkey provider in the browser's sheet.") +
-        (options.signInOnIos ? SIGN_IN_ON_IOS : ""),
-    )
-    this.name = "NoPrfError"
-    this.manager = options.manager
-  }
-}
-
-type UnsupportedProviderOptions = {
-  providerName?: string
-  keyOfferable?: boolean
-  /** The browser's claims; an iPhone's Proton Pass answer gets copy about its app. */
-  userAgent?: UserAgentInfo
-} & LocalRouteOptions
+/**
+ * The provider returned no PRF output at creation nor on the follow-up assertion. `manager` is the
+ * laptop manager a creation's answer named; a sign-in names none, and an iPhone's is told a Proton
+ * Pass passkey cannot open the wallet there.
+ */
+export const noPrf = (
+  options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {},
+): WalletError =>
+  refusal("passkey.noPrf", {
+    manager: options.manager,
+    ...(options.localManagers && localTail(options.localManagers)),
+    advice: options.signInOnIos ? "signInOnIos" : undefined,
+  })
 
 /**
  * The creation response reported a provider outside the measured set, or Proton Pass where its rule
- * does not admit it. `keyOfferable` names a security key among the alternatives; every sheet the
+ * does not admit it. Off the laptop's own route the retry names a security key too: every sheet the
  * wallet opens can offer one.
  */
-export class UnsupportedProviderError extends PasskeyPolicyError {
-  readonly providerName?: string
-  readonly advice?: string
-
-  constructor(
-    readonly kind: "manager" | "security-key",
-    options: UnsupportedProviderOptions & Advice = {},
-  ) {
-    super(withAdvice(unsupportedProviderMessage(kind, options), options.advice))
-    this.providerName = options.providerName
-    this.advice = options.advice
-    this.name = "UnsupportedProviderError"
-  }
-}
-
-function unsupportedProviderMessage(
+export const providerUnsupported = (
   kind: "manager" | "security-key",
-  options: UnsupportedProviderOptions,
-): string {
-  if (kind === "security-key") {
-    const lead =
-      "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
-    if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
-    return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
-  }
-  if (options.providerName === PROTON_PASS && options.userAgent?.osFamily === "ios") {
-    // Proposed copy, pending review.
-    return (
-      `${PROTON_PASS}'s iPhone app can't protect a wallet: it doesn't return the key a wallet ` +
-      `needs. Try again with iCloud Keychain or 1Password. If ${PROTON_PASS} kept a zk.money ` +
-      "passkey from this attempt, delete it in the app."
-    )
-  }
-  // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
-  if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
-    // Proposed copy, pending review.
-    return (
-      `${PROTON_PASS} answered, but only the sheet's ${PROTON_PASS} option can save a wallet ` +
-      `passkey there. ${tryAgainLocally(options.localManagers)}`
-    )
-  }
-  const lead = `${options.providerName ?? "This passkey manager"} can't protect a wallet yet.`
-  if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
-  return (
-    `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password` +
-    `${options.keyOfferable ? ", or a YubiKey 5, Trezor or Ledger security key" : ""}.`
-  )
+  options: {
+    providerName?: string
+    /** The browser's claims; an iPhone's Proton Pass answer gets words about its app. */
+    userAgent?: UserAgentInfo
+    advice?: Advice
+  } & LocalRouteOptions = {},
+): WalletError => {
+  const { providerName, localManagers } = options
+  const local = localManagers && localTail(localManagers)
+  const words: Data =
+    kind === "security-key"
+      ? { variant: "securityKey", ...local }
+      : providerName === PROTON_PASS && options.userAgent?.osFamily === "ios"
+      ? { variant: "protonIos", tail: "protonIos" }
+      : providerName === PROTON_PASS && localManagers?.includes("proton")
+      ? { variant: "protonSheet", ...local }
+      : { ...(local ?? { tail: "managersOrKey" }) }
+  return refusal("passkey.providerUnsupported", {
+    kind,
+    provider: providerName,
+    ...words,
+    ...options.advice,
+  })
 }
 
 /** The provider evaluated only one of the two salts, and not the one this route binds to. */
-export class SingleSaltProviderError extends PasskeyPolicyError {
-  constructor(options: LocalRouteOptions = {}) {
-    super(
-      "This passkey provider returned only part of the key material the wallet needs. " +
-        (options.localManagers
-          ? tryAgainLocally(options.localManagers)
-          : "Try again with a different passkey provider."),
-    )
-    this.name = "SingleSaltProviderError"
-  }
-}
+export const singleSalt = (options: LocalRouteOptions = {}): WalletError =>
+  refusal("passkey.singleSalt", options.localManagers ? localTail(options.localManagers) : {})
 
 /** Why a passkey could not become a backup passkey. */
 export const BACKUP_REFUSAL_KINDS = [
@@ -341,188 +176,77 @@ export const BACKUP_REFUSAL_KINDS = [
 ] as const
 export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 
-/**
- * What a refusal sheet says: `title` names what failed, `fix` what to do instead, and `cleanup` where
- * to delete the passkey the attempt left, in that device's own terms.
- */
-export interface BackupRefusalCopy {
-  title: string
-  fix: string
-  cleanup?: string
+/** A passkey that cannot be a backup passkey; `variant` picks its sheet's words. */
+export function backupRefused(
+  kind: BackupRefusalKind,
+  options: {
+    providerName?: string
+    userAgent?: UserAgentInfo
+    /** A manager this device admits answered from another one; it is told the route, not that it never can. */
+    overQr?: boolean
+  } = {},
+): WalletError {
+  return refusal("passkey.backupRefused", {
+    kind,
+    variant: backupVariant(kind, options),
+    provider: options.providerName,
+  })
 }
-
-/** A passkey that cannot be a backup passkey, with the words its sheet shows. */
-export class BackupPasskeyRefusedError extends PasskeyPolicyError {
-  readonly providerName?: string
-  readonly copy: BackupRefusalCopy
-  /** `copy` says where to delete the leftover passkey. */
-  readonly removalAdvice: boolean
-
-  constructor(
-    readonly kind: BackupRefusalKind,
-    options: {
-      providerName?: string
-      userAgent?: UserAgentInfo
-      /** A manager this device admits answered from another one; it is told the route, not that it never can. */
-      overQr?: boolean
-    } = {},
-  ) {
-    const copy = backupRefusalCopy(kind, options.providerName, options.userAgent, options.overQr)
-    super([`${copy.title}.`, copy.fix, copy.cleanup].filter(Boolean).join(" "))
-    this.providerName = options.providerName
-    this.copy = copy
-    this.removalAdvice = copy.cleanup !== undefined
-    this.name = "BackupPasskeyRefusedError"
-  }
-}
-
-const WINDOWS_CLEANUP =
-  "If Windows kept a zk.money passkey from this attempt, remove it in Settings > Accounts > Passkeys."
 
 /** Windows Hello returns key material only on Windows 11 with the February 2026 update or later. */
-function windowsHelloNoPrfCopy(userAgent: UserAgentInfo | undefined): BackupRefusalCopy {
-  if (userAgent && windowsReleaseFromHints(userAgent) === "10")
-    return {
-      title: "Windows Hello on Windows 10 can't make a backup passkey",
-      fix: "Try again with a security key, Google Password Manager in Chrome, or 1Password.",
-      cleanup: WINDOWS_CLEANUP,
-    }
-  return {
-    title: "Windows Hello on this PC didn't give the key a backup needs",
-    fix:
-      "It needs Windows 11 with the February 2026 update or later. Open Settings > Windows " +
-      "Update, install updates, restart, and try again. Or use a security key, Google Password " +
-      "Manager in Chrome, or 1Password.",
-    cleanup: WINDOWS_CLEANUP,
-  }
-}
-
-// key-no-prf is the designer's. Proposed copy, pending review: the others' split into title and fix.
-function backupRefusalCopy(
+function backupVariant(
   kind: BackupRefusalKind,
-  providerName: string | undefined,
-  userAgent: UserAgentInfo | undefined,
-  overQr: boolean | undefined,
-): BackupRefusalCopy {
-  const manager = providerName ?? "This passkey manager"
+  {
+    providerName,
+    userAgent,
+    overQr,
+  }: { providerName?: string; userAgent?: UserAgentInfo; overQr?: boolean },
+): string {
   switch (kind) {
     case "provider":
-      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios")
-        return {
-          title: "Proton Pass's iPhone app can't make a backup passkey",
-          fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-          cleanup:
-            "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
-        }
-      if (overQr)
-        return {
-          title: `${manager} can't hold a backup passkey from a phone over QR`,
-          fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
-        }
-      return {
-        title: `${manager} can't hold a backup passkey yet`,
-        fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
-      }
+      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios") return "providerProtonIos"
+      return overQr ? "providerOverQr" : "provider"
     case "no-prf":
-      if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
-      return {
-        title: `${manager} can't make a backup key on this device`,
-        fix: "Try again with a different passkey manager, or a security key.",
-      }
+      if (providerName !== WINDOWS_HELLO) return "noPrf"
+      return userAgent && windowsReleaseFromHints(userAgent) === "10"
+        ? "noPrfWindows10"
+        : "noPrfWindowsHello"
     case "key-no-prf":
-      return {
-        title: "Your security key can't hold a backup",
-        fix: "It's missing a feature backups need. Most people use their phone instead.",
-        cleanup:
-          "There's now a passkey on your security key that isn't linked to this account. You can " +
-          "delete it in the key's settings.",
-      }
+      return "keyNoPrf"
     case "unverified":
-      return {
-        title: "The passkey was saved without checking it was you",
-        fix: "It can't be a backup. Try again and unlock with your face, fingerprint, or PIN when asked.",
-      }
+      return "unverified"
     case "other-credential":
-      return {
-        title: "A different passkey answered than the one just made",
-        fix: "Try again and pick the new one.",
-      }
+      return "otherCredential"
     case "same-manager":
-      return {
-        title: "That's where your sign-up passkey already is",
-        fix: "It adds no protection there. Pick somewhere else.",
-        cleanup:
-          "The backup passkey stays on your device but does not open this account. You can delete " +
-          "it from your passkey manager.",
-      }
-  }
-}
-
-/** Neither candidate key was named by any anchor: nothing was written. */
-export class NoWalletForPasskeyError extends PasskeyPolicyError {
-  constructor() {
-    super("Try the passkey you signed up with.")
-    this.name = "NoWalletForPasskeyError"
+      return "sameManager"
   }
 }
 
 /** This browser is below the floor for creating a wallet passkey on a phone. */
-export class PhoneUnreachableError extends PasskeyPolicyError {
-  constructor() {
-    super(MAC_BROWSER_FLOOR_COPY)
-    this.name = "PhoneUnreachableError"
-  }
-}
+export const phoneUnreachable = (): WalletError =>
+  refusal("passkey.phoneUnreachable", {
+    variant: "floors",
+    safariFloor: MAC_SAFARI_FLOOR,
+    firefoxFloor: MAC_FIREFOX_FLOOR,
+  })
 
-/** This browser's record says the credential's key was rotated: its PRF never reproduces the account key. */
-export class RotatedCredentialError extends PasskeyPolicyError {
-  constructor() {
-    super(
-      "This passkey's key changed, so it no longer opens the wallet. Sign in with the passkey you " +
-        "created the wallet with.",
-    )
-    this.name = "RotatedCredentialError"
-  }
-}
-
-/** More than one candidate key was anchored: nothing was written. */
-export class AmbiguousPasskeyError extends PasskeyPolicyError {
-  constructor() {
-    super(
-      "This passkey matches more than one wallet, so zk.money can't tell which one to open. Nothing " +
-        "was changed. Sign in with a different passkey.",
-    )
-    this.name = "AmbiguousPasskeyError"
-  }
-}
-
-/** The browser refused a request for a passkey that belongs to another zk.money site. */
-export class RelatedOriginPasskeyError extends PasskeyPolicyError {
-  /** Bitwarden's extension sent the refusal. */
-  readonly bitwarden: boolean
-
-  constructor(
-    cause?: unknown,
-    options: { iosBelowFloor?: boolean; bitwarden?: boolean } & Advice = {},
-  ) {
-    super(
-      withAdvice(
-        options.iosBelowFloor
-          ? IOS_FLOOR_COPY
-          : "A browser extension, such as a password manager, may have blocked the passkey request on this site. " +
-              "Turn off the extension's passkey option for this site, or use another browser, then try again.",
-        options.advice,
-      ),
-      { cause },
-    )
-    this.bitwarden = options.bitwarden ?? false
-    this.name = "RelatedOriginPasskeyError"
-  }
-}
-
-export function isPasskeyPolicyError(err: unknown): err is PasskeyPolicyError {
-  return err instanceof PasskeyPolicyError
-}
+/**
+ * The browser refused a request for a passkey that belongs to another zk.money site. `bitwarden`:
+ * Bitwarden's extension sent the refusal.
+ */
+export const relatedOrigin = (
+  cause: unknown,
+  options: { iosBelowFloor?: boolean; bitwarden?: boolean; advice?: Advice } = {},
+): WalletError =>
+  refusal(
+    "passkey.relatedOrigin",
+    {
+      ...(options.iosBelowFloor && { variant: "iosBelowFloor", iosFloor: IOS_PASSKEY_FLOOR }),
+      bitwarden: options.bitwarden ? "true" : undefined,
+      ...options.advice,
+    },
+    cause,
+  )
 
 const EXTENSION_SCRIPT_RE = /(?:chrome|moz|safari-web)-extension:\/\//
 

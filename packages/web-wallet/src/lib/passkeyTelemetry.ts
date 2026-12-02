@@ -16,6 +16,7 @@ const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "sessio
 const CODED = {
   "passkey.gateCancelled": { outcome: "cancelled", reason: "in_app_cancel" },
   "passkey.unasked": PASSKEY_MISMATCH,
+  "passkey.claimMismatch": PASSKEY_MISMATCH,
   "passkey.hintedKeyMismatch": PASSKEY_MISMATCH,
   "passkey.signerKeyMismatch": { outcome: "failed", reason: "signer_mismatch" },
   "passkey.storedAddressMismatch": PASSKEY_MISMATCH,
@@ -57,9 +58,6 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
   return {
     tracker: createPasskeyTelemetry({
       send,
-      extraNames: {
-        PasskeyMismatchError: PASSKEY_MISMATCH,
-      },
       extraPredicates: Object.entries(CODED).map(([code, classification]) => ({
         test: (error) => error instanceof WalletError && error.code === code,
         classification,

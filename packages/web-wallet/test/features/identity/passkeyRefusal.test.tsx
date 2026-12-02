@@ -16,6 +16,7 @@ const { OpenInBrowser } = await import("../../../src/ui/identity/OpenInBrowser/O
 type InAppCardWhen = import("../../../src/telemetry/inAppCardTelemetry").InAppCardWhen
 type RouteRefusal = import("../../../src/ui/identity/PasskeyRefusal").RouteRefusal
 const errors = await import("@obsidion/passkey-web")
+const { errorMessage } = await import("../../../src/errors/catalog")
 const { stashClaimLink } = await import("@obsidion/front-core")
 const { CONNECT_STASH_KEY } = await import("@obsidion/wallet-features/connectStash")
 const { openTestSession } = await import("../../support/session")
@@ -37,12 +38,12 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')
   const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="passkey-retry"]')
   const refused = (over: Partial<RouteRefusal> = {}): RouteRefusal => {
-    const e = new errors.LaptopPasskeyRefusedError("apple", ["gpm"])
+    const e = errors.laptopRefused("apple", ["gpm"])
     return {
-      name: e.name,
-      message: e.message,
+      name: e.code,
+      message: errorMessage(e),
       leftover: true,
-      appleRefusedHere: e.appleRefusedHere,
+      appleRefusedHere: errors.appleRefusedHere(e),
       route: "this-device",
       reach: "ok",
       ...over,

@@ -1,3 +1,4 @@
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
 import type { ExtensionAdvice, RouteRefusal, WalletPlatform } from "@obsidion/front-core/headless"
 import { phoneInReach } from "../identity/ceremonyGate"
@@ -37,8 +38,8 @@ export type CreateRefusal<P extends CreateTypes = CreateTypes> = RouteRefusal & 
 type CreatePlatform = Pick<WalletPlatform, "passkey" | "errors" | "now">
 
 /** A sign-up saved on this computer, in a browser whose sheet said Chrome could keep it here. */
-const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undefined): boolean =>
-  err.name === "PhoneRequiredError" && attempted?.creation?.chromeTip === "gpm"
+const chromeAdviceFor = (err: WalletError, attempted: CreateAttempt | undefined): boolean =>
+  err.code === "passkey.phoneRequired" && attempted?.creation?.chromeTip === "gpm"
 
 /**
  * A Windows sign-up on this computer that 1Password answered without key material gets the
@@ -47,13 +48,13 @@ const chromeAdviceFor = (err: { name: string }, attempted: CreateAttempt | undef
  */
 function extensionAdviceFor(
   platform: CreatePlatform,
-  err: unknown,
+  err: WalletError,
   attempted: CreateAttempt | undefined,
 ): ExtensionAdvice | undefined {
   if (attempted?.route !== "this-device" || !attempted.creation?.local) return undefined
   const { os, managers } = attempted.creation
   if (os !== "windows" || !managers?.includes("1password")) return undefined
-  if (platform.passkey.noPrfManager(err) !== "1password") return undefined
+  if (err.code !== "passkey.noPrf" || err.data?.manager !== "1password") return undefined
   return platform.passkey.extension() === "1password" ? "use" : "install"
 }
 
@@ -130,10 +131,10 @@ export function classifyCreateFailure<P extends CreateTypes>(
       restart: attempted.ticketAttemptId,
     })
   }
-  if (passkey.isRefusal(err)) {
-    const appleRefusedHere = passkey.appleRefusedHere(err)
+  if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
+    const appleRefusedHere = err.code === "passkey.laptopRefused" && err.data?.kind === "apple"
     const refusal: CreateRefusal<P> = {
-      name: err.name,
+      name: err.code,
       message: platform.errors.message(err),
       leftover,
       ...(appleRefusedHere ? { appleRefusedHere } : {}),

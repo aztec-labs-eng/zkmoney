@@ -1,5 +1,5 @@
 /** The sign-in's pure readings: which card a failure or a miss shows, and the code it reports. */
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
   type ExtensionAdvice,
   type MismatchVerdict,
@@ -55,10 +55,10 @@ type Unknown = Extract<EnterResult, { reason: "unknown" }>
  * the row, the tag, or Show passkeys — so these offer Back and the cancel instead.
  */
 export const NO_RETRY: ReadonlySet<string> = new Set([
-  "NoWalletForPasskeyError",
+  "passkey.noWallet",
   PASSKEY_NOT_OFFERED,
   PASSKEY_NOT_ON_DEVICE,
-  "PasskeyMismatchError",
+  "passkey.claimMismatch",
   PASSKEY_KEY_MISMATCH,
   DIFFERENT_PASSKEY,
   NOT_REPRODUCED_HERE,
@@ -73,11 +73,9 @@ export const NO_RETRY: ReadonlySet<string> = new Set([
  * name what answered, so the line is advice beside the refusal; its wording follows whether the
  * script answering the page's passkey creation is 1Password's.
  */
-function extensionAdviceFor(
-  platform: SettlePlatform,
-  e: { name: string; observed?: Observation },
-): ExtensionAdvice | undefined {
-  if (e.name !== "NoPrfError" || e.observed?.attachment !== "platform") return undefined
+function extensionAdviceFor(platform: SettlePlatform, e: Error): ExtensionAdvice | undefined {
+  if (!(e instanceof WalletError) || e.code !== "passkey.noPrf") return undefined
+  if (e.data?.attachment !== "platform") return undefined
   if (!platform.passkey.onWindows()) return undefined
   return platform.passkey.extension() === "1password" ? "use" : "install"
 }
@@ -245,16 +243,16 @@ export function classifyEntryFailure(
       code: failureCode(e),
       refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
     }
-  if (e instanceof Error && e.name === "PasskeyMismatchError")
+  if (e instanceof WalletError && e.code === "passkey.claimMismatch")
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { name: e.name, message: platform.errors.message(e) },
+      refusal: { name: e.code, message: platform.errors.message(e) },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
   const setUnread = e instanceof WalletError && e.code === "passkey.setUnread"
   if (
-    passkey.isRefusal(e) ||
+    (e instanceof WalletError && isPasskeyRefusal(e.code)) ||
     (kind !== "probe" &&
       ((e instanceof WalletError && e.code === "passkey.envelopeUnopened") || setUnread))
   )

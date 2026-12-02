@@ -5,7 +5,7 @@
  * `other` provider by its AAGUID.
  */
 
-import { bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import {
   type PasskeyAnswerEvidence,
   type PasskeyRequestSignal,
@@ -147,40 +147,34 @@ export type PasskeyErrorContext = {
   issued: boolean
   /** Some request in the action reached `answered`. */
   answered: boolean
-  /** The front's error names, tried after the policy's. */
-  extraNames?: Readonly<Record<string, PasskeyClassification>>
-  /** The front's error tests, tried after its names. */
+  /** The front's error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
 }
 
-const POLICY_REFUSALS: Readonly<Record<string, PasskeyRefusalReason>> = {
-  SecurityKeyRequiredError: "security_key_required",
-  PhoneRequiredError: "phone_required",
-  LocalPasskeyRequiredError: "local_passkey_required",
-  DeviceBoundPasskeyError: "not_synced",
-  SecurityKeyNoPrfError: "security_key_no_prf",
-  IncompleteCreationError: "incomplete_creation",
-  NoPrfError: "no_prf",
-  SingleSaltProviderError: "single_salt_provider",
-  UnsupportedProviderError: "provider_not_supported",
-  NoWalletForPasskeyError: "no_wallet_for_passkey",
-  PhoneUnreachableError: "phone_unreachable",
-  RotatedCredentialError: "rotated_credential",
-  AmbiguousPasskeyError: "ambiguous_passkey",
-  RelatedOriginPasskeyError: "related_origin",
+const POLICY_REFUSALS: Readonly<Partial<Record<ErrorCode, PasskeyRefusalReason>>> = {
+  "passkey.securityKeyRequired": "security_key_required",
+  "passkey.phoneRequired": "phone_required",
+  "passkey.localPasskeyRequired": "local_passkey_required",
+  "passkey.deviceBound": "not_synced",
+  "passkey.securityKeyNoPrf": "security_key_no_prf",
+  "passkey.creationIncomplete": "incomplete_creation",
+  "passkey.noPrf": "no_prf",
+  "passkey.singleSalt": "single_salt_provider",
+  "passkey.providerUnsupported": "provider_not_supported",
+  "passkey.noWallet": "no_wallet_for_passkey",
+  "passkey.phoneUnreachable": "phone_unreachable",
+  "passkey.credentialRotated": "rotated_credential",
+  "passkey.ambiguous": "ambiguous_passkey",
+  "passkey.relatedOrigin": "related_origin",
 }
 
-/** `LaptopPasskeyRefusedError` carries its reason in `kind`; an unknown kind counts as unnamed. */
+/** `passkey.laptopRefused` carries its reason in `data.kind`; an unknown kind counts as unnamed. */
 const LAPTOP_REFUSALS: Readonly<Record<LaptopRefusalKind, PasskeyRefusalReason>> = {
   "apple": "apple_below_floor",
+  "apple-withdrawn": "apple_below_floor",
   "unnamed": "provider_unnamed",
   "windows-hello": "provider_unnamed",
   "not-local": "local_route_mismatch",
-}
-
-function laptopRefusalReason(error: unknown): PasskeyRefusalReason {
-  const kind = (error as { kind?: unknown } | null)?.kind
-  return (typeof kind === "string" && lookup(LAPTOP_REFUSALS, kind)) || "provider_unnamed"
 }
 
 const CEREMONY_FAILURES: readonly PasskeyErrorPredicate[] = [
@@ -240,7 +234,7 @@ function passes(predicate: PasskeyErrorPredicate, error: unknown): boolean {
 }
 
 /**
- * What a thrown value means; the first match wins: a policy refusal, the front's names and tests,
+ * What a thrown value means; the first match wins: a policy refusal, the front's tests,
  * the ceremony's own failures, the browser's exception names. Anything else fails `after_prompt` or
  * `request_failed` by how far the action got, and is `undefined` when no request was issued.
  */
@@ -249,13 +243,12 @@ export function classifyPasskeyError(
   context: PasskeyErrorContext,
 ): PasskeyClassification | undefined {
   const name = nameOf(error)
-  if (name === "LaptopPasskeyRefusedError") {
-    return { outcome: "refused", reason: laptopRefusalReason(error) }
+  if (error instanceof WalletError && error.code === "passkey.laptopRefused") {
+    const reason = lookup(LAPTOP_REFUSALS, error.data?.kind) ?? "provider_unnamed"
+    return { outcome: "refused", reason }
   }
-  const refusal = lookup(POLICY_REFUSALS, name)
+  const refusal = lookup(POLICY_REFUSALS, error instanceof WalletError ? error.code : undefined)
   if (refusal) return { outcome: "refused", reason: refusal }
-  const named = checkedPasskeyClassification(lookup(context.extraNames, name))
-  if (named) return named
   for (const predicate of [...(context.extraPredicates ?? []), ...CEREMONY_FAILURES]) {
     const matched = passes(predicate, error)
       ? checkedPasskeyClassification(predicate.classification)

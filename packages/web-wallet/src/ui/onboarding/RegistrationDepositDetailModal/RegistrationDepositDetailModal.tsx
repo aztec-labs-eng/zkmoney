@@ -50,7 +50,7 @@ import {
   openCeremonyGate,
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
 import type { BrowserPasskey } from "../../../platform/browserPlatform"
 import { GateStep } from "../../identity/PhoneSteps"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
@@ -481,8 +481,8 @@ export function ManualSweepAction({
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
       actionFailed(analytics.fireEvent, "registration_deposit", err)
-      if (isPasskeyPolicyError(err)) {
-        setRefusal({ name: err.name, message: errorMessage(err) })
+      if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
+        setRefusal({ name: err.code, message: errorMessage(err) })
         return
       }
       setError(errorCopy(err) ?? copy.sweepFailed)

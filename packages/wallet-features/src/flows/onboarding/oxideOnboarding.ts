@@ -286,7 +286,6 @@ async function backupNamedByHandle(
  * ends it as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
 async function installedKeyFor(
-  passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
   recovered: UnsettledRecovery,
   page: Pick<Page, "readInstalledPasskeyKey">,
   registry: Hex,
@@ -309,7 +308,7 @@ async function installedKeyFor(
   if (outcome.kind === "value") {
     const read = outcome.value
     if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
-    if (read.kind === "ambiguous") throw passkey.ambiguousPasskey()
+    if (read.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
     if (read.kind === "incomplete") throw setUnread()
     return "none"
   }
@@ -583,7 +582,6 @@ async function enterOnce(
     throwIfEnded()
     const cancels = [options.signal, attempt].filter((s): s is AbortSignal => s !== undefined)
     const installed = await installedKeyFor(
-      platform.passkey,
       begun,
       page,
       generations.registry,
@@ -663,7 +661,7 @@ async function enterOnce(
     if (!options.hints) return { entered: false, reason: "unknown", ...evidence() }
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
-  if (step.kind === "ambiguous") throw platform.passkey.ambiguousPasskey()
+  if (step.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
   const { msk, slot } = step.key
   const cancel = attemptFrom(attempt)
 

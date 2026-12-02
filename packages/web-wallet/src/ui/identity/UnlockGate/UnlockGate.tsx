@@ -9,7 +9,7 @@ import {
   type ServiceState,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, isPasskeyRefusal } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { useDemoMode } from "../../../dev/demoFlag"
@@ -18,7 +18,6 @@ import {
   PHONE_STEPS_COPY,
   currentMacCopyMayBeWrong,
   inAppBrowserRefusal,
-  isPasskeyPolicyError,
   type PasskeyAttemptHandle,
   type SignInKeyChoice,
   signInKeyChoices,
@@ -264,10 +263,12 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           return
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
-        const envelope = e instanceof WalletError && e.code === "passkey.envelopeUnopened"
-        if (isPasskeyPolicyError(e) || envelope) {
+        if (
+          e instanceof WalletError &&
+          (isPasskeyRefusal(e.code) || e.code === "passkey.envelopeUnopened")
+        ) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
-          refuse({ name: envelope ? e.code : e.name, message: errorMessage(e) })
+          refuse({ name: e.code, message: errorMessage(e) })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.

@@ -6,6 +6,7 @@ import {
   YUBIKEY_5_USB_A_AAGUID,
   ZERO_AAGUID,
 } from "@obsidion/core/constants"
+import type { WalletError } from "@obsidion/core/errors"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -30,22 +31,13 @@ import {
 import { prfSalts } from "../src/derivation.js"
 import { candidatesFrom } from "../src/rules/evidence.js"
 import { type UserAgentInfo, parseUserAgent } from "../src/browser/userAgentInfo.js"
-import {
-  NoPrfError,
-  PhoneRequiredError,
-  RelatedOriginPasskeyError,
-  UnsupportedProviderError,
-  passkeyWritten,
-} from "../src/refusals/passkeyErrors.js"
-import { bitwardenLineFor } from "../src/refusals/refusalCopy.js"
+import { passkeyWritten, relatedOrigin } from "../src/refusals/passkeyErrors.js"
 import { trustsAttachmentLabel } from "../src/browser/passkeyCapabilities.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
-  LOCAL_MANAGER_NAMES,
   PROTON_PASS,
   PROTON_PASS_AAGUID,
   WINDOWS_HELLO,
-  localManagersClause,
   providerNameFor,
 } from "../src/rules/passkeyProviders.js"
 import { passkeyRouteFor } from "../src/telemetry/passkeyTelemetry.js"
@@ -97,6 +89,7 @@ function create(
 }
 
 const named = (name: string) => expect.objectContaining({ name })
+const coded = (code: string) => expect.objectContaining({ code })
 /** What a handle carries when the page claims nothing about its own OS. */
 const NO_CLAIMS = { osVersion: {}, chip: "unknown" } as const
 
@@ -193,66 +186,60 @@ describe("runPasskeyCreation on the laptop's own route", () => {
 
   it("refuses Apple where the row leaves it out, as refused here or as withdrawn", async () => {
     const floor = local({ manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID }, belowFloor)
-    await expect(floor.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "LaptopPasskeyRefusedError",
-        kind: "apple",
-        appleRefusedHere: true,
-      }),
-    )
+    await expect(floor.run).rejects.toMatchObject({
+      code: "passkey.laptopRefused",
+      data: { kind: "apple" },
+    })
     // The row refuses an Apple answer before any key material is read.
     const noPrf = local(
       { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
       belowFloor,
     )
-    await expect(noPrf.run).rejects.toThrow(expect.objectContaining({ kind: "apple" }))
+    await expect(noPrf.run).rejects.toMatchObject({ data: { kind: "apple" } })
     expect(noPrf.ceremony.assertRequests).toHaveLength(0)
     const withdrawn = create(
       "laptop",
       { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
       { localCreation: { managers: ["gpm"], appleWithdrawn: true } },
     )
-    await expect(withdrawn.run).rejects.toThrow(
-      expect.objectContaining({ kind: "apple", appleRefusedHere: false }),
-    )
+    await expect(withdrawn.run).rejects.toMatchObject({
+      code: "passkey.laptopRefused",
+      data: { kind: "apple-withdrawn" },
+    })
   })
 
-  it("refuses an Apple answer with no key as Apple, and keeps NoPrfError for another manager", async () => {
+  it("refuses an Apple answer with no key as Apple, and keeps passkey.noPrf for another manager", async () => {
     const safariRow: Local = { managers: ["apple", "1password"] }
     const apple = local(
       { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
       safariRow,
     )
-    await expect(apple.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "LaptopPasskeyRefusedError",
-        kind: "apple",
-        managers: ["1password"],
-        appleRefusedHere: true,
-      }),
-    )
+    await expect(apple.run).rejects.toMatchObject({
+      code: "passkey.laptopRefused",
+      data: { kind: "apple", tail: "local", managers: "1password" },
+    })
     const alone = local(
       { manager: "icloud", aaguid: APPLE_ICLOUD_AAGUID, prfAtCreate: false, prfAtAssert: false },
       { managers: ["apple"] },
     )
-    await expect(alone.run).rejects.toThrow(
-      expect.objectContaining({ kind: "apple", managers: [] }),
-    )
+    await expect(alone.run).rejects.toMatchObject({ data: { kind: "apple", tail: "phone" } })
     const onePassword = local(
       { manager: "1password", aaguid: ONEPASSWORD_AAGUID, prfAtCreate: false, prfAtAssert: false },
       safariRow,
     )
-    await expect(onePassword.run).rejects.toThrow(
-      expect.objectContaining({ name: "NoPrfError", manager: "1password" }),
-    )
+    await expect(onePassword.run).rejects.toMatchObject({
+      code: "passkey.noPrf",
+      data: { manager: "1password" },
+    })
   })
 
   it("refuses a missing or all-zero id", async () => {
     for (const aaguid of [undefined, ZERO_AAGUID]) {
       const { ceremony, run } = local({ aaguid })
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "unnamed" }),
-      )
+      await expect(run).rejects.toMatchObject({
+        code: "passkey.laptopRefused",
+        data: { kind: "unnamed" },
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     }
   })
@@ -300,9 +287,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
           misreportsCrossDevice: true,
         },
       )
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ kind: "apple", managers: ["1password"] }),
-      )
+      await expect(run).rejects.toMatchObject({ data: { kind: "apple", managers: "1password" } })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -312,9 +297,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
         aaguid: ONEPASSWORD_AAGUID,
         prfAtCreate: false,
       })
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: "IncompleteCreationError", kind: "unverified" }),
-      )
+      await expect(run).rejects.toMatchObject({
+        code: "passkey.creationIncomplete",
+        data: { kind: "unverified" },
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -359,9 +345,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
         aaguid: APPLE_ICLOUD_AAGUID,
         divergent: true,
       })
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ kind: "apple", managers: ["1password"] }),
-      )
+      await expect(run).rejects.toMatchObject({ data: { kind: "apple", managers: "1password" } })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -421,7 +405,7 @@ describe("runPasskeyCreation on the laptop's own route", () => {
             os === "Windows" ? [GPM_AAGUID, BITWARDEN] : [GPM_AAGUID, BITWARDEN, windowsHello]
           for (const aaguid of others) {
             await expect(firefox(userAgent, { aaguid }).run).rejects.toThrow(
-              named("UnsupportedProviderError"),
+              coded("passkey.providerUnsupported"),
             )
           }
         })
@@ -438,7 +422,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
             prfAtCreate: false,
             prfAtAssert: false,
           })
-          await expect(none.run).rejects.toMatchObject({ name: "NoPrfError", manager: "1password" })
+          await expect(none.run).rejects.toMatchObject({
+            code: "passkey.noPrf",
+            data: { manager: "1password" },
+          })
           expect(none.ceremony.asserts).toHaveLength(1)
         })
       })
@@ -447,60 +434,45 @@ describe("runPasskeyCreation on the laptop's own route", () => {
 
   it("refuses a manager a gate withdrew, and the unmeasured ones, with the local-route copy", async () => {
     const withdrawn = local({ manager: "gpm", aaguid: GPM_AAGUID }, { managers: ["apple"] })
-    await expect(withdrawn.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "UnsupportedProviderError",
-        providerName: providerNameFor(GPM_AAGUID),
-        message: expect.stringContaining(localManagersClause(["apple"])),
-      }),
-    )
+    await expect(withdrawn.run).rejects.toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { provider: providerNameFor(GPM_AAGUID), tail: "local", managers: "apple" },
+    })
     const hello = local({ aaguid: "08987058-cadc-4b81-b6e1-30de50dcbe96" })
-    await expect(hello.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "UnsupportedProviderError",
-        providerName: WINDOWS_HELLO,
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(hello.run).rejects.toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { provider: WINDOWS_HELLO, tail: "local", managers: "apple,gpm" },
+    })
     // A security key's id on this device's own answer is the contradiction the phone route
     // refuses too, with the row's managers named in place of the phone route's list.
     const keyId = local({ manager: "security-key", aaguid: YUBIKEY_5_USB_A_AAGUID })
-    await expect(keyId.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "UnsupportedProviderError",
-        kind: "security-key",
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(keyId.run).rejects.toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { kind: "security-key", tail: "local", managers: "apple,gpm" },
+    })
   })
 
   it("keeps the backup and key-material gates, with the local-route copy", async () => {
     const bound = local({ manager: "gpm", aaguid: GPM_AAGUID, backupEligible: false })
-    await expect(bound.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "DeviceBoundPasskeyError",
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(bound.run).rejects.toMatchObject({
+      code: "passkey.deviceBound",
+      data: { tail: "local", managers: "apple,gpm" },
+    })
     const single = local({ manager: "gpm", aaguid: GPM_AAGUID, secondSlot: false })
-    await expect(single.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "SingleSaltProviderError",
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(single.run).rejects.toMatchObject({
+      code: "passkey.singleSalt",
+      data: { tail: "local", managers: "apple,gpm" },
+    })
     const none = local({
       manager: "gpm",
       aaguid: GPM_AAGUID,
       prfAtCreate: false,
       prfAtAssert: false,
     })
-    await expect(none.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "NoPrfError",
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(none.run).rejects.toMatchObject({
+      code: "passkey.noPrf",
+      data: { tail: "local", managers: "apple,gpm" },
+    })
   })
 
   it("refuses another device's answer that is not a key, and an unreported one", async () => {
@@ -510,9 +482,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
         { route: "cross-device", aaguid: GPM_AAGUID, transports },
         { localCreation: macChrome },
       )
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
-      )
+      await expect(run).rejects.toMatchObject({
+        code: "passkey.laptopRefused",
+        data: { kind: "not-local" },
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     }
     // Safari's row: a phone's Apple answer without its key, refused before any follow-up.
@@ -526,17 +499,16 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       },
       { localCreation: { managers: ["apple", "1password"] } },
     )
-    await expect(phoneApple.run).rejects.toThrow(
-      expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
-    )
+    await expect(phoneApple.run).rejects.toMatchObject({
+      code: "passkey.laptopRefused",
+      data: { kind: "not-local" },
+    })
     expect(phoneApple.ceremony.assertRequests).toHaveLength(0)
     const unreported = local({ attachment: null, aaguid: GPM_AAGUID })
-    await expect(unreported.run).rejects.toThrow(
-      expect.objectContaining({
-        name: "PhoneRequiredError",
-        message: expect.stringContaining(localManagersClause(macChrome.managers)),
-      }),
-    )
+    await expect(unreported.run).rejects.toMatchObject({
+      code: "passkey.phoneRequired",
+      data: { variant: "local", tail: "local", managers: "apple,gpm" },
+    })
   })
 
   it("refuses a follow-up answered by another device, though its hints name a key", async () => {
@@ -550,9 +522,10 @@ describe("runPasskeyCreation on the laptop's own route", () => {
       },
       { localCreation: macChrome },
     )
-    await expect(run).rejects.toThrow(
-      expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
-    )
+    await expect(run).rejects.toMatchObject({
+      code: "passkey.laptopRefused",
+      data: { kind: "not-local" },
+    })
     expect(ceremony.assertRequests[0]!.hints).toEqual(["client-device", "security-key"])
   })
 })
@@ -591,8 +564,8 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
       { localCreation: { managers: ["gpm", "1password"] } },
     )
     await expect(run).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      providerName: WINDOWS_HELLO,
+      code: "passkey.providerUnsupported",
+      data: { provider: WINDOWS_HELLO },
     })
   })
 
@@ -603,7 +576,7 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
       backupEligible: false,
       transports: ["internal"],
     })
-    await expect(run).rejects.toThrow(named("UnsupportedProviderError"))
+    await expect(run).rejects.toThrow(coded("passkey.providerUnsupported"))
   })
 
   it("exempts no other device-bound passkey on the same row", async () => {
@@ -612,15 +585,13 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
       { route: "local", manager: "gpm", aaguid: GPM_AAGUID, backupEligible: false },
       { localCreation: row },
     )
-    await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    await expect(run).rejects.toThrow(coded("passkey.deviceBound"))
   })
 
   it("refuses an id-less answer in its name, retrying without it, before any follow-up", async () => {
     const refused = {
-      name: "LaptopPasskeyRefusedError",
-      kind: "windows-hello",
-      managers: ["gpm", "1password"],
-      appleRefusedHere: false,
+      code: "passkey.laptopRefused",
+      data: { kind: "windows-hello", tail: "local", managers: "gpm,1password" },
     }
     for (const aaguid of [undefined, ZERO_AAGUID]) {
       // The measured shape, no key material and no backup flag, would otherwise ask a follow-up.
@@ -635,9 +606,8 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
         { localCreation: { managers: ["1password"] } },
       )
       await expect(without.run).rejects.toMatchObject({
-        name: "LaptopPasskeyRefusedError",
-        kind: "unnamed",
-        managers: ["1password"],
+        code: "passkey.laptopRefused",
+        data: { kind: "unnamed", managers: "1password" },
       })
     }
     // Another device's id-less answer is still off-route, and a key is still a key.
@@ -647,8 +617,8 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
       { localCreation: row },
     )
     await expect(phone.run).rejects.toMatchObject({
-      name: "LaptopPasskeyRefusedError",
-      kind: "not-local",
+      code: "passkey.laptopRefused",
+      data: { kind: "not-local" },
     })
     const key = create(
       "laptop",
@@ -666,13 +636,10 @@ describe("Windows Hello on Chrome on Windows 11's row", () => {
 
   it("keeps the key-material gate, naming the row's other managers", async () => {
     const { ceremony, run } = hello({ prfAtCreate: false, prfAtAssert: false })
-    const others = new NoPrfError({ manager: "windows_hello", localManagers: ["gpm", "1password"] })
     await expect(run).rejects.toMatchObject({
-      name: "NoPrfError",
-      manager: "windows_hello",
-      message: others.message,
+      code: "passkey.noPrf",
+      data: { manager: "windows_hello", tail: "local", managers: "gpm,1password" },
     })
-    expect(others.message).not.toBe(new NoPrfError({ localManagers: ["gpm", "1password"] }).message)
     expect(ceremony.asserts).toHaveLength(1)
   })
 
@@ -704,8 +671,8 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
     )
   }
   const rows = [
-    ["Edge on Windows 11", windows(edge), ["1password", "proton"]],
-    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), []],
+    ["Edge on Windows 11", windows(edge), { tail: "local", managers: "1password,proton" }],
+    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), { tail: "phone" }],
   ] as const
 
   describe.each(rows)("%s", (_, ua, others) => {
@@ -723,21 +690,20 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
 
     it("refuses an answer with no key, and an id-less one in Windows Hello's name", async () => {
       await expect(on(ua, { prfAtCreate: false, prfAtAssert: false }).run).rejects.toMatchObject({
-        name: "NoPrfError",
-        manager: "windows_hello",
+        code: "passkey.noPrf",
+        data: { manager: "windows_hello" },
       })
       await expect(on(ua, { aaguid: ZERO_AAGUID }).run).rejects.toMatchObject({
-        name: "LaptopPasskeyRefusedError",
-        kind: "windows-hello",
-        managers: others,
+        code: "passkey.laptopRefused",
+        data: { kind: "windows-hello", ...others },
       })
     })
   })
 
   it("is refused on Edge's Windows 10 row", async () => {
     await expect(on(windows(edge, "10.0.0")).run).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      providerName: WINDOWS_HELLO,
+      code: "passkey.providerUnsupported",
+      data: { provider: WINDOWS_HELLO },
     })
   })
 })
@@ -756,8 +722,8 @@ describe("Proton Pass at creation", () => {
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
   )
   const refused = expect.objectContaining({
-    name: "UnsupportedProviderError",
-    providerName: PROTON_PASS,
+    code: "passkey.providerUnsupported",
+    data: expect.objectContaining({ provider: PROTON_PASS }),
   })
 
   describe("on the laptop's own route", () => {
@@ -798,21 +764,16 @@ describe("Proton Pass at creation", () => {
       }
     })
 
-    /** The refusal the driver builds for a Proton answer the row's managers cannot admit. */
-    const refusal = (localManagers: readonly LocalManager[]) =>
-      new UnsupportedProviderError("manager", {
-        providerName: PROTON_PASS,
-        keyOfferable: true,
-        localManagers,
-      })
-
     it("refuses its answer to any other pick, before any follow-up, naming the sheet's own option", async () => {
       const { ceremony, run } = proton({ prfAtCreate: false })
-      const expected = refusal(row.managers)
       await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toMatchObject({ message: expected.message })
-      expect(expected.message).toContain(localManagersClause(row.managers))
-      expect(expected.message).not.toBe(refusal(["gpm", "1password"]).message)
+      await expect(run).rejects.toHaveProperty("data", {
+        kind: "manager",
+        provider: PROTON_PASS,
+        variant: "protonSheet",
+        tail: "local",
+        managers: "gpm,1password,proton",
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -822,10 +783,13 @@ describe("Proton Pass at creation", () => {
         { route: "local", aaguid: PROTON_PASS_AAGUID, prfAtCreate: false },
         { localCreation: { managers: ["gpm", "1password"] }, ...picked },
       )
-      const expected = refusal(["gpm", "1password"])
       await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toMatchObject({ message: expected.message })
-      expect(expected.message).toContain(localManagersClause(["gpm", "1password"]))
+      await expect(run).rejects.toHaveProperty("data", {
+        kind: "manager",
+        provider: PROTON_PASS,
+        tail: "local",
+        managers: "gpm,1password",
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -850,27 +814,19 @@ describe("Proton Pass at creation", () => {
 
     it("keeps the key-material gate, naming this device and the row's other managers", async () => {
       const { ceremony, run } = proton({ prfAtCreate: false, prfAtAssert: false }, picked)
-      const others = new NoPrfError({ manager: "proton", localManagers: ["gpm", "1password"] })
       await expect(run).rejects.toMatchObject({
-        name: "NoPrfError",
-        manager: "proton",
-        message: others.message,
+        code: "passkey.noPrf",
+        data: { manager: "proton", tail: "local", managers: "gpm,1password" },
       })
-      expect(others.message).toContain(localManagersClause(["gpm", "1password"]))
-      expect(others.message).not.toContain(LOCAL_MANAGER_NAMES.proton)
-      for (const manager of ["windows_hello", undefined] as const) {
-        expect(others.message).not.toBe(
-          new NoPrfError({ manager, localManagers: ["gpm", "1password"] }).message,
-        )
-      }
       expect(ceremony.asserts).toHaveLength(1)
     })
 
     it("refuses a follow-up answered by another device, as for any manager", async () => {
       const { run } = proton({ prfAtCreate: false, assertAttachment: "cross-platform" }, picked)
-      await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: "LaptopPasskeyRefusedError", kind: "not-local" }),
-      )
+      await expect(run).rejects.toMatchObject({
+        code: "passkey.laptopRefused",
+        data: { kind: "not-local" },
+      })
     })
 
     it("refuses a follow-up answered by another passkey, or flags that stay unreadable", async () => {
@@ -899,14 +855,14 @@ describe("Proton Pass at creation", () => {
         localCreation: row,
         ...picked,
       })
-      await expect(other).rejects.toThrow(named("IncompleteCreationError"))
+      await expect(other).rejects.toThrow(coded("passkey.creationIncomplete"))
       const unreadable = proton({ backupEligible: "unknown" }, picked)
-      await expect(unreadable.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+      await expect(unreadable.run).rejects.toThrow(coded("passkey.deviceBound"))
     })
 
     it("keeps the backup gate: no exemption beside Windows Hello's", async () => {
       await expect(proton({ backupEligible: false }, picked).run).rejects.toThrow(
-        named("DeviceBoundPasskeyError"),
+        coded("passkey.deviceBound"),
       )
       const both = { managers: ["gpm", "windows_hello", "1password", "proton"] as const }
       const hello = create(
@@ -920,7 +876,7 @@ describe("Proton Pass at creation", () => {
         { route: "local", aaguid: PROTON_PASS_AAGUID, backupEligible: false },
         { localCreation: both, ...picked },
       )
-      await expect(proton2.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+      await expect(proton2.run).rejects.toThrow(coded("passkey.deviceBound"))
     })
   })
 
@@ -948,15 +904,13 @@ describe("Proton Pass at creation", () => {
 
     it("is refused on an iPhone, before any follow-up, with copy about its app", async () => {
       const { ceremony, run } = proton({ userAgent: iphone }, { prfAtCreate: false })
-      const onIphone = (userAgent: UserAgentInfo) =>
-        new UnsupportedProviderError("manager", {
-          providerName: PROTON_PASS,
-          keyOfferable: true,
-          userAgent,
-        })
       await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toMatchObject({ message: onIphone(iphone).message })
-      expect(onIphone(iphone).message).not.toBe(onIphone(android).message)
+      await expect(run).rejects.toHaveProperty("data", {
+        kind: "manager",
+        provider: PROTON_PASS,
+        variant: "protonIos",
+        tail: "protonIos",
+      })
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -978,17 +932,8 @@ describe("Proton Pass at creation", () => {
 
     it("keeps the key-material gate, naming Proton Pass with the phone route's tail", async () => {
       const { run } = proton({ userAgent: android }, { prfAtCreate: false, prfAtAssert: false })
-      const expected = new NoPrfError({ manager: "proton" })
-      await expect(run).rejects.toMatchObject({
-        name: "NoPrfError",
-        manager: "proton",
-        message: expected.message,
-      })
-      expect(expected.message).toContain(PROTON_PASS)
-      expect(expected.message).not.toBe(new NoPrfError().message)
-      expect(expected.message).not.toBe(
-        new NoPrfError({ manager: "proton", localManagers: ["gpm"] }).message,
-      )
+      await expect(run).rejects.toMatchObject({ code: "passkey.noPrf" })
+      await expect(run).rejects.toHaveProperty("data", { manager: "proton" })
     })
   })
 })
@@ -1041,7 +986,7 @@ describe("the follow-up prompt must answer with the passkey just made", () => {
       ] as const) {
         signalled = []
         const { ceremony, run, stray } = await withStrayPasskey(route, posture)
-        await expect(run).rejects.toThrow(named("IncompleteCreationError"))
+        await expect(run).rejects.toThrow(coded("passkey.creationIncomplete"))
         const made = [...ceremony.creds.keys()].find((id) => id !== stray)!
         expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
       }
@@ -1121,7 +1066,7 @@ describe("runPasskeyCreation", () => {
       prfAtCreate: false,
       assertAttachment: "cross-platform",
     })
-    await expect(run).rejects.toThrow(named("LocalPasskeyRequiredError"))
+    await expect(run).rejects.toThrow(coded("passkey.localPasskeyRequired"))
     expect(ceremony.assertRequests).toHaveLength(1)
   })
 
@@ -1150,7 +1095,7 @@ describe("runPasskeyCreation", () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(settled).toBe(false)
     release()
-    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(run).rejects.toThrow(coded("passkey.phoneRequired"))
   })
 
   it("incomplete creation chains an assertion for the same credential with the caller's challenge", async () => {
@@ -1203,28 +1148,24 @@ describe("runPasskeyCreation", () => {
       prfAtCreate: false,
     })
     await expect(run).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      kind: "manager",
-      providerName: providerNameFor(BITWARDEN),
+      code: "passkey.providerUnsupported",
+      data: { kind: "manager", provider: providerNameFor(BITWARDEN) },
     })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
 
   it("refuses an unmeasured manager it cannot name, without inventing one", async () => {
     const { run } = create("laptop", { route: "cross-device", aaguid: UNMEASURED })
-    await expect(run).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      providerName: undefined,
-    })
+    await expect(run).rejects.toMatchObject({ code: "passkey.providerUnsupported" })
+    await expect(run).rejects.not.toHaveProperty("data.provider")
   })
 
   it("offers a security key as the alternative", async () => {
-    const keyOffered = new UnsupportedProviderError("manager", {
-      providerName: "Bitwarden",
-      keyOfferable: true,
-    }).message
     const { run } = create("laptop", { route: "cross-device", aaguid: BITWARDEN })
-    await expect(run).rejects.toMatchObject({ message: keyOffered })
+    await expect(run).rejects.toMatchObject({
+      code: "passkey.providerUnsupported",
+      data: { tail: "managersOrKey" },
+    })
   })
 
   it("admits a measured manager, an absent id, and one the caller lists", async () => {
@@ -1248,9 +1189,9 @@ describe("runPasskeyCreation", () => {
 
   it("a passkey that cannot be backed up, or whose flags stay unreadable, is refused after the chain", async () => {
     const bound = create("laptop", { route: "cross-device", backupEligible: false })
-    await expect(bound.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    await expect(bound.run).rejects.toThrow(coded("passkey.deviceBound"))
     const unknown = create("laptop", { route: "cross-device", backupEligible: "unknown" })
-    await expect(unknown.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+    await expect(unknown.run).rejects.toThrow(coded("passkey.deviceBound"))
     expect(unknown.ceremony.assertRequests).toHaveLength(1)
   })
 
@@ -1268,7 +1209,7 @@ describe("runPasskeyCreation", () => {
         },
       },
     )
-    await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(run).rejects.toThrow(coded("passkey.phoneRequired"))
     expect(settled).toBe(true)
     expect(seen).toHaveLength(1)
     expect(seen[0]!.phase).toBe("created")
@@ -1367,10 +1308,10 @@ describe("a browser that mislabels a cross-device answer", () => {
 
   it("laptop: a corrected answer missing key material or flags is refused, never followed up", async () => {
     const noPrf = create("laptop", applePhone({ prfAtCreate: false }), on)
-    await expect(noPrf.run).rejects.toThrow(named("IncompleteCreationError"))
+    await expect(noPrf.run).rejects.toThrow(coded("passkey.creationIncomplete"))
     expect(noPrf.ceremony.assertRequests).toHaveLength(0)
     const noFlags = create("laptop", applePhone({ backupEligible: "unknown" }), on)
-    await expect(noFlags.run).rejects.toThrow(named("IncompleteCreationError"))
+    await expect(noFlags.run).rejects.toThrow(coded("passkey.creationIncomplete"))
     expect(noFlags.ceremony.assertRequests).toHaveLength(0)
   })
 
@@ -1393,7 +1334,7 @@ describe("a browser that mislabels a cross-device answer", () => {
       }),
       on,
     )
-    await expect(chained.run).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(chained.run).rejects.toThrow(coded("passkey.phoneRequired"))
     expect(chained.ceremony.assertRequests).toHaveLength(1)
   })
 
@@ -1401,7 +1342,7 @@ describe("a browser that mislabels a cross-device answer", () => {
     // A key's transports, or a browser that attests nothing about the credential.
     for (const transports of [undefined, ["internal"], ["usb"]]) {
       const { run } = create("laptop", applePhone({ route: "local", transports }), on)
-      await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+      await expect(run).rejects.toThrow(coded("passkey.phoneRequired"))
     }
   })
 
@@ -1427,13 +1368,13 @@ describe("a browser that mislabels a cross-device answer", () => {
   })
 
   it("laptop: without the flag the mislabel is refused as before", async () => {
-    await expect(create("laptop", applePhone()).run).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(create("laptop", applePhone()).run).rejects.toThrow(coded("passkey.phoneRequired"))
   })
 
   it("laptop: an absent, zero or unmeasured id is not corrected", async () => {
     for (const aaguid of [undefined, ZERO_AAGUID, BITWARDEN]) {
       const { run } = create("laptop", applePhone({ aaguid }), on)
-      await expect(run).rejects.toThrow(named("PhoneRequiredError"))
+      await expect(run).rejects.toThrow(coded("passkey.phoneRequired"))
     }
   })
 
@@ -1447,11 +1388,11 @@ describe("a browser that mislabels a cross-device answer", () => {
       ...over,
     })
     await expect(create("laptop", key({ attachment: "platform" }), on).run).rejects.toThrow(
-      named("PhoneRequiredError"),
+      coded("passkey.phoneRequired"),
     )
     // Labelled correctly, a key still chains and is held to its own class there, flag or not.
     const mixed = create("laptop", key({ prfAtCreate: false, assertAttachment: "platform" }), on)
-    await expect(mixed.run).rejects.toThrow(named("SecurityKeyRequiredError"))
+    await expect(mixed.run).rejects.toThrow(coded("passkey.securityKeyRequired"))
   })
 
   it("phone: nothing changes", async () => {
@@ -1459,7 +1400,7 @@ describe("a browser that mislabels a cross-device answer", () => {
     expect(local.slot).toBe("second")
     expect(local.created.authenticatorAttachment).toBe("platform")
     await expect(create("phone", { route: "cross-device" }, on).run).rejects.toThrow(
-      named("LocalPasskeyRequiredError"),
+      coded("passkey.localPasskeyRequired"),
     )
   })
 
@@ -1484,7 +1425,10 @@ describe("naming what answered a refused laptop sign-up", () => {
   ]
   const trusted = { attachmentLabelTrusted: true }
   // A sign-up with no name to give says where to create the passkey.
-  const unnamed = new PhoneRequiredError({ ceremony: "create" }).message
+  const unnamed = expect.objectContaining({
+    code: "passkey.phoneRequired",
+    data: { variant: "create" },
+  })
 
   it.each([
     [BITWARDEN, "Bitwarden"],
@@ -1493,14 +1437,17 @@ describe("naming what answered a refused laptop sign-up", () => {
     [GPM_AAGUID, "Google Password Manager"],
   ])("names the manager that answered on this device: %s", async (aaguid, providerName) => {
     const { ceremony, run } = create("laptop", { route: "local", aaguid }, trusted)
-    await expect(run).rejects.toMatchObject({ name: "PhoneRequiredError", providerName })
+    await expect(run).rejects.toMatchObject({
+      code: "passkey.phoneRequired",
+      data: { provider: providerName },
+    })
     expect(ceremony.assertRequests).toHaveLength(0)
   })
 
   it("names nothing it cannot identify", async () => {
     for (const aaguid of [UNMEASURED, ZERO_AAGUID, undefined]) {
       const { run } = create("laptop", { route: "local", aaguid }, trusted)
-      await expect(run).rejects.toMatchObject({ providerName: undefined, message: unnamed })
+      await expect(run).rejects.toThrow(unnamed)
     }
   })
 
@@ -1511,7 +1458,7 @@ describe("naming what answered a refused laptop sign-up", () => {
       { ...trusted, misreportsCrossDevice: true },
     ]) {
       const { run } = create("laptop", { route: "local", aaguid: BITWARDEN }, extra)
-      await expect(run).rejects.toMatchObject({ providerName: undefined })
+      await expect(run).rejects.toThrow(unnamed)
     }
   })
 
@@ -1521,7 +1468,7 @@ describe("naming what answered a refused laptop sign-up", () => {
       { route: "local", aaguid: BITWARDEN, attachment: null },
       trusted,
     )
-    await expect(run).rejects.toMatchObject({ name: "PhoneRequiredError", providerName: undefined })
+    await expect(run).rejects.toThrow(unnamed)
   })
 
   it("names nothing for a security key's id labelled as this device", async () => {
@@ -1530,7 +1477,7 @@ describe("naming what answered a refused laptop sign-up", () => {
       { route: "local", manager: "security-key", aaguid: YUBIKEY_5_USB_A_AAGUID },
       trusted,
     )
-    await expect(run).rejects.toMatchObject({ providerName: undefined })
+    await expect(run).rejects.toThrow(unnamed)
   })
 
   it("names nothing for the follow-up prompt, which names the credential and not the device", async () => {
@@ -1550,26 +1497,23 @@ describe("naming what answered a refused laptop sign-up", () => {
         },
         trusted,
       )
-      await expect(run).rejects.toMatchObject({
-        name: "PhoneRequiredError",
-        providerName: undefined,
-      })
+      await expect(run).rejects.toThrow(unnamed)
       expect(ceremony.assertRequests).toHaveLength(1)
     }
   })
 })
 
 describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
-  const line = bitwardenLineFor("wallet.test.zk.money")
+  const line = { advice: "bitwarden", host: "wallet.test.zk.money" }
   const DASHLANE = "531126d6-e717-415c-9320-3d9aa6981239"
   const trusted = { attachmentLabelTrusted: true }
   const macChrome = { managers: ["apple", "gpm"] as const }
-  const refusal = (run: Promise<unknown>): Promise<Error> =>
+  const refusal = (run: Promise<unknown>): Promise<WalletError> =>
     run.then(
       () => {
         throw new Error("expected a refusal")
       },
-      (err: Error) => err,
+      (err: WalletError) => err,
     )
   /** A creation answered by a script, as an extension's is, or by the browser's own prompt. */
   const answering = (extension: boolean) =>
@@ -1591,10 +1535,9 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
         create("laptop", { route: "local", aaguid: BITWARDEN }, { ...trusted, laptopHints }).run,
       )
       expect(err).toMatchObject({
-        name: "PhoneRequiredError",
-        providerName: providerNameFor(BITWARDEN),
+        code: "passkey.phoneRequired",
+        data: { provider: providerNameFor(BITWARDEN), ...line },
       })
-      expect(err.message).toContain(line)
     }
   })
 
@@ -1603,8 +1546,8 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       create("laptop", { route: "local", aaguid: BITWARDEN }, { attachmentLabelTrusted: false })
         .run,
     )
-    expect(err).toMatchObject({ name: "PhoneRequiredError", providerName: undefined })
-    expect(err.message).toContain(line)
+    expect(err).toMatchObject({ code: "passkey.phoneRequired" })
+    expect(err.data).toEqual({ variant: "create", ...line })
   })
 
   it("ends the provider refusal with it on this computer's route and off it", async () => {
@@ -1613,8 +1556,7 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       ["cross-device", {}],
     ] as const) {
       const err = await refusal(create("laptop", { route, aaguid: BITWARDEN }, extra).run)
-      expect(err.name).toBe("UnsupportedProviderError")
-      expect(err.message).toContain(line)
+      expect(err).toMatchObject({ code: "passkey.providerUnsupported", data: line })
     }
   })
 
@@ -1623,7 +1565,7 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
     const refusedBy = (posture: DevicePosture, bitwarden: boolean) => {
       const ceremony = new FakePasskeyCeremony({ route: "local" })
       ceremony.create = async () => {
-        throw new RelatedOriginPasskeyError(browserError, { bitwarden })
+        throw relatedOrigin(browserError, { bitwarden })
       }
       return refusal(
         runPasskeyCreation(ceremony, {
@@ -1636,20 +1578,22 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
       )
     }
     const onLaptop = await refusedBy("laptop", true)
-    expect(onLaptop).toBeInstanceOf(RelatedOriginPasskeyError)
-    expect(onLaptop.message).toContain(line)
+    expect(onLaptop).toMatchObject({
+      code: "passkey.relatedOrigin",
+      data: { bitwarden: "true", ...line },
+    })
     expect(onLaptop.cause).toBe(browserError)
     expect(passkeyWritten(onLaptop)).toBe(false)
-    expect((await refusedBy("phone", true)).message).not.toContain(line)
-    expect((await refusedBy("laptop", false)).message).not.toContain(line)
+    expect(await refusedBy("phone", true)).not.toHaveProperty("data.advice")
+    expect(await refusedBy("laptop", false)).not.toHaveProperty("data.advice")
     answering(false)
-    expect((await refusedBy("laptop", true)).message).not.toContain(line)
+    expect(await refusedBy("laptop", true)).not.toHaveProperty("data.advice")
   })
 
   it("is not added on a phone", async () => {
     const err = await refusal(create("phone", { route: "local", aaguid: BITWARDEN }).run)
-    expect(err.name).toBe("UnsupportedProviderError")
-    expect(err.message).not.toContain(line)
+    expect(err.code).toBe("passkey.providerUnsupported")
+    expect(err).not.toHaveProperty("data.advice")
   })
 
   it.each([
@@ -1657,13 +1601,13 @@ describe("the line a Bitwarden answer's refusal adds on a laptop", () => {
     ["another manager's id answered", DASHLANE, true],
   ])("is not added where %s", async (_, aaguid, extension) => {
     answering(extension)
-    for (const [extra, name] of [
-      [trusted, "PhoneRequiredError"],
-      [{ localCreation: macChrome }, "UnsupportedProviderError"],
+    for (const [extra, code] of [
+      [trusted, "passkey.phoneRequired"],
+      [{ localCreation: macChrome }, "passkey.providerUnsupported"],
     ] as const) {
       const err = await refusal(create("laptop", { route: "local", aaguid }, extra).run)
-      expect(err.name).toBe(name)
-      expect(err.message).not.toContain(line)
+      expect(err.code).toBe(code)
+      expect(err).not.toHaveProperty("data.advice")
     }
   })
 })
@@ -1727,7 +1671,7 @@ describe("security keys at creation", () => {
         transports,
         backupEligible: false,
       })
-      await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+      await expect(run).rejects.toThrow(coded("passkey.deviceBound"))
     }
   })
 
@@ -1768,19 +1712,19 @@ describe("security keys at creation", () => {
         "laptop",
         trezor({ backupEligible: "unknown", createAuthData: false }),
       )
-      await expect(unattested.run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+      await expect(unattested.run).rejects.toThrow(coded("passkey.deviceBound"))
       for (const aaguid of [APPLE_ICLOUD_AAGUID, GPM_AAGUID]) {
         const { run } = create("laptop", trezor({ aaguid }))
-        await expect(run).rejects.toThrow(named("DeviceBoundPasskeyError"))
+        await expect(run).rejects.toThrow(coded("passkey.deviceBound"))
       }
       // A key's own id on an empty list is a phone to the class, so the manager gate refuses it.
       const yubikey = create("laptop", trezor({ aaguid: YUBIKEY_5_USB_A_AAGUID }))
-      await expect(yubikey.run).rejects.toThrow(named("UnsupportedProviderError"))
+      await expect(yubikey.run).rejects.toThrow(coded("passkey.providerUnsupported"))
     })
 
     it("gets the key's refusal when it returns no PRF on either ceremony", async () => {
       const { run } = create("laptop", trezor({ prfAtCreate: false, prfAtAssert: false }))
-      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+      await expect(run).rejects.toThrow(coded("passkey.securityKeyNoPrf"))
     })
   })
 
@@ -1814,45 +1758,45 @@ describe("security keys at creation", () => {
       const onThisComputer = { localCreation: { managers: ["gpm"] as const } }
       const refused: [FakeCeremonyOptions, DevicePosture, string, Parameters<typeof create>[2]?][] =
         [
-          [key({ prfAtCreate: false, prfAtAssert: false }), "phone", "SecurityKeyNoPrfError"],
+          [key({ prfAtCreate: false, prfAtAssert: false }), "phone", "passkey.securityKeyNoPrf"],
           // This computer's route: the manager the row leaves out, one that withheld its id, another
           // device answering, and an unsupported one.
           [
             { route: "local", aaguid: APPLE_ICLOUD_AAGUID },
             "laptop",
-            "LaptopPasskeyRefusedError",
+            "passkey.laptopRefused",
             onThisComputer,
           ],
-          [{ route: "local" }, "laptop", "LaptopPasskeyRefusedError", onThisComputer],
+          [{ route: "local" }, "laptop", "passkey.laptopRefused", onThisComputer],
           [
             { route: "cross-device", aaguid: GPM_AAGUID, transports: ["hybrid"] },
             "laptop",
-            "LaptopPasskeyRefusedError",
+            "passkey.laptopRefused",
             onThisComputer,
           ],
           [
             { route: "local", aaguid: BITWARDEN },
             "laptop",
-            "UnsupportedProviderError",
+            "passkey.providerUnsupported",
             onThisComputer,
           ],
-          [{ route: "local", prfAtCreate: false, prfAtAssert: false }, "phone", "NoPrfError"],
-          [{ route: "local", secondSlot: false }, "phone", "SingleSaltProviderError"],
+          [{ route: "local", prfAtCreate: false, prfAtAssert: false }, "phone", "passkey.noPrf"],
+          [{ route: "local", secondSlot: false }, "phone", "passkey.singleSalt"],
           [
             key({ backupEligible: "unknown", createAuthData: false }),
             "laptop",
-            "DeviceBoundPasskeyError",
+            "passkey.deviceBound",
           ],
-          [{ route: "local", aaguid: BITWARDEN }, "phone", "UnsupportedProviderError"],
+          [{ route: "local", aaguid: BITWARDEN }, "phone", "passkey.providerUnsupported"],
           // An unsupported security key, not just an unsupported manager.
-          [key({ aaguid: BITWARDEN }), "phone", "UnsupportedProviderError"],
-          [{ route: "cross-device" }, "phone", "LocalPasskeyRequiredError"],
+          [key({ aaguid: BITWARDEN }), "phone", "passkey.providerUnsupported"],
+          [{ route: "cross-device" }, "phone", "passkey.localPasskeyRequired"],
           [
             key({ assertAttachment: "platform", prfAtCreate: false }),
             "phone",
-            "SecurityKeyRequiredError",
+            "passkey.securityKeyRequired",
           ],
-          [{ route: "local" }, "laptop", "PhoneRequiredError"],
+          [{ route: "local" }, "laptop", "passkey.phoneRequired"],
           // A phone's answer the laptop mislabelled, corrected, then incomplete.
           [
             {
@@ -1864,21 +1808,21 @@ describe("security keys at creation", () => {
               prfAtCreate: false,
             },
             "laptop",
-            "IncompleteCreationError",
+            "passkey.creationIncomplete",
             { misreportsCrossDevice: true },
           ],
         ]
       // Built and awaited one at a time: a batch started up front leaves rejections unhandled.
-      for (const [fake, posture, name, extra] of refused) {
+      for (const [fake, posture, code, extra] of refused) {
         signalled = []
         const { ceremony, run } = create(posture, fake, extra)
         const err: unknown = await run.then(
           () => undefined,
           (e: unknown) => e,
         )
-        expect(err, name).toEqual(named(name))
-        expect(passkeyWritten(err), name).toBe(true)
-        expect(signalled, name).toEqual(askedFor(ceremony))
+        expect(err, code).toEqual(coded(code))
+        expect(passkeyWritten(err), code).toBe(true)
+        expect(signalled, code).toEqual(askedFor(ceremony))
       }
     })
 
@@ -2021,7 +1965,7 @@ describe("security keys at creation", () => {
           challenge: CHALLENGE,
           credentialIds: [made.created.credentialId],
         }),
-      ).rejects.toThrow(named("PhoneRequiredError"))
+      ).rejects.toThrow(coded("passkey.phoneRequired"))
       expect(signalled).toHaveLength(0)
     })
 
@@ -2031,7 +1975,7 @@ describe("security keys at creation", () => {
     ])("still refuses when %s", async (_, api) => {
       ;(globalThis as Record<string, unknown>).PublicKeyCredential = api
       const { run } = create("phone", key({ prfAtCreate: false, prfAtAssert: false }))
-      await expect(run).rejects.toThrow(named("SecurityKeyNoPrfError"))
+      await expect(run).rejects.toThrow(coded("passkey.securityKeyNoPrf"))
     })
 
     it("is made from one place in the package, called only by the creation drivers", () => {
@@ -2065,12 +2009,12 @@ describe("security keys at creation", () => {
     for (const posture of ["phone", "laptop"] as const) {
       const { run } = create(posture, key({ attachment: null }))
       await expect(run).rejects.toThrow(
-        expect.objectContaining({ name: expect.stringMatching(/RequiredError$/) }),
+        expect.objectContaining({ code: expect.stringMatching(/Required$/) }),
       )
     }
     // And the same on the chained half, where the class is already known to be a key.
     const chained = create("phone", key({ prfAtCreate: false, assertAttachment: null }))
-    await expect(chained.run).rejects.toThrow(named("SecurityKeyRequiredError"))
+    await expect(chained.run).rejects.toThrow(coded("passkey.securityKeyRequired"))
   })
 
   it.each([
@@ -2082,8 +2026,8 @@ describe("security keys at creation", () => {
     ],
   ] as const)("refuses a key %s with the key's own refusal", async (_, fake) => {
     await expect(create("laptop", fake).run).rejects.toMatchObject({
-      name: "UnsupportedProviderError",
-      kind: "security-key",
+      code: "passkey.providerUnsupported",
+      data: { kind: "security-key" },
     })
   })
 })
@@ -2159,7 +2103,7 @@ describe("the written mark", () => {
       })
     }
     const local = await rejection(assertion("laptop", { route: "local" }))
-    expect(local).toMatchObject({ name: "PhoneRequiredError" })
+    expect(local).toMatchObject({ code: "passkey.phoneRequired" })
     expect(passkeyWritten(local)).toBe(false)
 
     const raw = await assertion("phone", { route: "local", backupEligible: false })
@@ -2169,7 +2113,7 @@ describe("the written mark", () => {
     } catch (err) {
       bound = err
     }
-    expect(bound).toMatchObject({ name: "DeviceBoundPasskeyError" })
+    expect(bound).toMatchObject({ code: "passkey.deviceBound" })
     expect(passkeyWritten(bound)).toBe(false)
   })
 })
@@ -2293,10 +2237,9 @@ describe("runPasskeyAssertion", () => {
   it("laptop: a local answer is refused, after the observer saw it", async () => {
     const { result, phases } = await assertion("laptop", { route: "local" })
     // A sign-in keeps its own wording: its passkey already lives on a phone or a key.
-    await expect(result).rejects.toMatchObject({
-      name: "PhoneRequiredError",
-      message: new PhoneRequiredError().message,
-    })
+    await expect(result).rejects.toThrow(
+      expect.objectContaining({ code: "passkey.phoneRequired", data: {} }),
+    )
     expect(phases).toEqual(["asserted"])
   })
 
@@ -2382,7 +2325,7 @@ describe("runPasskeyAssertion", () => {
 
     it("refuses this device's answer where it is not", async () => {
       const { result } = await steered({ route: "local" }, false)
-      await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+      await expect(result).rejects.toThrow(coded("passkey.phoneRequired"))
     })
   })
 
@@ -2416,7 +2359,7 @@ describe("runPasskeyAssertion", () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(settled).toBe(false)
     release()
-    await expect(result).rejects.toThrow(named("PhoneRequiredError"))
+    await expect(result).rejects.toThrow(coded("passkey.phoneRequired"))
   })
 
   it("an observer that throws ends the assertion with its own error", async () => {

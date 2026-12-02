@@ -128,7 +128,7 @@ describe("trackBackupPasskeyAdd", () => {
   it("reports a refusal with the passkey that was refused and why", async () => {
     const loaded = await load()
     const error = await add(loaded, { route: "local", aaguid: WINDOWS_HELLO }).catch((e) => e)
-    expect(error).toBeInstanceOf(loaded.policy.BackupPasskeyRefusedError)
+    expect(error).toMatchObject({ code: "passkey.backupRefused" })
     expect(rows("backup_passkey_add")).toEqual([
       {
         outcome: "refused",
@@ -266,9 +266,7 @@ describe("backupPasskeyOutcomeFor", () => {
       "cancelled",
     )
     expect(telemetry.backupPasskeyOutcomeFor(new DOMException("x", "AbortError"))).toBe("cancelled")
-    expect(telemetry.backupPasskeyOutcomeFor(new policy.BackupPasskeyRefusedError("no-prf"))).toBe(
-      "refused",
-    )
+    expect(telemetry.backupPasskeyOutcomeFor(policy.backupRefused("no-prf"))).toBe("refused")
     expect(telemetry.backupPasskeyOutcomeFor(new Error("x"))).toBe("failed")
     expect(telemetry.backupPasskeyOutcomeFor("x")).toBe("failed")
   })

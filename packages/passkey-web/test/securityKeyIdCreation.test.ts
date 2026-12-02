@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest"
 import type { DevicePosture } from "../src/browser/devicePosture.js"
 import { runPasskeyCreation } from "../src/drivers.js"
-import { UnsupportedProviderError } from "../src/refusals/passkeyErrors.js"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "./support/fakePasskeyCeremony.js"
 
 /** The id a Ledger Nano S Plus reported in Firefox, refused before Ledger's ids were admitted. */
@@ -49,7 +48,7 @@ describe("a hardware wallet's key that reports its id", () => {
 
   it("is refused when its id is neither measured nor zero", async () => {
     const { run } = create("laptop", key(UNLISTED_KEY))
-    await expect(run).rejects.toBeInstanceOf(UnsupportedProviderError)
+    await expect(run).rejects.toMatchObject({ code: "passkey.providerUnsupported" })
   })
 
   it("is asked for an unstored passkey on a laptop only: a phone still requires a stored one", async () => {

@@ -202,26 +202,6 @@ export const LOCAL_MANAGER_AAGUIDS: Readonly<Record<LocalManager, readonly strin
   "proton": [PROTON_PASS_AAGUID],
 }
 
-/**
- * What the copy calls each of them, with what Google Password Manager needs first and where Proton
- * Pass can be reached: only the sheet's own option calls its extension.
- */
-export const LOCAL_MANAGER_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "Apple Passwords",
-  "gpm": "Google Password Manager (sign in to Chrome first)",
-  "windows_hello": WINDOWS_HELLO,
-  "1password": "1Password",
-  // Proposed copy, pending review.
-  "proton": `${PROTON_PASS} (its browser extension, where the sheet offers it)`,
-}
-
-/** "Apple Passwords or Google Password Manager (sign in to Chrome first)", for a sentence. */
-export function localManagersClause(managers: readonly LocalManager[]): string {
-  const names = managers.map((m) => LOCAL_MANAGER_NAMES[m])
-  if (names.length <= 1) return names[0] ?? "a supported password manager"
-  return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`
-}
-
 /** The manager a laptop may create on that reports this id, when one does. */
 export function localManagerFor(aaguid: string | undefined): LocalManager | undefined {
   const id = aaguid?.toLowerCase()

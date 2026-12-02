@@ -1,5 +1,6 @@
 /** The exit modal's flow: one exit from the registration's sign-in to its hash, and the sign-in it ends when the modal goes. */
 import type { Address, Hex } from "viem"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
 import {
   canManualRegistrationSweep,
   memoryStore,
@@ -8,6 +9,7 @@ import {
   WalletError,
   type L1ExitStage,
   type PasskeyAttempt,
+  type PasskeyRefusalState,
   type PlatformErrors,
   type RecoveryReason,
   type Session,
@@ -52,7 +54,7 @@ export interface DepositExitState {
   /** Why the last exit sent nothing: the wallet still holds a request, or the sweep was refused. */
   refused?: Error
   /** A passkey policy refused the registration's sign-in. */
-  refusal?: Error
+  refusal?: PasskeyRefusalState
   /** A recovery was started, so a sweep a later read clears is not offered over it. */
   recovering: boolean
   /** A sheet opened for recovery offers the sweep too, now that a read cleared what held it. */
@@ -64,7 +66,7 @@ export type DepositExitEvent =
   | { type: "progress"; progress: Pick<DepositExitState, "stage" | "submitUrl" | "notice"> }
   | { type: "done"; hash: Hex }
   /** Back to the form, saying why when the exit was refused. */
-  | { type: "stopped"; refused?: Error; refusal?: Error }
+  | { type: "stopped"; refused?: Error; refusal?: PasskeyRefusalState }
   /** The sheet stopped waiting on the wallet, which still holds the request. */
   | { type: "back" }
   /** A read found nothing holding the sweep. */
@@ -238,7 +240,11 @@ export function openDepositExitFlow(
         return
       const sweep = next === "sweep"
       actionFailed(platform.telemetry.event, sweep ? "deposit:self-sweep" : "deposit:recover", e)
-      if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
+      if (e instanceof WalletError && isPasskeyRefusal(e.code))
+        return dispatch({
+          type: "stopped",
+          refusal: { name: e.code, message: platform.errors.message(e) },
+        })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep
         ? "deposit:recovery"

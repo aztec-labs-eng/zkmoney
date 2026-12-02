@@ -108,13 +108,6 @@ export interface PasskeyTracker<P extends PasskeyTypes = PasskeyTypes> {
 /** How a backup passkey's sign-in that threw reads: cancelled, refused by the device, or failed. */
 export type BackupPasskeyFailure = "cancelled" | "refused" | "failed"
 
-/** A backup passkey the device refused, in the front's words. */
-export interface BackupPasskeyRefusal {
-  words: string
-  /** The words say where to delete the passkey the attempt left on the device. */
-  removalAdvice: boolean
-}
-
 /**
  * The front's passkey policy, which a ceremony gate asks before it holds a sheet, and how a
  * ceremony's failure reads. `P` names the policy's own terms, which the engine passes through
@@ -144,20 +137,12 @@ export interface PasskeyPolicy<
   }
   /** The user closed the passkey prompt, or it timed out, before it answered: nothing was signed. */
   isCancelled(error: unknown): boolean
-  /** The passkey policy refused the ceremony, in words the screen shows: nothing was signed. */
-  isRefusal(error: unknown): error is Error
   /** The front's passkey telemetry, which each passkey attempt begins with. */
   passkeyTelemetry: T
   /** How a backup passkey's sign-in that threw reads to the front's telemetry. */
   backupPasskeyOutcomeFor(error: unknown): BackupPasskeyFailure
   /** A passkey was saved on the device before the error: the account never lists it. */
   written(error: unknown): boolean
-  /** The device's refusal of a backup passkey, in the front's words; undefined for any other error. */
-  backupRefusal(error: unknown): BackupPasskeyRefusal | undefined
-  /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
-  securityKeyWithoutPrf(error: unknown): boolean
-  /** The backup passkey landed in the sign-up passkey's manager, which no retry moves it out of. */
-  sameManagerRefused(error: unknown): boolean
   /** A passkey's bytes as base64url, the form its records keep its id and handle in. */
   base64Url(bytes: Uint8Array): string
   /** Renames the passkey whose base64url `userHandle` names it under `rpId`, where its manager allows. */
@@ -181,16 +166,8 @@ export interface PasskeyPolicy<
   inAppRefusal(error: unknown): PasskeyRefusalState | undefined
   /** The browser refused before its prompt could open, which a very quick cancel reads the same as. */
   blockedPrompt(error: unknown): boolean
-  /** The laptop manager a creation refused for want of key material named; undefined otherwise. */
-  noPrfManager(error: unknown): string | undefined
-  /** The laptop refusal is Apple Passwords refusing on this computer, not a row withdrawn. */
-  appleRefusedHere(error: unknown): boolean
   /** The keys a sign-in asks the user to choose between before any prompt; none for one key. */
   keyChoices(keys: readonly SignInKey[]): SignInKeyChoice[] | undefined
-  /** The refusal when more than one candidate key was anchored: nothing was written. */
-  ambiguousPasskey(): Error
-  /** The refusal when no anchor named either candidate key: nothing was written. */
-  noWalletForPasskey(): Error
   /** The device holds no passkey the request named, so it offered none: nothing was signed. */
   noCredential(error: unknown): boolean
   /** This device signs up as a phone: its own passkey manager makes the passkey. */

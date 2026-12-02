@@ -1,13 +1,15 @@
 import { parseUnits } from "viem"
 import { REGISTRATION_SCHEDULE_DEFAULTS } from "@obsidion/core/constants"
 import {
-  BackupPasskeyRefusedError,
+  backupRefused,
   currentUserAgentInfoSync,
   laptopCreationFor,
-  NoPrfError,
+  noPrf,
   type LaptopCreation,
   type UserAgentInfo,
 } from "@obsidion/passkey-web"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../errors/catalog"
 import type { OnboardingMock as SignupMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import type { BrowserPasskey } from "../platform/browserPlatform"
 import {
@@ -60,8 +62,8 @@ const ON_KEY = { securityKey: true, deviceBound: true }
 /** A creation this computer refused for want of key material; the phone is in reach. */
 const refused = () =>
   ({
-    name: "NoPrfError",
-    message: new NoPrfError({ manager: "apple", localManagers: ["gpm"] }).message,
+    name: "passkey.noPrf",
+    message: errorMessage(noPrf({ manager: "apple", localManagers: ["gpm"] })),
     route: "this-device",
     reach: "ok",
     choice: "computer",
@@ -69,8 +71,8 @@ const refused = () =>
 
 /** A backup in a manager zk.money doesn't admit, as a Chrome profile's. */
 const providerRefused = () => ({
-  name: "UnsupportedProviderError",
-  message: new BackupPasskeyRefusedError("provider", { providerName: "Chrome" }).copy.fix,
+  name: "passkey.providerUnsupported",
+  message: errorCopy(backupRefused("provider", { providerName: "Chrome" }), "fix") ?? "",
 })
 
 const MOCKS = {

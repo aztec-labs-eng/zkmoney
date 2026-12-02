@@ -1,6 +1,6 @@
-/** Refusal rows per policy error, and the functions that pick copy for a device. */
+/** Refusal rows per policy refusal code, and the functions that pick copy for a device. */
+import type { PasskeyRefusalCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
-import * as errors from "../../src/refusals/passkeyErrors.js"
 import {
   PHONE_STEPS_COPY,
   REFUSAL_FALLBACK,
@@ -12,25 +12,25 @@ import {
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 
 describe("refusalFor", () => {
-  it("has a row for every policy error name and nothing else", () => {
-    const names = [
-      new errors.PhoneRequiredError(),
-      new errors.LocalPasskeyRequiredError(),
-      new errors.DeviceBoundPasskeyError(),
-      new errors.IncompleteCreationError(),
-      new errors.NoPrfError(),
-      new errors.SingleSaltProviderError(),
-      new errors.NoWalletForPasskeyError(),
-      new errors.PhoneUnreachableError(),
-      new errors.RotatedCredentialError(),
-      new errors.AmbiguousPasskeyError(),
-      new errors.UnsupportedProviderError("manager"),
-      new errors.LaptopPasskeyRefusedError("apple"),
-      new errors.SecurityKeyNoPrfError(),
-      new errors.SecurityKeyRequiredError(),
-      new errors.RelatedOriginPasskeyError(),
-    ].map((err) => err.name)
-    expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(names.sort())
+  it("has a row for every policy refusal code and nothing else", () => {
+    const codes: PasskeyRefusalCode[] = [
+      "passkey.phoneRequired",
+      "passkey.localPasskeyRequired",
+      "passkey.deviceBound",
+      "passkey.creationIncomplete",
+      "passkey.noPrf",
+      "passkey.singleSalt",
+      "passkey.noWallet",
+      "passkey.phoneUnreachable",
+      "passkey.credentialRotated",
+      "passkey.ambiguous",
+      "passkey.providerUnsupported",
+      "passkey.laptopRefused",
+      "passkey.securityKeyNoPrf",
+      "passkey.securityKeyRequired",
+      "passkey.relatedOrigin",
+    ]
+    expect(Object.keys(REFUSAL_ROWS).sort()).toEqual(codes.sort())
   })
 
   it("takes a consumer's rows for its own errors and lets them override shared ones", () => {
@@ -40,10 +40,12 @@ describe("refusalFor", () => {
       retry: true,
       message: "Create an account first.",
     }
-    const extra = { PasskeyMismatchError: mismatch, NoWalletForPasskeyError: noAccount }
+    const extra = { "PasskeyMismatchError": mismatch, "passkey.noWallet": noAccount }
     expect(refusalFor({ name: "PasskeyMismatchError" }, extra)).toBe(mismatch)
-    expect(refusalFor(new errors.NoWalletForPasskeyError(), extra)).toBe(noAccount)
-    expect(refusalFor(new errors.PhoneRequiredError(), extra)).toBe(REFUSAL_ROWS.PhoneRequiredError)
+    expect(refusalFor({ name: "passkey.noWallet" }, extra)).toBe(noAccount)
+    expect(refusalFor({ name: "passkey.phoneRequired" }, extra)).toBe(
+      REFUSAL_ROWS["passkey.phoneRequired"],
+    )
     expect(refusalFor({ name: "PasskeyMismatchError" })).toBe(REFUSAL_FALLBACK)
   })
 })
@@ -83,16 +85,5 @@ describe("macUpdateAdviceFor", () => {
         "Chrome/155.0.0.0 Safari/537.36",
     })
     expect(macUpdateAdviceFor(windows)).toBeUndefined()
-  })
-})
-
-describe("the phone refusal's wording", () => {
-  it("gives an unnamed sign-up its own advice, and a named provider the same on either ceremony", () => {
-    expect(new errors.PhoneRequiredError({ ceremony: "create" }).message).not.toBe(
-      new errors.PhoneRequiredError().message,
-    )
-    expect(
-      new errors.PhoneRequiredError({ ceremony: "create", providerName: "Bitwarden" }).message,
-    ).toBe(new errors.PhoneRequiredError({ providerName: "Bitwarden" }).message)
   })
 })

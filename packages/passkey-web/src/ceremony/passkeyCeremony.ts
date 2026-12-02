@@ -7,7 +7,7 @@
 
 import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
-import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passkeyErrors.js"
+import { markPasskeyWritten, relatedOrigin } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
@@ -728,7 +728,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
     typeof location !== "undefined" &&
     !isRpDomainSuffix(location.hostname, rpId)
   ) {
-    return new RelatedOriginPasskeyError(error, {
+    return relatedOrigin(error, {
       iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
       bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })

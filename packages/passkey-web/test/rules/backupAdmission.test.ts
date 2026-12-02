@@ -20,7 +20,7 @@ import {
   sameBackupManager,
   windowsHelloBackupWarning,
 } from "../../src/rules/backupAdmission.js"
-import { BackupPasskeyRefusedError } from "../../src/refusals/passkeyErrors.js"
+import { backupRefused } from "../../src/refusals/passkeyErrors.js"
 import { type OsFamily, parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import { PROTON_PASS as PROTON_PASS_NAME, WINDOWS_HELLO } from "../../src/rules/passkeyProviders.js"
 
@@ -277,7 +277,7 @@ describe("backupSignInFacts", () => {
   })
 })
 
-describe("BackupPasskeyRefusedError", () => {
+describe("backupRefused", () => {
   const iphone = parseUserAgent({
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, " +
@@ -293,19 +293,20 @@ describe("BackupPasskeyRefusedError", () => {
     })
 
   it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
-    const proton = (userAgent: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME, userAgent })
-        .message
-    const elsewhere = new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME })
-    expect(proton(iphone)).not.toBe(elsewhere.message)
-    expect(proton(windows())).toBe(elsewhere.message)
+    const proton = (userAgent?: ReturnType<typeof parseUserAgent>) =>
+      backupRefused("provider", { providerName: PROTON_PASS_NAME, userAgent }).data
+    const elsewhere = proton()
+    expect(elsewhere).toEqual({ kind: "provider", variant: "provider", provider: PROTON_PASS_NAME })
+    expect(proton(iphone)).toEqual({ ...elsewhere, variant: "providerProtonIos" })
+    expect(proton(windows())).toEqual(elsewhere)
   })
 
   it("tells Windows Hello on Windows 10 to use another manager, and otherwise to update", () => {
     const hello = (userAgent?: ReturnType<typeof parseUserAgent>) =>
-      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO, userAgent }).message
+      backupRefused("no-prf", { providerName: WINDOWS_HELLO, userAgent }).data?.variant
     const update = hello()
-    expect(hello(windows("10.0.0"))).not.toBe(update)
+    expect(update).toBe("noPrfWindowsHello")
+    expect(hello(windows("10.0.0"))).toBe("noPrfWindows10")
     for (const userAgent of [windows("19.0.0"), windows()]) {
       expect(hello(userAgent)).toBe(update)
     }

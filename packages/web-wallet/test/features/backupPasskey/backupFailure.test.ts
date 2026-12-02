@@ -3,7 +3,7 @@
 import { RotationFlowError, type BackupFundingOutcome, WalletError } from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
-  BackupPasskeyRefusedError,
+  backupRefused,
   markPasskeyWritten,
   parseUserAgent,
   PROTON_PASS,
@@ -27,6 +27,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
@@ -44,7 +45,7 @@ describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
     const kinds: [unknown, string][] = [
       [closed(), "declined"],
-      [new BackupPasskeyRefusedError("no-prf"), "refused"],
+      [backupRefused("no-prf"), "refused"],
       [new BackupCredentialIdLengthError(129), "credential-too-long"],
       [
         new AccountRecordMismatchError({ l2Address: "0x1", rollupVersion: 6n }, undefined),
@@ -115,7 +116,7 @@ describe("failureScreen", () => {
   })
 
   it("keeps the refusals and the recovery's own reads on the screen they came from", () => {
-    expect(screen(new BackupPasskeyRefusedError("provider"), "add")).toBe("failed")
+    expect(screen(backupRefused("provider"), "add")).toBe("failed")
     expect(screen(new BackupCredentialIdLengthError(129), "approve")).toBe("failed")
     expect(screen(new RotationFlowError("not-cancellable", "x"), "cancel")).toBe("inline")
     expect(screen(new RotationFlowError("funding-open", "x"), "fund")).toBe("inline")
@@ -157,19 +158,19 @@ describe("failureLine", () => {
 
   it("says why a passkey can't be a backup, in the refusal's own words", () => {
     for (const kind of BACKUP_REFUSAL_KINDS) {
-      const refusal = markPasskeyWritten(new BackupPasskeyRefusedError(kind))
-      if (refusal.removalAdvice) continue
-      expect(line(refusal)).toBe([refusal.message, panelCopy.leftoverPasskey].join(" "))
+      const refusal = markPasskeyWritten(backupRefused(kind))
+      if (errorCopy(refusal, "cleanup")) continue
+      expect(line(refusal)).toBe([errorCopy(refusal), panelCopy.leftoverPasskey].join(" "))
       expect(line(new LeftoverPasskeyError(refusal))).toBe(line(refusal))
     }
   })
 
   it("keeps a refusal's own removal advice instead of the leftover line", () => {
     for (const refusal of [
-      new BackupPasskeyRefusedError("no-prf", { providerName: WINDOWS_HELLO }),
-      new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
-      new BackupPasskeyRefusedError("key-no-prf"),
+      backupRefused("no-prf", { providerName: WINDOWS_HELLO }),
+      backupRefused("provider", { providerName: PROTON_PASS, userAgent: IPHONE }),
+      backupRefused("key-no-prf"),
     ])
-      expect(line(markPasskeyWritten(refusal))).toBe(refusal.message)
+      expect(line(markPasskeyWritten(refusal))).toBe(errorCopy(refusal))
   })
 })

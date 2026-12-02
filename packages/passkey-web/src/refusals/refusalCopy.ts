@@ -1,15 +1,7 @@
 import type { PasskeyHint } from "../ceremony/passkeyCeremony.js"
 import type { LocalManager } from "../rules/laptopCreation.js"
-import {
-  type PhoneReach,
-  MAC_FIREFOX_FLOOR,
-  MAC_SAFARI_FLOOR,
-} from "../browser/passkeyCapabilities.js"
-import {
-  type UserAgentInfo,
-  IOS_PASSKEY_FLOOR,
-  macosSyncedCopyReadsRight,
-} from "../browser/userAgentInfo.js"
+import type { PhoneReach } from "../browser/passkeyCapabilities.js"
+import { type UserAgentInfo, macosSyncedCopyReadsRight } from "../browser/userAgentInfo.js"
 
 export const UNSUPPORTED_BROWSER_MESSAGE =
   "This browser doesn't support passkeys, or the browser features the wallet needs with them. " +
@@ -26,25 +18,25 @@ export const UNSUPPORTED_BROWSER_MESSAGE =
  */
 export type RefusalRow = { title: string; retry: boolean; message?: string; openInBrowser?: true }
 
-/** One row per policy error, keyed by the error's stable name. */
+/** One row per policy refusal, keyed by its code. */
 export const REFUSAL_ROWS: Readonly<Record<string, RefusalRow>> = {
   // Named for both routes: a refusal is raised after the ceremony, where the browser's answer
   // about reaching a phone is no longer at hand, and both routes are open on every laptop.
-  RelatedOriginPasskeyError: { title: "Passkeys unavailable on this site", retry: false },
-  PhoneRequiredError: { title: "Use your phone or a security key", retry: true },
-  LocalPasskeyRequiredError: { title: "Use this phone or a security key", retry: true },
-  SecurityKeyRequiredError: { title: "Keep using the same security key", retry: true },
-  DeviceBoundPasskeyError: { title: "This passkey can't be backed up", retry: true },
-  IncompleteCreationError: { title: "This browser couldn't finish", retry: true },
-  NoPrfError: { title: "Try a different passkey manager", retry: true },
-  SecurityKeyNoPrfError: { title: "This device can't use that security key", retry: true },
-  SingleSaltProviderError: { title: "Try a different passkey manager", retry: true },
-  UnsupportedProviderError: { title: "That passkey provider isn't supported", retry: true },
-  LaptopPasskeyRefusedError: { title: "Save the passkey somewhere else", retry: true },
-  PhoneUnreachableError: { title: "Update this browser, or use Chrome", retry: false },
-  NoWalletForPasskeyError: { title: "No wallet for this passkey", retry: true },
-  RotatedCredentialError: { title: "This passkey's key changed", retry: false },
-  AmbiguousPasskeyError: { title: "Can't tell which wallet to open", retry: false },
+  "passkey.relatedOrigin": { title: "Passkeys unavailable on this site", retry: false },
+  "passkey.phoneRequired": { title: "Use your phone or a security key", retry: true },
+  "passkey.localPasskeyRequired": { title: "Use this phone or a security key", retry: true },
+  "passkey.securityKeyRequired": { title: "Keep using the same security key", retry: true },
+  "passkey.deviceBound": { title: "This passkey can't be backed up", retry: true },
+  "passkey.creationIncomplete": { title: "This browser couldn't finish", retry: true },
+  "passkey.noPrf": { title: "Try a different passkey manager", retry: true },
+  "passkey.securityKeyNoPrf": { title: "This device can't use that security key", retry: true },
+  "passkey.singleSalt": { title: "Try a different passkey manager", retry: true },
+  "passkey.providerUnsupported": { title: "That passkey provider isn't supported", retry: true },
+  "passkey.laptopRefused": { title: "Save the passkey somewhere else", retry: true },
+  "passkey.phoneUnreachable": { title: "Update this browser, or use Chrome", retry: false },
+  "passkey.noWallet": { title: "No wallet for this passkey", retry: true },
+  "passkey.credentialRotated": { title: "This passkey's key changed", retry: false },
+  "passkey.ambiguous": { title: "Can't tell which wallet to open", retry: false },
 }
 
 export const REFUSAL_FALLBACK: RefusalRow = { title: "Couldn't use this passkey", retry: true }
@@ -127,10 +119,13 @@ export const UPDATE_CHROME_COPY = {
   maybeAfter: " and open this page again, or use another browser.",
 } as const
 
-/** What a screen keeps of a refusal: the error's stable name and its own words. */
+/** What a screen keeps of a refusal: a refusal's code, or another error's stable name, and its words. */
 export type RefusalState = { name: string; message: string }
 
-/** The row for an error; a consumer's `extraRows` add rows for its own errors or replace shared ones. */
+/**
+ * The row for a kept refusal, by the code or name a screen keeps, never a thrown `WalletError`
+ * itself; a consumer's `extraRows` add rows for its own errors or replace shared ones.
+ */
 export function refusalFor(
   error: { name: string },
   extraRows?: Readonly<Record<string, RefusalRow>>,
@@ -283,17 +278,6 @@ export const PHONE_STEPS_COPY = {
  * (`chromeTip` of `gpm`).
  */
 export const CHROME_REFUSAL_COPY = "Or sign up in Chrome and save it in Google Password Manager."
-
-/** Ends a laptop's refusal of Samsung Pass over QR. */
-export const SAMSUNG_PASS_PHONE_COPY =
-  "To use Samsung Pass, open zk.money on your phone and sign up there."
-
-/**
- * Ends a laptop sign-up's refusal when Bitwarden's extension answered. Its excluded domains match
- * the exact host, so the line names the page's own.
- */
-export const bitwardenLineFor = (host: string): string =>
-  `To stop Bitwarden popping up here, add ${host} to Bitwarden's excluded domains, then try again.`
 
 /** How the sheet names each manager. */
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
@@ -572,17 +556,6 @@ type PhoneStepsCopy = typeof PHONE_STEPS_COPY | typeof PHONE_STEPS_COPY.noPhone
 export function stepsCopyFor(reach: PhoneReach): PhoneStepsCopy {
   return reach === "no-hybrid" ? PHONE_STEPS_COPY.noPhone : PHONE_STEPS_COPY
 }
-
-/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
-export const IOS_FLOOR_COPY =
-  `zk.money needs iOS ${IOS_PASSKEY_FLOOR} or later to use passkeys. Update iOS in Settings, or ` +
-  "use another device."
-
-/** The refusal for a Mac browser below the sign-up floor. Safari updates apart from macOS. */
-export const MAC_BROWSER_FLOOR_COPY =
-  `Signing up on a Mac needs Safari ${MAC_SAFARI_FLOOR} or later, or Firefox ${MAC_FIREFOX_FLOOR} ` +
-  "or later. Update this browser, or sign up in Chrome or on your phone. Safari updates are in " +
-  "System Settings > General > Software Update."
 
 /** Which wording the advice takes: `use` where 1Password's script answers the page's creation. */
 export type ExtensionAdvice = "use" | "install"

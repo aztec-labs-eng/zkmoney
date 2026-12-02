@@ -36,8 +36,8 @@ import { openSignInFlow } from "@obsidion/wallet-features/flows/onboarding/signI
 import { askRules } from "../../../app/askRules"
 import type { ConfirmError } from "@obsidion/wallet-features/flows/onboarding/signInTransition"
 
-/** The refusal for a passkey that opens no wallet: `NoWalletForPasskeyError`'s name. */
-const NO_WALLET = "NoWalletForPasskeyError"
+/** The refusal for a passkey that opens no wallet. */
+const NO_WALLET = "passkey.noWallet"
 
 /** The confirm step's line for why it refused the typed tag. */
 const confirmErrorText = (error: ConfirmError): string =>

@@ -392,7 +392,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "deposit_below_minimum",
     "note_sync_failed",
     "admission_unreachable",
-    // Passkey policy refusals on sign-in (analytics.ts POLICY_REFUSAL_CODES).
+    // Passkey policy refusals on sign-in (their report labels in wallet-features' errorCatalog.ts).
     "passkey_wrong_device",
     "passkey_device_bound",
     "passkey_no_wallet",

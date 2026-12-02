@@ -1,7 +1,6 @@
 import type { BackupSignInRoute, UnreadableRotationRow } from "@obsidion/front-core"
-import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
-  BackupPasskeyRefusedError,
   type BackupAddChoice,
   type BackupPasskeyFacts,
   BrowserPasskeyCeremony,
@@ -14,7 +13,6 @@ import {
   backupCreationFacts,
   currentUserAgentInfoSoon,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   providerSlugFor,
   windowsReleaseFromHints,
 } from "@obsidion/passkey-web"
@@ -59,7 +57,7 @@ export function backupPasskeyOutcomeFor(
     "unknown",
     () => {
       if (isPasskeyCancelled(error)) return "cancelled"
-      if (isPasskeyPolicyError(error)) return "refused"
+      if (error instanceof WalletError && isPasskeyRefusal(error.code)) return "refused"
       return "failed"
     },
     "failed",
@@ -89,7 +87,10 @@ function reportBackupPasskeyAdd(
         provider: facts?.provider ?? "unknown",
         device_bound: facts?.deviceBound,
         prf_at_create: facts?.prfAtCreate,
-        reason: error instanceof BackupPasskeyRefusedError ? error.kind : undefined,
+        reason:
+          error instanceof WalletError && error.code === "passkey.backupRefused"
+            ? error.data?.kind
+            : undefined,
         aaguid: otherAaguid(facts),
         windows_release: windowsRelease,
         choice: context?.choice,

@@ -103,10 +103,10 @@ function AppleFloorLine() {
 
 export const isPasskeyNotOffered = (error: unknown): boolean =>
   isPasskeyCancelled(error) || isNoCredentialError(error)
-/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed by name like the rest. */
+/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
-  "PasskeyMismatchError": { title: "This passkey opens a different account", retry: true },
+  "passkey.claimMismatch": { title: "This passkey opens a different account", retry: true },
   // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
   "NotAllowedError": { title: "The passkey prompt was closed", retry: true },
   // The screen writes the messages of the by-tag rows: they name the tag and the device.

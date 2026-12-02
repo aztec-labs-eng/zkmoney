@@ -23,7 +23,6 @@ import {
 const PASSKEY: BackupScreenPasskey = {
   isCancelled: () => false,
   written: () => false,
-  backupRefusal: () => undefined,
   providerName: () => undefined,
 }
 /** The funding the pay sent, `outcome` as the driver last read it. */

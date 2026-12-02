@@ -587,7 +587,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         failEntry(entry.action, "unknown")
         return refuse({ name: "error", message: copy.network })
       }
-      const e = platform.passkey.noWalletForPasskey()
+      const e = new WalletError("passkey.noWallet")
       failEntry(entry.action, failureCode(e))
       return refuse(refusalOf(platform, e, macHelpFor(platform, result.observed, true)))
     }

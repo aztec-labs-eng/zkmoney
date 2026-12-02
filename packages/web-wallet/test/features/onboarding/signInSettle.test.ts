@@ -8,9 +8,8 @@ import {
   type MismatchVerdict,
   WalletError,
 } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { phoneRequired } from "@obsidion/passkey-web"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
-import { PasskeyMismatchError } from "../../../src/platform/auth/passkeyMismatch"
 import {
   classifyEntryFailure,
   pinnedMiss,
@@ -62,15 +61,15 @@ describe("classifyEntryFailure", () => {
     ],
     [
       "a pinned answer from another account's passkey",
-      () => new PasskeyMismatchError(),
+      () => new WalletError("passkey.claimMismatch"),
       "pinned",
-      { code: "passkey_wrong_credential", refusal: { name: "PasskeyMismatchError" } },
+      { code: "passkey_wrong_credential", refusal: { name: "passkey.claimMismatch" } },
     ],
     [
       "a policy refusal",
-      () => new PhoneRequiredError(),
+      () => phoneRequired(),
       "pinned",
-      { code: "passkey_wrong_device", refusal: { name: "PhoneRequiredError" } },
+      { code: "passkey_wrong_device", refusal: { name: "passkey.phoneRequired" } },
     ],
     [
       "a backup envelope that did not open",

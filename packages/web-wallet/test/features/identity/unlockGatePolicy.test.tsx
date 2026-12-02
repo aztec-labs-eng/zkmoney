@@ -228,12 +228,10 @@ describe("UnlockGate", () => {
     const backupCard = () => card("Unlock with the backup passkey")
 
     it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
-      const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+      const { phoneRequired } = await import("@obsidion/passkey-web")
       await seedWallet(true)
       h.wallet = new FakeWallet()
-      h.unlock
-        .mockRejectedValueOnce(new PhoneRequiredError())
-        .mockRejectedValueOnce(new PhoneRequiredError())
+      h.unlock.mockRejectedValueOnce(phoneRequired()).mockRejectedValueOnce(phoneRequired())
       await render()
       // The wallet's keys as cards in place of the unlock button; the session's key was last used.
       expect(unlockButton()).toBeUndefined()
@@ -393,12 +391,12 @@ describe("UnlockGate", () => {
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    const { phoneRequired } = await import("@obsidion/passkey-web")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+    h.unlock.mockRejectedValueOnce(phoneRequired())
     await render()
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneRequiredError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.phoneRequired")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
 

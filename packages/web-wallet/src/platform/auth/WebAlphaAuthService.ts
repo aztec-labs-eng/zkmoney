@@ -1,7 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { PASSKEY_RP_NAME } from "@obsidion/core/constants"
 import type { SignInRoute } from "@obsidion/core/types"
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, isPasskeyRefusal } from "@obsidion/core/errors"
 import {
   DOMAIN_SEPARATORS,
   answeringKey,
@@ -28,6 +28,7 @@ import {
   within,
 } from "@obsidion/front-core"
 import {
+  appleRefusedHere,
   type BackupAddChoice,
   BrowserPasskeyCeremony,
   type CeremonyObserver,
@@ -35,7 +36,6 @@ import {
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
   type LocalManager,
-  LaptopPasskeyRefusedError,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -43,7 +43,6 @@ import {
   type PasskeyRequestScope,
   type PhoneReach,
   type PrfCandidates,
-  RotatedCredentialError,
   type SignUpChoice,
   type UserAgentInfo,
   appleKeyAtCreation,
@@ -58,7 +57,6 @@ import {
   currentUserAgentInfoSoon,
   impliedKeyTransports,
   isPasskeyCancelled,
-  isPasskeyPolicyError,
   isPhysicalOnly,
   preferredSlot,
   recordPasskeyEnvironment,
@@ -724,7 +722,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private async openingRecord(credentialId: string): Promise<RecoveryMetadata | undefined> {
     const record = await this.identityMap.get(credentialId)
     if (record && (!opensWallet(record) || !memberOf(setOf(record), record.pubkey))) {
-      throw new RotatedCredentialError()
+      throw new WalletError("passkey.credentialRotated")
     }
     return record
   }
@@ -1205,7 +1203,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       ? countingLocalRefusals(this.database, creating)
       : creating
     ).catch((err: unknown) => {
-      if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true
+      if (err instanceof WalletError && appleRefusedHere(err)) this.appleRefused = true
       throw err
     })
     const secretKey = deriveMskFromPrfOutput(prfOutput)
@@ -1608,7 +1606,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       if (backupFacts && !(err instanceof WalletError && err.code === "passkey.envelopeUnopened")) {
         const facts = recovered?.backupFacts ?? backupFacts
         if (isPasskeyCancelled(err)) noteBackupSignIn(this.analytics, "cancelled", facts)
-        else if (isPasskeyPolicyError(err)) noteBackupSignIn(this.analytics, "refused", facts)
+        else if (err instanceof WalletError && isPasskeyRefusal(err.code))
+          noteBackupSignIn(this.analytics, "refused", facts)
         else noteBackupSignIn(this.analytics, "failed", facts)
       }
       throw err
@@ -1667,15 +1666,23 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     return judgedMismatch(err, this.mismatchVerdict(recovered), recovered.observed)
   }
 
-  /** Attach which device answered to an early refusal so the screen can diagnose it. */
+  /** Attach which device answered to an early refusal's data so the screen can diagnose it. */
   private withObservation(
     err: unknown,
     assertion: PasskeyAssertResult,
     steered = false,
     record?: RecoveryMetadata,
   ): unknown {
-    const observed = this.observationOf(assertion, steered, record)
-    return typeof err === "object" && err ? Object.assign(err, { observed }) : err
+    if (!(err instanceof WalletError)) return err
+    const { attachment, recordAaguid } = this.observationOf(assertion, steered, record)
+    return new WalletError(err.code, err.detail, {
+      cause: err,
+      data: {
+        ...err.data,
+        ...(attachment && { attachment }),
+        ...(recordAaguid && { recordAaguid }),
+      },
+    })
   }
 
   /**
@@ -1715,7 +1722,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     if (record?.backup) {
       // The record's envelope names the key; the backup gate does not apply to a key that opens one.
       const pubkeyCandidates = await candidatePubkeys(assertion)
-      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey)))
+        throw new WalletError("passkey.credentialRotated")
       const { account, envelope } = envelopeOf(record.backup)
       const route = asked?.unlock ? "unlock" : "enter"
       const opened = await this.openedCandidate(
@@ -1749,7 +1757,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const userHandle = decodeUserHandle(assertion.userHandle)
     if (record) {
       // A record whose key the signature cannot have come from is another credential's.
-      if (!pubkeyCandidates.includes(normalKey(record.pubkey))) throw new RotatedCredentialError()
+      if (!pubkeyCandidates.includes(normalKey(record.pubkey)))
+        throw new WalletError("passkey.credentialRotated")
       return this.recovered({
         assertion,
         candidates,

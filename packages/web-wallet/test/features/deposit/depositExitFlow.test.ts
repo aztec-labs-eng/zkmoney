@@ -14,7 +14,7 @@ import {
   type SipaDeposit,
   type SipaProcessingState,
 } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { phoneRequired } from "@obsidion/passkey-web"
 import type { ErrorModalPayload } from "../../../src/errors/errorModal"
 import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
@@ -268,19 +268,22 @@ describe("a registration-backed deposit", () => {
 
   it("keeps a passkey policy's refusal on the sheet, never the report modal", async () => {
     await registration()
-    const refusal = new PhoneRequiredError()
+    const refusal = phoneRequired()
     const { flow } = world({
       inputs: { registered: true },
       exits: { signIn: () => Promise.reject(refusal) },
     })
     await flow.run("sweep")
-    expect(flow.state.get()).toMatchObject({ phase: "form", refusal })
+    expect(flow.state.get()).toMatchObject({
+      phase: "form",
+      refusal: { name: "passkey.phoneRequired", message: errorMessage(refusal) },
+    })
     expect(reported).toEqual([])
   })
 
   it("keeps a passkey policy's refusal when a later exit finds the wallet holding a request", async () => {
     await registration()
-    const refusal = new PhoneRequiredError()
+    const refusal = phoneRequired()
     const { flow, session } = world({
       inputs: { registered: true },
       exits: { signIn: () => Promise.reject(refusal) },
@@ -290,7 +293,10 @@ describe("a registration-backed deposit", () => {
     session.page.walletPrompt.cancel()
     await flow.run("sweep")
     expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
-    expect(flow.state.get().refusal).toBe(refusal)
+    expect(flow.state.get().refusal).toEqual({
+      name: "passkey.phoneRequired",
+      message: errorMessage(refusal),
+    })
   })
 
   it("stops before the passkey when the registration settled while the sheet was open", async () => {

@@ -7,7 +7,7 @@ import {
   judgedMismatch,
   WalletError,
 } from "@obsidion/front-core"
-import { DeviceBoundPasskeyError, PhoneRequiredError } from "@obsidion/passkey-web"
+import { deviceBound, phoneRequired } from "@obsidion/passkey-web"
 import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 import { missDiagnosisCard } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { BY_TAG_FAILURE_CODES } from "@obsidion/wallet-features/flows/onboarding/findPasskeyByTag"
@@ -44,18 +44,18 @@ const toClaim = (navigate: { mock: { calls: unknown[][] } }) =>
 describe("a refusal or a failed read", () => {
   it("a policy refusal stays on /enter, unreported, and its retry runs the sign-in again", async () => {
     const { flow, io, navigate, failures, start } = await open("", { start: false })
-    io.enterWithPasskey.mockRejectedValueOnce(new PhoneRequiredError())
+    io.enterWithPasskey.mockRejectedValueOnce(phoneRequired())
     await start()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("PhoneRequiredError")
+    expect(refusal?.name).toBe("passkey.phoneRequired")
     expect(flow.retryable(refusal!)).toBe(true)
     expect(io.report).not.toHaveBeenCalled()
     expect(failures()).toEqual([["enter", "passkey_wrong_device"]])
-    io.enterWithPasskey.mockRejectedValueOnce(new DeviceBoundPasskeyError())
+    io.enterWithPasskey.mockRejectedValueOnce(deviceBound())
     flow.rerun()
     await flush()
     expect(io.enterWithPasskey).toHaveBeenCalledTimes(2)
-    expect(flow.state.get().refusal?.name).toBe("DeviceBoundPasskeyError")
+    expect(flow.state.get().refusal?.name).toBe("passkey.deviceBound")
     expect(toClaim(navigate)).toBe(false)
   })
 
@@ -78,7 +78,7 @@ describe("a refusal or a failed read", () => {
     io.enterWithPasskey.mockResolvedValueOnce({ entered: false, reason: "unknown" })
     await start()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("NoWalletForPasskeyError")
+    expect(refusal?.name).toBe("passkey.noWallet")
     expect(flow.retryable(refusal!)).toBe(false)
     flow.back()
     await flush()
@@ -262,10 +262,10 @@ describe("the chooser", () => {
     io.enterWithPasskey.mockResolvedValueOnce(confirmResult())
     await start()
     flow.back()
-    io.enterWithPasskey.mockRejectedValueOnce(new PhoneRequiredError())
+    io.enterWithPasskey.mockRejectedValueOnce(phoneRequired())
     flow.showPasskeys()
     await flush()
-    expect(flow.state.get().refusal?.name).toBe("PhoneRequiredError")
+    expect(flow.state.get().refusal?.name).toBe("passkey.phoneRequired")
     io.enterWithPasskey.mockRejectedValueOnce(closed())
     flow.rerun()
     await flush()
@@ -311,7 +311,7 @@ describe("on a Mac", () => {
     flow.showPasskeys()
     await flush()
     expect(flow.state.get().refusal).toMatchObject({
-      name: "NoWalletForPasskeyError",
+      name: "passkey.noWallet",
       macPhone: true,
       macUpdate: true,
     })
@@ -333,7 +333,7 @@ describe("on a Mac", () => {
     await flush()
     expect(phone(opened)).toBeUndefined()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("NoWalletForPasskeyError")
+    expect(refusal?.name).toBe("passkey.noWallet")
     expect(refusal?.macPhone).toBeUndefined()
     expect(refusal?.macUpdate).toBeUndefined()
   })

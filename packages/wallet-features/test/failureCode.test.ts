@@ -89,8 +89,9 @@ describe("failureCode", () => {
 
   it("gives a creation the browser mislabelled and left incomplete its own code", () => {
     // Its own bucket, so the Safari cohort is not folded into the provider refusals.
-    const err = new Error("This browser didn't return everything the wallet needs from your phone.")
-    err.name = "IncompleteCreationError"
+    const err = new WalletError("passkey.creationIncomplete", undefined, {
+      data: { kind: "mislabelled" },
+    })
     expect(failureCode(err)).toBe("passkey_incomplete_creation")
   })
 

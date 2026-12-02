@@ -150,8 +150,7 @@ export type PasskeyAttemptHandle = {
 export type PasskeyTelemetryOptions = {
   /** The front's transport. Called synchronously; whatever it throws or rejects is logged. */
   send: (props: PasskeyCeremonyProps) => void
-  /** The front's own error names and tests, tried after the policy's. */
-  extraNames?: Readonly<Record<string, PasskeyClassification>>
+  /** The front's own error tests, tried after the policy's. */
   extraPredicates?: readonly PasskeyErrorPredicate[]
   now?: () => number
   /** The full environment, Client Hints included; read once, when the tracker is created. */
@@ -345,7 +344,6 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
       classifyPasskeyError(error, {
         issued: issuedCalls(attempt).length > 0,
         answered: attempt.firstAnswered !== undefined,
-        extraNames: options.extraNames,
         extraPredicates: options.extraPredicates,
       }),
     errorName: passkeyErrorNameFor(error),

@@ -18,7 +18,8 @@ import {
 } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { GateStep } from "../../identity/PhoneSteps"
 import { PasskeyRefusal, type RefusalState } from "../../identity/PasskeyRefusal"
-import { isPasskeyCancelled, isPasskeyPolicyError } from "@obsidion/passkey-web"
+import { isPasskeyRefusal } from "@obsidion/core/errors"
+import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
@@ -83,7 +84,8 @@ export function RegistrationRefundAction({
       else setDeposit(await session.registrationRecovery.prepare(record, obsidionWallet.networkId))
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
-      if (isPasskeyPolicyError(err)) setRefusal({ name: err.name, message: errorMessage(err) })
+      if (err instanceof WalletError && isPasskeyRefusal(err.code))
+        setRefusal({ name: err.code, message: errorMessage(err) })
       else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)
