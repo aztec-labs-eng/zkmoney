@@ -8,8 +8,10 @@ import {
   fixed,
   fundingLocalId,
   linkIdFor,
+  loadRecords,
   memoryStore,
   persistedRotation,
+  type HoldingPrice,
   type MoveAttempt,
   type PaylinkRecord,
   type Session,
@@ -43,6 +45,7 @@ import {
   type BackupFlowReads,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { UpgradeStatus } from "@obsidion/wallet-features/migration/upgradeState"
+import copy from "@obsidion/wallet-features/operations/operation.copy"
 import {
   creatorLinkFor,
   recoverSponsoredLink,
@@ -52,6 +55,7 @@ import {
   buildBackupAddDeps,
   buildBackupFlowDeps,
 } from "../../src/app/backupPasskeyRuntime"
+import { fmt } from "../../src/lib/fmt"
 
 // What the flow's dependencies read off the session and the other services, set per test.
 const fakes = {
@@ -79,6 +83,8 @@ const fakes = {
   envFactory: `0x${"af".repeat(20)}`,
   generations: vi.fn(),
   savings: Promise.resolve(undefined) as Promise<unknown>,
+  /** Savings' share price; unread while unset. */
+  price: undefined as HoldingPrice | undefined,
   readSpendShape: vi.fn(),
   prepareBackupRotation: vi.fn(),
   fundingAmount: vi.fn(),
@@ -149,6 +155,10 @@ const READS = fakeReads({
   holdings: async () => {
     const savings = (await fakes.savings) as { l2Token: string } | undefined
     return savings ? holdingsOf(savings) : holdingsOf()
+  },
+  holdingPrice: async () => {
+    if (!fakes.price) throw new Error("price unread")
+    return fakes.price
   },
 })
 
@@ -438,12 +448,10 @@ describe("the move's send", () => {
       createObsidionAccount: async () => ({ getAddress: () => ({ toString: () => source }) }),
       node: {},
     } as unknown as ObsidionWallet
+    const session = sessionWith(undefined, wallet)
     return {
-      deps: await buildBackupFlowDeps({
-        reads: FLOW_READS,
-        owner: RECORD_OWNER,
-        session: sessionWith(undefined, wallet),
-      }),
+      deps: await buildBackupFlowDeps({ reads: FLOW_READS, owner: RECORD_OWNER, session }),
+      session,
       wallet,
       contractService,
     }
@@ -468,6 +476,29 @@ describe("the move's send", () => {
       expect(signalOf?.()).toBeUndefined()
     } finally {
       h.auth.providerFor = providerFor
+    }
+  })
+
+  it("names a send of Savings' shares on its Operation by their dollars at the holding's price", async () => {
+    fakes.savings = Promise.resolve({ l2Token: SAVINGS_TOKEN })
+    fakes.price = {
+      sharePrice: (107n * DAI) / 100n,
+      shareDecimals: 18,
+      shareSymbol: "sUSDS",
+      assetDecimals: 18,
+      assetSymbol: "USDS",
+      readAt: 0,
+    }
+    try {
+      const { deps, session } = await moveDeps()
+      await deps.move.send({ token: SAVINGS_TOKEN, amount: (100n * DAI).toString() }, attempt())
+      const op = (await loadRecords(session.operations.view)).find(
+        (r) => r.operationId === "op-move",
+      )
+      expect(op?.summary).toBe(fmt(copy.moves.toNewAccount, { amount: "$107.00" }))
+    } finally {
+      fakes.savings = Promise.resolve(undefined)
+      fakes.price = undefined
     }
   })
 })

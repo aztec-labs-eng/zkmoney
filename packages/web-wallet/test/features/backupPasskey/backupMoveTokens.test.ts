@@ -94,9 +94,12 @@ describe("moveValue", () => {
     expect(await moveValue(reads, "0xsavings", 100n * DAI)).toBe(107n * DAI)
   })
 
-  it("is nothing for shares whose price does not read", async () => {
-    h.holdings = Promise.resolve(holdingsOf(SAVINGS))
-    h.price = undefined
+  it.each([
+    ["whose price does not read", SAVINGS, undefined],
+    ["no holding of the deployment issues", { l2Token: "0xother" }, price],
+  ])("is nothing for shares %s", async (_, held, read) => {
+    h.holdings = Promise.resolve(holdingsOf(held))
+    h.price = read
     expect(await moveValue(reads, "0xsavings", 100n * DAI)).toBeUndefined()
   })
 })
@@ -106,6 +109,12 @@ describe("moveSummary", () => {
     expect(moveSummary(107n * DAI)).toBe(fmt(copy.moves.toNewAccount, { amount: "$107.00" }))
     expect(moveSummary(undefined, "fromPreviousAccount")).toBe(
       fmt(copy.moves.fromPreviousAccount, { amount: moveCopy.savings }),
+    )
+  })
+
+  it("drops the cents' fraction, as the Savings balance does", () => {
+    expect(moveSummary((25_999n * DAI) / 1000n)).toBe(
+      fmt(copy.moves.toNewAccount, { amount: "$25.99" }),
     )
   })
 })
