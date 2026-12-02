@@ -1909,7 +1909,8 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "followed", account: rec.account })
     if (step !== "pending" || !rec || mock || entryFailed) return
     // An owed record that needs no check is the deposit screen's: Home opens its sheet.
-    if (!fromPaylink && selectDepositEntry(session.owedRegistration.get(), rec)) {
+    const entered = session.identity.get().value !== null
+    if (!fromPaylink && selectDepositEntry(session.owedRegistration.get(), rec, entered)) {
       if (deposited === rec.sipaAddress) return
       deposited = rec.sipaAddress
       markAttempts("superseded")

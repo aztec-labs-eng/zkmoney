@@ -6,6 +6,7 @@ import {
   peekTicketSignup,
   stashTicketSignup,
 } from "@obsidion/front-core"
+import type { PendingRegistrationRecord } from "@obsidion/front-core"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testCore } from "../../support/page"
@@ -217,15 +218,24 @@ describe("the signup's lifecycle", () => {
 })
 
 describe("the pending step's exits", () => {
-  const account = async (msk: string | null = "0x01") => {
+  const account = async (
+    msk: string | null = "0x01",
+    terms?: PendingRegistrationRecord["terms"],
+  ) => {
     await writeDeviceKeys(testCore().database, { storageId: "a1", msk })
-    const record = pendingRecord({ phase: "awaiting_deposit" })
+    const record = pendingRecord({ phase: "awaiting_deposit", terms })
     await seedRegistration(record)
     return record
   }
 
   it("wakes the session to name a funded record's tag, then enters once", async () => {
-    const record = await account()
+    // A ticket sign-up waits on the pending step while its link's claim funds it.
+    const record = await account("0x01", {
+      deadline: 9_999_999_999,
+      proverTip: "0",
+      paylinkFunded: true,
+      paylinkId: "link-1",
+    })
     const { flow, navigate, session } = await open()
     const wake = vi.spyOn(session, "wake")
     expect(flow.state.get().step).toBe("pending")
@@ -564,5 +574,33 @@ describe("a past user's own tag", () => {
     flow.activateAccount()
     await vi.waitFor(() => expect(io.claimTag).toHaveBeenCalledOnce())
     expect(session.pastUser.state.get().verified).toMatchObject({ tag: "first", spent: true })
+  })
+})
+
+describe("an open record that owes its deposit", () => {
+  const LIVE = { deadline: 9_999_999_999, proverTip: "0" }
+
+  it("leaves the pending step for the deposit sheet's way in", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(pendingRecord({ terms: LIVE }))
+    const { flow, navigate } = await open()
+    // No passkey opened it here: sign-in brings its key back and lands on the sheet.
+    await vi.waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/enter?handle=taga", { replace: true }),
+    )
+    expect(navigate.mock.calls.flat().join()).not.toContain("/claim")
+    expect(flow.state.get().step).not.toBe("invite")
+  })
+
+  it("keeps a ticket sign-up's record on the pending step, whose claim funds it", async () => {
+    await writeDeviceKeys(testCore().database, { storageId: "a1", msk: "0x01" })
+    await seedRegistration(
+      pendingRecord({ terms: { ...LIVE, paylinkFunded: true, paylinkId: "link-1" } }),
+    )
+    const { flow, navigate, session } = await open()
+    await flush()
+    expect(flow.state.get().step).toBe("pending")
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
   })
 })

@@ -331,7 +331,9 @@ export function OnboardingScreen({
   // An owed record that needs no check goes to Home's deposit sheet: the step holds a loader until
   // it does, and until the record's stage says which way it goes.
   const toDeposit =
-    useStore(rendered.owedRegistration, (owed) => selectDepositEntry(owed, record)) && !fromPaylink
+    useStore(rendered.owedRegistration, (owed) =>
+      selectDepositEntry(owed, record, identityView.value !== null),
+    ) && !fromPaylink
   const pendingHeld = !mock && record !== null && (stage === undefined || toDeposit)
   // A capacity blocker on the address outranks "being processed", in the words its stated reason uses.
   const { shown: sweepHold } = useSipaProcessing(rendered, record?.sipaAddress)

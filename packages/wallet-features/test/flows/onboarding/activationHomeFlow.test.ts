@@ -150,7 +150,10 @@ describe("Home's deposit step", () => {
 
   it.each([
     ["Activate", (flow: { activate(): void }) => flow.activate()],
-    ["any other way in, such as Home's Deposit or /claim", (_: unknown, request: { set(on: boolean): void }) => request.set(true)],
+    [
+      "any other way in, such as Home's Deposit or /claim",
+      (_: unknown, request: { set(on: boolean): void }) => request.set(true),
+    ],
   ])("makes the tag final when %s asks for the sheet", async (_, ask) => {
     const { flow, request, session } = open(false, "/", [chosen])
     flow.start(new AbortController().signal)
@@ -180,7 +183,9 @@ describe("Home's deposit step", () => {
       const { flow, request, report } = open(handed, "/", [quoted(1_000)])
       flow.start(new AbortController().signal)
       if (!handed) flow.activate()
-      await vi.waitFor(() => expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }))
+      await vi.waitFor(() =>
+        expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }),
+      )
       expect(request.get()).toBe(false)
       expect(report).toHaveBeenCalledOnce()
     },

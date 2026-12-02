@@ -61,14 +61,18 @@ export function owedRegistration(
 
 /**
  * The way into `record` is the deposit screen's sheet: it is the owed registration and needs no
- * check. Every other open record is the pending step's to resolve.
+ * check. Before the wallet is `entered` nothing is owed yet, so a record awaiting its deposit enters
+ * it, and a check it needs shows there. A ticket sign-up's link funds it on the pending step, which
+ * resolves every other open record too.
  */
 export function selectDepositEntry(
   owed: OwedRegistration | null,
-  record: Pick<PendingRegistrationRecord, "sipaAddress"> | null,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "phase" | "terms"> | null,
+  entered: boolean,
 ): boolean {
+  if (record === null) return false
+  if (!entered) return record.phase === "awaiting_deposit" && !isTicketSignup(record.terms)
   return (
-    record !== null &&
     owed?.needsCheck === false &&
     owed.record.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
   )
@@ -91,7 +95,14 @@ export function owedRegistrationStore(
   const { registrations, sipaDeposits, withdrawals, identity, page, registrationAsk } = own
   const rules = page.platform.registrationAsks.admissionRules
   return derived(
-    [registrations.view, sipaDeposits.view, withdrawals.list, identity, page.wallClock, registrationAsk],
+    [
+      registrations.view,
+      sipaDeposits.view,
+      withdrawals.list,
+      identity,
+      page.wallClock,
+      registrationAsk,
+    ],
     ({ records }, deposits, _list, _identity, now, facts) => {
       const record = owedRecord(openRegistration(own))
       if (!record) return null

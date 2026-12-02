@@ -2,12 +2,16 @@
  * The owed registration runs headless over what its hooks read: only a record still owed its
  * deposit is owed, and the deposit screen hands it to the pending step's check only while it needs
  * attention: a ticket signup funds it, its publish stalled, an admitting deposit reached a funded
- * record, a refund took the deposit back, or paused registrations price nothing to ask. A lapsed quote or one signed without a schedule stays
- * the deposit screen's.
+ * record, a refund took the deposit back, or paused registrations price nothing to ask. A lapsed
+ * quote or one signed without a schedule stays the deposit screen's.
  */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
-import { owedRecord, owedRegistration } from "../../../src/flows/registration/owedRegistration"
+import {
+  owedRecord,
+  owedRegistration,
+  selectDepositEntry,
+} from "../../../src/flows/registration/owedRegistration"
 
 const NOW_MS = 1_000_000
 const record = { phase: "awaiting_deposit" } as PendingRegistrationRecord
@@ -65,5 +69,39 @@ describe("owedRegistration", () => {
     expect(owedRegistration(record, { ...reads, ...over })).toMatchObject({
       needsCheck: true,
     })
+  })
+})
+
+describe("selectDepositEntry", () => {
+  const open = { ...record, sipaAddress: "0xAbC" } as PendingRegistrationRecord
+  const owed = (needsCheck: boolean) => ({ record: open, needsCheck })
+
+  it("is the deposit sheet's for the owed record that needs no check", () => {
+    expect(selectDepositEntry(owed(false), { ...open, sipaAddress: "0xabc" }, true)).toBe(true)
+  })
+
+  it.each([
+    ["a record that needs a check", owed(true), open],
+    ["nothing owed yet", null, open],
+    ["another record", owed(false), { ...open, sipaAddress: "0xdef" }],
+    ["no record", owed(false), null],
+  ])("is the pending step's for %s", (_, o, r) => {
+    expect(selectDepositEntry(o, r, true)).toBe(false)
+  })
+
+  it("enters the wallet first for a record awaiting its deposit", () => {
+    expect(selectDepositEntry(null, open, false)).toBe(true)
+  })
+
+  it.each([
+    [
+      "a ticket sign-up, whose link funds it",
+      { terms: terms({ paylinkFunded: true, paylinkId: "l" }) },
+    ],
+    ["a record past its deposit", { phase: "funded" }],
+  ])("keeps %s on the pending step before the wallet is entered", (_, over) => {
+    expect(selectDepositEntry(null, { ...open, ...over } as PendingRegistrationRecord, false)).toBe(
+      false,
+    )
   })
 })

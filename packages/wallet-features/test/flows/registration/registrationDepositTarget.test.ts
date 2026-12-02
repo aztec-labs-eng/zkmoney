@@ -127,6 +127,7 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
     sipaDeposits,
     withdrawals,
     registrationRecovery: { refunded: () => false },
+    registrationAsk: facts,
     page,
   })
   const target = registrationDepositTarget({
@@ -140,12 +141,12 @@ async function world(over: Partial<PendingRegistrationRecord> = {}) {
 }
 
 describe("registrationDepositTarget", () => {
-  it("agrees with the owed registration between a quote's deadline and the wall clock's next tick", async () => {
+  it("holds no target past its quote's deadline, yet keeps it the deposit screen's to sign again", async () => {
     const { owed, target, wallClock, unsubscribe } = await world()
     expect(owed.get()).toMatchObject({ record: { sipaAddress: SIPA }, needsCheck: false })
     expect(target.get()?.address.address).toBe(SIPA)
     wallClock.set(DEADLINE * 1000 + 1_000)
-    expect(owed.get()).toMatchObject({ needsCheck: true })
+    expect(owed.get()).toMatchObject({ needsCheck: false })
     expect(target.get()).toBeUndefined()
     unsubscribe()
   })

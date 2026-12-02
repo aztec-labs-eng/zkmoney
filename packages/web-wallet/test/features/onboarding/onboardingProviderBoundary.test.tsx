@@ -172,16 +172,28 @@ describe("the signup wizard with the token started", () => {
     expect(started()).toBe(true)
   })
 
-  it("/claim resumes an externally funded registration without the token", async () => {
+  it("/claim hands an externally funded registration to sign-in without the token", async () => {
     await seedPending("external")
-    await render(
-      "/claim/taga",
-      <Boundary>
-        <ClaimRoute />
-      </Boundary>,
-    )
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
     expect(crash()).toBeNull()
-    expect(container.textContent).toContain("@taga")
+    // No passkey here holds its key: sign-in brings it back and opens the deposit sheet.
+    await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(started()).toBe(false)
   })
 })
