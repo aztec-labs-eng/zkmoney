@@ -14,6 +14,7 @@ import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { exactDollars } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
+import { fill } from "../fill/fill.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
 import { copy } from "./payment.copy.ts"
@@ -299,8 +300,9 @@ export function sheetBeat(payment: EnginePayment | undefined): SheetBeat {
 
 /**
  * What iOS's Live Activity says of a payment that runs while the person is away from the app, on
- * iOS 26 and later: the work and its step, and how many of its steps are done for the bar. Once
- * the page's work for it ended, its `outcome`: `sent` once the node has it, or `failed`.
+ * iOS 26 and later: the work, which for a send names its amount and payee as the pay sheet does,
+ * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
+ * `outcome`: `sent` once the node has it, or `failed`.
  */
 export interface AwayWords {
   title: string
@@ -320,8 +322,11 @@ const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving
 export function awayWords(payment: EnginePayment | undefined): AwayWords | undefined {
   if (!payment) return undefined
   const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
+  const payee = payment.kind === "send" ? payeeOf(payment) : undefined
   const words: AwayWords = {
-    title: copy.away.title[payment.kind],
+    title: payee
+      ? fill(copy.sending, { amount: paymentFigure(payment.amount), tag: payee })
+      : copy.away.title[payment.kind],
     subtitle: copy.away.step[sheetBeat(payment)],
     done: running < 0 ? RUNNING.length : running,
     total: RUNNING.length,

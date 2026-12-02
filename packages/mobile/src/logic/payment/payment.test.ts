@@ -619,18 +619,18 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({}), undefined)
 })
 
-test("the Live Activity names the work and its step, never the amount or the payee", () => {
+test("the Live Activity names a send's amount and payee, other work alone, and the step", () => {
   const cases: [EnginePayment, string, string, number][] = [
-    [at("preparing"), "Sending money", "Preparing transaction…", 0],
+    [at("preparing"), "Sending $25.00 to @leo", "Preparing transaction…", 0],
     [
       at("preparing", { waitsForLast: true }),
-      "Sending money",
+      "Sending $25.00 to @leo",
       "Waiting for your last payment to land…",
       0,
     ],
-    [at("passkey"), "Sending money", "Confirm with your passkey", 1],
-    [at("proving"), "Sending money", "Proving privately…", 2],
-    [at("sending"), "Sending money", "Sending to the network…", 3],
+    [at("passkey"), "Sending $25.00 to @leo", "Confirm with your passkey", 1],
+    [at("proving"), "Sending $25.00 to @leo", "Proving privately…", 2],
+    [at("sending"), "Sending $25.00 to @leo", "Sending to the network…", 3],
     [at("proving", {}, LINK), "Creating a paylink", "Proving privately…", 2],
     [
       at("sending", {}, { ...SEND, kind: "withdraw" }),
@@ -651,11 +651,12 @@ test("the Live Activity names the work and its step, never the amount or the pay
       2,
     ],
   ]
-  for (const [payment, title, subtitle, done] of cases) {
-    const words = awayWords(payment)
-    assert.deepEqual(words, { title, subtitle, done, total: 4 }, `${payment.kind} ${payment.step}`)
-    assert.doesNotMatch(`${words?.title} ${words?.subtitle}`, /25|leo/)
-  }
+  for (const [payment, title, subtitle, done] of cases)
+    assert.deepEqual(
+      awayWords(payment),
+      { title, subtitle, done, total: 4 },
+      `${payment.kind} ${payment.step}`,
+    )
 })
 
 test("the Live Activity hears the payment sent once the node has it, or failed where it failed", () => {
@@ -664,7 +665,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
     assert.deepEqual(
       awayWords(payment),
       {
-        title: "Sending money",
+        title: "Sending $25.00 to @leo",
         subtitle: "Sending to the network…",
         done: 4,
         total: 4,
@@ -673,7 +674,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
       payment.step,
     )
   assert.deepEqual(awayWords(failed("proving")), {
-    title: "Sending money",
+    title: "Sending $25.00 to @leo",
     subtitle: "Proving privately…",
     done: 2,
     total: 4,

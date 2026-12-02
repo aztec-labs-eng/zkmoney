@@ -11,8 +11,9 @@ export const copy = {
   /** Once the phone ended the app's background time while the payment ran. */
   paused: "It paused while zk.money was in the background, and goes on now that it's open.",
   /**
-   * The Live Activity iOS shows while a payment runs and the person is away from the app. It names
-   * the work and its step, never the amount or whom it pays: the Lock Screen shows it to anyone.
+   * The Live Activity iOS shows while a payment runs and the person is away from the app: the work
+   * and its step. A send's title is `sending` instead, with its amount and payee, which the Lock
+   * Screen shows to anyone.
    */
   away: {
     title: {
