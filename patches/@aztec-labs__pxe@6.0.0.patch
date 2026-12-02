@@ -42,7 +42,7 @@ index 9d67c0a57e1f33d544273de70bff5308dc804436..db9e59adc2fd65bc815bf0697c2f37e5
      /** Resolves a wallet-provided {@link TaggingSecretStrategy} into the app-siloed secret handed to the contract. */ async #resolveTaggingSecretStrategy(strategy, sender, recipient) {
          // PXE only performs the derivation; it does not reject a strategy that is unsound for the delivery mode (e.g. an
 diff --git a/dest/pxe.js b/dest/pxe.js
-index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308271cc7fa 100644
+index b4c3cd5337020ddef6a930058e66636d78d3f435..8f01e691375d9c1a14cbd6835c042e0cedd3452c 100644
 --- a/dest/pxe.js
 +++ b/dest/pxe.js
 @@ -1,3 +1,5 @@
@@ -51,7 +51,19 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
  import { BlockNumber } from '@aztec-labs/foundation/branded-types';
  import { Point } from '@aztec-labs/foundation/curves/grumpkin';
  import { inspect } from '@aztec-labs/foundation/inspect';
-@@ -414,11 +416,19 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -196,8 +198,9 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+     }
+     async #registerProtocolContracts() {
+         const registered = Object.fromEntries(await allToCompletion(protocolContractNames.map(async (name)=>{
+-            const { address, instance, artifact } = await this.protocolContractsProvider.getProtocolContractArtifact(name);
+-            await this.contractStore.addContractArtifact(artifact);
++            const { address, instance, artifact, contractClass } = await this.protocolContractsProvider.getProtocolContractArtifact(name);
++            // The provider ships each protocol contract's class precomputed; recomputing it hashes every vk again.
++            await this.contractStore.addContractArtifact(artifact, contractClass);
+             await this.contractStore.addContractInstance(instance);
+             return [
+                 name,
+@@ -414,11 +417,19 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
     * Proves `privateExecutionResult`, the private execution of `txRequest`, within an already-open operation, and stages
     * the sender tagging indices the tx uses.
     */ async #proveTx({ changeSetId, syncTime, anchorBlockHeader, recording, totalMs }, txRequest, privateExecutionResult) {
@@ -72,7 +84,7 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
          const totalTime = totalMs();
          const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } })=>({
                  functionName,
-@@ -968,3 +978,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
+@@ -968,3 +979,46 @@ import { persistSenderTaggingIndexRangesForTx } from './tagging/index.js';
          await this.db.close();
      }
  }
@@ -119,6 +131,23 @@ index b4c3cd5337020ddef6a930058e66636d78d3f435..b1ae4a8d789a98731d19f98ede198308
 +        throw new Error('The gas used exceeds the gas limits');
 +    }
 +}
+diff --git a/dest/storage/contract_store/contract_store.js b/dest/storage/contract_store/contract_store.js
+index d4b2468152f915633c2a03e33e80c45b2a2f66b6..0104b250ee1148ff297a7945b0f5c2deafd2b174 100644
+--- a/dest/storage/contract_store/contract_store.js
++++ b/dest/storage/contract_store/contract_store.js
+@@ -88,6 +88,12 @@ const VERSION = 1;
+         if (this.#contractArtifactCache.has(key)) {
+             return contractClass.id;
+         }
++        // A class a previous session stored is not written again: every write re-serializes and re-hashes the whole
++        // artifact, which a PXE start pays for each protocol and preloaded contract.
++        if (await this.#store.transactionAsync(()=>this.#contractArtifacts.hasAsync(key))) {
++            this.#contractArtifactCache.set(key, contract);
++            return contractClass.id;
++        }
+         const privateFunctions = contract.functions.filter((functionArtifact)=>functionArtifact.functionType === FunctionType.PRIVATE);
+         const privateSelectors = await allToCompletion(privateFunctions.map(async (fn)=>(await FunctionSelector.fromNameAndParameters(fn.name, fn.parameters)).toString()));
+         if (privateSelectors.length !== new Set(privateSelectors).size) {
 diff --git a/src/contract_function_simulator/oracle/private_execution_oracle.ts b/src/contract_function_simulator/oracle/private_execution_oracle.ts
 index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0fcf08aeb3 100644
 --- a/src/contract_function_simulator/oracle/private_execution_oracle.ts
@@ -147,3 +176,38 @@ index 9e1425c77df0806d0b982499139a2d770f4c94b4..96fcc77b97f602aedc002f59a85b0e0f
        ? this.keyStore.hasAccount(recipient)
        : Promise.resolve(false);
    }
+diff --git a/src/pxe.ts b/src/pxe.ts
+index c8e8764b99212ab6fec049f16659726f9a3e26a8..d1372cd1b21a50917847549c0e2d8a57ce746be7 100644
+--- a/src/pxe.ts
++++ b/src/pxe.ts
+@@ -475,9 +475,10 @@ export class PXE {
+     const registered = Object.fromEntries(
+       await allToCompletion(
+         protocolContractNames.map(async name => {
+-          const { address, instance, artifact } =
++          const { address, instance, artifact, contractClass } =
+             await this.protocolContractsProvider.getProtocolContractArtifact(name);
+-          await this.contractStore.addContractArtifact(artifact);
++          // The provider ships each protocol contract's class precomputed; recomputing it hashes every vk again.
++          await this.contractStore.addContractArtifact(artifact, contractClass);
+           await this.contractStore.addContractInstance(instance);
+           return [name, address.toString()] as const;
+         }),
+diff --git a/src/storage/contract_store/contract_store.ts b/src/storage/contract_store/contract_store.ts
+index a7859275f724c0647bdfe88aa345b5339ef58da9..a84289bf3f2b0ac8f4acd7a01ed1ef7faedc0d8f 100644
+--- a/src/storage/contract_store/contract_store.ts
++++ b/src/storage/contract_store/contract_store.ts
+@@ -146,6 +146,13 @@ export class ContractStore {
+       return contractClass.id;
+     }
+ 
++    // A class a previous session stored is not written again: every write re-serializes and re-hashes the whole
++    // artifact, which a PXE start pays for each protocol and preloaded contract.
++    if (await this.#store.transactionAsync(() => this.#contractArtifacts.hasAsync(key))) {
++      this.#contractArtifactCache.set(key, contract);
++      return contractClass.id;
++    }
++
+     const privateFunctions = contract.functions.filter(
+       functionArtifact => functionArtifact.functionType === FunctionType.PRIVATE,
+     );

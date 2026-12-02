@@ -53,6 +53,15 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Owner and removal**: nventuro, through the upstream issue. Drop the hunks when the PXE proves
   kernelless with proving off and its simulator takes the expiration as the kernels do.
 
+### A start writes no contract class the store already holds
+
+- **What**: `ContractStore.addContractArtifact` writes nothing for a class the store already holds; it only puts the artifact in its in-memory cache, as a second registration in the same session already does. `#registerProtocolContracts` passes the protocol contracts provider's precomputed class instead of computing it from the artifact again.
+- **Why**: every PXE start registers the protocol and preloaded contracts again. Unpatched, each registration re-serializes the whole artifact and hashes it with `ohash` before writing it over the same row, and each protocol contract's class is computed again, a Poseidon2 hash per verification key. On a returning wallet's reload against testnet that was about 0.9 s of main-thread work before the PXE started.
+- **Gate**: none; this is a performance fix and ships. A class id commits to the artifact's name, outputs and every function's selector, return type and bytecode, so a stored row under the same id differs at most in debug and layout metadata, and the first registration already wins within a session.
+- **Test**: `packages/sdk/test/pxe/pxeStartPatch.test.ts`: a PXE start stores each protocol contract under the class the provider gives, and a reopened store takes a class it holds without writing.
+- **Upstream**: not filed yet; it belongs with [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661) as a new item.
+- **Owner and removal**: to be named when the upstream item is filed. Drop the hunks when the pinned PXE does both.
+
 ## `@aztec-labs/kv-store@6.0.0`
 
 - **What**: with `__KV_SKIP_VALUE_HASH` set, the OPFS store's map, singleton and array rows skip
