@@ -76,11 +76,12 @@ const tally = (urls: string[]) =>
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Polls `read` until `done`; a failed read (an RPC timeout) is retried at the next poll. */
 async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, minutes: number) {
   const deadline = Date.now() + minutes * 60_000
   for (;;) {
-    const value = await read()
-    if (done(value)) return value
+    const value = await read().catch((e: Error) => e)
+    if (!(value instanceof Error) && done(value)) return value
     if (Date.now() > deadline)
       throw new Error(`gave up after ${minutes} minutes at ${String(value)}`)
     await sleep(30_000)

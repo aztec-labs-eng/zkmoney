@@ -27,6 +27,10 @@ export interface ZkMoneyAccountSource {
 /** zk.money's purpose: `0x7a6b`, "zk". */
 export const ZKMONEY_PURPOSE = 31339
 
+/** The browser's `Buffer` polyfill has no `base64url` encoding. */
+const base64Url = (bytes: Buffer) =>
+  bytes.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+
 const sha256 = async (data: Uint8Array) =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", data))
 
@@ -51,8 +55,8 @@ export function keystoreAccount(
       authenticatorData[32] = 0x05
       const sign = async (challenge: Buffer): Promise<WebAuthnSignResult> => {
         const clientDataJSON = new TextEncoder().encode(
-          `{"type":"webauthn.get","challenge":"${challenge.toString(
-            "base64url",
+          `{"type":"webauthn.get","challenge":"${base64Url(
+            challenge,
           )}","origin":"https://${rpId}"}`,
         )
         const signed = new Uint8Array(37 + 32)

@@ -27,6 +27,7 @@ import {
   deriveBootstrapKey,
   openDatabase,
   portalTokenImmutables,
+  resolveTagViaRegistry,
   sipaRows,
   type SipaRow,
 } from "@obsidion/front-core/headless"
@@ -63,7 +64,11 @@ import { KohakuKvStore } from "./kvStore"
 import { hostL1Client, hostNodeClient } from "./network"
 import { announceSelfSipa } from "./selfSipa"
 import type { ZkMoneySponsorship } from "./sponsorship"
-import { prepareUnshieldTx, type ZkMoneyPrivateOperation } from "./unshield"
+import {
+  prepareTransferTx,
+  prepareUnshieldTx,
+  type ZkMoneyPrivateOperation,
+} from "./privateOperations"
 
 export interface ZkMoneyPluginParams {
   /** The zk.money config profile, e.g. `https://cdn.zk.money/profiles/v6/current.json`. */
@@ -100,15 +105,16 @@ export type ZkMoneyPublicOperation = Kind<
 >
 
 /**
- * A zk.money name (`alice` or `alice.<domain>`), which the deployment's resolver turns into a
- * deposit address, or the account's own Aztec address, which receives on its own deposit address.
+ * A zk.money name (`alice` or `alice.<domain>`), or an Aztec address. A shield takes a name, which
+ * the deployment's resolver turns into a deposit address, or the account's own address. A transfer
+ * takes any Aztec account, or a name, which the Registry turns into its account.
  */
 export type ZkMoneyAccountId = string
 
 export type ZkMoneyInstance = PluginInstance<
   ZkMoneyAccountId,
   {
-    features: { prepareShield: true; prepareUnshield: true }
+    features: { prepareShield: true; prepareTransfer: true; prepareUnshield: true }
     privateOp: ZkMoneyPrivateOperation
     publicOp: ZkMoneyPublicOperation & PublicOperation
   }
@@ -135,6 +141,10 @@ interface Tokens {
 }
 
 interface Session extends Tokens {
+  network: Network
+  manifestUrl: string
+  /** Each bridge of the pinned deployment, by its L2 token. */
+  bridges: Map<string, OxideEnvTuple>
   msk: Fr
   recoveryAccount: Address
   l1ChainId: number
@@ -249,6 +259,9 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
     await Promise.all(rows.map((row) => tokenOf(tokens, row.l2Token)))
     return {
       ...tokens,
+      network,
+      manifestUrl: version.oxide.manifestUrl,
+      bridges,
       msk,
       recoveryAccount,
       l1ChainId,
@@ -273,6 +286,48 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
 
   const balanceOf = async (s: Session, row: SipaRow): Promise<bigint> =>
     (await tokenOf(s, row.l2Token)).getBalance()
+
+  /** The row of `asset` once the account holds `asset.amount` of it. */
+  const spendableRow = async (s: Session, asset: AssetAmount): Promise<SipaRow> => {
+    const row = rowOf(s.rows, asset.asset)
+    await s.sync()
+    const available = await balanceOf(s, row)
+    if (available < asset.amount) {
+      throw new InsufficientBalanceError(asset.asset, asset.amount, available)
+    }
+    return row
+  }
+
+  /** The token service of `row`, with a signer from its bridge's TEE fleet. */
+  const signingToken = async (s: Session, row: SipaRow): Promise<TokenService> => {
+    const bridge = s.bridges.get(row.l2Token.toLowerCase())!
+    const token = await tokenOf(s, row.l2Token)
+    token.setTeeSigner(
+      await loadTeeSigner(
+        params.enclaveUrl ?? bridge.enclaveUrl,
+        bridge.portal as Address,
+        s.l1 as never,
+      ),
+    )
+    return token
+  }
+
+  /** An Aztec address as is; a name through the Registry, to the account it is registered to. */
+  const transferRecipientOf = async (s: Session, to: ZkMoneyAccountId): Promise<AztecAddress> => {
+    if (/^0x[0-9a-f]{64}$/i.test(to)) return AztecAddress.fromStringUnsafe(to)
+    const domain = `.${s.tuple.ensDomain}`
+    const tag = to.toLowerCase().endsWith(domain) ? to.slice(0, -domain.length) : to
+    if (tag.includes(".") || tag.startsWith("0x")) throw new InvalidAddressError(to)
+    const record = await resolveTagViaRegistry(tag, {
+      publicClient: s.l1,
+      manifestUrl: s.manifestUrl,
+      portal: s.tuple.portal,
+      network: s.network,
+      tuple: s.tuple,
+    })
+    if (record.status !== "resolved") throw new InvalidAddressError(to)
+    return AztecAddress.fromStringUnsafe(record.l2Address)
+  }
 
   /** A name resolves through the resolver; the account's own deposit address derives from its keys. */
   const depositAddressOf = async (s: Session, to?: ZkMoneyAccountId): Promise<Address> => {
@@ -327,31 +382,35 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
       }
     },
 
+    async prepareTransfer(asset: AssetAmount, to: ZkMoneyAccountId) {
+      const s = await session()
+      const recipient = await transferRecipientOf(s, to)
+      const row = await spendableRow(s, asset)
+      return prepareTransferTx(
+        {
+          deferring: s.deferring,
+          wallet: s.wallet,
+          token: await signingToken(s, row),
+          account: s.account,
+          sponsorship: params.sponsorship,
+        },
+        asset,
+        recipient,
+      )
+    },
+
     async prepareUnshield(asset: AssetAmount, to: Address) {
       if (!isAddress(to)) throw new InvalidAddressError(to)
       const s = await session()
-      const row = rowOf(s.rows, asset.asset)
-      if (row.l2Token.toLowerCase() !== s.tuple.l2Token.toLowerCase()) {
+      if (rowOf(s.rows, asset.asset).l2Token.toLowerCase() !== s.tuple.l2Token.toLowerCase()) {
         throw new UnsupportedAssetError(asset.asset)
       }
-      await s.sync()
-      const available = await balanceOf(s, row)
-      if (available < asset.amount) {
-        throw new InsufficientBalanceError(asset.asset, asset.amount, available)
-      }
-      const token = await tokenOf(s, row.l2Token)
-      token.setTeeSigner(
-        await loadTeeSigner(
-          params.enclaveUrl ?? s.tuple.enclaveUrl,
-          s.tuple.portal as Address,
-          s.l1 as never,
-        ),
-      )
+      const row = await spendableRow(s, asset)
       return prepareUnshieldTx(
         {
           deferring: s.deferring,
           wallet: s.wallet,
-          token,
+          token: await signingToken(s, row),
           account: s.account,
           tuple: s.tuple,
           l1: s.l1,

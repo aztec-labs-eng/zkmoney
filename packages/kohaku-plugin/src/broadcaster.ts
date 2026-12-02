@@ -2,15 +2,15 @@ import type { Network } from "@kohaku-eth/plugins"
 import type { Broadcaster } from "@kohaku-eth/plugins/broadcaster"
 import { Tx, TxHash } from "@aztec-labs/stdlib/tx"
 import { hostNodeClient } from "./network"
-import type { ZkMoneyPrivateOperation } from "./unshield"
+import type { ZkMoneyPrivateOperation } from "./privateOperations"
 
 export interface ZkMoneyBroadcastResult {
   txHash: string
 }
 
 /**
- * Sends a proven unshield to an Aztec node. Oxide's relayer releases the withdrawal on L1 once the
- * tx is mined; nothing here signs or pays on L1.
+ * Sends a proven unshield or transfer to an Aztec node. Oxide's relayer releases an unshield on L1
+ * once its epoch is proven; nothing here signs or pays on L1.
  */
 export function createZkMoneyBroadcaster(
   network: Network,

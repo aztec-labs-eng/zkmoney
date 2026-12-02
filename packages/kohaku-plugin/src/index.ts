@@ -5,7 +5,7 @@ export type {
   ZkMoneyPluginParams,
   ZkMoneyPublicOperation,
 } from "./plugin"
-export type { ZkMoneyPrivateOperation } from "./unshield"
+export type { ZkMoneyPrivateOperation } from "./privateOperations"
 export { createZkMoneyBroadcaster, type ZkMoneyBroadcastResult } from "./broadcaster"
 export { KohakuKvStore } from "./kvStore"
 export {

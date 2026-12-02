@@ -51,7 +51,9 @@ export interface ZkMoneyPasskey {
 }
 
 const fromHex = (hex: string) => Buffer.from(hex.replace(/^0x/, ""), "hex")
-const fromBase64Url = (text: string) => Buffer.from(text, "base64url")
+/** The browser's `Buffer` polyfill has no `base64url` encoding. */
+const fromBase64Url = (text: string) =>
+  Buffer.from(text.replace(/-/g, "+").replace(/_/g, "/"), "base64")
 
 /** `navigator.credentials.get` with the PRF extension, in the current window. */
 export function windowPasskeyPrompt(rpId: string): PasskeyPrompt {
