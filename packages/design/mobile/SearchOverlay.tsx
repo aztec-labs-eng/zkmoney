@@ -13,6 +13,7 @@ import {
   useWindowDimensions,
   type LayoutRectangle,
   type StyleProp,
+  type TextInputChangeEvent,
   type TextStyle,
 } from "react-native"
 import type { SharedValue } from "react-native-reanimated"
@@ -23,6 +24,7 @@ import Animated, {
   runOnJS,
   useAnimatedProps,
   useAnimatedStyle,
+  useEvent,
   useSharedValue,
   withTiming,
 } from "react-native-reanimated"
@@ -38,6 +40,7 @@ import { usePageSides } from "./usePageSides"
 
 const android = Platform.OS === "android"
 const AnimatedBlur = Animated.createAnimatedComponent(BlurView)
+const AnimatedInput = Animated.createAnimatedComponent(TextInput)
 
 export interface SearchOverlayProps {
   open: boolean
@@ -208,20 +211,25 @@ export function SearchOverlay({
   }))
   // The hints are drawn over the field, so the system's placeholder stays the one line read aloud.
   const hinting = open && value === "" && !reduce && hints.length > 0
-  // Set as a key lands, so the hints leave with the system's frame rather than after the screen renders.
+  // Set on the UI thread as a key lands, so the hints leave in the frame that draws it.
   const filled = useSharedValue(value !== "")
   useEffect(() => {
     filled.value = value !== ""
   }, [value])
+  const typed = useEvent<TextInputChangeEvent>(
+    (event) => {
+      "worklet"
+      filled.value = event.text !== ""
+    },
+    ["onChange"],
+  )
   const field = (
     <View style={styles.entry}>
-      <TextInput
+      <AnimatedInput
         ref={input}
         value={value}
-        onChangeText={(text) => {
-          filled.value = text !== ""
-          onChangeText(text)
-        }}
+        onChange={typed}
+        onChangeText={onChangeText}
         onSubmitEditing={onSubmit}
         accessibilityLabel={label}
         placeholder={placeholder}
