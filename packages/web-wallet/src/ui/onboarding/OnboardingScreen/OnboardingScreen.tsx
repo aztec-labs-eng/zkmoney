@@ -121,7 +121,7 @@ import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import type { WebWalletConfig } from "../../../config/env"
 import errorWords from "@obsidion/wallet-features/errorCatalog.copy"
-import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import { useAnalytics } from "../../../lib/analytics"
 
 /** Why a ticket signup cannot go on: its renewed quote is not one the link can pay. */
@@ -180,7 +180,7 @@ function inviteNoticeOf(
 }
 
 const NOTE_TEXT = {
-  mismatch: errorCatalog["passkey.claimMismatch"].words,
+  mismatch: codeCopy({ code: "passkey.claimMismatch" }),
   notOffered: copy.passkeyNotOffered,
   ticketPaused: copy.ticketPaused,
   ticketRefused: PAYLINK_TICKET_REFUSED_MESSAGE,
