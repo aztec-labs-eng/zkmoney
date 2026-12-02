@@ -1,0 +1,23 @@
+diff --git a/dest/contract/contract_class.js b/dest/contract/contract_class.js
+index 32f356a5f3d868b75ba76dcc13d07ac0bf9a7603..36a2ed7c9bd21bc685cdf6f9798a71e2b526b913 100644
+--- a/dest/contract/contract_class.js
++++ b/dest/contract/contract_class.js
+@@ -6,7 +6,17 @@ import { hashVK } from '../hash/hash.js';
+ import { computeArtifactHash } from './artifact_hash.js';
+ import { computeContractClassIdWithPreimage } from './contract_class_id.js';
+ const cmpFunctionArtifacts = (a, b)=>a.selector.toField().cmp(b.selector.toField());
+-/** Creates a ContractClass from a contract compilation artifact. */ export async function getContractClassFromArtifact(artifact) {
++/** Each artifact's class, computed once: an artifact is not changed after it is loaded. */ const contractClasses = new WeakMap();
++/** Creates a ContractClass from a contract compilation artifact. */ export function getContractClassFromArtifact(artifact) {
++    let contractClass = contractClasses.get(artifact);
++    if (!contractClass) {
++        contractClass = computeContractClassFromArtifact(artifact);
++        contractClasses.set(artifact, contractClass);
++        contractClass.catch(()=>contractClasses.delete(artifact));
++    }
++    return contractClass;
++}
++async function computeContractClassFromArtifact(artifact) {
+     const artifactHash = 'artifactHash' in artifact ? artifact.artifactHash : await computeArtifactHash(artifact);
+     const publicFunctions = artifact.functions.filter((f)=>f.functionType === FunctionType.PUBLIC);
+     if (publicFunctions.length > 1) {

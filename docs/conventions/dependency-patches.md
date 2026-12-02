@@ -4,7 +4,7 @@ title: Local patches to dependencies
 
 # Local patches to dependencies
 
-The workspace patches five dependencies through pnpm (`pnpm.patchedDependencies` in the root
+The workspace patches six dependencies through pnpm (`pnpm.patchedDependencies` in the root
 `package.json`, the diffs under `patches/`). Patching `@aztec-labs/*` is the exception the
 [boundary rule (CLAUDE.md)](../../CLAUDE.md#workflow-rule-dont-copy-oxideaztec-logic-to-work-around-a-boundary)
 allows only with a rationale, an upstream issue or fix, a test that fails when the patch stops
@@ -13,7 +13,8 @@ applying, and an owner who closes the gap. This page records each of them.
 Every patch is keyed to one exact version. A version bump leaves the patch behind, and the tests
 named below fail until it is redone or removed. Patches that exist for tests change nothing unless
 a test-only switch is set or proving is off, so the shipped wallet, which proves, behaves as the
-unpatched package does. The PXE's expiration rule is the exception, as its section says.
+unpatched package does. The PXE's expiration rule and the two performance fixes, the PXE start and
+the contract class cache, are the exceptions, as their sections say.
 
 ## `@aztec-labs/aztec@6.0.0`
 
@@ -61,6 +62,17 @@ The deployment planner (`planDeployment`) has a page of its own:
 - **Test**: `packages/sdk/test/pxe/pxeStartPatch.test.ts`: a PXE start stores each protocol contract under the class the provider gives, and a reopened store takes a class it holds without writing.
 - **Upstream**: not filed yet; it belongs with [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661) as a new item.
 - **Owner and removal**: to be named when the upstream item is filed. Drop the hunks when the pinned PXE does both.
+
+## `@aztec-labs/stdlib@6.0.0`
+
+### A contract class is computed once per artifact
+
+- **What**: `getContractClassFromArtifact` keeps each artifact's class, keyed on the artifact object, and hands every later call for that object the same one. A computation that fails is not kept.
+- **Why**: the PXE's `registerContract`, `getContractInstanceFromInstantiationParams` and the wallet's own reads each compute the class of an artifact they are handed, and a wallet boot hands them the same few artifacts again and again: the account contract five times, the token five times, the broadcaster three times. Each computation hashes the artifact and every private function's verification key, 20 to 70 ms of main-thread work. On a returning wallet's reload against testnet that was about 0.57 s, about half of it before the first balance. The wallet loads each artifact once (`getHardcodedArtifact`), so the same object comes back to the cache.
+- **Gate**: none; this is a performance fix and ships. An artifact is not changed after it is loaded, and every caller only reads the class it gets.
+- **Test**: `packages/sdk/test/pxe/contractClassPatch.test.ts`: two calls for one artifact get the same class, and a copy of the artifact gets its own, equal one.
+- **Upstream**: not filed yet; it belongs with [aztec-node#661](https://github.com/aztec-labs-eng/aztec-node/issues/661) as a new item.
+- **Owner and removal**: to be named when the upstream item is filed. Drop the patch when the pinned stdlib keeps the class, or when its callers take a class they are given.
 
 ## `@aztec-labs/kv-store@6.0.0`
 
