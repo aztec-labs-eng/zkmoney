@@ -73,6 +73,8 @@ variable "plainWithdrawalExecutorFee" {
 
 variable "fpcBeneficiary" {
   type = bytes32
+  default = null
+  description = "The L2 address of the ClaimFPC that the FPC funder pays, or null for a bridge without an FPC funder."
 }
 
 variable "withdrawalFeeBeneficiary" {

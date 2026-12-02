@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), or the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md), or the deposit configs of the name-core seeds, which moved there from the bridge seeds (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -84,22 +84,22 @@ oxide#1678 deletes these files.
 | `environments/deployments/seeds/dev/features/sky-example.json` | `environments/deployments/seeds/dev/features/sky-example.json` | byte for byte |
 | `environments/deployments/seeds/dev/forwarding-tables/example.json` | `environments/deployments/seeds/dev/forwarding-tables/example.json` | byte for byte |
 | `environments/deployments/seeds/dev/forwarding-tables/ftb-standalone-v6.json` | `environments/deployments/seeds/dev/forwarding-tables/ftb-standalone-v6.json` | byte for byte |
-| `environments/deployments/seeds/dev/name-cores/example.json` | `environments/deployments/seeds/dev/name-cores/example.json` | byte for byte |
-| `environments/deployments/seeds/dev/name-cores/nc-standalone-v6.json` | `environments/deployments/seeds/dev/name-cores/nc-standalone-v6.json` | byte for byte |
+| `environments/deployments/seeds/dev/name-cores/example.json` | `environments/deployments/seeds/dev/name-cores/example.json` | adapted |
+| `environments/deployments/seeds/dev/name-cores/nc-standalone-v6.json` | `environments/deployments/seeds/dev/name-cores/nc-standalone-v6.json` | adapted |
 | `environments/deployments/seeds/devnext/forwarding-tables/ftb.json` | `environments/deployments/seeds/devnext/forwarding-tables/ftb.json` | byte for byte |
-| `environments/deployments/seeds/devnext/name-cores/nc.json` | `environments/deployments/seeds/devnext/name-cores/nc.json` | byte for byte |
+| `environments/deployments/seeds/devnext/name-cores/nc.json` | `environments/deployments/seeds/devnext/name-cores/nc.json` | adapted |
 | `environments/deployments/seeds/global-dev/features/fea-multistep.json` | `environments/deployments/seeds/global-dev/features/fea-multistep.json` | byte for byte |
 | `environments/deployments/seeds/global-dev/features/fea-sky.json` | `environments/deployments/seeds/global-dev/features/fea-sky.json` | byte for byte |
 | `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | `environments/deployments/seeds/global-dev/forwarding-tables/ftb.json` | adapted |
 | `environments/deployments/seeds/global-dev/name-cores/nc.json` | `environments/deployments/seeds/global-dev/name-cores/nc.json` | adapted |
-| `environments/deployments/seeds/local/name-cores/example.json` | `environments/deployments/seeds/local/name-cores/example.json` | byte for byte |
+| `environments/deployments/seeds/local/name-cores/example.json` | `environments/deployments/seeds/local/name-cores/example.json` | adapted |
 | `environments/deployments/seeds/sky-prod/accounts/acc-v1.json` | `environments/deployments/seeds/sky-prod/accounts/acc-v1.json` | byte for byte |
 | `environments/deployments/seeds/sky-prod/features/sky-example.json` | `environments/deployments/seeds/sky-prod/features/sky-example.json` | byte for byte |
 | `environments/deployments/seeds/sky-staging/features/sky-example.json` | `environments/deployments/seeds/sky-staging/features/sky-example.json` | byte for byte |
 | `environments/deployments/seeds/v6-dev/features/fea-multistep.json` | `environments/deployments/seeds/v6-dev/features/fea-multistep.json` | byte for byte |
 | `environments/deployments/seeds/v6-dev/features/fea-sky.json` | `environments/deployments/seeds/v6-dev/features/fea-sky.json` | byte for byte |
 | `environments/deployments/seeds/v6-dev/forwarding-tables/ftb.json` | `environments/deployments/seeds/v6-dev/forwarding-tables/ftb.json` | byte for byte |
-| `environments/deployments/seeds/v6-dev/name-cores/nc.json` | `environments/deployments/seeds/v6-dev/name-cores/nc.json` | byte for byte |
+| `environments/deployments/seeds/v6-dev/name-cores/nc.json` | `environments/deployments/seeds/v6-dev/name-cores/nc.json` | adapted |
 | `environments/deployments/seeds/v6-prod/accounts/acc-v6.json` | `environments/deployments/seeds/v6-prod/accounts/acc-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/features/fea-across-v6.json` | `environments/deployments/seeds/v6-prod/features/fea-across-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/features/fea-cctp-v6.json` | `environments/deployments/seeds/v6-prod/features/fea-cctp-v6.json` | byte for byte |
@@ -109,7 +109,7 @@ oxide#1678 deletes these files.
 | `environments/deployments/seeds/v6-prod/features/fea-sky-v6.json` | `environments/deployments/seeds/v6-prod/features/fea-sky-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/features/fea-swap-v6.json` | `environments/deployments/seeds/v6-prod/features/fea-swap-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json` | `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6a.json` | byte for byte |
-| `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | byte for byte |
+| `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | `environments/deployments/seeds/v6-prod/name-cores/nc-v6.json` | adapted |
 | `environments/deployments/seeds/v6-staging/accounts/acc-v6.json` | `environments/deployments/seeds/v6-staging/accounts/acc-v6.json` | byte for byte |
 | `environments/deployments/seeds/v6-staging/features/fea-migv12-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-migv12-v6b.json` | byte for byte |
 | `environments/deployments/seeds/v6-staging/features/fea-migv12sky-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-migv12sky-v6b.json` | byte for byte |
@@ -117,7 +117,7 @@ oxide#1678 deletes these files.
 | `environments/deployments/seeds/v6-staging/features/fea-sky-v6b.json` | `environments/deployments/seeds/v6-staging/features/fea-sky-v6b.json` | byte for byte |
 | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6b.json` | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6b.json` | byte for byte |
 | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6c.json` | `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6c.json` | byte for byte |
-| `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | byte for byte |
+| `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | `environments/deployments/seeds/v6-staging/name-cores/nc-v6b.json` | adapted |
 | `etherplan/modules/accounts/main.ethp` | `etherplan/modules/accounts/main.ethp` | adapted |
 | `etherplan/modules/channel/main.ethp` | `etherplan/modules/channel/main.ethp` | adapted |
 | `etherplan/modules/features/across/main.ethp` | `etherplan/modules/features/across/main.ethp` | adapted |

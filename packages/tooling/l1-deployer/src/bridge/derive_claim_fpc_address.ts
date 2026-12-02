@@ -6,6 +6,7 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
+import { requireValue } from '../lib/commands.js';
 import { unitSalt } from '../lib/unit_salt.js';
 import { readSeedFile } from './parse_bridge_seed.js';
 
@@ -74,6 +75,7 @@ export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void
   if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
   const [environment, bridgeId] = args;
   const { claimFpc } = readSeedFile(environment, bridgeId);
+  requireValue(claimFpc, `the seed of bridge ${bridgeId} has no ClaimFPC`);
   const beneficiary = await deriveClaimFpcAddress(claimFpc);
   console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
 }
