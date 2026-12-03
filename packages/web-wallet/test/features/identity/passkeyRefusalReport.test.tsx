@@ -2,7 +2,7 @@
  * Guards: a passkey refusal's Report this issue opens the error modal with the passkey snapshot of
  * the attempt the refusal ended, before any account exists.
  */
-import { noPrf } from "@obsidion/passkey-web"
+import { backupRefused, noPrf } from "@obsidion/passkey-web"
 import { classifyEntryFailure } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -93,5 +93,20 @@ describe("a passkey refusal's report", () => {
     )
 
     expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({ sameError: true })
+  })
+
+  it("counts the sign-up's card for a backup its provider refused as a refusal", async () => {
+    const cause = backupRefused("provider", { providerName: "Proton Pass" })
+    const card = { code: cause.code, data: cause.data, cause } satisfies RouteRefusal
+    await act(async () => root.render(<PasskeyRefusal error={card} onRetry={() => {}} />))
+
+    await act(async () =>
+      container.querySelector<HTMLElement>('[data-testid="passkey-report"]')!.click(),
+    )
+
+    expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({
+      outcome: "refused",
+      reason: "provider_not_supported",
+    })
   })
 })
