@@ -38,6 +38,7 @@ const liveActivityWidget =
 if (liveActivityWidget) {
   WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
   WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
+  WalletEngine.addListener("onWorkHeld", ({ held }) => liveActivityWidget.held(held))
 }
 if (WalletEngine.describeWork)
   followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {

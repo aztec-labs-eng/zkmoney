@@ -17,6 +17,9 @@ final class AppLifecycle {
   /// Hears that the work the app described ended, and whether it was sent, as the continued
   /// processing task ends, so the app's own Live Activity ends with it.
   var onEnded: (Bool) -> Void = { _ in }
+  /// Hears whether iOS holds the work the app described as a continued processing task, which iOS
+  /// shows in a Live Activity of its own, so the app's own Live Activity steps aside while it does.
+  var onHeld: (Bool) -> Void = { _ in }
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
   var askPage: (@escaping @MainActor () -> Void) -> Void = { answered in answered() }
@@ -201,6 +204,7 @@ final class AppLifecycle {
       // While the background time still holds the work, its own expiry tells the page, once.
       if self?.pageWork?.ended == true { self?.tell("expired") }
     }
+    onHeld(backgroundTask != nil)
   }
 
   /// The page loaded again, or its process ended: its work went with it, however it stood.

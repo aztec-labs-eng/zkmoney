@@ -17,6 +17,12 @@ export interface LiveActivityWidget {
    * stops the beat and leaves the end to `ended`.
    */
   describe(words: LiveNotificationCopy | null): void
+  /**
+   * Whether iOS holds the payment as a continued processing task (the native module's
+   * `onWorkHeld`), which shows its own card in the Dynamic Island and on the Lock Screen. While it
+   * does, this activity ends and shows nothing more of the payment, so the phone shows one card.
+   */
+  held(byIos: boolean): void
   /** The app can no longer follow the payment while the person is away. */
   stalled(): void
   /**
@@ -79,6 +85,8 @@ export function showLiveActivityWidget(
 ): LiveActivityWidget {
   for (const leftover of factory.getInstances()) void leftover.end("immediate").catch(ignore)
   let activity: LiveActivity<LiveActivityWidgetProps> | undefined
+  /** iOS shows its own card for the payment, until the payment ends. */
+  let iosCard = false
   let props: LiveActivityWidgetProps | undefined
   /** Stops the beat that tells the activity its words are still current, while it beats. */
   let beating: (() => void) | undefined
@@ -90,7 +98,7 @@ export function showLiveActivityWidget(
   return {
     describe(words) {
       stopBeating()
-      if (!words || words.outcome) return
+      if (!words || words.outcome || iosCard) return
       props = { ...words, since: props?.since ?? now() }
       try {
         if (activity) void activity.update(props, staleDate()).catch(ignore)
@@ -102,6 +110,13 @@ export function showLiveActivityWidget(
         if (activity && props) void activity.update(props, staleDate()).catch(ignore)
       }, BEAT_MS)
     },
+    held(byIos) {
+      if (!byIos) return
+      iosCard = true
+      stopBeating()
+      void activity?.end("immediate").catch(ignore)
+      activity = undefined
+    },
     stalled() {
       if (!activity || !props) return
       stopBeating()
@@ -109,6 +124,7 @@ export function showLiveActivityWidget(
     },
     ended(sent) {
       stopBeating()
+      iosCard = false
       const ending = activity
       const last = props
       activity = undefined
