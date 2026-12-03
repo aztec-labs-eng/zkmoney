@@ -356,6 +356,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
         params.enclaveUrl ?? bridge.enclaveUrl,
         bridge.portal as Address,
         s.l1 as never,
+        { fetch: fetchImpl },
       ),
     )
     return token

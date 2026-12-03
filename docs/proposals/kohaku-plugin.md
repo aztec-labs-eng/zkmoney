@@ -20,18 +20,18 @@ keys from the Kohaku keystore and fees paid by Aztec's SponsoredFPC ran the whol
 plugin: shield to its own deposit address, the relayer's sweep, balance, a private transfer, and
 unshield to L1. A browser page that hosts the plugin ran the same flow, with the prover's threads.
 Balance also runs on mainnet through only what the host hands the plugin, and both cross-chain
-routes price there. One network gap is left: the Oxide TEE co-signer client calls the global `fetch`
-and takes no injected one, so unshield reaches the TEE fleet outside the host. The plugin keeps the
-PXE's contract artifacts in memory, so the host's storage holds about 100 to 160 K characters per
-account. One cost needs a decision before this ships: the prover downloads about 20 MB of CRS plus
-up to 30 MB (gzip) of circuits and artifacts on demand.
+routes price there. Since aztec-labs-eng/oxide#1702, the TEE co-signer's requests go through the
+host's `fetch` too. One network gap is left: bb.js downloads its proving key (CRS) with the global
+`fetch`. The plugin keeps the PXE's contract artifacts in memory, so the host's storage holds about
+100 to 160 K characters per account. One cost needs a decision before this ships: the prover
+downloads about 20 MB of CRS plus up to 30 MB (gzip) of circuits and artifacts on demand.
 
-| Question   | Answer                                                                                        | Evidence                                                                          |
-| ---------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| 1. Storage | **Go**; the plugin keeps contract artifacts out of the store                                  | Live mainnet, testnet and browser runs, `test/kvStore.test.ts`                    |
-| 2. Network | **Go for balance and shield; no-go for unshield** until `@oxide/oxide-client` takes a `fetch` | Live runs with a global-fetch trap, static audit                                  |
-| 3. Keys    | **Go with passkeys or keystore keys**; both are built                                         | Contract source, live testnet run, `test/passkey.test.ts`, `test/account.test.ts` |
-| 4. Size    | 0.67 MB gzip with the plugin; up to 36 MB gzip on demand; 20 MB CRS on the first proof        | `pnpm measure:bundle`                                                             |
+| Question   | Answer                                                                                 | Evidence                                                                          |
+| ---------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| 1. Storage | **Go**; the plugin keeps contract artifacts out of the store                           | Live mainnet, testnet and browser runs, `test/kvStore.test.ts`                    |
+| 2. Network | **Go**; bb.js's CRS download is the one request that goes around the host              | Live runs with a global-fetch trap, static audit                                  |
+| 3. Keys    | **Go with passkeys or keystore keys**; both are built                                  | Contract source, live testnet run, `test/passkey.test.ts`, `test/account.test.ts` |
+| 4. Size    | 0.67 MB gzip with the plugin; up to 36 MB gzip on demand; 20 MB CRS on the first proof | `pnpm measure:bundle`                                                             |
 
 ## What the spike runs
 
@@ -77,8 +77,9 @@ December 2026:
 The first unshield ran in L2 block 92179, and the stablecoin withdrawal executor paid 0.8 TST to the
 Sepolia address at 13:42:12 UTC; the rest of the 1 TST went to the withdrawal's fees. A second one
 was released after about 24 minutes. The release waits for the epoch proof, which is most of that
-time. The global-fetch trap caught 2 requests, both to the TEE fleet during `prepareUnshield`. Boot,
-balance and the sweep caught none.
+time. The global-fetch trap caught 2 requests, both to the TEE fleet during `prepareUnshield`,
+before oxide#1702 let the plugin pass the host's `fetch` to the TEE client. Boot, balance and the
+sweep caught none.
 
 A Schnorr account ran the same flow (`KOHAKU_TESTNET_ACCOUNT=schnorr`): `schnorrKeystoreAccount`
 over the same kind of keystore, deployed on first use and paid for by SponsoredFPC.
@@ -93,6 +94,7 @@ over the same kind of keystore, deployed on first use and paid for by SponsoredF
 | `prepareUnshield` of 1 TST                                                | 14.8 to 24.8 s |
 
 The trap caught the same 2 TEE requests for each of the transfer and the unshield, and nothing else.
+These runs came before oxide#1702.
 
 ### Testnet in a browser
 
@@ -111,7 +113,9 @@ transaction. Headless Chromium drove it with a new keystore account:
 
 The recipient, the Node run's account, found the note in its own PXE with no sender registered: its
 balance went from 2.75 to 3.25 TST. The page's counters caught 2 requests to the TEE fleet and 3 to
-`crs.aztec-cdn.foundation` (bb.js's proving key) around the host, and none other.
+`crs.aztec-cdn.foundation` (bb.js's proving key) around the host, and none other. After the
+`vendor/oxide` bump to oxide#1702, a run of the same flow sent the 4 TEE requests of its transfer
+and unshield through `host.network.fetch`, and only the 3 CRS requests went around the host.
 
 The prover is multi-threaded in the page: with `crossOriginIsolated` true, a private send ran up to
 32 workers, bb.js's thread pool. The page needs `Cross-Origin-Opener-Policy: same-origin` and
@@ -198,7 +202,8 @@ What to fix:
 ## 2. Network
 
 Routed through `host.network.fetch` and covered by the live trap: the config profile, the Oxide
-manifest, contract artifacts (`ContractService.fetchFunction`) and the Aztec node's JSON-RPC.
+manifest, contract artifacts (`ContractService.fetchFunction`), the Aztec node's JSON-RPC and the
+Oxide TEE co-signer (`loadTeeSigner` gives the host's `fetch` to `FleetSigner`, since oxide#1702).
 foundation's `defaultFetch` calls the global `fetch` with no way to swap it, so the plugin passes
 its own `JsonRpcFetch` to `createAztecNodeClient`, a public option. L1 reads go through
 `host.provider` with viem's `custom` transport. The SIPA resolver's CCIP gateway goes through viem's
@@ -207,13 +212,12 @@ nobody holds, so the resolver refused it on L1 before the gateway.
 
 Not routable today. These are from a static audit; the live run did not prove anything:
 
-| Path                                                                                                                       | Transport                                         | Fix                                                                                                                                     |
-| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Oxide TEE co-signer: `loadTeeSigner` → `FleetSigner.connect` → `enclave_transport.ts` `postFrame`, and `pinned_enclave.ts` | global `fetch`, no option                         | **Blocker.** `@oxide/oxide-client`: a `fetch` option on `FleetSignerOptions`, passed to `verifyAndPin`, `postFrame` and `PinnedEnclave` |
-| bb.js WASM                                                                                                                 | global `fetch` of a `data:` URL, or of `wasmPath` | bb.js: take the WASM as bytes or a `WebAssembly.Module`                                                                                 |
-| bb.js CRS (`crs.aztec-cdn.foundation`), cached in IndexedDB through `idb-keyval`                                           | global `fetch`; storage outside the host          | bb.js: take CRS bytes or a `fetch`. Workaround: `skipSrsInit`, then load the points with `srsInitSrs` and `srsInitGrumpkinSrs`          |
-| ACVM and noirc_abi WASM                                                                                                    | global `fetch` of an asset URL                    | Workaround: initialize both with bytes first                                                                                            |
-| Bridge-out's Across fees: `quoteAcrossBridgeOnWithdraw` → `@obsidion/app-client` `acrossFetch`                             | global `fetch`, no option                         | `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`, passed through the sdk's quote                                                 |
+| Path                                                                                           | Transport                                         | Fix                                                                                                                            |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| bb.js WASM                                                                                     | global `fetch` of a `data:` URL, or of `wasmPath` | bb.js: take the WASM as bytes or a `WebAssembly.Module`                                                                        |
+| bb.js CRS (`crs.aztec-cdn.foundation`), cached in IndexedDB through `idb-keyval`               | global `fetch`; storage outside the host          | bb.js: take CRS bytes or a `fetch`. Workaround: `skipSrsInit`, then load the points with `srsInitSrs` and `srsInitGrumpkinSrs` |
+| ACVM and noirc_abi WASM                                                                        | global `fetch` of an asset URL                    | Workaround: initialize both with bytes first                                                                                   |
+| Bridge-out's Across fees: `quoteAcrossBridgeOnWithdraw` → `@obsidion/app-client` `acrossFetch` | global `fetch`, no option                         | `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`, passed through the sdk's quote                                        |
 
 ## 3. Keys
 
@@ -356,8 +360,8 @@ wallet offers: a deployment without it has none, and staging has none.
 
 Oxide:
 
-1. `@oxide/oxide-client`: a `fetch` option on `FleetSignerOptions`, passed to every enclave request.
-   This blocks unshield.
+1. Done in aztec-labs-eng/oxide#1702: `@oxide/oxide-client` takes a `fetch` in `FleetSignerOptions`
+   for every enclave request, and the plugin passes the host's.
 2. Import `SpongeBlob` and `Poseidon2Sponge` from a pure `@aztec-labs/blob-lib` subpath, so a
    browser bundle needs no KZG shim.
 
@@ -450,6 +454,6 @@ Kohaku:
 >    there a policy for plugins that need them, given that a wallet may run plugin code in an
 >    isolated worker or iframe?
 > 5. **A third-party attestation service.** Each private operation is co-signed by Oxide's TEE
->    service over HTTP. It will go through `host.network.fetch` once the client takes one.
+>    service over HTTP, through `host.network.fetch`.
 >
 > We can share the spike and its measurements, and we would maintain the plugin.
