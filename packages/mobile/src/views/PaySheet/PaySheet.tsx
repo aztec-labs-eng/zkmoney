@@ -39,7 +39,6 @@ import {
 import {
   holdsNext,
   linkConfirmation,
-  onWallet,
   payeeOf,
   paymentSince,
   queuePayment,
@@ -50,6 +49,7 @@ import {
   type QueuedPayment,
   type SheetBeat,
 } from "../../logic/payment/payment"
+import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import { networkName } from "../WithdrawScreen/WithdrawScreen"
@@ -97,11 +97,8 @@ interface Props {
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
   onClose(): void
-  /**
-   * Wallet carries a send from the passkey's answer on, so the sheet closes. Its request goes on
-   * without the sheet.
-   */
-  onWallet(): void
+  /** The sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
+  sends: Sends
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -153,7 +150,7 @@ export function PaySheet({
   hidden,
   paused,
   onClose,
-  onWallet: toWallet,
+  sends,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -165,7 +162,10 @@ export function PaySheet({
   const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
-  /** When the sheet asked the page for the payment, while the page pays. */
+  /**
+   * When the sheet asked the page for the payment, while the page pays. The sheet keeps its own: a
+   * sheet that mounts again, after the claim sheet showed in its place, asks for nothing yet.
+   */
   const [askedAt, setAskedAt] = useState<number>()
   /** The page replied, so the sheet waits no longer: it follows the payment, or shows the form. */
   const [replied, setReplied] = useState(false)
@@ -240,7 +240,6 @@ export function PaySheet({
   }
   const figure = shownAmount(amount)
   const ours = askedAt === undefined ? undefined : paymentSince(payment, askedAt)
-  const carried = to.kind !== "link" && !!ours && onWallet(ours)
   // The page names a paylink's link before the passkey asks, and its reply comes once it is in a block.
   const early = shownLink(ours)
   useEffect(() => {
@@ -251,9 +250,6 @@ export function PaySheet({
   useEffect(() => {
     if (signedOut && !outcome && !working && !link) onClose()
   }, [signedOut, outcome, working, link, onClose])
-  useEffect(() => {
-    if (carried) toWallet()
-  }, [carried, toWallet])
 
   const send = async (confirmed: PayRequest) => {
     // The page takes the queued payment out once it hears the request.
@@ -262,7 +258,11 @@ export function PaySheet({
     setWaitingSince(undefined)
     setReplied(false)
     setShown(undefined)
-    setAskedAt(Date.now())
+    setAskedAt(
+      confirmed.method === "send" || confirmed.method === "withdraw"
+        ? sends.ask(confirmed.method)
+        : Date.now(),
+    )
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
@@ -270,7 +270,7 @@ export function PaySheet({
         : await engine.requestSigned(confirmed.method, confirmed.params)
     if (!mounted.current || attempt.current !== mine) return
     const next = afterPay(confirmed, reply)
-    if (next.outcome?.kind === "sent") return toWallet()
+    if (next.outcome?.kind === "sent") return sends.carry()
     // The bridge's new price, for the next confirm to carry.
     if (next.failure?.code === "withdraw.bridgeRepriced") quoted.retry()
     setFailure(next.failure)
@@ -290,6 +290,8 @@ export function PaySheet({
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // Once a sheet that mounted again confirms, the earlier sheet's send no longer closes it.
+    sends.clear()
     setFailure(undefined)
     setHeld(false)
     setWaitingSince(Date.now())
@@ -555,6 +557,7 @@ export function Wait({
             size={size.sheetButton}
             label={copy.wait.close}
             onPress={onClose}
+            glass
           />
         </View>
       )}
@@ -623,6 +626,7 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onCancel}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
@@ -676,6 +680,7 @@ function Unsent({
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onClose}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>

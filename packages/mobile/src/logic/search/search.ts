@@ -16,3 +16,21 @@ export function exampleTag(
 export function exampleL1WalletName(l1Wallets: readonly EngineL1Wallet[]): string | undefined {
   return l1Wallets.find((w) => w.name && l1WalletsNamed(l1Wallets, w.name).includes(w))?.name
 }
+
+/**
+ * Whether a change of a field's text pasted something: it put more than one character in at once,
+ * over a selection or not. Text typed or deleted key by key never counts, so a link half typed
+ * can't open what the whole link would.
+ */
+export function isPaste(before: string, after: string): boolean {
+  let start = 0
+  while (start < before.length && start < after.length && before[start] === after[start]) start++
+  let end = 0
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  )
+    end++
+  return after.length - start - end > 1
+}
