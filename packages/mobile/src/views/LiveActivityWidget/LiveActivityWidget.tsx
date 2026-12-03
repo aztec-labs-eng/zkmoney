@@ -3,29 +3,20 @@
 // the layout in the widget extension's own runtime, so it reads nothing but its props. Android has
 // no Live Activities, so there is none there.
 import { Platform } from "react-native"
-import {
-  Capsule,
-  Circle,
-  HStack,
-  Image,
-  ProgressView,
-  Spacer,
-  Text,
-  VStack,
-  ZStack,
-} from "@expo/ui/swift-ui"
+import { Capsule, HStack, Image, ProgressView, Spacer, Text, VStack } from "@expo/ui/swift-ui"
 import {
   activityBackgroundTint,
   background,
+  clipShape,
   font,
   foregroundStyle,
   frame,
   lineLimit,
   monospacedDigit,
-  offset,
   opacity,
   padding,
   progressViewStyle,
+  resizable,
   tint,
 } from "@expo/ui/swift-ui/modifiers"
 import { createLiveActivity, type LiveActivityEnvironment } from "expo-widgets"
@@ -37,7 +28,6 @@ const LiveActivityWidget = (
 ) => {
   "widget"
   const blue = "#2E6DFE"
-  const purple = "#9907FF"
   const green = "#56E79D"
   const pink = "#FE708B"
   const amber = "#F5A524"
@@ -56,29 +46,16 @@ const LiveActivityWidget = (
   )[phase]
   const progress = props.outcome === "sent" ? 1 : Math.min((props.done + 0.5) / props.total, 1)
   const step = stale ? props.stalled : props.subtitle
-  const mark = (size: number) => (
-    <ZStack>
-      <Circle
-        modifiers={[
-          foregroundStyle({
-            type: "linearGradient",
-            colors: [blue, purple],
-            startPoint: { x: 0, y: 1 },
-            endPoint: { x: 1, y: 0 },
-          }),
-          frame({ width: size, height: size }),
-        ]}
-      />
-      <Text
-        modifiers={[
-          font({ size: Math.round(size * 0.42), weight: "semibold", design: "rounded" }),
-          foregroundStyle(ink),
-          offset({ x: Math.round(size * 0.02), y: -Math.round(size * 0.03) }),
-        ]}
-      >
-        zk.
-      </Text>
-    </ZStack>
+  // The app icon, from the widget extension's own asset catalog (plugins/withLiveActivityIcon.js).
+  const icon = (size: number) => (
+    <Image
+      assetName="LiveActivityIcon"
+      modifiers={[
+        resizable(),
+        frame({ width: size, height: size }),
+        clipShape("roundedRectangle", Math.round(size * 0.225)),
+      ]}
+    />
   )
   const ring = (size: number) =>
     badge ? (
@@ -167,7 +144,7 @@ const LiveActivityWidget = (
         ]}
       >
         <HStack spacing={12}>
-          {mark(42)}
+          {icon(42)}
           {words(16, 14)}
           <Spacer />
           {corner()}
@@ -175,10 +152,10 @@ const LiveActivityWidget = (
         {segments(5)}
       </VStack>
     ),
-    compactLeading: mark(24),
+    compactLeading: icon(24),
     compactTrailing: ring(22),
     minimal: ring(22),
-    expandedLeading: <VStack modifiers={[padding({ leading: 6, top: 6 })]}>{mark(44)}</VStack>,
+    expandedLeading: <VStack modifiers={[padding({ leading: 6, top: 6 })]}>{icon(44)}</VStack>,
     expandedTrailing: <VStack modifiers={[padding({ trailing: 6, top: 6 })]}>{corner()}</VStack>,
     expandedCenter: <VStack modifiers={[padding({ top: 6 })]}>{words(15, 13)}</VStack>,
     expandedBottom: (
