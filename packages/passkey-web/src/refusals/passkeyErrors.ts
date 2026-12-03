@@ -222,6 +222,22 @@ function backupVariant(
   }
 }
 
+/**
+ * Why a backup passkey the account already has was refused: the sign-up passkey itself, a passkey
+ * made for another account, or one without the key material or the user check a backup needs.
+ */
+export const EXISTING_BACKUP_REFUSAL_KINDS = [
+  "sign-up",
+  "other-account",
+  "no-prf",
+  "unverified",
+] as const
+export type ExistingBackupRefusalKind = (typeof EXISTING_BACKUP_REFUSAL_KINDS)[number]
+
+/** A backup passkey the account already has, picked to bring back, that can't be its backup. */
+export const existingBackupRefused = (kind: ExistingBackupRefusalKind): WalletError =>
+  refusal("passkey.existingBackupRefused", { kind })
+
 /** This browser is below the floor for creating a wallet passkey on a phone. */
 export const phoneUnreachable = (): WalletError =>
   refusal("passkey.phoneUnreachable", {

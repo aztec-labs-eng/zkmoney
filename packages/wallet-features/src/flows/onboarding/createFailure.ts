@@ -135,6 +135,7 @@ export function classifyCreateFailure<P extends CreateTypes>(
     const refusal: CreateRefusal<P> = {
       code: err.code,
       data: err.data,
+      cause: err,
       leftover,
       ...(chromeAdviceFor(err, attempted) ? { chromeAdvice: true } : {}),
       extensionAdvice: extensionAdviceFor(platform, err, attempted),

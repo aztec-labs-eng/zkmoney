@@ -24,12 +24,12 @@ export default {
     "NotSupportedError": {
       title: "This browser couldn't use a passkey",
       message:
-        "If you opened this link inside another app, open it in your phone's browser instead.",
+        "If you opened this link inside another app, open it in your device's browser instead.",
     },
     "InAppBrowser": {
       title: "This browser couldn't use a passkey",
       message:
-        "If you opened this link inside another app, open it in your phone's browser instead.",
+        "If you opened this link inside another app, open it in your device's browser instead.",
     },
     "passkey.claimMismatch": { title: "This passkey opens a different account" },
     "NotAllowedError": { title: "The passkey prompt was closed" },
@@ -83,7 +83,7 @@ export default {
     },
     unseen: {
       title: "This browser can't see it",
-      phone: "If your password manager shows it, open zk.money in your phone's default browser.",
+      phone: "If your password manager shows it, open zk.money in your default browser.",
       laptop: "Go back and choose Show passkeys, then pick the phone that holds it.",
     },
     otherTag: {

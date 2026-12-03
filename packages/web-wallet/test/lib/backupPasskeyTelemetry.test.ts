@@ -428,7 +428,10 @@ describe("values", () => {
     for (const provider of policy.PASSKEY_PROVIDERS) {
       expect(enumValues("provider").has(provider), provider).toBe(true)
     }
-    for (const reason of policy.BACKUP_REFUSAL_KINDS) {
+    for (const reason of [
+      ...policy.BACKUP_REFUSAL_KINDS,
+      ...policy.EXISTING_BACKUP_REFUSAL_KINDS,
+    ]) {
       expect(enumValues("reason").has(reason), reason).toBe(true)
     }
     for (const phase of [...BACKUP_ROTATION_PHASES, "unknown"]) {
@@ -448,7 +451,7 @@ describe("values", () => {
       "phone-or-key": true,
       "key": true,
     } satisfies Record<BackupAddChoice, true>
-    for (const choice of [...Object.keys(choices), "none"]) {
+    for (const choice of [...Object.keys(choices), "none", "existing"]) {
       expect(enumValues("choice").has(choice), choice).toBe(true)
     }
     expect(FORWARDED_PROPS.unswept).toEqual({ kind: "bool" })

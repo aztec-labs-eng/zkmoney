@@ -1,17 +1,21 @@
 /**
  * A backup passkey rotation's deposit-address broadcast on the ledger: the `SIPA` event to the
- * two-key account and the sweep order the relayer runs, sponsored on the registered rail. Each
+ * two-key account, the sweep order the relayer runs and the recovery entries for the two-key set,
+ * sponsored on the registered rail. Each
  * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
  * landing written back; the flow's bound on that count decides when a funded, unswept address is
  * given up on. An attempt that dies before its hash sent nothing and is not counted.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
+  devicePasskeyFacts,
+  rotationRecoveryEntries,
   BROADCAST_WAIT_MS,
-  broadcastDeferredError,
+  broadcastDeferral,
   WalletError,
   isFailedSubmission,
   persistedRotation,
@@ -22,6 +26,7 @@ import {
   RotationStrippedError,
   type BackupRotationRecord,
   type BackupRotations,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type Session,
@@ -35,6 +40,8 @@ import {
   getOxideToken,
   requireTupleField,
   type KeyedSession,
+  type Page,
+  type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -44,7 +51,9 @@ import {
   claimFpcSponsoredFee,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
+  noticeboardPostInteractions,
   OxideSipaIntent,
+  type RecoveryEntry,
   sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
@@ -59,7 +68,11 @@ export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
   KeyedSession &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "identity"> & {
+    page: Pick<Page, "platform">
+    /** The device's records of its passkeys, which name where each key of the set lives. */
+    device: ReadonlyStore<{ passkeyMap: string | null }>
+  }
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -90,12 +103,33 @@ async function recordOf(
   rotations: BackupRotations,
   job: BroadcastJobOf<"rotation">,
   now: () => number,
-): Promise<BackupRotationRecord | null> {
+): Promise<BackupRotationRecord | null | BroadcastDeferral> {
   const record = await rotations.get(job.source.owner).catch((err: unknown) => {
-    if (rotations.view.get().failed) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS)
+    if (rotations.view.get().failed) return broadcastDeferral(now() + BROADCAST_WAIT_MS)
     throw err
   })
+  if (record && "deferred" in record) return record
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
+}
+
+/** The recovery entries the rotation's broadcast writes, under the account's tag when it has one. */
+async function rotationEntries(
+  session: Pick<ExecutorSession, "identity" | "page" | "device">,
+  masterSecret: Fr,
+  record: BackupRotationRecord,
+  rotation: PersistedRotation,
+): Promise<RecoveryEntry[]> {
+  await session.identity.ready
+  const handle = session.identity.get().value?.handle
+  const { env } = await session.page.chain.oxideEnv.read()
+  return rotationRecoveryEntries({
+    masterSecret,
+    record,
+    rotation,
+    env: { factory: env.factory as Address, ensDomain: env.ensDomain },
+    facts: (key) => devicePasskeyFacts(session.page, session.device, key),
+    ...(handle && { tag: handle }),
+  })
 }
 
 function signedRotation(record: BackupRotationRecord): PersistedRotation {
@@ -121,16 +155,19 @@ export function rotationExecutor(
   return {
     landed: async (job) => {
       const record = await recordOf(store(), job, now)
-      return record ? publishLanded(record, job.republishSince ?? 0) : false
+      return record && !("deferred" in record)
+        ? publishLanded(record, job.republishSince ?? 0)
+        : false
     },
     send: async (job, attempt) => {
       const record = await recordOf(store(), job, now)
+      if (record && "deferred" in record) return record
       if (!record?.plan) throw ended()
       // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
-      if (!keys) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS, "unlock")
+      if (!keys) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
 
       const contractService = await session.contractService.ready()
@@ -150,7 +187,7 @@ export function rotationExecutor(
           bridgeUnderlying(tuple),
         ),
       ])
-      const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+      const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),
         sharedSecretSalt: rotation.sharedSecretSalt,
         resweepable: rotation.deployArgs.resweepable,
@@ -166,6 +203,12 @@ export function rotationExecutor(
         chainId: BigInt(config.l1ChainId),
         routes,
       })
+      const recovery = await noticeboardPostInteractions(
+        wallet,
+        contractService,
+        await rotationEntries(session, keys.secretKey, record, rotation),
+      )
+      const interactions = [...sweeps, ...recovery]
       const innerCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
         (request) => request.calls,
       )
@@ -206,6 +249,7 @@ export function rotationExecutor(
     // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
+      if (record && "deferred" in record) return record
       if (!record || !txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))

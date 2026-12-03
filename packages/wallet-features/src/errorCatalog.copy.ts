@@ -412,7 +412,7 @@ const advice = {
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
     // Proposed copy, pending review.
     signInOnIos:
-      "If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone. Sign in on the computer or Android phone that made it.",
+      "If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone or iPad. Sign in on the computer or Android phone that made it.",
   },
   else: "",
 } as const
@@ -545,6 +545,16 @@ export const passkey = {
     "This passkey returned only part of the key a wallet needs.",
     { by: "tail", cases: localTails, else: "Try again with a different passkey manager." },
   ],
+  // Proposed copy, pending review: picking the backup a restarted signup first added.
+  "passkey.existingBackupRefused": [
+    {
+      by: "kind",
+      cases: {
+        "sign-up": "That's the passkey you signed up with. Pick your backup passkey instead.",
+      },
+      else: "That passkey can't be used as your backup. Pick the backup passkey you added when you signed up, and unlock it with your face, fingerprint, or PIN when asked.",
+    },
+  ],
   "passkey.noWallet": "Try the passkey you signed up with.",
   "passkey.phoneUnreachable": [
     {
@@ -658,3 +668,12 @@ export const managerNames: Readonly<Record<string, string>> = {
 
 /** A provider that names none, at the start of a sentence. */
 export const unnamedProvider = "This passkey manager"
+
+// Proposed copy, pending review.
+/** Labels the passkey snapshot's reference a report carries, so support can find it. */
+export const reportReference = "Reference"
+
+// Proposed copy, pending review.
+/** What a report that carries a passkey snapshot sends, in place of the plain report's note. */
+export const reportIncludesPasskey =
+  "The report includes your device type, OS, browser and passkey provider. It also includes how this passkey attempt went: the text your browser sends to identify itself, what zk.money asked for, how it ended, the browser's error message, what your passkey provider answered and what your browser says it supports. It never includes your passkey, your keys or any secret."

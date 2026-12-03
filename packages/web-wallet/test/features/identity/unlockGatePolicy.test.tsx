@@ -422,6 +422,35 @@ describe("UnlockGate", () => {
     expect(h.retryUnlock).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ["a policy refusal's", async () => (await import("@obsidion/passkey-web")).phoneRequired()],
+    [
+      "an unopened envelope's",
+      async () => (await import("@obsidion/front-core")).envelopeUnopened("decrypt"),
+    ],
+    [
+      "a mismatch's",
+      async () => {
+        const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
+        return judgedMismatch(
+          new WalletError("passkey.storedAddressMismatch"),
+          "wrong-key",
+          undefined,
+        )
+      },
+    ],
+  ])("reports %s snapshot of the very unlock attempt the card shows", async (_case, refuse) => {
+    const { testErrors } = await import("../../support/errors")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(await refuse())
+    await render()
+    await tapUnlock()
+
+    await act(async () => byTestId("passkey-report")!.click())
+
+    expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({ sameError: true })
+  })
+
   it("a certain wrong-key mismatch shows the wrong-key card: Show passkeys, no retry, the failing credential avoided", async () => {
     const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()

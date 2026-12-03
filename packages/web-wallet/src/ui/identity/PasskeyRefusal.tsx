@@ -40,6 +40,7 @@ import {
 import { useSession } from "../../session/session"
 import { useReport } from "../../errors/errorModal"
 import { fmt } from "../../lib/fmt"
+import { useAnalytics } from "../../lib/analytics"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
@@ -193,7 +194,8 @@ export const leadsWithPhone = (error: RouteRefusal): boolean =>
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
  * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
- * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
+ * way out is the phone's browser adds it; `escapePath` names the page to open. Every refusal ends
+ * with a report link, whose report carries the passkey snapshot of the attempt the refusal ended.
  * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
  * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
  */
@@ -223,8 +225,25 @@ export function PasskeyRefusal({
   retryTestId?: string
 }) {
   const report = useReport()
+  const { tracker } = useAnalytics().passkeys
   const row = refusalFor(error)
   const body = row.message ?? ("code" in error ? codeCopy(error, row.part) : error.words)
+  const reportLink = (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-invite__link ww-escape__report"
+      data-testid="passkey-report"
+      onClick={() =>
+        report(reportableCause(error), reportContext, {
+          title: fmt(copy.report.title, { name: cardKey(error) }),
+          // Taken as the modal opens, so the capability reads had the sheet's time to answer.
+          diagnostics: tracker.diagnostics(error),
+        })
+      }
+    >
+      {copy.report.link}
+    </button>
+  )
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
   const lead = phoneLeads
@@ -256,18 +275,7 @@ export function PasskeyRefusal({
           telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link ww-escape__report"
-          data-testid="passkey-report"
-          onClick={() =>
-            report(reportableCause(error), reportContext, {
-              title: fmt(copy.report.title, { name: cardKey(error) }),
-            })
-          }
-        >
-          {copy.report.link}
-        </button>
+        {reportLink}
       </div>
     )
   }
@@ -339,6 +347,7 @@ export function PasskeyRefusal({
       )}
       {phoneExit}
       {exits}
+      {reportLink}
     </div>
   )
 }

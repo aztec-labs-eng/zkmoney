@@ -8,13 +8,15 @@
 import { WalletError, bestEffortSync, type ErrorCode } from "@obsidion/core/errors"
 import {
   type PasskeyAnswerEvidence,
+  type PasskeyAssertRequest,
+  type PasskeyCreateRequest,
   type PasskeyRequestSignal,
   isEvictedRequestError,
   isNoCredentialError,
   isUnsupportedAlgorithmError,
   isWedgedTabError,
 } from "../ceremony/passkeyCeremony.js"
-import type { DevicePosture } from "../browser/devicePosture.js"
+import type { DevicePosture, TouchSnapshot } from "../browser/devicePosture.js"
 import type { PhoneReach } from "../browser/passkeyCapabilities.js"
 import type { LaptopRefusalKind } from "../refusals/passkeyErrors.js"
 import { providerSlugFor } from "../rules/passkeyProviders.js"
@@ -28,8 +30,10 @@ import {
   PASSKEY_OS_FAMILIES,
   PASSKEY_PROVIDERS,
   PASSKEY_REFUSAL_REASONS,
+  PASSKEY_SMALL_MAX,
   type PasskeyAttempt,
   type PasskeyBackupEligible,
+  type PasskeyReportedRk,
   type PasskeyBrowser,
   type PasskeyCancelReason,
   type PasskeyDeviceClass,
@@ -38,6 +42,8 @@ import {
   type PasskeyFailureReason,
   type PasskeyOs,
   type PasskeyPhoneReach,
+  type PasskeyPrfRequested,
+  type PasskeyPrfReturned,
   type PasskeyPrompts,
   type PasskeyProvider,
   type PasskeyRefusalReason,
@@ -77,6 +83,78 @@ function osMajorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined
   if (os === "macos" || os === "android") return major
   if (os === "windows") return major >= 13 ? 11 : major <= 10 ? 10 : undefined
   return undefined
+}
+
+/** The minor version beside a major `osMajorFor` keeps, as a whole number in range. */
+function osMinorFor(os: PasskeyOs, userAgent: UserAgentInfo): number | undefined {
+  if (osMajorFor(os, userAgent) === undefined) return undefined
+  const match = /^\d+\.(\d+)/.exec(userAgent.osVersionReported)
+  const minor = match ? Number(match[1]) : NaN
+  return minor >= 0 && minor <= PASSKEY_MAJOR_MAX ? minor : undefined
+}
+
+const small = (value: unknown): number | undefined =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= PASSKEY_SMALL_MAX
+    ? (value as number)
+    : undefined
+
+export type PasskeyDeviceDetailProps = { os_minor?: number; max_touch_points?: number }
+
+/**
+ * The OS's minor version and the touch points the page reads, which tell an iPad or an iPhone
+ * behind a Mac's user agent. Kept apart from the environment props, which a report's `env` sends.
+ */
+export function passkeyDeviceDetailPropsFor(input: {
+  userAgent: UserAgentInfo
+  device?: TouchSnapshot
+}): PasskeyDeviceDetailProps {
+  const os = listed(PASSKEY_OS_FAMILIES, input.userAgent.osFamily satisfies PasskeyOs, "unknown")
+  const minor = osMinorFor(os, input.userAgent)
+  const touch = small(input.device?.maxTouchPoints)
+  return {
+    ...(minor === undefined ? {} : { os_minor: minor }),
+    ...(touch === undefined ? {} : { max_touch_points: touch }),
+  }
+}
+
+export type PasskeyPrfProps = {
+  prf_requested?: PasskeyPrfRequested
+  prf_first?: PasskeyPrfReturned
+  prf_first_len?: number
+  prf_second?: PasskeyPrfReturned
+  prf_second_len?: number
+}
+
+/** Which PRF salts a request asked for. */
+export const prfRequestedFor = (
+  request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
+): PasskeyPrfRequested =>
+  request.prfFirstSalt ? (request.prfSecondSalt ? "both" : "first") : "none"
+
+/**
+ * The PRF shape of an answered request: what it asked for, and for each salt it asked for whether
+ * a result came back and its length. Nothing when the answer's extension results were unread.
+ */
+export function passkeyPrfPropsFor(
+  request: Pick<PasskeyCreateRequest | PasskeyAssertRequest, "prfFirstSalt" | "prfSecondSalt">,
+  evidence: PasskeyAnswerEvidence | undefined,
+): PasskeyPrfProps {
+  const prf = evidence?.prf
+  if (!prf) return {}
+  const requested = prfRequestedFor(request)
+  const slot = (asked: boolean, length: number | undefined, name: "first" | "second") => {
+    if (!asked) return {}
+    const kept = small(length)
+    return {
+      [`prf_${name}`]: length === undefined ? "no" : "yes",
+      ...(kept === undefined ? {} : { [`prf_${name}_len`]: kept }),
+    }
+  }
+  return {
+    prf_requested: requested,
+    ...slot(requested !== "none", prf.first, "first"),
+    ...slot(requested === "both", prf.second, "second"),
+  }
 }
 
 export function passkeyEnvironmentPropsFor(input: {
@@ -125,6 +203,9 @@ export function passkeyRouteFor(
   }
   return backupEligible === true ? "phone_qr" : "unknown"
 }
+
+export const reportedRkFor = (evidence: PasskeyAnswerEvidence | undefined): PasskeyReportedRk =>
+  evidence?.reportedRk === true ? "yes" : evidence?.reportedRk === false ? "no" : "absent"
 
 export const backupEligibleFor = (
   evidence: PasskeyAnswerEvidence | undefined,

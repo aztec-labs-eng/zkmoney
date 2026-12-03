@@ -1,4 +1,5 @@
 import {
+  type CeremonyClock,
   type PasskeyClassification,
   type PasskeyEnvironment,
   type PasskeyFlow,
@@ -6,9 +7,10 @@ import {
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
   providerSlugFor,
+  readPasskeyCapabilities,
 } from "@obsidion/passkey-web"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
-import { sinceLoad } from "../platform/wallClock"
+import { sinceLoad, wallNow } from "../platform/wallClock"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }
 const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "session_lost" }
@@ -46,6 +48,11 @@ export interface WalletPasskeys {
   readonly tracker: PasskeyTelemetry
   /** The page's last passkey environment, from its device keys once the Page binds them. */
   bindEnvironment(read: () => PasskeyEnvironment | null): void
+  /**
+   * The Page's clock, which dates each diagnostic snapshot and bounds its capability reads. Until
+   * the Page binds it, a snapshot is dated by the boot's clock and its capabilities go unread.
+   */
+  bindClock(clock: CeremonyClock): void
   /** Names the flow a signature belongs to until the returned release is called. */
   holdSigningFlow(flow: string): () => void
   /** The flow of the newest screen still holding one, else `other`. */
@@ -54,6 +61,7 @@ export interface WalletPasskeys {
 
 export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): WalletPasskeys {
   let lastEnvironment = (): PasskeyEnvironment | null => null
+  let pageClock: CeremonyClock | undefined
   /** The proving screens holding an attempt, newest last. */
   const signingFlows: { flow: PasskeyFlow }[] = []
   return {
@@ -65,9 +73,19 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
         classification,
       })),
       fallbackProvider: () => providerSlugFor(lastEnvironment()?.aaguid),
+      wallClock: () => (pageClock ? pageClock.now() : wallNow()),
+      capabilities: () =>
+        pageClock
+          ? readPasskeyCapabilities(pageClock.wait)
+          : Promise.reject(
+              new WalletError("passkey.capabilitiesUnread", "before the Page's clock"),
+            ),
     }),
     bindEnvironment(read) {
       lastEnvironment = read
+    },
+    bindClock(clock) {
+      pageClock = clock
     },
     holdSigningFlow(flow) {
       const hold: { flow: PasskeyFlow } = {

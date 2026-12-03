@@ -30,8 +30,6 @@ import {
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
-  PASSKEY_MAJOR_MAX,
-  PASSKEY_MAJOR_MIN,
   type PasskeyPlatformAuthenticator,
 } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
@@ -54,6 +52,7 @@ const HINTED_MAC_PROPS = {
   device_class: "laptop",
   os: "macos",
   os_major: 15,
+  os_minor: 1,
   browser: "chrome",
   browser_major: 140,
 }
@@ -71,6 +70,12 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       everySent.push(props)
     },
     now: () => time,
+    wallClock: () => time,
+    capabilities: () =>
+      Promise.resolve({
+        clientCapabilities: { state: "absent" },
+        platformAuthenticator: { state: "absent" },
+      }),
     environment: () => Promise.resolve(HINTED_MAC),
     syncEnvironment: () => ({
       posture: "laptop",
@@ -169,10 +174,12 @@ const caught = (promise: Promise<unknown>) =>
 afterEach(() => {
   for (const props of everySent.splice(0)) {
     for (const [key, value] of Object.entries(props)) {
-      if ((PASSKEY_CEREMONY_INTEGER_PROPS as readonly string[]).includes(key)) {
+      if (Object.hasOwn(PASSKEY_CEREMONY_INTEGER_PROPS, key)) {
+        const [min, max] =
+          PASSKEY_CEREMONY_INTEGER_PROPS[key as keyof typeof PASSKEY_CEREMONY_INTEGER_PROPS]
         expect(Number.isInteger(value), key).toBe(true)
-        expect(value as number).toBeGreaterThanOrEqual(PASSKEY_MAJOR_MIN)
-        expect(value as number).toBeLessThanOrEqual(PASSKEY_MAJOR_MAX)
+        expect(value as number).toBeGreaterThanOrEqual(min)
+        expect(value as number).toBeLessThanOrEqual(max)
         continue
       }
       expect(Object.keys(PASSKEY_CEREMONY_ENUM_PROPS), key).toContain(key)
@@ -256,6 +263,7 @@ describe("one event per attempt", () => {
         flow: "onboarding",
         outcome: "succeeded",
         provider: "icloud_keychain",
+        reported_rk: "absent",
         credential_created: "yes",
         backup_eligible: "yes",
         route: "phone_qr",
@@ -275,6 +283,26 @@ describe("one event per attempt", () => {
       CHROME_MAC,
     ]) {
       expect(serialized).not.toContain(secret)
+    }
+  })
+
+  it("reports the rk a creation's browser reported", async () => {
+    for (const [discoverable, reported] of [
+      [true, "yes"],
+      [false, "no"],
+    ] as const) {
+      const h = harness()
+      const fake = new FakePasskeyCeremony({
+        onRequest: h.telemetry.requestHook,
+        aaguid: APPLE_ICLOUD_AAGUID,
+        discoverable,
+      })
+      const ceremony = h.telemetry.wrap(fake)
+      await Promise.resolve()
+      await h.telemetry.track({ ceremony: "create", flow: "onboarding" }, () =>
+        ceremony.create(createRequest()),
+      )
+      expect(h.sent).toEqual([expect.objectContaining({ reported_rk: reported })])
     }
   })
 
@@ -1173,7 +1201,7 @@ describe("the phone's platform-authenticator answer", () => {
       const other = phone({ platformAuthenticator: read })
       await settle()
       await succeed(other)
-      expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 18 })
+      expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 26 })
       expect(other.sent[0]).not.toHaveProperty("platform_authenticator")
     }
   })
@@ -1630,6 +1658,8 @@ describe("pagehide", () => {
     const telemetry = createPasskeyTelemetry({
       send: (props) => void sent.push(props),
       now: () => performance.now(),
+      wallClock: () => Date.now(),
+      capabilities: () => new Promise(() => {}),
     })
     telemetry.begin({ ceremony: "create" })
     window.dispatchEvent(new Event("pagehide"))
@@ -1813,6 +1843,7 @@ describe("an unnamed provider's AAGUID", () => {
         outcome: "refused",
         reason: "provider_not_supported",
         provider: "other",
+        reported_rk: "absent",
         credential_created: "yes",
         backup_eligible: "yes",
         route: "phone_qr",
@@ -1867,7 +1898,7 @@ describe("never in the way", () => {
       expect.objectContaining({
         device_class: "phone",
         os: "ios",
-        os_major: 18,
+        os_major: 26,
         browser: "safari",
         browser_major: 26,
       }),

@@ -278,7 +278,7 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
   return (
     <span>
       <b>{row.name}</b>
-      <span>{row.detail}</span>
+      {row.detail && <span>{row.detail}</span>}
     </span>
   )
 }
@@ -612,7 +612,7 @@ export function ActivationHome() {
                       ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
                       : total
                   }
-                  onClick={() => void flow.activate(record, terms)}
+                  onClick={flow.activate}
                 />
               }
             />
@@ -622,7 +622,7 @@ export function ActivationHome() {
     >
       {asked && !renewing && (depositTokens.tokens || depositTokens.failed) && (
         <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
-          <DepositScreen claimName={claimName} onClose={() => askDeposit(false)} />
+          <DepositScreen onClose={() => askDeposit(false)} />
         </ModalSteps>
       )}
       {verifying && (

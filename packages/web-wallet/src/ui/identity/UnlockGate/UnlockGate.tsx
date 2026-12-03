@@ -258,6 +258,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
             data: { verdict },
             ...(mac ? { macUpdate: true } : {}),
             ...(mac && verdict === "wrong-key" ? { macPhone: true } : {}),
+            cause: e,
           })
           return
         }
@@ -267,7 +268,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
           (isPasskeyRefusal(e.code) || e.code === "passkey.envelopeUnopened")
         ) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
-          refuse({ code: e.code, data: e.data })
+          refuse({ code: e.code, data: e.data, cause: e })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.

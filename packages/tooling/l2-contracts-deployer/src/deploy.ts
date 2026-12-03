@@ -275,6 +275,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     DEFAULT_CONTRACTS.paylinkEmail,
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     DEFAULT_CONTRACTS.linkLocator,
+    DEFAULT_CONTRACTS.noticeboard,
   ] as const
   const artifactByContract = Object.fromEntries(
     await Promise.all(

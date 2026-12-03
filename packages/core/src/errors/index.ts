@@ -210,6 +210,11 @@ export type ErrorCode =
   | "passkey.singleSalt"
   /** A passkey cannot be a backup passkey; `data.kind` is one of the backup refusal kinds. */
   | "passkey.backupRefused"
+  /**
+   * A backup passkey the account already has, picked to bring back, cannot be its backup;
+   * `data.kind` is one of the existing-backup refusal kinds.
+   */
+  | "passkey.existingBackupRefused"
   /** No anchor named either candidate key: nothing was written. */
   | "passkey.noWallet"
   /** This browser is below the floor for creating a wallet passkey on a phone. */
@@ -276,18 +281,11 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
-  /** A broadcast cannot run yet; `data.until` is when to retry (ms) and `data.wait` what for. */
-  | "broadcast.deferred"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
   | "deposit.addressesPublishing"
   | "deposit.belowFee"
-  /**
-   * The L1 wallet holds less than the deposit. `data` holds the balance's `raw` units, `display`,
-   * `symbol` and `decimals`.
-   */
-  | "deposit.insufficientBalance"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
@@ -444,6 +442,10 @@ export type ErrorCode =
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
   | "recovery.signedOut"
+  /** A sign-in's read of the account record under its master key got no answer from the node. */
+  | "recovery.recordUnread"
+  /** A sign-in could not rebuild the registration its account record names, so it restores none. */
+  | "recovery.restoreUnread"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
@@ -706,6 +708,7 @@ export type PasskeyRefusalCode = Extract<
   | "passkey.providerUnsupported"
   | "passkey.singleSalt"
   | "passkey.backupRefused"
+  | "passkey.existingBackupRefused"
   | "passkey.noWallet"
   | "passkey.phoneUnreachable"
   | "passkey.credentialRotated"
@@ -726,6 +729,7 @@ const PASSKEY_REFUSALS: ReadonlySet<ErrorCode> = new Set<PasskeyRefusalCode>([
   "passkey.providerUnsupported",
   "passkey.singleSalt",
   "passkey.backupRefused",
+  "passkey.existingBackupRefused",
   "passkey.noWallet",
   "passkey.phoneUnreachable",
   "passkey.credentialRotated",

@@ -92,6 +92,7 @@ export const refusalOf = (
   code: e.code,
   data: e.data,
   extensionAdvice: extensionAdviceFor(platform, e),
+  cause: e,
   ...extra,
 })
 
@@ -236,19 +237,22 @@ export function classifyEntryFailure(
       refusal: unusable
         ? { ...unusable, cause: e }
         : pinned
-        ? { name: PASSKEY_NOT_ON_DEVICE, words: fmt(copy.notOnDevice, { tag }) }
-        : { name: PASSKEY_NOT_OFFERED, words: copy.notOffered },
+        ? { name: PASSKEY_NOT_ON_DEVICE, words: fmt(copy.notOnDevice, { tag }), cause: e }
+        : { name: PASSKEY_NOT_OFFERED, words: copy.notOffered, cause: e },
     }
   // A record this browser holds no longer reproduces from this passkey: its verdict picks the copy.
   if (e instanceof WalletError && e.code === "passkey.storedAddressMismatch")
     return {
       code: failureCode(e),
-      refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+      refusal: {
+        ...mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+        cause: e,
+      },
     }
   if (e instanceof WalletError && e.code === "passkey.claimMismatch")
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { code: e.code },
+      refusal: { code: e.code, cause: e },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
@@ -263,10 +267,10 @@ export function classifyEntryFailure(
   if (isCommittedFailure(e))
     return {
       reported: true,
-      refusal: { name: "error", words: copy.network, probeCommitted: true },
+      refusal: { name: "error", words: copy.network, probeCommitted: true, cause: e },
     }
   if (kind === "probe") return { code: failureCode(e) }
   if (unusable) return { code: failureCode(e), refusal: { ...unusable, cause: e } }
   // Reported, but the user stays: /claim would mint a second account for someone who has one.
-  return { reported: true, refusal: { name: "error", words: copy.network } }
+  return { reported: true, refusal: { name: "error", words: copy.network, cause: e } }
 }

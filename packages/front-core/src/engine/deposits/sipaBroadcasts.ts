@@ -24,11 +24,15 @@ import type {
 import { selectSipaDeposit } from "./sipaDeposits"
 import type { ReadonlyStore } from "../store/store"
 
-/** Thrown by an executor that cannot run the job yet: a locked wallet, a rail not open yet. */
-export const broadcastDeferredError = (until: number, wait?: SipaBroadcastWait) =>
-  new WalletError("broadcast.deferred", wait, {
-    data: wait ? { until: String(until), wait } : { until: String(until) },
-  })
+/** A job that cannot run yet: a locked wallet, a rail not open yet. It runs again at `until`. */
+export interface BroadcastDeferral {
+  deferred: { until: number; wait?: SipaBroadcastWait }
+}
+
+/** What an executor returns when it cannot run the job yet; `wait` says what it waits for. */
+export const broadcastDeferral = (until: number, wait?: SipaBroadcastWait): BroadcastDeferral => ({
+  deferred: { until, wait },
+})
 
 /** A job whose source is of type `T`. */
 export type BroadcastJobOf<T extends BroadcastSource["type"]> = BroadcastJob & {
@@ -40,18 +44,20 @@ export interface BroadcastExecutor<J extends BroadcastJob = BroadcastJob> {
   landed(job: J): Promise<boolean>
   /**
    * Build and send it. `onTxHash` must resolve before the node takes the tx: it saves the hash, so
-   * a page that stops mid-send leaves the chain to decide. Resolves once the node accepted the tx.
-   * Throws `WalletError("deposit.addressRetired")` when nothing is left to publish.
+   * a page that stops mid-send leaves the chain to decide. Resolves with the hash once the node
+   * accepted the tx, or with a deferral when the job cannot run yet. Throws
+   * `WalletError("deposit.addressRetired")` when nothing is left to publish.
    */
   send(
     job: J,
     attempt: { operationId?: string; onTxHash: (txHash: string) => Promise<void> },
-  ): Promise<string>
+  ): Promise<string | BroadcastDeferral>
   /**
    * The broadcast landed, however the task learned it: the owner's records follow. `txHash` is
-   * the attempt the chain included, when the job's Operation holds it.
+   * the attempt the chain included, when the job's Operation holds it. A deferral leaves the job
+   * open: the records cannot follow yet.
    */
-  onLanded?(job: J, txHash: string | undefined): Promise<void> | void
+  onLanded?(job: J, txHash: string | undefined): Promise<BroadcastDeferral | void> | void
 }
 
 /** One executor per source type. */
@@ -157,8 +163,8 @@ export interface SipaBroadcastsDeps<W> {
   executors(wallet: W): BroadcastExecutors
   /** Where a sent tx stands. An unreachable node reads as `pending`. */
   txState(wallet: W, txHash: string): Promise<BroadcastTxState>
-  /** Runs one attempt behind the wallet's one-proof-at-a-time gate. */
-  runExclusive<T>(attempt: () => Promise<T>): Promise<T>
+  /** Runs one attempt behind the wallet's one-proof-at-a-time gate, or defers it while it is held. */
+  runExclusive<T>(attempt: () => Promise<T>): Promise<T | BroadcastDeferral>
   /** True while the user's own transaction, or another background proof, runs. */
   busy?(): boolean
   /** The Operation a job's attempts run as. */
@@ -194,10 +200,7 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
   const landed = async (executor: BroadcastExecutor, job: BroadcastJob, txHash?: string) => {
     const recorded = await bestEffort(
       "unknown",
-      (async () => {
-        await executor.onLanded?.(current(job), txHash)
-        return true
-      })(),
+      (async () => !(await executor.onLanded?.(current(job), txHash)))(),
     )
     if (!recorded) return false
     await landBroadcast(deps, job)
@@ -229,7 +232,7 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
     try {
       const owned = await own(job)
       operationId = owned
-      await deps.runExclusive(() =>
+      const sent = await deps.runExclusive(() =>
         executor.send(job, {
           operationId: owned,
           // The Operation takes the hash as the job goes sent: the chain decides both from here.
@@ -240,14 +243,10 @@ export function sipaBroadcasts<W>(deps: SipaBroadcastsDeps<W>): SipaBroadcastsTa
             }),
         }),
       )
+      if (typeof sent !== "string")
+        await store.apply(job.address, { type: "broadcastDeferred", ...sent.deferred })
     } catch (err) {
-      if (err instanceof WalletError && err.code === "broadcast.deferred") {
-        await store.apply(job.address, {
-          type: "broadcastDeferred",
-          until: Number(err.data?.until),
-          wait: err.data?.wait as SipaBroadcastWait | undefined,
-        })
-      } else if (err instanceof WalletError && err.code === "deposit.addressRetired") {
+      if (err instanceof WalletError && err.code === "deposit.addressRetired") {
         // Nothing was lost and nothing is worth reporting: the owner moved on.
         await dropBroadcast(deps, job.address)
       } else if (current(job).state !== "sent") {

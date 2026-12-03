@@ -246,11 +246,14 @@ const answered: PasskeyErrorContext = { issued: true, answered: true }
 
 /**
  * Every refusal code the policy raises, so a new one without a reason fails to compile. A backup
- * passkey's refusal is reported by the backup events, never through this classifier, and a claim's
- * mismatch is the front's own.
+ * passkey's refusal, new or picked, is reported by the backup events, never through this
+ * classifier, and a claim's mismatch is the front's own.
  */
 const POLICY_REASONS: Record<
-  Exclude<PasskeyRefusalCode, "passkey.backupRefused" | "passkey.claimMismatch">,
+  Exclude<
+    PasskeyRefusalCode,
+    "passkey.backupRefused" | "passkey.existingBackupRefused" | "passkey.claimMismatch"
+  >,
   string
 > = {
   "passkey.securityKeyRequired": "security_key_required",
