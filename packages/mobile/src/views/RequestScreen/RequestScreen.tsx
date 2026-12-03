@@ -2,7 +2,17 @@ import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Share, StyleSheet, View } from "react-native"
-import { Announced, Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
+import {
+  Announced,
+  Button,
+  Field,
+  haptic,
+  QrCard,
+  ScreenHeader,
+  space,
+  Text,
+  useHaptic,
+} from "@obsidion/mobile-ds"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -84,6 +94,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const isCopied = !!current && copied === current.id && !notPublished
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
+  useHaptic(paid?.id, "success")
 
   /** The URL a hand-out gives. The first one publishes the short link. */
   const handOut = async (made: { id: string; url: string }) => {
@@ -108,6 +119,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const onCopy = async () => {
     if (!current) return
     await Clipboard.setStringAsync(await handOut(current))
+    haptic("success")
     setCopied(current.id)
   }
   const again = () => {
