@@ -11,6 +11,7 @@ import {
   createTurn,
   createClock,
   ensAddresses,
+  escrowReads,
   memoryStore,
   openDatabase,
   pageSponsors,
@@ -264,6 +265,10 @@ export function testPage(
     visible,
     pace,
     query,
+    // The test page holds no PXE: a claim reads the escrow through its own service.
+    escrowRead: escrowReads(query, () =>
+      Promise.reject(new Error("the test page reads no escrow")),
+    ),
     now,
     seconds: createClock(1000, now),
     wallClock: createClock(30_000, now),
