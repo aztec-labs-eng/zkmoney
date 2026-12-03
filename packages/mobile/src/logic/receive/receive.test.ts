@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, RequestLinkShare } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 import {
   addressParts,
   depositView,
   funded,
+  linkCopied,
   onItsWay,
   paidRequest,
   requestLinkCode,
@@ -156,6 +157,13 @@ test("Receive's code holds the full link until the page publishes its short one"
     qrUrl: made.url,
     status: "publishing",
   })
+  // A failed publish's share already holds the fresh short link that the next hand-out publishes.
+  const fresh = "https://wallet.test/request#fresh"
+  assert.deepEqual(requestLinkCode(made, { ...share, url: fresh, status: "failed" }), {
+    url: fresh,
+    qrUrl: made.url,
+    status: "failed",
+  })
   assert.deepEqual(requestLinkCode(made, { ...share, qrUrl: short, status: "ready" }), {
     url: short,
     qrUrl: short,
@@ -163,16 +171,80 @@ test("Receive's code holds the full link until the page publishes its short one"
   })
 })
 
-test("after a failed publish, a hand-out gives the fresh short link, not the one copied before", () => {
+test("Copy link reads as copied only while a hand-out of the shown link still gives what it copied", () => {
   const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
-  const copied = "https://wallet.test/request#first"
+  const first = "https://wallet.test/request#first"
   const fresh = "https://wallet.test/request#fresh"
-  const failed = { id: "r1", url: fresh, qrUrl: made.url, status: "failed" } as const
-  assert.deepEqual(requestLinkCode(made, failed), {
-    url: fresh,
-    qrUrl: made.url,
-    status: "failed",
+  const share = (url: string, status: RequestLinkShare["status"], id = "r1"): RequestLinkShare => ({
+    id,
+    url,
+    qrUrl: status === "ready" ? url : made.url,
+    status,
   })
-  // The next hand-out publishes the fresh link, which Copy link never copied.
-  assert.notEqual(requestLinkCode(made, { ...failed, status: "publishing" }).url, copied)
+  const cases = [
+    {
+      name: "nothing copied",
+      current: made,
+      share: share(first, "idle"),
+      copied: undefined,
+      is: false,
+    },
+    {
+      name: "the short link, publishing",
+      current: made,
+      share: share(first, "publishing"),
+      copied: first,
+      is: true,
+    },
+    {
+      name: "the short link, published",
+      current: made,
+      share: share(first, "ready"),
+      copied: first,
+      is: true,
+    },
+    {
+      name: "the full link, with no short one",
+      current: made,
+      share: undefined,
+      copied: made.url,
+      is: true,
+    },
+    {
+      name: "the short link, after its publish failed",
+      current: made,
+      share: share(fresh, "failed"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "the failed link, while a retry publishes",
+      current: made,
+      share: share(fresh, "publishing"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "the fresh link, after the retry",
+      current: made,
+      share: share(fresh, "publishing"),
+      copied: fresh,
+      is: true,
+    },
+    {
+      name: "a link for an amount since changed",
+      current: undefined,
+      share: share(first, "publishing"),
+      copied: first,
+      is: false,
+    },
+    {
+      name: "a link the page replaced",
+      current: made,
+      share: share(first, "publishing", "r2"),
+      copied: first,
+      is: false,
+    },
+  ]
+  for (const c of cases) assert.equal(linkCopied(c.current, c.share, c.copied), c.is, c.name)
 })

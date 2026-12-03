@@ -127,3 +127,14 @@ export function requestLinkCode(
     status: short?.status ?? "idle",
   }
 }
+
+/**
+ * Whether Copy link's last copy, `copied`, is what a hand-out of `current` gives now: `current` is
+ * the link Receive shows for what is typed. A failed publish leaves a fresh short link, so a copy of
+ * the one before no longer counts.
+ */
+export const linkCopied = (
+  current: { id: string; url: string } | undefined,
+  share: RequestLinkShare | undefined,
+  copied: string | undefined,
+) => !!current && copied === requestLinkCode(current, share).url
