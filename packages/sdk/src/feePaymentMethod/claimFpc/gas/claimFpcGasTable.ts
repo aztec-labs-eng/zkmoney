@@ -131,6 +131,10 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1344,
     l2Gas: 486200,
   },
+  "subscribe[registration,noticeboard.post]": {
+    daGas: 5152,
+    l2Gas: 503700,
+  },
   "subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]": {
     daGas: 1408,
     l2Gas: 678112,
