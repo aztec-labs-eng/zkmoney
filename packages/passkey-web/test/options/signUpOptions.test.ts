@@ -3,7 +3,6 @@
 import { describe, expect, it } from "vitest"
 import {
   type LaptopCreation,
-  type LocalCreation,
   type Withdrawn,
   WITHDRAWN,
   laptopCreationFor,
@@ -256,13 +255,13 @@ const TABLE: Row[] = [
     "Mac Firefox 153",
     UA.macFirefox,
     { options: ["computer", "phone-or-key"], selected: "computer" },
-    { options: ["computer", "phone-or-key"], selected: "computer" },
+    { options: ["1password", "computer", "phone-or-key"], selected: "1password" },
   ),
   ...both(
     "Mac Firefox after an Apple refusal",
     UA.macFirefox,
     { options: ["computer", "phone-or-key"], selected: "phone-or-key" },
-    { options: ["computer", "phone-or-key"], selected: "phone-or-key" },
+    { options: ["1password", "phone-or-key"], selected: "1password" },
     appleRefused(UA.macFirefox),
   ),
 ]
@@ -347,18 +346,14 @@ describe("signUpOptionsFor", () => {
   })
 
   it("names 1Password under This Mac where no 1Password option stands beside it", () => {
-    const rows = [
-      sheet(UA.macSafari),
-      sheet(UA.macFirefox),
-      sheet(UA.macFirefox, { extension: "1password" }),
-    ]
+    const rows = [sheet(UA.macSafari), sheet(UA.macFirefox)]
     for (const s of rows) {
       expect(option(s, "computer").supported).toEqual([ICLOUD, ONE_PASSWORD])
     }
     expect(option(sheet(UA.macChrome), "computer").supported).toEqual([ICLOUD, GPM, ONE_PASSWORD])
-    expect(option(sheet(UA.macSafari, { extension: "1password" }), "computer").supported).toEqual([
-      ICLOUD,
-    ])
+    for (const ua of [UA.macSafari, UA.macFirefox]) {
+      expect(option(sheet(ua, { extension: "1password" }), "computer").supported).toEqual([ICLOUD])
+    }
   })
 
   it("names only the managers left after an Apple refusal", () => {
@@ -372,7 +367,6 @@ describe("signUpOptionsFor", () => {
       sheet(UA.macEdge, { creation: appleRefused(UA.macEdge) }),
       sheet(UA.macSafari, { creation: appleRefused(UA.macSafari) }),
       sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox) }),
-      sheet(UA.macFirefox, { creation: appleRefused(UA.macFirefox), extension: "1password" }),
     ]
     for (const s of rows) {
       expect(option(s, "computer")).toMatchObject({
@@ -386,16 +380,6 @@ describe("signUpOptionsFor", () => {
       reach: "no-hybrid",
     })
     expect(option(noPhone, "computer").advice).toEqual([L.pickOnePassword])
-  })
-
-  it("offers 1Password on Firefox's Mac row through the Mac's window alone until its extension is lifted", () => {
-    const lifted = { ...(laptopCreationFor(UA.macFirefox) as LocalCreation) }
-    delete lifted.extensionWithdrawn
-    expect(ids(sheet(UA.macFirefox, { creation: lifted, extension: "1password" }))).toEqual([
-      "1password",
-      "computer",
-      "phone-or-key",
-    ])
   })
 
   it("gives this computer the extension advice, or off a Mac the install advice", () => {

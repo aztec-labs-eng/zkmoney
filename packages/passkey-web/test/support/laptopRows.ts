@@ -103,7 +103,6 @@ export const macFirefox = (
   row: "macFirefox",
   managers,
   withdrawn,
-  ...(managers.includes("1password") ? { extensionWithdrawn: true as const } : {}),
 })
 
 export const withdrawing = (

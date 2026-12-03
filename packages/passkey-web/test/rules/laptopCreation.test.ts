@@ -437,14 +437,6 @@ describe("laptopCreationFor", () => {
         firefoxOn("linux"),
       )
     })
-
-    it("offers 1Password through the Mac's window alone on Firefox's Mac row", () => {
-      expect(laptopCreationFor(firefox("155.0"))).toMatchObject({ extensionWithdrawn: true })
-      expect(laptopCreationFor(safari())).not.toHaveProperty("extensionWithdrawn")
-      expect(
-        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["1password"] })),
-      ).not.toHaveProperty("extensionWithdrawn")
-    })
   })
 })
 
