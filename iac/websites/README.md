@@ -75,9 +75,9 @@ The production faucet uses the existing regional wildcard certificate and API Ga
 
 Terraform sets `FAUCET_DRIPS_ENABLED=true` and publishes a new numbered version on apply, but never moves the `live` alias: `live` keeps serving the drips-off version CI last promoted until step 6. Verify the live `faucet` CNAME has no Terraform owner before applying. The `import` block in `web-faucet.tf` adopts it and repoints it in place with TTL 300. Recorded Vercel target: `2511b74002e50c1e.vercel-dns-016.com`.
 
-Start at the maintenance window after applying hosting and the `accounts/prod` publisher role and publishing a real build through Deploy Faucet. Freeze faucet deploys and websites applies until the cutover finishes. This branch repoints live DNS on the next production websites apply.
+Start at the maintenance window after applying hosting, the DynamoDB cooldown table, and the `accounts/prod` publisher role. Publish a real build through Deploy Faucet with drips disabled before starting. Freeze faucet deploys and websites applies until the cutover finishes. This branch repoints live DNS on the next production websites apply.
 
-1. Seed the faucet settings as SecureStrings under `/obsidion/prod/web-faucet/`, including Google credentials and allowed domains, dedicated signing keys, and the Upstash URL and token. If the team cannot retain and rotate the existing Upstash database independently of Vercel, provision a team-owned database and wait out the longest existing cooldown after step 3 before enabling writes. [Environment settings](../../packages/web-faucet/.env.example)
+1. Seed the faucet settings as SecureStrings under `/obsidion/prod/web-faucet/`, including Google credentials, allowed domains, and dedicated signing keys. The AWS cooldown table is configured by Terraform. [Environment settings](../../packages/web-faucet/.env.example)
 2. Record the current `live` version and check AWS with drips disabled. Use a fresh Chrome profile to send requests for the canonical hostname to the regional API before public DNS changes. [Chrome hostname override](https://www.chromium.org/spdy/spdy-tools-and-debugging/)
 
    ```sh
@@ -90,13 +90,13 @@ Start at the maintenance window after applying hosting and the `accounts/prod` p
    ```
 
    In that window, enable **Preserve log** in DevTools Network before completing Google sign-in. Match the `/auth/google/callback` response's `apigw-requestid` to the AWS access logs and confirm the faucet shows you signed in. Check basic auth if configured, repeated authenticated `POST /api/quota` returning 429 with `Retry-After`, and `POST /api/drip` returning 503. [API Gateway request ID](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-logging-variables.html)
-3. Fence Vercel: deny `/api/drip` and `/api/quota` on the custom host, the project host and every deployment URL that can sign, and let in-flight calls drain. If that cannot be proven, first move the old signer's BOLD and revoke its Sepolia mint role.
+3. Fence Vercel: deny `/api/drip` and `/api/quota` on the custom host, the project host and every deployment URL that can sign, and let in-flight calls drain. If that cannot be proven, first move the old signer's BOLD and revoke its Sepolia mint role. Record when Vercel drains.
 4. Plan ([Apply](#apply)). Expect one import, an in-place CNAME update to `target_domain`, an in-place Lambda environment update with a new published version, and nothing else. Apply.
 5. After the 300 s TTL, repeat the HTTP and Google sign-in checks through public DNS. Omit `--connect-to` from curl and use a browser window launched without the hostname override.
-6. Check the published `version` from the output with `aws lambda get-function-configuration`. Verify it has the checked ZIP's code hash and `FAUCET_DRIPS_ENABLED=true`. Promote it with `aws lambda update-alias --function-name obsidion-prod-web-faucet --name live --function-version <version>`. Check quota and monitoring. A funded drip requires operator approval.
+6. Wait at least 600 seconds after Vercel drains so its longest cooldown expires before the new table accepts drips. Check the published `version` from the output with `aws lambda get-function-configuration`. Verify it has the checked ZIP's code hash and `FAUCET_DRIPS_ENABLED=true`. Promote it with `aws lambda update-alias --function-name obsidion-prod-web-faucet --name live --function-version <version>`. Check quota and monitoring. A funded drip requires operator approval.
 7. Lift the freeze after the checks pass. Delete the one-shot `import` block after the importing apply.
 
-For rollback, stop AWS writes by pointing `live` back at the drips-disabled version or setting reserved concurrency to zero. Wait for in-flight AWS invocations to drain. Restore the CNAME to the recorded Vercel target and set `FAUCET_DRIPS_ENABLED=false` in Terraform while retaining record ownership. Lift the Vercel fence only while the legacy signer and cooldown store are valid. After retiring Vercel, recover by choosing a prior working AWS version.
+For rollback, stop AWS writes by pointing `live` back at the drips-disabled version or setting reserved concurrency to zero. Wait for in-flight AWS invocations to drain. Restore the CNAME to the recorded Vercel target and set `FAUCET_DRIPS_ENABLED=false` in Terraform while retaining record ownership. Wait at least 600 seconds after AWS drains before lifting the Vercel fence. Confirm the legacy signer and cooldown store are usable. After retiring Vercel, recover by choosing a prior working AWS version.
 
 ## State migration
 
