@@ -47,6 +47,8 @@ interface Chain {
   confirmed: number
   /** What the rail last saw the address hold, raw units; unset while it holds no record of it. */
   held?: string
+  /** What the address holds of its deposit token on L1 now; none when unset. */
+  onL1?: bigint
 }
 
 const ended: Runtime[] = []
@@ -96,6 +98,8 @@ async function savedFunding(over: Partial<PendingRegistrationRecord>, chain: Cha
           if (!chain.receipt) throw new TransactionReceiptNotFoundError({ hash })
           return { status: chain.receipt } as never
         },
+        readContract: async ({ address, args }: { address: Hex; args: readonly Hex[] }) =>
+          address === record.depositToken && args[0] === record.sipaAddress ? chain.onL1 ?? 0n : 0n,
       } as never),
   })
   const runs = sessions((tasks, deps) => {
@@ -113,6 +117,21 @@ it.each<[string, Chain, boolean]>([
   [
     "replaced or dropped, unmined with its sender's nonce past it, is cleared",
     { confirmed: 4 },
+    true,
+  ],
+  [
+    "replaced by one that paid is kept while the rail sees nothing at the address",
+    { confirmed: 4, onL1: 5n },
+    false,
+  ],
+  [
+    "replaced by one that paid is kept while the rail sees the address empty",
+    { confirmed: 4, onL1: 5n, held: "0" },
+    false,
+  ],
+  [
+    "replaced by one that paid is cleared once the rail sees its funds",
+    { confirmed: 4, onL1: 5n, held: "5" },
     true,
   ],
   ["that reverted is cleared", { receipt: "reverted", confirmed: 4 }, true],
