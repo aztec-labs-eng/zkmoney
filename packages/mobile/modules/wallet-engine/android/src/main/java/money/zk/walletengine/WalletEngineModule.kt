@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.util.Log
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
@@ -245,7 +244,7 @@ class WalletEngineModule : Module() {
         when {
           described == null -> {
             Log.i(WORK_TAG, WorkLogCopy.nothingToDescribe)
-            WorkService.describe(null)
+            WorkService.describe(app, null)
           }
           outcome != null -> {
             Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
@@ -253,16 +252,19 @@ class WalletEngineModule : Module() {
           }
           else -> {
             Log.i(WORK_TAG, WorkLogCopy.described(described.done, described.total, away))
-            WorkService.describe(described)
+            WorkService.describe(app, described)
             WorkService.askToNotify(app, activity)
           }
         }
       }
     }
 
-    /** Whether Android lets the app post notifications, so a payment shows while the app is away. */
+    /**
+     * Whether Android shows the payment's notification, so a payment shows while the app is away:
+     * the app may post notifications, and the person left its channel on.
+     */
     Function("canShowWork") {
-      NotificationManagerCompat.from(context).areNotificationsEnabled()
+      WorkService.canNotify(context)
     }
 
     /**
