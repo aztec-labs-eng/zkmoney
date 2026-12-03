@@ -7,7 +7,6 @@ import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   fundingLocalId,
-  RotationFlowError,
   type AllowanceSnapshot,
   type BackupAddRelease,
   type BackupFundingRow,
@@ -1068,7 +1067,7 @@ describe("selectBackupScreen, the add", () => {
     expect(route).toMatchObject({ id: "unavailable", under: { id: "keys" } })
     const open = select({
       entry: entry(),
-      failure: tapped(new RotationFlowError("funding-open", "x"), "add"),
+      failure: tapped(new WalletError("backupPasskey.fundingOpen", "x"), "add"),
     })
     expect(open).toMatchObject({ id: "failed", failure: { kind: "funding-open" } })
     expect(select({ entry: entry(), cancelled: true })).toMatchObject({ cancelled: true })

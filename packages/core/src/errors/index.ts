@@ -543,6 +543,34 @@ export type ErrorCode =
    * transfer's intent. The move asks for its own approval later.
    */
   | "backupPasskey.moveIntentUnbuilt"
+  /** The backup attempt a step ran on was replaced or removed. */
+  | "backupPasskey.attemptGone"
+  /** The backup attempt's record moved on under a step, which the store already shows. */
+  | "backupPasskey.recordMoved"
+  /** A funding of the backup attempt may still land, so the step waits for it. */
+  | "backupPasskey.fundingOpen"
+  /** The backup attempt can't be dropped: its phase, or money that may have reached its address. */
+  | "backupPasskey.notCancellable"
+  /** A backup funding's hash could not be saved, so its send stopped before the node took it. */
+  | "backupPasskey.fundingUnsaved"
+  /** The backup attempt's record no longer holds what its change needs; `detail` says what left. */
+  | "backupPasskey.recordStripped"
+  /** The account already holds a backup attempt, so a new one is refused. */
+  | "backupPasskey.attemptPending"
+  /** A backup add failed after its passkey was made: the passkey stays; `cause` is what failed. */
+  | "backupPasskey.passkeyLeftover"
+  /** The backup attempt's record holds no signed change for the step. */
+  | "backupPasskey.changeUnsigned"
+  /** The backup deposit address's sweeps and recoveries could not be read. */
+  | "backupPasskey.depositUnread"
+  /** No account factory predicts the account from this wallet's keys. */
+  | "backupPasskey.noFactory"
+  /** A write to the backup attempt's record failed, and the step went on without it. */
+  | "backupPasskey.recordUnsaved"
+  /** The backup attempts' records did not read, so they count as moving the balance. */
+  | "backupPasskey.recordsUnread"
+  /** A saved backup attempt fails its check; `detail` names its key. */
+  | "backupPasskey.recordDamaged"
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"

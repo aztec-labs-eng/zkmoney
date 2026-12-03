@@ -19,7 +19,6 @@ import {
   resumeKey,
   resumeRotation,
   retryMove,
-  RotationFlowError,
   rotationDrives,
   rotationPollMs,
   rotationPolls,
@@ -199,7 +198,7 @@ export function backupRotationWork({
     const stepped = turn(key, async () => {
       if (signal.aborted) throw new WalletError("aborted", "backup rotation step aborted")
       const drive = drives.get().get(key)
-      if (!drive) throw new RotationFlowError("gone", "nothing to drive")
+      if (!drive) throw new WalletError("backupPasskey.attemptGone", "nothing to drive")
       runs.apply(key, { type: "step", on: true })
       try {
         const result = await step(await deps(drive.record.owner).ready(signal), drive.record)
