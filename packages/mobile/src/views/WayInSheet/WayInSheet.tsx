@@ -1,6 +1,5 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useRef, useState, type ReactNode } from "react"
-import * as Haptics from "expo-haptics"
 import { Alert, Linking, Pressable, StyleSheet, View } from "react-native"
 import {
   Announced,
@@ -9,6 +8,7 @@ import {
   Button,
   Disc,
   Field,
+  haptic,
   LinkRow,
   Sheet,
   SheetHead,
@@ -331,7 +331,7 @@ export function WayInSheet({
           onPressIn={() => (held.current = false)}
           onLongPress={() => {
             held.current = true
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+            haptic("held")
           }}
           onPressOut={() => held.current && onDemo()}
         >

@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import { payRequest } from "../pay/pay.ts"
+import { afterAsk, contactRequest, payRequest } from "../pay/pay.ts"
 import { paymentNotice, paymentOf, paymentRow, retryOf } from "../payment/payment.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
 import { copy } from "./demo.copy.ts"
@@ -369,9 +369,17 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
 
 test("a request the user sends shows in their chat, open, on the user's side", async () => {
   const { client, account } = demo()
-  await client.request("requestFromContact", { tag: "ada-lumen", amount: "12.00" })
+  const asked = contactRequest({ amount: "12", note: "Dinner on Friday" }, "ada-lumen")!
+  assert.equal(afterAsk(await client.request("requestFromContact", asked)), "sent")
   const line = account().chats!.byTag["ada-lumen"]!.at(-1)!
-  assert.deepEqual([line.side, line.request?.incoming], ["right", false])
+  assert.deepEqual(
+    [line.side, line.request?.incoming, line.request?.amount, line.request?.note],
+    ["right", false, "12.00", "Dinner on Friday"],
+  )
+  const nobody = contactRequest({ amount: "12", note: "" }, "nobody-here")!
+  assert.deepEqual(afterAsk(await client.request("requestFromContact", nobody)), {
+    failure: { code: "contact.unregistered", detail: "nobody in the demo is @nobody-here" },
+  })
 })
 
 test("a send that pays a contact's request marks it paid", async () => {
