@@ -959,6 +959,10 @@ export function createEngine(deps: EngineDeps): Engine {
         : reading
     },
     openLink: async ({ url }) => (typeof url === "string" ? inbox.open(url) : { kind: "unknown" }),
+    async showLink({ id }) {
+      inbox.show(id)
+      return null
+    },
     async closeLink({ id }) {
       inbox.close(id)
       return null

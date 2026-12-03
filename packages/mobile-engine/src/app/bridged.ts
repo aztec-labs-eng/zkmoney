@@ -4,6 +4,7 @@ import {
   derived,
   loadRecords,
   normalizeTag,
+  requestAmountBucket,
   upsertSavedL1WalletContact,
   type Contacts,
   within,
@@ -15,6 +16,7 @@ import {
   sendToContact,
   type SendSession,
 } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import { fireRequestPaid } from "@obsidion/wallet-features/flows/requestOpened"
 import {
   createSponsoredLink,
   recoverSponsoredLink,
@@ -205,7 +207,7 @@ export function bridgedSession(
         async run({ tag, amount, note, requestId, requesterPin }, _link, gate) {
           const payee = normalizeTag(tag)
           if (!payee) throw new WalletError("name.invalid", `"${tag}" is not a name`)
-          return sendToContact(
+          const sent = await sendToContact(
             session,
             {
               tag: payee,
@@ -221,6 +223,15 @@ export function bridgedSession(
             },
             () => {},
           )
+          // As the web's send screen counts it. A request link's send carries a pin and a contact's
+          // request's doesn't, but Try again on one an earlier page left carries the address it paid.
+          if (requestId && sent.txHash)
+            fireRequestPaid(
+              session.page.platform.telemetry,
+              requesterPin ? "link" : "contact",
+              requestAmountBucket(Number(amount)),
+            )
+          return sent
         },
       },
       createPaylink: {

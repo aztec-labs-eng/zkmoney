@@ -18,7 +18,10 @@ const engine = createEngineClient(WalletEngine)
 
 // The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
 // with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).
-const links = createLinks((id) => void engine.request("closeLink", { id }))
+const links = createLinks(
+  (id) => void engine.request("closeLink", { id }),
+  (id) => void engine.request("showLink", { id }),
+)
 
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).

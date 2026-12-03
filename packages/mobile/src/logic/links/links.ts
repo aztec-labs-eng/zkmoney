@@ -35,8 +35,14 @@ export interface Links {
   close(id: string): void
 }
 
-/** The link whose sheet shows. `closeLink` has the page drop a link no sheet shows any more. */
-export function createLinks(closeLink: (id: string) => void): Links {
+/**
+ * The link whose sheet shows. `showLink` tells the page a link's sheet shows, so it reads the link,
+ * and `closeLink` has the page drop a link no sheet shows any more.
+ */
+export function createLinks(
+  closeLink: (id: string) => void,
+  showLink: (id: string) => void,
+): Links {
   let shown: ShownLink | undefined
   const listeners = new Set<() => void>()
   const show = (next: ShownLink | undefined) => {
@@ -46,6 +52,7 @@ export function createLinks(closeLink: (id: string) => void): Links {
       closeLink(gone.id)
       gone.onClose?.()
     }
+    if (next && next.id !== gone?.id) showLink(next.id)
     for (const listener of listeners) listener()
   }
   return {

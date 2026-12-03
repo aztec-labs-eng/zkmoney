@@ -19,6 +19,11 @@ export type OpenedLink =
 export interface LinkRequests {
   /** Takes a URL the phone opened the app with, or a scanned or pasted one. Needs no account, never fails. */
   openLink: { params: { url: string }; result: OpenedLink }
+  /**
+   * The app shows the sheet of the held link `id`, which the page then reads: a link the phone
+   * opened shows at once, but a scanned or pasted one only once its sheet does.
+   */
+  showLink: { params: { id: string }; result: null }
   /** Drops the page's hold on a paylink or a request link the person closed, claimed or paid. */
   closeLink: { params: { id: string }; result: null }
   /**

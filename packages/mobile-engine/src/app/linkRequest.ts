@@ -144,8 +144,7 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         ? shortRequestUrl(links, short.seed, network)
         : `${links.requestOrigin(network)}/request#${held.fragment}`,
     })
-    // The web's pay page counts each open of a request that isn't the account's own.
-    if (!ownRequest(packet, deps.account.get())) {
+    const opened = () => {
       const amount = requestAmountDisplay(packet)
       fireRequestOpened(
         page.platform.telemetry,
@@ -155,19 +154,26 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
         packet.requesterTag,
       )
     }
+    // A visitor's open counts once the page reads the request, as the web's pay page counts it.
+    if (!deps.account.get()) opened()
     const flow = openSignedInRequestFlow(
       // A request link always carries its request: a bare `/pay/<tag>` opens Send instead.
       { page, packet, standing: false, rollupAddress: async () => rollupAddress },
       () => ({
         // The web's send screen links back to its pay page, which the app has none of.
         link: "",
-        navigate: (_to, { state: { request } }) =>
+        navigate: (_to, { state: { request } }) => {
+          if (signal.aborted) return
           set({
             pay: {
               requestId: request.id,
               ...(request.requesterPin && { requesterPin: request.requesterPin }),
             },
-          }),
+          })
+          // An account's open counts where the web's send screen counts it: once the checks pass.
+          const account = deps.account.get()
+          if (account && !ownRequest(packet, account)) opened()
+        },
       }),
     )
     const follow = () => set({ landing: flow.state.get() })

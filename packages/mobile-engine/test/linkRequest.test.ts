@@ -202,16 +202,27 @@ describe("openLinkRequests", () => {
     requests.close()
   })
 
-  it("counts each request link's open once, as the web's pay page does, but not the account's own", async () => {
+  it("counts an open as the web does: a visitor's once read, an account's once the checks pass, never its own", async () => {
+    const OPENED = ["request_opened", { source: "link", amount_bucket: requestAmountBucket(25) }]
     const events: [string, object?][] = []
-    const { requests } = open(held(fragmentOf()), undefined, booted(undefined, events))
-    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
+    const { requests } = open(held(fragmentOf()), undefined, booted({ down: true }, events))
+    await expect.poll(() => requests.view.get()?.failed).toBe(true)
+    expect(events).toEqual([OPENED])
     requests.readAgain("request-1")
-    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
-    expect(events).toEqual([
-      ["request_opened", { source: "link", amount_bucket: requestAmountBucket(25) }],
-    ])
+    await expect.poll(() => requests.view.get()?.failed).toBe(true)
+    expect(events).toEqual([OPENED])
     requests.close()
+
+    const theirs: [string, object?][] = []
+    const network = { down: true }
+    const signedIn = open(held(fragmentOf()), { tag: "bob" }, booted(network, theirs))
+    await expect.poll(() => signedIn.requests.view.get()?.failed).toBe(true)
+    expect(theirs).toEqual([])
+    network.down = false
+    signedIn.requests.readAgain("request-1")
+    await expect.poll(() => signedIn.requests.view.get()?.pay).toBeDefined()
+    expect(theirs).toEqual([OPENED])
+    signedIn.requests.close()
 
     const mine: [string, object?][] = []
     const own = open(held(fragmentOf()), { tag: "Alice" }, booted(undefined, mine))

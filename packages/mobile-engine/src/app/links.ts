@@ -30,11 +30,16 @@ export interface LinkInbox {
    * The same link gives the same id while the page holds it.
    */
   open(url: string): OpenedLink
-  /** Holds a link the scan reader found, as `open` does, and gives its id. */
+  /**
+   * Holds a link the scan reader found and gives its id, but shows it only once the app shows its
+   * sheet: a link pasted into the top bar's search is held, and nothing reads it.
+   */
   hold(link: LinkInPage): string
+  /** Shows the held link `id`, whose sheet the app shows. */
+  show(id: string): void
   /** Drops the hold on `id`. */
   close(id: string): void
-  /** The link the app opened last, while the page holds it. */
+  /** The link whose sheet the app shows last, while the page holds it. */
   shown: ReadonlyStore<HeldLink | undefined>
 }
 
@@ -87,17 +92,22 @@ export function createLinkInbox(): LinkInbox {
       ids.set(key, id)
       links.set(id, { ...link, id })
     }
-    if (shown.get()?.id !== id) shown.set(links.get(id))
     return id
+  }
+  const show = (id: string) => {
+    const link = links.get(id)
+    if (link && shown.get()?.id !== id) shown.set(link)
   }
   return {
     open(url) {
       const link = classifyLink(url)
-      return link.kind === "paylink" || link.kind === "request"
-        ? { kind: link.kind, id: hold(link) }
-        : link
+      if (link.kind !== "paylink" && link.kind !== "request") return link
+      const id = hold(link)
+      show(id)
+      return { kind: link.kind, id }
     },
     hold,
+    show,
     close(id) {
       const link = links.get(id)
       if (!link) return

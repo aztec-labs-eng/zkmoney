@@ -33,6 +33,8 @@ describe("createLinkInbox", () => {
     expect(JSON.stringify(first)).not.toContain("one")
 
     const scanned = inbox.hold({ kind: "paylink", fragment: "two" })
+    expect(inbox.shown.get()?.id).toBe((first as { id: string }).id)
+    inbox.show(scanned)
     expect(inbox.shown.get()).toEqual({ kind: "paylink", id: scanned, fragment: "two" })
 
     inbox.close(scanned)
@@ -55,6 +57,6 @@ describe("createLinkInbox", () => {
       inbox.hold({ kind: "paylink", fragment: "same" }),
     ])
     expect(ids.size).toBe(4)
-    expect(inbox.shown.get()).toMatchObject({ kind: "paylink", fragment: "same" })
+    expect(inbox.shown.get()).toMatchObject({ kind: "request", fragment: "same", tag: "ada" })
   })
 })

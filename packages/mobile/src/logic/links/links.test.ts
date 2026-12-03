@@ -5,11 +5,16 @@ import { createLinks } from "./links.ts"
 test("a paylink shows until its sheet closes, and the page then drops it", () => {
   const dropped: string[] = []
   const closed: string[] = []
-  const links = createLinks((id) => dropped.push(id))
+  const read: string[] = []
+  const links = createLinks(
+    (id) => dropped.push(id),
+    (id) => read.push(id),
+  )
   let heard = 0
   links.subscribe(() => heard++)
   links.show({ kind: "paylink", id: "a", onClose: () => closed.push("a") })
   assert.equal(links.get()?.id, "a")
+  assert.deepEqual(read, ["a"])
   links.close("b")
   assert.equal(links.get()?.id, "a")
   links.close("a")
@@ -22,7 +27,7 @@ test("a paylink shows until its sheet closes, and the page then drops it", () =>
 test("a newer paylink replaces the one that shows, which closes", () => {
   const dropped: string[] = []
   const closed: string[] = []
-  const links = createLinks((id) => dropped.push(id))
+  const links = createLinks((id) => dropped.push(id), () => {})
   links.show({ kind: "paylink", id: "a", onClose: () => closed.push("a") })
   links.show({ kind: "paylink", id: "b", onClose: () => closed.push("b") })
   assert.equal(links.get()?.id, "b")
@@ -32,10 +37,15 @@ test("a newer paylink replaces the one that shows, which closes", () => {
 
 test("the same paylink again keeps it open with the new callbacks", () => {
   const dropped: string[] = []
-  const links = createLinks((id) => dropped.push(id))
+  const read: string[] = []
+  const links = createLinks(
+    (id) => dropped.push(id),
+    (id) => read.push(id),
+  )
   const browse = () => {}
   links.show({ kind: "paylink", id: "a" })
   links.show({ kind: "paylink", id: "a", openInBrowser: browse })
   assert.equal(links.get()?.openInBrowser, browse)
   assert.deepEqual(dropped, [])
+  assert.deepEqual(read, ["a"])
 })
