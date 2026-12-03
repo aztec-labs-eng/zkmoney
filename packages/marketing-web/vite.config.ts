@@ -26,14 +26,38 @@ const copy = (): Plugin => ({
   transformIndexHtml: { order: "pre", handler: fillCopy },
 })
 
+// S3 preview folders (/previews/marketing-pr-<n>/) serve no directory index, so internal site
+// paths rewrite to <base>...index.html when built with a non-root --base.
+export function rewriteBaseLinks(html: string, base: string): string {
+  if (base === "/") return html
+  return html.replace(
+    /href="\/((?:card\/(?:terms\/|privacy\/)?)?)"/g,
+    (_, subpath: string) => `href="${base}${subpath}index.html"`,
+  )
+}
+
+const baseLinks = (): Plugin => {
+  let base = "/"
+  return {
+    name: "zk-money-base-links",
+    configResolved(config) {
+      base = config.base
+    },
+    transformIndexHtml: (html) => rewriteBaseLinks(html, base),
+  }
+}
+
 export default defineConfig({
-  plugins: [copy(), seo()],
+  plugins: [copy(), baseLinks(), seo()],
   // The donation card X frames (/xcard/donate/) is its own page beside the site.
   build: {
     rollupOptions: {
       input: {
         main: join(__dirname, "index.html"),
         xcard: join(__dirname, "xcard/donate/index.html"),
+        card: join(__dirname, "card/index.html"),
+        cardTerms: join(__dirname, "card/terms/index.html"),
+        cardPrivacy: join(__dirname, "card/privacy/index.html"),
       },
     },
   },
