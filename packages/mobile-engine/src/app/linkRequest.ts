@@ -7,6 +7,7 @@ import {
   memoryStore,
   normalizeTag,
   requestAmountBucket,
+  within,
   type ReadonlyStore,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
@@ -23,6 +24,9 @@ import { shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { LinkRequest, RequestProblem } from "../protocol"
 import { lookUpShortLink, type HeldLink } from "./links"
 import type { MobilePage } from "./session"
+
+/** How long a short link's lookup runs before the sheet offers Try again. */
+export const SHORT_LINK_MS = 60_000
 
 /** A request link the page holds. */
 export type HeldRequest = Extract<HeldLink, { kind: "request" }>
@@ -118,21 +122,32 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
     let fragment: string | undefined = held.fragment
     const short = decodeLinkFragment(fragment)
     if (short) {
-      fragment =
-        short.kind === LinkKind.Request
-          ? await lookUpShortLink(
-              page,
-              short.seed,
-              async (seed, s) => {
-                const wallet = await page.wallet.ready(s)
-                const contractService = await page.contractService.ready(s)
-                return resolveShortRequest(wallet.node, contractService, seed)
-              },
-              signal,
-            )
-          : undefined
+      if (short.kind !== LinkKind.Request) return set({ refused: "unreadable" })
+      const lookup = new AbortController()
+      signal.addEventListener("abort", () => lookup.abort())
+      const found = await within(
+        lookUpShortLink(
+          page,
+          short.seed,
+          async (seed, s) => {
+            const wallet = await page.wallet.ready(s)
+            const contractService = await page.contractService.ready(s)
+            return resolveShortRequest(wallet.node, contractService, seed)
+          },
+          lookup.signal,
+        ),
+        "a short request link's lookup",
+        { ms: SHORT_LINK_MS },
+      ).catch((e: unknown) => {
+        lookup.abort()
+        if (e instanceof WalletError && e.code === "timeout") return null
+        throw e
+      })
       if (signal.aborted) return
-      if (!fragment) return set({ refused: "unreadable" })
+      // A link whose publish never landed, or a node the phone can't reach: Try again looks again.
+      if (found === null) return set({ landing: { kind: "failed" } })
+      if (!found) return set({ refused: "unreadable" })
+      fragment = found
     }
     const packet = landingPacket(fragment, held.tag)
     // The web asks for whole cents. Only a hand-built link asks for less, which the sheet can't show.

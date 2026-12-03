@@ -127,7 +127,10 @@ export interface LinkRequest {
   note?: string
   /** Why it can't be paid. */
   problem?: RequestProblem
-  /** The checks failed for a reason that isn't the request's, such as the network: `readLinkAgain`. */
+  /**
+   * The checks failed for a reason that isn't the request's, such as the network, or a short link's
+   * lookup found nothing within a minute: `readLinkAgain`.
+   */
   failed?: true
   /**
    * The checks passed, and `send` pays it with these: the request it settles, and the account the

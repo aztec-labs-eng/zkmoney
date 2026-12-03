@@ -6,10 +6,11 @@ import {
   requestAmountBucket,
 } from "@obsidion/front-core/headless"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   linkRequestView,
   openLinkRequests,
+  SHORT_LINK_MS,
   type HeldRequest,
   type RequestPage,
   type RequestRead,
@@ -187,11 +188,25 @@ describe("openLinkRequests", () => {
     requests.close()
   })
 
-  it("reads a short request link while its lookup finds nothing", async () => {
-    const { requests } = open(held(encodeLinkFragment(LinkKind.Request, new Uint8Array(16))))
-    await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(requests.view.get()).toEqual({ id: "request-1", reading: true, signedIn: false })
-    requests.close()
+  it("stops looking a short request link up after a while, and Try again looks again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    try {
+      const { requests } = open(held(encodeLinkFragment(LinkKind.Request, new Uint8Array(16))))
+      await vi.advanceTimersByTimeAsync(SHORT_LINK_MS - 1)
+      expect(requests.view.get()).toEqual({ id: "request-1", reading: true, signedIn: false })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(requests.view.get()).toEqual({
+        id: "request-1",
+        reading: false,
+        failed: true,
+        signedIn: false,
+      })
+      requests.readAgain("request-1")
+      expect(requests.view.get()).toMatchObject({ reading: true })
+      requests.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("checks again once the checks failed for want of the network", async () => {
