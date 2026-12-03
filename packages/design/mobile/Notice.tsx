@@ -3,7 +3,7 @@ import { Animated, Easing, View } from "react-native"
 import { Disc, type DiscProps } from "./Disc"
 import type { IconName } from "./Icon"
 import { useReduceMotion } from "./reduceMotion"
-import { GradientSpinner } from "./Spinner"
+import { GradientRing, GradientSpinner } from "./Spinner"
 import { lightPath } from "./sweep"
 import { Text } from "./Text"
 import { motion, radius, size, skeleton, space } from "./tokens"
@@ -19,6 +19,8 @@ export interface NoticeProps {
   aside?: string
   /** What it says still runs: a spinner takes the disc's icon's place. */
   busy?: boolean
+  /** With `busy`, how far what runs has come, from 0 to 1: a ring that fills takes the spinner's place. */
+  progress?: number
   /** A slimmer tile with smaller words, for a notice that sits over a page's own content. */
   compact?: boolean
   /** A light runs along the tile's foot while what it says runs. It does not show under Reduce Motion. */
@@ -35,6 +37,7 @@ export function Notice({
   body,
   aside,
   busy,
+  progress,
   compact,
   sweep,
   children,
@@ -48,10 +51,19 @@ export function Notice({
         accessible
         accessibilityLabel={[title, aside, body].filter(Boolean).join(", ")}
         accessibilityState={{ busy }}
+        accessibilityValue={
+          busy && progress !== undefined
+            ? { min: 0, max: 100, now: Math.round(progress * 100) }
+            : undefined
+        }
       >
         {busy ? (
           <View style={[styles.spinning, { width: mark, height: mark }]}>
-            <GradientSpinner size={size.rowGlyph} />
+            {progress === undefined ? (
+              <GradientSpinner size={size.rowGlyph} />
+            ) : (
+              <GradientRing size={size.rowGlyph} progress={progress} />
+            )}
           </View>
         ) : (
           <Disc icon={icon} tone={tone} size={mark} />

@@ -5,7 +5,7 @@ import {
   createWorkPace,
   followWorkPace,
   LONGEST_S,
-  secondsLeft,
+  progressOf,
   seed,
   type WorkPaceNative,
 } from "./workPace.ts"
@@ -115,15 +115,15 @@ test("a failed payment teaches nothing", () => {
   assert.deepEqual(pace.estimate("send", 2), createWorkPace(native()).estimate("send", 2))
 })
 
-test("the countdown runs from the steps' times in front and stops once the payment runs past them", () => {
+test("the progress is 90% by the steps' times in front and never full while the payment runs", () => {
   const pace = [
     { front: 10, away: 30 },
     { front: 2, away: 4 },
   ]
-  assert.equal(secondsLeft(pace, 0, 0), 12)
-  assert.equal(secondsLeft(pace, 0, 4_500), 8, "a part second rounds up")
-  assert.equal(secondsLeft(pace, 0, 12_000), undefined)
-  assert.equal(secondsLeft(pace, 0, 20_000), undefined)
+  assert.equal(progressOf(pace, 0, 0), 0)
+  assert.ok(Math.abs(progressOf(pace, 0, 12_000) - 0.9) < 1e-9)
+  assert.ok(progressOf(pace, 0, 6_000) < progressOf(pace, 0, 12_000))
+  assert.ok(progressOf(pace, 0, 60_000) < 1)
 })
 
 test("steps are timed by the payment's clock, from each step's last beat, so the passkey teaches nothing", () => {

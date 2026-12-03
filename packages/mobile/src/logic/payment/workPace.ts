@@ -44,19 +44,18 @@ export const NEWEST = 0.3
 export const LONGEST_S = 300
 
 /**
- * Wallet's notice counts down a payment's proving. Off unless `EXPO_PUBLIC_PAYMENT_COUNTDOWN=true`
- * at build time.
+ * Wallet's notice shows a proving payment's progress as a ring. Off unless
+ * `EXPO_PUBLIC_PAYMENT_PROGRESS=true` at build time.
  */
-export const COUNTDOWN = process.env.EXPO_PUBLIC_PAYMENT_COUNTDOWN === "true"
+export const PROGRESS = process.env.EXPO_PUBLIC_PAYMENT_PROGRESS === "true"
 
 /**
- * Whole seconds left at `now` for a payment whose steps began at `since`, from their times in
- * front, or undefined once it runs past them.
+ * How far a payment whose steps began at `since` has come at `now`, from 0 to 1, from their times
+ * in front: 90% by then, as iOS's bar creeps (`BackgroundTask.swift`), and ever slower after, so
+ * it never shows full while the payment runs.
  */
-export function secondsLeft(pace: readonly StepPace[], since: number, now: number) {
-  const left = Math.ceil(pace.reduce((sum, step) => sum + step.front, 0) - (now - since) / 1000)
-  return left > 0 ? left : undefined
-}
+export const progressOf = (pace: readonly StepPace[], since: number, now: number) =>
+  1 - 0.1 ** ((now - since) / 1000 / pace.reduce((sum, step) => sum + step.front, 0))
 
 /**
  * A step's time before this phone has one: about twice what an iPhone 17 Pro took on 2026-12-03 in

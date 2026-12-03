@@ -19,7 +19,7 @@ import {
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
 import { AWAY } from "../../logic/payment/liveNotificationCopy"
-import { secondsLeft, type WorkPace } from "../../logic/payment/workPace"
+import { progressOf, type WorkPace } from "../../logic/payment/workPace"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -39,7 +39,7 @@ interface Props {
   reports: Reports
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
-  /** What this phone took before, to count down proving with. None, no countdown. */
+  /** What this phone took before, to show proving's progress with. None, a spinner. */
   workPace?: WorkPace
 }
 
@@ -58,15 +58,15 @@ export function PaymentNotice({
   onRetry,
   workPace,
 }: Props) {
-  const counting = workPace && payment?.step === "proving" && !paused
-  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined, !!counting)
+  const filling = workPace && payment?.step === "proving" && !paused
+  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined, !!filling)
   return (
     <>
       <Tile
         notice={paymentNotice(payment, activity, paused, now)}
-        left={
-          counting
-            ? secondsLeft(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
+        progress={
+          filling
+            ? progressOf(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
             : undefined
         }
         retry={payment && retryOf(payment)}
@@ -89,14 +89,14 @@ interface TileProps {
   /** Where Try again opens the pay sheet, for the payment the notice is on. */
   retry: PayTo | undefined
   l1Wallets: readonly EngineL1Wallet[] | undefined
-  /** Seconds the running payment likely has left. */
-  left?: number
+  /** How far the running payment has likely come, from 0 to 1. */
+  progress?: number
   /** The failure Report sends, for a payment that failed in the page. */
   report?: { failure: EngineFailure; reports: Reports }
   onRetry(to: PayTo): void
 }
 
-function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
+function Tile({ notice, retry, l1Wallets, progress, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
@@ -116,7 +116,7 @@ function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
           sweep
           icon="info"
           title={words.title}
-          aside={left === undefined ? undefined : fill(copy.left, { seconds: String(left) })}
+          progress={progress}
           body={words.body}
         />
       )

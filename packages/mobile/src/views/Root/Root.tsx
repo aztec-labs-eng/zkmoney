@@ -95,7 +95,7 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
-  /** What this phone took before, for Wallet's notice to count down proving with. */
+  /** What this phone took before, for Wallet's notice to show proving's progress with. */
   workPace?: WorkPace
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in

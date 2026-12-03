@@ -35,6 +35,63 @@ export function GradientSpinner({ size: side = 32, color }: { size?: number; col
   )
 }
 
+const FilledArc = Animated.createAnimatedComponent(Circle)
+const RING_R = 18
+const RING_LENGTH = 2 * Math.PI * RING_R
+
+/**
+ * `GradientSpinner`'s ring, still, filled clockwise from the top to `progress`, from 0 to 1. Each
+ * new `progress` fills over a second, so one that moves each second fills without a jump.
+ */
+export function GradientRing({ size: side = 32, progress }: { size?: number; progress: number }) {
+  const { stops, color } = usePalette()
+  const filled = useRef(new Animated.Value(progress)).current
+  useEffect(() => {
+    const fill = Animated.timing(filled, {
+      toValue: progress,
+      duration: 1000,
+      easing: Easing.linear,
+      useNativeDriver: false,
+    })
+    fill.start()
+    return () => fill.stop()
+  }, [filled, progress])
+  return (
+    <Svg width={side} height={side} viewBox="0 0 40 40" accessibilityLabel={copy.loading}>
+      <Defs>
+        <LinearGradient id="ring" x1="20" y1="0" x2="20" y2="40" gradientUnits="userSpaceOnUse">
+          <Stop stopColor={stops.spinner[0]} />
+          <Stop offset="1" stopColor={stops.spinner[1]} />
+        </LinearGradient>
+      </Defs>
+      <Circle
+        cx={20}
+        cy={20}
+        r={RING_R}
+        fill="none"
+        stroke={color.textSecondary}
+        strokeOpacity={0.2}
+        strokeWidth={4}
+      />
+      <FilledArc
+        cx={20}
+        cy={20}
+        r={RING_R}
+        fill="none"
+        stroke="url(#ring)"
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeDasharray={`${RING_LENGTH} ${RING_LENGTH}`}
+        strokeDashoffset={filled.interpolate({
+          inputRange: [0, 1],
+          outputRange: [RING_LENGTH, 0],
+        })}
+        transform="rotate(-90 20 20)"
+      />
+    </Svg>
+  )
+}
+
 /** The boot screen's ring, as the wallet page's index.html draws it. */
 export function RingSpinner() {
   const { color } = usePalette()
