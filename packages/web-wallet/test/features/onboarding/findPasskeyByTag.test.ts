@@ -7,6 +7,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import { credentialListEntries } from "@obsidion/sdk"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -15,6 +16,7 @@ import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "..
 import { openTestSession } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
@@ -88,6 +90,7 @@ const {
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,
+  credentialsListedUnder,
   deriveBootstrapKey,
   MAX_PASSKEY_CANDIDATES,
   parseKeyMetadata,
@@ -134,6 +137,7 @@ const page = {
   oxideGenerations: loadOxideGenerations,
   platform: testPlatform(),
   ...l1Reads,
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
@@ -1777,6 +1781,37 @@ describe("lookupPasskeyByTag", () => {
     expect(await lookup("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc down"))
     await expect(lookup("alice")).rejects.toThrow(/rpc down/)
+  })
+
+  it("a tag no account holds yet carries the ids its credential list names; an account's tag reads no list", async () => {
+    const listed = vi.fn(async (tag: string) => (tag === "dana" ? [id(7)] : []))
+    const withList = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage, listed })
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(await withList("dana")).toEqual({ kind: "notFound", listed: [id(7)] })
+    expect(await withList("nobody")).toEqual({ kind: "notFound" })
+    listed.mockClear()
+    resolved()
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }],
+      authKeyCount: 1,
+    })
+    expect(await withList("alice")).toMatchObject({ kind: "resolved" })
+    expect(listed).not.toHaveBeenCalled()
+  })
+
+  it("a tag's credential list names a passkey whose id is WebAuthn's longest, whole", async () => {
+    const longest = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const nameHash = `0x${"cd".repeat(32)}` as const
+    const logs = recoveryLogsHolding(
+      await credentialListEntries(nameHash, [credentialIdToMetadata(longest)]),
+    )
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(
+      await byTag.lookupPasskeyByTag("dana", {
+        page: registryPage,
+        listed: () => credentialsListedUnder(logs, nameHash),
+      }),
+    ).toEqual({ kind: "notFound", listed: [longest] })
   })
 })
 

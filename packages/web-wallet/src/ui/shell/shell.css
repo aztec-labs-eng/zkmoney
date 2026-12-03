@@ -3791,22 +3791,6 @@ dialog.ww-modal-overlay[data-closing] {
   align-self: center;
   text-align: center;
 }
-.zkm-btn-reset.ww-deposit__coin {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 8px;
-  text-align: left;
-}
-.ww-deposit__coin:hover,
-.ww-deposit__coin:focus-visible {
-  background: rgba(var(--ink-rgb), 0.06);
-}
-.ww-deposit__coin:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 .ww-deposit__coin-name {
   display: flex;
   flex-direction: column;

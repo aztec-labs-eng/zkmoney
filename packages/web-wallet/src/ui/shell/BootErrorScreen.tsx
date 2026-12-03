@@ -23,6 +23,12 @@ export const BOOT_ERROR_LAYOUT = {
   margin: "0 auto",
 } as const
 
+/** Opens the reset page, which asks before it clears this browser's wallet data. */
+export const clearWalletData = {
+  label: copy.clearData,
+  run: () => void leavePage(RESET_PATH, true),
+}
+
 /**
  * A boot that stopped: why, a retry, and the ways out the endpoints allow. `walletOpen` is false for
  * a boot that failed before the wallet database opened; `session` is the session it opened, if any.
@@ -58,9 +64,9 @@ export function BootErrorScreen({
       )}
       {stopped?.kind === "corrupt" ? (
         <PrimaryGradientButton
-          title={copy.clearData}
+          title={clearWalletData.label}
           testId="boot-clear-data"
-          onClick={() => void leavePage(RESET_PATH, true)}
+          onClick={clearWalletData.run}
         />
       ) : (
         <>

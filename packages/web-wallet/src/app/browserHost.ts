@@ -156,8 +156,17 @@ export function browserHost(
         ),
       passkeyMismatch: () => new PasskeyMismatchError(),
       report,
-      send: (report) =>
-        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics),
+      send: ({ passkeyError, ...report }) =>
+        sendErrorReport(
+          {
+            ...report,
+            env: reportEnv(analytics.passkeys.tracker),
+            ...(passkeyError !== undefined && {
+              diagnostics: analytics.passkeys.tracker.diagnostics(passkeyError),
+            }),
+          },
+          analytics,
+        ),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },

@@ -24,7 +24,7 @@ const IPHONE =
 const iphoneEnv = {
   device_class: "phone",
   os: "ios",
-  os_major: 18,
+  os_major: 26,
   browser: "safari",
   browser_major: 26,
   provider: "unknown",

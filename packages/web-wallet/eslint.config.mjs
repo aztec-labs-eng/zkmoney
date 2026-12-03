@@ -65,7 +65,6 @@ const lint = migrated({
     "test/platform/storage/sealedProofs.test.ts",
     "test/features/operations/keepOpenNotice.test.tsx",
     "test/features/paylink/claim/claimFlow.test.ts",
-    "test/features/onboarding/registration/registrationPayFlow.test.ts",
     "test/features/paylink/claim/ticketClaim.test.ts",
     "test/features/backupPasskey/openLink.test.ts",
     "test/features/backupPasskey/backupFailure.test.ts",
