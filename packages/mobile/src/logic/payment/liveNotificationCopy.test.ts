@@ -80,7 +80,7 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
   for (const [payment, title, subtitle, done] of cases)
     assert.deepEqual(
       liveNotificationCopy(payment),
-      { title, subtitle, done, total: 2, stalled: "Open zk.money to finish" },
+      { title, subtitle, kind: payment.kind, done, total: 2, stalled: "Open zk.money to finish" },
       `${payment.kind} ${payment.step}`,
     )
 })
@@ -93,6 +93,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
       {
         title: "Sending $25.00 to @leo",
         subtitle: "Sent",
+        kind: "send",
         done: 2,
         total: 2,
         outcome: "sent",
@@ -103,6 +104,7 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
   assert.deepEqual(liveNotificationCopy(failed("proving")), {
     title: "Sending $25.00 to @leo",
     subtitle: "Failed",
+    kind: "send",
     done: 0,
     total: 2,
     outcome: "failed",

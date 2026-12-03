@@ -14,6 +14,8 @@ type Events = {
    * (`AppLifecycle.describedWorkEnded`).
    */
   onWorkEnded(event: { sent: boolean }): void
+  /** The native prover took one of a proof's streamed steps (`AppLifecycle.provedPart`). */
+  onProvedPart(event: Record<string, never>): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */
@@ -109,8 +111,15 @@ declare class WalletEngineModule extends NativeModule<Events> {
       total: number
       outcome?: "sent" | "failed"
       stalled?: string
+      /** The payment's kind, and how long each of its steps usually takes (`workPace.ts`). */
+      kind: string
+      pace?: { front: number; away: number; parts?: number }[]
     } | null,
   ): void
+  /** How long each payment step took on this phone, as JSON, kept for the next launch. */
+  workPace?(): string | null
+  /** Keeps how long each payment step took on this phone. */
+  setWorkPace?(json: string): void
   /**
    * Whether the phone lets the app show a payment while the person is away from it, read at once:
    * Live Activities on iOS, notifications on Android.

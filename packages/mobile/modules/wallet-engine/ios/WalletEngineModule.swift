@@ -10,7 +10,7 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores", "onWorkStalled", "onWorkEnded")
+    Events("onState", "onStores", "onWorkStalled", "onWorkEnded", "onProvedPart")
 
     /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
@@ -21,6 +21,7 @@ public final class WalletEngineModule: Module {
       host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
       host.lifecycle.onStalled = { [weak self] in self?.sendEvent("onWorkStalled") }
       host.lifecycle.onEnded = { [weak self] sent in self?.sendEvent("onWorkEnded", ["sent": sent]) }
+      host.lifecycle.onProvedPart = { [weak self] in self?.sendEvent("onProvedPart") }
       return host.state
     }
 
@@ -177,7 +178,8 @@ public final class WalletEngineModule: Module {
       let described = words.map {
         BackgroundTask.Words(
           title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
-          stalled: $0.stalled)
+          stalled: $0.stalled,
+          pace: $0.pace.map { .init(front: $0.front, away: $0.away, parts: $0.parts) })
       }
       let outcome = words?.outcome
       Task { @MainActor in
@@ -187,6 +189,15 @@ public final class WalletEngineModule: Module {
         }
         lifecycle.describeWork(described)
       }
+    }
+
+    /// How long each payment step took on this phone, as the app keeps it (`workPace.ts`).
+    Function("workPace") { () -> String? in
+      UserDefaults.standard.string(forKey: Self.workPaceKey)
+    }
+
+    Function("setWorkPace") { (json: String) in
+      UserDefaults.standard.set(json, forKey: Self.workPaceKey)
     }
 
     /// Whether iOS lets the app show Live Activities, where a payment shows while the app is away.
@@ -236,6 +247,8 @@ public final class WalletEngineModule: Module {
   }
 
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
+  /// Where `setWorkPace` keeps the pace the app learned.
+  private static let workPaceKey = "zkm.workPace"
   private static let creating: Set<String> = ["createPasskey", "signUp"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?
@@ -305,6 +318,12 @@ public final class WalletEngineModule: Module {
 
 /// What `describeWork` takes from JavaScript: the Live Activity's words, how many of the work's
 /// `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+struct WorkStepPace: Record {
+  @Field var front: Double = 0
+  @Field var away: Double = 0
+  @Field var parts: Int? = nil
+}
+
 struct WorkWords: Record {
   @Field var title: String = ""
   @Field var subtitle: String = ""
@@ -312,4 +331,6 @@ struct WorkWords: Record {
   @Field var total: Int = 0
   @Field var outcome: String? = nil
   @Field var stalled: String? = nil
+  @Field var kind: String = ""
+  @Field var pace: [WorkStepPace] = []
 }

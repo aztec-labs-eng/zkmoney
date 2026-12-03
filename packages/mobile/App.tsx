@@ -14,6 +14,7 @@ import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
 import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
 import { followShowingWork } from "./src/logic/payment/showingWork"
+import { createWorkPace, followWorkPace } from "./src/logic/payment/workPace"
 import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
 import { Root } from "./src/views/Root/Root"
 
@@ -38,11 +39,20 @@ if (paymentActivity) {
   WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
   WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
 }
-if (WalletEngine.describeWork)
+// How long each step of each kind of payment takes on this phone, learned from the payments it
+// makes, which iOS's bar is sized and paced by (src/logic/payment/workPace.ts).
+const workPace = createWorkPace(WalletEngine)
+if (WalletEngine.describeWork) {
+  const timing = followWorkPace(workPace, AppState)
+  WalletEngine.addListener("onProvedPart", () => timing.provedPart())
   followLiveNotificationCopy(engine.payment, (words) => {
-    WalletEngine.describeWork?.(words)
+    timing.saw(words)
+    WalletEngine.describeWork?.(
+      words && { ...words, pace: workPace.estimate(words.kind, words.total) },
+    )
     paymentActivity?.describe(words)
   })
+}
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).

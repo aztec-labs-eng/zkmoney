@@ -1,4 +1,4 @@
-import type { PaymentRunningStep } from "@obsidion/mobile-engine/protocol"
+import type { BusyWork, PaymentRunningStep } from "@obsidion/mobile-engine/protocol"
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./payment.copy.ts"
@@ -14,6 +14,8 @@ import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "
 export interface LiveNotificationCopy {
   title: string
   subtitle: string
+  /** The payment's kind, whose steps the app times (`workPace.ts`). */
+  kind: BusyWork
   done: number
   total: number
   outcome?: "sent" | "failed"
@@ -52,6 +54,7 @@ export function liveNotificationCopy(
         ? fill(copy.creating, { amount })
         : copy.liveNotification.title[payment.kind],
     subtitle: copy.liveNotification.step[sheetBeat(payment)],
+    kind: payment.kind,
     done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
     total: AWAY.length,
     stalled: copy.liveNotification.stalled,

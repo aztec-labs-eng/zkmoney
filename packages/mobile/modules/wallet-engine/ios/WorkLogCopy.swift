@@ -23,6 +23,10 @@ enum WorkLogCopy {
     "the native proof ended, in the background: \(away)"
   }
 
+  static func stepTook(_ step: Int64, of total: Int64, seconds: Double, parts: Int) -> String {
+    "step \(step) of \(total) took \(String(format: "%.1f", seconds)) s, with \(parts) proof steps"
+  }
+
   static func refused(_ reason: String) -> String {
     "iOS refused the continued task: \(reason)"
   }
