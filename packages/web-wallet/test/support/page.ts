@@ -100,7 +100,7 @@ import { l1PublicClient } from "../../src/config/oxideTuple"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
-import { uiRoot } from "./uiRoot"
+import { testDialogs, uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
 import { testErrors } from "./errors"
 import { testDemo } from "./demo"
@@ -271,6 +271,7 @@ export function testPage(
     config,
     chain,
     demo: testDemo(),
+    dialogs: testDialogs(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     auth: pageAuth,
     visible,

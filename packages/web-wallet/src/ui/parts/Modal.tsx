@@ -18,7 +18,7 @@ import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
-import { useDialogLayers, type DialogLayer, type DialogLayers } from "../../app/dialogLayers"
+import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
@@ -57,7 +57,7 @@ export function ModalSuspension({
 
 /** Opens a sheet in the current mode; `aria-modal` follows, since a non-modal sheet leaves the page reachable. */
 function present(dialog: HTMLDialogElement, layers: DialogLayers) {
-  const nonModal = layers.nonModal()
+  const nonModal = layers.nonModal.get()
   dialog.setAttribute("aria-modal", String(!nonModal))
   if (nonModal) dialog.show()
   else dialog.showModal()
@@ -240,19 +240,17 @@ function useDialogFocus() {
         returnFocus = null
       },
     }
-    // Reopens an open sheet in the current mode; the close it queues is not a dismissal.
-    const layer: DialogLayer = {
-      reopen() {
-        if (!dialog.open) return
-        const focused = document.activeElement
-        cleanupCloseEvents.current += 1
-        dialog.close()
-        inPlace(dialog, () => present(dialog, layers))
-        if (focused instanceof HTMLElement && dialog.contains(focused))
-          focused.focus({ preventScroll: true })
-      },
-    }
-    const remove = layers.add(layer)
+    // Reopens an open sheet in the current mode; the close it queues is not a dismissal. Sheets
+    // subscribe in show order and are told in that order, so reopened modals stack as they did.
+    const remove = layers.nonModal.subscribe(() => {
+      if (!dialog.open) return
+      const focused = document.activeElement
+      cleanupCloseEvents.current += 1
+      dialog.close()
+      inPlace(dialog, () => present(dialog, layers))
+      if (focused instanceof HTMLElement && dialog.contains(focused))
+        focused.focus({ preventScroll: true })
+    })
     const unregister = register?.(lifecycle)
     if (!register) lifecycle.resume()
     return () => {

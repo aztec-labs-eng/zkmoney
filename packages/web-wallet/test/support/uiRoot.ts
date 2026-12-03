@@ -25,6 +25,9 @@ function suiteUi(): { bootScreen: BootScreen; dialogs: DialogLayers } {
   return (holder[SUITE_UI] ??= { bootScreen: createBootScreen(), dialogs: createDialogLayers() })
 }
 
+/** The suite's dialog layers, which its page's passkey ceremonies report to. */
+export const testDialogs = (): DialogLayers => suiteUi().dialogs
+
 /**
  * A root whose trees render under the suite's boot screen, demo switch, dialog layers, analytics and
  * error modal, as the wallet entry's do, each wrapped by `wrap`.

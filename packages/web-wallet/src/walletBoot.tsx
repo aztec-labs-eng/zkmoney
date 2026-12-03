@@ -37,7 +37,7 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 async function realBoot(
   pace: Pace,
   visible: ReadonlyStore<boolean>,
-  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors">,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors" | "dialogs">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
