@@ -8,7 +8,7 @@ The Oxide periphery's services for one wallet target: the resolver gateway, the 
 | [`relayer`](relayer) | One relayer host per relayer ID: its EC2 instance, state volume, release parameter, secret containers and alarms |
 | [`l1-observer`](l1-observer) | The observer's execution role, security group, log group, cursor parameter, state bucket, alarms and dashboard |
 | [`observer`](observer) | The observer Lambda and its 5-minute schedule |
-| [`otel-collector`](otel-collector/README.md) | The target's OTel collector: one Fargate task behind a Cloud Map name that writes the services' metrics to CloudWatch |
+| [`otel-collector`](otel-collector) | The target's OTel collector: one Fargate task behind a Cloud Map name that writes the services' metrics to CloudWatch |
 | [`secure-bucket`](secure-bucket/README.md) | The observer's state bucket |
 
 Every AWS name starts with `zkmoney-` and follows the wallet target (`target`). The `dev` and `devnext` targets share account 537528034684 with oxide's own v6-dev and devnext stacks, which keep running until cleanup, so oxide's names would collide. Oxide's own variables (`environment`, `deployment_env`, `deployment_env_name`) keep the Oxide environment, and with it the metric namespaces, metric names, dimensions, `service.name`, alarm and dashboard filters. Secret slot names, S3 state keys and oxide's SSM suffixes such as `runtime/l1-observer/state` stay as they are.

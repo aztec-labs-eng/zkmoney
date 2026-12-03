@@ -97,7 +97,7 @@ export interface AccountServiceConfig {
   ticketMin: bigint
   /**
    * Total reduced-schedule grants ever issued, earned tags and golden tickets together
-   * (registration-fee.md Campaign: "first Y names free").
+   * (the campaign's "first Y names free").
    * 0 (default) quotes every name the standard schedule. Env stays ACCOUNT_FREE_WAIVER_MAX for
    * deploy compatibility.
    */

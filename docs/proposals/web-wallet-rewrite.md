@@ -184,7 +184,7 @@ These are the things that cost real time to learn. Several of them are not visib
   3. let the user leave after submit and pick up again on reload.
 - **Broadcasts check `landed()` before every attempt and never give up.**
 
-**SIPA pipeline (#2718–#2729, `docs/bridge/sipa-pipeline.md`)**
+**SIPA pipeline (#2718–#2729, `packages/front-core/src/oxide/sipaObservation.ts`)**
 
 - **Every flavor is one subject:** SIPA address plus commitment.
 - **Request budget per tick is fixed:** 3 `getLogs` and 1 Multicall3 (`aggregate3`) whatever the SIPA count, with up to 500 topics per filter.

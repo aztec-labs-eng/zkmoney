@@ -1,7 +1,7 @@
 /**
  * The L1 logs every tracked SIPA shares, read for any number of SIPAs per request. Each filter names
  * its SIPAs in an indexed topic: the portal's deposits by commitment, token transfers by sender or
- * recipient. See docs/bridge/sipa-pipeline.md.
+ * recipient.
  */
 
 import type { Address, Hex, PublicClient } from "viem"
