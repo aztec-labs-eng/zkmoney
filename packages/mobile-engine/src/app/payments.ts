@@ -3,8 +3,11 @@
 // docs/mobile/README.md, "Paying and requesting").
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  liveStore,
+  memoryStore,
   normalizeTag,
   randomCodeRequestId,
+  type ReadonlyStore,
   type RegistryTagResolution,
   type Requests,
 } from "@obsidion/front-core/headless"
@@ -23,7 +26,9 @@ import {
   type TokenService,
 } from "@obsidion/sdk"
 import type { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
-import type { ContactRequest, FoundTag, Payment, TagQuery } from "../protocol"
+import type { ShareableRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import type { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
+import type { ContactRequest, FoundTag, Payment, RequestLinkShare, TagQuery } from "../protocol"
 
 /** How long a request link asks, as the web wallet's. */
 const REQUEST_LASTS_MS = 7 * 86_400_000
@@ -44,12 +49,20 @@ export interface PaymentsDeps {
   linkOrigin: string
   /** Sends a request to a contact over XMTP, and records it once it reached them. */
   askContact(request: Parameters<typeof requestFromContact>[1], signal: AbortSignal): Promise<void>
+  /** A request link's short form over the Session's short links, as the web's Receive holds it. */
+  shortLink(request: ShareableRequest): ShortRequestLink
   now: () => number
 }
+
+type ShortRequestLink = ReturnType<typeof shortRequestLink>
 
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   createRequestLink(request: Payment): Promise<{ url: string; id: string }>
+  /** Hands out the link `createRequestLink` made last: its first hand-out publishes its short form. */
+  shareRequestLink(id: string): { url: string }
+  /** The link `createRequestLink` made last, with what its hand-out shares and its code holds. */
+  requestLink: ReadonlyStore<RequestLinkShare | undefined>
   /** Ends early once `signal` aborts, as a web screen's request does when the screen closes. */
   requestFromContact(request: ContactRequest, signal: AbortSignal): Promise<null>
 }
@@ -66,7 +79,8 @@ export function openPayments(deps: PaymentsDeps): Payments {
    * page knows which is newest, so a replaced link stays listed after a relaunch.
    */
   let asked = 0
-  let lastRequest: string | undefined
+  /** The newest link, which Receive shows, and its short form. */
+  const shown = memoryStore<{ id: string; link: ShortRequestLink } | undefined>(undefined)
 
   return {
     async findTag({ tag: input }) {
@@ -101,11 +115,44 @@ export function openPayments(deps: PaymentsDeps): Payments {
         async () => undefined,
       )
       // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
-      const replaced = turn === asked ? lastRequest : row.id
-      if (turn === asked) lastRequest = row.id
+      const replaced = turn === asked ? shown.get()?.id : row.id
+      if (turn === asked)
+        shown.set({
+          id: row.id,
+          link: deps.shortLink({ requestId: row.id, url, amount: row.amount }),
+        })
       if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
       return { url, id: row.id }
     },
+
+    shareRequestLink(id) {
+      const made = shown.get()
+      if (made?.id !== id) throw new WalletError("invariant", "the page shows another request link")
+      made.link.publish()
+      return { url: made.link.view.get().url }
+    },
+
+    // Follows the newest link's short form while the app reads it, as the web's Receive renders it.
+    requestLink: liveStore<RequestLinkShare | undefined>(undefined, {
+      whileSubscribed(set) {
+        let unfollow = () => {}
+        const follow = () => {
+          unfollow()
+          unfollow = () => {}
+          const made = shown.get()
+          if (!made) return set(undefined)
+          const show = () => set({ id: made.id, ...made.link.view.get() })
+          unfollow = made.link.view.subscribe(show)
+          show()
+        }
+        const stop = shown.subscribe(follow)
+        follow()
+        return () => {
+          stop()
+          unfollow()
+        }
+      },
+    }),
 
     async requestFromContact({ tag: input, amount, note }, signal) {
       const tag = normalizeTag(input)

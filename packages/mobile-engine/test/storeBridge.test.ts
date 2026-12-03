@@ -33,6 +33,7 @@ function session() {
       contacts: memoryStore({ all: [], l1Wallets: [], recent: [], complete: true }).readonly,
       chats: memoryStore({ byTag: {}, complete: true }).readonly,
       deposits: memoryStore({ records: [], loaded: true, failed: false }).readonly,
+      requestLink: memoryStore(undefined).readonly,
     },
     actions: {
       send: async () => ({ txHash: "0x1" }),

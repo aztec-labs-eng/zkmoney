@@ -604,6 +604,7 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             chats: held.activity.chats,
             deposits: held.deposits.list,
+            requestLink: held.requestLink,
           },
           actions: {
             send: payment(held, "send", held.bridged.payments.send),
@@ -891,6 +892,7 @@ export function createEngine(deps: EngineDeps): Engine {
     remindRequest: async (request) => signedIn().requests.remindRequest(request),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    shareRequestLink: async ({ id }) => signedIn().shareRequestLink(id),
     async requestFromContact(request) {
       const asked = new AbortController()
       asking = asked

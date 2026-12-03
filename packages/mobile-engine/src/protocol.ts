@@ -68,6 +68,9 @@ export type * from "./protocol/withdraw"
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
+ * Version 18 gives a request link its short form, as the web's Receive does: Copy and Share call
+ * `shareRequestLink`, whose first hand-out publishes it, and the `requestLink` Store says what the
+ * code holds and how the publish stands.
  * Version 19 opens a request link in the page: `openLink` and `readScan` hold it and answer its id,
  * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
  * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.

@@ -8,6 +8,7 @@ import {
   funded,
   onItsWay,
   paidRequest,
+  requestLinkCode,
   searchTokens,
   unfunded,
 } from "./receive.ts"
@@ -128,4 +129,26 @@ test("a request link is paid once its paying transfer succeeds, or its request i
   assert.equal(paidRequest([transfer], undefined), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "pending" }], "r1"), undefined)
   assert.equal(paidRequest([{ ...transfer, state: "failed" }], "r1"), undefined)
+})
+
+test("Receive's code holds the full link until the page publishes its short one", () => {
+  const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
+  const short = "https://wallet.test/request#short"
+  const share = { id: "r1", url: short, qrUrl: made.url, status: "publishing" } as const
+  assert.deepEqual(requestLinkCode(undefined, share), { qrUrl: undefined, status: "idle" })
+  assert.deepEqual(requestLinkCode(made, undefined), { qrUrl: made.url, status: "idle" })
+  // The page already follows a newer link than the one Receive shows.
+  assert.deepEqual(requestLinkCode(made, { ...share, id: "r2" }), {
+    qrUrl: made.url,
+    status: "idle",
+  })
+  assert.deepEqual(requestLinkCode(made, share), { qrUrl: made.url, status: "publishing" })
+  assert.deepEqual(requestLinkCode(made, { ...share, status: "failed" }), {
+    qrUrl: made.url,
+    status: "failed",
+  })
+  assert.deepEqual(requestLinkCode(made, { ...share, qrUrl: short, status: "ready" }), {
+    qrUrl: short,
+    status: "ready",
+  })
 })

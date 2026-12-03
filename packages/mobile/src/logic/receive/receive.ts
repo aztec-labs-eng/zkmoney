@@ -1,4 +1,9 @@
-import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineDeposit,
+  RequestLinkShare,
+  ShortLinkStatus,
+} from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
 
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
@@ -104,4 +109,17 @@ export function paidRequest(
       ((item.kind === "transfer" && item.state === "success") ||
         (item.kind === "request" && item.paid)),
   )
+}
+
+/**
+ * What Receive's code holds for the request link `made`, and how its short form's publish stands,
+ * from the page's `requestLink` while that follows the same link. The code holds the link itself
+ * until its short form is published, as the web's does.
+ */
+export function requestLinkCode(
+  made: { id: string; url: string } | undefined,
+  share: RequestLinkShare | undefined,
+): { qrUrl?: string; status: ShortLinkStatus } {
+  const short = made && share?.id === made.id ? share : undefined
+  return { qrUrl: short?.qrUrl ?? made?.url, status: short?.status ?? "idle" }
 }
