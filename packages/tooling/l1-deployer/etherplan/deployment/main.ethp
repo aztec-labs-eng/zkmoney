@@ -60,6 +60,36 @@ module "accounts" {
   existingAccountFactory = each.value.existing.accountFactory
 }
 
+# Fees. The FeePool, its funder and the fee converter, whose jar each forwarding table pays. Every deployment has one.
+module "fees" {
+  source = "../modules/fees"
+  for_each = var.fees
+  mixer = each.value.mixer
+  owner = var.portalOwner
+  registry = var.registryAddress
+  rollupVersion = var.rollupVersion
+  rollup = each.value.rollup
+  fundedFpcBeneficiary = each.value.fundedFpcBeneficiary
+  feeAssetAddress = each.value.feeAssetAddress
+  feeAssetCodeHash = each.value.feeAssetCodeHash
+  minFundableBalance = each.value.minFundableBalance
+  amountPerPeriod = each.value.amountPerPeriod
+  period = each.value.period
+  idleTimeout = each.value.idleTimeout
+  activeUntil = each.value.activeUntil
+  reserve = each.value.reserve
+  feeJarFactoryAddress = each.value.feeJarFactoryAddress
+  feeJarFactoryCodeHash = each.value.feeJarFactoryCodeHash
+  ethUsdFeedAddress = each.value.ethUsdFeedAddress
+  ethUsdFeedCodeHash = each.value.ethUsdFeedCodeHash
+  feeJarTargetUsd = each.value.feeJarTargetUsd
+  feeJarOwner = each.value.feeJarOwner
+  feeJarClosedThreshold = each.value.feeJarClosedThreshold
+  feeJarSalt = each.value.feeJarSalt
+  feeJar = each.value.feeJar
+  feeJarReleaser = each.value.feeJarReleaser
+}
+
 module "forwardingTable" {
   source = "../modules/forwarding-table"
   for_each = var.forwardingTables
@@ -67,7 +97,7 @@ module "forwardingTable" {
   owner = each.value.owner
   rollupVersion = var.rollupVersion
   initialBeneficiary = each.value.initialBeneficiary
-  beneficiary = module.bridge[each.value.beneficiaryBridge].fpcFunder
+  beneficiary = module.fees["main"].jar
   previousBeneficiary = each.value.previousBeneficiary
 }
 
@@ -252,23 +282,4 @@ module "sky" {
   skyWithdrawalExecutorSubsidyCodeHash = each.value.skyWithdrawalExecutorSubsidyCodeHash
   skyEscrowFactoryCodeHash = each.value.skyEscrowFactoryCodeHash
   skyEscrowFactoryImplementationCodeHash = each.value.skyEscrowFactoryImplementationCodeHash
-}
-
-module "feePool" {
-  source = "../modules/features/fee-pool"
-  for_each = var.feePoolFeatures
-  mixer = each.value.mixer
-  owner = var.portalOwner
-  registry = var.registryAddress
-  rollupVersion = var.rollupVersion
-  rollup = each.value.rollup
-  fundedFpcBeneficiary = each.value.fundedFpcBeneficiary
-  feeAssetAddress = each.value.feeAssetAddress
-  feeAssetCodeHash = each.value.feeAssetCodeHash
-  minFundableBalance = each.value.minFundableBalance
-  amountPerPeriod = each.value.amountPerPeriod
-  period = each.value.period
-  idleTimeout = each.value.idleTimeout
-  activeUntil = each.value.activeUntil
-  reserve = each.value.reserve
 }

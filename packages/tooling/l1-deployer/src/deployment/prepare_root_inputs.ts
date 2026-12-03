@@ -1,4 +1,4 @@
-import { loadArtifacts, loadProject, prepareResources } from 'etherplan';
+import { type ParsedSpec, type PreparedResource, loadArtifacts, loadProject, prepareResources } from 'etherplan';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { type Hex, createPublicClient, http, keccak256 } from 'viem';
@@ -8,7 +8,7 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
-import { featureModuleCallName } from '../feature/feature_seed.js';
+import { feesInputs } from '../fees/fees.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
   address,
@@ -59,6 +59,7 @@ export function rootSelection(selectionValue: unknown) {
     'forwardingTables',
     'nameCore',
     'features',
+    'fees',
   ];
   requireValue(
     Object.keys(selection).every(key => allowed.includes(key)),
@@ -72,6 +73,7 @@ export function rootSelection(selectionValue: unknown) {
   const featureIds = selectedIds(selection.features, 'feature');
   const channelId = selection.channel == null ? null : parseUnitId('channel', selection.channel);
   const accountsId = selection.accounts == null ? null : parseUnitId('accounts', selection.accounts);
+  const feesId = parseUnitId('fees', selection.fees);
   const core = selection.nameCore == null ? null : record(selection.nameCore, 'name-core selection');
   const coreId = core ? parseUnitId('nameCore', core.id) : null;
   const ids = [
@@ -80,6 +82,7 @@ export function rootSelection(selectionValue: unknown) {
     ...Object.values(featureIds),
     channelId,
     accountsId,
+    feesId,
     coreId,
   ].filter(id => id !== null);
   requireValue(new Set(ids).size === ids.length, 'the root selects the same unit ID twice');
@@ -94,6 +97,7 @@ export function rootSelection(selectionValue: unknown) {
     featureIds,
     channelId,
     accountsId,
+    feesId,
     core,
     coreId,
   };
@@ -194,11 +198,22 @@ export async function rootResources(varFile: string) {
 }
 
 // Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
-// results and the address of each forwarding table.
+// results, the address of each forwarding table, and the addresses of the fee-jar setter and the FeePool.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
-  const { selection, environment, factoryId, bridgeIds, tableIds, featureIds, channelId, accountsId, core, coreId } =
-    parsed;
+  const {
+    selection,
+    environment,
+    factoryId,
+    bridgeIds,
+    tableIds,
+    featureIds,
+    channelId,
+    accountsId,
+    feesId,
+    core,
+    coreId,
+  } = parsed;
   const bindings = record(bindingsValue, 'root bindings');
   const featurePins = record(bindings.features ?? {}, 'feature pins');
   requireValue(
@@ -225,6 +240,17 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     );
   const accounts = accountsId ? await accountsInputs(bucket, environment, accountsId) : null;
   requireValue(Object.keys(tableIds).length === 0 || accounts, 'forwarding tables need selected accounts');
+  const measuredFees = bindings.fees == null ? undefined : record(bindings.fees, 'fees addresses');
+  const fees = await feesInputs(
+    environment,
+    feesId,
+    common,
+    store,
+    measuredFees && {
+      thresholdSetter: stringField(measuredFees.thresholdSetter, 'fee-jar setter address', address),
+      feePool: stringField(measuredFees.feePool, 'FeePool address', address),
+    },
+  );
   const tables = Object.fromEntries(
     Object.entries(tableIds).map(([key, id]) => [
       key,
@@ -235,6 +261,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
         common.rollupVersion,
         bridges,
         store,
+        fees.variables.feeJar,
       ),
     ]),
   );
@@ -286,13 +313,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
-    feePoolFeatures: {},
+    fees: { main: fees.variables },
   };
   const features: Record<string, ReturnType<typeof featureInputs>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
     const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
     const feature = featureInputs(environment, id, bridges, common, operationExecutorCodeHash, pins, store);
-    const group = variables[`${featureModuleCallName(feature.project)}Features`] as Record<string, unknown>;
+    const group = variables[`${feature.project}Features`] as Record<string, unknown>;
     requireValue(
       feature.project === 'migration' || Object.keys(group).length === 0,
       `the root selects more than one ${feature.project} feature`,
@@ -322,9 +349,31 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.evidence])),
       forwardingRows: variables.forwardingRows,
       nameCore: names?.evidence ?? null,
+      fees: fees.evidence,
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
   };
+}
+
+// The address of one contract in each instance of a root module, by module key: the forwarding table, at which
+// name-core reads the rows that its factories need, the deposit subsidy of each name row, which keeps its recorded
+// config and ceilings only while its address is the recorded one, and the fee-jar setter and the FeePool of the fees,
+// which give the jar's releaser.
+export function moduleContractAddresses(
+  spec: ParsedSpec,
+  resources: PreparedResource[],
+  module: 'forwardingTable' | 'nameRow' | 'fees',
+  contract: string,
+): Record<string, string> {
+  const addresses: Record<string, string> = {};
+  for (const instance of spec.modules!.instances) {
+    if (instance.path[0] !== module || instance.path.length !== 2) continue;
+    const id = instance.resources.contract?.[contract];
+    const resource = resources.find(item => item.id === id);
+    requireValue(resource?.kind === 'contract', `missing ${module} contract ${contract}`);
+    addresses[(instance.path[1] as { key: string }).key] = resource.address.toLowerCase();
+  }
+  return addresses;
 }
 
 // Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
@@ -412,14 +461,16 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     writeFileSync(vars, contents, { mode: 0o600 });
     ({ spec, resources } = await rootResources(vars));
     for (const [key, feature] of Object.entries(prepared.features))
-      requireModulePins(
-        spec,
-        resources,
-        featureModuleCallName(feature.project),
-        key,
-        feature.evidence.pins,
-        `feature ${key}`,
-      );
+      requireModulePins(spec, resources, feature.project, key, feature.evidence.pins, `feature ${key}`);
+    // The fee jar's releaser was found for the setter and the FeePool that the root deploys.
+    const measured = prepared.evidence.fees.measured;
+    requireValue(
+      prepared.evidence.fees.releaser !== null &&
+        measured !== null &&
+        measured.thresholdSetter.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feeJarThresholdSetter').main &&
+        measured.feePool.toLowerCase() === moduleContractAddresses(spec, resources, 'fees', 'feePool').main,
+      "the fee jar's releaser was found for other addresses than the root deploys",
+    );
     if (prepared.evidence.nameCore)
       requireModulePins(
         spec,

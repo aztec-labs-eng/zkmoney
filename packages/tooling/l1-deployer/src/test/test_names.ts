@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import type { BridgeReceipt } from '../bridge/bridge_receipt.js';
 import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { channelUnit } from '../channel/channel_record.js';
+import { feesUnit } from '../fees/fees.js';
 import {
   type ForwardingTableBody,
   forwardingTableBeneficiary,
@@ -36,6 +37,7 @@ import {
   chain,
   channelCandidate,
   dependsOn,
+  feesCandidate,
   forwardingTableCandidate,
   hex,
   memoryStore,
@@ -445,12 +447,29 @@ test('a forwarding table keeps its address and beneficiary row, and only its ben
       }),
     /beneficiaryRow is fixed for ftb-v1/,
   );
-  // The beneficiary can move.
+  // The beneficiary can move, also to the jar of fees that the table requires.
   assert.equal(
     publishRevision(f.store, forwardingTableUnit, 'ftb-v1', f.tableCandidate({ beneficiary: hex('c', 40) })).published,
     true,
   );
-  // The table requires only the bridge of its beneficiary row.
+  const feesRef = f.store.addRecord(feesUnit, 'fee-v1', feesCandidate());
+  const withFees = f.tableCandidate({ beneficiary: hex('8', 40), calls: { setBeneficiary: hex('8', 40) } });
+  assert.equal(
+    publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {
+      ...withFees,
+      requires: { ...withFees.requires, fees: dependsOn(f.store, 'identity', feesRef) },
+    }).published,
+    true,
+  );
+  assert.throws(
+    () =>
+      publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {
+        ...withFees,
+        requires: { ...withFees.requires, fees: dependsOn(f.store, 'exact', feesRef) },
+      }),
+    /requires.fees must be an identity dependency on a fees/,
+  );
+  // The table requires only the bridge of its beneficiary row and the fees whose jar it pays.
   assert.throws(
     () =>
       publishRevision(f.store, forwardingTableUnit, 'ftb-v1', {

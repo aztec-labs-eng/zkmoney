@@ -1,6 +1,6 @@
 # Copied from Oxide
 
-Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, or the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
+Every file of this package that comes from Oxide, with its path at Oxide c6806ecc. A file is **adapted** when it differs from Oxide's: the wallet's paths and package names, zk.money's AWS layout, the bridges that Oxide's bridges file now gives (README.md, "Choices made when moving the code"), or the `fees` unit, which only the wallet has (docs/oxide-periphery/fpc-funding.md). The seeds are byte for byte with Oxide temp-main f7496754, whose commits this package ports; global-dev, which temp-main lacks, has their shape.
 
 ## Generic copies
 
@@ -54,8 +54,8 @@ Oxide keeps these files (they are at the `vendor/oxide` pin); the app half calls
 | `deployer/src/lib/release_schema.ts` | `src/lib/release_schema.ts` | byte for byte |
 | `deployer/src/lib/s3_catalog_store.ts` | `src/lib/s3_catalog_store.ts` | byte for byte |
 | `deployer/src/lib/seed_name.ts` | `src/lib/seed_name.ts` | byte for byte |
-| `deployer/src/lib/unit_id.ts` | `src/lib/unit_id.ts` | byte for byte |
-| `deployer/src/lib/unit_record.ts` | `src/lib/unit_record.ts` | byte for byte |
+| `deployer/src/lib/unit_id.ts` | `src/lib/unit_id.ts` | adapted |
+| `deployer/src/lib/unit_record.ts` | `src/lib/unit_record.ts` | adapted |
 | `deployer/src/lib/unit_result.ts` | `src/lib/unit_result.ts` | byte for byte |
 | `deployer/src/load_aws_params.ts` | `src/load_aws_params.ts` | byte for byte |
 | `deployer/src/seed_aws_params.ts` | `src/seed_aws_params.ts` | adapted |
@@ -134,7 +134,7 @@ oxide#1678 deletes these files.
 | `etherplan/modules/features/swap/variables.ethp` | `etherplan/modules/features/swap/variables.ethp` | byte for byte |
 | `etherplan/modules/forwarding-table/main.ethp` | `etherplan/modules/forwarding-table/main.ethp` | adapted |
 | `etherplan/modules/forwarding-table/row/main.ethp` | `etherplan/modules/forwarding-table/row/main.ethp` | adapted |
-| `etherplan/modules/forwarding-table/variables.ethp` | `etherplan/modules/forwarding-table/variables.ethp` | byte for byte |
+| `etherplan/modules/forwarding-table/variables.ethp` | `etherplan/modules/forwarding-table/variables.ethp` | adapted |
 | `etherplan/modules/name-core/main.ethp` | `etherplan/modules/name-core/main.ethp` | adapted |
 | `etherplan/modules/name-core/variables.ethp` | `etherplan/modules/name-core/variables.ethp` | adapted |
 | `etherplan/modules/name-row/ceiling/main.ethp` | `etherplan/modules/name-row/ceiling/main.ethp` | adapted |
@@ -149,7 +149,7 @@ oxide#1678 deletes these files.
 | `deployer/src/composer/serving_relayer.ts` | `src/composer/serving_relayer.ts` | byte for byte |
 | `deployer/src/deployment/owner_call_inputs.ts` | `src/deployment/owner_call_inputs.ts` | byte for byte |
 | `deployer/src/feature/feature_pins.ts` | `src/feature/feature_pins.ts` | adapted |
-| `deployer/src/feature/feature_record.ts` | `src/feature/feature_record.ts` | byte for byte |
+| `deployer/src/feature/feature_record.ts` | `src/feature/feature_record.ts` | adapted |
 | `deployer/src/feature/feature_seed.ts` | `src/feature/feature_seed.ts` | adapted |
 | `deployer/src/feature/prepare_feature_inputs.ts` | `src/feature/prepare_feature_inputs.ts` | adapted |
 | `deployer/src/forwarding_table/forwarding_table.ts` | `src/forwarding_table/forwarding_table.ts` | adapted |
@@ -209,6 +209,7 @@ Oxide temp-main f7496754 adds these files. The wallet keeps only the parts its r
 - `bash/shared/build_service_image.sh`
 - `bash/lib/service_images.sh`, `bash/lib/targets.sh`, `src/lib/targets.ts`, `src/deployment/run_local_root.ts`, `src/test/test_run_local_root.ts`
 - `src/bridge/bridges_file.ts`
+- `etherplan/modules/fees/`, `src/fees/fees.ts`, `src/test/test_fees.ts` and the fees seeds, `environments/deployments/seeds/*/fees/`
 - `etherplan/modules/name-core/registration-factory/main.ethp`
 - `environments/deployments/seeds/v6-prod/forwarding-tables/ftb-v6b.json`, `environments/deployments/seeds/v6-staging/forwarding-tables/ftb-v6d.json`
 - `src/test/fixtures/oxide-c6806ecc-root.json`
