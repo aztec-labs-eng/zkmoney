@@ -86,7 +86,8 @@ const reloadRetry = { label: reload, run: () => void reloadPage() }
 /**
  * What the modal shows for a caught value, by its code's entry. A code with its own title shows its
  * title and words; any other takes the call site's title and words where it gives them. Report is
- * offered for a failure, and the button is the one the entry's `retry` names.
+ * offered for a failure, and for a passkey sheet's report, whose snapshot is what it sends; the
+ * button is the one the entry's `retry` names.
  */
 export function errorPayload(
   raw: unknown,
@@ -108,7 +109,7 @@ export function errorPayload(
         }),
     context,
     ...(entry.link && { link: { label: entry.link, href: LIMITS_DOCS_URL } }),
-    ...(entry.severity === "failure" && {
+    ...((entry.severity === "failure" || options.diagnostics) && {
       detail: stackWithCauses(error),
       error,
       showReport: true,
