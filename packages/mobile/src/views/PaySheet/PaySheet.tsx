@@ -516,6 +516,7 @@ export function Wait({
             size={size.sheetButton}
             label={copy.wait.close}
             onPress={onClose}
+            glass
           />
         </View>
       )}
@@ -584,6 +585,7 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onCancel}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, what)}>
@@ -637,6 +639,7 @@ function Unsent({
           size={size.sheetButton}
           label={copy.wait.close}
           onPress={onClose}
+          glass
         />
       </View>
       <View style={styles.beat} accessible accessibilityLabel={sentences(title, body)}>
