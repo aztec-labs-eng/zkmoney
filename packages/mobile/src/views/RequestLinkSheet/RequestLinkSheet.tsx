@@ -8,7 +8,7 @@ import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import type { PaidRequest } from "../PaySheet/PaySheet"
-import { LinkReading, LinkRefused, SignedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
 
 /** The sheet's words for a phone with no account signed in. */
@@ -146,16 +146,14 @@ function Body({
       )
     case "logIn":
     case "noAccount":
-      return (
-        <SignedOutLink
-          step={step}
-          copy={signedOut}
-          remembered={remembered}
-          signingIn={signingIn}
-          openInBrowser={openInBrowser}
-          onLogIn={onLogIn}
-        />
-      )
+      return signedOutLink({
+        step,
+        copy: signedOut,
+        remembered,
+        signingIn,
+        openInBrowser,
+        onLogIn,
+      })
     case "own":
       return (
         <>

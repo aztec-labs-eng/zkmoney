@@ -24,8 +24,12 @@ interface Props {
   onLogIn(): void
 }
 
-/** Log in as the account the phone remembers, else Open in browser, for a link the phone opened. */
-export function SignedOutLink({
+/**
+ * Log in as the account the phone remembers, else Open in browser, for a link the phone opened. A
+ * plain function rather than a component, so its Button sits where the sheet's next step puts its
+ * own, and stays mounted when a sign-in turns Log in into Claim.
+ */
+export function signedOutLink({
   step,
   copy,
   remembered,

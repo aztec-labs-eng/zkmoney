@@ -8,7 +8,7 @@ import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
 import { elapsed } from "../../logic/time/time"
 import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import { ReportAction } from "../ReportAction/ReportAction"
-import { LinkReading, LinkRefused, SignedOutLink } from "../SignedOutLink/SignedOutLink"
+import { LinkReading, LinkRefused, signedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./ClaimSheet.copy"
 
 /**
@@ -177,16 +177,14 @@ function Body({
       )
     case "logIn":
     case "noAccount":
-      return (
-        <SignedOutLink
-          step={step}
-          copy={copy}
-          remembered={remembered ?? ""}
-          signingIn={signingIn}
-          openInBrowser={openInBrowser}
-          onLogIn={onLogIn}
-        />
-      )
+      return signedOutLink({
+        step,
+        copy,
+        remembered: remembered ?? "",
+        signingIn,
+        openInBrowser,
+        onLogIn,
+      })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
     case "received":
