@@ -103,6 +103,13 @@ export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
 export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+/** The same iCloud Keychain under the id iOS 27.3 reports (report 334E-KY3H). */
+export const APPLE_ICLOUD_IOS27_AAGUID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+/** Every non-zero id iCloud Keychain reports; an older and a newer iOS each send one. */
+export const APPLE_ICLOUD_AAGUIDS: readonly string[] = [
+  APPLE_ICLOUD_AAGUID,
+  APPLE_ICLOUD_IOS27_AAGUID,
+]
 export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
 export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 
