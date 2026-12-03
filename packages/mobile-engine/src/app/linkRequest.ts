@@ -1,0 +1,189 @@
+// The request link the app opened last, as the request sheet reads it (docs/mobile/README.md,
+// "Paying a request link"). The page runs the web's checks of it, wallet-features' request landing
+// flow, and the app pays a request that passes them with `send`.
+import { WalletError } from "@obsidion/core/errors"
+import {
+  derived,
+  memoryStore,
+  normalizeTag,
+  type ReadonlyStore,
+  type RequestInlinePacket,
+} from "@obsidion/front-core/headless"
+import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import {
+  landingPacket,
+  openSignedInRequestFlow,
+} from "@obsidion/wallet-features/flows/requests/requestLandingFlow"
+import type { SignedInLanding } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
+import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
+import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import type { LinkRequest } from "../protocol"
+import { lookUpShortLink, type HeldLink } from "./links"
+import type { MobilePage } from "./session"
+
+/** A request link the page holds. */
+export type HeldRequest = Extract<HeldLink, { kind: "request" }>
+
+/** The booted wallet's page, and the rollup its boot checks settled on. */
+export interface RequestPage {
+  page: MobilePage
+  rollupAddress: string
+}
+
+export interface LinkRequestDeps {
+  /** The request link the app opened last. */
+  shown: ReadonlyStore<HeldRequest | undefined>
+  /** The booted wallet: its page reads and checks the link before any sign-in. */
+  booted: ReadonlyStore<RequestPage | undefined>
+  /** The signed-in account, which pays the request unless it is its own. */
+  account: ReadonlyStore<{ tag?: string } | undefined>
+}
+
+export interface LinkRequests {
+  /** The `linkRequest` Store. */
+  view: ReadonlyStore<LinkRequest | undefined>
+  /** Checks the shown request link `id` again, once its checks failed. */
+  readAgain(id: string): void
+  close(): void
+}
+
+/** What the page found of the shown request link, before who is signed in places it. */
+export interface RequestRead {
+  held: HeldRequest
+  /** The request the link carries, once read: a short link's once its lookup found it. */
+  packet?: RequestInlinePacket
+  refused?: "unreadable"
+  /** Where the landing flow's checks stand, until they pass. */
+  landing?: SignedInLanding
+  /** The checks passed: what the send that pays the request takes. */
+  pay?: NonNullable<LinkRequest["pay"]>
+}
+
+/** The request sheet's view of `read`, for the account signed in, if any. */
+export function linkRequestView(
+  read: RequestRead,
+  account: { tag?: string } | undefined,
+): LinkRequest {
+  const { held, packet, refused, landing, pay } = read
+  const amount = packet && requestAmountDisplay(packet)
+  const own = !!packet && !!account?.tag && normalizeTag(account.tag) === packet.requesterTag
+  return {
+    id: held.id,
+    ...(refused && { refused }),
+    reading: !refused && !pay && landing?.kind !== "problem" && landing?.kind !== "failed",
+    ...(packet && { tag: packet.requesterTag }),
+    ...(amount && { amount }),
+    ...(packet?.note && { note: packet.note }),
+    ...(landing?.kind === "problem" && { problem: landing.problem }),
+    ...(landing?.kind === "failed" && { failed: true as const }),
+    ...(pay && { pay }),
+    ...(own && { own: true as const }),
+    signedIn: !!account,
+  }
+}
+
+/**
+ * Reads the request link the app opened last, on the page's own wallet: a short link's lookup, then
+ * wallet-features' `openSignedInRequestFlow`, which checks the request as the web's pay page does
+ * before it hands the request to the send screen. Its checks read no account, so the page runs them
+ * whether or not one is signed in, and a sign-in reads nothing again.
+ */
+export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
+  const read = memoryStore<RequestRead | undefined>(undefined)
+  const view = derived([read, deps.account], (r, account) => r && linkRequestView(r, account))
+  let reading: { id: string; booted?: RequestPage } | undefined
+  let stop = () => {}
+
+  const update = (id: string, patch: Partial<RequestRead>) => {
+    const r = read.get()
+    if (r?.held.id === id) read.set({ ...r, ...patch })
+  }
+
+  const readLink = async (
+    held: HeldRequest,
+    { page, rollupAddress }: RequestPage,
+    signal: AbortSignal,
+  ) => {
+    const set = (patch: Partial<RequestRead>) => signal.aborted || update(held.id, patch)
+    let fragment: string | undefined = held.fragment
+    const short = decodeLinkFragment(fragment)
+    if (short) {
+      fragment =
+        short.kind === LinkKind.Request
+          ? await lookUpShortLink(
+              page,
+              short.seed,
+              async (seed, s) => {
+                const wallet = await page.wallet.ready(s)
+                const contractService = await page.contractService.ready(s)
+                return resolveShortRequest(wallet.node, contractService, seed)
+              },
+              signal,
+            )
+          : undefined
+      if (signal.aborted) return
+      if (!fragment) return set({ refused: "unreadable" })
+    }
+    const packet = landingPacket(fragment, held.tag)
+    if (!packet) return set({ refused: "unreadable" })
+    set({ packet })
+    const flow = openSignedInRequestFlow(
+      // A request link always carries its request: a bare `/pay/<tag>` opens Send instead.
+      { page, packet, standing: false, rollupAddress: async () => rollupAddress },
+      () => ({
+        // The web's send screen links back to its pay page, which the app has none of.
+        link: "",
+        navigate: (_to, { state: { request } }) =>
+          set({
+            pay: {
+              requestId: request.id,
+              ...(request.requesterPin && { requesterPin: request.requesterPin }),
+            },
+          }),
+      }),
+    )
+    const follow = () => set({ landing: flow.state.get() })
+    signal.addEventListener("abort", flow.state.subscribe(follow))
+    follow()
+    flow.start(signal)
+  }
+
+  /** Reads the shown link again when it or the page changes, or when the app asks. */
+  const restart = (again = false) => {
+    const held = deps.shown.get()
+    const booted = deps.booted.get()
+    if (!again && reading?.id === held?.id && reading?.booted === booted && !!reading === !!held)
+      return
+    stop()
+    reading = held && { id: held.id, ...(booted && { booted }) }
+    if (!held) {
+      read.set(undefined)
+      return
+    }
+    read.set({ held })
+    if (!booted) return
+    const controller = new AbortController()
+    stop = () => controller.abort()
+    void readLink(held, booted, controller.signal).catch((e: unknown) => {
+      if (controller.signal.aborted) return
+      booted.page.platform.errors.report(e, "request:landing")
+      update(held.id, { landing: { kind: "failed" } })
+    })
+  }
+  const stops = [deps.shown, deps.booted].map((store) => store.subscribe(() => restart()))
+  restart()
+
+  return {
+    view,
+    readAgain(id) {
+      const r = read.get()
+      if (r?.held.id !== id)
+        throw new WalletError("invariant", "the page shows no request link by that id")
+      restart(true)
+    },
+    close() {
+      stop()
+      for (const off of stops) off()
+    },
+  }
+}

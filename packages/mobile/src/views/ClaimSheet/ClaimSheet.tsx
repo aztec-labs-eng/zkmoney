@@ -16,7 +16,7 @@ import { exactDollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
-import type { ClaimRequest } from "../../logic/links/links"
+import type { ShownLink } from "../../logic/links/links"
 import { elapsed } from "../../logic/time/time"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ClaimSheet.copy"
@@ -24,7 +24,7 @@ import { copy } from "./ClaimSheet.copy"
 interface Props {
   engine: EngineClient
   /** The paylink the sheet shows, by the page's id. */
-  request: ClaimRequest
+  request: ShownLink
   /** The @tag of the account the phone remembers, which Log in opens. */
   remembered?: string
   /** A sign-in runs. */

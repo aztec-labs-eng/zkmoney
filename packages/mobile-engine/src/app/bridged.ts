@@ -199,7 +199,7 @@ export function bridgedSession(
     payments: {
       send: {
         flow: "send",
-        async run({ tag, amount, note, requestId }, _link, gate) {
+        async run({ tag, amount, note, requestId, requesterPin }, _link, gate) {
           const payee = normalizeTag(tag)
           if (!payee) throw new WalletError("name.invalid", `"${tag}" is not a name`)
           return sendToContact(
@@ -210,6 +210,7 @@ export function bridgedSession(
               amountDisplay: amount,
               ...(note && { note }),
               ...(requestId && { requestId }),
+              ...(requesterPin && { requesterPin }),
               // Paying someone makes them a contact; a saved contact stays as it is.
               saveContact: true,
               walletAsset: WALLET_ASSET,

@@ -23,6 +23,11 @@ export interface PayForm {
   note: string
   /** The request a send to `tag` pays. */
   requestId?: string
+  /**
+   * The account a request link was made for, when the send pays one: the send refuses to pay should
+   * `tag` name another account by then.
+   */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
@@ -136,7 +141,12 @@ export function payRequest(
   return tag.status === "payable" && tag.typed === form.tag.trim()
     ? {
         method: "send",
-        params: { ...payment, tag: tag.tag, ...(form.requestId && { requestId: form.requestId }) },
+        params: {
+          ...payment,
+          tag: tag.tag,
+          ...(form.requestId && { requestId: form.requestId }),
+          ...(form.requestId && form.requesterPin && { requesterPin: form.requesterPin }),
+        },
       }
     : undefined
 }

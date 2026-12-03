@@ -61,6 +61,7 @@ import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
+import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -79,7 +80,7 @@ import { WayInSheet } from "../WayInSheet/WayInSheet"
 
 interface Props {
   engine: EngineClient
-  /** The paylink whose claim sheet shows, over whatever shows. */
+  /** The paylink or the request link whose sheet shows, over whatever shows. */
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
@@ -529,15 +530,30 @@ export function Root({
           },
         )
       : undefined
-  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
   const sheet =
-    claiming && state?.signIn?.step !== "needsTag" ? (
+    claiming?.kind === "paylink" && state?.signIn?.step !== "needsTag" ? (
       <ClaimSheet
         engine={engine}
         request={claiming}
         remembered={last?.tag}
         signingIn={!!state?.signIn}
         onLogIn={() => void onSignIn(last?.credentialId)}
+        onClose={() => links.close(claiming.id)}
+      />
+    ) : claiming?.kind === "request" && state?.signIn?.step !== "needsTag" ? (
+      <RequestLinkSheet
+        engine={engine}
+        link={claiming}
+        remembered={last?.tag}
+        signingIn={!!state?.signIn}
+        onLogIn={() => void onSignIn(last?.credentialId)}
+        onSend={(payee, request) => {
+          if (!account) return
+          // The pay sheet carries the request from here, so the page no longer holds the link.
+          links.close(claiming.id)
+          pay({ kind: "tag", tag: payee, request })
+        }}
         onClose={() => links.close(claiming.id)}
       />
     ) : paying ? (
@@ -865,9 +881,9 @@ export function Root({
             setScanning(false)
             openPerson({ tag, address })
           }}
-          onPaylink={(id) => {
+          onLink={(link) => {
             setScanning(false)
-            links.claim({ id })
+            links.show(link)
           }}
         />
       )}

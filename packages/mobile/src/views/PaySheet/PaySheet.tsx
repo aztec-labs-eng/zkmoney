@@ -77,11 +77,14 @@ export type PayTo = (
   amount?: string
 }
 
-/** A contact's request, which the sheet opens with. */
+/** A contact's request, or a request link's, which the sheet opens with. */
 export interface PaidRequest {
   id: string
+  /** Decimal text in whole tokens. Blank or zero for a request link that asks for any amount. */
   amount: string
   note?: string
+  /** A request link's: the account it was made for, which the send checks the @tag still names. */
+  requesterPin?: string
 }
 
 interface Props {
@@ -129,10 +132,16 @@ export function draftSend(
   balance: WalletAccount["balance"],
 ) {
   const tag = to.kind === "tag" ? to.tag : ""
-  const requestId = to.kind === "tag" ? to.request?.id : undefined
+  const asked = to.kind === "tag" ? to.request : undefined
   const request = payRequest(
     "send",
-    { ...form, target: to.kind, tag, ...(requestId && { requestId }) },
+    {
+      ...form,
+      target: to.kind,
+      tag,
+      ...(asked && { requestId: asked.id }),
+      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
+    },
     to.kind === "tag" ? { status: "payable", tag, typed: tag } : IDLE,
     spendable(balance, engine.payment.get()),
   )
@@ -213,6 +222,7 @@ export function PaySheet({
       target: to.kind,
       tag: toTag ? to.tag : "",
       ...(asked && { requestId: asked.id }),
+      ...(asked?.requesterPin && { requesterPin: asked.requesterPin }),
       ...(address && { address }),
       ...(fee && { fee }),
     },
@@ -286,12 +296,14 @@ export function PaySheet({
     const { amount } = request.params
     const tag = "tag" in request.params ? request.params.tag : undefined
     const requestId = "requestId" in request.params ? request.params.requestId : undefined
+    const requesterPin = "requesterPin" in request.params ? request.params.requesterPin : undefined
     void engine.request("queueAction", {
       action: "hold",
       kind: request.method,
       amount,
       ...(tag && { tag }),
       ...(requestId && { requestId }),
+      ...(requesterPin && { requesterPin }),
       ...(address && { address }),
     })
   }

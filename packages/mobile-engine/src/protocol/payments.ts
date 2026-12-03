@@ -73,6 +73,8 @@ export interface PaymentRun {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /** The account the request link a send pays was made for, so Try again checks it again. */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** When the page began it, in ms since the epoch. Its Operation starts at or after this. */
@@ -109,6 +111,8 @@ export interface QueuedPayment {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
+  /** The account the request link a send pays was made for, so Try again checks it again. */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
 }

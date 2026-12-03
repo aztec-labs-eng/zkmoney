@@ -5,20 +5,26 @@
  */
 import type { EngineFailure } from "../protocol"
 
-/** What a link that reached the app is. A paylink stays in the page: the app gets an id. */
+/**
+ * What a link that reached the app is. A paylink and a request link stay in the page: the app gets
+ * an id.
+ */
 export type OpenedLink =
   | { kind: "paylink"; id: string }
   | { kind: "pay"; tag: string }
-  | { kind: "request" }
+  | { kind: "request"; id: string }
   | { kind: "connect" }
   | { kind: "unknown" }
 
 export interface LinkRequests {
   /** Takes a URL the phone opened the app with, or a scanned or pasted one. Needs no account, never fails. */
   openLink: { params: { url: string }; result: OpenedLink }
-  /** Drops the page's hold on a paylink the person closed or claimed. */
+  /** Drops the page's hold on a paylink or a request link the person closed, claimed or paid. */
   closeLink: { params: { id: string }; result: null }
-  /** Reads the shown paylink's escrow again, once the reads missed its note. Needs an account. */
+  /**
+   * Reads the shown link again: a paylink's escrow once the reads missed its note, which needs an
+   * account, or a request link whose checks failed.
+   */
   readLinkAgain: { params: { id: string }; result: null }
 }
 
@@ -84,4 +90,52 @@ export interface LinkClaim {
   /** An account is signed in on this page, which a claim pays. */
   signedIn: boolean
   claim?: LinkClaimRun
+}
+
+/**
+ * Why a request link can't be paid: wallet-features' `PayProblem`, which the web's pay page words.
+ * `requesterMoved`, `requesterChanged` and `requesterMismatch` refuse the requester: the link's
+ * @tag names another account than the one it was made for.
+ */
+export type RequestProblem =
+  | "expired"
+  | "wrongNetwork"
+  | "wrongToken"
+  | "legacyUnverifiable"
+  | "unknownPayee"
+  | "notUpgraded"
+  | "requesterMoved"
+  | "requesterChanged"
+  | "requesterMismatch"
+
+/**
+ * The request link the app opened last, as the page reads it: the `linkRequest` Store. The page runs
+ * the web's checks of it, and a request that passes them is paid with `send` (docs/mobile/README.md,
+ * "Paying a request link").
+ */
+export interface LinkRequest {
+  /** The id `openLink` or `readScan` gave the link. */
+  id: string
+  /** The link doesn't decode to a request, or its short form names something else. */
+  refused?: "unreadable"
+  /** The page looks a short link up, or checks the request, and can't say yet whether it pays. */
+  reading: boolean
+  /** Who asks, in the registered form without the @, once the request is read. */
+  tag?: string
+  /** Decimal text in whole tokens, such as "12.50". Absent from a request for any amount. */
+  amount?: string
+  note?: string
+  /** Why it can't be paid. */
+  problem?: RequestProblem
+  /** The checks failed for a reason that isn't the request's, such as the network: `readLinkAgain`. */
+  failed?: true
+  /**
+   * The checks passed, and `send` pays it with these: the request it settles, and the account the
+   * link was made for, which the send refuses to pay should the @tag name another by then.
+   */
+  pay?: { requestId: string; requesterPin?: string }
+  /** It asks for the signed-in account's own @tag: its own request, which it doesn't pay. */
+  own?: true
+  /** An account is signed in on this page, which a payment pays from. */
+  signedIn: boolean
 }

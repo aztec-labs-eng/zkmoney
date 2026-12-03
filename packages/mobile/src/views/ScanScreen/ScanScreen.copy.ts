@@ -30,8 +30,6 @@ export const copy = {
   },
   missing: {
     title: "Not in the app yet",
-    request:
-      "Paying a request isn't in the app yet. Open the link in a browser to pay it on zk.money.",
     connect:
       "Adding a contact from a connect code isn't in the app yet. Search for their @tag instead.",
     untagged: "Contacts without a @tag aren't in the app yet. Scan their pay code instead.",

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import { linkClaimView, openLinkClaims, type HeardTime, type LinkRead } from "../src/app/linkClaim"
 import type { HeldLink } from "../src/app/links"
 
-const HELD: HeldLink = { id: "link-1", fragment: "secret" }
+const HELD: HeldLink = { kind: "paylink", id: "link-1", fragment: "secret" }
 const NETWORK = Network.SANDBOX
 const DECIMALS = tokenDecimalsForNetwork(NETWORK)
 const GRID: ArrivalGrid = { l1GenesisTime: 0, slotDuration: 36 }
@@ -186,7 +186,11 @@ describe("the claim window", () => {
 
 describe("openLinkClaims", () => {
   it("refuses a paylink that doesn't decode, and claims nothing with no account", async () => {
-    const shown = memoryStore<HeldLink | undefined>({ id: "bad", fragment: "garbage" })
+    const shown = memoryStore<HeldLink | undefined>({
+      kind: "paylink",
+      id: "bad",
+      fragment: "garbage",
+    })
     const page = memoryStore({
       config: { network: NETWORK },
       platform: { errors: { report: () => {} } },
@@ -221,7 +225,7 @@ describe("openLinkClaims", () => {
       platform: { errors: { report: () => {} } },
     } as never)
     const claims = openLinkClaims({
-      shown: memoryStore<HeldLink | undefined>({ id: "email", fragment }).readonly,
+      shown: memoryStore<HeldLink | undefined>({ kind: "paylink", id: "email", fragment }).readonly,
       page: page.readonly,
       account: memoryStore(undefined).readonly,
       now: () => TIME.at,

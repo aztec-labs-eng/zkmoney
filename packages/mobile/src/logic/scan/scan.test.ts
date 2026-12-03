@@ -28,29 +28,20 @@ test("a saved contact opens their page, and one the book holds no @tag for is no
   })
 })
 
-test("a paylink opens its claim sheet on the page's id", () => {
+test("a paylink or a request link opens its sheet on the page's id", () => {
   assert.deepEqual(afterScan(read({ kind: "paylink", id: "l1" }), []), {
     kind: "paylink",
     id: "l1",
   })
+  assert.deepEqual(afterScan(read({ kind: "request", id: "r1" }), []), {
+    kind: "request",
+    id: "r1",
+  })
 })
 
-test("requests and connect codes are not in the app yet", () => {
-  const cases: [ScanReading, ScanNext][] = [
-    [
-      { kind: "request", fragment: "f" },
-      { kind: "missing", feature: "request" },
-    ],
-    [
-      { kind: "pay", tag: "leo", fragment: "f" },
-      { kind: "missing", feature: "request" },
-    ],
-    [
-      { kind: "connect", packet: "p" },
-      { kind: "missing", feature: "connect" },
-    ],
-  ]
-  for (const [reading, next] of cases) assert.deepEqual(afterScan(read(reading), []), next)
+test("connect codes are not in the app yet", () => {
+  const next: ScanNext = { kind: "missing", feature: "connect" }
+  assert.deepEqual(afterScan(read({ kind: "connect", packet: "p" }), []), next)
 })
 
 test("the reader's reason, or a failed request, is a problem the scanner words", () => {

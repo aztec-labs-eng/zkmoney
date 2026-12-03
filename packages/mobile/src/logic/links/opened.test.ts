@@ -14,7 +14,7 @@ function answer(url: string, life: number): OpenedLink {
   const path = new URL(url).pathname
   if (path === "/p" || path === "/link") return { kind: "paylink", id: `${life}:${url}` }
   if (path.startsWith("/pay/")) return { kind: "pay", tag: path.slice("/pay/".length) }
-  if (path === "/r") return { kind: "request" }
+  if (path === "/r") return { kind: "request", id: `${life}:${url}` }
   if (path === "/connect") return { kind: "connect" }
   return { kind: "unknown" }
 }
@@ -95,7 +95,7 @@ function phone({ loaded = false } = {}) {
 
 const settle = () => new Promise((resolve) => setImmediate(resolve))
 
-/** The app's claim sheet entry, and what the page dropped. */
+/** The app's entry to a link's sheet, and what the page dropped. */
 function claims() {
   const dropped: string[] = []
   return { links: createLinks((id) => dropped.push(id)), dropped }
@@ -129,7 +129,13 @@ test("a running app opens each link where it goes", async () => {
   assert.deepEqual(opened.get(), { kind: "send", tag: "leo" })
   app.link("https://staging.zk.money/r#b")
   await settle()
-  assert.deepEqual(opened.get(), { kind: "missing", feature: "request" })
+  assert.equal(opened.get(), undefined)
+  assert.deepEqual(links.get(), {
+    kind: "request",
+    id: "1:https://staging.zk.money/r#b",
+    openInBrowser: links.get()?.openInBrowser,
+    onClose: links.get()?.onClose,
+  })
   app.link("https://staging.zk.money/connect#c")
   await settle()
   assert.deepEqual(opened.get(), { kind: "missing", feature: "connect" })
@@ -173,12 +179,30 @@ test("a newer link of another kind closes the claim sheet, and the phone keeps t
   const opened = followOpenedLinks(app.engine, links, app.native)
   app.link("https://staging.zk.money/p#a")
   await settle()
-  app.link("https://staging.zk.money/r#b")
+  app.link("https://staging.zk.money/connect#b")
   await settle()
   assert.equal(links.get(), undefined)
   assert.deepEqual(dropped, ["1:https://staging.zk.money/p#a"])
-  assert.deepEqual(opened.get(), { kind: "missing", feature: "request" })
+  assert.deepEqual(opened.get(), { kind: "missing", feature: "connect" })
+  assert.equal(app.held(), "https://staging.zk.money/connect#b")
+})
+
+test("a request link's sheet replaces the claim sheet, and the phone keeps the request link", async () => {
+  const app = phone({ loaded: true })
+  const { links, dropped } = claims()
+  followOpenedLinks(app.engine, links, app.native)
+  app.link("https://staging.zk.money/p#a")
+  await settle()
+  app.link("https://staging.zk.money/r#b")
+  await settle()
+  assert.equal(links.get()?.kind, "request")
+  assert.deepEqual(dropped, ["1:https://staging.zk.money/p#a"])
   assert.equal(app.held(), "https://staging.zk.money/r#b")
+  links.get()?.openInBrowser?.()
+  await settle()
+  assert.deepEqual(app.browser, ["https://staging.zk.money/r#b"])
+  assert.equal(links.get(), undefined)
+  assert.equal(app.held(), undefined)
 })
 
 test("a reloaded page gets the open paylink again, and the phone keeps holding it", async () => {
@@ -244,23 +268,23 @@ test("a newer paylink's sheet keeps the link the older one closed over", async (
   assert.equal(app.held(), "https://staging.zk.money/p#b")
 })
 
-test("done and openInBrowser forget a request, a connect or a pay link", async () => {
+test("done and openInBrowser forget a connect or a pay link", async () => {
   const app = phone({ loaded: true })
   const { links } = claims()
   const opened = followOpenedLinks(app.engine, links, app.native)
-  app.link("https://staging.zk.money/r#a")
+  app.link("https://staging.zk.money/connect#a")
   await settle()
   opened.openInBrowser()
   await settle()
   assert.equal(opened.get(), undefined)
-  assert.deepEqual(app.browser, ["https://staging.zk.money/r#a"])
+  assert.deepEqual(app.browser, ["https://staging.zk.money/connect#a"])
   app.link("https://staging.zk.money/pay/leo")
   await settle()
   opened.done()
   await settle()
   assert.equal(opened.get(), undefined)
   assert.equal(app.held(), undefined)
-  assert.deepEqual(app.browser, ["https://staging.zk.money/r#a"])
+  assert.deepEqual(app.browser, ["https://staging.zk.money/connect#a"])
 })
 
 test("while held, as in the demo, a link waits on the phone and opens once released", async () => {

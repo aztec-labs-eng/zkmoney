@@ -41,7 +41,7 @@ describe("readScan", () => {
     ["https://alice.zk.money", { kind: "pay", tag: "alice" }],
     [
       `https://wallet.zk.money/pay/alice#${REQUEST}`,
-      { kind: "pay", tag: "alice", fragment: REQUEST },
+      { kind: "request", fragment: REQUEST, tag: "alice" },
     ],
     [`https://wallet.zk.money/link#${PAYLINK}`, { kind: "paylink", fragment: PAYLINK }],
     [REQUEST, { kind: "request", fragment: REQUEST }],

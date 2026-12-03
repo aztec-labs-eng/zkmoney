@@ -9,7 +9,7 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 const NOW = 1_800_000_000_000
 const TAG = "maya"
 const page = {
-  protocol: 17,
+  protocol: 19,
   build: "b",
   network: "staging",
   threads: true,
