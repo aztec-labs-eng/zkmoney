@@ -95,15 +95,6 @@ const firefoxOn = (os: "windows" | "linux", chromeTip: "gpm" | false = "gpm"): L
   withdrawn: [],
   ...(chromeTip ? { chromeTip } : {}),
 })
-/** Firefox's Windows row as shipped: Windows Hello alone, its extensions withdrawn. */
-const FIREFOX_WINDOWS: LaptopCreation = {
-  local: true,
-  os: "windows",
-  row: "windowsFirefox",
-  managers: ["windows_hello"],
-  withdrawn: ["1password", "proton"],
-  chromeTip: "gpm",
-}
 
 describe("laptopCreationFor", () => {
   /** macOS 15 and later, the synced-copy floors' inside and outside alike. */
@@ -145,7 +136,7 @@ describe("laptopCreationFor", () => {
     }
   })
 
-  it("offers Firefox 153 and later on a Mac Apple Passwords and 1Password, Proton Pass withdrawn", () => {
+  it("offers Firefox 153 and later on a Mac Apple Passwords, 1Password and Proton Pass", () => {
     expect(laptopCreationFor(firefox("153.0"))).toEqual(macFirefox())
   })
 
@@ -438,23 +429,13 @@ describe("laptopCreationFor", () => {
       )
     })
 
-    it("ships with 1Password withdrawn from Firefox on Windows, admitted on Linux, and Proton Pass withdrawn on both", () => {
+    it("ships Firefox on Windows and on Linux with 1Password and Proton Pass", () => {
       expect(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }))).toEqual(
-        FIREFOX_WINDOWS,
+        firefoxOn("windows"),
       )
-      expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_FIREFOX_UA }))).toEqual({
-        ...firefoxOn("linux"),
-        managers: ["1password"],
-        withdrawn: ["proton"],
-      })
-    })
-
-    it("offers 1Password through the Mac's window alone on Firefox's Mac row", () => {
-      expect(laptopCreationFor(firefox("155.0"))).toMatchObject({ extensionWithdrawn: true })
-      expect(laptopCreationFor(safari())).not.toHaveProperty("extensionWithdrawn")
-      expect(
-        laptopCreationFor(firefox("155.0"), withdrawing({ macFirefox: ["1password"] })),
-      ).not.toHaveProperty("extensionWithdrawn")
+      expect(laptopCreationFor(parseUserAgent({ userAgent: LINUX_FIREFOX_UA }))).toEqual(
+        firefoxOn("linux"),
+      )
     })
   })
 })
@@ -527,9 +508,10 @@ describe("withoutManager", () => {
       ...extensionsOn("windows"),
       managers: ["1password"],
     })
-    expect(strip(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA })))).toEqual(
-      tipsChrome,
-    )
+    expect(strip(laptopCreationFor(parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA })))).toEqual({
+      ...firefoxOn("windows"),
+      managers: ["1password"],
+    })
     expect(
       strip(laptopCreationFor(windows(edge), withdrawing({ windowsChrome: ["gpm"] }))),
     ).toEqual({ ...extensionsOn("windows", [], false), managers: ["1password"] })

@@ -1263,6 +1263,11 @@ async function registrationPublish(
       { cause: err },
     )
   }
+  if ("deferred" in built)
+    throw new WalletError(
+      "registration.fundingUnpublished",
+      "the registration's deposit address cannot be published yet: its broadcast was deferred",
+    )
   const sender = {
     wallet: deps.wallet,
     account: built.account,

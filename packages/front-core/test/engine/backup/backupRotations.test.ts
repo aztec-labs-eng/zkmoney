@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest"
 import {
   BACKUP_ROTATION_ATTENTIONS,
   BACKUP_ROTATION_PHASES,
-  RotationStrippedError,
   WalletError,
   loadRecords,
   memoryBackend,
@@ -677,13 +676,13 @@ describe("the stored rotation", () => {
   })
 
   it("refuses to rebuild a rotation whose salt, signature or envelope left the record", () => {
-    expect(() => persistedRotation(stored({ sharedSecretSalt: undefined }))).toThrow(
-      RotationStrippedError,
-    )
-    expect(() => persistedRotation(stored({ signature: undefined }))).toThrow("signature")
-    expect(() =>
-      persistedRotation(stored({ add: { ...stored().add, envelope: undefined } })),
-    ).toThrow("envelope")
+    const stripped = expect.objectContaining({ code: "backupPasskey.recordStripped" })
+    for (const over of [
+      { sharedSecretSalt: undefined },
+      { signature: undefined },
+      { add: { ...stored().add, envelope: undefined } },
+    ])
+      expect(() => persistedRotation(stored(over))).toThrow(stripped)
   })
 })
 

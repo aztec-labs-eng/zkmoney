@@ -70,7 +70,6 @@ const screenOf = (
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",
     passkey: PASSKEY,
-    addable: true,
     laptop: false,
     busy: false,
     cancelled: false,
