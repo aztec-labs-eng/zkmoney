@@ -30,6 +30,8 @@ export default {
   title: "Request link",
   // Proposed copy, pending review.
   unreadable: "Can't read this request link",
+  // Proposed copy, pending review: under `unreadable`, the way on.
+  unreadableBody: "Check that you have the whole link, then open it again.",
   openFailed: "Couldn't open this request. Check your connection and reload.",
   // Proposed copy, pending review.
   payTag: "Send to @{tag}",

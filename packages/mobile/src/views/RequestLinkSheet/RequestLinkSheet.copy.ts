@@ -25,8 +25,6 @@ export const copy = {
     title: "Couldn't check this request link",
     body: "No money moved. Check your connection, then try again.",
   },
-  /** Under the pay page's words for a link it can't read. */
-  unreadable: "Check that you have the whole link, then open it again.",
   /** Over each problem's words, which say why. */
   problem: "Can't use this request link",
   close: "Close",

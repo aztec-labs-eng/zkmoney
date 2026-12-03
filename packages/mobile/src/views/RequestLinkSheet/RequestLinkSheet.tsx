@@ -120,7 +120,7 @@ function Body({
       return (
         <LinkRefused
           title={landing.unreadable}
-          body={copy.unreadable}
+          body={landing.unreadableBody}
           close={copy.close}
           onClose={onClose}
         />
