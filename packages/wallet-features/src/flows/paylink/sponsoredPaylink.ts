@@ -55,7 +55,7 @@ import {
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
-  readPaylinkNote,
+  readLinkEscrow,
   recordBurnDuration,
   refundRuns,
   registrationBroadcastCalls,
@@ -83,10 +83,12 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
+  buildPaylinkNoteView,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
   PaylinkService,
   type ContractService,
+  type EscrowRead,
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
@@ -96,7 +98,6 @@ import {
   ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
-  type PaylinkNoteView,
   type PaylinkParams,
   type PreauthorizedIntents,
   type ObsidionWallet,
@@ -216,11 +217,11 @@ export interface LinkPage {
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
-  session: { page: LinkPage & { chain: Pick<PageChainCore, "resolveTag"> } }
+  session: {
+    page: LinkPage & Pick<Page, "escrowRead"> & { chain: Pick<PageChainCore, "resolveTag"> }
+  }
   wallet: ObsidionWallet
   contractService: ContractService
-  /** When present, `sync_note` simulates from this account instead of the placeholder. */
-  account?: ObsidionAccount
 }
 
 /** Where the e2e funding helper parks the deposits a link's create redeems, in the device's keys. */
@@ -357,15 +358,15 @@ async function startPayout(
 }
 
 /**
- * The note a claim reads before its proof. A note the link was not made for is the link's claim's
- * final failure, so the claim's payload goes on before the refusal throws.
+ * The escrow read a claim makes before its proof. A note the link was not made for is the link's
+ * claim's final failure, so the claim's payload goes on before the refusal throws.
  */
 export async function claimNote(
   op: OperationHandle,
   deps: ReadyPaylinkDeps,
   params: PaylinkParams,
-  read: Promise<PaylinkNoteView | undefined>,
-): Promise<PaylinkNoteView | undefined> {
+  read: Promise<EscrowRead | undefined>,
+): Promise<EscrowRead | undefined> {
   try {
     return await read
   } catch (e) {
@@ -767,28 +768,32 @@ async function createSponsoredLinkFlow(
   const { expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
-  // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
-  // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  const voucherRail = voucher
-    ? await bestEffort("paylink.voucherUnread", voucherSponsor(deps))
-    : undefined
-  await redeemPendingDeposits(deps.session, deps)
-
   const { network } = input.session.page.config
   const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  const stores = deps.session
+  const sponsorRead = deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const [sponsor, voucherRail, masterSecret, chainSeconds, token] = await Promise.all([
+    sponsorRead,
+    // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot
+    // be read since the review sheet asked costs the recipient a cash-out, not the creator their
+    // link.
+    voucher ? bestEffort("paylink.voucherUnread", voucherSponsor(deps)) : undefined,
+    stores.auth.getSecretKey(),
+    // The windows start at this read, before the passkey ceremony: a slow approval and proving
+    // both shorten the grace period the creator is promised.
+    latestChainSeconds(deps.wallet.node),
+    linkToken(deps, { atomic: amount, human }),
+    // The sponsor read syncs the PXE. Before that sync, `store_deposit` can miss a parked deposit,
+    // and the create then has no funds behind it.
+    sponsorRead.then(() => redeemPendingDeposits(deps.session, deps)),
+  ])
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const stores = deps.session
-  const masterSecret = await stores.auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
-  // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
-  // period the creator is promised. Proving/inclusion delay still shortens it, but that is
-  // machine time, not a human wait.
-  const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
+  const chainNow = BigInt(chainSeconds)
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
@@ -808,7 +813,6 @@ async function createSponsoredLinkFlow(
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
   const { operationId } = op
-  const token = await linkToken(deps, { atomic: amount, human })
   const draft: LinkDraft = {
     timestamp: deps.session.page.now(),
     operationId,
@@ -958,8 +962,15 @@ async function claimSponsoredLinkFlow(
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
   // The operation's row is up already; the note read fills it in. The payload names the link, so
-  // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare(readPaylinkNote(svc, params)))
+  // every failure after it, the voucher's refusal included, is the link's claim's. The read is the
+  // one the link's view made, so the claim reads neither the note nor the memo again.
+  const read = await claimNote(
+    op,
+    deps,
+    params,
+    prepare(readLinkEscrow(stores.page.escrowRead(fragment))),
+  )
+  const note = read && buildPaylinkNoteView(read.note)
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -1017,6 +1028,7 @@ async function claimSponsoredLinkFlow(
           ? { withdraw: burnArgs(slice) }
           : {}),
         ...(broadcasts ? { broadcasts } : {}),
+        ...(read ? { read } : {}),
       })
     try {
       try {
@@ -1939,8 +1951,7 @@ export function emitLinkOpened(
  * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
-  const sender =
-    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+  const sender = { getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount
   return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
@@ -1997,11 +2008,10 @@ export async function viewLink(
       // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
       // read cannot pin the screen's status check; without it the link shows as claimable now and
       // the contract still gates the claim.
-      const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
-        ms: NOTE_READ_TIMEOUT_MS,
-        signal,
-      })
       const { page } = deps.session
+      const resolve = async () =>
+        svc.resolveLink(params, undefined, await page.escrowRead(fragment).read(signal))
+      const resolved = await within(resolve(), "note read", { ms: NOTE_READ_TIMEOUT_MS, signal })
       const decimals = tokenDecimalsForNetwork(page.config.network)
       const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
       return {

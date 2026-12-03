@@ -1,6 +1,5 @@
 import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
-import * as Haptics from "expo-haptics"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
 import {
@@ -9,6 +8,7 @@ import {
   CoinIcon,
   DetailRows,
   GradientSpinner,
+  haptic,
   Qr,
   radius,
   ScreenHeader,
@@ -83,7 +83,7 @@ export function DepositScreen({ engine, token, wallet, onConnectWallet, onBack }
   const onCopy = async () => {
     if (!offer) return
     await Clipboard.setStringAsync(offer.address)
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+    haptic("success")
     setCopied(true)
     setJustCopied(true)
   }

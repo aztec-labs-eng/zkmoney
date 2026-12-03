@@ -3,15 +3,12 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import type { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  getContractInstanceFromInstantiationParams,
-  type ContractInstanceWithAddress,
-} from "@aztec-labs/stdlib/contract"
+import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
 import type { ContractName } from "@obsidion/contracts"
-import { escrowInstancesForClasses } from "./paylinkEscrow.js"
+import { escrowInstance, escrowInstancesForClasses } from "./paylinkEscrow.js"
 import {
   deriveSlotPaylinkKeys,
   MAX_PAYLINK_NONCES_PER_DAY,
@@ -68,10 +65,7 @@ export async function scanPaylinkEscrows(args: {
         const slotKeys = await deriveSlotPaylinkKeys(masterSecret, day, n, flavor)
         return Promise.all(
           slotKeys.map(async (keys) => {
-            const instance = await getContractInstanceFromInstantiationParams(artifact, {
-              salt: new Fr(0n),
-              publicKeys: keys.publicKeys,
-            })
+            const instance = await escrowInstance(artifact, keys.publicKeys)
             const instances = await escrowInstancesForClasses(instance, args.classIds ?? [])
             return instances.map((escrow) => ({ n, keys, instance: escrow }))
           }),
