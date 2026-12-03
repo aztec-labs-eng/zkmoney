@@ -44,8 +44,11 @@ const variant = process.env.APP_VARIANT || "staging"
 if (!Object.hasOwn(VARIANTS, variant)) {
   throw new Error(`APP_VARIANT is "${variant}"; set it to ${Object.keys(VARIANTS).join(" or ")}`)
 }
-const { icons, bundleIdentifier, passkeyDomain, uploadCertificate, linkHosts } =
+const { icons, passkeyDomain, uploadCertificate, linkHosts, ...ids } =
   VARIANTS[variant as keyof typeof VARIANTS]
+// The smoke test signs with a wildcard team profile, so it takes no passkey domain.
+const smoke = process.env.EXPO_PUBLIC_RN_SMOKE === "true"
+const bundleIdentifier = smoke ? "money.zk.mobile.rnsmoke" : ids.bundleIdentifier
 const now = new Date()
 
 // The pages each host opens the app on, as its apple-app-site-association and Digital Asset Links
@@ -57,7 +60,7 @@ const LINK_PAGES: [host: string, paths: string[]][] = [
 ]
 
 const config: ExpoConfig = {
-  name: "zk.money",
+  name: smoke ? "RN smoke" : "zk.money",
   slug: "zkmoney",
   owner: "zkmoney",
   extra: { eas: { projectId: "694e3dd1-0183-49b7-8383-65dd942ec4a3" } },
@@ -71,15 +74,17 @@ const config: ExpoConfig = {
     bundleIdentifier,
     buildNumber: now.toISOString().slice(0, 16).replace(/\D/g, ""),
     appleTeamId: "YL5MS3Z639",
-    associatedDomains: [
-      `webcredentials:${passkeyDomain}`,
-      ...LINK_PAGES.map(([host]) => `applinks:${host}`),
-    ],
+    associatedDomains: smoke
+      ? undefined
+      : [`webcredentials:${passkeyDomain}`, ...LINK_PAGES.map(([host]) => `applinks:${host}`)],
     config: { usesNonExemptEncryption: false },
     infoPlist: {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID.
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // ponytail: smoke test reaches a local network over plain HTTP on the LAN.
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+      NSLocalNetworkUsageDescription: "The smoke test reaches a local Aztec network.",
     },
     privacyManifests: {
       NSPrivacyTracking: false,

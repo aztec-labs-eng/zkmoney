@@ -27,6 +27,44 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return context.resolveRequest(origin, moduleName, platform)
 }
 
+// EXPO_PUBLIC_RN_SMOKE: Aztec's stack from local checkouts of labs (AZTEC_LABS_DIR) and the
+// foundation (AZTEC_FOUNDATION_DIR), through withAztec.
+function withSmoke(config) {
+  const aztec = path.resolve(__dirname, "../../..")
+  const labs = process.env.AZTEC_LABS_DIR ?? path.join(aztec, "aztec-node-test-rn-v6")
+  const foundation = process.env.AZTEC_FOUNDATION_DIR ?? path.join(aztec, "aztec-packages-rn-parity")
+  const labsModules = path.join(labs, "yarn-project/node_modules")
+  const appEntry = path.join(__dirname, "index.ts")
+  config.watchFolders = [
+    ...config.watchFolders,
+    path.join(labs, "yarn-project"),
+    path.join(foundation, "native-packages"),
+    path.join(foundation, "barretenberg/ts"),
+    path.join(foundation, "ipc-runtime/ts"),
+  ]
+  // The app's node_modules first, so the linked packages share the app's react-native.
+  config.resolver.nodeModulesPaths = [
+    ...(config.resolver.nodeModulesPaths ?? []),
+    path.join(__dirname, "node_modules"),
+    labsModules,
+  ]
+  config.resolver.blockList = [
+    ...[].concat(config.resolver.blockList ?? []),
+    /\/native-packages\/.*\/(target|target-mac|build|build-mac|prebuilt)\//,
+  ]
+  const upstream = config.resolver.resolveRequest
+  config.resolver.resolveRequest = (context, moduleName, platform) => {
+    // From the app: bb.js's react-native build is the app's link, where labs' node_modules has the
+    // published one, and op-sqlite's JavaScript must be the copy whose native module the app links.
+    const fromApp = ["@aztec-foundation/bb.js", "@op-engineering/op-sqlite"].some(
+      (pkg) => moduleName === pkg || moduleName.startsWith(`${pkg}/`),
+    )
+    const origin = fromApp ? { ...context, originModulePath: appEntry } : context
+    return upstream(origin, moduleName, platform)
+  }
+  return require("@aztec-foundation/react-native/metro").withAztec(config)
+}
+
 // Storybook's overview shows each component's doc, so it reads the design system's `docs/*.md` as text.
 if (storybook) {
   config.resolver.sourceExts.push("md")
@@ -34,7 +72,8 @@ if (storybook) {
 }
 
 // Storybook's modules leave the bundle unless `pnpm storybook` started Metro.
-module.exports = withStorybook(config, {
+const smoke = process.env.EXPO_PUBLIC_RN_SMOKE === "true"
+module.exports = withStorybook(smoke ? withSmoke(config) : config, {
   enabled: storybook,
   configPath: path.join(__dirname, ".rnstorybook"),
 })
