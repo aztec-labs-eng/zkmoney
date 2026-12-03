@@ -53,10 +53,12 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
- * the top bar and the tab bar step aside. From iOS 26 the head is pinned over the page.
+ * A page with its own head, as someone's page, Activity, Receive, Send, Contacts, Settings and
+ * Notifications have, so the top bar and the tab bar step aside. From iOS 26 the head of a page that
+ * scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
+  page === "person" ||
   page === "activity" ||
   page === "notifications" ||
   page === "request" ||
@@ -347,12 +349,13 @@ export function Shell({
 }
 
 /**
- * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
+ * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the shown tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
  * The top bar is the page's own, so it leaves with the page. A bare page has no top bar, and from iOS 26 it scrolls
  * under its own head instead, which `PinnedHead` pins over it. A fixed page fills the screen, so a chat's head and Send
- * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
- * rename form over a small phone's keyboard. It opens on its head, and keeps its foot in view while the keyboard is up.
+ * stay put while its own list scrolls, and its head stays in its flow, as a bare page's does before iOS 26. It scrolls
+ * itself only when its head and foot outgrow the screen, such as a rename form over a small phone's keyboard. It opens on
+ * its head, and keeps its foot in view while the keyboard is up.
  */
 function Page({
   bare,
@@ -382,7 +385,7 @@ function Page({
   const body = [
     styles.pageBody,
     {
-      paddingTop: insets.top + (bare ? headInset : layout.pageInset),
+      paddingTop: insets.top + (bare ? (fixed ? space[16] : headInset) : layout.pageInset),
       paddingBottom: insets.bottom + space[24],
       paddingLeft: sides.left,
       paddingRight: sides.right,
