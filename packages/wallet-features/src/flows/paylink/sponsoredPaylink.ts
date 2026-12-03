@@ -767,28 +767,32 @@ async function createSponsoredLinkFlow(
   const { expiryDays = DEFAULT_CLAIM_WINDOW_DAYS, memo, senderTag, voucher = false } = opts
   onStage?.("building")
   const svc = service(deps)
-  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
-  // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot be
-  // read since the review sheet asked costs the recipient a cash-out, not the creator their link.
-  const voucherRail = voucher
-    ? await bestEffort("paylink.voucherUnread", voucherSponsor(deps))
-    : undefined
-  await redeemPendingDeposits(deps.session, deps)
-
   const { network } = input.session.page.config
   const { links } = input.session.page.platform
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
+  const stores = deps.session
+  const sponsorRead = deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const [sponsor, voucherRail, masterSecret, chainSeconds, token] = await Promise.all([
+    sponsorRead,
+    // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot
+    // be read since the review sheet asked costs the recipient a cash-out, not the creator their
+    // link.
+    voucher ? bestEffort("paylink.voucherUnread", voucherSponsor(deps)) : undefined,
+    stores.auth.getSecretKey(),
+    // The windows start at this read, before the passkey ceremony: a slow approval and proving
+    // both shorten the grace period the creator is promised.
+    latestChainSeconds(deps.wallet.node),
+    linkToken(deps, { atomic: amount, human }),
+    // The sponsor read syncs the PXE. Before that sync, `store_deposit` can miss a parked deposit,
+    // and the create then has no funds behind it.
+    sponsorRead.then(() => redeemPendingDeposits(deps.session, deps)),
+  ])
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
-  const stores = deps.session
-  const masterSecret = await stores.auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
-  // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
-  // period the creator is promised. Proving/inclusion delay still shortens it, but that is
-  // machine time, not a human wait.
-  const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
+  const chainNow = BigInt(chainSeconds)
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.
   const windowSeconds = BigInt(expiryDays) * SECONDS_IN_A_DAY
@@ -808,7 +812,6 @@ async function createSponsoredLinkFlow(
   const windows = paylinkWindows(chainNow, windowSeconds, graceSeconds)
 
   const { operationId } = op
-  const token = await linkToken(deps, { atomic: amount, human })
   const draft: LinkDraft = {
     timestamp: deps.session.page.now(),
     operationId,
