@@ -1111,14 +1111,25 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "backup",
       "other",
     ],
+    prf_requested: ["none", "first", "both"],
+    prf_first: ["yes", "no"],
+    prf_second: ["yes", "no"],
   }).map(([key, values]) => [key, new Set(values)] as const),
 )
 
-/** `passkey_ceremony` props that carry a whole major version in 1–999. */
-export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
-  "os_major",
-  "browser_major",
-])
+/**
+ * `passkey_ceremony` props that carry a whole number, with its inclusive range: a major or minor
+ * version, the page's touch points, or a PRF result's length in bytes.
+ */
+export const PASSKEY_CEREMONY_INTEGER_PROPS: ReadonlyMap<string, readonly [number, number]> =
+  new Map([
+    ["os_major", [1, 999]],
+    ["os_minor", [0, 999]],
+    ["browser_major", [1, 999]],
+    ["max_touch_points", [0, 255]],
+    ["prf_first_len", [0, 255]],
+    ["prf_second_len", [0, 255]],
+  ])
 
 const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
 /** The wallet front that carries no identifier: its build version is stored and never exported. */
@@ -1157,14 +1168,9 @@ export function projectPasskeyProps(
     if (key === "flow" && platform !== "web") continue
     if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
       payload[key] = value
-    } else if (
-      PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
-      typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 1 &&
-      value <= 999
-    ) {
-      payload[key] = value
+    } else if (typeof value === "number" && Number.isInteger(value)) {
+      const range = PASSKEY_CEREMONY_INTEGER_PROPS.get(key)
+      if (range && value >= range[0] && value <= range[1]) payload[key] = value
     }
   }
   return payload

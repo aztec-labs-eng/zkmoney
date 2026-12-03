@@ -77,6 +77,8 @@ export async function openSignup(
   const telemetry = createPasskeyTelemetry({
     send: (props) => void events.push(props),
     now: () => performance.now(),
+    wallClock: () => Date.now(),
+    capabilities: () => new Promise(() => {}),
   })
   harness = await passkeyTelemetryHarness(telemetry)
   const io = {

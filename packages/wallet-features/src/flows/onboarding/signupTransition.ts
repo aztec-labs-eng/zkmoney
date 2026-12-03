@@ -1,7 +1,6 @@
 import type {
   ChosenTag,
   OnboardingKeys,
-  PasskeyRefusalState,
   RouteRefusal,
   TicketSignupAttempt,
 } from "@obsidion/front-core/headless"
@@ -67,7 +66,7 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   busyStage?: "checking" | "passkey" | "claiming"
   retrying: boolean
   note?: PendingNote
-  pendingRefusal?: PasskeyRefusalState
+  pendingRefusal?: RouteRefusal
   checkedAt?: number
   reading: boolean
   /** An identity save failed: only the user's retry enters. */
@@ -130,7 +129,7 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "busyStage"; stage?: SignupState["busyStage"] }
   | { type: "retrying"; on: boolean }
   | { type: "note"; note?: PendingNote }
-  | { type: "pendingRefusal"; refusal?: PasskeyRefusalState }
+  | { type: "pendingRefusal"; refusal?: RouteRefusal }
   | { type: "checkedAt"; at: number }
   | { type: "reading"; on: boolean }
   | { type: "entry"; failed: boolean }

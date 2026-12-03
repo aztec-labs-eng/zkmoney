@@ -234,9 +234,22 @@ export const PASSKEY_FLOWS = [
 ] as const
 export type PasskeyFlow = (typeof PASSKEY_FLOWS)[number]
 
+/**
+ * Which PRF salts the attempt's answered request asked for: none, the first only, or both. Only on
+ * a row whose request was answered.
+ */
+export const PASSKEY_PRF_REQUESTED = ["none", "first", "both"] as const
+export type PasskeyPrfRequested = (typeof PASSKEY_PRF_REQUESTED)[number]
+
+/** Whether a requested PRF salt returned a result, on a row whose request was answered. */
+export const PASSKEY_PRF_RETURNED = ["yes", "no"] as const
+export type PasskeyPrfReturned = (typeof PASSKEY_PRF_RETURNED)[number]
+
 /** `os_major` and `browser_major` are whole numbers in this range, or absent. */
 export const PASSKEY_MAJOR_MIN = 1
 export const PASSKEY_MAJOR_MAX = 999
+/** `max_touch_points` and the PRF result lengths are whole numbers in 0 to this, or absent. */
+export const PASSKEY_SMALL_MAX = 255
 
 /** Every event prop that takes a listed value. */
 export const PASSKEY_CEREMONY_ENUM_PROPS = {
@@ -262,10 +275,23 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   os: PASSKEY_OS_FAMILIES,
   browser: PASSKEY_BROWSER_FAMILIES,
   flow: PASSKEY_FLOWS,
+  prf_requested: PASSKEY_PRF_REQUESTED,
+  prf_first: PASSKEY_PRF_RETURNED,
+  prf_second: PASSKEY_PRF_RETURNED,
 } as const
 
-/** Every event prop that takes a major version. */
-export const PASSKEY_CEREMONY_INTEGER_PROPS = ["os_major", "browser_major"] as const
+/**
+ * Every event prop that takes a whole number, with its inclusive range. `os_minor` is the minor
+ * version beside `os_major`; `prf_*_len` is the byte length of a slot's result.
+ */
+export const PASSKEY_CEREMONY_INTEGER_PROPS = {
+  os_major: [PASSKEY_MAJOR_MIN, PASSKEY_MAJOR_MAX],
+  os_minor: [0, PASSKEY_MAJOR_MAX],
+  browser_major: [PASSKEY_MAJOR_MIN, PASSKEY_MAJOR_MAX],
+  max_touch_points: [0, PASSKEY_SMALL_MAX],
+  prf_first_len: [0, PASSKEY_SMALL_MAX],
+  prf_second_len: [0, PASSKEY_SMALL_MAX],
+} as const satisfies Readonly<Record<string, readonly [number, number]>>
 
 /** The error-report `env` object's keys. */
 export const PASSKEY_REPORT_ENV_KEYS = [

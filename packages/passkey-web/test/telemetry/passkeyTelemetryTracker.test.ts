@@ -29,8 +29,6 @@ import {
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
   PASSKEY_CEREMONY_INTEGER_PROPS,
-  PASSKEY_MAJOR_MAX,
-  PASSKEY_MAJOR_MIN,
   type PasskeyPlatformAuthenticator,
 } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
@@ -53,6 +51,7 @@ const HINTED_MAC_PROPS = {
   device_class: "laptop",
   os: "macos",
   os_major: 15,
+  os_minor: 1,
   browser: "chrome",
   browser_major: 140,
 }
@@ -70,6 +69,12 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       everySent.push(props)
     },
     now: () => time,
+    wallClock: () => time,
+    capabilities: () =>
+      Promise.resolve({
+        clientCapabilities: { state: "absent" },
+        platformAuthenticator: { state: "absent" },
+      }),
     environment: () => Promise.resolve(HINTED_MAC),
     syncEnvironment: () => ({
       posture: "laptop",
@@ -168,10 +173,12 @@ const caught = (promise: Promise<unknown>) =>
 afterEach(() => {
   for (const props of everySent.splice(0)) {
     for (const [key, value] of Object.entries(props)) {
-      if ((PASSKEY_CEREMONY_INTEGER_PROPS as readonly string[]).includes(key)) {
+      if (Object.hasOwn(PASSKEY_CEREMONY_INTEGER_PROPS, key)) {
+        const [min, max] =
+          PASSKEY_CEREMONY_INTEGER_PROPS[key as keyof typeof PASSKEY_CEREMONY_INTEGER_PROPS]
         expect(Number.isInteger(value), key).toBe(true)
-        expect(value as number).toBeGreaterThanOrEqual(PASSKEY_MAJOR_MIN)
-        expect(value as number).toBeLessThanOrEqual(PASSKEY_MAJOR_MAX)
+        expect(value as number).toBeGreaterThanOrEqual(min)
+        expect(value as number).toBeLessThanOrEqual(max)
         continue
       }
       expect(Object.keys(PASSKEY_CEREMONY_ENUM_PROPS), key).toContain(key)
@@ -1648,6 +1655,8 @@ describe("pagehide", () => {
     const telemetry = createPasskeyTelemetry({
       send: (props) => void sent.push(props),
       now: () => performance.now(),
+      wallClock: () => Date.now(),
+      capabilities: () => new Promise(() => {}),
     })
     telemetry.begin({ ceremony: "create" })
     window.dispatchEvent(new Event("pagehide"))

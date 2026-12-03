@@ -63,7 +63,14 @@ function listener() {
 }
 
 /** Evidence may name only these; never an id, a key, a signature or PRF output. */
-const EVIDENCE_KEYS = ["aaguid", "authenticatorAttachment", "backupEligible", "transports"]
+const EVIDENCE_KEYS = [
+  "aaguid",
+  "authenticatorAttachment",
+  "backupEligible",
+  "transports",
+  "flags",
+  "prf",
+]
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -671,6 +678,13 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: false,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: false,
+          backupState: false,
+        },
+        prf: {},
       })
     })
 
@@ -740,6 +754,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: undefined,
+        prf: {},
       })
     })
 
@@ -1406,6 +1421,13 @@ describe("BrowserPasskeyCeremony create", () => {
       expect(evidence).toEqual({
         authenticatorAttachment: "cross-platform",
         backupEligible: true,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: true,
+          backupState: false,
+        },
+        prf: {},
         aaguid: APPLE_ICLOUD_AAGUID,
         transports: ["usb", "nfc"],
       })
