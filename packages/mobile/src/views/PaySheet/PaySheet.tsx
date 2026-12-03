@@ -234,18 +234,23 @@ export function PaySheet({
     kept.current = false
     setWaitingSince(undefined)
     const mine = run.ask({ amount, note })
-    if (confirmed.method === "send" || confirmed.method === "withdraw") sends.ask(confirmed.method)
+    const carries =
+      confirmed.method === "send" || confirmed.method === "withdraw"
+        ? sends.ask(confirmed.method)
+        : undefined
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
         ? await engine.request(confirmed.method, confirmed.params)
         : await engine.requestSigned(confirmed.method, confirmed.params)
     // Kept while the sheet is away: a paylink's sheet follows its payment on to the block, or to its
-    // failure once the link showed. Wallet carries a send the page says went.
-    if (run.get().turn !== mine) return
+    // failure once the link showed.
     const next = afterPay(confirmed, reply)
-    if (next.outcome?.kind === "sent") sends.carry()
     run.reply(mine, next)
+    // Wallet carries a send the page says went, unless a later ask, such as the next pay sheet's,
+    // took its place once this sheet closed.
+    if (next.outcome?.kind === "sent" && carries !== undefined && sends.get()?.at === carries)
+      sends.carry()
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
