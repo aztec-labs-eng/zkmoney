@@ -117,11 +117,6 @@ export type PasskeyCreationOptions = {
    * sets it, and only that pick admits a Proton Pass answer on a laptop.
    */
   extensionAllowed?: true
-  /**
-   * Managers this build does not offer. A laptop's row arrives already filtered; a phone has no
-   * row, so the driver refuses them here.
-   */
-  withdrawnManagers?: readonly LocalManager[]
   /** Provider ids admitted beyond the measured set; a test seam, and empty in production. */
   extraProviders?: readonly string[]
   /** The challenge the chained assertion signs; asked for only when creation left a gap. */
@@ -277,7 +272,6 @@ export async function runPasskeyCreation(
         osFamily: options.userAgent?.osFamily,
         localManagers,
         extensionAllowed: options.extensionAllowed,
-        withdrawn: options.withdrawnManagers,
       })
     const route = {
       posture,

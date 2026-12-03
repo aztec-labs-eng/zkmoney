@@ -71,7 +71,6 @@ function create(
     laptopHints?: readonly PasskeyHint[] | null
     localCreation?: PasskeyCreationOptions["localCreation"]
     extensionAllowed?: true
-    withdrawnManagers?: readonly LocalManager[]
     extraProviders?: readonly string[]
   } = {},
 ) {
@@ -715,7 +714,6 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
 
 describe("Proton Pass at creation", () => {
   const row = { managers: ["gpm", "1password", "proton"] as const }
-  const withdrawn = ["windows_hello", "proton"] as const
   const ua = (userAgent: string) => parseUserAgent({ userAgent })
   const android = ua(
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
@@ -795,15 +793,6 @@ describe("Proton Pass at creation", () => {
         tail: "local",
         managers: "gpm,1password",
       })
-      expect(ceremony.assertRequests).toHaveLength(0)
-    })
-
-    it("refuses it on a build that withdraws it", async () => {
-      const { ceremony, run } = proton(
-        { prfAtCreate: false },
-        { ...picked, withdrawnManagers: withdrawn },
-      )
-      await expect(run).rejects.toThrow(refused)
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -912,15 +901,6 @@ describe("Proton Pass at creation", () => {
       const unknown = ua("Mozilla/5.0 (compatible)")
       expect(unknown.osFamily).toBe("unknown")
       await expect(proton({ userAgent: unknown }).run).rejects.toThrow(refused)
-    })
-
-    it("is refused on a build that withdraws it, which still admits the measured managers", async () => {
-      const options = { userAgent: android, withdrawnManagers: withdrawn }
-      const { ceremony, run } = proton(options, { prfAtCreate: false })
-      await expect(run).rejects.toThrow(refused)
-      expect(ceremony.assertRequests).toHaveLength(0)
-      const gpm = create("phone", { route: "local", manager: "gpm", aaguid: GPM_AAGUID }, options)
-      expect((await gpm.run).slot).toBe("second")
     })
 
     it("keeps the key-material gate, naming Proton Pass with the phone route's tail", async () => {

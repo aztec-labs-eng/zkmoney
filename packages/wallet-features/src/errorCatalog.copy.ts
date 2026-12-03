@@ -461,7 +461,7 @@ export const passkey = {
     {
       by: "tail",
       cases: localTails,
-      else: "Try again with a passkey manager that syncs, such as iCloud Keychain or Google Password Manager.",
+      else: "Try again with a passkey manager that syncs, such as Apple Passwords or Google Password Manager.",
     },
   ],
   "passkey.laptopRefused": [
@@ -535,9 +535,9 @@ export const passkey = {
       cases: {
         ...localTails,
         managersOrKey:
-          "Try again with iCloud Keychain, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key.",
+          "Try again with Apple Passwords, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key.",
       },
-      else: "Try again with iCloud Keychain, Google Password Manager, or 1Password.",
+      else: "Try again with Apple Passwords, Google Password Manager, or 1Password.",
     },
     advice,
   ],
@@ -599,11 +599,11 @@ const WINDOWS_CLEANUP =
 export const backupRefusals = {
   providerOverQr: {
     title: "{provider} can't hold a backup passkey from a phone over QR",
-    fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
+    fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
   },
   provider: {
     title: "{provider} can't hold a backup passkey yet",
-    fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
+    fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
   },
   noPrfWindows10: {
     title: "Windows Hello on Windows 10 can't make a backup passkey",

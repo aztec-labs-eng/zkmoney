@@ -164,7 +164,6 @@ const select = (over: Partial<BackupScreenInput> = {}): BackupScreen =>
     operations: opsOf(over.saved ?? null),
     deps: "ready",
     passkey: BACKUP_PASSKEY,
-    addable: true,
     laptop: false,
     busy: false,
     cancelled: false,
@@ -862,11 +861,7 @@ describe("selectBackupScreen, a step's failure", () => {
 })
 
 describe("selectBackupScreen, the add", () => {
-  it("offers no add with the flag off, on a two-key account, or while records are out", () => {
-    expect(select({ addable: false, entry: entry() })).toMatchObject({
-      id: "keys",
-      add: { kind: "none" },
-    })
+  it("offers no add on a two-key account, or while records are out", () => {
     expect(select({ keys: { keys: [], count: 2 }, entry: entry() })).toMatchObject({
       add: { kind: "none" },
     })
@@ -993,7 +988,7 @@ describe("selectBackupScreen, the add", () => {
   })
 
   it("reads the add's time only once Add is tapped", () => {
-    const input = { addable: true, keys: { keys: [], count: 1 }, saved: null }
+    const input = { keys: { keys: [], count: 1 }, saved: null }
     expect(timeShows(input)).toBe(false)
     expect(timeShows({ ...input, start: "intro" })).toBe(true)
   })

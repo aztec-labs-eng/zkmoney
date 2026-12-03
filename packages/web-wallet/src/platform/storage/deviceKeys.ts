@@ -176,19 +176,6 @@ export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
   })
 
 /**
- * Saves the passkey names `update` makes of the saved ones, read and written in one transaction so
- * renames close together each land. A failed save is logged and lost.
- */
-export const updatePasskeyNames = (db: Database, update: (saved: PasskeyNames) => PasskeyNames) =>
-  void bestEffort(
-    "unknown",
-    db.write(async (w) => {
-      const saved = names((await w.get(PREF_KEYS.passkeyNames)) ?? "") ?? PREF_DEFAULTS.passkeyNames
-      w.put(PREF_KEYS.passkeyNames, JSON.stringify(update(saved)))
-    }),
-  )
-
-/**
  * Saves the refusal count `update` makes of the saved one, read and written in one transaction so
  * attempts close together each land. A failed save is logged and lost.
  */

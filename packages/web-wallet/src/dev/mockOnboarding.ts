@@ -37,8 +37,7 @@ type OnboardingMock = SignupMock<BrowserPasskey>
  *   picker; `backup-adding` while the backup is made; `backup-refused`: a backup in the sign-up
  *   passkey's own manager; `backup-too-long`: a backup whose credential id no backup key can
  *   carry. `account-ready`: both passkeys. `draft` (on `/`, not /claim): Home's
- *   drawn tag with the passkey made and no backup yet; its "Add backup" needs
- *   `VITE_BACKUP_PASSKEY_SIGNUP=true`, which the UI capture server sets itself. `draft-verified`:
+ *   drawn tag with the passkey made and no backup yet. `draft-verified`:
  *   the same Home after a past user's old wallet checked out, with the welcome-back banner.
  *   `draft-activating`: the sheet Activate holds while the account is made and the claim runs.
  * - `claim`, `claiming`: the claim. `funded` renders the pending step once the deposit arrived, over

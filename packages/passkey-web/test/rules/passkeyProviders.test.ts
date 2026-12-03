@@ -109,22 +109,6 @@ describe("protonPassAdmitted", () => {
     expect(protonPassAdmitted({ posture: "phone", osFamily: "unknown" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone" })).toBe(false)
   })
-
-  it("refuses on a build that withdraws Proton Pass, on either posture", () => {
-    const withdrawn = ["windows_hello", "proton"] as const
-    expect(protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn })).toBe(false)
-    expect(
-      protonPassAdmitted({
-        posture: "laptop",
-        localManagers: row,
-        extensionAllowed: true,
-        withdrawn,
-      }),
-    ).toBe(false)
-    expect(
-      protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn: ["windows_hello"] }),
-    ).toBe(true)
-  })
 })
 
 describe("iCloud Keychain under the id iOS 27.3 reports", () => {

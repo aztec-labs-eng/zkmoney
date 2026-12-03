@@ -52,7 +52,6 @@ import { ticketEligibility } from "@obsidion/wallet-features/paylink/ticketThres
 import ticketCopy from "@obsidion/wallet-features/paylink/ticketThreshold.copy"
 import type { SignupStage } from "@obsidion/wallet-features/flows/onboarding/tagClaim"
 import { ActivationDraft } from "../ActivationHome/ActivationHome"
-import { backupPasskeySignupEnabled } from "../../../config/features"
 import { OwnTagSheet } from "../OwnTagSheet/OwnTagSheet"
 import { useRegistrationStage } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
 import { selectDepositEntry } from "@obsidion/wallet-features/flows/registration/owedRegistration"
@@ -1275,7 +1274,7 @@ export function OnboardingScreen({
           onChooseOwn={() => flow.picking(true)}
           onCreate={flow.createChosenAccount}
           onActivate={flow.activateAccount}
-          onAddBackup={backupPasskeySignupEnabled ? flow.backupFromHome : undefined}
+          onAddBackup={flow.backupFromHome}
           madePasskey={s.rootPasskey}
           madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}

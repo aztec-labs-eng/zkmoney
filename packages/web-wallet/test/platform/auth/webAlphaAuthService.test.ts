@@ -21,7 +21,6 @@ import {
   type DevicePosture,
   type LaptopCreation,
   laptopRefused,
-  type LocalManager,
   type PasskeyAssertRequest,
   type PasskeyCeremony,
   type PasskeyRequestScope,
@@ -49,7 +48,7 @@ import {
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { writeDeviceKeys } from "../../../src/platform/storage/deviceKeys"
 import { NO_SESSION, writeSessionTuple } from "../../../src/platform/storage/activeStorage"
-import { testPage, pageOver, testCore, seedDeviceKeys, testCeremony } from "../../support/page"
+import { testPage, pageOver, testCore, seedDeviceKeys } from "../../support/page"
 import { adoptRecoveredAccount } from "@obsidion/wallet-features/flows/identity/passkeyAccount"
 import { recordingAccounts } from "../../support/accountRecord"
 import { sessionPage } from "../../support/session"
@@ -656,23 +655,6 @@ describe("a Windows Hello account from Chrome on Windows 11", () => {
       browser(ceremony, MAC_CHROME_UA).recoverPasskey({ credentialId: created.credentialId }),
     ).rejects.toMatchObject({ code: "passkey.deviceBound" })
   })
-
-  it("is offered only where the build withdraws nothing", async () => {
-    const service = (withdrawnManagers?: readonly LocalManager[]) =>
-      new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        ceremony: testCeremony(),
-        rpId: "localhost",
-        posture: () => "laptop",
-        laptopCreation: async () => ROW,
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-    expect(await service().probeLaptopCreation()).toEqual(ROW)
-    expect(await service(["windows_hello"]).probeLaptopCreation()).toEqual({
-      ...ROW,
-      managers: ["gpm", "1password"],
-    })
-  })
 })
 
 describe("a Proton Pass account from Chrome on a Mac", () => {
@@ -790,44 +772,15 @@ describe("a Proton Pass account from Chrome on a Mac", () => {
     }
   })
 
-  it("is offered only where the build withdraws nothing", async () => {
-    const service = (withdrawnManagers?: readonly LocalManager[]) =>
-      new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        ceremony: testCeremony(),
-        rpId: "localhost",
-        posture: () => "laptop",
-        laptopCreation: async () => ROW,
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-    expect(await service().probeLaptopCreation()).toEqual(ROW)
-    expect(await service(["windows_hello", "proton"]).probeLaptopCreation()).toEqual({
-      ...ROW,
-      managers: ["apple", "gpm", "1password"],
+  it("on an Android phone, binds the phone's own Proton Pass", async () => {
+    const service = new WebAlphaAuthService({
+      ...pageOver(openDatabase(memoryBackend())),
+      rpId: "localhost",
+      ceremony: new FakePasskeyCeremony({ route: "local", aaguid: PROTON_PASS_AAGUID }),
+      posture: () => "phone",
+      userAgent: on(ANDROID_CHROME_UA),
     })
-  })
-
-  it("on an Android phone, binds where the build offers it and is refused where it withdraws it", async () => {
-    const phone = (withdrawnManagers?: readonly LocalManager[]) => {
-      const ceremony = new FakePasskeyCeremony({ route: "local", aaguid: PROTON_PASS_AAGUID })
-      const service = new WebAlphaAuthService({
-        ...pageOver(openDatabase(memoryBackend())),
-        rpId: "localhost",
-        ceremony,
-        posture: () => "phone",
-        userAgent: on(ANDROID_CHROME_UA),
-        ...(withdrawnManagers ? { withdrawnManagers } : {}),
-      })
-      return { ceremony, service }
-    }
-    const offered = phone()
-    expect((await offered.service.createPasskey("@alice")).prfAaguid).toBe(PROTON_PASS_AAGUID)
-    const withdrawn = phone(["windows_hello", "proton"])
-    await expect(withdrawn.service.createPasskey("@alice")).rejects.toMatchObject({
-      code: "passkey.providerUnsupported",
-      data: { provider: PROTON_PASS },
-    })
-    expect(withdrawn.ceremony.assertRequests).toHaveLength(0)
+    expect((await service.createPasskey("@alice")).prfAaguid).toBe(PROTON_PASS_AAGUID)
   })
 })
 
