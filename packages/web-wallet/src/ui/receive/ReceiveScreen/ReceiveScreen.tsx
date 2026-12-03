@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   GradientText,
   Icon,
@@ -40,7 +40,7 @@ import { shownPayment } from "@obsidion/wallet-features/flows/receive/watchReque
 import receiveCodeCopy from "@obsidion/wallet-features/receive/receiveCode.copy"
 import copy from "@obsidion/wallet-features/receive/ReceiveScreen/ReceiveScreen.copy"
 import { fmt } from "../../../lib/fmt"
-import type { SplitFormLocationState } from "../../../session/routeStates"
+import type { ReceiveLocationState, SplitFormLocationState } from "../../../session/routeStates"
 import { useSession } from "../../../session/session"
 import { useContactDirectory } from "../../../session/contacts"
 import { useDomEffect } from "../../parts/useDomEffect"
@@ -63,6 +63,8 @@ const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
 export function ReceiveScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
+  const location = useLocation()
+  const left = (location.state as ReceiveLocationState | null)?.form
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
@@ -79,7 +81,12 @@ export function ReceiveScreen() {
   const openRequests = () => navigate(REQUESTS_PATH)
   const flow = useScreenFlow({ contacts: contacts.contacts, openRequests }, (latest) =>
     openReceiveFlow(
-      { session, demo, request: (args, signal) => requestFromContact(session, args, signal) },
+      {
+        session,
+        demo,
+        request: (args, signal) => requestFromContact(session, args, signal),
+        from: left,
+      },
       latest,
     ),
   )
@@ -150,7 +157,7 @@ export function ReceiveScreen() {
   const amountProblem = amountError(form.amount.trim())
   const phone = usePhoneLayout()
   const card = useSaveCard(session.page.platform.errors.report, tag ?? "")
-  const [who, setWho] = useState<"contact" | "anyone">("anyone")
+  const [who, setWho] = useState<"contact" | "anyone">(left?.who ?? "anyone")
   const [shake, setShake] = useState(false)
   const amountInput = useRef<HTMLInputElement>(null)
   const amount = parseRequestAmount(form.amount)
@@ -266,7 +273,15 @@ export function ReceiveScreen() {
             labelSize={15}
             description={ways.length > 0 ? payWaysSummary(ways) : copy.noWays}
             trailing={<span className={styles.edit}>{ways.length > 0 ? copy.edit : copy.add}</span>}
-            onClick={() => navigate("/pay-ways")}
+            onClick={() => {
+              navigate(location, {
+                replace: true,
+                state: {
+                  form: { amount: form.amount, note: form.note, who },
+                } satisfies ReceiveLocationState,
+              })
+              navigate("/pay-ways")
+            }}
           />
         </div>
       )}

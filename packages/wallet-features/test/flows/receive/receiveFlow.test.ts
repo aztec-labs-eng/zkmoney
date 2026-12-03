@@ -41,6 +41,7 @@ function receiveScreen(
   demo?: ReceiveDemo,
   identity = memoryStore(river),
   request: RequestContact = async () => {},
+  from?: { amount: string; note: string },
 ) {
   const db = openDatabase(memoryBackend())
   const now = () => Date.now()
@@ -72,7 +73,7 @@ function receiveScreen(
     },
   }
   let requestsOpened = 0
-  const flow = openReceiveFlow({ session, demo, request }, () => ({
+  const flow = openReceiveFlow({ session, demo, request, from }, () => ({
     contacts: [],
     openRequests: () => void requestsOpened++,
   }))
@@ -125,6 +126,22 @@ it("mints the settled form onto the code once, and a code from elsewhere resets 
   expect(shown()).toMatchObject({ amount: "", note: "", code: { amount: 0, address: addr(1) } })
   await vi.advanceTimersByTimeAsync(10_000)
   expect(work.minted).toHaveLength(3)
+})
+
+it("shows the form it was left with again over the visit's plain code, and mints it once settled", async () => {
+  const work = receiveWork([at(1)])
+  const { shown } = receiveScreen(work, undefined, undefined, undefined, {
+    amount: "83",
+    note: "Dinner",
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(shown()).toMatchObject({ amount: "83", note: "Dinner", code: { amount: 0 } })
+  await vi.advanceTimersByTimeAsync(800)
+  expect(shown()).toMatchObject({
+    amount: "83",
+    note: "Dinner",
+    code: { amount: 83, note: "Dinner" },
+  })
 })
 
 it("stops a contact request that still waits when the screen goes, and keeps the code's amount", async () => {
