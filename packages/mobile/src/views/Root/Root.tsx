@@ -60,6 +60,7 @@ import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
+import { AskSheet } from "../AskSheet/AskSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
@@ -116,8 +117,9 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, the wallet to
- * connect, an activity item's detail, an open request's from its bubble, or the pay sheet with the
- * account it opened on, since it outlives a page that loses the account.
+ * connect, an activity item's detail, a request to a contact from their page, an open request's
+ * from its bubble, or the pay sheet with the account it opened on, since it outlives a page that
+ * loses the account.
  */
 type PageSheet =
   | { kind: "send" }
@@ -125,6 +127,7 @@ type PageSheet =
   | { kind: "addFunds" }
   | { kind: "wallet" }
   | { kind: "detail"; item: ActivityItem }
+  | { kind: "ask"; tag: string }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
 
@@ -580,6 +583,8 @@ export function Root({
         onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
         onClose={() => closeSheet(askedSheet)}
       />
+    ) : account && pageSheet?.kind === "ask" ? (
+      <AskSheet engine={engine} tag={pageSheet.tag} onClose={() => closeSheet(pageSheet)} />
     ) : account &&
       (pageSheet?.kind === "receive" ||
         pageSheet?.kind === "addFunds" ||
@@ -725,6 +730,7 @@ export function Root({
                   onBack={() => setOver(undefined)}
                   onRemoved={openContacts}
                   onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
+                  onRequest={(tag) => openSheet({ kind: "ask", tag })}
                   onOpen={openDetail}
                   onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
@@ -761,6 +767,7 @@ export function Root({
                           l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
+                          open={tab === "wallet" && !over && !sheet && !scanning}
                           onRetry={pay}
                         />
                       </>

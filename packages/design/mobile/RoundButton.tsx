@@ -23,6 +23,11 @@ export interface RoundButtonProps {
    * from iOS 26, and the tile's fill on earlier iOS and Android.
    */
   glass?: boolean
+  /**
+   * It sits on Liquid Glass, as a glass `Menu`'s face does: from iOS 26 the tile leaves its fill to the glass.
+   * Earlier iOS and Android keep the fill.
+   */
+  onGlass?: boolean
   /** Without it, the face of a button that wraps it, such as a `Menu`'s. */
   onPress?(): void
 }
@@ -38,6 +43,7 @@ export function RoundButton({
   disabled,
   dot,
   glass,
+  onGlass,
   onPress,
 }: RoundButtonProps) {
   const styles = useStyles()
@@ -59,7 +65,7 @@ export function RoundButton({
           ? pressed && !liquidGlass && pressable.pressed
           : [
               shape,
-              styles.tile,
+              !(onGlass && liquidGlass) && styles.tile,
               tone === "brand" && styles.brand,
               disabled && styles.off,
               pressed && pressable.pressed,
