@@ -32,6 +32,7 @@ import { getContractClassFromArtifact } from "@aztec-labs/stdlib/contract"
 import { domainSeparator, toBytes, type Hex, type PublicClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import {
+  claimFpcGateGas,
   claimFpcOverheadGas,
   deriveClaimFpcGasBudgets,
   type ClaimFpcMeasuredTx,
@@ -83,10 +84,25 @@ export function claimFpcMaxFeePerGas(raw = process.env.CLAIM_FPC_MAX_FEE_PER_GAS
     throw new Error(`CLAIM_FPC_MAX_FEE_PER_GAS must be a positive integer, got "${raw}"`)
   }
   const fee = BigInt(raw)
-  if (batchCapsMaxFee(fee) >= 2n ** 128n) {
-    throw new Error(`CLAIM_FPC_MAX_FEE_PER_GAS ${raw} prices the batch caps past a u128`)
+  if (batchFeeCapGas() * fee >= 2n ** 128n) {
+    throw new Error(`CLAIM_FPC_MAX_FEE_PER_GAS ${raw} prices a batch's fee cap past a u128`)
   }
   return fee
+}
+
+/**
+ * The most gas the circuit prices into one batch's u128 fee cap: the batch caps (which every per-call
+ * inventory sum stays under), its own entrypoint overhead, and a gate's self-call. Counting both gates
+ * over-counts by one gate, which keeps the bound simple and on the safe side.
+ */
+function batchFeeCapGas(): bigint {
+  const gas = [
+    { daGas: CLAIM_FPC_MAX_BATCH_DA_GAS, l2Gas: CLAIM_FPC_MAX_BATCH_L2_GAS },
+    claimFpcOverheadGas(),
+    claimFpcGateGas("nameClaim"),
+    claimFpcGateGas("registration"),
+  ]
+  return gas.reduce((sum, { daGas, l2Gas }) => sum + BigInt(daGas) + BigInt(l2Gas), 0n)
 }
 
 /** Per-user sponsored-tx allowance per refill window on the open rail (its SubscriptionNote refills

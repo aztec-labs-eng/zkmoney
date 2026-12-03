@@ -282,7 +282,18 @@ describe("ClaimFPC built config", () => {
     expect(claimFpcMaxFeePerGas(raw)).toBe(fee)
   })
 
-  it.each(["0", "-1", "1e15", "0x10", (2n ** 128n).toString()])("refuses the fee %j", (raw) => {
+  it.each([
+    "0",
+    "-1",
+    "1e15",
+    "0x10",
+    (2n ** 128n).toString(),
+    // Fits the batch caps alone, but the circuit adds its own overhead to that budget in a u128.
+    (
+      (2n ** 128n - 1n) /
+      BigInt(CLAIM_FPC_MAX_BATCH_DA_GAS + CLAIM_FPC_MAX_BATCH_L2_GAS)
+    ).toString(),
+  ])("refuses the fee %j", (raw) => {
     expect(() => claimFpcMaxFeePerGas(raw)).toThrow(/CLAIM_FPC_MAX_FEE_PER_GAS/)
   })
 
