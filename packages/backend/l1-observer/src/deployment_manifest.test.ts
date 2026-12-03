@@ -16,6 +16,7 @@ import {
 import {
   ACCOUNT_FACTORY,
   DEPOSIT_SUBSIDY,
+  FPC_FUNDER,
   L2_TOKEN,
   MANIFEST_URL,
   NAME_REGISTRY,
@@ -564,12 +565,13 @@ describe('parseManifest', () => {
     );
   });
 
-  it('accepts a bridge-only entry without the account and name contracts', () => {
+  it('accepts a bridge-only entry without the account and name contracts or an FPC funder', () => {
     const bridge = entry({ portal: PORTAL_B, label: 'v2' });
     delete bridge.depositSIPAFactory;
     delete bridge.accountFactory;
     delete bridge.nameRegistry;
     delete bridge.depositSubsidy;
+    delete bridge.fpcFunder;
 
     const manifest = parseManifest(MANIFEST_URL, manifestDocument([entry({ portal: PORTAL_A }), bridge]));
 
@@ -578,11 +580,13 @@ describe('parseManifest', () => {
       accountFactory: undefined,
       nameRegistry: undefined,
       depositSubsidy: ZERO_ADDRESS,
+      fpcFunder: undefined,
     });
     expect(distinctSIPAFactories(manifest)).toEqual([SIPA_FACTORY]);
     expect(distinctAddresses(manifest, 'accountFactory')).toEqual([ACCOUNT_FACTORY]);
     expect(distinctAddresses(manifest, 'nameRegistry')).toEqual([NAME_REGISTRY]);
     expect(distinctAddresses(manifest, 'depositSubsidy')).toEqual([DEPOSIT_SUBSIDY]);
+    expect(distinctAddresses(manifest, 'fpcFunder')).toEqual([FPC_FUNDER]);
   });
 
   it('accepts the zero address for a subsidy contract or FPC funder', () => {

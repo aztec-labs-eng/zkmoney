@@ -45,9 +45,10 @@ export interface Operations {
   /**
    * A `local` record this page runs, once the view loaded; owned only once the write lands. An id
    * this page runs, or one already `sent` or `settled`, is refused; a `failed` or stale record
-   * under the id is replaced.
+   * under the id is replaced. In `w`, the record commits with the caller's write and is owned at
+   * once: the caller releases it if that write fails.
    */
-  begin(input: OperationInput, at?: number): Promise<void>
+  begin(input: OperationInput, at?: number, w?: Write): Promise<void>
   /** Applies `event` through `operationTransition`. An ending releases it. */
   apply(operationId: string, event: OperationEvent, w?: Write): Promise<OperationRecord | undefined>
   /** Its owner runs a resumable record again in this page. */
@@ -55,15 +56,15 @@ export interface Operations {
   /** The flow stopped running in this page; a `sent` record passes to {@link resolveSent}. */
   release(operationId: string): void
   /** Nothing was sent and nothing is worth reporting, e.g. the passkey prompt was closed. */
-  remove(operationId: string): Promise<void>
+  remove(operationId: string, w?: Write): Promise<void>
   /**
    * Ends every `local` record that started by `activeSince`: one tab runs the wallet and starts
    * nothing before it becomes the active tab, so the tab that owned it stopped. One that began
    * proving or was handed off fails; any other lost nothing and goes, unless it is a transfer's
    * record, which fails quietly. A resumable one waits for its owner. Ended records past retention
-   * go too, except a transfer's and a failure with a hash. One write.
+   * go too, except a transfer's, a failure with a hash, and one `held` keeps. One write.
    */
-  sweep(activeSince: number, at?: number): Promise<void>
+  sweep(activeSince: number, at?: number, held?: (operationId: string) => boolean): Promise<void>
   /**
    * Settles `sent` records no running flow owns and no owner resumes, from their receipts: included
    * settles, dropped or reverted fails, anything else waits. An unreachable node changes nothing.
@@ -226,7 +227,7 @@ export function createOperations({
       await store.ready
       return db.write((w) => store.get(operationId, w))
     },
-    async begin(input, at = now()) {
+    async begin(input, at = now(), w) {
       // The tab binding reads the view: a flow begun before its first load waits for it, and one
       // whose view cannot load starts nothing.
       await loadRecords(store.view)
@@ -238,7 +239,7 @@ export function createOperations({
         throw new WalletError("operation.sent", operationId)
       beginning.add(operationId)
       try {
-        await store.put({ ...input, state: "local", startedAt: at })
+        await store.put({ ...input, state: "local", startedAt: at }, w)
       } finally {
         beginning.delete(operationId)
       }
@@ -253,17 +254,18 @@ export function createOperations({
       if (record) own(operationId, true)
     },
     release: (operationId) => own(operationId, false),
-    async remove(operationId) {
+    async remove(operationId, w) {
       own(operationId, false)
-      await store.remove(operationId)
+      await store.remove(operationId, w)
     },
-    async sweep(activeSince, at = now()) {
+    async sweep(activeSince, at = now(), held = () => false) {
       const records = await loadRecords(store.view)
       await db.write(async (w) => {
         for (const r of records) {
           if (r.endedAt !== undefined && at - r.endedAt > ENDED_RETENTION_MS) {
             // A failure with a hash is the one record that its transfer never landed.
-            if (!r.kind && !(r.state === "failed" && r.txHash)) await store.remove(r.operationId, w)
+            if (!r.kind && !(r.state === "failed" && r.txHash) && !held(r.operationId))
+              await store.remove(r.operationId, w)
           } else if (r.state === "local" && r.startedAt <= activeSince && !r.resumable) {
             const lost = r.provingStartedAt !== undefined || r.handedOffAt !== undefined
             if (!lost && !r.kind) await store.remove(r.operationId, w)

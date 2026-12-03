@@ -7,6 +7,7 @@ import { captureInboundInvite } from "@obsidion/wallet-features/flows/invite/inb
 import { captureLanding, type Landing } from "./lib/trafficSource"
 import { DESKTOP_SETTINGS_PATH } from "./platform/desktopBridge"
 import { importOrReload } from "./platform/moduleDownload"
+import { wallNow } from "./platform/wallClock"
 import { deviceStash } from "./platform/storage/rollupStorage"
 import { RESET_PATH, ResetScreen } from "./ui/shell/ResetScreen"
 import { UnsupportedBrowser } from "./ui/shell/UnsupportedBrowser"
@@ -53,8 +54,8 @@ class RootErrorBoundary extends React.Component<{ children: React.ReactNode }, {
 
 function startWallet() {
   const missing = missingBrowserFeatures()
-  const WalletBoot = walletBoot(captureLanding())
-  captureInboundInvite(deviceStash, window.location.href, Date.now())
+  const WalletBoot = walletBoot(captureLanding(wallNow()))
+  captureInboundInvite(deviceStash, window.location.href, wallNow())
 
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>

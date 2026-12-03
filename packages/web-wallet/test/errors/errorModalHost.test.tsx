@@ -67,7 +67,7 @@ describe("the device a report says it came from", () => {
     const { createDemoMode, DemoModeContext } = await import("../../src/dev/demoFlag")
     const { captureLanding } = await import("../../src/lib/trafficSource")
     const demo = createDemoMode()
-    const analytics = createAnalytics(captureLanding(), demo)
+    const analytics = createAnalytics(captureLanding(Date.now()), demo)
     const { tracker: passkeyTelemetry, bindEnvironment } = analytics.passkeys
     bindEnvironment(() => earlier)
     const { createErrorModal, ErrorModalContext } = await import("../../src/errors/errorModal")
@@ -79,7 +79,7 @@ describe("the device a report says it came from", () => {
         <DemoModeContext.Provider value={demo}>
           <AnalyticsContext.Provider value={analytics}>
             <ErrorModalContext.Provider value={errors}>
-              <Host network={Network.SANDBOX} />
+              <Host network={Network.SANDBOX} now={() => 0} />
             </ErrorModalContext.Provider>
           </AnalyticsContext.Provider>
         </DemoModeContext.Provider>,

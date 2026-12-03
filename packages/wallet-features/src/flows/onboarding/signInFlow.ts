@@ -31,7 +31,7 @@ import {
   WalletError,
   STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { failureCode, type FailureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
@@ -250,7 +250,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /** A failed login: `action_failed` for a consenting browser, and an identifier-free funnel count. */
-  const failEntry = (action: EntryAction, code: string) => {
+  const failEntry = (action: EntryAction, code: FailureCode | null) => {
+    if (code === null) return
     io.fire("action_failed", { action, code })
     io.fireOnboarding("login_failed", { method: LOGIN_METHODS[action], code })
   }
@@ -265,9 +266,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     try {
       await fn()
     } catch (e) {
-      io.fireOnboarding("login_failed", { method: LOGIN_METHODS[action], code: failureCode(e) })
       io.report(e, "enter")
-      io.fire("action_failed", { action, code: failureCode(e) })
+      failEntry(action, failureCode(e))
     } finally {
       if (mine === runs) dispatch({ type: "busy", on: false })
     }

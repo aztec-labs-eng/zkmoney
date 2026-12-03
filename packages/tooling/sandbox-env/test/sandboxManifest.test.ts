@@ -51,7 +51,6 @@ const REQUIRED_ENTRY_FIELDS = [
   "proverSubsidy",
   "plainWithdrawalExecutor",
   "operationExecutor",
-  "fpcFunder",
   "fpcBeneficiary",
   "fpcBeneficiarySalt",
   "forwardingTable",
@@ -146,13 +145,13 @@ describe("sandboxDeployment", () => {
       nameRegistry: L1("3"),
       registrationController: L1("d"),
       namePortal: L1("c"),
-      fpcFunder: L1("0"),
       fpcBeneficiary: META.fpcBeneficiary,
       fpcBeneficiarySalt: META.fpcBeneficiarySalt,
     })
     expect(entry.deployedAt).toBe(entry.updatedAt)
     expect(deployment).not.toHaveProperty("protocols")
     expect(deployment).not.toHaveProperty("swapEscrowFactoryV2")
+    expect(deployment.bridges[0]).not.toHaveProperty("fpcFunder")
     const { namePortal: _absent, ...bare } = outputs("1")
     expect(sandboxDeployment(bare, META).namePortal).toBe(L1("0"))
     const rooted = sandboxDeployment(

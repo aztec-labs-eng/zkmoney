@@ -21,7 +21,6 @@ import {
   persistedRotation,
   PUBLISH_BOUND,
   publishLanded,
-  recordPublishHash,
   recordPublishLanded,
   recordPublishSend,
   RotationStrippedError,
@@ -58,7 +57,7 @@ import {
   type ObsidionWallet,
   type PersistedRotation,
 } from "@obsidion/sdk"
-import type { Address, Hex } from "viem"
+import type { Address } from "viem"
 
 /** The session whose ledger owes a rotation's broadcast, and whose broadcasts task sends it. */
 export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
@@ -230,7 +229,6 @@ export function rotationExecutor(
         ...(attempt.operationId ? { operationId: attempt.operationId } : {}),
         onTxHash: async (txHash) => {
           await recordPublishSend(bookkeeping(), record)
-          await recordPublishHash(bookkeeping(), record, txHash as Hex)
           await attempt.onTxHash(txHash)
         },
         from: NO_FROM,
@@ -244,16 +242,13 @@ export function rotationExecutor(
     },
     // The landing's block is what a republish is judged against; a receipt that no longer shows the
     // broadcast in a block records nothing, and the scheduler asks the chain again.
-    onLanded: async (job) => {
+    onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
-      if (!record || !job.txHash) return
-      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(job.txHash))
+      if (!record || !txHash) return
+      const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
         throw new WalletError("unknown", "the broadcast is not in a block")
-      await recordPublishLanded(bookkeeping(), record, {
-        txHash: job.txHash as Hex,
-        l2Block: receipt.blockNumber,
-      })
+      await recordPublishLanded(bookkeeping(), record, receipt.blockNumber)
     },
   }
 }

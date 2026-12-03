@@ -70,13 +70,18 @@ const publishing = (n: number, state: "queued" | "landed" = "queued") =>
     broadcast: { kind: "deposit", source: { type: "slot" }, state, createdAt: 1, failures: 0 },
   } as SipaDeposit)
 
-function open(source: Source, held: SipaDeposit[] = [], sheetOpen = false) {
+function open(
+  source: Source,
+  held: SipaDeposit[] = [],
+  sheetOpen = false,
+  platform = testPlatform(),
+) {
   const records = memoryStore({ records: held })
   const flow = openDepositHandOutFlow(
     () => ({ sheetOpen }),
     () => ({ handle: "alice", account: ACCOUNT, addresses: source }),
     records.readonly,
-    testPlatform(),
+    platform,
   )
   const screen = new AbortController()
   flow.start(screen.signal)
@@ -117,6 +122,37 @@ describe("depositHandOutFlow", () => {
     await vi.waitFor(() => expect(pending).toHaveLength(2))
     pending[1]!.resolve({ address: ADDRESS, name: "alice", source: "derived" })
     expect(await second).toBe(true)
+  })
+
+  it("reports a derivation a closed session aborted, and counts no failed resolve", async () => {
+    const platform = testPlatform()
+    const event = vi.spyOn(platform.telemetry, "event")
+    const { source, pending } = fakeSource()
+    const { flow } = open(source, [], false, platform)
+    const ask = flow.handOut()
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    pending[0]!.reject(new WalletError("aborted", "keys closed"))
+    expect(await ask).toBe(false)
+    expect(flow.state.get().failed).toBe(true)
+    expect(modals).toHaveLength(1)
+    expect(event.mock.calls.map(([name]) => name)).not.toContain("address_resolve_failed")
+  })
+
+  it("counts no failed publish for an address whose broadcast a closed session aborted", async () => {
+    const platform = testPlatform()
+    const event = vi.spyOn(platform.telemetry, "event")
+    const { source, pending } = fakeSource()
+    const { flow } = open(source, [], false, platform)
+    const ask = flow.handOut()
+    await vi.waitFor(() => expect(pending).toHaveLength(1))
+    let fail!: (e: unknown) => void
+    const publish = () => new Promise<void>((_, reject) => (fail = reject))
+    pending[0]!.resolve({ address: ADDRESS, name: "alice", source: "derived", publish })
+    expect(await ask).toBe(true)
+    fail(new WalletError("aborted"))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(flow.state.get().address).toMatchObject({ address: ADDRESS, publishing: true })
+    expect(event.mock.calls.map(([name]) => name)).not.toContain("address_publish_failed")
   })
 
   it("holds a refused derivation as capped until a counted address lands, then hands out", async () => {
