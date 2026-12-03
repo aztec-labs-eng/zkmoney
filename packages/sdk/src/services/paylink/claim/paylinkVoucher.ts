@@ -29,13 +29,12 @@ import {
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../tee/sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
-import { escrowDepositTx, registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
+import { escrowDepositTx, readEscrowNote, registerEscrow } from "../escrow/escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
-  assertPaylinkTerms,
+  buildPaylinkNoteView,
   claimTermsArgs,
   type PaylinkNoteView,
-  type RawPaylinkNote,
 } from "../escrow/paylinkNoteData.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
@@ -57,18 +56,8 @@ export async function readPaylinkEscrowNote(
   params: PaylinkParams,
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
-  // Drops a kept note whose funding a reorg took out of its block.
-  await escrowDepositTx(deps.wallet, instance)
-  const note = await sharedNoteRead(deps.wallet, instance.address, async () => {
-    const escrow = Contract.at(instance.address, artifact, deps.wallet)
-    const sim = await escrow.methods.sync_note!().simulate({
-      from: NO_FROM,
-      additionalScopes: [instance.address],
-    })
-    return sim.result as RawPaylinkNote
-  })
-  await assertPaylinkTerms(params, note)
-  return note
+  const escrow = Contract.at(instance.address, artifact, deps.wallet)
+  return buildPaylinkNoteView(await readEscrowNote(deps.wallet, escrow, params))
 }
 
 /** Sponsored txs the link's escrow still holds on the voucher rail: how many exits it can pay for. */

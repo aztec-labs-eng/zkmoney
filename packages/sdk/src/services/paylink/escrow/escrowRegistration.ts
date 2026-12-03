@@ -4,12 +4,22 @@
  * not cheap (a tag secret clears the PXE's contract-sync cache), and a PXE refuses two registrations
  * of one contract at once. One shared promise per wallet and link covers both.
  */
-import { MinedTxStatuses, type TxStatus } from "@aztec-labs/stdlib/tx"
+import { NO_FROM } from "@aztec-labs/aztec.js/account"
+import { Contract, type ContractBase } from "@aztec-labs/aztec.js/contracts"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
+import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
-import type { ContractService } from "@obsidion/contracts"
+import { MinedTxStatuses, type TxHash, type TxStatus } from "@aztec-labs/stdlib/tx"
+import {
+  type ContractService,
+  DEFAULT_CONTRACTS,
+  ensureContractRegisteredInPXE,
+  OxideTokenContract,
+  type Transfer as TransferEvent,
+} from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { linkChainInfo } from "../../claimFpc/claimSponsor.js"
+import { decodeTransferMeta, fieldLikeToFr } from "../../token/transferMeta.js"
 import type { DepositMeta, PaylinkParams } from "../PaylinkService.js"
 import { linkEscrow } from "./paylinkEscrow.js"
 import { assertLinkChain } from "../link/paylinkInlineCodec.js"
@@ -18,11 +28,7 @@ import {
   registerPaylinkContractWithKeys,
   type PaylinkKeyMaterial,
 } from "./paylinkKeys.js"
-import {
-  buildPaylinkNoteView,
-  type PaylinkNoteView,
-  type RawPaylinkNote,
-} from "./paylinkNoteData.js"
+import { assertPaylinkTerms, type RawPaylinkNote } from "./paylinkNoteData.js"
 import { findEscrowDepositTx } from "./paylinkRecovery.js"
 
 export interface RegisteredEscrow {
@@ -38,7 +44,6 @@ type DepositTx = Awaited<ReturnType<typeof findEscrowDepositTx>>
 
 const deposits = new WeakMap<object, Map<string, Promise<DepositTx>>>()
 const noteReads = new WeakMap<object, Map<string, Promise<RawPaylinkNote>>>()
-const depositMetas = new WeakMap<object, Map<string, Promise<DepositMeta | undefined>>>()
 
 /** The wallet's own entries; a wallet that is not an object keeps none. */
 function scoped<V>(store: WeakMap<object, Map<string, V>>, wallet: unknown): Map<string, V> {
@@ -117,58 +122,143 @@ export function registerEscrow(deps: EscrowDeps, params: PaylinkParams): Promise
 
 /**
  * The escrow's funding tx, remembered once found. Undefined until mined. A remembered tx is checked
- * against its receipt on each call: when a reorg takes it out of its block, the escrow's kept
- * note and memo are dropped with it. While no funding tx is found, they are dropped on each call,
- * so a note the PXE read before it saw the reorg is read again.
+ * against its receipt on each call, and found again when a reorg takes it out of its block.
  */
 export async function escrowDepositTx(
   wallet: ObsidionWallet,
   instance: Pick<ContractInstanceWithAddress, "address" | "initializationHash">,
 ): Promise<DepositTx> {
   const key = instance.address.toString()
-  const forget = () => {
-    scoped(noteReads, wallet).delete(key)
-    scoped(depositMetas, wallet).delete(key)
-  }
   const kept = scoped(deposits, wallet).get(key)
   const deposit = kept && (await kept)
   if (deposit) {
     const { status } = await wallet.node.getTxReceipt(deposit.txHash)
     if ((MinedTxStatuses as readonly TxStatus[]).includes(status)) return deposit
     // Overlapping callers share one drop, so none wipes what another started after it.
-    if (scoped(deposits, wallet).get(key) === kept) {
-      scoped(deposits, wallet).delete(key)
-      forget()
-    }
+    if (scoped(deposits, wallet).get(key) === kept) scoped(deposits, wallet).delete(key)
   }
-  const found = await shared(deposits, wallet, key, () =>
-    findEscrowDepositTx(wallet.node, instance),
-  )
-  if (!found) forget()
-  return found
+  return shared(deposits, wallet, key, () => findEscrowDepositTx(wallet.node, instance))
 }
 
-/**
- * The funding transfer's meta, remembered once read: it never changes. Undefined until the
- * transfer is visible, and read again until then.
- */
-export function escrowDepositMeta(
-  wallet: unknown,
-  escrow: { toString(): string },
-  read: () => Promise<DepositMeta | undefined>,
-): Promise<DepositMeta | undefined> {
-  return shared(depositMetas, wallet, escrow.toString(), read)
-}
-
-/**
- * One `sync_note` simulation per escrow: overlapping and later reads share its note, which never
- * changes while its funding tx stays in a block (`escrowDepositTx` drops it otherwise). The view is
- * built per call, so its window flags follow the clock.
- */
-export async function sharedNoteRead(
+/** One `sync_note` simulation per escrow at a time: overlapping reads share it. */
+export function sharedNoteRead(
   wallet: unknown,
   escrow: { toString(): string },
   read: () => Promise<RawPaylinkNote>,
-): Promise<PaylinkNoteView> {
-  return buildPaylinkNoteView(await shared(noteReads, wallet, escrow.toString(), read))
+): Promise<RawPaylinkNote> {
+  const byKey = scoped(noteReads, wallet)
+  const key = escrow.toString()
+  const inFlight = byKey.get(key)
+  if (inFlight) return inFlight
+  const pending = read().finally(() => {
+    if (byKey.get(key) === pending) byKey.delete(key)
+  })
+  byKey.set(key, pending)
+  return pending
+}
+
+/**
+ * The escrow's note, `known` or read through its `sync_note()` utility, refused when it is not the
+ * one the link was made for. Visitors have no account: a `from` of ZERO reads with no scope of its
+ * own.
+ */
+export async function readEscrowNote(
+  wallet: ObsidionWallet,
+  escrow: ContractBase,
+  link: Pick<PaylinkParams, "terms">,
+  from: AztecAddress = AztecAddress.ZERO,
+  known?: RawPaylinkNote,
+): Promise<RawPaylinkNote> {
+  if (!escrow.methods.sync_note)
+    throw new Error(`Contract ${escrow.address.toString()} does not expose sync_note()`)
+  const note =
+    known ??
+    (await sharedNoteRead(wallet, escrow.address, async () => {
+      const sim = await escrow.methods.sync_note!().simulate({
+        from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
+        additionalScopes: [escrow.address],
+      })
+      return sim.result as RawPaylinkNote
+    }))
+  await assertPaylinkTerms(link, note)
+  return note
+}
+
+/**
+ * The funding transfer's `Transfer` event, addressed to the escrow and decrypted with the link's
+ * keys, read off `token`. The PXE decrypts a token's events only once it holds that token and its
+ * immutables, so both are registered first. The deposit tx, when known, narrows the read. Undefined
+ * until the event is visible.
+ */
+export async function readEscrowDepositMeta(
+  deps: EscrowDeps,
+  escrow: AztecAddress,
+  txHash: TxHash | undefined,
+  token: AztecAddress,
+): Promise<DepositMeta | undefined> {
+  const artifact = await deps.contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.oxideToken,
+    token,
+  )
+  await ensureContractRegisteredInPXE(deps.wallet.pxe, deps.wallet.node, token, () =>
+    Promise.resolve(artifact),
+  )
+  await deps.wallet.ensureTokenImmutablesStored(deps.contractService, token)
+  const events = await deps.wallet.getPrivateEvents<TransferEvent>(
+    OxideTokenContract.events.Transfer,
+    { ...(txHash ? { txHash } : {}), contractAddress: token, scopes: [escrow] },
+  )
+  const hit = events.find(({ event }) => event.to.toString() === escrow.toString())
+  if (!hit) return undefined
+  const meta = hit.event.meta.map(fieldLikeToFr)
+  return { from: hit.event.from.toString(), meta, ...decodeTransferMeta(meta) }
+}
+
+/** What a link's escrow holds while its funding tx stays in a block: its note, and the transfer's meta once visible. */
+export interface EscrowRead {
+  note: RawPaylinkNote
+  /** Undefined until the funding transfer is visible to this PXE. */
+  deposit?: DepositMeta
+  /** The funding tx the read was made under. Undefined while none is found. */
+  fundingTx?: string
+}
+
+/**
+ * What of `held` a read again can keep: all of it while its funding tx is the one still mined,
+ * nothing once a reorg takes that tx out of its block or none is found. A PXE whose anchor lags the
+ * reorg can still serve the old note, so an unfunded escrow is read afresh each time.
+ */
+export function keptEscrowRead(
+  held: EscrowRead | undefined,
+  funding: TxHash | undefined,
+): EscrowRead | undefined {
+  return funding && held?.fundingTx === funding.toString() ? held : undefined
+}
+
+/**
+ * A link's escrow note and funding meta, read with no account. What `held` read under the same
+ * mined funding tx is kept, so a read again reads only what it lacks. The meta read is fail-open: a
+ * note without its transfer still reads.
+ */
+export async function readPaylinkEscrow(
+  deps: EscrowDeps,
+  params: PaylinkParams,
+  held?: EscrowRead,
+): Promise<EscrowRead> {
+  const { instance, artifact } = await registerEscrow(deps, params)
+  const funding = await escrowDepositTx(deps.wallet, instance)
+  const fundingTx = funding?.txHash.toString()
+  const kept = keptEscrowRead(held, funding?.txHash)
+  if (kept?.deposit) return kept
+  // The deposit may be newer than this wallet's anchor, and the note and its event sit in it.
+  if (funding) await deps.wallet.syncPastTx(funding.txHash)
+  const escrow = Contract.at(instance.address, artifact, deps.wallet)
+  const note = await readEscrowNote(deps.wallet, escrow, params, AztecAddress.ZERO, kept?.note)
+  const deposit = await readEscrowDepositMeta(
+    deps,
+    instance.address,
+    funding?.txHash,
+    note.token_address,
+  ).catch(() => undefined)
+  return { note, deposit, ...(fundingTx ? { fundingTx } : {}) }
 }

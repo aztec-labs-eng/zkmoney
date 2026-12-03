@@ -55,7 +55,7 @@ import {
   paylinkWindows,
   type PendingRegistrationRecord,
   quoteExpired,
-  readPaylinkNote,
+  readLinkEscrow,
   recordBurnDuration,
   refundRuns,
   registrationBroadcastCalls,
@@ -83,10 +83,12 @@ import {
   paylinkWindowRevert,
 } from "@obsidion/front-core/headless"
 import {
+  buildPaylinkNoteView,
   RAIL_REGISTERED,
   RAIL_VOUCHER,
   PaylinkService,
   type ContractService,
+  type EscrowRead,
   encodePaylinkInline,
   decodePaylinkInline,
   nextOperationId,
@@ -96,7 +98,6 @@ import {
   ClaimBatchFullError,
   type ClaimSponsorContext,
   type ObsidionAccount,
-  type PaylinkNoteView,
   type PaylinkParams,
   type PreauthorizedIntents,
   type ObsidionWallet,
@@ -216,11 +217,11 @@ export interface LinkPage {
 
 /** Wallet + contract service are enough for the nullifier status read (no passkey). */
 export interface ViewLinkDeps {
-  session: { page: LinkPage & { chain: Pick<PageChainCore, "resolveTag"> } }
+  session: {
+    page: LinkPage & Pick<Page, "escrowRead"> & { chain: Pick<PageChainCore, "resolveTag"> }
+  }
   wallet: ObsidionWallet
   contractService: ContractService
-  /** When present, `sync_note` simulates from this account instead of the placeholder. */
-  account?: ObsidionAccount
 }
 
 /** Where the e2e funding helper parks the deposits a link's create redeems, in the device's keys. */
@@ -357,15 +358,15 @@ async function startPayout(
 }
 
 /**
- * The note a claim reads before its proof. A note the link was not made for is the link's claim's
- * final failure, so the claim's payload goes on before the refusal throws.
+ * The escrow read a claim makes before its proof. A note the link was not made for is the link's
+ * claim's final failure, so the claim's payload goes on before the refusal throws.
  */
 export async function claimNote(
   op: OperationHandle,
   deps: ReadyPaylinkDeps,
   params: PaylinkParams,
-  read: Promise<PaylinkNoteView | undefined>,
-): Promise<PaylinkNoteView | undefined> {
+  read: Promise<EscrowRead | undefined>,
+): Promise<EscrowRead | undefined> {
   try {
     return await read
   } catch (e) {
@@ -961,8 +962,15 @@ async function claimSponsoredLinkFlow(
   const svc = service(deps)
   const params = decodePaylinkInline(fragment)
   // The operation's row is up already; the note read fills it in. The payload names the link, so
-  // every failure after it, the voucher's refusal included, is the link's claim's.
-  const note = await claimNote(op, deps, params, prepare(readPaylinkNote(svc, params)))
+  // every failure after it, the voucher's refusal included, is the link's claim's. The read is the
+  // one the link's view made, so the claim reads neither the note nor the memo again.
+  const read = await claimNote(
+    op,
+    deps,
+    params,
+    prepare(readLinkEscrow(stores.page.escrowRead(fragment))),
+  )
+  const note = read && buildPaylinkNoteView(read.note)
   const decimals = tokenDecimalsForNetwork(input.session.page.config.network)
   op.describe(linkSummary(note && formatUnits(note.amount, decimals)))
   const { operationId } = op
@@ -1020,6 +1028,7 @@ async function claimSponsoredLinkFlow(
           ? { withdraw: burnArgs(slice) }
           : {}),
         ...(broadcasts ? { broadcasts } : {}),
+        ...(read ? { read } : {}),
       })
     try {
       try {
@@ -1942,8 +1951,7 @@ export function emitLinkOpened(
  * status path runnable before passkey unlock.
  */
 function statusService(deps: ViewLinkDeps): PaylinkService {
-  const sender =
-    deps.account ?? ({ getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount)
+  const sender = { getAddress: () => AztecAddress.ZERO } as unknown as ObsidionAccount
   return new PaylinkService(deps.wallet, sender, {} as TokenService, deps.contractService)
 }
 
@@ -2000,11 +2008,10 @@ export async function viewLink(
       // just-created escrow's note is unreadable until the chain moves on). Bound it so a stalled
       // read cannot pin the screen's status check; without it the link shows as claimable now and
       // the contract still gates the claim.
-      const resolved = await within(svc.resolveLink(params, deps.account), "note read", {
-        ms: NOTE_READ_TIMEOUT_MS,
-        signal,
-      })
       const { page } = deps.session
+      const resolve = async () =>
+        svc.resolveLink(params, undefined, await page.escrowRead(fragment).read(signal))
+      const resolved = await within(resolve(), "note read", { ms: NOTE_READ_TIMEOUT_MS, signal })
       const decimals = tokenDecimalsForNetwork(page.config.network)
       const senderTag = await verifiedSenderTag(page, resolved.senderTag, resolved.from)
       return {

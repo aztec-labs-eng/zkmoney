@@ -1,88 +1,49 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { afterEach, describe, expect, it, vi } from "vitest"
 import { computeSiloedPrivateInitializationNullifier } from "@aztec-labs/stdlib/hash"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
+import { describe, expect, it } from "vitest"
 import {
-  escrowDepositMeta,
   escrowDepositTx,
+  keptEscrowRead,
   sharedNoteRead,
 } from "../../../../src/services/paylink/escrow/escrowRegistration.js"
-import {
-  packPaylinkData,
-  type RawPaylinkNote,
-} from "../../../../src/services/paylink/escrow/paylinkNoteData.js"
+import type { RawPaylinkNote } from "../../../../src/services/paylink/escrow/paylinkNoteData.js"
 
-const raw: RawPaylinkNote = {
-  hash: new Fr(1n),
+const note = (hash: bigint): RawPaylinkNote => ({
+  hash: new Fr(hash),
   sender_hash: Fr.ZERO,
   data: Fr.ZERO,
   refundable_until: Fr.ZERO,
   oidc_key_registry: AztecAddress.ZERO,
   vkey_hash: Fr.ZERO,
   token_address: AztecAddress.ZERO,
-}
+})
 
 describe("sharedNoteRead", () => {
-  afterEach(() => void vi.useRealTimers())
-
-  it("runs one simulation per escrow, for overlapping reads and for the claim after the view", async () => {
+  it("shares one simulation between overlapping reads of an escrow, and runs a fresh one after", async () => {
     const wallet = {}
-    let settle: (v: RawPaylinkNote) => void = () => {}
-    const read = vi.fn(() => new Promise<RawPaylinkNote>((r) => (settle = r)))
+    const answers = [note(1n), note(2n)]
+    const settles: ((n: RawPaylinkNote) => void)[] = []
+    const read = () => new Promise<RawPaylinkNote>((r) => settles.push(r))
     const first = sharedNoteRead(wallet, "0xescrow", read)
     const second = sharedNoteRead(wallet, "0xescrow", read)
-    settle(raw)
+    settles.forEach((settle, i) => settle(answers[i]!))
     const [a, b] = await Promise.all([first, second])
-    expect(a.hash).toEqual(raw.hash)
-    expect(b.hash).toEqual(raw.hash)
-    await expect(sharedNoteRead(wallet, "0xescrow", read)).resolves.toMatchObject({
-      hash: raw.hash,
-    })
-    expect(read).toHaveBeenCalledOnce()
-  })
-
-  it("rebuilds the view on each read, so a stored note's window follows the clock", async () => {
-    vi.useFakeTimers()
-    const until = 2_000_000_000
-    vi.setSystemTime(until * 1000 - 1000)
-    const read = vi.fn(async () => ({ ...raw, data: packPaylinkData(1n, 0n, BigInt(until)) }))
-    const wallet = {}
-    await expect(sharedNoteRead(wallet, "0xescrow", read)).resolves.toMatchObject({
-      isExpired: false,
-    })
-    vi.setSystemTime(until * 1000 + 1000)
-    await expect(sharedNoteRead(wallet, "0xescrow", read)).resolves.toMatchObject({
-      isExpired: true,
-    })
-    expect(read).toHaveBeenCalledOnce()
+    expect(a.hash).toEqual(new Fr(1n))
+    expect(b.hash).toEqual(new Fr(1n))
+    const later = sharedNoteRead(wallet, "0xescrow", read)
+    settles.at(-1)!(answers[1]!)
+    expect((await later).hash).toEqual(new Fr(2n))
   })
 
   it("reads again after a failed read", async () => {
     const wallet = {}
-    const read = vi
-      .fn<() => Promise<RawPaylinkNote>>()
-      .mockRejectedValueOnce(new Error("not synced yet"))
-      .mockResolvedValueOnce(raw)
-    await expect(sharedNoteRead(wallet, "0xescrow", read)).rejects.toThrow("not synced yet")
-    await expect(sharedNoteRead(wallet, "0xescrow", read)).resolves.toMatchObject({
-      hash: raw.hash,
+    const failing = () => Promise.reject(new Error("not synced yet"))
+    await expect(sharedNoteRead(wallet, "0xescrow", failing)).rejects.toThrow("not synced yet")
+    await expect(sharedNoteRead(wallet, "0xescrow", async () => note(3n))).resolves.toMatchObject({
+      hash: new Fr(3n),
     })
-  })
-})
-
-describe("escrowDepositMeta", () => {
-  it("reads until the transfer is visible, then keeps it", async () => {
-    const wallet = {}
-    const meta = { from: "0xcreator", meta: [], memo: "lunch" }
-    const read = vi
-      .fn<() => Promise<typeof meta | undefined>>()
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(meta)
-    await expect(escrowDepositMeta(wallet, "0xescrow", read)).resolves.toBeUndefined()
-    await expect(escrowDepositMeta(wallet, "0xescrow", read)).resolves.toEqual(meta)
-    await expect(escrowDepositMeta(wallet, "0xescrow", read)).resolves.toEqual(meta)
-    expect(read).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -105,45 +66,29 @@ describe("escrowDepositTx", () => {
     }
   }
 
-  it("keeps the escrow's note while its funding tx stays in a block", async () => {
-    const wallet = { node: await nodeFor({ funded: true }) } as never
-    const read = vi.fn(async () => raw)
-    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
-    await sharedNoteRead(wallet, instance.address, read)
-    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
-    await sharedNoteRead(wallet, instance.address, read)
-    expect(read).toHaveBeenCalledOnce()
-  })
-
-  it("drops the kept note and memo when a reorg takes the funding tx out of its block", async () => {
+  it("finds no funding tx once a reorg takes it out of its block, and finds it again when mined", async () => {
     const chain = { funded: true }
     const wallet = { node: await nodeFor(chain) } as never
-    const read = vi.fn(async () => raw)
-    const meta = vi.fn(async () => ({ from: "0xcreator", meta: [], memo: "lunch" }))
-    await escrowDepositTx(wallet, instance)
-    await sharedNoteRead(wallet, instance.address, read)
-    await escrowDepositMeta(wallet, instance.address, meta)
+    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
 
     chain.funded = false
     await expect(escrowDepositTx(wallet, instance)).resolves.toBeUndefined()
-    await sharedNoteRead(wallet, instance.address, read)
-    await escrowDepositMeta(wallet, instance.address, meta)
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(meta).toHaveBeenCalledTimes(2)
+
+    chain.funded = true
+    await expect(escrowDepositTx(wallet, instance)).resolves.toMatchObject({ txHash: fundingTx })
+  })
+})
+
+describe("keptEscrowRead", () => {
+  const funded = TxHash.fromBigInt(9n)
+  const held = { note: note(1n), fundingTx: funded.toString() }
+
+  it("keeps a read made under the funding tx that is still mined", () => {
+    expect(keptEscrowRead(held, funded)).toBe(held)
   })
 
-  it("reads the note again on each call while the escrow has no funding tx", async () => {
-    const chain = { funded: true }
-    const wallet = { node: await nodeFor(chain) } as never
-    const read = vi.fn(async () => raw)
-    await escrowDepositTx(wallet, instance)
-    await sharedNoteRead(wallet, instance.address, read)
-
-    chain.funded = false
-    for (let poll = 0; poll < 2; poll++) {
-      await escrowDepositTx(wallet, instance)
-      await sharedNoteRead(wallet, instance.address, read)
-    }
-    expect(read).toHaveBeenCalledTimes(3)
+  it("keeps nothing once a reorg moves the funding to another tx, or leaves none", () => {
+    expect(keptEscrowRead(held, TxHash.fromBigInt(10n))).toBeUndefined()
+    expect(keptEscrowRead(held, undefined)).toBeUndefined()
   })
 })

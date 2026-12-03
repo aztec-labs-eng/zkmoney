@@ -43,19 +43,8 @@ import { prepareDepositSubmit } from "./create/paylinkDepositSubmit.js"
 import type { TokenService } from "../token/TokenService.js"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  type ContractService,
-  DEFAULT_CONTRACTS,
-  type ContractName,
-  ensureContractRegisteredInPXE,
-} from "@obsidion/contracts"
-import { OxideTokenContract, type Transfer as TransferEvent } from "@obsidion/contracts"
-import {
-  buildTransferMetaForSend,
-  decodeTransferMeta,
-  fieldLikeToFr,
-  type TransferMeta,
-} from "../token/transferMeta.js"
+import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
+import { buildTransferMetaForSend, type TransferMeta } from "../token/transferMeta.js"
 import type { ScannedTransferEvent } from "../token/transferEventSource.js"
 import type { ContractInstanceWithAddress } from "@aztec-labs/stdlib/contract"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -67,7 +56,7 @@ import {
   type ContractBase,
   type ContractFunctionInteraction,
 } from "@aztec-labs/aztec.js/contracts"
-import type { TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
+import { type TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec-labs/stdlib/hash"
@@ -102,7 +91,7 @@ import {
   type PaylinkKeyMaterial,
 } from "./escrow/paylinkKeys.js"
 import {
-  assertPaylinkTerms,
+  buildPaylinkNoteView,
   claimTermsArgs,
   paylinkTerms,
   type PaylinkNoteView,
@@ -117,10 +106,11 @@ import {
   paylinkTypeOf,
 } from "./escrow/paylinkEscrow.js"
 import {
-  escrowDepositMeta,
   escrowDepositTx,
+  type EscrowRead,
+  readEscrowDepositMeta,
+  readEscrowNote,
   registerEscrow,
-  sharedNoteRead,
 } from "./escrow/escrowRegistration.js"
 import { LinkKind, linkAnnounceInteraction, shortLinksEnabled } from "./link/linkLocator.js"
 import {
@@ -296,6 +286,11 @@ export type RecoveredPaylink = CreatedPaylinkParams & {
   address: AztecAddress
   txHash: string
   claimed: boolean
+}
+
+/** The funding tx a read was made under, which that read already checked is still mined. */
+function fundingOf(read: EscrowRead | undefined): TxHash | undefined {
+  return read?.fundingTx ? TxHash.fromString(read.fundingTx) : undefined
 }
 
 export class PaylinkService extends ServiceBase {
@@ -594,7 +589,7 @@ export class PaylinkService extends ServiceBase {
       depositTxHash,
     } = await this.reconstructPaylinkContract(claimParams)
 
-    const { amount } = await this.readEscrowNote(escrow, claimParams)
+    const { amount } = await this.noteView(escrow, claimParams)
     const token = (await this.tokenService.getTokenContract()).address
     const payout = await planPayout(
       this.wallet,
@@ -645,9 +640,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * The link's escrow in this PXE: keys derived from the secret, the instance they address under
    * the link's class, its tag source and its funding tx. Refuses a class this deployment never
-   * reviewed, or another chain. Idempotent.
+   * reviewed, or another chain. Idempotent. A `funding` tx a fresh read already checked is used as
+   * is, so its receipt is not checked again.
    */
-  public async reconstructPaylinkContract(params: PaylinkParams): Promise<{
+  public async reconstructPaylinkContract(
+    params: PaylinkParams,
+    funding?: TxHash,
+  ): Promise<{
     contract: ContractBase
     instance: ContractInstanceWithAddress
     keys: PaylinkKeyMaterial
@@ -659,10 +658,10 @@ export class PaylinkService extends ServiceBase {
       params,
     )
     const contract = Contract.at(instance.address, artifact, this.wallet)
-    const deposit = await escrowDepositTx(this.wallet, instance)
+    const depositTxHash = funding ?? (await escrowDepositTx(this.wallet, instance))?.txHash
     // The deposit may be newer than this wallet's anchor, and every read of the escrow needs it.
-    if (deposit) await this.wallet.syncPastTx(deposit.txHash)
-    return { contract, instance, keys, depositTxHash: deposit?.txHash }
+    if (depositTxHash) await this.wallet.syncPastTx(depositTxHash)
+    return { contract, instance, keys, depositTxHash }
   }
 
   /**
@@ -1121,63 +1120,65 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * The escrow's note, read once per wallet through the contract's `sync_note()` utility. Later
-   * calls reuse that note and rebuild its view, so they run no PXE discovery.
+   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
    */
   public async sync_note(
     params: PaylinkParams,
     account: Account = this.sender,
   ): Promise<PaylinkNoteView> {
     const { contract } = await this.reconstructPaylinkContract(params)
-    return this.readEscrowNote(contract, params, account)
+    return this.noteView(contract, params, account)
   }
 
-  /** The escrow's note, refused when it is not the one the link was made for. */
-  private async readEscrowNote(
+  /**
+   * The escrow's note, `known` or read now, as a view built now: its window flags follow the clock.
+   * Refused when it is not the one the link was made for.
+   */
+  private async noteView(
     contract: ContractBase,
     link: Pick<PaylinkParams, "terms">,
     account: Account = this.sender,
+    known?: RawPaylinkNote,
   ): Promise<PaylinkNoteView> {
-    if (!contract.methods.sync_note) {
-      throw new Error(`Contract ${contract.address.toString()} does not expose sync_note()`)
-    }
-    // Visitors have no account. ZERO is only a placeholder, not a valid note-discovery scope.
-    const from = account.getAddress()
-    const note = await sharedNoteRead(this.wallet, contract.address, async () => {
-      const sim = await contract.methods.sync_note!().simulate({
-        from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
-        additionalScopes: [contract.address],
-      })
-      return sim.result as RawPaylinkNote
-    })
-    await assertPaylinkTerms(link, note)
-    return note
+    return buildPaylinkNoteView(
+      await readEscrowNote(this.wallet, contract, link, account.getAddress(), known),
+    )
   }
 
-  /** The trailing `terms` a claim on this escrow takes. */
+  /** The trailing `terms` a claim on this escrow takes, off the `known` note when one is given. */
   private claimTerms(
     escrow: ContractBase,
     link: PaylinkParams,
     account: Account = this.sender,
+    known?: RawPaylinkNote,
   ): Promise<Fr[]> {
-    return claimTermsArgs(escrow.artifact, link, () => this.readEscrowNote(escrow, link, account))
+    return claimTermsArgs(escrow.artifact, link, () =>
+      readEscrowNote(this.wallet, escrow, link, account.getAddress(), known),
+    )
   }
 
   /**
    * Everything chain says about a link: the escrow note (amount, windows, commitment) and the
    * funding transfer's lane (email, memo, sender tag). The transfer is read off the token the note names, so a
    * browser with no account and no token service still sees the memo. The transfer read is
-   * fail-open: a note without its transfer still resolves, email-less.
+   * fail-open: a note without its transfer still resolves, email-less. A `read` already made of
+   * the escrow stands in for both reads.
    */
   public async resolveLink(
     params: PaylinkParams,
     account: Account = this.sender,
+    read?: EscrowRead,
   ): Promise<ResolvedPaylink> {
-    const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(params)
-    const note = await this.readEscrowNote(contract, params, account)
-    const deposit = await this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress).catch(
-      () => undefined,
+    const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(
+      params,
+      fundingOf(read),
     )
+    const note = await this.noteView(contract, params, account, read?.note)
+    const deposit = read
+      ? read.deposit
+      : await this.readDepositMetaOf(instance, depositTxHash, note.tokenAddress).catch(
+          () => undefined,
+        )
     return {
       note,
       txHash: depositTxHash?.toString(),
@@ -1201,53 +1202,32 @@ export class PaylinkService extends ServiceBase {
     return this.readDepositMetaOf(instance, depositTxHash)
   }
 
-  /**
-   * The PXE decrypts a token's Transfer events only once it holds that token contract and its
-   * immutables, which the token's `sync_state` reads.
-   */
-  private async registerToken(token: AztecAddress): Promise<void> {
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.oxideToken,
-      token,
-    )
-    await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, token, () =>
-      Promise.resolve(artifact),
-    )
-    await this.wallet.ensureTokenImmutablesStored(this.contractService, token)
-  }
-
   private readDepositMetaOf(
     instance: ContractInstanceWithAddress,
     txHash: TxHash | undefined,
     token: AztecAddress = this.tokenService.tokenAddress,
   ): Promise<DepositMeta | undefined> {
-    return escrowDepositMeta(this.wallet, instance.address, async () => {
-      await this.registerToken(token)
-      const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        OxideTokenContract.events.Transfer,
-        {
-          ...(txHash ? { txHash } : {}),
-          contractAddress: token,
-          scopes: [instance.address],
-        },
-      )
-      const hit = events.find(({ event }) => event.to.toString() === instance.address.toString())
-      if (!hit) return undefined
-      const meta = hit.event.meta.map(fieldLikeToFr)
-      return { from: hit.event.from.toString(), meta, ...decodeTransferMeta(meta) }
-    })
+    return readEscrowDepositMeta(
+      { wallet: this.wallet, contractService: this.contractService },
+      instance.address,
+      txHash,
+      token,
+    )
   }
 
   /**
    * The claim payout meta: the deposit event's memo and tag, when readable, plus the payout lane
-   * that lets the claimer rebuild this claim on a fresh device. A refund carries no lane.
+   * that lets the claimer rebuild this claim on a fresh device. A refund carries no lane. A
+   * `deposit` already read stands in for the read.
    */
-  private async payoutMeta(params: PaylinkParams): Promise<Fr[]> {
-    let read: TransferMeta | undefined
-    try {
-      read = await this.readDepositMeta(params)
-    } catch {
-      read = undefined
+  private async payoutMeta(params: PaylinkParams, deposit?: DepositMeta): Promise<Fr[]> {
+    let read: TransferMeta | undefined = deposit
+    if (!read) {
+      try {
+        read = await this.readDepositMeta(params)
+      } catch {
+        read = undefined
+      }
     }
     return buildTransferMetaForSend({
       memo: read?.memo,
@@ -1518,6 +1498,8 @@ export class PaylinkService extends ServiceBase {
       /** Calls the enclave does not sign that ride the claim batch, e.g. a SIPA broadcast. */
       broadcasts?: ContractFunctionInteraction[]
       onTxHash?: TxHashCallback
+      /** What a view of the link already read of its escrow: the claim reads none of it again. */
+      read?: EscrowRead
     },
   ): Promise<string> {
     assert(
@@ -1530,7 +1512,7 @@ export class PaylinkService extends ServiceBase {
           `not the sponsor's rail ${sponsor.railId}`,
       )
     }
-    const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
+    const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor, options?.read)
     const { escrow, user, meta, terms } = prepared
     const voucherBurn = options?.voucher?.withdraw
     const broadcasts = options?.broadcasts ?? []
@@ -1564,7 +1546,7 @@ export class PaylinkService extends ServiceBase {
     options?: { operationId?: string; zkProof?: PaylinkL1Proof; onTxHash?: TxHashCallback },
   ): Promise<{ txHash: string; blockNumber: number }> {
     const prepared = await this.prepareSponsoredEscrow(claimParams, sponsor)
-    const { amount } = await this.readEscrowNote(prepared.escrow, claimParams, prepared.account)
+    const { amount } = await this.noteView(prepared.escrow, claimParams, prepared.account)
     const payout = await planPayout(
       this.wallet,
       this.contractService,
@@ -1673,20 +1655,30 @@ export class PaylinkService extends ServiceBase {
     )
   }
 
-  /** Rebuild the escrow in this PXE and register what a sponsored call on it needs. */
-  private async prepareSponsoredEscrow(claimParams: PaylinkParams, sponsor: PaylinkSponsorContext) {
+  /**
+   * Rebuild the escrow in this PXE and register what a sponsored call on it needs. A `read` already
+   * made of the escrow gives the payout meta and the terms their note and memo.
+   */
+  private async prepareSponsoredEscrow(
+    claimParams: PaylinkParams,
+    sponsor: PaylinkSponsorContext,
+    read?: EscrowRead,
+  ) {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const paylinkType = claimParams.paylinkType as ContractName
-    const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(claimParams)
+    const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(
+      claimParams,
+      fundingOf(read),
+    )
     const artifact = await this.contractService.getArtifactForContract(
       paylinkType,
       instance.address,
     )
     const escrow = Contract.at(instance.address, artifact, this.wallet)
     const fpcArtifact = await registerSponsorFpc(this.wallet, sponsor)
-    const meta = await this.payoutMeta(claimParams)
-    const terms = await this.claimTerms(escrow, claimParams, account)
+    const meta = await this.payoutMeta(claimParams, read?.deposit)
+    const terms = await this.claimTerms(escrow, claimParams, account, read?.note)
     return {
       account,
       user,
