@@ -39,12 +39,12 @@ import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
+import { pageReloads } from "../identity/passkeyAccount"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPasskeyByTag"
 import {
   claimTag,
   enterWithPasskey,
-  pageReloads,
   type EnterResult,
   type PasskeySignIn,
   type SignInPage,

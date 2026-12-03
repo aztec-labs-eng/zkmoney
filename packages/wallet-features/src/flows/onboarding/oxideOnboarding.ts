@@ -85,6 +85,7 @@ import {
   ceremonyPath,
   deriveAddressWith,
   keySetOf,
+  pageReloads,
   recordedFacts,
   resolveKeySource,
   settleRecovery,
@@ -141,18 +142,6 @@ export type SignInPage = RegistrationPage &
     chain: Pick<PageChainCore, "resolveTag"> & Parameters<typeof activeWithdrawalFee>[0]
     preparedTicket: PreparedTicket
   }
-
-/**
- * Whether the account a sign-in committed must reload the page before anything writes its records:
- * the records this page loaded went stale, the page served another account before it, or the
- * session no longer serves the account the device committed.
- */
-export const pageReloads = (
-  session: Pick<SignInSession, "auth" | "device" | "namespace" | "page">,
-) =>
-  session.auth.recordsStale() ||
-  session.page.platform.session.servesAnotherAccount(session.device) ||
-  (session.namespace.id !== null && !session.page.platform.session.stillCommitted(session))
 
 /** The session a passkey sign-in starts in: its auth is the front's sign-in auth service. */
 export type PasskeySignInScope = SignInScope & Pick<SignInSession, "auth" | "device" | "page">
