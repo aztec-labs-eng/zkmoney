@@ -14,6 +14,8 @@ const READY: LinkRequest = {
   signedIn: true,
 }
 const context: RequestContext = { remembered: true }
+const { amount: _, note: __, ...ANY_AMOUNT } = READY
+const OUT = { ...READY, signedIn: false }
 
 test("places the request link the page shows at its sheet's step", () => {
   const cases: [LinkRequest | undefined, Partial<RequestContext>, RequestStep][] = [
@@ -41,27 +43,18 @@ test("places the request link the page shows at its sheet's step", () => {
         request: { id: "0x01", amount: "25", note: "Lunch", requesterPin: "0x0a" },
       },
     ],
+    // A request for any amount leaves the amount to the pay sheet.
+    [
+      { ...ANY_AMOUNT, pay: { requestId: "0x01" } },
+      {},
+      { kind: "ready", tag: "alice", request: { id: "0x01", amount: "" } },
+    ],
+    // A phone signed out logs in as the account it remembers, else hands the link to the browser.
+    [OUT, {}, { kind: "logIn" }],
+    [OUT, { remembered: false }, { kind: "noAccount" }],
+    // The checks need no account, so their answer shows before any sign-in.
+    [{ ...OUT, pay: undefined, problem: "expired" }, {}, { kind: "problem", problem: "expired" }],
   ]
   for (const [view, given, step] of cases)
     assert.deepEqual(requestStep(view, { ...context, ...given }), step)
-})
-
-test("a request for any amount leaves the amount to the pay sheet", () => {
-  const { amount: _, note: __, ...any } = READY
-  assert.deepEqual(requestStep({ ...any, pay: { requestId: "0x01" } }, context), {
-    kind: "ready",
-    tag: "alice",
-    request: { id: "0x01", amount: "" },
-  })
-})
-
-test("a phone signed out logs in as the account it remembers, else hands the link to the browser", () => {
-  const out = { ...READY, signedIn: false }
-  assert.deepEqual(requestStep(out, context), { kind: "logIn" })
-  assert.deepEqual(requestStep(out, { remembered: false }), { kind: "noAccount" })
-  // The checks need no account, so their answer shows before any sign-in.
-  assert.deepEqual(requestStep({ ...out, pay: undefined, problem: "expired" }, context), {
-    kind: "problem",
-    problem: "expired",
-  })
 })
