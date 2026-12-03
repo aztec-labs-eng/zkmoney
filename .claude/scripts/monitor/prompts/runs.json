@@ -108,7 +108,8 @@
     },
     "ci-failure": {
       "permissionMode": "auto",
-      "allowedTools": ["Read", "Grep", "Glob"]
+      "allowedTools": ["Read", "Grep", "Glob"],
+      "disallowedTools": ["Edit", "Write", "NotebookEdit"]
     },
     "review-feedback": {
       "permissionMode": "dontAsk",
