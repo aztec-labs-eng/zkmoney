@@ -151,6 +151,8 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
+/** How the sheet names the security keys it supports. */
+export const SECURITY_KEY_NAME = "YubiKey 5, Trezor or Ledger security key"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -178,11 +180,14 @@ export const PHONE_STEPS_COPY = {
   supported: {
     label: "Supported passkeys",
     title: "Works with",
+    // Proposed copy, pending review: Proton Pass and Windows Hello added.
     providers: [
-      "iCloud Keychain",
+      "Apple Passwords",
       "Google Password Manager",
       "1Password",
-      "YubiKey 5, Trezor or Ledger security key",
+      "Proton Pass",
+      "Windows Hello on Windows 11",
+      SECURITY_KEY_NAME,
     ],
     refused: "Other password managers aren't supported yet.",
   },
@@ -297,7 +302,7 @@ export const bitwardenLineFor = (host: string): string =>
 
 /** How the sheet names each manager. */
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "iCloud Keychain",
+  "apple": "Apple Passwords",
   "gpm": "Google Password Manager",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
@@ -470,7 +475,7 @@ export const BACKUP_ADD_SHEET_COPY = {
   // Proposed copy, pending review: reworded from "Scan a QR code to save it."
   phone: {
     description:
-      "Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password.",
+      "Scan a QR code and save it to Apple Passwords, Google Password Manager or 1Password.",
   },
   // Proposed copy, pending review.
   phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },

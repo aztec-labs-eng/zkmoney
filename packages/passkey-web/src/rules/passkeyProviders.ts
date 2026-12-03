@@ -40,7 +40,7 @@ import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js
  * id is self-reported under `attestation: "none"` and is steering, never a security control; the
  * backup, PRF and route gates are what actually defend the account.
  *
- * iCloud Keychain counts under each of its ids: iOS 27.3 reports a new one for the same store, and
+ * Apple Passwords counts under each of its ids: iOS 27.3 reports a new one for the same store, and
  * older and newer devices must both keep working.
  */
 export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
@@ -82,11 +82,11 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   ...Object.fromEntries(
     APPLE_ICLOUD_AAGUIDS.map((id) => [
       id,
-      { name: "iCloud Keychain", slug: "icloud_keychain" as const },
+      { name: "Apple Passwords", slug: "icloud_keychain" as const },
     ]),
   ),
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
-    name: "iCloud Keychain (managed)",
+    name: "Apple Passwords (managed)",
     slug: "icloud_keychain",
   },
   [GPM_AAGUID]: { name: "Google Password Manager", slug: "google_password_manager" },
@@ -157,7 +157,7 @@ const SYNCING_MANAGERS: ReadonlySet<PasskeyProvider> = new Set([
  * whatever `credProps.rk` says: Safari may report `rk` false, or leave it out, for a passkey iCloud
  * Keychain did store. So a passkey is discoverable when its authenticator reported storing it, or
  * when it is backup-eligible and either a syncing manager above made it or it is a platform passkey
- * on an Apple device with a zero id, which is iCloud Keychain on iOS. An authenticator known never
+ * on an Apple device with a zero id, which is Apple Passwords on iOS. An authenticator known never
  * to store a credential is non-discoverable whatever it reports, and so is every other passkey: an
  * unknown provider, a zero id off Apple's platforms, or one whose backup flag is missing.
  */

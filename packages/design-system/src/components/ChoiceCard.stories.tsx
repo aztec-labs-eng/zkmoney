@@ -36,7 +36,7 @@ export const Checked: Story = {
     label: "Your phone",
     badge: "Recommended",
     description:
-      "Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password.",
+      "Scan a QR code and save it to Apple Passwords, Google Password Manager or 1Password.",
   },
 }
 

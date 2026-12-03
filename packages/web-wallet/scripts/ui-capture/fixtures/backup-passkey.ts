@@ -141,7 +141,7 @@ const PLACE: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   reach: "ok",
@@ -149,7 +149,7 @@ const PLACE_EXTENSION: BackupAddOptions = backupAddOptionsFor({
   protonKept: false,
   ignoresHints: false,
   os: "macos",
-  signUpManager: "iCloud Keychain",
+  signUpManager: "Apple Passwords",
 })
 const entry = (over: Partial<EntryInput> = {}): EntryInput => ({
   allowance: ALLOWANCE,
@@ -690,7 +690,7 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: markPasskeyWritten(
-          new BackupPasskeyRefusedError("same-manager", { providerName: "iCloud Keychain" }),
+          new BackupPasskeyRefusedError("same-manager", { providerName: "Apple Passwords" }),
         ),
       },
     }),

@@ -12,6 +12,7 @@ import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   PHONE_STEPS_COPY,
+  SECURITY_KEY_NAME,
   SIGN_UP_SHEET_COPY,
   SUPPORTED_NAMES,
 } from "../../src/refusals/refusalCopy.js"
@@ -127,9 +128,7 @@ const {
   "1password": ONE_PASSWORD,
   "proton": PROTON,
 } = SUPPORTED_NAMES
-const KEY = PHONE_STEPS_COPY.supported.providers.filter(
-  (p) => !Object.values(SUPPORTED_NAMES).includes(p),
-)
+const KEY = [SECURITY_KEY_NAME]
 
 type Row = {
   name: string

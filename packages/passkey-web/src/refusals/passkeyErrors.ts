@@ -118,7 +118,7 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
       "This passkey can't be backed up, so it can't protect a wallet. " +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
-          : "Try again with a passkey manager that syncs, such as iCloud Keychain or Google " +
+          : "Try again with a passkey manager that syncs, such as Apple Passwords or Google " +
             "Password Manager."),
     )
     this.name = "DeviceBoundPasskeyError"
@@ -296,7 +296,7 @@ function unsupportedProviderMessage(
     const lead =
       "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
-    return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
+    return `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password.`
   }
   // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
   if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
@@ -309,7 +309,7 @@ function unsupportedProviderMessage(
   const lead = `${options.providerName ?? "This passkey manager"} can't protect a wallet yet.`
   if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
   return (
-    `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password` +
+    `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password` +
     `${options.keyOfferable ? ", or a YubiKey 5, Trezor or Ledger security key" : ""}.`
   )
 }
@@ -407,11 +407,11 @@ function backupRefusalCopy(
       if (overQr)
         return {
           title: `${manager} can't hold a backup passkey from a phone over QR`,
-          fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
+          fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
         }
       return {
         title: `${manager} can't hold a backup passkey yet`,
-        fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
+        fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
       }
     case "no-prf":
       if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
