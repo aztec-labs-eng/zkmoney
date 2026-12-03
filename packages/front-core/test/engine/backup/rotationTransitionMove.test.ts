@@ -26,7 +26,6 @@ const on = (record: BackupRotationRecord, step: RotationStep) =>
 const chunk = (over: Partial<MoveChunkRecord> = {}): MoveChunkRecord => ({
   token: "tok",
   amount: "5",
-  state: "planned",
   ...over,
 })
 const run = (chunks: MoveChunkRecord[], over: Partial<MoveRun> = {}): MoveRun => ({
@@ -38,7 +37,8 @@ const run = (chunks: MoveChunkRecord[], over: Partial<MoveRun> = {}): MoveRun =>
 })
 const moving = (runs: MoveRun[], over: Partial<BackupRotationRecord> = {}) =>
   signedRecord("rerooted", { move: { runs }, ...over })
-const SENT = chunk({ state: "submitted", txHash: word(80), expiresAtMs: 99 })
+const SENT = chunk({ operationId: "op-1", expiresAtMs: 99 })
+const MINED = { inclusion: { blockNumber: 9, blockHash: word(81) }, checkpointed: true as const }
 
 const parked = (
   suspended: BackupRotationRecord["phase"],
@@ -49,31 +49,40 @@ const parked = (
 describe("the move", () => {
   it("reads the latest run's chunks while the runs read as the step saw them", () => {
     const record = moving([run([SENT])])
-    const mined: MoveSendEvent = { type: "mined", send: { chunk: 0 }, txHash: word(80) }
+    const mined: MoveSendEvent = { type: "mined", send: { chunk: 0 }, operationId: "op-1" }
     const read = on(record, { type: "chunksRead", events: [mined], basis: record })
-    expect(read?.move?.runs[0]?.chunks[0]?.state).toBe("mined")
+    expect(read?.move?.runs[0]?.chunks[0]?.checkpointed).toBe(true)
     const replanned = moving([run([SENT]), run([chunk()])])
     expect(on(replanned, { type: "chunksRead", events: [mined], basis: record })).toBeUndefined()
   })
 
   it("cuts the run's uncovered planned chunks again, after the landed and the covered ones", () => {
-    const landed = chunk({ state: "mined", txHash: word(81) })
+    const landed = chunk({ operationId: "op-1", expiresAtMs: 99, ...MINED })
     const covered = chunk({ preauth: 0 })
     const record = moving([run([landed, chunk({ amount: "7" }), covered], { declined: true })])
     const recut = [{ token: "tok", amount: "6" }]
-    const next = on(record, { type: "runRecut", recut, depositBound: true, basis: record })
+    const planned = [1]
+    const next = on(record, { type: "runRecut", planned, recut, depositBound: true, basis: record })
     expect(next?.move?.runs).toEqual([
       run([landed, covered, chunk({ amount: "6" })], { depositBound: true, declined: true }),
     ])
     // Nothing left to send drops the decline with the chunks it held.
-    const emptied = on(record, { type: "runRecut", recut: [], depositBound: false, basis: record })
+    const emptied = on(record, {
+      type: "runRecut",
+      planned,
+      recut: [],
+      depositBound: false,
+      basis: record,
+    })
     expect(emptied?.move?.runs.at(-1)).toEqual(run([landed, covered]))
     const none = moving([])
-    expect(on(none, { type: "runRecut", recut, depositBound: false, basis: none })).toBeUndefined()
+    expect(
+      on(none, { type: "runRecut", planned: [], recut, depositBound: false, basis: none }),
+    ).toBeUndefined()
   })
 
   it("plans a fresh run at rerooted, each chunk riding its covered send", () => {
-    const record = signedRecord("moved", { move: { runs: [run([chunk({ state: "mined" })])] } })
+    const record = signedRecord("moved", { move: { runs: [run([chunk(MINED)])] } })
     const chunks = [
       { plan: { token: "tok", amount: "3" }, cover: 1 },
       { plan: { token: "tok", amount: "4" } },
@@ -96,42 +105,41 @@ describe("the move", () => {
 
   it("writes a send through the move sends' Transition, over the sends it read when it names them", () => {
     const record = moving([run([chunk()])])
-    const claim = { id: "c1", session: "life-1" }
-    const claimed: MoveSendEvent = { type: "claimed", send: { chunk: 0 }, claim }
+    const claimed: MoveSendEvent = {
+      type: "claimed",
+      send: { chunk: 0 },
+      operationId: "op-1",
+      read: undefined,
+    }
     const next = on(record, { type: "moveSend", event: claimed, basis: record })
-    expect(next?.move?.runs[0]?.chunks[0]).toEqual(chunk({ state: "claimed", claim }))
-    const mined = moving([run([chunk({ state: "mined" })])])
+    expect(next?.move?.runs[0]?.chunks[0]).toEqual(chunk({ operationId: "op-1" }))
+    const mined = moving([run([chunk(MINED)])])
     expect(on(mined, { type: "moveSend", event: claimed, basis: mined })).toBeUndefined()
     const recut = moving([run([chunk(), chunk()])])
     expect(on(recut, { type: "moveSend", event: claimed, basis: record })).toBeUndefined()
     // A refund's send is judged over the refunds alone.
-    const refunds = signedRecord("rerooted", {
-      refunds: { links: [{ link: "l1", state: "planned" }] },
-    })
-    const refund: MoveSendEvent = { type: "claimed", send: { refund: 0 }, claim }
+    const refunds = signedRecord("rerooted", { refunds: { links: [{ link: "l1" }] } })
+    const refund: MoveSendEvent = { ...claimed, send: { refund: 0 } }
     const planned = { ...refunds, move: { runs: [run([chunk()])] } }
     const taken = on(planned, { type: "moveSend", event: refund, basis: refunds })
-    expect(taken?.refunds?.links[0]?.state).toBe("claimed")
+    expect(taken?.refunds?.links[0]?.operationId).toBe("op-1")
   })
 
-  it("writes what the send holding a chunk learned, only while its claim or its hash holds the chunk", () => {
-    const held = moving([
-      run([chunk({ state: "claimed", claim: { id: "c1", session: "life-1" } })]),
-    ])
+  it("writes what the try holding a chunk learned, only while that try's Operation holds the chunk", () => {
+    const held = moving([run([chunk({ operationId: "op-1" })])])
     const sent: HeldSendEvent = {
       type: "sent",
       send: { chunk: 0 },
-      claim: "c1",
-      txHash: word(80),
+      operationId: "op-1",
       expiresAtMs: 99,
     }
     expect(on(held, { type: "heldSend", event: sent })?.move?.runs[0]?.chunks[0]).toEqual(SENT)
-    expect(on(held, { type: "heldSend", event: { ...sent, claim: "c2" } })).toBeUndefined()
-    const rejected: HeldSendEvent = { type: "rejected", send: { chunk: 0 }, txHash: word(81) }
+    expect(on(held, { type: "heldSend", event: { ...sent, operationId: "op-2" } })).toBeUndefined()
+    const rejected: HeldSendEvent = { type: "rejected", send: { chunk: 0 }, operationId: "op-2" }
     expect(on(moving([run([SENT])]), { type: "heldSend", event: rejected })).toBeUndefined()
     const replanned = on(moving([run([SENT])]), {
       type: "heldSend",
-      event: { ...rejected, txHash: word(80) },
+      event: { ...rejected, operationId: "op-1" },
     })
     expect(replanned?.move?.runs[0]?.chunks[0]).toEqual(chunk())
   })
@@ -141,32 +149,27 @@ describe("the move", () => {
     const record = signedRecord("rerooted", { preauth: { ...PREAUTH, sends: [covering] } })
     const next = on(record, { type: "refundsListed", links: ["l1", "l2"], basis: record })
     expect(next?.refunds).toEqual({
-      links: [
-        { link: "l1", state: "planned" },
-        { link: "l2", state: "planned", preauth: 0 },
-      ],
+      links: [{ link: "l1" }, { link: "l2", preauth: 0 }],
     })
     const planned = { ...record, move: { runs: [run([chunk()])] } }
     expect(on(planned, { type: "refundsListed", links: ["l1"], basis: planned })).toBeUndefined()
   })
 
   it("reads the refunds, keeping a closed prompt only while a refund is left to send", () => {
-    const submitted = { link: "l1", state: "submitted" as const, txHash: word(91) }
-    const mined: MoveSendEvent = { type: "mined", send: { refund: 0 }, txHash: word(91) }
+    const submitted = { link: "l1", operationId: "op-1", expiresAtMs: 99 }
+    const mined: MoveSendEvent = { type: "mined", send: { refund: 0 }, operationId: "op-1" }
     const left = signedRecord("rerooted", {
-      refunds: { declined: true, links: [submitted, { link: "l2", state: "planned" }] },
+      refunds: { declined: true, links: [submitted, { link: "l2" }] },
     })
-    expect(on(left, { type: "refundsRead", events: [mined], basis: left })?.refunds).toEqual({
+    const read = { type: "refundsRead", events: [mined], left: true, basis: left } as const
+    expect(on(left, read)?.refunds).toEqual({
       declined: true,
-      links: [
-        { ...submitted, state: "mined" },
-        { link: "l2", state: "planned" },
-      ],
+      links: [{ ...submitted, checkpointed: true }, { link: "l2" }],
     })
     const last = signedRecord("rerooted", { refunds: { declined: true, links: [submitted] } })
-    expect(on(last, { type: "refundsRead", events: [mined], basis: last })?.refunds).toEqual({
-      links: [{ ...submitted, state: "mined" }],
-    })
+    expect(
+      on(last, { type: "refundsRead", events: [mined], left: false, basis: last })?.refunds,
+    ).toEqual({ links: [{ ...submitted, checkpointed: true }] })
   })
 
   it("opens a closed prompt again once the user asks", () => {
@@ -186,7 +189,7 @@ describe("the attempt's end", () => {
       fundings: [funding({ outcome: "swept" })],
       preauth: PREAUTH,
     })
-    const done = on(record, { type: "finished", held: false, basis: record })!
+    const done = on(record, { type: "finished", held: false, landing: false, basis: record })!
     expect(done.phase).toBe("done")
     expect(done.preauth).toBeUndefined()
     expect(done.backup).not.toHaveProperty("envelopeHex")
@@ -194,12 +197,14 @@ describe("the attempt's end", () => {
     expect(done.rotation).not.toHaveProperty("sharedSecretSalt")
     expect(done.rotation?.add).not.toHaveProperty("envelope")
     const recut = signedRecord("moved", { move: { runs: [run([chunk()])] } })
-    expect(on(recut, { type: "finished", held: false, basis: record })).toBeUndefined()
+    expect(
+      on(recut, { type: "finished", held: false, landing: false, basis: record }),
+    ).toBeUndefined()
   })
 
   it("parks a finished move stranded while money is held or may land, but not while the sweep is gone", () => {
     const held = signedRecord("moved")
-    expect(on(held, { type: "finished", held: true, basis: held })).toMatchObject({
+    expect(on(held, { type: "finished", held: true, landing: false, basis: held })).toMatchObject({
       phase: "attention",
       attention: "stranded",
       suspended: "done",
@@ -207,11 +212,16 @@ describe("the attempt's end", () => {
       heldAt: AT,
     })
     const landing = signedRecord("moved", { fundings: [funding({ outcome: "mined" })] })
-    const parkedDone = on(landing, { type: "finished", held: false, basis: landing })!
+    const parkedDone = on(landing, {
+      type: "finished",
+      held: false,
+      landing: true,
+      basis: landing,
+    })!
     expect(parkedDone).toMatchObject({ phase: "attention", attention: "stranded" })
     expect(parkedDone.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
     const gone = signedRecord("moved", { sweep: { ...SWEEP, recheck: "gone" } })
-    expect(on(gone, { type: "finished", held: true, basis: gone })).toMatchObject({
+    expect(on(gone, { type: "finished", held: true, landing: true, basis: gone })).toMatchObject({
       phase: "done",
       unswept: true,
     })
@@ -232,7 +242,7 @@ describe("the attempt's end", () => {
 
   it("returns a stranded record to the phase it left once nothing is held there, stripped again", () => {
     const stranded = parked("done", "stranded", { unswept: true, preauth: PREAUTH })
-    const next = on(stranded, { type: "unstranded", basis: stranded })!
+    const next = on(stranded, { type: "unstranded", landing: false, basis: stranded })!
     expect(next).toMatchObject({ phase: "done", unswept: undefined, attention: undefined })
     expect(next.preauth).toBeUndefined()
     expect(next.rotation).not.toHaveProperty("sharedSecretSalt")
@@ -241,7 +251,7 @@ describe("the attempt's end", () => {
   it("ends a recovered attempt at recovered, the recovery kept as the one that ended it", () => {
     const stranded = parked("funded", "stranded", { unswept: true })
     const recovery = { txHash: word(62) }
-    const next = on(stranded, { type: "recovered", recovery, basis: stranded })!
+    const next = on(stranded, { type: "recovered", recovery, landing: false, basis: stranded })!
     expect(next).toMatchObject({ phase: "recovered", recovery, recovered: recovery })
     expect(next.unswept).toBeUndefined()
     expect(next.rotation).not.toHaveProperty("signature")
@@ -262,7 +272,7 @@ describe("the attempt's end", () => {
   })
 
   it("notes the user's recovery only where a recovery is offered", () => {
-    const noted: RotationStep = { type: "recoveryNoted", txHash: word(63) }
+    const noted: RotationStep = { type: "recoveryNoted", txHash: word(63), landing: false }
     expect(on(parked("done", "stranded"), noted)?.recovery).toEqual({ txHash: word(63) })
     expect(on(parked("published", "corrupt"), noted)).toBeUndefined()
     const gone = parked("done", "stranded", { sweep: { ...SWEEP, recheck: "gone" } })
@@ -284,8 +294,11 @@ describe("the attempt's end", () => {
 
   it("drops a cancelled attempt only while it can be cancelled", () => {
     const signed = signedRecord("signed")
-    expect(on(signed, { type: "cancelled", basis: signed })).toBeNull()
-    const landing = signedRecord("published", { fundings: [funding()] })
-    expect(on(landing, { type: "cancelled", basis: landing })).toBeUndefined()
+    expect(on(signed, { type: "cancelled", landing: false, basis: signed })).toBeNull()
+    const published = signedRecord("published", { fundings: [funding()] })
+    expect(on(published, { type: "cancelled", landing: false, basis: published })).toBeNull()
+    expect(on(published, { type: "cancelled", landing: true, basis: published })).toBeUndefined()
+    const moved = signedRecord("moved")
+    expect(on(moved, { type: "cancelled", landing: false, basis: moved })).toBeUndefined()
   })
 })

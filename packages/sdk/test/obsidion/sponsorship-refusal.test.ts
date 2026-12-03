@@ -39,7 +39,10 @@ const RAILS = [
   { name: RAIL_REGISTERED, gate: "registration" },
   { name: RAIL_VOUCHER, gate: "none" },
 ] as const
-const manifest = serializeClaimFpcPolicyManifest(RAILS.map((rail) => ({ ...rail, policy })))
+const manifest = serializeClaimFpcPolicyManifest(
+  RAILS.map((rail) => ({ ...rail, policy })),
+  policy.maxFeePerGas,
+)
 const contracts = {
   getContractRecord: async () => ({ address: FPC, meta: { policyManifest: manifest } }),
 } as unknown as ContractService

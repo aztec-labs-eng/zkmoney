@@ -24,6 +24,7 @@ import {
   unreadDeposits,
   withOperation,
   type BackupRotationRecord,
+  type ChainReads,
   type KeyedSession,
   type MovePreauth,
   type Page,
@@ -59,7 +60,6 @@ import {
   chainInfoFields,
   fundingAmount,
   isWithdrawalSpent,
-  nextOperationId,
   OxideSipaIntent,
   predictAccountAddressLocally,
   prepareBackupRotation,
@@ -102,6 +102,7 @@ import {
   recoverLinkIntent,
   recoverSponsoredLink,
   type SponsoredPaylinkDeps,
+  type CheckpointedTipPage,
   type LinkPage,
   type PaylinkSession,
 } from "../paylink/sponsoredPaylink"
@@ -116,13 +117,15 @@ import {
 import { readBackupAddTakesMs, type SpeedupPage } from "./backupAddTime"
 import {
   backupMoveTokens,
+  moveValue,
   moveCap,
   readMoveBalances,
   spendShapes,
   type MoveReads,
 } from "./backupMoveTokens"
 import { sponsoredTokenService, walletOutcomeNode, type SponsoredSendPage } from "./sponsoredSends"
-import { fundingSummary } from "./fundingFigures"
+import { fundingSummary, moveSummary } from "./fundingFigures"
+import { runMoveSend } from "./moveSendOperation"
 import { rerootToPasskeySet, sessionChanged, type RerootDeps } from "./rerootToPasskeySet"
 import {
   publishRotationAddress,
@@ -199,7 +202,13 @@ export type BackupFlowSession = Session &
     page: Page &
       SpeedupPage &
       SponsoredSendPage &
-      LinkPage & { chain: MoveReads & ExecutorReads & Pick<PageChainCore, "resolveTag"> }
+      CheckpointedTipPage &
+      LinkPage & {
+        chain: MoveReads &
+          ExecutorReads &
+          Pick<PageChainCore, "resolveTag"> &
+          Pick<ChainReads, "holdingPrice">
+      }
     auth: BackupFlowAuth
     device: ReadonlyStore<{ credentialId?: string | null }>
   }
@@ -214,8 +223,7 @@ export type RerootSession = Session & {
 /** The session's root key as the flows name it: 64 bytes x‖y, hex, no prefix. */
 export async function sessionRootKey(session: KeyedSession, wallet: ObsidionWallet) {
   const keys = await unlockedSessionKeys(session, wallet)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!keys) throw new Error("wallet locked")
+  if (!keys) throw new WalletError("account.locked", "wallet locked")
   return { keys, rootPubkeyHex: keys.pubkeyHex.slice(2) }
 }
 
@@ -322,8 +330,7 @@ export function signedChangeFor(
     | undefined,
   rootPubkeyHex: string,
 ): { source: string; add: string } {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!rotation) throw new Error("nothing signed to move")
+  if (!rotation) throw new WalletError("backupPasskey.changeUnsigned", "nothing signed to move")
   const root = rotation.expectedKeys[0]?.key
   if (!root || !sameHex(keyHex(root), rootPubkeyHex))
     throw new WalletError("account.firstPasskeyRequired")
@@ -408,8 +415,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
   const client = reads.l1PublicClient(config)
   const { auth, device } = session
   const { credentialId } = device.get()
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!credentialId) throw new Error("wallet locked")
+  if (!credentialId) throw new WalletError("account.locked", "wallet locked")
   const rootKey = await sessionRootKey(session, wallet)
   const { keys, rootPubkeyHex } = rootKey
   const envTuple = await chain.feeTokenBridgeTuple.read()
@@ -465,8 +471,10 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       })
     const account = await oneKey
     if (!sameHex(account.getAddress().toString(), source)) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("the one-key account is not the signed change's")
+      throw new WalletError(
+        "backupPasskey.changeMismatch",
+        "the one-key account is not the signed change's",
+      )
     }
     return account
   }
@@ -476,16 +484,22 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     const change = signedChangeFor(record?.rotation, rootPubkeyHex)
     const destination = await twoKeyAddress(wallet, rootKey, change.add)
     if (!record?.plan || !sameHex(destination.toString(), record.plan.address)) {
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error("the signed change names another address")
+      throw new WalletError(
+        "backupPasskey.changeMismatch",
+        "the signed change names another address",
+      )
     }
     return { ...change, destination }
   }
   /** The deposit address's sweeps and recoveries since `fromBlock`. */
   const observeDeposit = async (sipa: Address, fromBlock: number) => {
     const commitment = (await store.get(owner))?.rotation?.intent.recipientCommitment
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!commitment) throw new Error("no signed rotation to read the deposit address for")
+    if (!commitment) {
+      throw new WalletError(
+        "backupPasskey.changeUnsigned",
+        "no signed rotation to read the deposit address for",
+      )
+    }
     const head = await client.getBlockNumber()
     const { observed } = await reads.observeSipas(client, {
       portals: [tuple.portal],
@@ -495,8 +509,11 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     })
     // A subject the observation could not read is left out of `observed`: that is no answer.
     const seen = observed.get(sipa.toLowerCase())
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!seen) throw new Error("the deposit address read did not complete")
+    if (!seen)
+      throw new WalletError(
+        "backupPasskey.depositUnread",
+        "the deposit address read did not complete",
+      )
     return seen
   }
   /**
@@ -511,8 +528,12 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     if (predicts(env.env.factory)) return env.env.factory
     const generations = await session.page.oxideGenerations(wallet, contractService)
     const found = generationFactories(generations).find(predicts)
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!found) throw new Error("no account factory predicts the account from this wallet's keys")
+    if (!found) {
+      throw new WalletError(
+        "backupPasskey.noFactory",
+        "no account factory predicts the account from this wallet's keys",
+      )
+    }
     return found
   }
   let factory: Promise<Address> | undefined
@@ -629,6 +650,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     mintAttemptId: () => crypto.randomUUID(),
     activeSince: session.page.activeSince.get(),
     session: WALLET_LIFE,
+    operations: session.operations,
 
     verify: (rotation) =>
       verifyPersistedRotation(client, rotation, tuple, {
@@ -739,11 +761,14 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
 
     prepare: async (record) => {
       const envelopeHex = record.backup.envelopeHex
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!envelopeHex) throw new Error("the backup's envelope has left the record")
+      if (!envelopeHex) {
+        throw new WalletError(
+          "backupPasskey.recordStripped",
+          "the backup's envelope has left the record",
+        )
+      }
       const identity = session.identity.get().value
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!identity) throw new Error("no wallet identity")
+      if (!identity) throw new WalletError("wallet.notReady", "no wallet identity")
       const add: BackupPasskeyAdd = {
         pubkey: pubkeyToR1KeyArg(record.backup.pubkeyHex),
         credentialId: bytesToHex(front.credentialIdBytes(record.backup.credentialId)),
@@ -827,8 +852,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       ),
     sign: async (prepared) => {
       const passkey = await oxideAccountPasskey(keys.authProvider)
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!passkey) throw new Error("the session key is not a passkey")
+      if (!passkey) throw new WalletError("invariant", "the session key is not a passkey")
       const recipient = await twoKeyAddress(wallet, rootKey, addPubkeyHex(prepared.add))
       return signAccountUserOp(
         { client, passkey },
@@ -863,8 +887,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
     fund: async (record, funding, onTxHash) => {
       const plan = record.plan
       const sipa = record.rotation?.sipa
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!plan || !sipa) throw new Error("nothing signed to fund")
+      if (!plan || !sipa)
+        throw new WalletError("backupPasskey.changeUnsigned", "nothing signed to fund")
       const amount = BigInt(plan.fundingAmount)
       const proverTip = BigInt(plan.proverTip ?? 0)
       const tokenService = await sponsoredTokenService(session.page, keys.account, l2Token)
@@ -893,7 +917,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         for (let at = INTENTS_PER_SIGNATURE - 1; at < moves.length; at += INTENTS_PER_SIGNATURE) {
           const intents = moves.slice(at, at + INTENTS_PER_SIGNATURE).map((m) => m.intent)
           const witness = await bestEffort(
-            "unknown",
+            "backupPasskey.moveIntentUnbuilt",
             signIntents(keys.account.getAuthProvider(), user, chainInfo, intents),
           )
           if (!witness) break
@@ -925,7 +949,7 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
         session,
         flowCancelled(session.page.platform),
         {
-          operationId: nextOperationId("withdraw"),
+          operationId: funding.operationId,
           flow: "withdraw",
           summary: fundingSummary(amount),
         },
@@ -1000,7 +1024,8 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
       cap: (token) => moveCap(chain, token),
       // The sponsor refuses a send past the allowance; nothing is read ahead.
       usesLeft: async () => true,
-      send: async (token, amount, onTxHash, signal, auth) => {
+      send: async ({ token, amount }, attempt) => {
+        const { signal, auth } = attempt
         sending = signal
         try {
           const { source, destination } = await signedChange()
@@ -1012,12 +1037,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
               RAIL_REGISTERED,
             ),
           ])
-          await tokenService.sendTokenSponsored(destination, amount.toString(), sponsor, {
-            userAccount: acting,
-            useRawAmount: true,
-            onTxHash,
-            ...(auth && covering(auth)),
-          })
+          await runMoveSend(
+            session,
+            flowCancelled(session.page.platform),
+            wallet.node,
+            attempt,
+            moveSummary(await moveValue(chain, token, BigInt(amount))),
+            (onTxHash) =>
+              tokenService.sendTokenSponsored(destination, amount, sponsor, {
+                userAccount: acting,
+                useRawAmount: true,
+                operationId: attempt.operationId,
+                onTxHash,
+                ...(auth && covering(auth)),
+              }),
+          )
           session.oweFpcRefuel({ address: sponsor.fpcAddress, artifact: sponsor.fpcArtifact })
         } catch (err) {
           throw moveSendFailure(err, !!auth)
@@ -1046,15 +1080,21 @@ export async function backupFlowDeps(input: BackupFlowInput): Promise<BackupFlow
           await reads.creatorLinkFor(session, fragment),
           fragment,
         ),
-      refund: async (fragment, onTxHash, signal, auth) => {
+      refund: async (fragment, attempt) => {
+        const { signal, auth } = attempt
         sending = signal
         try {
           await reads.recoverSponsoredLink(
             await linkDeps(),
             fragment,
             undefined,
-            onTxHash,
+            attempt.onTxHash,
             auth && covering(auth),
+            {
+              operationId: attempt.operationId,
+              background: !attempt.prompt,
+              begun: () => attempt.claim(),
+            },
           )
         } catch (err) {
           throw moveSendFailure(err, !!auth)

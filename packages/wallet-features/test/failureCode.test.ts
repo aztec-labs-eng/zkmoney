@@ -1,6 +1,7 @@
-import { WalletError } from "@obsidion/core/errors"
-import { describe, expect, it } from "vitest"
-import { failureCode } from "../src/failureCode"
+import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { describe, expect, it, vi } from "vitest"
+import { errorCatalog } from "../src/errorCatalog"
+import { actionFailed, failureCode } from "../src/failureCode"
 
 describe("failureCode", () => {
   // The dangerous shapes: a tag may contain hyphens, and the verification errors carry a bare wire
@@ -15,7 +16,56 @@ describe("failureCode", () => {
   })
 
   it("accepts non-Error throws", () => {
-    expect(failureCode("wallet not ready")).toBe("wallet_not_ready")
+    expect(failureCode("Contract not found on-chain at 0xbeef")).toBe("contract_missing")
+  })
+
+  it("labels a code by its catalog entry", () => {
+    for (const code of Object.keys(errorCatalog) as ErrorCode[])
+      expect(failureCode(new WalletError(code)), code).toBe(errorCatalog[code].report)
+  })
+
+  it.each([
+    ["name.reserved", "tag_taken"],
+    ["name.blocked", "tag_taken"],
+    ["registration.fundingExpired", "reservation_lapsed"],
+  ] as const)("names %s by its code", (code, label) => {
+    expect(failureCode(new WalletError(code))).toBe(label)
+  })
+
+  it.each([
+    "aborted",
+    "passkey.gateCancelled",
+    "account.creationCancelled",
+    "wallet.promptOpen",
+    "contact.notUpgraded",
+    "account.sessionChanged",
+    "account.noPasskeySession",
+  ] as const)("counts nothing for %s, where the person stopped or chose", (code) => {
+    expect(failureCode(new WalletError(code))).toBeNull()
+  })
+
+  it("keeps an outside contract miss's label when a code carries its text", () => {
+    const err = new WalletError("move.routeUnread", "user account instance not registered in PXE")
+    expect(failureCode(err)).toBe("contract_missing")
+  })
+
+  it("counts the node's gas-limit refusal as unknown, not as a deposit below the minimum", () => {
+    expect(failureCode(new Error("Gas limit is below the minimum fixed cost"))).toBe("unknown")
+  })
+
+  it.each([
+    "wallet not ready",
+    "the passkey returned no key material",
+    "claim state lost",
+    "not included within 60s",
+    "the user operation reverted on-chain",
+    "Registry resolves alice.zk.money to 0xbeef",
+    "no r1 key was installed",
+    "the reservation has expired",
+    "below the registration minimum",
+    "admission check unreachable",
+  ])("counts text no wallet code throws any more as unknown: %s", (text) => {
+    expect(failureCode(new Error(text))).toBe("unknown")
   })
 
   it("names a tag the Resolver holds no wallet for by its code", () => {
@@ -57,5 +107,21 @@ describe("failureCode", () => {
     )
     expect(failureCode(unsupported)).toBe("unknown")
     expect(failureCode(closed)).toBe("unknown")
+  })
+})
+
+describe("actionFailed", () => {
+  it("sends one action_failed under the error's label", () => {
+    const send = vi.fn()
+    actionFailed(send, "deposit:send", new WalletError("account.locked"))
+    expect(send.mock.calls).toEqual([
+      ["action_failed", { action: "deposit:send", code: "wallet_locked" }],
+    ])
+  })
+
+  it("sends nothing when the person stopped", () => {
+    const send = vi.fn()
+    actionFailed(send, "deposit:send", new WalletError("aborted"))
+    expect(send).not.toHaveBeenCalled()
   })
 })

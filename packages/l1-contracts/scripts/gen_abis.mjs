@@ -98,6 +98,8 @@ const TARGETS = {
   MockPortal: { root: FOUNDRY_OUT, rel: 'MockPortal.sol/MockPortal.json' },
   FPCFunderTestnet: { root: FOUNDRY_OUT, rel: 'FPCFunderTestnet.sol/FPCFunderTestnet.json' },
   FPCFunderDAI: { root: FOUNDRY_OUT, rel: 'FPCFunderDAI.sol/FPCFunderDAI.json' },
+  FPCFunderFeePool: { root: FOUNDRY_OUT, rel: 'FPCFunderFeePool.sol/FPCFunderFeePool.json' },
+  FeePool: { root: FOUNDRY_OUT, rel: 'FeePool.sol/FeePool.json' },
   // Test-only UniversalRouter stand-in — e2e etches it at the funder's pinned router address.
   MockSwapRouter: { root: FOUNDRY_OUT, rel: 'MockSwapRouter.sol/MockSwapRouter.json' },
   // Abstract: only the ABI is used.
