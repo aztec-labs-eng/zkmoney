@@ -3,6 +3,7 @@ package money.zk.walletengine
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.net.Uri
@@ -45,6 +46,10 @@ internal const val TAG = "WalletEngine"
  * outcomes only, never the words (docs/mobile/android.md, "Leaving the app").
  */
 internal const val WORK_TAG = "WalletEngineWork"
+
+/** The module's preferences: the remembered account, the look, and the payment notification's. */
+internal fun walletPreferences(context: Context): SharedPreferences =
+  context.getSharedPreferences("money.zk.walletengine", Context.MODE_PRIVATE)
 
 /** Whether the app is away from the front: no activity of it started. */
 internal fun appAway() = !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)

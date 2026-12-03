@@ -1,7 +1,7 @@
 import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import { held } from "../engineClient/heldStore.ts"
 import { followLiveNotificationCopy, liveNotificationCopy } from "./liveNotificationCopy.ts"
 import type { EnginePayment } from "./payment.ts"
 
@@ -22,23 +22,6 @@ const MINED = at("settled", { txHash: HASH, inBlock: true })
 const GAVE_UP = at("settled", { txHash: HASH, inBlock: false })
 const failed = (during: string, about: object = SEND) =>
   at("failed", { during, failure: { code: "tx.failed" } }, about)
-
-/** A Store the test sets, as the client's are. */
-function held<T>(value: T) {
-  const listeners = new Set<() => void>()
-  const store: EngineStore<T> & { set(next: T): void } = {
-    get: () => value,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    set(next) {
-      value = next
-      for (const listener of listeners) listener()
-    },
-  }
-  return store
-}
 
 test("the Live Activity names a send's or a withdrawal's amount and payee, other work alone, and the step", () => {
   const cases: [EnginePayment, string, string, number][] = [
