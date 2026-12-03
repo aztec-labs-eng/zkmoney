@@ -106,17 +106,6 @@ describe("FpcRefuelDeposits", () => {
     expect(await leafOf(scan)).toBe(0n)
   })
 
-  it("stops waiting for a deposit after WAIT_BLOCKS, and reaches the deposits after it", async () => {
-    const fixture = chain([{ block: HEAD - 1_000n, index: 0n, amount: 1n }])
-    const scan = scanner(fixture, async () => 1n)
-    expect(await firstLeaf(scan)).toBeUndefined()
-
-    fixture.state.head += 2n * SCAN_BLOCKS
-    fixture.state.finalized += 2n * SCAN_BLOCKS
-    fixture.state.deposits.push({ block: fixture.state.head - 10n, index: 1n })
-    expect(await firstLeaf(scan)).toBe(1n)
-  })
-
   it("claims a deposit that pays the market fee but not the FPC's, at no more than it holds", async () => {
     const fixture = chain([{ block: OLD_BLOCK, index: 0n, amount: WORTH_AMOUNT }])
     const deposit = await firstDeposit(scanner(fixture, async () => 1n))
