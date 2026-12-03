@@ -23,7 +23,7 @@ import {
   shownAmount,
   type TagCheck,
 } from "../../logic/pay/pay"
-import { paidRequest, requestLinkCode } from "../../logic/receive/receive"
+import { linkCopied, paidRequest, requestLinkCode } from "../../logic/receive/receive"
 import { Debug } from "../FailureMessage/FailureMessage"
 import { FullScreenCode } from "../FullScreenCode/FullScreenCode"
 import { LinkReadyLine } from "../LinkReadyLine/LinkReadyLine"
@@ -91,8 +91,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const code = requestLinkCode(link, share)
   const publishing = code.status === "publishing"
   const notPublished = !!current && code.status === "failed"
-  // A failed publish leaves a fresh short link, so a copy of the one before no longer counts.
-  const isCopied = !!current && copied === code.url
+  const isCopied = linkCopied(current, share, copied)
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
   useHaptic(paid?.id, "success")
