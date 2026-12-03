@@ -1,9 +1,12 @@
 /**
  * What the browser says it is. Versions are recorded as reported: Safari on macOS freezes at
- * 10.15.7, Safari 26 on iOS reports 18.6, Firefox on iOS reports 18.7. Nothing here corrects them,
- * so every consumer treats the values as claims.
+ * 10.15.7, and from iOS 26 every iOS browser freezes the OS token (18.6 on iOS 26, 18.7 on 27.3).
+ * Safari's own `Version/` still names the release there, so on iOS it is read from 26 on; Chrome,
+ * Firefox and Edge keep the frozen token. Nothing else here corrects them, so every consumer treats
+ * the values as claims.
  */
 import { bestEffort } from "@obsidion/core/errors"
+import { type TouchSnapshot, iosBehindMacUserAgent } from "./devicePosture.js"
 
 export type OsFamily = "ios" | "macos" | "android" | "windows" | "linux" | "chromeos" | "unknown"
 /** Brave only where its brand is exposed; elsewhere it reads as the family it imitates. */
@@ -31,8 +34,7 @@ export type UserAgentInfo = {
   browserFromHints?: true
 }
 
-export type UserAgentSnapshot = {
-  userAgent: string
+export type UserAgentSnapshot = TouchSnapshot & {
   userAgentData?: {
     platform?: string
     /** Client Hints high-entropy `platformVersion`, when the caller asked for it. */
@@ -48,6 +50,16 @@ export const UNKNOWN = "unknown"
 const dotted = (raw: string | undefined) => (raw ? raw.replace(/_/g, ".") : UNKNOWN)
 
 const HINTED_PLATFORMS = ["Android", "macOS", "Windows", "Chrome OS", "Linux"]
+
+/** Chrome, Firefox and Edge on iOS name themselves; a `Version/` token beside one copies a Safari's. */
+const IOS_BROWSER_TOKEN = /(?:CriOS|FxiOS|EdgiOS)\//
+
+/** Safari's own version on iOS, which is its iOS release; another browser's names nothing. */
+const iosSafariVersion = (ua: string) =>
+  IOS_BROWSER_TOKEN.test(ua) ? undefined : ua.match(/Version\/(\d+(?:\.\d+)*)/)?.[1]
+
+/** The first iOS whose Safari freezes the OS token, leaving `Version/` to name the release. */
+const IOS_FROZEN_TOKEN_FROM = "26"
 
 function osFrom(
   snapshot: UserAgentSnapshot,
@@ -70,7 +82,16 @@ function osFrom(
   const says = (platform: string, pattern: RegExp) =>
     hinted === platform || (!named && pattern.test(ua))
   const ios = ua.match(/(?:iPhone|iPad|iPod).*?OS (\d+(?:[_.]\d+)*)/)
-  if (ios) return { osFamily: "ios", osVersionReported: dotted(ios[1]) }
+  if (ios) {
+    const safari = iosSafariVersion(ua)
+    const release = safari && atLeast(safari, IOS_FROZEN_TOKEN_FROM) ? safari : dotted(ios[1])
+    return { osFamily: "ios", osVersionReported: release }
+  }
+  // An iOS device behind a Mac's string names no iOS version. Safari's own version is its iOS
+  // release; another browser's `Version/` token is a frozen Safari's (Chrome sends 11.1.1).
+  if (!named && iosBehindMacUserAgent(snapshot)) {
+    return { osFamily: "ios", osVersionReported: dotted(iosSafariVersion(ua)) }
+  }
   if (says("Android", /Android/)) {
     const m = ua.match(/Android (\d+(?:\.\d+)*)/)
     return { osFamily: "android", ...version(dotted(m?.[1])) }
@@ -171,6 +192,7 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
   const architecture = values?.architecture
   return parseUserAgent({
     userAgent: nav.userAgent ?? "",
+    maxTouchPoints: nav.maxTouchPoints,
     userAgentData: hints
       ? { platform: hints.platform, brands: hints.brands, platformVersion, architecture }
       : undefined,
@@ -179,8 +201,10 @@ export async function currentUserAgentInfo(): Promise<UserAgentInfo> {
 
 /** The live browser's claims from its user-agent string alone, for callers that cannot wait. */
 export function currentUserAgentInfoSync(): UserAgentInfo {
+  if (typeof navigator === "undefined") return parseUserAgent({ userAgent: "" })
   return parseUserAgent({
-    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
+    userAgent: navigator.userAgent ?? "",
+    maxTouchPoints: navigator.maxTouchPoints,
   })
 }
 

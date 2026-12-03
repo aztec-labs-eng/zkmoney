@@ -19,9 +19,9 @@ people not in your contacts**, that decides what happens to those requests. It i
 **With the toggle on**, requests from people who are not in your contacts go to a separate inbox,
 **Requests**. You reach it from the pending count under the toggle, from Contacts, or from the
 Pending filter in Activity, where the whole inbox shows as one entry. The requests themselves never
-show in your Activity feed or in your notifications, so a stranger cannot fill your feed.
-can pay a request or decline it, and there is a **Decline all** for the whole list. Paying a request
-adds the person to your contacts, so their next request reaches you like any contact's.
+show in your Activity feed or in your notifications, so a stranger cannot fill your feed. From the
+inbox you can pay a request or decline it, and there is a **Decline all** for the whole list. Paying
+a request adds the person to your contacts, so their next request reaches you like any contact's.
 
 **With the toggle off**, the inbox says requests from people outside your contacts are turned off,
 and nothing from them reaches you. Requests from your contacts are not affected either way.

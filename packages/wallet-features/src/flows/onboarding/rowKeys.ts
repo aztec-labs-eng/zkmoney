@@ -11,7 +11,8 @@ import type { SignInHints } from "./oxideOnboarding"
 /** What a tap pins the sign-in to: the tag's account and keys as L1 lists them, or a remembered credential. */
 export type Found = {
   tag: string
-  l2Address: string
+  /** The tag's account; unset for a tag no account holds yet. */
+  l2Address?: string
   hints: SignInHints
   /** The L1 read found keys beyond the first; unset on a remembered account, which had no read. */
   moreKeys?: boolean

@@ -1,7 +1,6 @@
 # Builds a per-PR web-wallet UI bundle against a deployed tier and uploads it as an artifact.
 # Deploying is deploy-web-wallet-preview.yml, which consumes the artifact over `workflow_run` so
-# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code
-# (the ci-vercel-pages / deploy-desktop-download-web split).
+# the default branch's copy of the deploy file runs and AWS credentials never sit beside PR code.
 #
 # This job DOES hold OXIDE_SUBMODULE_PAT — the bundle cannot build without the vendored oxide
 # submodule — matching what ci.yml already grants same-repo PR builds. It holds nothing else:

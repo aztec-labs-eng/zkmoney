@@ -1,5 +1,6 @@
 import "./donateCard.css"
 import { donationFromQuery } from "@obsidion/sdk/donation"
+import { xBrowser } from "../xBrowser"
 import { parseDollars } from "./donateAmount"
 import { mountDonateCard } from "./donateCard"
 
@@ -59,7 +60,7 @@ mountDonateCard({
       cardSource(link, profileUrl, { l1RpcUrl: import.meta.env.VITE_L1_RPC_URL }),
     ),
   // X's own browser keeps a new tab inside X, so Donate goes straight to the wallet's page instead.
-  openTab: /\b(Twitter for iPhone|TwitterAndroid)\b/.test(navigator.userAgent)
+  openTab: xBrowser(navigator.userAgent)
     ? undefined
     : (url) => {
         const tab = window.open(url, "_blank")

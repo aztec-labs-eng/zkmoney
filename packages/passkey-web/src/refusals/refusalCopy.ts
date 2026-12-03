@@ -56,7 +56,7 @@ const IN_APP_ROW: RefusalRow = {
   title: "This browser couldn't use a passkey",
   retry: true,
   openInBrowser: true,
-  message: "If you opened this link inside another app, open it in your phone's browser instead.",
+  message: "If you opened this link inside another app, open it in your device's browser instead.",
 }
 
 /**
