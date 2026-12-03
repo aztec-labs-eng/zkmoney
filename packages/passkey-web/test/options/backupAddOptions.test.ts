@@ -62,6 +62,15 @@ describe("backupAddOptionsFor", () => {
     expect(s.selected).toBe("phone")
   })
 
+  it("offers no Proton Pass option where the sign-up passkey is already in Proton Pass", () => {
+    const s = sheet({
+      protonKept: true,
+      signUpManager: "Proton Pass",
+      signUpProvider: "proton_pass",
+    })
+    expect(ids(s)).toEqual(["phone", "key", "computer"])
+  })
+
   it("drops the phone where none can be reached, says so on the key and opens there", () => {
     const s = sheet({ reach: "no-hybrid" })
     expect(ids(s)).toEqual(["key", "computer"])

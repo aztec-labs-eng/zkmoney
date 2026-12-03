@@ -20,12 +20,8 @@ import {
   passkeyWritten,
 } from "../../src/refusals/passkeyErrors.js"
 import { bitwardenLineFor } from "../../src/refusals/refusalCopy.js"
-import {
-  PROTON_PASS,
-  WINDOWS_HELLO,
-  localManagersClause,
-} from "../../src/rules/passkeyProviders.js"
-import { MACOS_APPLE_PRF_FLOOR, parseUserAgent } from "../../src/browser/userAgentInfo.js"
+import { WINDOWS_HELLO, localManagersClause } from "../../src/rules/passkeyProviders.js"
+import { MACOS_APPLE_PRF_FLOOR } from "../../src/browser/userAgentInfo.js"
 import { windows } from "../support/laptopRows.js"
 
 const BITWARDEN_FRAME =
@@ -172,15 +168,9 @@ describe("the written mark", () => {
 })
 
 describe("the backup refusal sheets", () => {
-  const iphone = parseUserAgent({
-    userAgent:
-      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
-      "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
-  })
   const named = { providerName: "Bitwarden" }
-  /** The nine refusals, the ones that name where to delete the leftover passkey first. */
+  /** The eight refusals, the ones that name where to delete the leftover passkey first. */
   const cleaned = [
-    new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS, userAgent: iphone }),
     new BackupPasskeyRefusedError("no-prf", {
       providerName: WINDOWS_HELLO,
       userAgent: windows(undefined, "10.0.0"),
@@ -198,7 +188,7 @@ describe("the backup refusal sheets", () => {
 
   it("gives each its own title and a fix", () => {
     const all = [...cleaned, ...plain]
-    expect(new Set(all.map((e) => e.copy.title)).size).toBe(9)
+    expect(new Set(all.map((e) => e.copy.title)).size).toBe(8)
     for (const { copy } of all) expect(copy.fix).not.toBe("")
   })
 

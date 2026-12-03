@@ -38,9 +38,9 @@ export const BACKUP_CANDIDATES: BackupCandidates = {
   // at creation, user-verified, and a read naming the passkey returned the same value.
   windows_hello: { osFamilies: ["windows"], measured: true },
   // Measured with its browser extension in Chrome 155 on macOS 26.4.1 and its Android app in Chrome
-  // 155 on Android 16 (2026-10-22), admitted everywhere but iOS, where its app returns no PRF.
+  // 155 on Android 16 (2026-10-22). Its iOS app returns PRF from 1.23.0 (2026-11-02).
   proton_pass: {
-    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "unknown"],
+    osFamilies: ["macos", "windows", "linux", "chromeos", "android", "ios", "unknown"],
     measured: true,
   },
   // Measured in Chrome 155 on Android 17, a Galaxy SM-F971B (2026-10-22): PRF on the read after
