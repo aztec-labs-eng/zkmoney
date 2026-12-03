@@ -413,6 +413,17 @@ export function Root({
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
+  // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
+  const carried = !!claiming?.carried
+  const [wasCarried, setWasCarried] = useState(carried)
+  if (carried !== wasCarried) {
+    setWasCarried(carried)
+    if (carried) {
+      setTab("wallet")
+      setOver(undefined)
+      setShown(ROWS_PER_PAGE)
+    }
+  }
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
     if (paying) changeSheet({ close: paying })
@@ -533,7 +544,7 @@ export function Root({
       : undefined
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
-    claiming && state?.signIn?.step !== "needsTag" ? (
+    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
       <ClaimSheet
         engine={engine}
         request={claiming}
@@ -747,6 +758,11 @@ export function Root({
                           reports={engine.reports}
                           open={tab === "wallet" && !over && !sheet && !scanning}
                           onRetry={pay}
+                          onClaimAgain={
+                            claiming?.carried
+                              ? () => links.claim({ ...claiming, carried: undefined })
+                              : undefined
+                          }
                         />
                       </>
                     )

@@ -9,6 +9,7 @@ import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
+import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { Root } from "./src/views/Root/Root"
@@ -23,6 +24,9 @@ const links = createLinks((id) => void engine.request("closeLink", { id }))
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
+
+// Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
+followClaims(engine.store("linkClaim"), engine.payment, links)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
