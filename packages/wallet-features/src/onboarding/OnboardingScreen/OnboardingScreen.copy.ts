@@ -47,7 +47,6 @@ export default {
       "The earned price differs from this registration's original quote. We are checking the existing deposit. Do not send another deposit.",
     expired:
       "The deposit amount for @{tag} needs a refresh. Refresh it to get the current amount and deposit address.",
-    paused: "@{tag} is held for you. No deposit is needed right now.",
     sweeping: "Registering @{tag}. Waiting for the network to sweep the deposit.",
     paylink: "@{tag} is reserved. This payment funds the account — confirm to claim it.",
     awaiting:
@@ -94,7 +93,6 @@ export default {
   draftTitle: "Create account for",
   existing: {
     label: "Existing deposit status",
-    address: "Original deposit address",
     detected: "Deposit detected:",
     processing: "Your deposit is being processed.",
   },

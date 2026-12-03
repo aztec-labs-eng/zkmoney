@@ -15,6 +15,7 @@ import {
   rotationRecord,
   signedRecord,
   storedRotation,
+  unsentFunding,
   word,
 } from "../../__test-helpers__/backupRotation"
 
@@ -31,7 +32,10 @@ const on = (
 /** `record` as another write left it: a funding entry the step never read. */
 const moved = (record: BackupRotationRecord): BackupRotationRecord => ({
   ...record,
-  fundings: [...record.fundings, funding({ attemptId: "attempt-9", outcome: "dead" })],
+  fundings: [
+    ...record.fundings,
+    unsentFunding({ attemptId: "attempt-9", operationId: "withdraw-attempt-9" }),
+  ],
 })
 
 const parked = (
@@ -112,16 +116,20 @@ describe("rotationTransition", () => {
       (basis) => ({ type: "sweepLost", basis }),
     ],
     ["lifted", parked("funded", "route"), (basis) => ({ type: "lifted", basis })],
-    ["unstranded", parked("done", "stranded"), (basis) => ({ type: "unstranded", basis })],
+    [
+      "unstranded",
+      parked("done", "stranded"),
+      (basis) => ({ type: "unstranded", landing: false, basis }),
+    ],
     [
       "resumed",
       signedRecord("published"),
-      (basis) => ({ type: "resumed", fundings: [], held: false, basis }),
+      (basis) => ({ type: "resumed", fundings: [], held: false, landing: false, basis }),
     ],
     [
       "recovered",
       parked("funded", "stranded"),
-      (basis) => ({ type: "recovered", recovery: { txHash: word(62) }, basis }),
+      (basis) => ({ type: "recovered", recovery: { txHash: word(62) }, landing: false, basis }),
     ],
     [
       "recoverySeen",
@@ -135,7 +143,11 @@ describe("rotationTransition", () => {
       signedRecord("done", { dismissed: true }),
       (basis) => ({ type: "watchClosed", basis }),
     ],
-    ["cancelled", signedRecord("signed"), (basis) => ({ type: "cancelled", basis })],
+    [
+      "cancelled",
+      signedRecord("signed"),
+      (basis) => ({ type: "cancelled", landing: false, basis }),
+    ],
   ])(
     "applies %s over the record the step read, and never once another write moved it",
     (_, record, step) => {
@@ -150,7 +162,7 @@ describe("the add", () => {
     const abandoned: RotationStep = { type: "abandoned" }
     expect(on(rotationRecord(), abandoned)).toBeNull()
     expect(on(signedRecord("signed"), abandoned)).toBeUndefined()
-    const sent = rotationRecord({ fundings: [funding({ outcome: "never-sent" })] })
+    const sent = rotationRecord({ fundings: [unsentFunding()] })
     expect(on(sent, abandoned)).toBeUndefined()
   })
 
@@ -184,24 +196,20 @@ describe("the publish and the funding", () => {
     expect(on(counted, { type: "published", basis: counted })?.publish).toEqual(counted.publish)
   })
 
-  it("counts each broadcast of the change it was sent for, with its hash and where it landed", () => {
+  it("counts each broadcast of the change it was sent for, and where it landed", () => {
     const record = signedRecord("published")
     const sipa = record.rotation!.sipa
     const sent = on(record, { type: "publishSent", sipa })!
     expect(sent.publish).toEqual({ count: 1, lastAt: AT, history: [] })
-    const hashed = on(sent, { type: "publishHashed", sipa, txHash: word(40) })!
-    expect(hashed.publish).toMatchObject({ count: 1, txHash: word(40) })
-    const landing = { type: "publishLanded", sipa, txHash: word(40), l2Block: 12 } as const
-    expect(on(hashed, landing, { at: 600 })?.publish).toEqual({
+    const landing = { type: "publishLanded", sipa, l2Block: 12 } as const
+    expect(on(sent, landing, { at: 600 })?.publish).toEqual({
       count: 1,
       lastAt: AT,
-      txHash: word(40),
       l2Block: 12,
-      history: [{ txHash: word(40), l2Block: 12, at: 600 }],
+      history: [{ l2Block: 12, at: 600 }],
     })
     const other = addr(98)
     expect(on(record, { type: "publishSent", sipa: other })).toBeUndefined()
-    expect(on(record, { type: "publishHashed", sipa: other, txHash: word(40) })).toBeUndefined()
     expect(on(record, { ...landing, sipa: other })).toBeUndefined()
     // A change restarted meanwhile has no deposit address to publish.
     expect(on(rotationRecord(), { type: "publishSent", sipa: undefined })).toBeUndefined()
@@ -210,7 +218,7 @@ describe("the publish and the funding", () => {
   it("seeds a funding with the prover tip its send carries", () => {
     const tip = { ...PLAN, fundingAmount: "2400", proverTip: "400" }
     const record = signedRecord("published", { plan: tip })
-    const entry = funding({ txHash: undefined, expiresAtMs: undefined })
+    const entry = unsentFunding({ session: "life-1" })
     const tipped = on(record, { type: "fundingSeeded", entry, proverTip: 100n, basis: record })!
     expect(tipped.plan).toMatchObject({ fundingAmount: "2100", proverTip: "100" })
     expect(tipped.fundings).toEqual([entry])
@@ -223,30 +231,28 @@ describe("the publish and the funding", () => {
     const hashed = (id = "attempt-1"): RotationStep => ({
       type: "fundingHashed",
       funding: id,
-      txHash: word(31),
       expiresAtMs: 77,
       preauth: { batches: [], sends: [] },
     })
-    const seeded = signedRecord("published", {
-      fundings: [funding({ txHash: undefined, expiresAtMs: undefined })],
-    })
+    const seeded = signedRecord("published", { fundings: [unsentFunding({ session: "life-1" })] })
     expect(on(seeded, hashed())).toMatchObject({
       phase: "funded",
-      fundings: [{ txHash: word(31), expiresAtMs: 77, outcome: "pending" }],
+      fundings: [{ ...unsentFunding({ session: "life-1" }), expiresAtMs: 77 }],
       preauth: { funding: "attempt-1", batches: [], sends: [] },
     })
     expect(on({ ...seeded, phase: "funded" }, hashed())).toBeUndefined()
     expect(on(seeded, hashed("attempt-2"))).toBeUndefined()
-    const aborted = signedRecord("published", { fundings: [funding({ outcome: "never-sent" })] })
+    const aborted = signedRecord("published", { fundings: [unsentFunding()] })
     expect(on(aborted, hashed())).toBeUndefined()
+    const mined = signedRecord("published", { fundings: [funding({ outcome: "mined" })] })
+    expect(on(mined, hashed())).toBeUndefined()
   })
 
   it("aborts a pending funding whose hash the tracker did not take, back at published", () => {
     const unstamped: RotationStep = { type: "fundingUnstamped", funding: "attempt-1" }
-    expect(on(signedRecord("funded", { fundings: [funding()] }), unstamped)).toMatchObject({
-      phase: "published",
-      fundings: [{ outcome: "never-sent" }],
-    })
+    const aborted = on(signedRecord("funded", { fundings: [funding()] }), unstamped)
+    expect(aborted?.phase).toBe("published")
+    expect(aborted?.fundings).toEqual([unsentFunding()])
     const published = signedRecord("published", { fundings: [funding()] })
     expect(on(published, unstamped)?.phase).toBe("published")
     const mined = signedRecord("funded", { fundings: [funding({ outcome: "mined" })] })
@@ -254,15 +260,17 @@ describe("the publish and the funding", () => {
   })
 
   it("marks a send that threw before its hash as never sent, in the phase it is in", () => {
-    const unsent: RotationStep = { type: "fundingUnsent", funding: "attempt-1" }
-    const published = signedRecord("published", { fundings: [funding({ txHash: undefined })] })
-    expect(on(published, unsent)).toMatchObject({
-      phase: "published",
-      fundings: [{ outcome: "never-sent" }],
-    })
-    const dead = signedRecord("published", { fundings: [funding({ outcome: "dead" })] })
-    expect(on(dead, unsent)).toBeUndefined()
-    const hashed = signedRecord("funded", { fundings: [funding({ txHash: word(0x101) })] })
+    const unsent: RotationStep = { type: "fundingUnsent", funding: "attempt-1", sent: false }
+    const seeded = unsentFunding({ session: "life-1" })
+    const published = signedRecord("published", { fundings: [seeded] })
+    const never = on(published, unsent)
+    expect(never?.phase).toBe("published")
+    expect(never?.fundings).toEqual([unsentFunding()])
+    // Its Operation still runs or holds the hash, as the event joins it: it may land.
+    expect(on(published, { ...unsent, sent: true })).toBeUndefined()
+    const mined = signedRecord("published", { fundings: [{ ...seeded, outcome: "mined" }] })
+    expect(on(mined, unsent)).toBeUndefined()
+    const hashed = signedRecord("funded", { fundings: [funding()] })
     expect(on(hashed, unsent)).toBeUndefined()
   })
 
@@ -403,7 +411,13 @@ describe("a resume", () => {
   it("takes the fundings as read and moves the phase, or the phase a parked record returns to", () => {
     const fundings = [funding({ outcome: "mined" })]
     const published = signedRecord("published", { fundings: [funding()] })
-    const resumed = { type: "resumed", fundings, to: "funded", held: false } as const
+    const resumed = {
+      type: "resumed",
+      fundings,
+      to: "funded",
+      held: false,
+      landing: false,
+    } as const
     expect(on(published, { ...resumed, basis: published })).toMatchObject({
       phase: "funded",
       fundings,
@@ -437,6 +451,7 @@ describe("a resume", () => {
       to: "funded",
       outcome,
       held: false,
+      landing: true,
       basis: published,
     }
     expect(on(published, resumed)).toMatchObject(fields)
@@ -454,6 +469,7 @@ describe("a resume", () => {
       fundings: done.fundings,
       sweep,
       held: true,
+      landing: false,
       basis: done,
     }
     const next = on(done, resumed)!

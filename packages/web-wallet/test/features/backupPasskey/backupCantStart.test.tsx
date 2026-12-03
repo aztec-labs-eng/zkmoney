@@ -2,10 +2,6 @@
 import { act, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-// Before any import evaluates the feature flags.
-vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
-
 import { fmt } from "../../../src/lib/fmt"
 import { entryBlocks } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import type {

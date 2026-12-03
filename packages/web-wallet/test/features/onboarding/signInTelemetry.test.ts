@@ -41,6 +41,9 @@ beforeEach(async () => {
   pageHide = new EventTarget()
   telemetry = createPasskeyTelemetry({
     send: (props) => void events.push(props),
+    now: () => performance.now(),
+    wallClock: () => Date.now(),
+    capabilities: () => new Promise(() => {}),
     pageHideTarget: pageHide,
     // The wallet tracker's reading of its record error (test/lib/passkeyTelemetry.test.ts).
     extraNames: { StoredAddressMismatchError: { outcome: "refused", reason: "passkey_mismatch" } },
