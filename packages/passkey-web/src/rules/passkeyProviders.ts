@@ -1,6 +1,7 @@
 import {
   APPLE_ICLOUD_AAGUID,
   GPM_AAGUID,
+  LEDGER_AAGUIDS,
   LEDGER_FLEX_AAGUID,
   LEDGER_NANO_GEN5_AAGUID,
   LEDGER_NANO_S_AAGUID,
@@ -119,6 +120,62 @@ export function providerNameFor(aaguid: string | undefined): string | undefined 
   if (id === ZERO_AAGUID) return undefined
   if (Object.hasOwn(PROVIDERS, id)) return PROVIDERS[id]!.name
   return SECURITY_KEY_AAGUIDS.has(id) ? "YubiKey" : undefined
+}
+
+/**
+ * Authenticators known never to store the credential they create: each answers only a request that
+ * names the credential id.
+ */
+export const NEVER_STORES_CREDENTIAL_AAGUIDS: ReadonlySet<string> = new Set(LEDGER_AAGUIDS)
+
+/** The syncing password managers the table above names. */
+const SYNCING_MANAGERS: ReadonlySet<PasskeyProvider> = new Set([
+  "icloud_keychain",
+  "google_password_manager",
+  "1password",
+  "bitwarden",
+  "nordpass",
+  "dashlane",
+  "proton_pass",
+  "samsung_pass",
+])
+
+/**
+ * Whether a new passkey is non-discoverable: a browser finds it only by its credential id.
+ *
+ * A passkey a syncing password manager keeps is stored by that manager, so it is discoverable
+ * whatever `credProps.rk` says: Safari may report `rk` false, or leave it out, for a passkey iCloud
+ * Keychain did store. So a passkey is discoverable when its authenticator reported storing it, or
+ * when it is backup-eligible and either a syncing manager above made it or it is a platform passkey
+ * on an Apple device with a zero id, which is iCloud Keychain on iOS. An authenticator known never
+ * to store a credential is non-discoverable whatever it reports, and so is every other passkey: an
+ * unknown provider, a zero id off Apple's platforms, or one whose backup flag is missing.
+ */
+export function isNonDiscoverable(created: {
+  discoverable?: boolean
+  aaguid?: string
+  /** The id as attested, all zeros included. */
+  attestedAaguid?: string
+  backupEligible?: boolean
+  authenticatorAttachment?: PasskeyAttachment
+  osFamily?: OsFamily
+}): boolean {
+  const id = created.aaguid?.toLowerCase()
+  if (NEVER_STORES_CREDENTIAL_AAGUIDS.has(id ?? "")) return true
+  if (created.discoverable === true) return false
+  if (created.backupEligible !== true) return true
+  if (
+    id !== undefined &&
+    Object.hasOwn(PROVIDERS, id) &&
+    SYNCING_MANAGERS.has(PROVIDERS[id]!.slug)
+  ) {
+    return false
+  }
+  const appleZeroId =
+    created.attestedAaguid?.toLowerCase() === ZERO_AAGUID &&
+    created.authenticatorAttachment === "platform" &&
+    (created.osFamily === "ios" || created.osFamily === "macos")
+  return !appleZeroId
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/

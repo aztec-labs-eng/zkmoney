@@ -27,6 +27,8 @@ import {
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
+  isNonDiscoverable,
+  NEVER_STORES_CREDENTIAL_AAGUIDS,
 } from "../../src/rules/passkeyProviders.js"
 import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
@@ -357,6 +359,51 @@ describe("providerNameFor", () => {
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
     expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
+  })
+})
+
+describe("isNonDiscoverable", () => {
+  it("is a passkey its authenticator did not report storing, or one from an authenticator that never stores any", () => {
+    expect(isNonDiscoverable({ discoverable: true, aaguid: APPLE_ICLOUD_AAGUID })).toBe(false)
+    expect(isNonDiscoverable({ discoverable: false, aaguid: APPLE_ICLOUD_AAGUID })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID })).toBe(true)
+    expect(NEVER_STORES_CREDENTIAL_AAGUIDS.size).toBeGreaterThan(0)
+    for (const id of NEVER_STORES_CREDENTIAL_AAGUIDS) {
+      expect(isNonDiscoverable({ discoverable: true, aaguid: id.toUpperCase() })).toBe(true)
+    }
+  })
+
+  // A creation as the ceremony returns it: a zero id leaves `aaguid` out and keeps `attestedAaguid`.
+  const zeroId = { attestedAaguid: ZERO_AAGUID }
+  const synced = { backupEligible: true, authenticatorAttachment: "platform" as const }
+
+  it("counts iCloud Keychain on iOS as discoverable without rk, from its zero id", () => {
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "ios" })).toBe(false)
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "macos" })).toBe(false)
+  })
+
+  it("counts a syncing manager's backup-eligible passkey as discoverable whatever rk says", () => {
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID, ...synced, discoverable: false })).toBe(false)
+    expect(isNonDiscoverable({ aaguid: ONEPASSWORD_AAGUID, ...synced })).toBe(false)
+  })
+
+  it("keeps a Ledger non-discoverable, whatever it reports", () => {
+    expect(
+      isNonDiscoverable({ aaguid: [...LEDGER_AAGUIDS][0]!, ...synced, discoverable: true }),
+    ).toBe(true)
+  })
+
+  it("keeps a passkey non-discoverable without rk unless a syncing manager keeps it", () => {
+    const key = {
+      aaguid: [...YUBICO_AAGUIDS][0]!,
+      authenticatorAttachment: "cross-platform" as const,
+    }
+    expect(isNonDiscoverable({ ...key, backupEligible: false })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: UNMEASURED, ...synced })).toBe(true)
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "windows" })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID, authenticatorAttachment: "platform" })).toBe(
+      true,
+    )
   })
 })
 

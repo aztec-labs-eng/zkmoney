@@ -408,11 +408,11 @@ export type PaylinkSession = Pick<
   | "withdrawalTracker"
 > &
   Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
-  RegistrationBroadcastStores & {
+  Omit<RegistrationBroadcastStores, "device"> & {
     page: PaylinkPage
     auth: WithdrawAuth
     database: Database
-    device: ReadonlyStore<PendingDepositsDevice>
+    device: ReadonlyStore<PendingDepositsDevice & { passkeyMap: string | null }>
     holdBroadcast(address: string): () => void
     /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
     registrationFront: RegistrationRebuildFront

@@ -78,8 +78,6 @@ export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
-  backupEligible?: boolean
-  /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string
@@ -139,6 +137,8 @@ export type PasskeyAnswerEvidence = {
   aaguid?: string
   /** Creation only. */
   transports?: readonly string[]
+  /** Creation only: `credProps.rk` as the browser reported it; absent when it reported none. */
+  reportedRk?: boolean
 }
 
 /**
@@ -663,6 +663,10 @@ function creationEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidenc
     tryRead(() => new Uint8Array(response!.getAuthenticatorData())) ??
     tryRead(() => authDataFromAttestation(new Uint8Array(response!.attestationObject)))
   const transports = tryRead(() => readTransports(response!))
+  const rk = tryRead(
+    () =>
+      (credential.getClientExtensionResults() as { credProps?: { rk?: unknown } }).credProps?.rk,
+  )
   return {
     authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
     backupEligible: tryRead(() => parseAuthenticatorDataFlags(authData!).backupEligible),
@@ -670,6 +674,7 @@ function creationEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidenc
     transports: Array.isArray(transports)
       ? transports.filter((t): t is string => typeof t === "string")
       : undefined,
+    ...(typeof rk === "boolean" ? { reportedRk: rk } : {}),
   }
 }
 

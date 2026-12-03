@@ -496,12 +496,20 @@ export type StoredRecoveryMetadata = RecoveryMetadata & {
   userHandle?: string
   securityKey?: true
   backupEligible?: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /** What the device recorded of the authenticator holding a passkey, and when it last opened a session. */
 export type AuthenticatorRecord = Pick<
   StoredRecoveryMetadata,
-  "prfAaguid" | "authenticatorType" | "securityKey" | "transports" | "inferredTransports"
+  | "prfAaguid"
+  | "authenticatorType"
+  | "securityKey"
+  | "backupEligible"
+  | "transports"
+  | "inferredTransports"
+  | "nonDiscoverable"
 > & { usedAt?: number }
 
 /**
@@ -531,7 +539,15 @@ export interface IdentityMap<K = unknown> {
     map: string | null,
     rpId: string,
     l2Address: string,
-  ): { pubkeyHex: string; credentialId: Hex; envelope: Hex } | undefined
+  ):
+    | {
+        pubkeyHex: string
+        credentialId: Hex
+        envelope: Hex
+        pointer?: Hex
+        nonDiscoverable?: true
+      }
+    | undefined
   /** Whether any passkey on the device opened a wallet under `rpId`. */
   hasOpeningBreadcrumb(map: string | null, rpId: string): boolean
   /** The base64url user handle the device's record for `credentialId` keeps under `rpId`. */

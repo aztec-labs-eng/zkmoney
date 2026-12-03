@@ -418,6 +418,9 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   /** The passkeys this session created that the driver judged security keys, for their records. */
   private readonly createdSecurityKeys = new Set<string>()
 
+  /** The passkeys this session created whose authenticator keeps nothing a browser can find. */
+  private readonly createdNonDiscoverable = new Set<string>()
+
   /**
    * Each credential's backup flag as this session first read it, at creation or on a prompt, for
    * a record written later.
@@ -1187,18 +1190,20 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
         }
       },
     })
-    const { created, slot, prfOutput, securityKey, backupEligible } = await (localCreation
-      ? countingLocalRefusals(this.database, creating)
-      : creating
-    ).catch((err: unknown) => {
-      if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere) this.appleRefused = true
-      throw err
-    })
+    const { created, slot, prfOutput, securityKey, backupEligible, nonDiscoverable } =
+      await (localCreation ? countingLocalRefusals(this.database, creating) : creating).catch(
+        (err: unknown) => {
+          if (err instanceof LaptopPasskeyRefusedError && err.appleRefusedHere)
+            this.appleRefused = true
+          throw err
+        },
+      )
     const secretKey = deriveMskFromPrfOutput(prfOutput)
     const pubkey = Buffer.from(created.pubkey).toString("hex")
     const authProvider = this.buildProvider(created.pubkey, created.credentialId, [pubkey])
     this.createdHandles.set(created.credentialId, bytesToBase64Url(created.userHandle))
     if (securityKey) this.createdSecurityKeys.add(created.credentialId)
+    if (nonDiscoverable) this.createdNonDiscoverable.add(created.credentialId)
     this.backupFlags.set(created.credentialId, backupEligible)
 
     return {
@@ -1308,11 +1313,14 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     const userHandle = meta.userHandle ?? this.createdHandles.get(meta.credentialId)
     const securityKey = meta.securityKey || this.createdSecurityKeys.has(meta.credentialId)
     const backupEligible = meta.backupEligible ?? this.backupFlags.get(meta.credentialId)
+    const nonDiscoverable =
+      meta.nonDiscoverable || this.createdNonDiscoverable.has(meta.credentialId)
     return {
       ...meta,
       ...(userHandle ? { userHandle } : {}),
       ...(securityKey ? { securityKey: true } : {}),
       ...(backupEligible !== undefined ? { backupEligible } : {}),
+      ...(nonDiscoverable ? { nonDiscoverable: true } : {}),
     }
   }
 

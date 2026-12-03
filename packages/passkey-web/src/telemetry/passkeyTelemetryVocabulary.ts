@@ -100,6 +100,10 @@ export type PasskeyCredentialCreated = (typeof PASSKEY_CREDENTIAL_CREATED)[numbe
 export const PASSKEY_BACKUP_ELIGIBLE = ["yes", "no", "unknown"] as const
 export type PasskeyBackupEligible = (typeof PASSKEY_BACKUP_ELIGIBLE)[number]
 
+/** What a creation's `credProps.rk` reported: true, false, or nothing. */
+export const PASSKEY_REPORTED_RK = ["yes", "no", "absent"] as const
+export type PasskeyReportedRk = (typeof PASSKEY_REPORTED_RK)[number]
+
 export const PASSKEY_ROUTES = ["same_device", "phone_qr", "security_key", "unknown"] as const
 export type PasskeyRoute = (typeof PASSKEY_ROUTES)[number]
 
@@ -242,6 +246,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS = {
   provider: PASSKEY_PROVIDERS,
   credential_created: PASSKEY_CREDENTIAL_CREATED,
   backup_eligible: PASSKEY_BACKUP_ELIGIBLE,
+  reported_rk: PASSKEY_REPORTED_RK,
   route: PASSKEY_ROUTES,
   prompts: PASSKEY_PROMPTS,
   attempt: PASSKEY_ATTEMPTS,

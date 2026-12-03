@@ -255,6 +255,7 @@ describe("one event per attempt", () => {
         flow: "onboarding",
         outcome: "succeeded",
         provider: "icloud_keychain",
+        reported_rk: "absent",
         credential_created: "yes",
         backup_eligible: "yes",
         route: "phone_qr",
@@ -274,6 +275,26 @@ describe("one event per attempt", () => {
       CHROME_MAC,
     ]) {
       expect(serialized).not.toContain(secret)
+    }
+  })
+
+  it("reports the rk a creation's browser reported", async () => {
+    for (const [discoverable, reported] of [
+      [true, "yes"],
+      [false, "no"],
+    ] as const) {
+      const h = harness()
+      const fake = new FakePasskeyCeremony({
+        onRequest: h.telemetry.requestHook,
+        aaguid: APPLE_ICLOUD_AAGUID,
+        discoverable,
+      })
+      const ceremony = h.telemetry.wrap(fake)
+      await Promise.resolve()
+      await h.telemetry.track({ ceremony: "create", flow: "onboarding" }, () =>
+        ceremony.create(createRequest()),
+      )
+      expect(h.sent).toEqual([expect.objectContaining({ reported_rk: reported })])
     }
   })
 
@@ -1810,6 +1831,7 @@ describe("an unnamed provider's AAGUID", () => {
         outcome: "refused",
         reason: "provider_not_supported",
         provider: "other",
+        reported_rk: "absent",
         credential_created: "yes",
         backup_eligible: "yes",
         route: "phone_qr",
