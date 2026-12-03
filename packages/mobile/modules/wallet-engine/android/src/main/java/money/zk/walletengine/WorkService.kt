@@ -42,7 +42,6 @@ class WorkService : Service() {
     /** How a payment ended while the app was away, apart from the service's own notification. */
     private const val OUTCOME = 2
     private const val OUTCOME_SHOWN_MS = 60 * 1000L
-    private const val PREFERENCES = "money.zk.walletengine"
     private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
@@ -126,7 +125,7 @@ class WorkService : Service() {
       val notifications = NotificationManagerCompat.from(activity)
       val allowed = notifications.areNotificationsEnabled()
       if (!allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val preferences = walletPreferences(activity)
         val mayAsk = !preferences.getBoolean(ASKED_TO_NOTIFY, false) ||
           ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
         if (mayAsk) {
@@ -171,7 +170,7 @@ class WorkService : Service() {
      */
     fun askToNotify(context: Context, activity: Activity?) {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || activity == null) return
-      val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+      val preferences = walletPreferences(context)
       if (preferences.getBoolean(ASKED_TO_NOTIFY, false)) return
       preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
       val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
