@@ -33,7 +33,7 @@ import {
   WalletError,
   STAGE_NOTHING,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { failureCode, type FailureCode } from "../../failureCode"
 import { bestEffort } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import { fmt } from "../../fmt"
@@ -41,6 +41,7 @@ import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
+import { pageReloads } from "../identity/passkeyAccount"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPasskeyByTag"
 import {
@@ -251,7 +252,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /** A failed login: `action_failed` for a consenting browser, and an identifier-free funnel count. */
-  const failEntry = (action: EntryAction, code: string) => {
+  const failEntry = (action: EntryAction, code: FailureCode | null) => {
+    if (code === null) return
     io.fire("action_failed", { action, code })
     io.fireOnboarding("login_failed", { method: LOGIN_METHODS[action], code })
   }
@@ -266,9 +268,8 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     try {
       await fn()
     } catch (e) {
-      io.fireOnboarding("login_failed", { method: LOGIN_METHODS[action], code: failureCode(e) })
       io.report(e, "enter")
-      io.fire("action_failed", { action, code: failureCode(e) })
+      failEntry(action, failureCode(e))
     } finally {
       if (mine === runs) dispatch({ type: "busy", on: false })
     }
@@ -357,10 +358,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
-  const storesStale = () =>
-    auth.recordsStale() ||
-    platform.session.servesAnotherAccount(device) ||
-    (session.namespace.id !== null && !platform.session.stillCommitted(session))
+  const storesStale = () => pageReloads(session)
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the

@@ -101,7 +101,12 @@ const payBlock = () => container.querySelector('[data-testid="pay-block"]')
 const render = (over: Partial<typeof payment> & { received?: bigint }) =>
   act(() => {
     root.render(
-      <RegistrationSheet tag="taga" title="Get instant access" payment={{ ...payment, ...over }} />,
+      <RegistrationSheet
+        tag="taga"
+        title="Get instant access"
+        now={0}
+        payment={{ ...payment, ...over }}
+      />,
     )
   })
 

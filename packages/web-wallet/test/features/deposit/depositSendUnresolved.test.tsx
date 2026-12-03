@@ -118,6 +118,8 @@ const { setIdentity } = await import("../../support/identity")
 const { pendingRecord, seedRegistration } = await import("../../support/registrationFixtures")
 const noClaim = () => async () => {}
 import { shortL1Addr } from "../../../src/ui/parts/format"
+import { whenLabel } from "../../../src/ui/parts/detailRows"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { closeWalletStore, openWalletStore } from "../../../src/platform/storage/walletStorage"
@@ -513,6 +515,31 @@ describe("DepositScreen after an unresolved desktop send", () => {
     await click("sent")
     await closeTop()
     expect(byTestId("home")).not.toBeNull()
+  })
+
+  it("keeps a registration's sent detail at the time it opened while the Page clock moves on", async () => {
+    fakeTimers()
+    await seedRegistration(
+      pendingRecord({
+        tag: "alice",
+        l2Address: L2_ADDRESS,
+        l1ChainId: defaultConfig.l1ChainId,
+        sipaAddress: SECOND,
+      }),
+    )
+    await setIdentity({ handle: "alice", address: L2_ADDRESS, claimedAt: 1, pending: true })
+    await renderRouted()
+    await act(async () => byTestId("deposit-connect-link")!.click())
+    const opening = Date.now()
+    await click("sent")
+    const opened = Date.now()
+    const started = () => openSheets().at(-1)!.querySelector(".ww-sheet__title small")!.textContent
+    const shown = started()
+    expect([opening, opened].map((at) => whenLabel(at, localDay(at)))).toContain(shown)
+
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5 * 60_000)))
+
+    expect(started()).toBe(shown)
   })
 
   it("reloads the fee when a send stops on a changed fee", async () => {

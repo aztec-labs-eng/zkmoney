@@ -19,7 +19,7 @@ import {
   registrationRecordForSipa,
   lapTimer,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
@@ -237,10 +237,7 @@ export function openDepositExitFlow(
       if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
         return
       const sweep = next === "sweep"
-      platform.telemetry.event("action_failed", {
-        action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: failureCode(e),
-      })
+      actionFailed(platform.telemetry.event, sweep ? "deposit:self-sweep" : "deposit:recover", e)
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep

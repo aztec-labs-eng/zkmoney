@@ -10,8 +10,8 @@ import { useEffect, useState } from "react"
  *   one `artifacts/enclave/<eifSha256>/` prefix per image, and serves
  *   `<imagesUrl>/<eifSha256>/oxide-tee.eif` and `<imagesUrl>/<eifSha256>/measurements.json`.
  *
- * The build picks the network: the production slot's build reads mainnet, and every other build
- * (staging, PR previews, local) reads testnet. See `__ENCLAVE_NETWORK__` in vite.config.ts.
+ * The build picks the network: a production build reads mainnet, and every other build
+ * (staging, local) reads testnet. See `__ENCLAVE_NETWORK__` in vite.config.ts.
  */
 export type EnclaveSources = {
   network: "mainnet" | "testnet"

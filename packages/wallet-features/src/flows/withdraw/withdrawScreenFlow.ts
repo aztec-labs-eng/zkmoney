@@ -21,7 +21,7 @@ import {
   ETHERFI_PROVIDER,
   lapTimer,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -639,7 +639,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        telemetry.event("action_failed", { action: context, code: failureCode(e) })
+        actionFailed(telemetry.event, context, e)
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })

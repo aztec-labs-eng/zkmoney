@@ -6,8 +6,8 @@
  *     password hash matches the circuit's (`configure` would revert on a mismatch).
  *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
  *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
- *  3. `FpcRefuelService`: discovers the deposit from L1 logs, skips consumed messages, and
- *     tops the FPC up end to end.
+ *  3. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
+ *     the FPC up end to end. Finding the deposit is front-core's scan.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -22,8 +22,9 @@ import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortal
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import { computeFeePayerBalanceStorageSlot } from "@aztec-labs/protocol-contracts/fee-juice"
 import { ExecutionPayload } from "@aztec-labs/stdlib/tx"
+import { MerkleTreeId } from "@aztec-labs/stdlib/trees"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { createPublicClient, getContract, http, parseEventLogs, type Hex } from "viem"
+import { getContract, parseEventLogs, type Hex } from "viem"
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
 import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
@@ -92,7 +93,7 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   /** Mint + approve + deposit through the canonical portal with the CONFIG's public secret,
    * i.e. exactly what oxide's skim pool does; returns the claim coordinates and ripens the
    * message (sandbox mines only on txs). */
-  async function depositSkim(): Promise<{ amount: bigint; leafIndex: bigint }> {
+  async function depositSkim(): Promise<{ amount: bigint; leafIndex: bigint; messageHash: Fr }> {
     const portalManager = await L1FeeJuicePortalManager.new(
       wallet.node,
       l1Client,
@@ -125,20 +126,17 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     })
     if (!event) throw new Error("DepositToAztecPublic event not found")
 
-    await waitForSandboxL1ToL2Message(wallet.node, Fr.fromHexString(event.args.key), {
-      timeoutSeconds: 120,
-    })
-    return { amount, leafIndex: event.args.index }
+    const messageHash = Fr.fromHexString(event.args.key)
+    await waitForSandboxL1ToL2Message(wallet.node, messageHash, { timeoutSeconds: 120 })
+    return { amount, leafIndex: event.args.index, messageHash }
   }
 
-  /** One refuel check of the test FPC at `threshold`. */
-  function refuel(threshold: bigint): Promise<void> {
-    return new FpcRefuelService(
-      wallet,
-      wallet.node,
-      createPublicClient({ transport: http(CORE_L1_RPC_URL.LOCAL) }),
-      { threshold },
-    ).refuel({ address: fpc.fpcAddress, artifact: fpc.fpcArtifact })
+  /** Whether the chain holds `nullifier` at the latest block. */
+  async function held(nullifier: Fr): Promise<boolean> {
+    const [leaf] = await wallet.node.findLeavesIndexes("latest", MerkleTreeId.NULLIFIER_TREE, [
+      nullifier,
+    ])
+    return leaf !== undefined
   }
 
   it(
@@ -246,24 +244,20 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
   )
 
   it(
-    "the service skips consumed messages",
+    "the service claims a deposit, and the chain then holds the claim nullifier it names",
     async () => {
-      // The only in-flight deposit was consumed above; discovery must find nothing and no-op.
-      const before = await feeJuiceBalance(fpc.fpcAddress)
-      await refuel(before + 1n)
-      expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(before)
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "the service discovers a fresh deposit from L1 logs and tops the FPC up",
-    async () => {
-      const { amount } = await depositSkim()
+      const { amount, leafIndex, messageHash } = await depositSkim()
+      const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
+      const service = new FpcRefuelService(wallet, wallet.node)
+      // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
+      const [nullifier] = await service.claimNullifiers(await service.claimSecret(target), [
+        messageHash,
+      ])
+      expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
-      // Above-balance threshold forces the attempt; the refuel send itself is NO_WAIT.
-      await refuel(before + 1n)
+      // The refuel send itself is NO_WAIT.
+      await service.refuel(target, { amount, leafIndex })
 
       let after = before
       const deadline = Date.now() + 120_000
@@ -273,10 +267,8 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       }
       expect(after).toBeGreaterThan(before)
       expect(after - before).toBeLessThanOrEqual(amount)
-
-      // Balance now above the default threshold shape: a second attempt is a no-op.
-      await refuel(after)
-      expect(await feeJuiceBalance(fpc.fpcAddress)).toBe(after)
+      expect(await service.feeJuiceBalance(fpc.fpcAddress)).toBe(after)
+      expect(await held(nullifier!)).toBe(true)
     },
     TIMEOUT,
   )

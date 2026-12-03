@@ -85,6 +85,7 @@ import {
   ceremonyPath,
   deriveAddressWith,
   keySetOf,
+  pageReloads,
   recordedFacts,
   resolveKeySource,
   settleRecovery,
@@ -1003,23 +1004,26 @@ async function enterOnce(
     // The registration the record's broadcast published, at the address that broadcast named, for
     // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
     // The account is committed by now, so an L1 that does not answer restores nothing, and the
-    // sign-in goes on as one whose record names no registration.
-    const restored = recorded
-      ? await bestEffort(
-          "recovery.restoreUnread",
-          restoreRecordedRegistration(
-            {
-              page,
-              networkId: wallet.networkId,
-              masterSecret: msk,
-              l2Address: adopted.account.getAddress().toString() as Hex,
-              registrations: adopted.session.registrations,
-              sipaDeposits: adopted.session.sipaDeposits,
-            },
-            recorded,
-          ),
-        )
-      : undefined
+    // sign-in goes on as one whose record names no registration. A page that must reload still
+    // holds the stores it loaded for another account: it restores nothing under them, and the
+    // reloaded page's sign-in restores under the committed account's.
+    const restored =
+      recorded && !pageReloads(adopted.session)
+        ? await bestEffort(
+            "recovery.restoreUnread",
+            restoreRecordedRegistration(
+              {
+                page,
+                networkId: wallet.networkId,
+                masterSecret: msk,
+                l2Address: adopted.account.getAddress().toString() as Hex,
+                registrations: adopted.session.registrations,
+                sipaDeposits: adopted.session.sipaDeposits,
+              },
+              recorded,
+            ),
+          )
+        : undefined
     throwIfEnded()
     return {
       entered: false,
