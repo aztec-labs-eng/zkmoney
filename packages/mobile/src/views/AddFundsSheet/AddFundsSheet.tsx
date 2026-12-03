@@ -70,7 +70,7 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose}>
+    <Sheet onClose={onClose} full>
       <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
       {CONNECT_WALLET && onConnectWallet && (
         <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
