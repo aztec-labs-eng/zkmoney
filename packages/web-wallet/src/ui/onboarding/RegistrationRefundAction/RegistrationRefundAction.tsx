@@ -84,7 +84,7 @@ export function RegistrationRefundAction({
     } catch (err) {
       if (isGateCancelled(err) || isPasskeyCancelled(err)) return
       if (err instanceof WalletError && isPasskeyRefusal(err.code))
-        setRefusal({ code: err.code, data: err.data })
+        setRefusal({ code: err.code, data: err.data, cause: err })
       else setError(errorCopy(err) ?? copy.failed)
     } finally {
       setBusy(false)

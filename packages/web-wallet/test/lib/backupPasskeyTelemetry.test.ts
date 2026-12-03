@@ -144,6 +144,25 @@ describe("trackBackupPasskeyAdd", () => {
     ])
   })
 
+  it("reports an existing backup's refusal with why", async () => {
+    const loaded = await load()
+    const refused = loaded.policy.existingBackupRefused("sign-up")
+    await expect(
+      add(loaded, { route: "local", aaguid: APPLE_ICLOUD_AAGUID }, () => {
+        throw refused
+      }),
+    ).rejects.toBe(refused)
+    expect(rows("backup_passkey_add")).toEqual([
+      {
+        outcome: "refused",
+        provider: "icloud_keychain",
+        device_bound: false,
+        prf_at_create: true,
+        reason: "sign-up",
+      },
+    ])
+  })
+
   it("reports a dismissed second prompt as cancelled, with the key's facts", async () => {
     const loaded = await load()
     const ceremony = new FakePasskeyCeremony(key({ prfAtCreate: false }))

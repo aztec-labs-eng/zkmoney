@@ -9,9 +9,9 @@ import {
   WalletError,
   type L1ExitStage,
   type PasskeyAttempt,
-  type PasskeyRefusalState,
   type PlatformErrors,
   type RecoveryReason,
+  type RouteRefusal,
   type Session,
   type SipaDeposit,
   type SipaFundingToken,
@@ -54,7 +54,7 @@ export interface DepositExitState {
   /** Why the last exit sent nothing: the wallet still holds a request, or the sweep was refused. */
   refused?: Error
   /** A passkey policy refused the registration's sign-in. */
-  refusal?: PasskeyRefusalState
+  refusal?: RouteRefusal
   /** A recovery was started, so a sweep a later read clears is not offered over it. */
   recovering: boolean
   /** A sheet opened for recovery offers the sweep too, now that a read cleared what held it. */
@@ -66,7 +66,7 @@ export type DepositExitEvent =
   | { type: "progress"; progress: Pick<DepositExitState, "stage" | "submitUrl" | "notice"> }
   | { type: "done"; hash: Hex }
   /** Back to the form, saying why when the exit was refused. */
-  | { type: "stopped"; refused?: Error; refusal?: PasskeyRefusalState }
+  | { type: "stopped"; refused?: Error; refusal?: RouteRefusal }
   /** The sheet stopped waiting on the wallet, which still holds the request. */
   | { type: "back" }
   /** A read found nothing holding the sweep. */
@@ -243,7 +243,7 @@ export function openDepositExitFlow(
       if (e instanceof WalletError && isPasskeyRefusal(e.code))
         return dispatch({
           type: "stopped",
-          refusal: { code: e.code, data: e.data },
+          refusal: { code: e.code, data: e.data, cause: e },
         })
       if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep

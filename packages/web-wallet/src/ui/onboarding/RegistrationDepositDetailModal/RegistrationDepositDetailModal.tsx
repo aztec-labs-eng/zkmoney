@@ -388,7 +388,7 @@ export function ManualSweepAction({
       if (isGateCancelled(err) || prompt.cancelled(request)) return
       actionFailed(analytics.fireEvent, "registration_deposit", err)
       if (err instanceof WalletError && isPasskeyRefusal(err.code)) {
-        setRefusal({ code: err.code, data: err.data })
+        setRefusal({ code: err.code, data: err.data, cause: err })
         return
       }
       setError(errorCopy(err) ?? copy.sweepFailed)
