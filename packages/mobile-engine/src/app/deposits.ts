@@ -52,6 +52,7 @@ import type {
   DepositStage,
   DepositToken,
   EngineDeposit,
+  WalletFunded,
   WalletFunding,
   RecordsView,
 } from "../protocol"
@@ -217,9 +218,10 @@ export interface AccountDeposits {
   walletBalance(token: string, account: string): Promise<{ amount: string }>
   /**
    * Sends from the connected wallet to the shown deposit address. The address lists as arriving
-   * from the hash; this settles once Ethereum confirms the send.
+   * from the hash; this settles once Ethereum confirms the send. A wallet short of the amount sends
+   * nothing, and this answers what it holds.
    */
-  fund(funding: WalletFunding): Promise<{ hash: string }>
+  fund(funding: WalletFunding): Promise<WalletFunded>
   list: ReadonlyStore<RecordsView<EngineDeposit>>
 }
 
@@ -320,7 +322,7 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
       const capacity = depositCapacityStore(page, await activeCapacityKey(page, picked.settlesIn))
       const lower = address.toLowerCase()
       const done = () => sending.update((s) => new Set([...s].filter((a) => a !== lower)))
-      const { txHash } = await session
+      const funded = await session
         .fundDeposit({
           target: { address: getAddress(address), name: tag },
           onSubmitted: () => sending.update((s) => new Set(s).add(lower)),
@@ -340,7 +342,9 @@ export function openDeposits(session: Session, tag: string, account: string): Ac
             }),
         })
         .finally(done)
-      return { hash: txHash }
+      return "shortfall" in funded
+        ? { shortfall: formatUnits(funded.shortfall.raw, funded.shortfall.decimals) }
+        : { hash: funded.txHash }
     },
     // Subscribed through the pipeline's `observedAt`, so the check reads L1 while the app watches;
     // the wall clock moves a sweep past its stuck time.

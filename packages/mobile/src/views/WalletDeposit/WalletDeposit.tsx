@@ -100,6 +100,11 @@ export function WalletDeposit({
       from: wallet.address,
       walletName: wallet.name,
     })
+    if (reply.ok && "shortfall" in reply.value) {
+      setBalance(reply.value.shortfall)
+      setStep("amount")
+      return
+    }
     if (reply.ok) return
     setFailure(reply.failure)
     setStep("review")

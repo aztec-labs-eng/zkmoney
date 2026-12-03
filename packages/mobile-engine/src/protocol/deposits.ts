@@ -37,6 +37,12 @@ export interface WalletFunding {
   walletName: string
 }
 
+/**
+ * A send's hash, or what the connected wallet holds when that is less than the amount: a decimal
+ * string of the token. A wallet short of the amount sends nothing.
+ */
+export type WalletFunded = { hash: string } | { shortfall: string }
+
 /** Where a deposit to one of the account's addresses stands. */
 export type DepositStage =
   | "waiting"
@@ -78,5 +84,5 @@ export interface DepositRequests {
   /** What the connected wallet `account` holds of `token`: a decimal string. */
   walletBalance: { params: { token: string; account: string }; result: { amount: string } }
   /** Sends from the connected wallet, which pays the gas. Settles once Ethereum confirms it. */
-  fundDeposit: { params: WalletFunding; result: { hash: string } }
+  fundDeposit: { params: WalletFunding; result: WalletFunded }
 }
