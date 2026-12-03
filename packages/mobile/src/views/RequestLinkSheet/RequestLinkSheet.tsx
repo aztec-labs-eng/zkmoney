@@ -1,6 +1,7 @@
 import type { RequestProblem } from "@obsidion/mobile-engine/protocol"
 import { useSyncExternalStore } from "react"
 import { Button, Notice } from "@obsidion/mobile-ds"
+import landing from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { fill } from "../../logic/fill/fill"
 import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
@@ -8,6 +9,15 @@ import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheet
 import type { PaidRequest } from "../PaySheet/PaySheet"
 import { LinkReading, LinkRefused, SignedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
+
+/** The pay page's words for each problem, but where the app keeps its own. */
+const problems: Record<RequestProblem, string> = { ...landing.problems, ...copy.problems }
+
+/** The sheet's words for a phone with no account signed in. */
+const signedOut = {
+  logIn: { ...copy.logIn, button: landing.logIn },
+  noAccount: copy.noAccount,
+}
 
 interface Props extends LinkSheetProps {
   /** Opens the pay sheet on the requester's @tag, for the request. */
@@ -38,8 +48,8 @@ export function RequestLinkSheet({
 
   return (
     <LinkSheetFrame
-      title={amount ?? (tag ? copy.anyAmount : copy.title)}
-      subtitle={tag && fill(copy.to, { tag })}
+      title={amount ?? (tag ? landing.anyAmount : landing.title)}
+      subtitle={tag && fill(landing.payTag, { tag })}
       note={view?.note}
       onClose={onClose}
     >
@@ -92,8 +102,8 @@ function Body({
     case "refused":
       return (
         <LinkRefused
-          title={copy.unreadable.title}
-          body={copy.unreadable.body}
+          title={landing.unreadable}
+          body={copy.unreadable}
           close={copy.close}
           onClose={onClose}
         />
@@ -105,7 +115,7 @@ function Body({
             icon={lapsed(step.problem) ? "hourglass" : "alert"}
             tone={lapsed(step.problem) ? "warn" : "bad"}
             title={copy.problem}
-            body={fill(copy.problems[step.problem], { tag })}
+            body={fill(problems[step.problem], { tag })}
           />
           {close}
         </>
@@ -114,7 +124,7 @@ function Body({
       return (
         <>
           <Notice icon="alert" tone="bad" title={copy.failed.title} body={copy.failed.body} />
-          <Button title={copy.failed.retry} onPress={onReadAgain} />
+          <Button title={landing.tryAgain} onPress={onReadAgain} />
         </>
       )
     case "logIn":
@@ -122,7 +132,7 @@ function Body({
       return (
         <SignedOutLink
           step={step}
-          copy={copy}
+          copy={signedOut}
           remembered={remembered}
           signingIn={signingIn}
           openInBrowser={openInBrowser}

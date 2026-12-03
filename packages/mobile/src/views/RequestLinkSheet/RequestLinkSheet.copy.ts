@@ -1,19 +1,14 @@
 /**
- * A request link's sheet. `{amount}` is dollars, and `{tag}` a tag without its @. The problems say
- * what the web's pay page says of each, in the app's words.
+ * A request link's sheet's own words, where the web's pay page says nothing that means the same.
+ * The rest are the pay page's, in wallet-features' RequestLandingScreen.copy. `{amount}` is dollars,
+ * and `{tag}` a tag without its @.
  */
 export const copy = {
-  /** The head's title until the request is read. */
-  title: "Request link",
-  /** The head's title for a request link that asks for any amount. */
-  anyAmount: "Any amount",
-  to: "To @{tag}",
   reading: "Checking the request link…",
   send: "Send",
   sendAmount: "Send {amount}",
   logIn: {
     body: "Log in as @{tag} to send this money from your wallet.",
-    button: "Log in",
   },
   noAccount: {
     body: "Open this request link in your browser to send the money on zk.money.",
@@ -28,25 +23,20 @@ export const copy = {
   failed: {
     title: "Couldn't check this request link",
     body: "No money moved. Check your connection, then try again.",
-    retry: "Try again",
   },
-  unreadable: {
-    title: "Can't read this request link",
-    body: "Check that you have the whole link, then open it again.",
-  },
+  /** Under the pay page's words for a link it can't read. */
+  unreadable: "Check that you have the whole link, then open it again.",
   /** Over each problem's words, which say why. */
   problem: "Can't use this request link",
+  /**
+   * Where the pay page's words don't fit the app: its older link talks of the web, and its words for
+   * a requester who hasn't upgraded sit in wallet-features' upgradeCopy, which imports core, so the
+   * app's bundle can't take it.
+   */
   problems: {
-    expired: "This request link has expired. Ask @{tag} for a new one.",
-    wrongNetwork: "This request link is for a different network. Ask @{tag} for a new one.",
-    wrongToken: "This request link asks for a token zk.money doesn't support.",
     legacyUnverifiable:
       "This request link was made on an earlier version of zk.money. Ask @{tag} for a new one.",
-    unknownPayee: "No zk.money account has the @tag @{tag}.",
     notUpgraded: "@{tag} hasn't upgraded yet. You can send them money once they upgrade.",
-    requesterMoved: "@{tag} moved to a new account. Ask them for a new request link.",
-    requesterChanged: "@{tag} now belongs to a different account. Don't send money with this link.",
-    requesterMismatch: "@{tag} no longer matches this request link. Ask them for a new one.",
   },
   close: "Close",
 }
