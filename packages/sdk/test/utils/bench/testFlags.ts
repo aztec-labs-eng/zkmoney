@@ -34,37 +34,3 @@ export function shouldProfile(): boolean {
 
   return false
 }
-
-/**
- * Get the value of a flag that takes a parameter
- * @param flag - The flag to check (e.g., '--env')
- * @returns the value after the flag, or undefined if not found
- */
-export function getFlagValue(flag: string): string | undefined {
-  const index = process.argv.indexOf(flag)
-  if (index === -1 || index === process.argv.length - 1) {
-    return undefined
-  }
-  return process.argv[index + 1]
-}
-
-/**
- * Check if verbose mode is enabled
- * Supports: --verbose, -v, or VITEST_VERBOSE environment variable
- * @returns true if verbose mode should be enabled
- */
-export function shouldBeVerbose(): boolean {
-  return hasFlag("--verbose") || hasFlag("-v") || process.env.VITEST_VERBOSE === "true"
-}
-
-/**
- * Log available flags for debugging
- */
-export function logAvailableFlags(): void {
-  console.log("Available command line arguments:", process.argv)
-  console.log("Environment variables:")
-  console.log("  PROFILE:", process.env.PROFILE)
-  console.log("  VITEST_PROFILE:", process.env.VITEST_PROFILE)
-  console.log("  VITEST_VERBOSE:", process.env.VITEST_VERBOSE)
-  console.log("  NODE_ENV:", process.env.NODE_ENV)
-}

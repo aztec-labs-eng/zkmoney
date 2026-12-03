@@ -37,8 +37,7 @@
     "ethers": "^6.13.5",
     "sqlite": "^5.1.1",
     "sqlite3": "^5.1.7",
-    "viem": "2.57.1",
-    "zod": "^4.0.0"
+    "viem": "2.57.1"
   },
   "devDependencies": {
     "@obsidion/lint-config": "workspace:*",

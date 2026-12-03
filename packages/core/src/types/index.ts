@@ -552,20 +552,6 @@ export interface EmailCommitmentInput {
  */
 export type CommitmentInput = string | EmailCommitmentInput
 
-export type PayLinkAsset = {
-  name: string
-  symbol: string
-  address: string
-  decimals: number
-  balance?: number
-  publicBalance?: number
-  privateBalance?: number
-  price?: number
-  change?: number
-  changeAmount?: number
-  logo?: string
-}
-
 /**
  * Base claim input type
  */

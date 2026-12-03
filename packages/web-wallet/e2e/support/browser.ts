@@ -475,31 +475,6 @@ export async function writeWalletKey(page: Page, key: string, value: string | nu
 }
 
 /**
- * A value read under the account-scoped namespace `WebStorageAdapter` uses
- * (`obsidion.<storageId>.<key>`). Returns null before an account exists — the unscoped key is never
- * the right answer for an entered account.
- */
-export async function readAccountStorage<T>(page: Page, key: string): Promise<T | null> {
-  await waitForWalletHook(page)
-  return page
-    .evaluate(
-      async ({ key, noHook }) => {
-        const store = window.__zkmWalletStorage
-        if (!store) throw new Error(noHook)
-        await store.ready
-        const id = await store.read("webwallet.storageId")
-        const raw = id && (await store.read(`obsidion.${id}.${key}`))
-        return raw ? (JSON.parse(raw) as unknown) : null
-      },
-      { key, noHook: NO_HOOK },
-    )
-    .catch((e: unknown) => {
-      if (String(e).includes(NO_HOOK)) throw e
-      return null // a navigation mid-read is not a failure
-    }) as Promise<T | null>
-}
-
-/**
  * The bell's listed entries, as rendered: open the panel, read each row, close it again. The
  * analytics prompt is modal and opens once the name is confirmed, whenever that lands; it is
  * declined, as onboarding declines it, so it never covers the bell.

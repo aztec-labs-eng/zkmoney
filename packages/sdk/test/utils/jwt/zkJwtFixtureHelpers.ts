@@ -1,12 +1,9 @@
 /**
  * Shared helpers for tests that claim PaylinkEmail via a pre-generated zkJWT
- * proof. Each helper pulls straight from test/fixtures/zkjwt/fixture.json and
- * centralizes the Fr conversions + registry registration so call sites stay
- * short and identical across happy-path-zk / failures.
+ * proof. They centralize the Fr conversions + registry registration so call
+ * sites stay short and identical across happy-path-zk / failures.
  */
 
-import { readFileSync } from "fs"
-import { resolve } from "path"
 import type { BaseAccount } from "@aztec-labs/aztec.js/account"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -16,21 +13,10 @@ import type { ContractService } from "../../../src/index.js"
 import type { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest.js"
 import type { OidcKeyRegistryServer } from "../../../src/services/oidc/OidcKeyRegistryServer.js"
 
-const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
-
 export interface ZkJwtFixture {
   proof: string[]
   public_inputs: string[]
   vk_base64: string
-}
-
-/** Fixture's caller (public_inputs[0]). Claims must come from this address. */
-export function fixtureCaller(fixture: ZkJwtFixture): string {
-  return fixture.public_inputs[0]!
-}
-
-export function loadZkJwtFixture(): ZkJwtFixture {
-  return JSON.parse(readFileSync(FIXTURE_PATH, "utf-8"))
 }
 
 export function vkBase64ToFields(base64: string): Fr[] {

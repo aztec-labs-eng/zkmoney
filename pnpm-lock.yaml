@@ -431,9 +431,6 @@ importers:
       '@obsidion/oxide-build':
         specifier: workspace:*
         version: link:../../oxide-build
-      '@types/aws-lambda':
-        specifier: ^8.10.147
-        version: 8.10.164
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.20
@@ -503,9 +500,6 @@ importers:
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      zod:
-        specifier: ^4.4.3
-        version: 4.4.3
     devDependencies:
       '@obsidion/lint-config':
         specifier: workspace:*
@@ -653,15 +647,9 @@ importers:
 
   packages/cli/xmtp-bot:
     dependencies:
-      '@aztec-labs/accounts':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/constants':
-        specifier: v6.0.0
-        version: 6.0.0
       '@aztec-labs/ethereum':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -671,9 +659,6 @@ importers:
       '@aztec-labs/noir-contracts.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/pxe':
-        specifier: v6.0.0
-        version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -931,12 +916,6 @@ importers:
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/constants':
-        specifier: v6.0.0
-        version: 6.0.0
-      '@aztec-labs/entrypoints':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -946,12 +925,6 @@ importers:
       '@aztec-labs/kv-store':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/pxe':
-        specifier: v6.0.0
-        version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/simulator':
-        specifier: v6.0.0
-        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -985,15 +958,9 @@ importers:
       cbor-x:
         specifier: ^1.6.4
         version: 1.6.4
-      ox:
-        specifier: ^0.6.9
-        version: 0.6.12(typescript@5.7.3)(zod@4.4.3)
       ts-essentials:
         specifier: ^10.0.2
         version: 10.2.1(typescript@5.7.3)
-      uuid:
-        specifier: ^11.1.0
-        version: 11.1.1
       viem:
         specifier: 2.57.1
         version: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -1028,18 +995,12 @@ importers:
       '@playwright/test':
         specifier: 1.63.0
         version: 1.63.0
-      '@testing-library/react':
-        specifier: ^16.3.0
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
       '@types/react':
         specifier: ~19.1.0
         version: 19.1.17
-      '@types/react-dom':
-        specifier: ~19.1.0
-        version: 19.1.11(@types/react@19.1.17)
       '@vitest/coverage-v8':
         specifier: ^4.1.12
         version: 4.1.12(vitest@4.1.12)
@@ -1055,9 +1016,6 @@ importers:
       react:
         specifier: 19.2.0
         version: 19.2.0
-      react-dom:
-        specifier: 19.2.0
-        version: 19.2.0(react@19.2.0)
       tsc-alias:
         specifier: ^1.8.16
         version: 1.8.17
@@ -1509,9 +1467,6 @@ importers:
       '@vitest/coverage-v8':
         specifier: 4.1.12
         version: 4.1.12(vitest@4.1.12)
-      '@xmtp/node-sdk':
-        specifier: ^4.5.0
-        version: 4.6.0
       eslint:
         specifier: ^9.36.0
         version: 9.39.5(jiti@2.7.0)
@@ -3823,13 +3778,16 @@ packages:
   '@chainsafe/libp2p-gossipsub@13.0.0':
     resolution: {integrity: sha512-2q+v429uZjMl6N3d+j9QCMj8YO0aiYvLSN1t0aTdpMXQHCHLJaaT9PtNn845B1Li7/uZjYESmikgVt8r7keH0w==}
     engines: {npm: '>=8.7.0'}
+    deprecated: Replaced by @libp2p/gossipsub
 
   '@chainsafe/libp2p-noise@15.1.2':
     resolution: {integrity: sha512-o6mqsAbaCBucgdLOOHtkwtGVL1c8RLKhlTnHQY+leazY+thiE1Sm6qPCwsTHKQnWii1q5hDVI2Q0l9QgYi5v4Q==}
     engines: {node: '>=16.0.0', npm: '>=7.0.0'}
+    deprecated: Replaced by @libp2p/noise
 
   '@chainsafe/libp2p-yamux@6.0.2':
     resolution: {integrity: sha512-S5OkLHqYhEVMQQ4BTgnRANEIbGTQhaC23glCgBwGdeoTRtMpIozwDiPfljFLCm0RYWdCRJw9oFztO95KUHjptA==}
+    deprecated: Replaced by @libp2p/yamux
 
   '@chainsafe/netmask@2.0.0':
     resolution: {integrity: sha512-I3Z+6SWUoaljh3TBzCnCxjlUyN8tA+NAk5L6m9IxvCf1BENQTePzPMis97CoN/iMW1St3WN+AWCCRp+TTBRiDg==}
@@ -6795,21 +6753,6 @@ packages:
     resolution: {integrity: sha512-zIcONa+hVtVSSep9UT3jZ5rizo2BsxgyDYU7WFD5eICBE7no3881HGeb/QkGfsJs6JTkY1aQhT7rIPC7e+0nnA==}
     engines: {node: '>=14', npm: '>=6', yarn: '>=1'}
 
-  '@testing-library/react@16.3.2':
-    resolution: {integrity: sha512-XU5/SytQM+ykqMnAnvB2umaJNIOsLF3PVv//1Ew4CTcpz0/BRyy/af40qqrt7SjKpDdT1saBMc42CUok5gaw+g==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      '@testing-library/dom': ^10.0.0
-      '@types/react': ^18.0.0 || ^19.0.0
-      '@types/react-dom': ^18.0.0 || ^19.0.0
-      react: 19.2.0
-      react-dom: 19.2.0
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      '@types/react-dom':
-        optional: true
-
   '@testing-library/user-event@14.6.1':
     resolution: {integrity: sha512-vq7fv0rnt+QTXgPxr5Hjc210p6YKq2kmdziLgnsZGgLJ9e6VAShx1pACLuRjd/AS/sr7phAR58OIIpf0LlmQNw==}
     engines: {node: '>=12', npm: '>=6'}
@@ -6850,9 +6793,6 @@ packages:
 
   '@types/aria-query@5.0.4':
     resolution: {integrity: sha512-rfT93uj5s0PRL7EzccGMs3brplhcrghnDoV26NqKhCAS1hVo+WdNsPvE/yb6ilfr5hi2MEk6d5EWJTKdxg8jVw==}
-
-  '@types/aws-lambda@8.10.164':
-    resolution: {integrity: sha512-XOnrazWcOd6yWPnR7DxqCBPPYciDjHq+NN8LPwwqBCJNXLyPJgKo47fZpJ113+oyAn9Zti0Cf6H4k6yPcE3WFg==}
 
   '@types/babel__core@7.20.5':
     resolution: {integrity: sha512-qoQprZvz5wQFJwMDqeseRXWv3rqMvhgpbXFfVyWhbx9X47POIA6i/+dXefEmZKoAgOaTdaIgNSMqMIU61yRyzA==}
@@ -7546,32 +7486,18 @@ packages:
       viem:
         optional: true
 
-  '@xmtp/content-type-group-updated@2.0.3':
-    resolution: {integrity: sha512-X4h8KBZftFUGA0Zr/im22E52oDdI/krO8Ulh+PcZVvSBhr7Unj4zaDKWkNKQKylwiIcuCi6/tqf3iqfuptw9nw==}
-
   '@xmtp/content-type-primitives@2.0.3':
     resolution: {integrity: sha512-JOTaNHhcqNO1uAZV9wE8TLEtEgMApuzuoAKMuMRXsKXfAb86G7Pe84moVsr20r7VaIqDjhDlzPw1GYYs7DMODw==}
 
   '@xmtp/content-type-primitives@3.0.0':
     resolution: {integrity: sha512-gxK6+k0ywOz39LFJjrUF3fOXWXR3aAmIkF7e0rFz7c27izDimZC5E2oja9iz/CYyzDS6lf9Pm31qRcGTMSYaHg==}
 
-  '@xmtp/content-type-text@2.0.2':
-    resolution: {integrity: sha512-nlRufOYPrG5sNbruNPCsb6Qk9/jmJ5lMooPsZEo4Dbwda/2S4bSvrrIncT6if7M2SCha3hxtlgJlFGeTtHy4gQ==}
-
   '@xmtp/node-bindings@1.11.0':
     resolution: {integrity: sha512-10uuI7OKtfuDah/bjw2mR8ABEtZ4OfZekN3YWy0rZvIyz23pcO+tjhfVmmy3wZCuOgkrFOi3e6eAKYcwTM7uJg==}
     engines: {node: '>=22'}
 
-  '@xmtp/node-bindings@1.6.8':
-    resolution: {integrity: sha512-2yZvemWzzkG3Z5rDZSXDhoIhqOaMR7fdNiWyVxXdAfmTL73lyWQMl+J/kJfvXMmLnWcp9get9zqZZnVj1lnQCg==}
-    engines: {node: '>=22'}
-
   '@xmtp/node-bindings@1.8.0':
     resolution: {integrity: sha512-dyppg1pQNsEdGH13RfsbkbXdnUdjufak6ea1YahjCROgmaJClDpMHcMcSfMzoJzASanU58MwEdCgYUF638NKgw==}
-    engines: {node: '>=22'}
-
-  '@xmtp/node-sdk@4.6.0':
-    resolution: {integrity: sha512-Be3CWSGu8wFk0vbjVVQStFKQhSGzmwdMJbvWqDtfn1A5BlBJ+i2RIuE1joyUiVqzna46FdKOxCzd7ReMtymw1Q==}
     engines: {node: '>=22'}
 
   '@xmtp/node-sdk@6.1.0':
@@ -20323,16 +20249,6 @@ snapshots:
       picocolors: 1.1.1
       redent: 3.0.0
 
-  '@testing-library/react@16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
-    dependencies:
-      '@babel/runtime': 7.29.7
-      '@testing-library/dom': 10.4.1
-      react: 19.2.0
-      react-dom: 19.2.0(react@19.2.0)
-    optionalDependencies:
-      '@types/react': 19.1.17
-      '@types/react-dom': 19.1.11(@types/react@19.1.17)
-
   '@testing-library/user-event@14.6.1(@testing-library/dom@10.4.1)':
     dependencies:
       '@testing-library/dom': 10.4.1
@@ -20372,8 +20288,6 @@ snapshots:
       '@types/node': 22.19.20
 
   '@types/aria-query@5.0.4': {}
-
-  '@types/aws-lambda@8.10.164': {}
 
   '@types/babel__core@7.20.5':
     dependencies:
@@ -21754,11 +21668,6 @@ snapshots:
     optionalDependencies:
       viem: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
 
-  '@xmtp/content-type-group-updated@2.0.3':
-    dependencies:
-      '@xmtp/content-type-primitives': 2.0.3
-      '@xmtp/proto': 3.78.0
-
   '@xmtp/content-type-primitives@2.0.3':
     dependencies:
       '@xmtp/proto': 3.78.0
@@ -21767,22 +21676,9 @@ snapshots:
     dependencies:
       '@xmtp/node-bindings': 1.8.0
 
-  '@xmtp/content-type-text@2.0.2':
-    dependencies:
-      '@xmtp/content-type-primitives': 2.0.3
-
   '@xmtp/node-bindings@1.11.0': {}
 
-  '@xmtp/node-bindings@1.6.8': {}
-
   '@xmtp/node-bindings@1.8.0': {}
-
-  '@xmtp/node-sdk@4.6.0':
-    dependencies:
-      '@xmtp/content-type-group-updated': 2.0.3
-      '@xmtp/content-type-primitives': 2.0.3
-      '@xmtp/content-type-text': 2.0.2
-      '@xmtp/node-bindings': 1.6.8
 
   '@xmtp/node-sdk@6.1.0':
     dependencies:

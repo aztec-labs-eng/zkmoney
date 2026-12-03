@@ -48,15 +48,6 @@ export function run(
   return result;
 }
 
-export function noArgs(args: string[], command: string): void {
-  requireValue(args.length === 0, `usage: ${command}`);
-}
-
-export function buildRun(command: string, args: string[], cwd = root): void {
-  console.error(`$ ${command} ${args.join(' ')}`);
-  run(command, args, { cwd, inherit: true });
-}
-
 export function output(command: string, args: string[], cwd = root): string {
   return run(command, args, { cwd }).stdout.trim();
 }

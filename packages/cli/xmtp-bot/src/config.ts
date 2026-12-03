@@ -13,7 +13,6 @@ export const XMTP_ENVS = ["dev", "production", "local"] as const
 export type XmtpEnv = (typeof XMTP_ENVS)[number]
 
 export const NETWORKS = [Network.SANDBOX, Network.TESTNET] as const
-export type SupportedNetwork = (typeof NETWORKS)[number]
 
 /**
  * The effective oxide manifest after precedence. Four things in this package read the manifest —

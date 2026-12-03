@@ -77,20 +77,6 @@ const seedFields: readonly string[] = [
   'withdrawalFee',
 ] satisfies (keyof BridgeSeed)[];
 
-export type PinnedContract = { address: string; codeHash: string };
-
-export function pinnedContract(value: unknown, name: string): PinnedContract {
-  const pin = record(value, name);
-  requireValue(
-    Object.keys(pin).length === 2 && 'address' in pin && 'codeHash' in pin,
-    `${name} must contain address and codeHash`,
-  );
-  return {
-    address: stringField(pin.address, `${name}.address`, address),
-    codeHash: stringField(pin.codeHash, `${name}.codeHash`, bytes32),
-  };
-}
-
 export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));

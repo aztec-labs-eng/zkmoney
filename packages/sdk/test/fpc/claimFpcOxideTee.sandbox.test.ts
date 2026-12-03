@@ -414,7 +414,7 @@ describe("ClaimFPC × OxideToken TEE (sponsored paylink on the real token)", () 
       const registryContract = await registryServer.deployOidcKeyRegistryAndInitialize(
         GOOGLE_CLIENT_ID,
       )
-      const fixture = await generateZkJwtFixtureForCaller(userAddr.toString(), { persist: false })
+      const fixture = await generateZkJwtFixtureForCaller(userAddr.toString())
       await registerFixtureRegistryEntries({
         registryServer,
         contractService,

@@ -16,10 +16,6 @@ export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"
 
-export const LONG_TIMEOUT = 300_000 // 5 minutes for cross-PXE operations
-
-export const DEFAULT_MINT_AMOUNT = 1000000000000000000000000000n
-
 // ============ JWT Payload Types ============
 
 export interface JwtPayload {
@@ -89,29 +85,6 @@ export const createJwtPayload = (
   }
 }
 
-/**
- * Creates a second JWT payload for testing wrong-person claims
- */
-export const createSecondJwtPayload = (basePayload: JwtPayload): JwtPayload => ({
-  ...basePayload,
-  nonce: "69",
-  email: "goober@gmail.com",
-  name: "Goober",
-  family_name: "Goober",
-  given_name: "Goober",
-  sub: "123457890",
-})
-
-/**
- * Creates a third JWT payload (same sub as first, different email)
- * Useful for testing email change scenarios
- */
-export const createThirdJwtPayload = (basePayload: JwtPayload, nonce?: string): JwtPayload => ({
-  ...basePayload,
-  nonce: nonce ?? "69",
-  email: "goober@gmail.com",
-})
-
 // ============ JWT Mocking Setup ============
 
 export interface JwtMockingResult {
@@ -155,13 +128,4 @@ export const setupJwtMocking = (
   })
 
   return { jwt, keyPairs, jwks, restoreFetch }
-}
-
-/**
- * Generates multiple JWT tokens from payloads using the same signing key
- * Useful when tests need multiple JWTs with different payloads
- */
-export const generateMultipleJwts = (payloads: JwtPayload[], keyPairs: KeyPair[]): string[] => {
-  const signingKeyPair = keyPairs[0]!
-  return payloads.map((payload) => generateJwt(payload, signingKeyPair))
 }

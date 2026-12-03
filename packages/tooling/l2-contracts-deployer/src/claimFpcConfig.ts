@@ -23,7 +23,6 @@
  * Every rail is deploy-time immutable — changing one means a new FPC.
  */
 import { createHash } from "crypto"
-import { readFileSync } from "node:fs"
 import { KMSClient, GetPublicKeyCommand } from "@aws-sdk/client-kms"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
@@ -640,20 +639,6 @@ async function kmsPublicKey(keyArn: string): Promise<Hex> {
     throw new Error(`KMS key ${keyArn}: SPKI is not an uncompressed secp256k1 point`)
   }
   return `0x04${spki.subarray(spki.length - 64).toString("hex")}` as Hex
-}
-
-export function readEnvValue(file: string, key: string): string | undefined {
-  try {
-    const line = readFileSync(file, "utf8")
-      .split("\n")
-      .find((l) => l.startsWith(`${key}=`))
-    return line
-      ?.slice(key.length + 1)
-      .trim()
-      .replace(/^"|"$/g, "")
-  } catch {
-    return undefined
-  }
 }
 
 /**

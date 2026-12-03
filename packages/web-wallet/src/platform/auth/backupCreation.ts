@@ -2,8 +2,6 @@ import type { BackupPasskeyRefusal } from "@obsidion/front-core"
 import {
   BackupPasskeyRefusedError,
   type BackupPasskeyCreation,
-  type CeremonyObserver,
-  type PasskeyCeremony,
   type runBackupPasskeyCreation,
   type runExistingBackupAssertion,
 } from "@obsidion/passkey-web"
@@ -22,15 +20,6 @@ export type BackupCreationDriver = typeof runBackupPasskeyCreation
  * `runExistingBackupAssertion` in production, a fake in tests.
  */
 export type ExistingBackupDriver = typeof runExistingBackupAssertion
-
-/**
- * Runs one add attempt and reports it once it settles. It hands `run` the ceremony to create on
- * and the observer to pass to the driver, so a refusal or a passkey whose response failed to
- * decode is still described.
- */
-export type BackupAddTracker = <T>(
-  run: (ceremony: PasskeyCeremony, observe: CeremonyObserver) => Promise<T>,
-) => Promise<T>
 
 /** A security key refused the backup passkey for want of PRF, which a phone's passkey has. */
 export const securityKeyWithoutPrf = (error: unknown): boolean =>

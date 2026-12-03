@@ -76,7 +76,6 @@ export const manifestEnvelopeSchema = z.strictObject({
 })
 
 export type ManifestEnvelope = z.infer<typeof manifestEnvelopeSchema>
-export type ManifestEnvelopeEntry = z.infer<typeof envelopeEntry>
 
 export function parseManifestEnvelope(value: unknown): ManifestEnvelope {
   const result = manifestEnvelopeSchema.safeParse(value)

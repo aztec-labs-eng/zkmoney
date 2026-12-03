@@ -45,9 +45,6 @@ export const NETWORK = "0x00000000000000000000000000000000000000e1"
 /** The deposit fee every row charges and the cap on one sweep, raw DAI. */
 export const FEE = 10n ** 17n
 export const CAP = 10n ** 24n
-export const DEPOSIT = 1n
-export const REGISTRATION = 2n
-export const ADD_PASSKEY = 4n
 
 export const MSK = new Fr(7n)
 export const RECIPIENT = AztecAddress.fromBigIntUnsafe(0xbeefn)

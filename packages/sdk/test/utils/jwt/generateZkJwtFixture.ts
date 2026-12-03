@@ -10,7 +10,7 @@
  *   4. Pack {proof, public_inputs, vk_base64} into a fixture object.
  *
  * A test proves for its own caller as it runs: the proof stays in this process's memory, so no test writes anything
- * another reads. Only regenerateZkJwtFixture, run by hand, rewrites the committed test/fixtures/zkjwt/fixture.json.
+ * another reads.
  *
  * The helper installs a global fetch interceptor (setupJwtMocking) so that
  * PublicKeyRegistry resolves to the test JWKS — the same JWKS callers can then
@@ -18,7 +18,7 @@
  * calling restoreFetch() in afterAll.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs"
+import { readFileSync } from "fs"
 import { createHash } from "crypto"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -39,8 +39,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 const SDK_ROOT = resolve(__dirname, "../../..")
 /** Extracted from `packages/contracts/pinned/` by `pnpm build-contracts`. */
 const CIRCUIT_PATH = resolve(SDK_ROOT, "../contracts/src/artifacts/target/zkJWT/zkJWT.json")
-const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
-const ZKJWT_PUBLIC_INPUT_COUNT = 7
 /** bb.js has hung in `Barretenberg.new` and `getVerificationKey`; a hung prove fails the test. */
 const PROVE_TIMEOUT_MS = 10 * 60_000
 
@@ -84,30 +82,18 @@ async function buildJwtInputForCaller(callerHex: string, iatSeconds: number): Pr
  * Prove the zkJWT circuit for `callerHex` and pack proof/public_inputs/vk into
  * a fixture object.
  *
- * @param iatSeconds  JWT `iat` to embed (defaults to now). Backdate it past
- *                    PaylinkEmail's IAT_ALLOWED_DELAY to exercise the claim
+ * @param iatSeconds  JWT `iat` to embed (defaults to the start of today, UTC). Backdate
+ *                    it past PaylinkEmail's IAT_ALLOWED_DELAY to exercise the claim
  *                    freshness gate.
- * @param persist     When true the fixture is also written to the committed
- *                    fixture.json (regenerateZkJwtFixture, by hand). A test never
- *                    passes it.
  */
 export async function generateZkJwtFixtureForCaller(
   callerHex: string,
-  opts: { iatSeconds?: number; persist?: boolean } = {},
-): Promise<ZkJwtFixture> {
-  return proveForCaller(callerHex, opts)
-}
-
-async function proveForCaller(
-  callerHex: string,
-  { iatSeconds, persist = false }: { iatSeconds?: number; persist?: boolean },
+  { iatSeconds }: { iatSeconds?: number } = {},
 ): Promise<ZkJwtFixture> {
   const iat = iatSeconds ?? todaysIat()
   const key = `${normalizeCaller(callerHex)}:${iat}`
   if (!proofs.has(key)) proofs.set(key, proveWithDeadline(callerHex, iat))
-  const fixture = await proofs.get(key)!
-  if (persist) writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2))
-  return fixture
+  return proofs.get(key)!
 }
 
 async function proveWithDeadline(callerHex: string, iat: number): Promise<ZkJwtFixture> {
@@ -154,52 +140,4 @@ async function prove(callerHex: string, iat: number): Promise<ZkJwtFixture> {
     public_inputs: publicInputs,
     vk_base64: Buffer.from(vkBytes).toString("base64"),
   }
-}
-
-/** Regenerate the committed `test/fixtures/zkjwt/fixture.json` bound to `callerHex`: by hand, never from a test. */
-export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFixture> {
-  return generateZkJwtFixtureForCaller(callerHex, { persist: true })
-}
-
-// A committed fixture's `iat` (public_inputs[4]) is frozen at generation time.
-// PaylinkEmail::claim now rejects proofs whose iat is older than IAT_ALLOWED_DELAY
-// (2 weeks), so a stale committed fixture fails every *successful*-claim test.
-// Regenerate once the fixture ages past this threshold — kept well under the
-// 2-week gate to leave margin for the sandbox clock drift + test-run duration.
-const FIXTURE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
-
-/**
- * Returns a fixture whose `public_inputs[0]` equals `callerHex` AND whose `iat`
- * is fresh enough to pass PaylinkEmail's on-chain freshness gate: the committed
- * fixture when it is one, else a proof made now (proveForCaller).
- */
-export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
-  return ensureUnlocked(callerHex)
-}
-
-async function ensureUnlocked(callerHex: string): Promise<ZkJwtFixture> {
-  const want = normalizeCaller(callerHex)
-  if (existsSync(FIXTURE_PATH)) {
-    const existing = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as ZkJwtFixture
-    if (existing.public_inputs.length !== ZKJWT_PUBLIC_INPUT_COUNT) {
-      console.log(
-        `[zkJWT fixture] public input layout changed (have=${existing.public_inputs.length}, want=${ZKJWT_PUBLIC_INPUT_COUNT}); regenerating`,
-      )
-      return proveForCaller(callerHex, {})
-    }
-    const have = normalizeCaller(existing.public_inputs[0]!)
-    const iat = Number(BigInt(existing.public_inputs[4]!))
-    const ageSeconds = Math.floor(Date.now() / 1000) - iat
-    if (have === want && ageSeconds < FIXTURE_MAX_AGE_SECONDS) return existing
-    if (have !== want) {
-      console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
-    } else {
-      console.log(
-        `[zkJWT fixture] iat stale (age=${ageSeconds}s >= ${FIXTURE_MAX_AGE_SECONDS}s); regenerating`,
-      )
-    }
-  } else {
-    console.log(`[zkJWT fixture] no fixture on disk; generating for ${want}`)
-  }
-  return proveForCaller(callerHex, {})
 }
