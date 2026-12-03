@@ -110,7 +110,7 @@ res
 *grants*.json
 
 # obsidian
-docs/.obsidian/workspace.json
+docs/.obsidian/
 .vercel
 .env*
 !**/.env.example
