@@ -10,7 +10,6 @@ import {
   GradientHeroCard,
   GradientSpinner,
   Icon,
-  PillButton,
   TopNavIconButton,
   type IconName,
 } from "@obsidion/web-ds"
@@ -93,7 +92,12 @@ function DraftActions({ onLogOut }: { onLogOut: () => void }) {
         ariaLabel={copy.theme[next]}
         onClick={() => page.theme.set(next)}
       />
-      <PillButton size="md" icon="logout" label={copy.logOut} onClick={onLogOut} />
+      <TopNavIconButton
+        variant="outline"
+        icon="logout"
+        ariaLabel={copy.logOut}
+        onClick={onLogOut}
+      />
     </>,
     host,
   )
