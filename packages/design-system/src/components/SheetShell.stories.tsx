@@ -194,7 +194,7 @@ function PlaceChoices() {
         checked={place === "key"}
         onChange={setPlace}
         label="Security key"
-        description="A YubiKey 5 or newer. Some older keys can't hold a backup."
+        description="A YubiKey 5, Trezor or Ledger you plug in or tap"
       />
       <ChoiceCard
         name="place"

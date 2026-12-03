@@ -469,8 +469,8 @@ export const BACKUP_ADD_SHEET_COPY = {
   },
   // Proposed copy, pending review.
   phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },
-  // Proposed copy, pending review: reworded from "YubiKey 5 or newer."
-  key: { description: "A YubiKey 5 or newer. Some older keys can't hold a backup." },
+  /** The sign-up sheet's own line, so both sheets name the same keys. */
+  key: { description: SIGN_UP_SHEET_COPY.key.description },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,

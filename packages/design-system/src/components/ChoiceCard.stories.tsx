@@ -47,7 +47,7 @@ export const Unchecked: Story = {
     checked: false,
     onChange: () => {},
     label: "Security key",
-    description: "A YubiKey 5 or newer. Some older keys can't hold a backup.",
+    description: "A YubiKey 5, Trezor or Ledger you plug in or tap",
   },
 }
 
