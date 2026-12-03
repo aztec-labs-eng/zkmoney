@@ -144,7 +144,7 @@ const words = (text) => text.split(/\s+/).filter(Boolean).length
 
 /** The verdicts for a PR, given everything read about it. */
 export function evaluate(facts) {
-  const { pr, files, tree, markdown, claudeMd, parent, duplicates, reachesMain } = facts
+  const { pr, files, tree, markdown, claudeMd, parent, duplicates, siblings, reachesMain } = facts
   if (isLongLived(pr.base.ref))
     return [verdict("scope", null, `skipped: long-lived base \`${pr.base.ref}\``)]
   if (!reachesMain)
@@ -202,13 +202,40 @@ export function evaluate(facts) {
     ),
   )
 
+  // `gh stack link` needs two PRs, so a lone PR into main may stand outside a stack.
+  const lone = pr.base.ref === "main" && !siblings?.length
   rows.push(
     verdict(
       "stack",
-      pr.base.ref === "main" || Boolean(pr.stack),
-      pr.base.ref === "main" || pr.stack
-        ? `base ${pr.base.ref}`
-        : `the base \`${pr.base.ref}\` is an open PR's head, but the PR is not in a \`gh stack\``,
+      Boolean(pr.stack) || lone,
+      pr.stack
+        ? `in stack ${pr.stack.number}`
+        : lone
+        ? "a lone PR into main"
+        : "the PR is not in a `gh stack`",
+    ),
+  )
+  if (siblings === undefined)
+    rows.push(verdict("siblings", null, "no Linear parent to compare, or Linear unreachable"))
+  else {
+    const apart = siblings.filter((s) => !pr.stack || s.stackId !== pr.stack.id)
+    rows.push(
+      verdict(
+        "siblings",
+        !apart.length,
+        apart.length
+          ? `${apart.map((s) => `#${s.number}`).join(", ")} share ${parent} but not this PR's stack`
+          : `${siblings.length} open PR(s) under ${parent}, all in this stack`,
+      ),
+    )
+  }
+
+  const humans = pr.assignees.filter((a) => a.type !== "Bot" && !a.login.endsWith("[bot]"))
+  rows.push(
+    verdict(
+      "assignee",
+      pr.assignees.length > 0 && humans.length === pr.assignees.length,
+      pr.assignees.length ? pr.assignees.map((a) => a.login).join(", ") : "no assignee",
     ),
   )
 
@@ -263,22 +290,47 @@ function fileAt(repo, sha, path) {
 }
 
 /**
- * The Linear parent of an issue: its identifier, null when the issue has none or does not exist,
- * undefined when Linear cannot be read.
+ * An issue's Linear parent and that parent's children. The parent is null when the issue has none
+ * or does not exist, and undefined when Linear cannot be read.
  */
 async function linearParent(env, issue) {
-  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) return undefined
+  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) return {}
   try {
     const data = await linear(env)(
-      "query($id: String!) { issue(id: $id) { parent { identifier } } }",
+      `query($id: String!) {
+        issue(id: $id) { parent { identifier children(first: 250) { nodes { identifier } } } }
+      }`,
       { id: issue },
     )
-    return data.issue?.parent?.identifier ?? null
+    const parent = data.issue?.parent
+    return {
+      parent: parent?.identifier ?? null,
+      children: parent?.children.nodes.map((n) => n.identifier) ?? [],
+    }
   } catch (error) {
-    if (/not found/i.test(error.message)) return null
+    if (/not found/i.test(error.message)) return { parent: null, children: [] }
     console.error(`pr-policy: Linear read failed: ${error}`)
-    return undefined
+    return {}
   }
+}
+
+/** Other open PRs whose title ends with one of issues, each with its stack id. */
+function openPrsFor(repo, number, issues) {
+  const wanted = new Set(issues)
+  return gh(
+    "--paginate",
+    "--jq",
+    ".items[] | {number, title}",
+    `search/issues?per_page=100&q=${encodeURIComponent(`repo:${repo} is:pr is:open in:title ZKM`)}`,
+  )
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+    .filter((i) => i.number !== number && wanted.has(i.title.trim().match(TITLE_ISSUE)?.[1]))
+    .map((i) => ({
+      number: i.number,
+      stackId: ghJson(`repos/${repo}/pulls/${i.number}`).stack?.id,
+    }))
 }
 
 /** Other open or merged PRs whose title names issue. */
@@ -353,6 +405,14 @@ export async function gather(repo, number, env) {
       .map((f) => [f.filename, fileAt(repo, sha, f.filename) ?? ""]),
   )
   const issue = titleRule(pr.title).issue
+  const { parent, children } = issue ? await linearParent(env, issue) : {}
+  let siblings
+  if (parent)
+    try {
+      siblings = openPrsFor(repo, pr.number, children)
+    } catch (error) {
+      console.error(`pr-policy: sibling search failed: ${error.stderr ?? error}`)
+    }
   return {
     pr,
     reachesMain: true,
@@ -360,7 +420,8 @@ export async function gather(repo, number, env) {
     tree,
     markdown,
     claudeMd: fileAt(repo, sha, "CLAUDE.md") ?? "",
-    parent: issue ? await linearParent(env, issue) : undefined,
+    parent,
+    siblings,
     duplicates: issue ? duplicatePrs(repo, pr.number, issue) : undefined,
   }
 }
