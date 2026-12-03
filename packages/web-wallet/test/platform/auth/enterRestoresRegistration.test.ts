@@ -84,6 +84,7 @@ const TUPLE = {
   registrationSIPAFactory: `0x${"13".repeat(20)}`,
   forwardingTable: `0x${"14".repeat(20)}`,
   accountFactory: FACTORY,
+  l2Token: `0x${"0b".repeat(32)}`,
 }
 const ENV = {
   registry: TUPLE.registry as Address,
@@ -183,12 +184,29 @@ async function signedUp(
   const set = [root.pubkey, backup.pubkey]
   const derive = async (msk: Fr, keys: readonly string[]) =>
     msk.equals(root.secretKey) && keys.join() === set.join() ? ADDR : "0xbb"
+  /** The `SIPA` event the signup's broadcast sent the account, as its PXE holds it. */
+  const published = (intentHash: Hex) => ({
+    event: {
+      shared_secret_salt: BigInt(original.derivation.sharedSecretSalt),
+      resweepable: false,
+      intent_hash_hi: BigInt(intentHash) >> 128n,
+      intent_hash_lo: BigInt(intentHash) & ((1n << 128n) - 1n),
+    },
+  })
+  const events = [published(original.derivation.registration)]
   const wallet = {
     deriveAccountAddress: derive,
     createObsidionAccount: async () => account,
+    getPrivateEvents: async () => events,
+    // The PXE holds the token that sent the event.
+    pxe: {
+      getContractInstance: async () => ({ originalContractClassId: "0xc1a55" }),
+      getContractArtifact: async () => ({}),
+    },
+    node: {},
     networkId: "0xnet",
   }
-  return { ceremony, root, backup, owner, backupEntry, original, logs, wallet }
+  return { ceremony, root, backup, owner, backupEntry, original, logs, events, wallet }
 }
 
 /** A second browser, with nothing stored, signing in with `credentialId`, its L1 answering `oxideEnv`. */
@@ -196,6 +214,7 @@ async function signInWith(
   up: Awaited<ReturnType<typeof signedUp>>,
   credentialId: string,
   oxideEnv = async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+  discovery: () => Promise<unknown> = async () => ({}),
 ) {
   h.service = serviceOver(up.ceremony)
   openTestSession({ auth: h.service })
@@ -211,8 +230,26 @@ async function signInWith(
     recoveryLogs: up.logs,
   } as never
   return enterWithPasskey(up.wallet as never, browser, undefined, {
-    signIn: signInDeps,
-    contractService: {} as never,
+    signIn: {
+      get accounts() {
+        return signInDeps.accounts
+      },
+      get session() {
+        return signInDeps.session
+      },
+      handOff: signInDeps.handOff,
+      // The committed session's PXE SIPA discovery, set up by `discovery`.
+      commit: async (...args: Parameters<typeof signInDeps.commit>) => {
+        const committed = await signInDeps.commit(...args)
+        if (committed)
+          Object.defineProperty(committed.session, "sipaDiscovery", {
+            configurable: true,
+            value: () => ({ ready: discovery }),
+          })
+        return committed
+      },
+    },
+    contractService: { getArtifactForContract: async () => ({}) } as never,
     gate: gateFor().gate,
     tiers: masterKeyOnly(up.root.secretKey),
     chooser: true,
@@ -325,6 +362,67 @@ describe("a sign-in into an unfinished registration restores it from the account
     expect(result).toMatchObject({ recordTag: "alice" })
     expect(result.restored).toBeUndefined()
     expect(await loadRecords(result.session.registrations.view)).toEqual([])
+  })
+
+  it("a sign-in whose L1 selects another resolver operator today restores nothing, since no broadcast published that address", async () => {
+    const up = await signedUp()
+    const moved = { ...ENV, resolverOperator: `0x${"f8".repeat(20)}` as Address }
+    const result = await signInWith(up, up.root.credentialId, async () => ({
+      tuple: TUPLE,
+      env: moved,
+      publicClient,
+    }))
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    // Today's derivation lands elsewhere than the address the signup's broadcast published.
+    const today = await deriveRegistrationAddress(
+      {
+        masterSecret: up.root.secretKey,
+        l2Address: ADDR as Hex,
+        deriveRegistrationSipa: createRegistrationSipaDeriver({
+          publicClient,
+          env: moved,
+          tuple: TUPLE as never,
+        }),
+      },
+      up.owner,
+      composeWireNameHash("alice", ENV.ensDomain),
+      SIGNED_FEE,
+      up.original.derivation.sharedSecretSalt,
+    )
+    expect(today.derivation.sipaAddress).not.toBe(up.original.derivation.sipaAddress)
+    expect(result).toMatchObject({ recordTag: "alice" })
+    expect(result.restored).toBeUndefined()
+    expect(await loadRecords(result.session.registrations.view)).toEqual([])
+    expect(await result.session.sipaDeposits.get(today.derivation.sipaAddress)).toBeUndefined()
+  })
+
+  it("a sign-in whose PXE cannot set up its SIPA discovery restores nothing", async () => {
+    const up = await signedUp()
+    const result = await signInWith(
+      up,
+      up.root.credentialId,
+      async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+      async () => {
+        throw new Error("no sponsor sender")
+      },
+    )
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(result).toMatchObject({ recordTag: "alice" })
+    expect(result.restored).toBeUndefined()
+    expect(await loadRecords(result.session.registrations.view)).toEqual([])
+  })
+
+  it("a sign-in whose account holds no event of the record's broadcast restores nothing", async () => {
+    const up = await signedUp()
+    up.events.length = 0
+    const result = await signInWith(up, up.root.credentialId)
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(result).toMatchObject({ recordTag: "alice" })
+    expect(result.restored).toBeUndefined()
+    expect(await loadRecords(result.session.registrations.view)).toEqual([])
+    expect(
+      await result.session.sipaDeposits.get(up.original.derivation.sipaAddress),
+    ).toBeUndefined()
   })
 
   it("the deposit screen the sign-in enters on asks for it at the address its broadcast published", async () => {
