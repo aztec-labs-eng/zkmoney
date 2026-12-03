@@ -3,6 +3,7 @@ import { getAuthKeys } from "@obsidion/l1-contracts/account.js"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { expect, test } from "../support/test"
+import { homeScreen } from "../support/wallet"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -79,7 +80,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   await releaseWalletStores(page)
   await page.goto("/enter")
   await continueSignIn(page, 180_000)
-  await afterOnePrompt(page, page.getByText(/^(Balance|Main account)$/i), 180_000)
+  await afterOnePrompt(page, homeScreen(page), 180_000)
   await expect(page.getByText(`@${handle}`).first()).toBeVisible()
   expect(await readWalletKey(page, "webwallet.credentialId")).toBe(backupId)
 })

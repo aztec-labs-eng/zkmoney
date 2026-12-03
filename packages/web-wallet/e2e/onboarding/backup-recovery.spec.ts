@@ -11,7 +11,13 @@ import {
   wipeBrowserData,
 } from "../support/browser"
 import { onboard } from "../support/onboarding"
-import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../support/wallet"
+import {
+  depositIntoWallet,
+  homeScreen,
+  navigateTo,
+  pollBalance,
+  walletBalance,
+} from "../support/wallet"
 
 /**
  * A backup passkey opens its wallet on a browser that has never held it. The account adds a backup
@@ -21,7 +27,7 @@ import { depositIntoWallet, navigateTo, pollBalance, walletBalance } from "../su
  * tag its user handle names, opens the envelope from L1 and lands on the funds the rotation moved.
  */
 
-const home = (page: Page) => page.getByText(/^(Balance|Main account)$/i)
+const home = homeScreen
 
 /**
  * Press through the add, each step's own button as it shows, until the sheet says the account is
