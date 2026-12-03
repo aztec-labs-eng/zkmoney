@@ -69,6 +69,11 @@ describe("owedRegistration", () => {
       needsCheck: true,
     })
   })
+
+  it("hands a retired address to the pending step, which recovers and replaces it", () => {
+    const retired = { ...record, retiredAt: NOW_MS } as PendingRegistrationRecord
+    expect(owedRegistration(retired, reads)).toMatchObject({ needsCheck: true })
+  })
 })
 
 describe("selectDepositEntry", () => {
@@ -98,6 +103,7 @@ describe("selectDepositEntry", () => {
       { terms: terms({ paylinkFunded: true, paylinkId: "l" }) },
     ],
     ["a record past its deposit", { phase: "funded" }],
+    ["a retired address, which is recovered and replaced", { retiredAt: NOW_MS }],
   ])("keeps %s on the pending step before the wallet is entered", (_, over) => {
     expect(selectDepositEntry(null, { ...open, ...over } as PendingRegistrationRecord, false)).toBe(
       false,

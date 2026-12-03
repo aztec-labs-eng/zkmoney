@@ -22,7 +22,7 @@ export interface OwedRegistration {
   record: PendingRegistrationRecord
   /**
    * The registration needs attention the deposit screen cannot give: a stalled publish, a refund, a
-   * funded admission or a ticket sign-up. The pending step resolves it first. Paused registrations
+   * funded admission, a ticket sign-up or a retired address. The pending step resolves it first. Paused registrations
    * stay the deposit screen's, which shows its target paused.
    */
   needsCheck: boolean
@@ -47,6 +47,8 @@ export function owedRegistration(
   const needsCheck =
     // A link's claim funds a ticket signup: the pending step owns it.
     isTicketSignup(terms ?? undefined) ||
+    // A redeploy retired the address: the pending step recovers it and replaces it.
+    record.retiredAt !== undefined ||
     stalled ||
     // Only a funded record's admission asks for the check: the screen spots the deposit first.
     (admitted && record.phase === "funded") ||
@@ -57,16 +59,22 @@ export function owedRegistration(
 /**
  * The way into `record` is the deposit screen's sheet: it is the owed registration and needs no
  * check. Before the wallet is `entered` nothing is owed yet, so a record awaiting its deposit enters
- * it, and a check it needs shows there. A ticket sign-up's link funds it on the pending step, which
- * resolves every other open record too.
+ * it, and a check it needs shows there. A ticket sign-up's link funds it on the pending step, and a
+ * retired address is recovered and replaced there. The pending step resolves every other open
+ * record too.
  */
 export function selectDepositEntry(
   owed: OwedRegistration | null,
-  record: Pick<PendingRegistrationRecord, "sipaAddress" | "phase" | "terms"> | null,
+  record: Pick<PendingRegistrationRecord, "sipaAddress" | "phase" | "terms" | "retiredAt"> | null,
   entered: boolean,
 ): boolean {
   if (record === null) return false
-  if (!entered) return record.phase === "awaiting_deposit" && !isTicketSignup(record.terms)
+  if (!entered)
+    return (
+      record.phase === "awaiting_deposit" &&
+      !isTicketSignup(record.terms) &&
+      record.retiredAt === undefined
+    )
   return (
     owed?.needsCheck === false &&
     owed.record.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
