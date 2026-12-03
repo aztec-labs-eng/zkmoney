@@ -1,4 +1,4 @@
-import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
@@ -224,7 +224,7 @@ export function macCopyMayBeWrong(
   if (env.posture !== "laptop" || env.osFamily !== "macos") return false
   if (answer?.attachment === "cross-platform" && env.labelTrusted) return false
   const made = answer?.recordAaguid?.toLowerCase()
-  return !made || made === ZERO_AAGUID || made === APPLE_ICLOUD_AAGUID
+  return !made || made === ZERO_AAGUID || APPLE_ICLOUD_AAGUIDS.includes(made)
 }
 
 /** The live browser's answer. */

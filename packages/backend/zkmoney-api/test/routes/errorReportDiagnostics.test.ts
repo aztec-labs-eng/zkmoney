@@ -54,7 +54,7 @@ const post = (body: unknown, path = "/error-reports") =>
   })
 
 const IPHONE =
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
 const ICLOUD = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 
 type SnapshotInput = Parameters<typeof passkeyDiagnosticsFor>[0]
