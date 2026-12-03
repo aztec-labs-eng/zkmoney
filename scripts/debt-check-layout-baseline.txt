@@ -280,6 +280,7 @@ logic ui/requests/receivedRequestCount.ts  # AZT-371
 outside ActiveTabGate/ActiveTabGate.copy.ts  # ZKM-1668
 outside ActiveTabGate/ActiveTabGate.tsx  # ZKM-1668
 outside App.tsx  # ZKM-1668
+outside BootGate.copy.ts  # ZKM-1668
 outside BootGate.tsx  # ZKM-1668
 outside boot.tsx  # ZKM-1668
 outside bootWarmup.ts  # ZKM-1668
@@ -291,6 +292,7 @@ outside config/oxideTuple.ts  # ZKM-1668
 outside config/profilePolicy.ts  # ZKM-1668
 outside config/profilePrefetch.ts  # ZKM-1668
 outside config/walletFeatures.ts  # ZKM-1668
+outside desktopSettings/DesktopSettingsScreen.copy.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
 outside desktopSettings/index.tsx  # ZKM-1668
 outside desktopSettings/state.ts  # ZKM-1668
@@ -306,6 +308,7 @@ outside lib/passkeyTelemetry.ts  # ZKM-1668
 outside lib/provingDevice.ts  # ZKM-1668
 outside lib/trafficSource.ts  # ZKM-1668
 outside lib/txTimingAnalytics.ts  # ZKM-1668
+outside main.copy.ts  # ZKM-1668
 outside main.tsx  # ZKM-1668
 outside profiling/ProfilePanel.copy.ts  # ZKM-1668
 outside profiling/ProfilePanel.tsx  # ZKM-1668
