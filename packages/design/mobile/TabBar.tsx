@@ -51,9 +51,9 @@ export function TabBar<K extends string>({
   const [provenance, setProvenance] = useState(0)
   const label = { tabBarItemTitleFontFamily: type.nav.fontFamily }
   const item: TabsScreenItemAppearanceIOS = { normal: label, selected: label }
-  // iOS lays a page under the bar and gives it the bar as its safe area, and keeps the bar's height there while the
-  // bar is hidden, so a page under a hidden bar takes the screen's safe area. Android lays it under the bar too, and
-  // only its own SafeAreaView knows the bar's height, so it stops the page above it.
+  // iOS lays a page under the bar and gives it the bar as its safe area. From iOS 27 it keeps the bar's height there
+  // while the bar is hidden, so a page under a hidden bar takes the screen's safe area. Android lays it under the bar
+  // too, and only its own SafeAreaView knows the bar's height, so it stops the page above it.
   const page = (content: ReactNode) =>
     Platform.OS === "ios" ? (
       <SafeAreaProvider>
