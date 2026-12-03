@@ -1198,7 +1198,7 @@ describe("the phone's platform-authenticator answer", () => {
       const other = phone({ platformAuthenticator: read })
       await settle()
       await succeed(other)
-      expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 18 })
+      expect(other.sent[0]).toMatchObject({ device_class: "phone", os: "ios", os_major: 26 })
       expect(other.sent[0]).not.toHaveProperty("platform_authenticator")
     }
   })
@@ -1895,7 +1895,7 @@ describe("never in the way", () => {
       expect.objectContaining({
         device_class: "phone",
         os: "ios",
-        os_major: 18,
+        os_major: 26,
         browser: "safari",
         browser_major: 26,
       }),

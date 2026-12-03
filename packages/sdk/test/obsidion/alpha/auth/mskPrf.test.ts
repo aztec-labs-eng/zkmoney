@@ -66,6 +66,7 @@ describe("pickPrfSlot", () => {
   it("iCloud, Apple iCloud AAGUID, recognized security keys, and 1Password → first", () => {
     expect(pickPrfSlot("00000000-0000-0000-0000-000000000000")).toBe("first")
     expect(pickPrfSlot("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")).toBe("first")
+    expect(pickPrfSlot("f24a8e70-d0d3-f82c-2937-32523cc4de5a")).toBe("first") // iCloud on iOS 27.3
     expect(pickPrfSlot("cb69481e-8ff7-4039-93ec-0a2729a154a8")).toBe("first") // YubiKey 5 USB-A
     expect(pickPrfSlot("fa2b99dc-9e39-4257-8f92-4a30d23c4118")).toBe("first") // YubiKey 5 series
     expect(pickPrfSlot("d7781e5d-e353-46aa-afe2-3ca49f13332a")).toBe("first") // YubiKey 5 NFC (empirically proven)
@@ -183,6 +184,7 @@ describe("golden-fixture parity", () => {
     const accepted = [
       "00000000-0000-0000-0000-000000000000",
       "fbfc3007-154e-4ecc-8c0b-6e020557d7bd",
+      "f24a8e70-d0d3-f82c-2937-32523cc4de5a",
       ONEPASSWORD_AAGUID,
       GPM_AAGUID,
       ...SECURITY_KEY_AAGUIDS,

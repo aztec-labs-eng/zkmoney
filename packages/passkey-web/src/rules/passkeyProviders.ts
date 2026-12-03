@@ -1,5 +1,5 @@
 import {
-  APPLE_ICLOUD_AAGUID,
+  APPLE_ICLOUD_AAGUIDS,
   GPM_AAGUID,
   LEDGER_AAGUIDS,
   LEDGER_FLEX_AAGUID,
@@ -39,9 +39,12 @@ import type { PasskeyProvider } from "../telemetry/passkeyTelemetryVocabulary.js
  * every security key's, so refusing a missing id would refuse two of the providers we support. The
  * id is self-reported under `attestation: "none"` and is steering, never a security control; the
  * backup, PRF and route gates are what actually defend the account.
+ *
+ * iCloud Keychain counts under each of its ids: iOS 27.3 reports a new one for the same store, and
+ * older and newer devices must both keep working.
  */
 export const PASSKEY_MANAGER_AAGUIDS: ReadonlySet<string> = new Set([
-  APPLE_ICLOUD_AAGUID,
+  ...APPLE_ICLOUD_AAGUIDS,
   GPM_AAGUID,
   ONEPASSWORD_AAGUID,
 ])
@@ -76,7 +79,12 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   "adce0002-35bc-c60a-648b-0b25f1f05503": { name: "Chrome", slug: "chrome_profile" },
   // Chromium's profile store on any build without Google branding, named for the commonest one.
   "b5397666-4885-aa6b-cebf-e52262a439a2": { name: "Brave", slug: "other" },
-  [APPLE_ICLOUD_AAGUID]: { name: "iCloud Keychain", slug: "icloud_keychain" },
+  ...Object.fromEntries(
+    APPLE_ICLOUD_AAGUIDS.map((id) => [
+      id,
+      { name: "iCloud Keychain", slug: "icloud_keychain" as const },
+    ]),
+  ),
   "dd4ec289-e01d-41c9-bb89-70fa845d4bf2": {
     name: "iCloud Keychain (managed)",
     slug: "icloud_keychain",
@@ -252,7 +260,7 @@ export function providerAllowed(
 
 /** The ids each manager a laptop may create on reports. */
 export const LOCAL_MANAGER_AAGUIDS: Readonly<Record<LocalManager, readonly string[]>> = {
-  "apple": [APPLE_ICLOUD_AAGUID],
+  "apple": APPLE_ICLOUD_AAGUIDS,
   "gpm": [GPM_AAGUID],
   "windows_hello": WINDOWS_HELLO_AAGUIDS,
   "1password": [ONEPASSWORD_AAGUID],

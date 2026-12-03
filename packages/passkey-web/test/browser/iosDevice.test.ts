@@ -75,7 +75,7 @@ const iPads = Object.entries(IPADS)
 describe("an iPhone in its normal mode", () => {
   it("is a phone on iOS, with the phone's own steering", () => {
     expect(classifyDevicePosture(IPHONE)).toBe("phone")
-    expect(parseUserAgent(IPHONE)).toMatchObject({ osFamily: "ios", osVersionReported: "18.7" })
+    expect(parseUserAgent(IPHONE)).toMatchObject({ osFamily: "ios", osVersionReported: "26.4" })
     expect(steering(IPHONE)).toEqual({
       posture: "phone",
       requested: undefined,
@@ -111,7 +111,7 @@ describe("an iPad", () => {
     ["Safari, desktop mode", "26.4"],
     ["Chrome, desktop mode", "unknown"],
     ["Firefox, desktop mode with FxiOS", "unknown"],
-    ["Safari, mobile mode", "18.7"],
+    ["Safari, mobile mode", "26.4"],
   ])("in %s reports iOS %s", (name, version) => {
     expect(parseUserAgent(IPADS[name]!).osVersionReported).toBe(version)
   })
@@ -127,7 +127,10 @@ describe("an iPad", () => {
       ...IPADS["Safari, desktop mode"]!,
       userAgent: IPADS["Safari, desktop mode"]!.userAgent.replace("26.4", "18.3"),
     }
-    const iphone = { ...IPHONE, userAgent: IPHONE.userAgent.replace("18_7", "18_3") }
+    const iphone = {
+      ...IPHONE,
+      userAgent: IPHONE.userAgent.replace("18_7", "18_3").replace("26.4", "18.3"),
+    }
     expect(iosBelowFloor(parseUserAgent(ipad))).toBe(true)
     expect(iosBelowFloor(parseUserAgent(iphone))).toBe(true)
   })

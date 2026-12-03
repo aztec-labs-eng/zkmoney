@@ -29,7 +29,7 @@ import { timerClock } from "../support/clock.js"
 import { installCredentials } from "../support/extensionWrappers.js"
 
 const IPHONE_27_3 =
-  "Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1"
 /** An iPad, or an iPhone asking for the desktop site, on iOS 27.3: a Mac's string and touch points. */
 const IPAD_DESKTOP_27_3 =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15"
