@@ -320,6 +320,8 @@ export type CeremonyRequest = {
   /** The tag's account and the keys it installed, as the auth service names them. */
   account?: object
   credentialId?: string
+  /** The credentials a tag's credential list names, for a sign-up L1 does not hold yet. */
+  credentialIds?: readonly string[]
   chosen?: boolean
   discover?: boolean
   chooser?: boolean
@@ -347,6 +349,7 @@ export interface CeremonyAuth<
   recoverFromCache(options?: { restore?: boolean }): Promise<R | undefined>
   beginRecovery(request: {
     credentialId?: string
+    credentialIds?: readonly string[]
     discover?: boolean
     chosen?: boolean
     signal?: AbortSignal
@@ -382,6 +385,7 @@ export async function resolveKeySource<R extends RecoveredKey>(
 
 /** Whether the key this session holds is the credential `request` names, or any key when it names none. */
 function heldKeyAnswers(cached: RecoveredKey, request: CeremonyRequest): boolean {
+  if (request.credentialIds) return request.credentialIds.includes(cached.credentialId)
   return !request.credentialId || cached.credentialId === request.credentialId
 }
 
@@ -405,6 +409,7 @@ async function ceremonyFor<R extends RecoveredKey, B extends R | UnsettledKey<R>
     ? await auth.adoptAccountPasskey({ ...request.account, ...cancel })
     : await auth.beginRecovery({
         credentialId: request.credentialId,
+        ...(request.credentialIds ? { credentialIds: request.credentialIds } : {}),
         ...(request.chosen ? { chosen: true } : {}),
         ...cancel,
       })

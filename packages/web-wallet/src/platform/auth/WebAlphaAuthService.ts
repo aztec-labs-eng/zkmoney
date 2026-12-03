@@ -131,6 +131,8 @@ async function answeredInTime<T>(probe: Promise<T>, fallback: T): Promise<T> {
  */
 export type RecoverPasskeyRequest = {
   credentialId?: string
+  /** The credentials a tag's credential list names: the sheet is held to them, with no record to steer it. */
+  credentialIds?: readonly string[]
   discover?: boolean
   signal?: AbortSignal
   own?: PasskeyRequestScope
@@ -1695,21 +1697,25 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     // A recorded passkey is named to the authenticator, so the browser never asks the user to pick
     // one. A discoverable request, and a fresh device (no record), leave the list open, so the
     // browser's sheet offers every passkey for the relying party.
-    const rootId = asked?.discover
-      ? undefined
-      : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
+    const listed = asked?.credentialIds
+    const rootId =
+      asked?.discover || listed
+        ? undefined
+        : asked?.credentialId ?? (await this.identityMap.getOpeningRecord())?.credentialId
+    const named = listed ?? (rootId ? [rootId] : [])
     // The record for that credential, when this browser holds one: what it says about reaching the
     // authenticator is what steers the sheet. A credential this browser never saw sends nothing.
     const assertion = await this.assertForRecovery(posture, randomChallenge(), {
-      ...(rootId
-        ? { credentialIds: [rootId], ...(await this.reachOf(rootId, asked?.chosen)) }
-        : {}),
+      ...(named.length > 0 ? { credentialIds: [...named] } : {}),
+      ...(rootId ? await this.reachOf(rootId, asked?.chosen) : {}),
       signal: asked?.signal,
       own: asked?.own,
       phone: asked?.phone,
     })
-    // The sheet was held to the named credential; an answer from any other is not the session's.
-    if (rootId && assertion.credentialId !== rootId) throw new WalletError("passkey.unasked")
+    // The sheet was held to the named credentials; an answer from any other is not the session's.
+    if (named.length > 0 && !named.includes(assertion.credentialId)) {
+      throw new WalletError("passkey.unasked")
+    }
     const record = await this.openingRecord(assertion.credentialId)
     const steered = asked?.phone === true
     if (record?.backup) {

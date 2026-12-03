@@ -72,7 +72,8 @@ const createdPasskey = ({
 }): SignupPasskey => ({
   ...(created.aaguid && { aaguid: created.aaguid }),
   securityKey,
-  deviceBound: !created.backupEligible,
+  deviceBound: recordProtection({ securityKey, backupEligible: created.backupEligible })
+    .deviceBound,
 })
 
 /**

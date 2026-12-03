@@ -15,9 +15,11 @@ import {
   registrationAddressPublished,
   reservedUntil,
   selectPendingEntry,
+  selectSipaDeposit,
   ticketSignupFunding,
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
+import { selectRegistrationAddressWithheld } from "@obsidion/wallet-features/registration/registrationAddress"
 import { Network, WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import { errorMessage } from "../../../errors/catalog"
@@ -444,6 +446,17 @@ export function OnboardingScreen({
     openPending && !mock && record && canManualRegistrationSweep(record)
       ? (record.sipaAddress as Address)
       : null,
+  )
+  // Until its broadcast lands, a withheld address is offered nowhere.
+  const addressWithheld = useStore(
+    rendered.sipaDeposits.view,
+    (set) =>
+      !!record &&
+      selectRegistrationAddressWithheld(
+        record,
+        selectSipaDeposit(set, record.sipaAddress),
+        set.loaded,
+      ),
   )
   // The preview seeds what the address holds, so its panel, celebration and title agree.
   const depositSeen = mock ? mock.received ?? 0n : watchedDeposit.balance
@@ -1090,6 +1103,7 @@ export function OnboardingScreen({
               ? {
                   address: record.sipaAddress as Address,
                   publishing: !registrationAddressPublished(record),
+                  withheld: addressWithheld,
                   token: record.depositToken as Address,
                   chainId: record.l1ChainId,
                   chainLabel,
@@ -1141,8 +1155,12 @@ export function OnboardingScreen({
               )}
               {(quoteMismatch || replaceUnfunded || depositAdmitted || needsRefund) && record && (
                 <section aria-label={copy.existing.label}>
-                  <p>{copy.existing.address}</p>
-                  <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
+                  {!addressWithheld && (
+                    <>
+                      <p>{copy.existing.address}</p>
+                      <code style={{ overflowWrap: "anywhere" }}>{record.sipaAddress}</code>
+                    </>
+                  )}
                   {depositSeenAny && (
                     <p>
                       {copy.existing.detected}{" "}

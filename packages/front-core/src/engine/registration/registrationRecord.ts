@@ -67,7 +67,10 @@ export interface PendingRegistrationRecord {
   beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
-  /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
+  /**
+   * Whether the initial broadcast to relayers was sent: set once the node took it, before it lands.
+   * Whether it landed is the address's broadcast job in `sipaDeposits`.
+   */
   broadcast: boolean
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number

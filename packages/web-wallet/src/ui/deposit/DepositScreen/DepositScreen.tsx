@@ -311,6 +311,8 @@ function DepositScreenBody({
   const generating = !!handedOut.running || heldBack
   const capped = handedOut.capped || seededAddress === "capped"
   const shown = target ? target.address : deposit
+  // Nothing copies, scans or funds an address that waits on its broadcast.
+  const withheld = !!shown?.withheld
   const busy = useUserFlowActive(useSession())
   const canFund = bridgeMode || !!l1.account
   const [infoOpen, setInfoOpen] = useState(true)
@@ -418,7 +420,7 @@ function DepositScreenBody({
       ? formatUnits(target.fee, settlement.decimals)
       : undefined
     : fee
-  const ready = !!shown && !generating && fee != null
+  const ready = !!shown && !withheld && !generating && fee != null
   const qrToken = token.address
   // A swapped token is converted into its row's token before the portal credits it.
   const swap = token.swapped
@@ -720,7 +722,9 @@ function DepositScreenBody({
         className="zkm-btn-reset ww-deposit__link"
         data-testid="deposit-connect-link"
         // An unconfirmed tag has no broadcast queued to sweep what arrives, so nothing may be sent yet.
-        disabled={!offering || fee == null || (claiming && !target) || (owed && !tagConfirmed)}
+        disabled={
+          !offering || fee == null || (claiming && !target) || (owed && !tagConfirmed) || withheld
+        }
         onClick={() => {
           if (!canFund) {
             steps.awaitConnect({ kind: "fund" })
@@ -829,6 +833,7 @@ function DepositScreenBody({
       address={shown?.address}
       paymentUri={paymentUri}
       publishing={!!shown?.publishing}
+      withheld={withheld}
       creatingNote={capped ? errorWords["deposit.addressesPublishing"] : undefined}
       canCopy={ready}
       copied={screen.copied}
@@ -1344,7 +1349,7 @@ function DepositScreenBody({
             }
             account={balanceAccount(entry.saved, l1.account)}
             intent={entry.intent}
-            fundReady={fee != null && !(claiming && !target)}
+            fundReady={fee != null && !(claiming && !target) && !withheld}
             addressReady={!(busy && !shown)}
             status={claimingBlock || holdBlock || undefined}
             privacyRows={

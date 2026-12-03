@@ -522,10 +522,14 @@ async function installedKeyFor(
 }
 
 /**
- * What a sign-in is pinned to: a tag's account and its keys, or a credential this browser remembers.
+ * What a sign-in is pinned to: a tag's account and its keys, a credential this browser remembers,
+ * or the credentials a tag's credential list names before any account holds the tag.
  * `chosen`: the user picked this credential among its account's keys.
  */
-export type SignInHints = AccountPasskeys | { credentialId: string; chosen?: boolean }
+export type SignInHints =
+  | AccountPasskeys
+  | { credentialId: string; chosen?: boolean }
+  | { credentialIds: readonly string[] }
 
 const isAccountHints = (hints: SignInHints): hints is AccountPasskeys => "keys" in hints
 
@@ -541,6 +545,9 @@ function signInRequest(
   const phone = options.phone ? { phone: true } : {}
   if (options.hints) {
     if (isAccountHints(options.hints)) return { account: options.hints, ...phone }
+    if ("credentialIds" in options.hints) {
+      return { credentialIds: options.hints.credentialIds, ...phone }
+    }
     const { credentialId, chosen } = options.hints
     return { credentialId, ...(chosen ? { chosen } : {}), ...phone }
   }

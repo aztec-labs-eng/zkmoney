@@ -12,7 +12,12 @@ const NOW_MS = 1_000_000
 const record = { phase: "awaiting_deposit" } as PendingRegistrationRecord
 const terms = (over: Partial<RegistrationTerms>) =>
   ({ deadline: NOW_MS / 1000 + 60, fee: "1", minDeposit: "2", ...over } as RegistrationTerms)
-const reads = { terms: terms({}), stalled: false, admitted: false, refunded: false }
+const reads = {
+  terms: terms({}),
+  stalled: false,
+  admitted: false,
+  refunded: false,
+}
 
 describe("owedRecord", () => {
   it("is the record while its stage owes the deposit", () => {

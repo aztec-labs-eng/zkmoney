@@ -10,6 +10,7 @@ import { createPace } from "@obsidion/core/cadence"
 import {
   accountRecordEntries,
   bundledNoticeboard,
+  credentialListEntries,
   classOnlyAddresses,
   DEFAULT_CONTRACTS,
   RecoveryEntryKind,
@@ -19,9 +20,15 @@ import {
   type ObsidionWallet,
   type RecoveryEntry,
 } from "@obsidion/sdk"
+import type { Hex } from "viem"
 import { describe, expect, it } from "vitest"
 import { recoverySecret } from "../../../src/engine/recovery/accountRecovery"
-import { recordUnder, recoveryLogs } from "../../../src/engine/recovery/recoveryLogs"
+import {
+  credentialsListedUnder,
+  recordUnder,
+  recoveryLogs,
+} from "../../../src/engine/recovery/recoveryLogs"
+import { credentialIdToMetadata } from "../../../src/oxide/oxideWebAuthn"
 import { queries } from "../../../src/engine/runtime/query"
 import { fixed } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -82,6 +89,32 @@ describe("recoveryLogs", () => {
     const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
     expect(logs(key.kind, key.tag).get().status).toBe("failed")
     expect(await recordUnder(logs, MSK)).toEqual(record)
+  })
+
+  it("reads the credential ids a tag's list names, as their raw ids", async () => {
+    const nameHash: Hex = `0x${"ab".repeat(32)}`
+    const credentialId = "AQIDBA"
+    const node = await nodeWith(
+      await credentialListEntries(nameHash, [credentialIdToMetadata(credentialId)]),
+      0,
+    )
+    expect(await credentialsListedUnder(logsOver(node), nameHash)).toEqual([credentialId])
+  })
+
+  it("reads back a credential id of WebAuthn's longest length, beside a short one", async () => {
+    const nameHash: Hex = `0x${"cd".repeat(32)}`
+    const longest = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const short = Buffer.alloc(16, 0x11).toString("base64url")
+    const node = await nodeWith(
+      await credentialListEntries(nameHash, [
+        credentialIdToMetadata(longest),
+        credentialIdToMetadata(short),
+      ]),
+      0,
+    )
+    expect(new Set(await credentialsListedUnder(logsOver(node), nameHash))).toEqual(
+      new Set([longest, short]),
+    )
   })
 
   it("reads nothing under a key that sealed no record", async () => {

@@ -166,6 +166,7 @@ export function DepositAddressSheet({
   chainName,
   phase,
   publishing = false,
+  withheld = false,
   creatingNote,
   address,
   paymentUri,
@@ -200,6 +201,11 @@ export function DepositAddressSheet({
   phase: DepositSheetPhase
   /** The address's broadcast has not landed. Shown only once funds wait on it. */
   publishing?: boolean
+  /**
+   * The address waits on its broadcast: its status shows in place of the address, the code, the
+   * copy and the wallet funding, until it lands.
+   */
+  withheld?: boolean
   /** Why the address is not here yet, when it is not just slow. */
   creatingNote?: string
   address?: string
@@ -252,16 +258,18 @@ export function DepositAddressSheet({
   const { symbol, decimals } = token
   const copiedNow = copied && phase === "ready"
 
+  // A withheld address reads as one still being made, its broadcast's status in its place.
+  const head = withheld && phase !== "spotted" ? "creating" : phase
   const title =
-    phase === "creating"
+    head === "creating"
       ? copy.title.creating
-      : phase === "ready"
+      : head === "ready"
       ? fmt(copy.title.ready, { symbol })
       : fmt(copy.title.waiting, { symbol })
   const subtitle =
-    phase === "creating"
+    head === "creating"
       ? creatingNote ?? copy.subtitle.creating
-      : phase === "ready"
+      : head === "ready"
       ? fmt(copy.subtitle.ready, { symbol, chain: chainName })
       : fmt(copy.subtitle.waiting, { symbol, chain: chainName })
 
@@ -378,7 +386,7 @@ export function DepositAddressSheet({
       </div>
       {!stage && (
         <div className="ww-deposit-sheet__head">
-          {phase === "waiting" || phase === "creating" ? (
+          {head === "waiting" || head === "creating" ? (
             <span className={styles.coinSpin} aria-busy="true" data-testid="deposit-coin-spin">
               <span
                 className={`${styles.coinRing} ${tabBound ? "is-tab-bound" : "is-safe"}`}
@@ -392,9 +400,7 @@ export function DepositAddressSheet({
           <GradientText size={24} weight={700}>
             {title}
           </GradientText>
-          <p className={phase === "creating" || phase === "ready" ? "" : styles.subSm}>
-            {subtitle}
-          </p>
+          <p className={head === "creating" || head === "ready" ? "" : styles.subSm}>{subtitle}</p>
           {ask}
         </div>
       )}
@@ -415,20 +421,24 @@ export function DepositAddressSheet({
         </div>
       ) : (
         <>
-          {phase === "waiting"
-            ? card(
-                <WaitingBlock
-                  line={fmt(copy.balance, {
-                    amount: tokenAmountLabel(balance, decimals, symbol),
-                  })}
-                  lastReadAt={lastReadAt}
-                  readError={readError}
-                  checking={checking}
-                  onCheck={onCheck}
-                />,
-              )
-            : card()}
-          {capacityNote && phase !== "creating" && (
+          {withheld && address ? (
+            <BroadcastStatusRow address={address} />
+          ) : phase === "waiting" ? (
+            card(
+              <WaitingBlock
+                line={fmt(copy.balance, {
+                  amount: tokenAmountLabel(balance, decimals, symbol),
+                })}
+                lastReadAt={lastReadAt}
+                readError={readError}
+                checking={checking}
+                onCheck={onCheck}
+              />,
+            )
+          ) : (
+            card()
+          )}
+          {capacityNote && head !== "creating" && (
             <p className="ww-deposit-sheet__fine" role="alert" data-testid="deposit-capacity-note">
               {capacityNote}
             </p>
@@ -440,7 +450,7 @@ export function DepositAddressSheet({
               className="ww-deposit-sheet__cta"
               onClick={() => {}}
             />
-          ) : phase === "ready" ? (
+          ) : withheld ? null : phase === "ready" ? (
             <>
               <PrimaryGradientButton
                 title={copiedNow ? copy.copiedCta : copy.copy}
@@ -464,7 +474,7 @@ export function DepositAddressSheet({
               {payWithWallet}
             </>
           )}
-          {phase !== "waiting" && limits && (
+          {phase !== "waiting" && !withheld && limits && (
             <div className={styles.limits} data-testid="address-limits">
               <button
                 type="button"

@@ -22,6 +22,8 @@ import {
   type PendingRegistrationRecord,
   probeNameAvailability,
   type RememberedAccount,
+  credentialsListedUnder,
+  requireTupleField,
   reservedNameHashes,
   type SignInKey,
   type Store,
@@ -291,14 +293,25 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
     return latest().gate.gate(options)
   }
 
+  /** The credential ids the tag's credential list names: the passkeys whose authenticators store nothing. */
+  const credentialsListed = async (tag: string, signal: AbortSignal) => {
+    const tuple = await session.page.chain.oxideTuple.read(signal)
+    const nameHash = composeWireNameHash(tag, requireTupleField(tuple, "ensDomain"))
+    return credentialsListedUnder(session.page.recoveryLogs, nameHash, signal)
+  }
+
   /**
    * Each tag's read, read afresh each time the field asks. A tag the list shows answers that it is
    * listed, and L1 reads nothing.
    */
   const tagReads = session.page.query<[string, boolean], TagRead>("signInTag", {
-    load: async (tag, listed) => {
+    load: async (tag, listed, signal) => {
       if (listed) return { kind: "listed" }
-      const found = await io.lookup(tag, { page: session.page, resolveTag: resolveSignInTag })
+      const found = await io.lookup(tag, {
+        page: session.page,
+        resolveTag: resolveSignInTag,
+        listed: (typed) => credentialsListed(typed, signal),
+      })
       if (found.kind !== "notFound") return { kind: "read", found, reserved: false }
       const { status } = await io.probeName(session.page, tag)
       return {
@@ -782,6 +795,11 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
         type: "field",
         found: { ...resolved, keys: keyOptions(platform, passkeyMap(), resolved) },
       })
+    }
+    // No account holds the tag yet, but its credential list names passkeys that store nothing: Login
+    // asks those, and the recovery entries their sign-up wrote take it from there.
+    if (found.kind === "notFound" && found.listed) {
+      return dispatch({ type: "field", found: { tag, hints: { credentialIds: found.listed } } })
     }
     failByTag(found.kind === "inconclusive" ? "INCONCLUSIVE" : found.kind)
     if (found.kind !== "notFound")
