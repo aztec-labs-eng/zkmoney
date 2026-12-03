@@ -497,7 +497,7 @@ const mobileFront =
     const broadcasts = sipaBroadcasts<ObsidionWallet>({
       ...gate,
       executors: (wallet) => ({
-        slot: slotExecutor(wallet, { ...sponsored, sipaKeys, sipaDiscovery }),
+        slot: slotExecutor(wallet, { ...sponsored, device: NO_DEVICE, sipaKeys, sipaDiscovery }),
         rotation: OWES_NONE,
         registration: registration.executor(wallet),
       }),
