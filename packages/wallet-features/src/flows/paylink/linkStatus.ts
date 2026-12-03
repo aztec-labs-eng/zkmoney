@@ -8,6 +8,7 @@ import {
   peekClaimStash,
   peekTicketSignup,
   type ChainSession,
+  type Page,
   type PageChainCore,
   type Query,
   type QueryState,
@@ -49,7 +50,9 @@ export type LinkStatuses = Query<[fragment: string], LinkStatus>
  * contracts.
  */
 export type LinkStatusSession = ChainSession & {
-  page: LinkPage & StashPage & { chain: Pick<PageChainCore, "resolveTag"> }
+  page: LinkPage &
+    StashPage &
+    Pick<Page, "escrowRead"> & { chain: Pick<PageChainCore, "resolveTag"> }
 }
 
 /** What a read of the escrow note says that never changes: the amount, the window, the memo and sender, the funding tx. */
