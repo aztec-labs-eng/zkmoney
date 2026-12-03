@@ -69,6 +69,42 @@ test("a deposit's badge draws the tone of the web's label, and a detail sheet dr
   assert.equal(figure(deposit), "$5")
 })
 
+test("a deposit that registered the tag reads Registration, and the tag's purchase names the tag", () => {
+  const registered: ActivityItem = {
+    ...at,
+    title: "@ada",
+    direction: "in",
+    amount: "+$22.50",
+    kind: "deposit",
+    tag: "ada",
+  }
+  assert.deepEqual(rowView(registered).status, { label: copy.registration, tone: "paid" })
+  assert.deepEqual(sheetHead(registered), { title: "@ada", subtitle: copy.registration })
+  // Its own state shows while it has one.
+  const crediting = rowView({ ...registered, pending: true, label: "Crediting" })
+  assert.deepEqual(crediting.status, { label: "Crediting", tone: "pending" })
+
+  const purchase: ActivityItem = {
+    ...at,
+    title: "Tag purchase",
+    direction: "out",
+    amount: "-$2.50",
+    kind: "tagPurchase",
+    tag: "ada",
+  }
+  const row = rowView(purchase)
+  assert.deepEqual(row.status, { label: "@ada", tone: "paid" })
+  assert.deepEqual(row.mark, { icon: "arrow-up-right", tone: "debit" })
+  assert.deepEqual(row.avatar, { icon: "at" })
+  assert.deepEqual(sheetHead(purchase), {
+    title: "Tag purchase",
+    subtitle: fill(copy.subtitle, { tag: "ada" }),
+  })
+  assert.deepEqual(sheetStatus(purchase), { label: copy.status.completed, tone: "paid" })
+  assert.equal(matches(purchase, "Sent"), true)
+  assert.equal(matches(purchase, "Received"), false)
+})
+
 test("the filters split sent from received, and pending from the rest", () => {
   const items = [transfer("out", { tag: "bob" }), transfer("in", { tag: "bob" }, "pending")]
   const shown = (filter: Parameters<typeof matches>[1]) =>

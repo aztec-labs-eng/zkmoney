@@ -1,5 +1,6 @@
 // The account's activity: the Session's feed, in the web wallet's words for each row.
-import type { Network } from "@obsidion/core/constants"
+import { DEFAULT_DECIMALS, type Network } from "@obsidion/core/constants"
+import { formatUnits } from "viem"
 import {
   chainSeconds,
   derived,
@@ -21,11 +22,14 @@ import {
   type LinkOrigins,
   type PaylinkRecord,
   type ReadonlyStore,
+  type Registrations,
+  type SipaDeposit,
   type TokenTransaction,
   type Transaction,
 } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdFigure } from "@obsidion/wallet-features/format"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
@@ -43,6 +47,8 @@ import { recordDecimals } from "./deposits"
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
   feed: ReadonlyStore<FeedSources>
+  /** The account's registrations, live and replaced, which name the deposits that paid for a tag. */
+  registrations: ReadonlyStore<{ records: Registrations["records"] }>
   wallet: ObsidionWallet
   account: ObsidionAccount
   tag?: string
@@ -76,12 +82,12 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // Each poll reads a new time, and only a new block's moves the seconds.
   const chainNowSec = derived([deps.chainClock], chainSeconds)
   const read = derived(
-    [deps.feed, deps.contacts.view, chainNowSec] as const,
-    (sources, book, nowSec) => {
+    [deps.feed, deps.contacts.view, deps.registrations, chainNowSec] as const,
+    (sources, book, { records }, nowSec) => {
       const { contacts, hydrated, failed } = selectContactDirectory(book)
       const feed = selectFeed(sources, {
         contacts: { rows: contacts, hydrated, failed },
-        registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
+        registrations: { records, ...(deps.tag && { handle: deps.tag }) },
         account: accountAddress,
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
@@ -127,6 +133,13 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
 }
 
 const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
+
+/** The L1 transfer that funded a deposit, where its chain has an explorer. */
+function fundingTx(record: SipaDeposit): Pick<ActivityItem, "tx"> {
+  const hash = record.fundingTxHash
+  const url = hash && l1TxUrl(record.l1ChainId, hash)
+  return hash && url ? { tx: { hash, url } } : {}
+}
 
 /** Who a transfer went to or came from, as the web wallet's rows name them. */
 function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
@@ -203,24 +216,34 @@ export function activityItems(
         ]
       }
       case "deposit": {
-        const { record } = item
+        const { record, tag } = item
         const row = depositRow(item, recordDecimals(record))
-        const hash = record.fundingTxHash
-        const url = hash && l1TxUrl(record.l1ChainId, hash)
         return [
           {
             ...base,
-            title: copy.counterparty.deposit,
+            title: tag ? fmt(copy.counterparty.tag, { tag }) : copy.counterparty.deposit,
             amount: row.amount,
             ...labeled(row.statusLabel),
-            ...(hash && url && { tx: { hash, url } }),
+            ...fundingTx(record),
             kind: "deposit",
             // As the web's chat: a resolved address was never funded.
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),
+            ...(tag && { tag }),
           },
         ]
       }
+      case "tagPurchase":
+        return [
+          {
+            ...base,
+            title: copy.counterparty.tagPurchase,
+            amount: `-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`,
+            ...fundingTx(item.record),
+            kind: "tagPurchase",
+            tag: item.tag,
+          },
+        ]
       case "withdrawal": {
         // The page sends only plain withdrawals. The web's other burns list there.
         if (item.intent) return []

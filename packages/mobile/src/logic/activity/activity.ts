@@ -111,6 +111,9 @@ function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] 
   return { icon, tone: item.direction === "in" ? "credit" : "debit" }
 }
 
+/** The badge of a deposit that registered the account's @tag, while no state of its own shows. */
+const registered: Badge = { label: copy.registration, tone: "paid" }
+
 /** What an item's row shows: the redesign's activity row, in the web wallet's words. */
 export function rowView(item: ActivityItem): RowView {
   const { title: counterparty, amount } = item
@@ -136,8 +139,15 @@ export function rowView(item: ActivityItem): RowView {
         return {
           counterparty,
           amount,
-          status: badge(item.label),
+          status: badge(item.label) ?? (item.tag ? registered : undefined),
           avatar: { icon: "arrow-down-circle" },
+        }
+      case "tagPurchase":
+        return {
+          counterparty,
+          amount,
+          status: { label: fill(copy.tag, { tag: item.tag }), tone: "paid" },
+          avatar: { icon: "at" },
         }
       case "withdrawal":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
@@ -153,6 +163,9 @@ export interface SheetHead {
 
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
+  if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
+  if (item.kind === "tagPurchase")
+    return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
   if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "withdrawal")
     return {
