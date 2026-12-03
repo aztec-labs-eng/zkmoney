@@ -13,6 +13,9 @@ packages/contracts/pinned/pins.json
 # parse import attributes.
 packages/contracts/src/artifacts/lazy/*.ts
 
+# Storybook for React Native rewrites this each time Metro starts with it.
+packages/mobile/.rnstorybook/storybook.requires.ts
+
 # Build output and vendored sources.
 **/dist/
 vendor/

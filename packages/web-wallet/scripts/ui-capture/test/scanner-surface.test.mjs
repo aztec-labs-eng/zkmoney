@@ -38,7 +38,7 @@ test("isolated scanner surface uses controlled media, persistent video and acces
   await build({
     configFile: false, root: wallet, publicDir: false, logLevel: "error",
     plugins: [react()],
-    resolve: { alias: { "@obsidion/web-ds": path.join(repo, "packages/design-system/src/index.ts") } },
+    resolve: { alias: { "@obsidion/web-ds": path.join(repo, "packages/design/web/src/index.ts") } },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     build: { outDir: output, lib: { entry: path.join(wallet, "test/browser/scannerSurfaceHarness.tsx"), formats: ["es"], fileName: "surface", cssFileName: "surface" } },
     worker: { format: "es" },

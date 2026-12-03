@@ -7,7 +7,9 @@ import type {
   OperationEvent,
   OperationKind,
   OperationRecord,
+  Operations,
   Page,
+  ReadonlyStore,
   Session,
 } from "@obsidion/front-core/headless"
 
@@ -287,3 +289,51 @@ export function currentOperation(
     (r) => !r.background && live.has(r.operationId) && (!r.parent || !live.has(r.parent)),
   )
 }
+
+/** The first value `pick` reads from `store`. Rejects with `aborted` once `signal` aborts. */
+export function until<T, R>(
+  store: ReadonlyStore<T>,
+  pick: (value: T) => R | undefined,
+  signal?: AbortSignal,
+): Promise<R> {
+  return new Promise<R>((resolve, reject) => {
+    let ended = false
+    let off: (() => void) | undefined
+    const end = () => {
+      ended = true
+      off?.()
+      signal?.removeEventListener("abort", aborted)
+    }
+    const aborted = () => {
+      end()
+      reject(new WalletError("aborted", "a store wait aborted"))
+    }
+    const read = () => {
+      const found = ended ? undefined : pick(store.get())
+      if (found === undefined) return
+      end()
+      resolve(found)
+    }
+    if (signal?.aborted) return aborted()
+    signal?.addEventListener("abort", aborted)
+    off = store.subscribe(read)
+    // A store may call back inside `subscribe`, before `off` held its unsubscribe.
+    if (ended) off()
+    else read()
+  })
+}
+
+/** The record `find` picks, once its Operation is `settled` or `failed`. */
+export const operationEnded = (
+  operations: Pick<Operations, "view">,
+  find: (record: OperationRecord) => boolean,
+  signal?: AbortSignal,
+) =>
+  until(
+    operations.view,
+    ({ records }) => {
+      const record = records.find(find)
+      return record?.state === "settled" || record?.state === "failed" ? record : undefined
+    },
+    signal,
+  )

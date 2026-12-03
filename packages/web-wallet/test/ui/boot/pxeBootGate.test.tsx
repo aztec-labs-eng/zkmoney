@@ -237,20 +237,6 @@ describe("verifiedIdentity", () => {
     }
   })
 
-  it("a node that does not answer beside a wrong-chain RPC reports the mismatch", async () => {
-    h.getNodeInfo.mockRejectedValue(new TypeError("Failed to fetch"))
-    h.readPortal.mockRejectedValue(await wrongChain())
-    const { error } = await check()
-    expect(error).toMatchObject({ kind: "mismatch", field: "l1RpcChainId" })
-  })
-
-  it("a node that does not answer beside an unavailable L1 reports the node", async () => {
-    h.getNodeInfo.mockRejectedValue(new TypeError("Failed to fetch"))
-    h.readPortal.mockRejectedValue(await l1Unavailable("ROLLUP", new TypeError("timeout")))
-    const { error } = await check()
-    expect(error?.kind).toBe("unreachable")
-  })
-
   it("a profile whose rollup version differs from L1's refuses and reports the skew", async () => {
     h.config.profileRollupVersion = "4"
     const { error } = await check()

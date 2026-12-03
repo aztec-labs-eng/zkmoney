@@ -98,6 +98,8 @@ export type ErrorCode =
   | "registration.pending"
   | "contact.unavailable"
   | "contact.unregistered"
+  /** The tag's account is still on a retired rollup, so a payment would not reach it. */
+  | "contact.notUpgraded"
   | "contact.requestMismatch"
   | "contact.cannotReceive"
   /** The contact's tag is still on a retired rollup, so nothing reaches them yet; `data.tag` names it. */

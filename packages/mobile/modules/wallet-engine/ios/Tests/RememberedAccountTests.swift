@@ -1,0 +1,98 @@
+import XCTest
+
+@testable import WalletEngine
+
+/// The accounts the phone remembers across sign-ins and sign-outs (docs/mobile/README.md,
+/// "Signing in"). The rules are the same on Android (`RememberedAccountTest.kt`).
+final class RememberedAccountTests: XCTestCase {
+  private let ada = RememberedAccount(tag: "ada", credentialId: "a1")
+  private let bob = RememberedAccount(tag: "bob", credentialId: "b2")
+  private let opensBob = #"{"ok":true,"value":{"address":"0x1","tag":"bob"}}"#
+
+  func testASignInPutsItsAccountFirst() {
+    XCTAssertEqual(RememberedAccount.after(reply: opensBob, credentialId: "b2", remembered: []), [bob])
+    XCTAssertEqual(
+      RememberedAccount.after(reply: opensBob, credentialId: "b2", remembered: [ada]), [bob, ada])
+    XCTAssertEqual(
+      RememberedAccount.after(reply: opensBob, credentialId: "b2", remembered: [ada, bob]), [bob, ada])
+  }
+
+  func testAnotherPasskeyOfTheSameAccountTakesItsPlace() {
+    let older = RememberedAccount(tag: "bob", credentialId: "b1")
+    XCTAssertEqual(
+      RememberedAccount.after(reply: opensBob, credentialId: "b2", remembered: [ada, older]),
+      [bob, ada])
+  }
+
+  func testASignUpsAccountRegistersUntilTheAppSaysItHas() {
+    let signedUp = RememberedAccount.after(
+      reply: opensBob, credentialId: "b2", signingUp: true, remembered: [ada])
+    let registering = RememberedAccount(tag: "bob", credentialId: "b2", registering: true)
+    XCTAssertEqual(signedUp, [registering, ada])
+    // Opening it again, as Face ID does, keeps it registering.
+    XCTAssertEqual(
+      RememberedAccount.after(reply: opensBob, credentialId: "b2", remembered: signedUp),
+      [registering, ada])
+    XCTAssertEqual(RememberedAccount.registered("bob", in: signedUp), [bob, ada])
+    XCTAssertEqual(RememberedAccount.registered("cat", in: signedUp), signedUp)
+  }
+
+  func testARefusedSignInLeavesTheAccountsRemembered() {
+    let refused = #"{"ok":false,"failure":{"code":"account.unlockFailed"}}"#
+    XCTAssertEqual(RememberedAccount.after(reply: refused, credentialId: "b2", remembered: [ada]), [ada])
+    XCTAssertEqual(RememberedAccount.after(reply: "not json", credentialId: "b2", remembered: [ada]), [ada])
+    XCTAssertEqual(RememberedAccount.after(reply: refused, credentialId: "b2", remembered: []), [])
+  }
+
+  func testAnAccountWithNoTagLeavesNoneRemembered() {
+    for reply in [
+      #"{"ok":true,"value":{"address":"0x1"}}"#,
+      #"{"ok":true,"value":{"address":"0x1","tag":""}}"#,
+    ] {
+      XCTAssertEqual(
+        RememberedAccount.after(reply: reply, credentialId: "b2", remembered: [ada]), [], reply)
+    }
+  }
+
+  func testRemovingAnAccountKeepsTheOthers() {
+    XCTAssertEqual(RememberedAccount.removing("a1", from: [bob, ada]), [bob])
+    XCTAssertEqual(RememberedAccount.removing("b2", from: [bob, ada]), [ada])
+    XCTAssertEqual(RememberedAccount.removing("c3", from: [bob, ada]), [bob, ada])
+  }
+
+  func testThePhoneKeepsThemUntilRemoved() throws {
+    let suite = "RememberedAccountTests"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [])
+    let registering = RememberedAccount(tag: "bob", credentialId: "b2", registering: true)
+    RememberedAccount.write([registering, ada], to: defaults)
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [registering, ada])
+    let json = try XCTUnwrap(RememberedAccount.json([registering, ada]))
+    let fields = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]])
+    XCTAssertEqual(fields.count, 2)
+    XCTAssertEqual(fields[0]["tag"] as? String, "bob")
+    XCTAssertEqual(fields[0]["registering"] as? Bool, true)
+    XCTAssertEqual(fields[1] as? [String: String], ["tag": "ada", "credentialId": "a1"])
+    RememberedAccount.write([], to: defaults)
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [])
+    defaults.set("{}", forKey: "money.zk.wallet.remembered-accounts")
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [])
+  }
+
+  func testTheListStartsFromTheOneAccountAnEarlierBuildKept() throws {
+    let suite = "RememberedAccountTests.legacy"
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(#"{"tag":"ada","credentialId":"a1"}"#, forKey: "money.zk.wallet.remembered-account")
+    let kept = RememberedAccount(tag: "ada", credentialId: "a1", registering: true)
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [kept])
+    RememberedAccount.write(RememberedAccount.registered("ada", in: [kept]), to: defaults)
+    XCTAssertNil(defaults.string(forKey: "money.zk.wallet.remembered-account"))
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [ada])
+    defaults.set("{}", forKey: "money.zk.wallet.remembered-account")
+    defaults.removeObject(forKey: "money.zk.wallet.remembered-accounts")
+    XCTAssertEqual(RememberedAccount.read(from: defaults), [])
+  }
+}

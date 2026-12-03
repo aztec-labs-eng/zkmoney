@@ -1,0 +1,324 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
+import { fill } from "../fill/fill.ts"
+import { copy as days } from "../time/time.copy.ts"
+import { copy } from "./activity.copy.ts"
+import {
+  ARRIVAL_SLACK_MS,
+  arrivalsAfter,
+  expiryLabel,
+  figure,
+  groupByDay,
+  matches,
+  returnsFromBackground,
+  rowView,
+  sheetHead,
+  sheetStatus,
+} from "./activity.ts"
+
+const at = { id: "x", ts: 1, pending: false, title: "@bob" }
+
+const transfer = (
+  direction: "in" | "out",
+  counterparty: Extract<ActivityItem, { kind: "transfer" }>["counterparty"],
+  state: "pending" | "success" | "failed" = "success",
+): ActivityItem => ({
+  ...at,
+  direction,
+  pending: state === "pending",
+  amount: direction === "in" ? "+$5.00" : "-$5.00",
+  kind: "transfer",
+  state,
+  counterparty,
+})
+
+test("a settled transfer reads as done, its disc colored by which way the funds moved", () => {
+  for (const direction of ["in", "out"] as const) {
+    const row = rowView(transfer(direction, { tag: "bob" }))
+    const word = direction === "in" ? copy.title.received : copy.title.sent
+    assert.deepEqual(row.status, { label: word, tone: "paid" })
+    assert.deepEqual(row.avatar, { name: "@bob" })
+    assert.deepEqual(
+      row.mark,
+      direction === "in"
+        ? { icon: "arrow-down-left", tone: "credit" }
+        : { icon: "arrow-up-right", tone: "debit" },
+    )
+  }
+})
+
+test("a pending or failed transfer carries its badge, and a pending one the clock", () => {
+  const pending = rowView(transfer("out", { tag: "bob" }, "pending"))
+  assert.deepEqual(pending.status, { label: copy.status.sending, tone: "pending" })
+  const coming = rowView(transfer("in", { tag: "bob" }, "pending"))
+  assert.deepEqual(coming.status, { label: copy.status.receiving, tone: "pending" })
+  assert.deepEqual(pending.avatar, { icon: "clock-outline" })
+  assert.deepEqual(pending.mark, { icon: "arrow-up-right", tone: "pending" })
+  const failed = rowView(transfer("out", { tag: "bob" }, "failed"))
+  assert.deepEqual(failed.status, { label: copy.status.failed, tone: "failed" })
+  assert.deepEqual(failed.mark, { icon: "arrow-up-right", tone: "failed" })
+})
+
+test("a deposit's badge draws the tone of the web's label, and a detail sheet drops the sign", () => {
+  const deposit: ActivityItem = {
+    ...at,
+    direction: "in",
+    kind: "deposit",
+    amount: "+$5",
+    label: "Receiving",
+  }
+  assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
+  assert.equal(figure(deposit), "$5")
+})
+
+test("the filters split sent from received, and pending from the rest", () => {
+  const items = [transfer("out", { tag: "bob" }), transfer("in", { tag: "bob" }, "pending")]
+  const shown = (filter: Parameters<typeof matches>[1]) =>
+    items.filter((item) => matches(item, filter)).map((item) => item.direction)
+  assert.deepEqual(shown("All"), ["out", "in"])
+  assert.deepEqual(shown("Sent"), ["out"])
+  assert.deepEqual(shown("Received"), ["in"])
+  assert.deepEqual(shown("Pending"), ["in"])
+})
+
+test("a sheet names a settled transfer as done and an unsettled one by its action", () => {
+  assert.deepEqual(sheetHead(transfer("out", { tag: "bob" })), {
+    title: copy.title.sent,
+    subtitle: fill(copy.subtitle, { tag: "bob" }),
+  })
+  assert.equal(sheetHead(transfer("in", { tag: "bob" }, "pending")).title, copy.type.receive)
+  const link: ActivityItem = {
+    ...at,
+    direction: "out",
+    amount: "-$5.00",
+    kind: "paylink",
+    state: "success",
+    created: true,
+    title: "Sent via paylink",
+    label: "Unclaimed",
+  }
+  assert.deepEqual(sheetHead(link), { title: copy.linkTitle.sent })
+  assert.deepEqual(sheetStatus(link), { label: "Unclaimed", tone: "awaitingClaim" })
+  assert.deepEqual(sheetStatus(transfer("in", { tag: "bob" })), {
+    label: copy.status.completed,
+    tone: "paid",
+  })
+})
+
+test("a link's expiry counts the days left, rounding up", () => {
+  const now = 1_000_000_000_000
+  const sec = now / 1000
+  assert.equal(expiryLabel(undefined, now), copy.expiry.none)
+  assert.equal(expiryLabel(sec - 1, now), copy.expiry.expired)
+  assert.equal(expiryLabel(sec + 3600, now), fill(copy.expiry.day, { days: "1" }))
+  assert.equal(expiryLabel(sec + 86_400 * 29 + 1, now), fill(copy.expiry.days, { days: "30" }))
+})
+
+test("the Activity page groups items under their day, in the order it was given them", () => {
+  const now = new Date(2026, 2, 5, 12).getTime()
+  const at = (id: string, ts: number): ActivityItem => ({
+    ...transfer("out", { tag: "bob" }),
+    id,
+    ts,
+  })
+  const groups = groupByDay(
+    [
+      at("a", now - 1000),
+      at("b", now - 2 * 3_600_000),
+      at("c", new Date(2026, 2, 3, 9).getTime()),
+      at("d", new Date(2025, 2, 3, 9).getTime()),
+    ],
+    now,
+  )
+  assert.deepEqual(
+    groups.map(([label, items]) => [label, items.map(({ id }) => id)]),
+    [
+      [days.today, ["a", "b"]],
+      [`3${days.suffixes[3]} ${days.months[2]}`, ["c"]],
+      [`3${days.suffixes[3]} ${days.months[2]} 2025`, ["d"]],
+    ],
+  )
+})
+
+test("a request link's badge reads as waiting until paid, and only a paid one counts as received", () => {
+  const request = (paid: boolean, label: string, detected?: true): ActivityItem => ({
+    ...at,
+    direction: "in",
+    pending: !paid,
+    amount: "+$5.00",
+    label,
+    kind: "request",
+    paid,
+    link: true,
+    ...(detected && { detected }),
+  })
+  const cases: [ActivityItem, string, boolean][] = [
+    [request(false, "Unpaid"), "request", false],
+    [request(false, "Payment detected", true), "pending", false],
+    [request(true, "Paid"), "paid", true],
+  ]
+  for (const [item, tone, received] of cases) {
+    assert.deepEqual(rowView(item).status, { label: item.label, tone })
+    assert.deepEqual(sheetStatus(item), { label: item.label, tone })
+    assert.equal(matches(item, "Received"), received)
+    assert.equal(matches(item, "Sent"), false)
+  }
+})
+
+test("a request sent to a contact shows their name and owes you, and counts neither way", () => {
+  const item: ActivityItem = {
+    ...at,
+    title: "Alice",
+    direction: "in",
+    pending: true,
+    amount: "+$5.00",
+    label: "Owes you",
+    kind: "request",
+    paid: false,
+    link: false,
+  }
+  const row = rowView(item)
+  assert.equal(row.status?.tone, "request")
+  assert.deepEqual(row.avatar, { name: "Alice" })
+  assert.deepEqual(row.mark, { icon: "arrow-down-left", tone: "pending" })
+  assert.equal(matches(item, "Received"), false)
+  assert.equal(matches(item, "Sent"), false)
+})
+
+test("a request's badge takes its color from its fields: paid, its payment seen, or still owed", () => {
+  const tone = (fields: { paid: boolean; detected?: true }) =>
+    rowView({
+      ...at,
+      title: "Request link",
+      direction: "in",
+      pending: !fields.paid,
+      amount: "+$5.00",
+      label: "Any words",
+      kind: "request",
+      link: true,
+      ...fields,
+    }).status?.tone
+  assert.deepEqual(
+    [tone({ paid: true }), tone({ paid: false, detected: true }), tone({ paid: false })],
+    ["paid", "pending", "request"],
+  )
+})
+
+const NOW = 1_800_000_000_000
+
+/** A settled transfer in, its block dated `ts`. */
+const into = (id: string, hash = id, ts = NOW): ActivityItem => ({
+  ...transfer("in", { tag: "bob" }),
+  id,
+  ts,
+  tx: { hash, url: "" },
+})
+const read = (items: ActivityItem[], complete = true): EngineActivity => ({ items, complete })
+
+test("money received plays once a batch, for transfers that arrive after the page's first complete read", () => {
+  const since = NOW - 60_000
+  const start = { batches: 0 }
+  // Until the page's first complete read nothing counts, and what that read lists arrived before.
+  assert.equal(arrivalsAfter(start, undefined, since), start)
+  assert.equal(arrivalsAfter(start, read([into("a")], false), since), start)
+  const listed = arrivalsAfter(start, read([into("a")]), since)
+  assert.equal(listed.batches, 0)
+  assert.equal(arrivalsAfter(listed, read([into("a")]), since), listed)
+  // Two that arrive in one read are one batch.
+  const two = arrivalsAfter(listed, read([into("c"), into("b"), into("a")]), since)
+  assert.equal(two.batches, 1)
+  // A paid request link that turns into the transfer that paid it is the same transaction.
+  assert.equal(arrivalsAfter(two, read([into("request-1", "b"), into("c"), into("a")]), since), two)
+  // The next one is a batch of its own.
+  const three = arrivalsAfter(two, read([into("d"), into("c"), into("a")]), since)
+  assert.equal(three.batches, 2)
+  // One that left the list as another arrived, and comes back as a dropped block settles again, played already.
+  assert.equal(
+    arrivalsAfter(three, read([into("d"), into("c"), into("b"), into("a")]), since),
+    three,
+  )
+})
+
+test("money received stays silent for a transfer whose block is older than when Wallet started watching", () => {
+  const since = NOW
+  const listed = arrivalsAfter({ batches: 0 }, read([into("a")]), since)
+  // The first scan after a launch or a return files what arrived while the app was away.
+  const away = arrivalsAfter(
+    listed,
+    read([into("b", "b", since - ARRIVAL_SLACK_MS - 1), into("a")]),
+    since,
+  )
+  assert.equal(away.batches, 0)
+  assert.equal(away.seen?.has("b"), true)
+  // A block dated a little before, by its slot's start or the phone's clock, still arrived now.
+  const now = arrivalsAfter(
+    away,
+    read([into("c", "c", since - ARRIVAL_SLACK_MS), into("a")]),
+    since,
+  )
+  assert.equal(now.batches, 1)
+  // After a return to the front, Wallet watches from then: what the scan files from before is old.
+  const back = since + 3_600_000
+  const resumed = arrivalsAfter(now, read([into("d", "d", since + 60_000), into("a")]), back)
+  assert.equal(resumed.batches, 1)
+  assert.equal(resumed.seen?.has("d"), true)
+})
+
+test("money received counts only settled transfers in, which nothing the person did started", () => {
+  const listed = arrivalsAfter({ batches: 0 }, read([]), NOW)
+  const none: ActivityItem[] = [
+    { ...transfer("out", { tag: "bob" }), id: "sent", ts: NOW },
+    { ...transfer("in", { tag: "bob" }, "pending"), id: "coming", ts: NOW },
+    { ...transfer("in", { tag: "bob" }, "failed"), id: "failed", ts: NOW },
+    {
+      ...at,
+      id: "claimed",
+      ts: NOW,
+      direction: "in",
+      amount: "+$5.00",
+      kind: "paylink",
+      state: "success",
+      created: false,
+    },
+    { ...at, id: "deposit", ts: NOW, direction: "in", amount: "+$5.00", kind: "deposit" },
+    {
+      ...at,
+      id: "request",
+      ts: NOW,
+      direction: "in",
+      amount: "$5.00",
+      kind: "request",
+      paid: true,
+      link: true,
+    },
+  ]
+  for (const item of none) assert.equal(arrivalsAfter(listed, read([item]), NOW), listed, item.id)
+})
+
+test("money received starts over after a read that is not complete, such as a scan rebuilding history", () => {
+  const since = NOW - 60_000
+  const once = arrivalsAfter(
+    arrivalsAfter({ batches: 0 }, read([]), since),
+    read([into("a")]),
+    since,
+  )
+  assert.equal(once.batches, 1)
+  const rebuilding = arrivalsAfter(once, read([into("a")], false), since)
+  // What the scan found plays nothing, and the count never goes back to an old key.
+  const back = arrivalsAfter(rebuilding, read([into("b"), into("a")]), since)
+  assert.equal(back.batches, 1)
+  assert.equal(arrivalsAfter(back, read([into("c"), into("b"), into("a")]), since).batches, 2)
+})
+
+test("Wallet watches again after a return from the background, also through iOS's inactive", () => {
+  const states = (current: string, ...next: string[]) => {
+    const returned = returnsFromBackground(current)
+    return next.map(returned)
+  }
+  assert.deepEqual(states("active", "background", "active"), [false, true])
+  assert.deepEqual(states("active", "background", "inactive", "active"), [false, false, true])
+  // A Face ID prompt or Control Center goes inactive and back without leaving the front.
+  assert.deepEqual(states("active", "inactive", "active"), [false, false])
+  assert.deepEqual(states("background", "active", "inactive", "active"), [true, false, false])
+})

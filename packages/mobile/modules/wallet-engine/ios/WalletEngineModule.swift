@@ -1,0 +1,272 @@
+import ExpoModulesCore
+import UIKit
+
+public final class WalletEngineModule: Module {
+  /// One for the process. Reloading the app's JavaScript makes a new module, and a second page
+  /// could not open the PXE's data while the first holds it.
+  @MainActor private static var host: EngineHost?
+
+  public func definition() -> ModuleDefinition {
+    Name("WalletEngine")
+
+    Events("onState", "onStores")
+
+    /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
+    AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
+      let window = Self.keyWindow()
+      let host = try Self.host ?? Self.makeHost(in: window)
+      if let window { host.attach(to: window) }
+      host.onState = { [weak self] json in self?.sendEvent("onState", ["state": json]) }
+      host.onStores = { [weak self] json in self?.sendEvent("onStores", ["values": json]) }
+      return host.state
+    }
+
+    AsyncFunction("request") {
+      @MainActor (method: String, params: String) async throws -> String in
+      // A release build signs in through `signInWithPasskey` and `openKeptAccount` alone, and
+      // creates a passkey through `requestCreating` alone, so its JavaScript never holds a
+      // passkey's answer or the key the phone kept.
+      #if !DEBUG
+      if Self.recorded.contains(method) {
+        throw Exception(
+          name: "WalletEngineRefused",
+          description: "Only a passkey sheet's answer reaches \(method).")
+      }
+      #endif
+      let host = try Self.started()
+      guard method == "signIn" else {
+        return try await host.request(method: method, params: params)
+      }
+      // A development build's recorded answer, which may come while the page loads, as a
+      // passkey's may.
+      try await host.untilLoaded()
+      let reply = try await host.request(method: method, params: params)
+      let answer = try? JSONSerialization.jsonObject(with: Data(params.utf8)) as? [String: Any]
+      if let credential = answer?["credentialId"] as? String { Self.remember(reply, credential) }
+      return reply
+    }
+
+    /// A payment the user has just confirmed: the page may ask the signed-in passkey for one
+    /// signature while the request runs. Only a request the page's signing policy allows opens
+    /// that window, and an action request only for the action it names.
+    AsyncFunction("requestSigned") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard SigningPolicy.bundled?.signs(method, params: params) == true else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) takes no signature.")
+      }
+      return try await host.signer.approving {
+        try await host.request(method: method, params: params)
+      }
+    }
+
+    /// A sign-up the user has just confirmed: the page may have iOS create one passkey while the
+    /// request runs, and read it once. The passkey it created signs from then on.
+    AsyncFunction("requestCreating") {
+      @MainActor (method: String, params: String) async throws -> String in
+      let host = try Self.started()
+      guard Self.creating.contains(method) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "\(method) creates no passkey.")
+      }
+      let (reply, created) = try await host.creator.approving {
+        try await host.request(method: method, params: params)
+      }
+      // A sign-up that failed after its passkey tries again with that passkey, which the page
+      // doesn't create again.
+      let signingUp = method == "signUp"
+      let credential = created ?? (signingUp ? Self.signUpPasskey : nil)
+      if signingUp { Self.signUpPasskey = Self.accepted(reply) ? nil : credential }
+      // The page creates a passkey only while no account is signed in, and the account that
+      // follows opens with it. A sign-up's account is the one the phone remembers.
+      if Self.accepted(reply), let credential {
+        host.signer.credential = credential
+        if signingUp { Self.remember(reply, credential.base64url, signingUp: true) }
+      }
+      return reply
+    }
+
+    /// The bundled page's passkey domain, nil when it names none.
+    Function("passkeyDomain") { () -> String? in
+      PasskeyRequest.bundled?.rpId
+    }
+
+    /// The accounts the phone remembers, `[{ tag, credentialId, registering? }]` in JSON, the last
+    /// used first. Read at once, so the app can offer them on its first frame.
+    Function("rememberedAccounts") { () -> String in
+      RememberedAccount.json(RememberedAccount.read()) ?? "[]"
+    }
+
+    /// Forgets the account whose passkey is `credentialId`. The key the phone kept is the last used
+    /// account's, so it goes with that account.
+    Function("forgetRememberedAccount") { (credentialId: String) in
+      let remembered = RememberedAccount.read()
+      if remembered.first?.credentialId == credentialId { try? KeptAccount.shared.forget() }
+      RememberedAccount.write(RememberedAccount.removing(credentialId, from: remembered))
+    }
+
+    /// The account `tag` has registered its @tag, so the way in lists it with the others.
+    Function("rememberRegistered") { (tag: String) in
+      RememberedAccount.write(RememberedAccount.registered(tag, in: RememberedAccount.read()))
+    }
+
+    /// Whether the phone keeps an account that opens with Face ID or Touch ID. Read at once, so the
+    /// launch knows whether to show the passkey sheet.
+    Function("keepsAccount") { () -> Bool in
+      KeptAccount.shared.keeps()
+    }
+
+    /// How this phone checks its owner, `{ kind, ready }`, or nil without Face ID or Touch ID.
+    Function("unlockMethod") { () -> [String: Any]? in
+      UnlockMethod.current()
+    }
+
+    /// Asks for Face ID or Touch ID once the app is in front, then hands the account the phone kept
+    /// to the page's `reopen`, once the page has loaded: the account opens without its passkey, and
+    /// its passkey signs its payments. `{ outcome, reply }`: `opened` with the page's reply, or
+    /// `none`, `cancelled`, `fallback` or `invalidated`. The kept key goes from the Keychain to the
+    /// page, never to JavaScript.
+    AsyncFunction("openKeptAccount") { @MainActor () async throws -> [String: String] in
+      let host = try Self.started()
+      await Self.untilActive()
+      let record: String
+      switch try await KeptAccount.shared.open() {
+      case .record(let opened): record = opened
+      case .none: return ["outcome": "none"]
+      case .cancelled: return ["outcome": "cancelled"]
+      case .fallback: return ["outcome": "fallback"]
+      case .invalidated: return ["outcome": "invalidated"]
+      }
+      try await host.untilLoaded()
+      let reply = try await host.request(method: "reopen", params: record)
+      if Self.accepted(reply), let id = KeptAccount.credential(in: record),
+        let credential = Data(base64url: id)
+      {
+        host.signer.credential = credential
+        Self.remember(reply, id)
+      }
+      return ["outcome": "opened", "reply": reply]
+    }
+
+    /// The look the app's Settings picked, as the app wrote it in JSON, or nil. Read at once, so the
+    /// app draws it on its first frame.
+    Function("appearance") { () -> String? in
+      AppearanceChoice.read()
+    }
+
+    /// Keeps the look the app's Settings picked, so the next launch opens in its theme.
+    Function("setAppearance") { (json: String) throws in
+      guard AppearanceChoice.write(json) else {
+        throw Exception(
+          name: "WalletEngineRefused", description: "The appearance to keep is not a JSON object.")
+      }
+    }
+
+    /// The app's version and build number, from its bundle.
+    Function("appVersion") { () -> [String: String] in
+      AppVersion.bundled.fields
+    }
+
+    /// Asks iOS for a passkey and hands its answer to the page's `signIn`. Nil when the user
+    /// dismissed the sheet. With `credentialId`, base64url, iOS offers that passkey alone. The
+    /// page may still be loading: the answer waits for it.
+    AsyncFunction("signInWithPasskey") {
+      @MainActor (credentialId: String?) async throws -> String? in
+      let host = try Self.started()
+      guard let request = PasskeyRequest.bundled else {
+        throw Exception(
+          name: "WalletEnginePasskeyUnavailable",
+          description: "This build cannot ask iOS for a passkey.")
+      }
+      guard let window = Self.keyWindow() else {
+        throw Exception(
+          name: "WalletEngineNoWindow",
+          description: "The app has no window to show the passkey sheet in.")
+      }
+      let allowed = try credentialId.map { id in
+        guard let credential = Data(base64url: id) else {
+          throw Exception(
+            name: "WalletEngineRefused", description: "\(id) is not a passkey's id in base64url.")
+        }
+        return credential
+      }
+      let prompt = PasskeyPrompt(window: window)
+      guard let asked = try await prompt.ask(request, allowing: allowed) else { return nil }
+      try await host.untilLoaded()
+      let reply = try await host.request(method: "signIn", params: asked.answer)
+      // The passkey of the account the page holds signs its payments. A sign-in the page
+      // refused leaves the account it held, and its passkey, as they were.
+      if Self.accepted(reply) { host.signer.credential = asked.credential }
+      Self.remember(reply, asked.credential.base64url)
+      return reply
+    }
+  }
+
+  /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
+  private static let creating: Set<String> = ["createPasskey", "signUp"]
+  /// The passkey a sign-up created whose account the page has not opened yet.
+  @MainActor private static var signUpPasskey: Data?
+  /// The page's requests that take a recorded passkey answer, or the key the phone kept, which a
+  /// release build refuses from JavaScript.
+  private static let recorded: Set<String> = ["signIn", "createPasskeyFromRecord", "reopen"]
+
+  /// Remembers the account a sign-in or a sign-up by `credential` opened, as its reply says.
+  private static func remember(_ reply: String, _ credential: String, signingUp: Bool = false) {
+    RememberedAccount.write(
+      RememberedAccount.after(
+        reply: reply, credentialId: credential, signingUp: signingUp,
+        remembered: RememberedAccount.read()))
+  }
+
+  /// Whether the page's reply, an `EngineReply`, says the request went through.
+  static func accepted(_ reply: String) -> Bool {
+    let fields = try? JSONSerialization.jsonObject(with: Data(reply.utf8)) as? [String: Any]
+    return fields?["ok"] as? Bool == true
+  }
+
+  @MainActor
+  static func started() throws -> EngineHost {
+    guard let host else {
+      throw Exception(
+        name: "WalletEngineNotStarted", description: "The wallet page has not started.")
+    }
+    return host
+  }
+
+  @MainActor
+  private static func makeHost(in window: UIWindow?) throws -> EngineHost {
+    guard let page = EnginePageScheme.bundled else {
+      throw Exception(
+        name: "WalletEnginePageMissing",
+        description:
+          "The app was built without the wallet page. Run `pnpm engine:sync`, then build it again.")
+    }
+    guard let window else {
+      throw Exception(
+        name: "WalletEngineNoWindow",
+        description: "The app has no window to hold the wallet page yet.")
+    }
+    let host = EngineHost(window: window, page: page)
+    Self.host = host
+    return host
+  }
+
+  /// Returns once the app is in front: Face ID asks nothing of an app in the background, as when
+  /// iOS replaced the page while the app was away.
+  @MainActor
+  private static func untilActive() async {
+    let active = NotificationCenter.default.notifications(
+      named: UIApplication.didBecomeActiveNotification)
+    guard UIApplication.shared.applicationState != .active else { return }
+    for await _ in active { return }
+  }
+
+  @MainActor
+  private static func keyWindow() -> UIWindow? {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+      .first(where: \.isKeyWindow)
+  }
+}

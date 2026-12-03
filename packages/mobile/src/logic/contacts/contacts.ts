@@ -1,0 +1,168 @@
+import type {
+  ActivityItem,
+  EngineContact,
+  EngineContacts,
+  EngineFailure,
+} from "@obsidion/mobile-engine/protocol"
+import { rowView } from "../activity/activity.ts"
+import { fill } from "../fill/fill.ts"
+import type { TagCheck } from "../pay/pay.ts"
+import { clock, dayLabel } from "../time/time.ts"
+import { copy } from "./contacts.copy.ts"
+
+/** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
+export interface Person {
+  tag: string
+  /** The account the search found the tag registered to. */
+  address?: string
+}
+
+/** A typed tag in the form the book keeps it: without its @, lowercased. */
+export const typedTag = (typed: string) => typed.trim().replace(/^@/, "").toLowerCase()
+
+/** The contacts whose name or tag holds the query, as the web's search filters them. */
+export function filterContacts(all: readonly EngineContact[], query: string): EngineContact[] {
+  const q = typedTag(query)
+  if (!q) return []
+  return all.filter((c) => c.name.toLowerCase().includes(q) || c.tag.includes(q))
+}
+
+/** A name that reads as an address, as one saved before its tag resolved does: it never shows. */
+export const nameIsAddress = (name: string) => /^0x[0-9a-f]+$/i.test(name.trim())
+
+/** The name the user gave a contact, when it is not their tag. */
+export function givenName({ tag, name }: Pick<EngineContact, "tag" | "name">): string | undefined {
+  const label = name.trim()
+  return label && label !== tag && !nameIsAddress(label) ? label : undefined
+}
+
+export interface ContactWords {
+  title: string
+  subtitle: string
+  /** The name the avatar takes its letter from; it takes its colors from the tag. */
+  initial: string
+}
+
+/** A row's words, as the web's `ContactRow`: a given name over the full tag, else the @tag. */
+export function rowWords(contact: Pick<EngineContact, "tag" | "name">): ContactWords {
+  const { tag } = contact
+  const name = givenName(contact)
+  return name
+    ? { title: name, subtitle: fill(copy.fullTag, { tag }), initial: name }
+    : { title: fill(copy.handle, { tag }), subtitle: copy.domain, initial: tag }
+}
+
+/** A contact page's head, as the web's: a given name over the full tag, else the @tag. */
+export function headWords(contact: Pick<EngineContact, "tag" | "name">): ContactWords {
+  const words = rowWords(contact)
+  return givenName(contact) ? words : { ...words, subtitle: copy.dotDomain }
+}
+
+/** The contacts the account last paid or was paid by, newest first. */
+export function recentOf(contacts: EngineContacts | undefined, limit: number): EngineContact[] {
+  if (!contacts) return []
+  const byTag = new Map(contacts.all.map((c) => [c.tag, c]))
+  return contacts.recent.flatMap((tag) => byTag.get(tag) ?? []).slice(0, limit)
+}
+
+/** Whether a search asks the registry: for a tag nobody in the book has, but the account's own. */
+export function asksRegistry(
+  all: readonly EngineContact[],
+  query: string,
+  ownTag: string | undefined,
+): boolean {
+  const tag = typedTag(query)
+  if (!tag || (ownTag && typedTag(ownTag) === tag)) return false
+  return !all.some((c) => c.tag === tag)
+}
+
+/** What a search shows under the contacts it matched, as the web's. */
+export type Lookup =
+  | { kind: "none" }
+  | { kind: "looking-up" }
+  | { kind: "add-offer"; tag: string; address: string }
+  | { kind: "not-found" }
+  | { kind: "not-upgraded"; tag: string }
+  | { kind: "failed"; failure: EngineFailure }
+
+export function lookupOf(
+  all: readonly EngineContact[],
+  query: string,
+  ownTag: string | undefined,
+  looked: TagCheck,
+): Lookup {
+  if (!asksRegistry(all, query, ownTag)) return { kind: "none" }
+  const current = "typed" in looked && looked.typed === query.trim()
+  switch (looked.status) {
+    case "payable":
+      return current && looked.address
+        ? { kind: "add-offer", tag: looked.tag, address: looked.address }
+        : { kind: "looking-up" }
+    case "unknown":
+      return current ? { kind: "not-found" } : { kind: "looking-up" }
+    case "notUpgraded":
+      return current ? { kind: "not-upgraded", tag: looked.tag } : { kind: "looking-up" }
+    case "invalid":
+      return { kind: "not-found" }
+    case "failed":
+      return { kind: "failed", failure: looked.failure }
+    default:
+      return { kind: "looking-up" }
+  }
+}
+
+/** Whoever a transfer moved funds with, when the chain verified their tag. */
+export function counterpartyOf(item: ActivityItem): Person | undefined {
+  if (item.kind !== "transfer" || !item.counterparty.tag) return undefined
+  const { tag, address } = item.counterparty
+  return { tag, ...(address && { address }) }
+}
+
+/** The contact behind a person, whether the user saved them, and the account they are. */
+export function personOf(contacts: EngineContacts | undefined, person: Person) {
+  const contact = contacts?.all.find((c) => c.tag === person.tag)
+  return {
+    contact,
+    /** In the book, and not only because a transfer filed them there. */
+    saved: !!contact && !contact.autoAdded,
+    address: contact?.address ?? person.address,
+  }
+}
+
+/** A payment a chat shows: a transfer with a person, or a withdrawal to or deposit from a wallet. */
+type ChatItem = Extract<ActivityItem, { kind: "transfer" | "withdrawal" | "deposit" }>
+
+/** A payment as a wallet page's chat shows it. */
+export interface ChatLine {
+  item: ChatItem
+  /** The label over the day's bubbles. */
+  day: string
+  side: "left" | "right"
+  state: "done" | "pending" | "failed"
+  label: string
+  amount: string
+  time: string
+  memo?: string
+}
+
+/** Payments as chat bubbles, oldest first. */
+export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
+  return [...items]
+    .sort((a, b) => a.ts - b.ts)
+    .map((item) => {
+      const failed = "state" in item && item.state === "failed"
+      const state = failed ? "failed" : item.pending ? "pending" : "done"
+      const side = item.direction === "out" ? "right" : "left"
+      const done = side === "right" ? copy.chat.sent : copy.chat.received
+      return {
+        item,
+        day: dayLabel(item.ts, now),
+        side,
+        state,
+        label: state === "done" ? done : copy.chat[state],
+        amount: item.amount,
+        time: state === "done" ? clock(item.ts) : copy.chat[state],
+        ...(item.note && { memo: item.note }),
+      }
+    })
+}

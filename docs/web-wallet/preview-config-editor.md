@@ -27,7 +27,7 @@ The tables map every profile field and the adjacent build and browser inputs. Th
 | `versions[current].zkmoneyApiUrl`, `.paylinkDomain` | Required profile fields, but the web wallet currently does not read these into its effective config. Analytics uses `VITE_ZKMONEY_API_URL`; paylink behavior uses other sources. | Shown in the summary; changing them does not change wallet analytics or paylink routing. |
 | `publishedAt`, `expiresAt`, top-level `gitSha`; per-version `schemaVersion`, `gitSha`, `deployedAt` | Freshness, compatibility, and publication metadata. Expiry can refuse boot. | Show as metadata; allow advanced edits only where valid. Never auto-stamp a local draft as a published release. |
 
-Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `toContractServiceConfig.ts`; `packages/web-wallet/src/config/env.ts`, `profilePolicy.ts`.
+Sources: `packages/config-client/src/schema.ts`, `walletProfile.ts`, `walletProfilePolicy.ts`, `toContractServiceConfig.ts`; `packages/web-wallet/src/config/env.ts`.
 
 ## Inputs outside the profile
 

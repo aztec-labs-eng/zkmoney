@@ -95,7 +95,7 @@ instance, which runs `./bootstrap.sh ci-fast`: the `Makefile`'s build and CI3's 
 | `contracts` | the compiled contracts | `.github/scripts/noir-cache.mjs`'s keys |
 | `oxide-build` | the vendored oxide packages the workspace imports: L1 contracts and ABIs, each package's `dest`, the refund circuits | the `vendor/oxide` pin and `packages/oxide-build` |
 | `web-deps` | `pnpm build:web-deps` but `oxide-build`: the workspace packages' dists | its closure's sources |
-| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, marketing-web, web-faucet; nothing reads them | their sources and `web-deps`' |
+| `app-builds` | the other web apps' production builds: auth-web, desktop-download-web, marketing-web, mobile-engine, web-faucet; nothing reads them | their sources and `web-deps`' |
 | `e2e-runtime` | `@oxide/noir-contracts.js`, the resolver and relayer runtimes | `vendor/oxide`, `packages/contracts`, and sandbox-env's prepare script, resolver and relayer |
 | `e2e-world` | the world snapshot each E2E test restores | every package but the wallet |
 | `wallet-dist` | the wallet built against the world | the world's inputs and the wallet |

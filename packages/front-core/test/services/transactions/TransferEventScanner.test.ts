@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
+import { ANCHOR_STEP_BLOCKS as STEP, ANCHOR_STEP_MS } from "@obsidion/sdk"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
 import {
   TRANSFER_SCAN_CATCH_UP_BLOCKS,
@@ -499,18 +500,36 @@ describe("TransferEventScanner", () => {
   })
 
   it("syncs a snapshot pass on its first chunk only", async () => {
-    const h = harness({ head: 25_000, events: [] })
-    const readSnapshot = vi.fn(async () => ({ events: [], balance: 1n, anchorBlock: 25_000 }))
-    const src = h.scanner as unknown as { opts: { source: Record<string, unknown> } }
-    src.opts.source.readSnapshot = readSnapshot
+    const readSnapshot = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: 25_000 }))
+    const h = harness({ head: 25_000, events: [], readSnapshot })
     await h.pass()
     expect(readSnapshot.mock.calls).toEqual([
-      [1, 10_001, undefined],
+      [1, 10_001, { fresh: true }],
       [10_001, 20_001, { assumeSynced: true }],
       [20_001, 25_001, { assumeSynced: true }],
     ])
     await h.pass()
-    expect(readSnapshot.mock.calls[3][2]).toBeUndefined()
+    expect(readSnapshot.mock.calls[3][2]).toEqual({ fresh: true })
+  })
+
+  it.each([
+    ["once head is a step past the last scan", undefined, 999 + STEP, 1_000 + STEP, 0],
+    ["once head is a step past a short pass's anchor", 998, 997 + STEP, 998 + STEP, 0],
+    ["once a short pass's read is a step old", 998, 1_000, 1_000, ANCHOR_STEP_MS],
+  ])("a routine pass reads again %s", async (_, anchor, idle, next, waitMs) => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    onTestFinished(() => vi.useRealTimers())
+    let head = 1_000
+    const read = vi.fn(async () => ({ events: [], balances: {}, anchorBlock: anchor ?? head }))
+    const h = harness({ head: () => head, events: [], readSnapshot: read })
+    await h.pass()
+    head = idle
+    await h.pass({ full: false })
+    expect(read).toHaveBeenCalledTimes(1)
+    vi.setSystemTime(Date.now() + waitMs)
+    head = next
+    await h.pass({ full: false })
+    expect(read).toHaveBeenLastCalledWith(expect.any(Number), head + 1, undefined)
   })
 
   it("keeps completed-chunk progress when a later chunk fails", async () => {

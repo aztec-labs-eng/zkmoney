@@ -1,0 +1,194 @@
+/**
+ * The bridge between the wallet page and the app that hosts it. Types only, with no package
+ * imports: the app sits outside the workspace and reads these files through a path in its
+ * tsconfig. Each area types its state and requests in `protocol/<area>.ts`, and this file joins
+ * them (docs/mobile/README.md, "A flow on the bridge"). The one value is the signing policy in
+ * `protocol/signing.ts`, a literal the build also writes for the app's native module.
+ */
+import type {
+  AccountRequests,
+  EngineBalance,
+  EngineSignIn,
+  SignedInAccount,
+} from "./protocol/account"
+import type { ContactRequests } from "./protocol/contacts"
+import type { DepositRequests } from "./protocol/deposits"
+import type { EngineBusy } from "./protocol/lifecycle"
+import type { LinkRequests } from "./protocol/links"
+import type { NotificationRequests } from "./protocol/notifications"
+import type { PasskeyCreationRequests } from "./protocol/passkeyCreation"
+import type { PaymentRequests, QueuedPayment } from "./protocol/payments"
+import type { EnginePrefs, PrefsRequests } from "./protocol/prefs"
+import type { ReportRequests } from "./protocol/reports"
+import type { ScanRequests } from "./protocol/scan"
+import type { EngineSignUp, SignUpRequests } from "./protocol/signUp"
+import type { signedRequests } from "./protocol/signing"
+import type { WithdrawRequests } from "./protocol/withdraw"
+import type { BridgedActions, StoreRequests } from "./protocol/stores"
+
+export type * from "./protocol/account"
+export type * from "./protocol/activity"
+export type * from "./protocol/contacts"
+export type * from "./protocol/deposits"
+export type * from "./protocol/lifecycle"
+export type * from "./protocol/links"
+export type * from "./protocol/notifications"
+export type * from "./protocol/passkeyCreation"
+export type * from "./protocol/payments"
+export type * from "./protocol/prefs"
+export type * from "./protocol/reports"
+export type * from "./protocol/scan"
+export type * from "./protocol/signUp"
+export type * from "./protocol/stores"
+export type * from "./protocol/withdraw"
+
+/**
+ * The bridge's version. The page posts it in every state and the app refuses a page that speaks
+ * another. Raise it for a change an app built before it would misread, or for a field an app built
+ * after it waits on, as version 2's `payment`. Version 3's sign-in waits at `needsTag` for a tag
+ * that an app built before it never sends. Version 4 drops the account's `payment`, which the app
+ * now reads from the `paymentRun` and `operations` Stores, and a payment replies once in a block.
+ * Version 5 drops the account's `activity` and `contacts`, which the app now reads from the
+ * Stores of the same names. Version 6's activity items carry the web wallet's words for each row in
+ * place of the figures and names the app worded itself. Version 7 adds the deposit requests and
+ * the `deposits` Store. Version 8 adds the link requests, the `linkClaim` Store and the
+ * `claimPaylink` action, and a scanned paylink comes back as the page's id for it, not its fragment.
+ * Version 9 adds the sign-up, which an app built before it never asks for, and the account's
+ * `registering` and `unregistered`. Version 10's `linkClaim` offers a claim only once the page read
+ * the window itself, and a link whose note the reads missed waits for `readLinkAgain`. Version 11
+ * adds the withdrawal: `withdraw` and `quoteWithdrawal`. Version 12 adds the account's Ethereum
+ * wallets, `contacts.l1Wallets`, and `renameL1Wallet`. Version 13 adds `signUpOffered`, which the
+ * app asks as its sign-up sheet opens. Version 14 adds a made paylink's cancel: the activity item's
+ * `cancellable`, the `cancelPaylink` action and the failure's `linkCancel`. Version 15's app
+ * answers a passkey sheet it did not open, on a phone with no screen lock, with `PasskeyRefused`,
+ * and the page fails it as `passkey.noScreenLock`. Version 16 adds the bell: the `notifications`
+ * Store and `notificationsAction`.
+ * Version 17 lists the requests the account sent its contacts beside its request links, told apart
+ * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
+ * web's contact page builds it, requests both ways included, which `declineRequest`,
+ * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
+ * a queued payment keep the `requestId` their send pays.
+ */
+export type ProtocolVersion = 17
+
+/** Why something failed: a `WalletError` code, and debug text only a development build shows. */
+export interface EngineFailure {
+  code: string
+  detail?: string
+  /** A passkey refusal: its stable name, and the wallet's own words for it, shown as they are. */
+  refusal?: { name: string; message: string }
+  /** iOS saved a passkey before the request failed, which the person deletes in the Passwords app. */
+  passkeyWritten?: true
+  /** A request to the network got no answer: the phone is offline, or the network too slow. */
+  unreachable?: true
+  /**
+   * A paylink's cancel that moved nothing, and is no fault to report: `spent` when someone claimed
+   * the link or it was cancelled already, `windowClosed` when the chain's time left its cancel
+   * window first.
+   */
+  linkCancel?: "spent" | "windowClosed"
+  /**
+   * The id `sendReport` sends this failure under, while the page still holds it. Absent from a
+   * failure that is no fault to report: a closed sheet, a refusal, a phone with no screen lock, or a
+   * network out of reach.
+   */
+  report?: string
+}
+
+export interface EngineAccount extends SignedInAccount {
+  /** When the account opened, in ms since the epoch, by the phone's clock. */
+  openedAt?: number
+  /** Absent until the first read. */
+  balance?: EngineBalance
+  /**
+   * Network fees are above what the ClaimFPC pays, so the node would refuse a payment, and the page
+   * refuses one before its passkey. Absent while they are not, and until the page has read them.
+   */
+  feesTooHigh?: true
+  /**
+   * The account's @tag is still registering, which its first deposit does. Until it registers, the
+   * passkey can't log back in to the account on a phone without its data. Absent once it has.
+   */
+  registering?: true
+  /**
+   * The account's @tag never registered, and nothing holds Log out any more: its registration
+   * stopped after its retries or 48 hours, or failed. Logging out loses the account. Absent while
+   * `registering` is set, and once the tag has registered.
+   */
+  unregistered?: true
+  /**
+   * A payment the person queued behind the last one, which a restart of the page or the app dropped
+   * before it went. Absent once the app asks for a payment.
+   */
+  dropped?: QueuedPayment
+}
+
+/** What the page reports about itself. It posts the whole value on every change. */
+export interface EngineState {
+  protocol: ProtocolVersion
+  /** When the page was built, so a stale page bundled into the app shows. */
+  build: string
+  network: string
+  wallet: "loading" | "ready" | "failed"
+  /** Why the wallet did not start. The page keeps retrying. */
+  failure?: EngineFailure
+  /** Where the PXE keeps its data. "memory" is lost when the page closes. */
+  store?: "opfs" | "memory"
+  /** The page has shared memory, which bb.js needs to prove on several threads. */
+  threads: boolean
+  /** What makes a transaction's proof: the app's native prover, or bb.js in the page. */
+  prover: "native" | "wasm"
+  /** The rollup the wallet syncs. */
+  rollupAddress?: string
+  /** What named that rollup: L1, or the node alone when L1 gave no identity. */
+  identity?: "l1" | "node"
+  /** The sign-in that runs, until its account opens. */
+  signIn?: EngineSignIn
+  /** The sign-up that runs, until its account opens. */
+  signUp?: EngineSignUp
+  /** The signed-in account, which the page holds in memory alone. */
+  account?: EngineAccount
+  /** Absent while nothing runs that iOS would pause with the app. */
+  busy?: EngineBusy
+  /** The phone's settings. Absent from a page older than them. */
+  prefs?: EnginePrefs
+}
+
+/** Each request the app makes of the page, by method. Params and replies cross as JSON text. */
+export interface EngineRequests
+  extends AccountRequests,
+    PaymentRequests,
+    ContactRequests,
+    DepositRequests,
+    LinkRequests,
+    NotificationRequests,
+    PasskeyCreationRequests,
+    PrefsRequests,
+    ReportRequests,
+    ScanRequests,
+    SignUpRequests,
+    StoreRequests,
+    WithdrawRequests,
+    BridgedActions {}
+
+export type EngineMethod = keyof EngineRequests
+
+/** The requests the bridge answers from the signed-in Session's actions. */
+export type BridgedMethod = keyof BridgedActions
+
+/** The requests that ask the app for a passkey's signature (`signedRequests`). */
+export type SignedRequests = typeof signedRequests
+
+export type SignedMethod = keyof SignedRequests
+
+/** A signed request's params: an action request's are those of an action that signs. */
+export type SignedParams<M extends SignedMethod> = SignedRequests[M] extends string
+  ? Extract<EngineRequests[M]["params"], { action: SignedRequests[M] }>
+  : EngineRequests[M]["params"]
+
+/** The requests that ask the app to create a passkey. */
+export type CreatingMethod = "createPasskey" | "signUp"
+
+export type EngineReply<M extends EngineMethod> =
+  | { ok: true; value: EngineRequests[M]["result"] }
+  | { ok: false; failure: EngineFailure }

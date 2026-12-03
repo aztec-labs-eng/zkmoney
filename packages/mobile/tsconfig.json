@@ -1,0 +1,13 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@obsidion/mobile-engine/protocol": ["../mobile-engine/src/protocol.ts"],
+      "@obsidion/wallet-features/*": ["../wallet-features/src/*"]
+    }
+  },
+  "include": ["App.tsx", "app.config.ts", "index.ts", ".rnstorybook", "src", "modules/wallet-engine/index.ts", "modules/wallet-engine/links.ts"],
+  "exclude": ["node_modules", "**/*.test.ts"]
+}

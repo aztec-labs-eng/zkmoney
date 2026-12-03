@@ -1,0 +1,297 @@
+// The account's activity: the Session's feed, in the web wallet's words for each row.
+import type { Network } from "@obsidion/core/constants"
+import {
+  chainSeconds,
+  derived,
+  fulfillingReceive,
+  isZeroAddress,
+  l1TxUrl,
+  isUserLabel,
+  l2ExplorerTxEffectsBase,
+  normalizeTag,
+  payerForPaidLink,
+  selectContactDirectory,
+  selectFeed,
+  validateAddress,
+  type ChainClock,
+  type ContactRow,
+  type Contacts,
+  type FeedItem,
+  type FeedSources,
+  type LinkOrigins,
+  type PaylinkRecord,
+  type ReadonlyStore,
+  type TokenTransaction,
+  type Transaction,
+} from "@obsidion/front-core/headless"
+import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
+import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { usdFigure } from "@obsidion/wallet-features/format"
+import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
+import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
+import {
+  depositRow,
+  linkRow,
+  requestRow,
+  txRow,
+} from "@obsidion/wallet-features/flows/activity/activityRows"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import { chatLines, chatPeople } from "./chats"
+import { recordDecimals } from "./deposits"
+
+export interface ActivityDeps {
+  /** The Session's feed: its rows, links, requests, deposits and operations. */
+  feed: ReadonlyStore<FeedSources>
+  wallet: ObsidionWallet
+  account: ObsidionAccount
+  tag?: string
+  network: Network
+  nodeUrl: string
+  /** The origins a made link's short link is shared from. */
+  links: LinkOrigins
+  /** The account's contact book, which names a transfer's other side. */
+  contacts: Contacts
+  /** The time, which ends a request that expires and moves a day's label. */
+  clock: ReadonlyStore<number>
+  /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
+  chainClock: ChainClock
+}
+
+export interface AccountActivity {
+  list: ReadonlyStore<EngineActivity>
+  /** Each person's chat, which the web's contact page builds from the same feed. */
+  chats: ReadonlyStore<EngineChats>
+  /** The paylink this account made that `list` names `id`. */
+  madeLink(id: string): PaylinkRecord | undefined
+}
+
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The account's feed, in the words the app lists. */
+export function openActivity(deps: ActivityDeps): AccountActivity {
+  const { wallet, account } = deps
+  const accountAddress = account.getAddress().toString()
+  const explorer = l2ExplorerTxEffectsBase(deps.network, deps.nodeUrl)
+  // Each poll reads a new time, and only a new block's moves the seconds.
+  const chainNowSec = derived([deps.chainClock], chainSeconds)
+  const read = derived(
+    [deps.feed, deps.contacts.view, chainNowSec] as const,
+    (sources, book, nowSec) => {
+      const { contacts, hydrated, failed } = selectContactDirectory(book)
+      const feed = selectFeed(sources, {
+        contacts: { rows: contacts, hydrated, failed },
+        registrations: { records: [], ...(deps.tag && { handle: deps.tag }) },
+        account: accountAddress,
+        activeNetworkId: wallet.networkId,
+        ...(nowSec !== undefined && { chainNowSec: nowSec }),
+      })
+      const items = activityItems(
+        feed.items,
+        (hash) => `${explorer}${hash}`,
+        { rows: sources.rows.records, contacts },
+        (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+      )
+      return { sources, book: book.records, feed, items }
+    },
+  )
+  const list = derived(
+    [read],
+    ({ feed, items }): EngineActivity => ({ items, complete: feed.hydrated }),
+    sameJson,
+  )
+  // ponytail: every chat is built again on each change and clock tick; build only the open
+  // contact page's if a long history makes that slow.
+  const chats = derived(
+    [read, deps.clock] as const,
+    ({ sources, book, feed, items }, now): EngineChats => {
+      const people = chatPeople(book, items, sources.requests)
+      return {
+        byTag: Object.fromEntries(
+          [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
+        ),
+        complete: feed.hydrated && sources.requestsLoaded !== false,
+      }
+    },
+    sameJson,
+  )
+
+  return {
+    list,
+    chats,
+    madeLink(id) {
+      const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
+      return item?.kind === "link" ? item.link : undefined
+    },
+  }
+}
+
+const tagOf = (value: string | undefined) => (value ? normalizeTag(value) ?? undefined : undefined)
+
+/** Who a transfer went to or came from, as the web wallet's rows name them. */
+function counterpartyOf(item: Extract<FeedItem, { kind: "tx" }>): Counterparty {
+  const tx = item.tx as TokenTransaction
+  const other = item.direction === "out" ? tx.to : tx.from
+  if (item.direction === "in" && isZeroAddress(other)) return {}
+  const address =
+    (item.direction === "out" ? tx.recipientL2Address : tx.senderL2Address) ??
+    (other && validateAddress(other) ? other : undefined)
+  const tag =
+    tagOf(item.contact?.tag) ??
+    tagOf(item.direction === "out" ? tx.toTag : undefined) ??
+    (other && !validateAddress(other) ? tagOf(other) : undefined)
+  return { ...(tag && { tag }), ...(address && { address }) }
+}
+
+/** The feed's items the page has sources for, as the app lists them, newest first. */
+export function activityItems(
+  items: readonly FeedItem[],
+  txUrl: (hash: string) => string,
+  /**
+   * The rows that hold the receive that paid a request link, and the contacts that name its payer
+   * and a withdrawal's wallet.
+   */
+  paidBy: { rows: readonly Transaction[]; contacts: readonly ContactRow[] } = {
+    rows: [],
+    contacts: [],
+  },
+  /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
+  shareUrl: (stored: string) => string = (stored) => stored,
+): ActivityItem[] {
+  const listed = items.flatMap((item): ActivityItem[] => {
+    const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
+    const onChain = (hash: string | undefined) => (hash ? { tx: { hash, url: txUrl(hash) } } : {})
+    const noted = (note: string | undefined) => (note ? { note } : {})
+    const labeled = (label: string | undefined) => (label ? { label } : {})
+    const failed = (error: string | undefined) => (error ? { error } : {})
+    switch (item.kind) {
+      case "tx": {
+        const row = txRow(item)
+        const shared = {
+          ...base,
+          title: row.counterparty,
+          amount: row.amount,
+          ...labeled(row.statusLabel),
+          ...onChain(row.txHash),
+          ...noted(row.note),
+          ...failed(row.error),
+          state: row.status,
+        }
+        if (item.link) return [{ ...shared, kind: "paylink", created: false }]
+        return [{ ...shared, kind: "transfer", counterparty: counterpartyOf(item) }]
+      }
+      case "link": {
+        const row = linkRow(item)
+        return [
+          {
+            ...base,
+            title: row.counterparty,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
+            ...onChain(row.txHash),
+            ...noted(row.note),
+            ...failed(row.error),
+            kind: "paylink",
+            state: row.status,
+            created: true,
+            ...(row.canShare && row.paylink && { url: shareUrl(row.paylink) }),
+            ...(item.link.untilClaimable !== undefined && {
+              claimableUntil: item.link.untilClaimable,
+            }),
+            ...(item.creatorAction === "cancel" && { cancellable: true as const }),
+          },
+        ]
+      }
+      case "deposit": {
+        const { record } = item
+        const row = depositRow(item, recordDecimals(record))
+        const hash = record.fundingTxHash
+        const url = hash && l1TxUrl(record.l1ChainId, hash)
+        return [
+          {
+            ...base,
+            title: copy.counterparty.deposit,
+            amount: row.amount,
+            ...labeled(row.statusLabel),
+            ...(hash && url && { tx: { hash, url } }),
+            kind: "deposit",
+            // As the web's chat: a resolved address was never funded.
+            ...(record.walletAddress &&
+              record.phase !== "resolved" && { from: record.walletAddress }),
+          },
+        ]
+      }
+      case "withdrawal": {
+        // The page sends only plain withdrawals. The web's other burns list there.
+        if (item.intent) return []
+        const { record } = item
+        const to = record.recipient.toLowerCase()
+        const saved = paidBy.contacts.find(
+          (c) =>
+            c.addressKind === "ethereum-l1" &&
+            c.address.toLowerCase() === to &&
+            isUserLabel(c.name),
+        )
+        return [
+          {
+            ...base,
+            // When it was sent, then when its burn was mined, not when the release lands.
+            ts: record.minedAt ?? record.startTime,
+            title: saved?.name ?? record.recipientAlias ?? shortenAddressSm(record.recipient),
+            amount: `-${usdFigure(record.amount)}`,
+            ...labeled(WITHDRAWAL_PHASE_COPY[record.phase].pill),
+            ...onChain(record.l2TxHash),
+            kind: "withdrawal",
+            state:
+              record.phase === "done"
+                ? "success"
+                : record.phase === "failed" || record.phase === "recovered"
+                ? "failed"
+                : "pending",
+            address: record.recipient,
+          },
+        ]
+      }
+      case "request":
+      case "paidLink": {
+        // The app lists the requests it made. It neither shows nor pays a request a contact sent.
+        if (item.kind === "request" && item.role === "incoming") return []
+        // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
+        const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
+        if (receive) {
+          const payer = payerForPaidLink(item.request, paidBy.rows, paidBy.contacts)
+          return activityItems(
+            [
+              {
+                ...base,
+                ts: receive.timestamp,
+                kind: "tx",
+                tx: receive,
+                amount: item.amount,
+                ...(payer?.contact && { contact: payer.contact }),
+              },
+            ],
+            txUrl,
+          )
+        }
+        const row = requestRow(item)
+        return [
+          {
+            ...base,
+            title: row.counterparty,
+            amount: row.amount,
+            label: row.statusLabel,
+            ...noted(item.request.note),
+            kind: "request",
+            paid: item.kind === "paidLink",
+            link: item.kind === "paidLink" || item.role === "outgoingLink",
+            ...(item.kind === "request" && item.detected && { detected: true as const }),
+          },
+        ]
+      }
+      default:
+        return []
+    }
+  })
+  return listed.sort((a, b) => b.ts - a.ts)
+}

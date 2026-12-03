@@ -38,6 +38,7 @@ import {
   type PXECreationOptions,
 } from "@aztec-labs/pxe/client/lazy"
 import type { NoteDao } from "@aztec-labs/stdlib/note"
+import type { AuthWitness } from "@aztec-labs/stdlib/auth-witness"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import {
   ObsidionAccountContractManager,
@@ -80,6 +81,7 @@ import type {
   FunctionCall,
   EventMetadataDefinition,
 } from "@aztec-labs/stdlib/abi"
+import { EventSelector } from "@aztec-labs/stdlib/abi"
 import { FEE_MULTIPLIER, getBlockBaseMaxFees } from "../utils/index.js"
 import { DEFAULT_WAIT_OPTS } from "../utils/constants.js"
 import {
@@ -187,6 +189,12 @@ export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
      * blocks on it. Reject with an AbortError to abort before signing.
      */
     confirmGate?: Promise<unknown>
+    /**
+     * For a NO_FROM send whose `sendMessagesAs` account signs its batch after the confirm: the
+     * pre-simulation and finalize run that account as its stub, and the witnesses this returns,
+     * read once `confirmGate` resolves, join the payload before the proof.
+     */
+    signAtGate?: () => Promise<AuthWitness[]>
     onTxHash?: TxHashCallback
   }
 
@@ -262,6 +270,74 @@ const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
 
 /** How long a failed receipt read of the last send's tx waits before it reads again. */
 const RECEIPT_RETRY_MS = 1_000
+
+/**
+ * The age at which a send stops keeping the PXE's anchor and syncs. A node keeps state for 64
+ * checkpoints behind its finalized tip (over an hour at 72 s slots), and a tx stays valid for a day
+ * after its anchor, so 5 minutes is well inside both. Tune it from device runs.
+ */
+const ANCHOR_REUSE_MAX_AGE_MS = 5 * 60_000
+
+/**
+ * How far the chain may run ahead of the PXE's anchor before a read moves the anchor. Each move
+ * clears the PXE's per-contract sync cache, so every contract a later read or send touches syncs
+ * again: moving on every block repeats those syncs every block.
+ */
+// ponytail: fixed step, tune from device runs
+export const ANCHOR_STEP_BLOCKS = 5
+
+/**
+ * How long a read leaves the anchor behind the newest block, however few blocks behind. A chain
+ * that makes a block only when a tx lands can stop short of `ANCHOR_STEP_BLOCKS` for good, which
+ * would hold back a payment received in the last of those blocks.
+ */
+export const ANCHOR_STEP_MS = 30_000
+
+/** How long after a send each read moves the anchor to the newest block, so the send shows soon. */
+const FOLLOW_TIP_AFTER_SEND_MS = 2 * 60_000
+
+/**
+ * Whether a send can keep the PXE's anchor instead of syncing. Syncing to a newer block wipes the
+ * PXE's per-contract sync cache, so every contract the send touches syncs its notes again.
+ *
+ * The anchor must be recent, and it must include the block of this wallet's last payment. At an
+ * older anchor, the notes that payment spent still read as unspent, and the send would spend them
+ * again.
+ */
+export function anchorReusable(
+  anchor: { globalVariables: { blockNumber: number | bigint; timestamp: number | bigint } },
+  lastPaymentBlock: number,
+  nowMs: number,
+): boolean {
+  const { blockNumber, timestamp } = anchor.globalVariables
+  const includesLastPayment = Number(blockNumber) >= lastPaymentBlock
+  const isRecent = nowMs - Number(timestamp) * 1000 < ANCHOR_REUSE_MAX_AGE_MS
+  return includesLastPayment && isRecent
+}
+
+/** The block that included a tx, or `undefined` when there is no receipt or it names no block. */
+function includedBlock(receipt: TxReceipt | undefined): number | undefined {
+  return receipt?.blockNumber === undefined ? undefined : Number(receipt.blockNumber)
+}
+
+/** A contract a send runs, and the accounts it runs for: the PXE syncs it once for each. */
+export interface ContractSyncTarget {
+  contractAddress: AztecAddress
+  scopes: AztecAddress[]
+}
+
+/** A target resolved only when the warm-up reaches it; undefined skips it. */
+export type LazySyncTarget = () => Promise<ContractSyncTarget | undefined>
+
+/**
+ * How a snapshot syncs first. `assumeSynced` reads at the PXE's current anchor, for a later range
+ * of an already-synced pass. `fresh` moves the anchor to the newest block, for a resume or a refresh.
+ * With neither, the anchor moves in steps of `ANCHOR_STEP_BLOCKS`.
+ */
+export interface SnapshotOpts {
+  assumeSynced?: boolean
+  fresh?: boolean
+}
 
 /** Wallet for the alpha (non-modular) account system. Auth is handled by AlphaAuthProvider. */
 export class ObsidionWallet extends BaseWallet {
@@ -593,9 +669,8 @@ export class ObsidionWallet extends BaseWallet {
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     // `sendTx` calls `simulateTxAssumingSynced` directly under its own single sync.
-    await this.syncPXEUnlessPinned()
-    return this.simulateTxAssumingSynced(executionPayload, opts).catch((err: unknown) =>
-      this.refusalOr(executionPayload, err),
+    return this.readStepped(() => this.simulateTxAssumingSynced(executionPayload, opts)).catch(
+      (err: unknown) => this.refusalOr(executionPayload, err),
     )
   }
 
@@ -658,6 +733,7 @@ export class ObsidionWallet extends BaseWallet {
               skipTxValidation: opts.skipTxValidation ?? true,
               skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
               sendMessagesAs: opts.sendMessagesAs,
+              overrides: opts.overrides,
             })
           : this.simulateViaStubEntrypoint(remainingPayload, {
               from: opts.from,
@@ -737,6 +813,7 @@ export class ObsidionWallet extends BaseWallet {
   // The PXE runs with `autoSync: false`; the wallet syncs on demand:
   //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
+  //     That sync moves the anchor only in steps (`syncPXEStepped`).
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
   // No boot-time sync.
   //
@@ -746,6 +823,12 @@ export class ObsidionWallet extends BaseWallet {
   // send is in flight, reads skip their sync and execute at the send's anchor — at most one
   // send-duration stale, fine for balances, events and profiling. Snapshots run one at a time and
   // hold reads' syncs the same way, so no read moves the anchor a snapshot checks.
+  //
+  // STEP: an unpinned read moves the anchor only once the chain is `ANCHOR_STEP_BLOCKS` past it,
+  // or once it has trailed the chain for `ANCHOR_STEP_MS`, so the contracts a warm-up synced stay
+  // synced for the next send. A read that names a tx moves
+  // it at once when that tx sits in a later block (`syncPastTx`), and a read that fails behind the
+  // newest block moves it and runs again (`readStepped`).
   // ────────────────────────────────────────────────────────────────────────
 
   /** In-flight `sendTx` count: 0 or 1, since the prover grants one send at a time. */
@@ -753,20 +836,105 @@ export class ObsidionWallet extends BaseWallet {
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
   private snapshots: Promise<unknown> = Promise.resolve()
+  /** Reads move the anchor to the newest block, rather than step, until this time. */
+  private followTipUntil = 0
+  /** When a sync last moved the anchor. The anchor the wallet opens with counts from its opening. */
+  private anchorMovedAt = Date.now()
+  /** The anchor's hash at the last warm-up. */
+  private warmedAnchor: string | undefined
 
-  private async syncPXEUnlessPinned(): Promise<void> {
-    if (this.anchorPinDepth > 0 || this.snapshotHeld) {
-      return
+  private async syncPXEUnlessPinned(readsTx?: TxHash): Promise<void> {
+    await this.syncPXEStepped(() => this.anchorPinDepth > 0 || this.snapshotHeld, { readsTx })
+  }
+
+  /**
+   * Runs `read` at the stepped anchor. A read can fail there for want of something a later block
+   * holds, such as an L1-to-L2 message or a contract another wallet deployed. So a read that fails
+   * while the anchor is behind the newest block syncs and runs once more before it reports, as a
+   * send's pre-simulation does at a kept anchor. A read under a send's or a snapshot's anchor
+   * reports at once.
+   */
+  private async readStepped<T>(read: () => Promise<T>): Promise<T> {
+    const pinned = () => this.anchorPinDepth > 0 || this.snapshotHeld
+    await this.syncPXEUnlessPinned()
+    try {
+      return await read()
+    } catch (err) {
+      if (pinned() || !(await this.anchorBehindTip()) || pinned()) throw err
+      this.log.info("Read failed behind the newest block; syncing and reading again", err)
+      await this.moveAnchor()
+      return read()
     }
+  }
+
+  /** Whether the chain has a block past the anchor. False when the node does not answer. */
+  private async anchorBehindTip(): Promise<boolean> {
+    try {
+      const tip = await this.node.getBlockNumber()
+      const anchor = await this.pxe.getSyncedBlockHeader()
+      return tip > Number(anchor.globalVariables.blockNumber)
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Moves the anchor to the newest block when `txHash` sits in a block past it, so the reads that
+   * follow see that tx, which another wallet may have sent a block ago. Otherwise reads move the
+   * anchor only in steps. Skips while a send or a snapshot holds the anchor.
+   */
+  async syncPastTx(txHash: TxHash): Promise<void> {
+    await this.syncPXEUnlessPinned(txHash)
+  }
+
+  /**
+   * Syncs when the anchor is stale (`anchorStale`), or at once when `fresh` or soon after a send.
+   * Skips the sync while `pinned` holds. It checks `pinned` again after the node answers, since a
+   * send can start in between.
+   */
+  private async syncPXEStepped(
+    pinned: () => boolean,
+    { fresh = false, readsTx }: { fresh?: boolean; readsTx?: TxHash } = {},
+  ): Promise<void> {
+    if (pinned()) return
+    if (!fresh && Date.now() >= this.followTipUntil && !(await this.anchorStale(readsTx))) return
+    if (!pinned()) await this.moveAnchor()
+  }
+
+  /** Syncs the PXE to the newest block. */
+  private async moveAnchor(): Promise<void> {
     await this.pxe.sync()
+    this.anchorMovedAt = Date.now()
+  }
+
+  /**
+   * Whether the chain is `ANCHOR_STEP_BLOCKS` or more past the anchor, or has been past it for
+   * `ANCHOR_STEP_MS` since the anchor moved, or is below it after a reorg, or whether `readsTx` sits
+   * in a block past it. A read that names a tx wants that tx, which
+   * another wallet may have sent a block ago. True when there is no anchor yet or the node does
+   * not answer, so the sync decides.
+   */
+  private async anchorStale(readsTx?: TxHash): Promise<boolean> {
+    try {
+      const tip = await this.node.getBlockNumber()
+      const anchor = await this.pxe.getSyncedBlockHeader()
+      const anchorBlock = Number(anchor.globalVariables.blockNumber)
+      const ahead = tip - anchorBlock
+      if (ahead < 0 || ahead >= ANCHOR_STEP_BLOCKS) return true
+      if (ahead > 0 && Date.now() - this.anchorMovedAt >= ANCHOR_STEP_MS) return true
+      if (!readsTx || ahead === 0) return false
+      const txBlock = includedBlock(await this.node.getTxReceipt(readsTx))
+      return txBlock !== undefined && txBlock > anchorBlock
+    } catch {
+      return true
+    }
   }
 
   override async executeUtility(
     call: FunctionCall,
     opts: ExecuteUtilityOptions,
   ): Promise<UtilityExecutionResult> {
-    await this.syncPXEUnlessPinned()
-    return super.executeUtility(call, opts)
+    return this.readStepped(() => super.executeUtility(call, opts))
   }
 
   /** Utility read at the current anchor, no entry sync. For callers that just synced. */
@@ -778,7 +946,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
+   * Events plus a projection at one anchor. Throws if the anchor moved in between (a send's entry
    * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
    */
@@ -786,7 +954,7 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
     readProjection: () => Promise<P>,
-    opts: { assumeSynced?: boolean } = {},
+    opts: SnapshotOpts = {},
   ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
     const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
       const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
@@ -795,9 +963,52 @@ export class ObsidionWallet extends BaseWallet {
     return { ...value, anchorBlock }
   }
 
-  /** `read` on one sync, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
-  async getSnapshot<P>(read: () => Promise<P>): Promise<{ value: P; anchorBlock: number }> {
-    return this.readAtOneAnchor(read, {})
+  /** `read` at one anchor, with the anchor it ran at. Throws like `getPrivateEventsSnapshot`. */
+  async getSnapshot<P>(
+    read: () => Promise<P>,
+    opts: SnapshotOpts = {},
+  ): Promise<{ value: P; anchorBlock: number }> {
+    return this.readAtOneAnchor(read, opts)
+  }
+
+  /**
+   * Syncs each target at the current anchor, in order, so a send that keeps this anchor skips those
+   * syncs. Runs once per anchor, resolves each target only when it is reached, skips one that fails
+   * or is undefined, and never throws. Stops once a send holds the anchor: the send syncs them
+   * itself, and a failed sync here would clear the PXE's sync cache under it. A warm-up that a send
+   * cut short, or that a failed sync undid, runs again at the same anchor.
+   */
+  async warmContractSyncs(targets: readonly LazySyncTarget[]): Promise<void> {
+    const sending = () => this.anchorPinDepth > 0
+    if (sending()) return
+    try {
+      const anchor = (await (await this.pxe.getSyncedBlockHeader()).hash()).toString()
+      if (anchor === this.warmedAnchor) return
+      this.warmedAnchor = anchor
+    } catch {
+      return // No anchor yet: nothing a send could keep.
+    }
+    for (const next of targets) {
+      if (sending()) break
+      let target: ContractSyncTarget | undefined
+      try {
+        target = await next()
+      } catch (err) {
+        this.log.warn("Contract sync warm-up could not resolve a target", err)
+        continue
+      }
+      if (sending()) break
+      if (!target) continue
+      try {
+        // The PXE syncs a contract before any event read. The empty selector matches no event.
+        await this.pxe.getPrivateEvents(EventSelector.empty(), target)
+      } catch (err) {
+        this.log.warn("Contract sync warm-up failed; a send syncs it itself", err)
+        // The PXE discards the failed operation and clears its whole sync cache: warm again.
+        this.warmedAnchor = undefined
+      }
+    }
+    if (sending()) this.warmedAnchor = undefined
   }
 
   /**
@@ -813,7 +1024,7 @@ export class ObsidionWallet extends BaseWallet {
   /** Queued behind any snapshot in flight, so each one's entry sync follows the call. */
   private readAtOneAnchor<P>(
     read: () => Promise<P>,
-    opts: { assumeSynced?: boolean },
+    opts: SnapshotOpts,
   ): Promise<{ value: P; anchorBlock: number }> {
     const turn = this.snapshots.then(() => this.readHeld(read, opts))
     this.snapshots = turn.catch(() => {})
@@ -822,12 +1033,14 @@ export class ObsidionWallet extends BaseWallet {
 
   private async readHeld<P>(
     read: () => Promise<P>,
-    opts: { assumeSynced?: boolean },
+    opts: SnapshotOpts,
   ): Promise<{ value: P; anchorBlock: number }> {
     // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
     this.snapshotHeld = true
     try {
-      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
+      if (!opts.assumeSynced) {
+        await this.syncPXEStepped(() => this.anchorPinDepth > 0, { fresh: opts.fresh })
+      }
       // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
       for (let attempt = 1; ; attempt++) {
         const before = await this.pxe.getSyncedBlockHeader()
@@ -848,7 +1061,7 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
   ): Promise<PrivateEvent<T>[]> {
-    await this.syncPXEUnlessPinned()
+    await this.syncPXEUnlessPinned(eventFilter.txHash)
     return super.getPrivateEvents(eventDef, eventFilter)
   }
 
@@ -890,6 +1103,13 @@ export class ObsidionWallet extends BaseWallet {
     throw (await sponsorshipRefusal(payload, err, contracts)) ?? err
   }
 
+  /**
+   * The block that included this wallet's last payment. A send keeps its anchor only if the anchor
+   * includes this block. `undefined` means the block is unknown, so the next send syncs. A new
+   * wallet cannot see a payment made before it opened, and a payment's wait can end without a block.
+   */
+  private lastPaymentBlock: number | undefined = undefined
+
   /** The tx the last send submitted and when it expires, until a block or the next send sees it. */
   private submitted: { txHash: TxHash; expiresAtMs: number } | undefined
 
@@ -897,15 +1117,17 @@ export class ObsidionWallet extends BaseWallet {
    * The PXE sees a note spent only once a block holds its nullifier, so a send that syncs while the
    * last send's tx is pending selects the same notes. A `NO_WAIT` send ends at submit. Waits for a
    * proposed block, the tip the PXE syncs to, until the tx is dropped or expires, or the cap passes.
-   * A failed receipt read is no answer, so it is read again.
+   * A failed receipt read is no answer, so it is read again. Records the block that included the
+   * tx in `lastPaymentBlock`.
    */
   private async lastSendIncluded(progress: SendProgress): Promise<void> {
     const last = this.submitted
     const waitMs = last ? Math.min(last.expiresAtMs - Date.now(), LAST_SEND_WAIT_CAP_MS) : 0
+    let receipt: TxReceipt | undefined
     if (last && waitMs > 0) {
       const deadline = Date.now() + waitMs
       progress.lastSendWait(true)
-      await waitForTx(
+      receipt = await waitForTx(
         { getTxReceipt: (txHash) => this.receiptBy(txHash, deadline) },
         last.txHash,
         { waitForStatus: TxStatus.PROPOSED, timeout: waitMs / 1000 },
@@ -913,7 +1135,16 @@ export class ObsidionWallet extends BaseWallet {
       ).catch(() => undefined)
       progress.lastSendWait(false)
     }
+    if (last) this.lastPaymentBlock = includedBlock(receipt)
     this.submitted = undefined
+  }
+
+  /** Whether this send can keep the PXE's current anchor. See {@link anchorReusable}. */
+  private async canKeepAnchor(): Promise<boolean> {
+    const lastPaymentBlock = this.lastPaymentBlock
+    if (lastPaymentBlock === undefined) return false
+    const anchor = await this.pxe.getSyncedBlockHeader().catch(() => undefined)
+    return anchor !== undefined && anchorReusable(anchor, lastPaymentBlock, Date.now())
   }
 
   /** `txHash`'s receipt. A failed read is read again on the page's cadence until `deadline`. */
@@ -950,12 +1181,22 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     // THE sync for the whole send: pre-simulation, finalize (TEE attestation) and proving all
-    // execute at this anchor.
+    // execute at this anchor. A recent anchor is kept, so the contracts the last read synced stay
+    // synced.
     let entrySyncMs = 0
+    let keptAnchor = false
     try {
       const t_entrySync = timingBench ? benchNow() : 0
-      await this.pxe.sync()
+      keptAnchor = await this.canKeepAnchor()
+      if (!keptAnchor) {
+        await this.moveAnchor()
+        // The synced anchor includes every payment this wallet has seen.
+        this.lastPaymentBlock ??= 0
+      }
       entrySyncMs = timingBench ? benchNow() - t_entrySync : 0
+      this.log.info(`sendTx entry anchor: ${keptAnchor ? "kept" : "synced"}`, {
+        lastPaymentBlock: this.lastPaymentBlock,
+      })
     } catch (err) {
       releaseAnchorPin()
       throw err
@@ -1004,21 +1245,35 @@ export class ObsidionWallet extends BaseWallet {
       // the prove will use (padding 0: gas is deterministic per call). Caller-supplied limits still
       // win.
       const t_simulation = timingBench || proveTxPerfLogs ? benchNow() : 0
-      const simResult = await this.simulateTxAssumingSynced(
-        executionPayload,
-        {
-          from: opts.from,
-          additionalScopes: opts.additionalScopes,
-          sendMessagesAs: opts.sendMessagesAs,
-          skipTxValidation: true,
-          skipFeeEnforcement: true,
-          // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
-          // defaults, which sit an order of magnitude above any real tx.
-          fee: opts.fee,
-        },
-        // Estimation pass: completeFeeOptions loosens gas for the sim.
-        true,
-      )
+      const preSimulate = async () =>
+        this.simulateTxAssumingSynced(
+          executionPayload,
+          {
+            from: opts.from,
+            additionalScopes: opts.additionalScopes,
+            sendMessagesAs: opts.sendMessagesAs,
+            skipTxValidation: true,
+            skipFeeEnforcement: true,
+            // Caller-declared limits bind estimation too: FPC max-fee checks reject the estimation
+            // defaults, which sit an order of magnitude above any real tx.
+            fee: opts.fee,
+            // The stub's `authorize_intents` writes the real one's note without its signature check.
+            ...(opts.signAtGate &&
+              opts.sendMessagesAs && {
+                overrides: await this.buildAccountOverrides([opts.sendMessagesAs]),
+              }),
+          },
+          // Estimation pass: completeFeeOptions loosens gas for the sim.
+          true,
+        )
+      // A kept anchor can miss notes received since, such as the ones a short balance needs, so a
+      // failed pre-simulation syncs and runs once more before it reports.
+      const simResult = await preSimulate().catch(async (err) => {
+        if (!keptAnchor) throw err
+        this.log.info("sendTx pre-simulation failed at a kept anchor; syncing and retrying", err)
+        await this.moveAnchor()
+        return preSimulate()
+      })
       if (timingBench || proveTxPerfLogs) simulationMs = benchNow() - t_simulation
       if (timingBench) {
         try {
@@ -1143,6 +1398,8 @@ export class ObsidionWallet extends BaseWallet {
         }
       }
 
+      if (opts.signAtGate) effectivePayload.authWitnesses.push(...(await opts.signAtGate()))
+
       // ─── Sign, prove, submit ────────────────────────────────────────────
       const t_pre_prove_start = Date.now()
       const txNonce = Fr.random()
@@ -1240,6 +1497,7 @@ export class ObsidionWallet extends BaseWallet {
             throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
           })
           this.submitted = { txHash, expiresAtMs }
+          this.followTipUntil = Date.now() + FOLLOW_TIP_AFTER_SEND_MS
           this.log.info(`Sent transaction ${txHash}`)
 
           // Only after a successful submit (a persist-error tx is still on-chain, so before the
@@ -1308,6 +1566,7 @@ export class ObsidionWallet extends BaseWallet {
         this.pace,
       )
       this.submitted = undefined
+      this.lastPaymentBlock = includedBlock(receipt)
 
       if (receipt.isMined() && receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))

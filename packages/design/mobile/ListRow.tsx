@@ -1,0 +1,117 @@
+import type { ReactNode } from "react"
+import {
+  Pressable,
+  View,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from "react-native"
+import { Announced } from "./Announced"
+import { Icon } from "./Icon"
+import { pressable } from "./pressable"
+import { Text } from "./Text"
+import { radius, size, space } from "./tokens"
+import { themedStyles, usePalette } from "./theme"
+
+export interface ListRowProps {
+  /** Before the text: a disc, a spinner. */
+  leading?: ReactNode
+  title?: string
+  subtitle?: string
+  /** `regular` is an option on a page, on its own tile; `large` is a person in a list or what a search found. */
+  size?: "regular" | "large"
+  /** VoiceOver reads the title out as it appears, such as a search result's. */
+  announce?: boolean
+  /** Before the chevron: what the row's person is to the user, such as Not a contact. */
+  aside?: string
+  /** Shows a chevron and makes the row a button. */
+  onPress?(): void
+  accessibilityLabel?: string
+  accessibilityHint?: string
+  /** What VoiceOver and TalkBack offer beside a tap, such as the Remove a swipe shows. */
+  accessibilityActions?: readonly AccessibilityActionInfo[]
+  onAccessibilityAction?(event: AccessibilityActionEvent): void
+  /** In place of the title and subtitle. */
+  children?: ReactNode
+}
+
+/** A row of a list: something to pick, or what a search found. */
+export function ListRow({
+  leading,
+  title,
+  subtitle,
+  size: rowSize = "regular",
+  announce,
+  aside,
+  onPress,
+  accessibilityLabel,
+  accessibilityHint,
+  accessibilityActions,
+  onAccessibilityAction,
+  children,
+}: ListRowProps) {
+  const styles = useStyles()
+  const { color } = usePalette()
+  const body = (
+    <>
+      {leading}
+      {children ?? (
+        <View style={styles.text}>
+          {title &&
+            (announce ? (
+              <Announced variant="label">{title}</Announced>
+            ) : (
+              <Text variant="label">{title}</Text>
+            ))}
+          {subtitle && (
+            <Text variant="caption" tone="secondary">
+              {subtitle}
+            </Text>
+          )}
+        </View>
+      )}
+      {aside && (
+        <Text variant="caption" tone="secondary">
+          {aside}
+        </Text>
+      )}
+      {onPress && <Icon name="chevron-right" size={16} color={color.textPrimary} />}
+    </>
+  )
+  const style = [styles.row, rowSize === "large" ? styles.large : styles.regular]
+  if (!onPress) {
+    return (
+      <View
+        style={style}
+        accessible={!!(title || accessibilityLabel)}
+        accessibilityLabel={accessibilityLabel}
+      >
+        {body}
+      </View>
+    )
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityActions={accessibilityActions}
+      onAccessibilityAction={onAccessibilityAction}
+      onPress={onPress}
+      style={({ pressed }) => [style, pressed && pressable.pressed]}
+    >
+      {body}
+    </Pressable>
+  )
+}
+
+const useStyles = themedStyles(({ color }) => ({
+  row: { flexDirection: "row", alignItems: "center", gap: space[16] },
+  regular: { padding: space[16], borderRadius: radius[16], backgroundColor: color.tile },
+  large: {
+    minHeight: size.row,
+    paddingVertical: space[12],
+    paddingHorizontal: space[8],
+    borderRadius: radius[12],
+  },
+  text: { flex: 1, gap: space[4] },
+}))

@@ -1,0 +1,126 @@
+// What a signed-in account looks up and asks with: a name, a request link and a request to a
+// contact. Its payments run through the Session's bridged flows (`bridged.ts`, and
+// docs/mobile/README.md, "Paying and requesting").
+import { bestEffort, WalletError } from "@obsidion/core/errors"
+import {
+  normalizeTag,
+  randomCodeRequestId,
+  type RegistryTagResolution,
+  type Requests,
+} from "@obsidion/front-core/headless"
+import {
+  createAndStoreRequestLink,
+  type RequestLinkStore,
+} from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import {
+  encodeLinkFragment,
+  encodePaylinkInline,
+  LinkKind,
+  TRANSFER_MEMO_MAX_BYTES,
+  truncateUtf8,
+  type ObsidionAccount,
+  type PaylinkParams,
+  type TokenService,
+} from "@obsidion/sdk"
+import type { requestFromContact } from "@obsidion/wallet-features/flows/contacts/contactPay"
+import type { ContactRequest, FoundTag, Payment, TagQuery } from "../protocol"
+
+/** How long a request link asks, as the web wallet's. */
+const REQUEST_LASTS_MS = 7 * 86_400_000
+
+export interface PaymentsDeps {
+  account: Pick<ObsidionAccount, "getAddress">
+  /** Main's token. */
+  token: Pick<TokenService, "fetchTokenInformation">
+  /** The Session's request links. */
+  requests: RequestLinkStore & Pick<Requests, "cancel">
+  /** Reads the account a name in its registered form is registered to. */
+  resolveTag(tag: string): Promise<RegistryTagResolution>
+  /** The account's name, which a request link asks for. */
+  tag: string
+  /** What a link names its rollup by. */
+  networkId: string
+  /** The web wallet a request link opens in. */
+  linkOrigin: string
+  /** Sends a request to a contact over XMTP, and records it once it reached them. */
+  askContact(request: Parameters<typeof requestFromContact>[1], signal: AbortSignal): Promise<void>
+  now: () => number
+}
+
+export interface Payments {
+  findTag(query: TagQuery): Promise<FoundTag>
+  createRequestLink(request: Payment): Promise<{ url: string; id: string }>
+  /** Ends early once `signal` aborts, as a web screen's request does when the screen closes. */
+  requestFromContact(request: ContactRequest, signal: AbortSignal): Promise<null>
+}
+
+/** A link's address: the short form when the create announced it, else the whole link. */
+export const paylinkUrl = (origin: string, link: PaylinkParams) =>
+  `${origin}/link#${
+    link.seed ? encodeLinkFragment(LinkKind.Paylink, link.seed) : encodePaylinkInline(link)
+  }`
+
+export function openPayments(deps: PaymentsDeps): Payments {
+  /**
+   * Receive makes a new request link as the person types, which replaces the one before. Only this
+   * page knows which is newest, so a replaced link stays listed after a relaunch.
+   */
+  let asked = 0
+  let lastRequest: string | undefined
+
+  return {
+    async findTag({ tag: input }) {
+      const tag = normalizeTag(input)
+      if (!tag) throw new WalletError("name.invalid", `"${input}" is not a name`)
+      const found = await deps.resolveTag(tag)
+      if (found.status === "resolved") return { tag, payable: true, address: found.l2Address }
+      return { tag, payable: false, ...(found.status === "staleRollup" && { notUpgraded: true }) }
+    },
+
+    async createRequestLink({ amount, note }) {
+      const turn = ++asked
+      const { address, decimals, symbol } = await deps.token.fetchTokenInformation()
+      const { url, row } = await createAndStoreRequestLink(
+        {
+          requestId: randomCodeRequestId(),
+          compact: true,
+          requesterTag: deps.tag,
+          requesterAddress: deps.account.getAddress().toString(),
+          tokenAddress: address,
+          tokenDecimals: decimals,
+          tokenSymbol: symbol,
+          networkId: deps.networkId,
+          baseUrl: deps.linkOrigin,
+          amountInput: amount,
+          noteInput: note ?? "",
+          durationMs: REQUEST_LASTS_MS,
+          now: deps.now(),
+        },
+        deps.requests,
+        // The link carries no deposit address.
+        async () => undefined,
+      )
+      // As the web's Receive code: a replaced link leaves Activity. A paid one stays paid.
+      const replaced = turn === asked ? lastRequest : row.id
+      if (turn === asked) lastRequest = row.id
+      if (replaced) void bestEffort("unknown", deps.requests.cancel(replaced))
+      return { url, id: row.id }
+    },
+
+    async requestFromContact({ tag: input, amount, note }, signal) {
+      const tag = normalizeTag(input)
+      if (!tag) throw new WalletError("name.invalid", `"${input}" is not a name`)
+      await deps.askContact(
+        {
+          tag,
+          requesterTag: deps.tag,
+          amountDisplay: amount,
+          // A request carries its note in the memo a send can fit, as the web wallet's form cuts it.
+          ...(note && { note: truncateUtf8(note, TRANSFER_MEMO_MAX_BYTES) }),
+        },
+        signal,
+      )
+      return null
+    },
+  }
+}

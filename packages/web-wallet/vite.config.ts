@@ -254,7 +254,7 @@ export default defineConfig(({ command, mode, isPreview }) => {
       alias: {
         // Design system consumed from SOURCE (not dist): instant HMR while iterating on UI,
         // and no build-ordering between the packages. Styles are imported in walletBoot.tsx.
-        "@obsidion/web-ds": path.resolve(__dirname, "../design-system/src/index.ts"),
+        "@obsidion/web-ds": path.resolve(__dirname, "../design/web/src/index.ts"),
         // The native KZG addon enters via the vendored oxide packages: @oxide/oxide-lib
         // types.js and @oxide/oxide-client import SpongeBlob/Poseidon2Sponge from the
         // @aztec-labs/blob-lib ROOT barrel, whose blob.js top-level-imports kzg_context -> the

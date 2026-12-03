@@ -1,0 +1,183 @@
+import type {
+  ContactRequest,
+  EngineBalance,
+  EngineFailure,
+  EngineReply,
+  EngineRequests,
+} from "@obsidion/mobile-engine/protocol"
+import { decimalText, dollars } from "../amount/amount.ts"
+
+/** Sending funds, or asking for them. */
+export type PayMode = "send" | "request"
+
+/**
+ * Where a payment goes: to a tag's account, into a paylink whoever holds it claims, or to an
+ * Ethereum address, as a withdrawal.
+ */
+export type PayTarget = "tag" | "link" | "address"
+
+export interface PayForm {
+  amount: string
+  target: PayTarget
+  tag: string
+  note: string
+  /** The request a send to `tag` pays. */
+  requestId?: string
+  /** The Ethereum address a withdrawal pays. */
+  address?: string
+  /** A withdrawal's fee in base units, which comes out of the amount, once the page quotes it. */
+  fee?: string
+}
+
+export const EMPTY_FORM: PayForm = { amount: "", target: "tag", tag: "", note: "" }
+
+export type Balance = Pick<EngineBalance, "atomic" | "decimals">
+
+/** A decimal number: a phone's decimal pad types a comma in some regions. */
+const AMOUNT = /^(\d+)(?:[.,](\d*))?$/
+
+/** The typed amount in cents, when it is dollars and cents above zero. */
+function cents(text: string): bigint | undefined {
+  const typed = AMOUNT.exec(text.trim())
+  if (!typed || (typed[2] ?? "").length > 2) return undefined
+  const value = BigInt(typed[1]!) * 100n + BigInt((typed[2] ?? "").padEnd(2, "0"))
+  return value > 0n ? value : undefined
+}
+
+/**
+ * What a typed amount keeps: a keyboard other than the decimal pad types anything. An amount typed
+ * from its separator gets the zero before it, so `.3` reads `0.3`.
+ */
+export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").replace(/^[.,]/, "0$&")
+
+/** The amount as the screens show it. */
+export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)
+
+/** Why an amount the page cannot take shows words: none for a zero, which only disables. */
+export function amountProblem(text: string): "number" | "places" | undefined {
+  const typed = text.trim()
+  if (!typed) return undefined
+  const parts = AMOUNT.exec(typed)
+  if (!parts) return "number"
+  return (parts[2] ?? "").length > 2 ? "places" : undefined
+}
+
+export type AmountCheck = "blank" | "invalid" | "over" | "ok"
+
+/** How a typed amount reads. Only a payment out of `balance` can be over it. */
+export function checkAmount(text: string, balance?: Balance): AmountCheck {
+  if (!text.trim()) return "blank"
+  const value = cents(text)
+  if (value === undefined) return "invalid"
+  if (!balance) return "ok"
+  // Cents against base units. The power of ten is built from text: a build that lowers `**`
+  // to `Math.pow` breaks on a BigInt.
+  const unit = BigInt(`1${"0".repeat(balance.decimals)}`)
+  return value * unit > BigInt(balance.atomic) * 100n ? "over" : "ok"
+}
+
+/** What the app knows of the typed tag. */
+export type TagCheck =
+  | { status: "idle" | "checking" | "invalid" }
+  /**
+   * `tag` is the tag in its registered form, `typed` the text it was looked up from, and
+   * `address` the account a payable tag names. A `notUpgraded` tag names an account still on a
+   * retired rollup.
+   */
+  | { status: "payable" | "unknown" | "notUpgraded"; tag: string; typed: string; address?: string }
+  | { status: "failed"; failure: EngineFailure }
+
+export function afterFindTag(reply: EngineReply<"findTag">, typed: string): TagCheck {
+  if (reply.ok) {
+    const { payable, notUpgraded, tag, address } = reply.value
+    const status = payable ? "payable" : notUpgraded ? "notUpgraded" : "unknown"
+    return { status, tag, typed, ...(address && { address }) }
+  }
+  return reply.failure.code === "name.invalid"
+    ? { status: "invalid" }
+    : { status: "failed", failure: reply.failure }
+}
+
+type Asked<M extends keyof EngineRequests> = { method: M; params: EngineRequests[M]["params"] }
+
+/** The request a form makes of the page. All but a request link ask the passkey. */
+export type PayRequest =
+  | Asked<"send">
+  | Asked<"withdraw">
+  | Asked<"createPaylink">
+  | Asked<"createRequestLink">
+
+/** The request the form makes as it stands, or nothing while it cannot be sent. */
+export function payRequest(
+  mode: PayMode,
+  form: PayForm,
+  tag: TagCheck,
+  balance?: Balance,
+): PayRequest | undefined {
+  const value = cents(form.amount)
+  const note = form.note.trim()
+  const payment = { amount: value === undefined ? "" : decimalText(value), ...(note && { note }) }
+  if (mode === "request") {
+    // A request leaves the balance alone, and asks for any amount when blank or zero, as the web
+    // wallet's does.
+    return amountProblem(form.amount) ? undefined : { method: "createRequestLink", params: payment }
+  }
+  // A payment waits for the balance it leaves to be read.
+  if (!balance || checkAmount(form.amount, balance) !== "ok") return undefined
+  if (form.target === "link") return { method: "createPaylink", params: payment }
+  // A withdrawal carries no note, and pays only above its fee.
+  if (form.target === "address")
+    return form.address &&
+      form.fee &&
+      checkAmount(form.amount, { ...balance, atomic: form.fee }) === "over"
+      ? { method: "withdraw", params: { amount: payment.amount, address: form.address } }
+      : undefined
+  // Only the tag the lookup found, and only while its text is the one on screen.
+  return tag.status === "payable" && tag.typed === form.tag.trim()
+    ? {
+        method: "send",
+        params: { ...payment, tag: tag.tag, ...(form.requestId && { requestId: form.requestId }) },
+      }
+    : undefined
+}
+
+/** A request to a contact, which asks for an amount above zero, unlike a request link. */
+export function contactRequest(
+  form: Pick<PayForm, "amount" | "note">,
+  tag: string,
+): ContactRequest | undefined {
+  const value = cents(form.amount)
+  if (value === undefined) return undefined
+  const note = form.note.trim()
+  return { tag, amount: decimalText(value), ...(note && { note }) }
+}
+
+/** What a payment made. */
+export type PayOutcome =
+  | { kind: "sent" }
+  /** `asks` for a request link, which holds no funds. */
+  | { kind: "link"; url: string; asks: boolean }
+
+/** Where a reply leaves the form: an outcome, a failure to show, or the form as it was. */
+export function afterPay(
+  request: PayRequest,
+  reply: EngineReply<PayRequest["method"]>,
+): { outcome?: PayOutcome; failure?: EngineFailure } {
+  // The user closed the passkey sheet: nothing was sent, and nothing needs saying.
+  if (!reply.ok) return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
+  if (request.method === "send" || request.method === "withdraw")
+    return { outcome: { kind: "sent" } }
+  const { url } = reply.value as { url: string }
+  return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }
+}
+
+/**
+ * Where a request's reply leaves its sheet: closed once the contact has the request, else on the
+ * form again, saying what went wrong. A request the sheet stopped as it closed says nothing.
+ */
+export function afterAsk(
+  reply: EngineReply<"requestFromContact">,
+): "sent" | { failure?: EngineFailure } {
+  if (reply.ok) return "sent"
+  return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
+}

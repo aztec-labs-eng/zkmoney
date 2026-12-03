@@ -1,0 +1,117 @@
+import type { ComponentType } from "react"
+import Svg, { Circle, G, Path, Rect, type CommonPathProps } from "react-native-svg"
+import { icons, phoneIcons, redesignIcons, type IconGlyph, type IconShape } from "../core/src/icons"
+
+/**
+ * The glyphs the app draws, by the names its screens use: the redesign's, where its artboards draw one, then the web
+ * wallet's phone set and the design system's `Icon` glyphs. All are `@obsidion/design-core`'s.
+ */
+const glyphs = {
+  "arrow-down-left": redesignIcons["arrow-down-left"],
+  "arrow-up-right": redesignIcons["arrow-up-right"],
+  "arrow-down-left-bold": redesignIcons["arrow-down-left-bold"],
+  "arrow-up-right-bold": redesignIcons["arrow-up-right-bold"],
+  "chevron-right": redesignIcons["caret-right"],
+  "chevron-left": redesignIcons["caret-left"],
+  "chevron-down": icons["chevron-down"],
+  "chevron-up": icons["chevron-up"],
+  "close": redesignIcons.x,
+  "x-bold": redesignIcons["x-bold"],
+  "circle-notch": redesignIcons["circle-notch-bold"],
+  "logout": redesignIcons["sign-out"],
+  "home": redesignIcons.house,
+  "search-field": redesignIcons["magnifying-glass"],
+  "share-forward": redesignIcons["share-network"],
+  "qr-code": redesignIcons["qr-code"],
+  "copy": redesignIcons.copy,
+  "link": redesignIcons.link,
+  "history-clock": redesignIcons["clock-counter-clockwise"],
+  "wallet": redesignIcons.wallet,
+  "shield-check": redesignIcons["shield-check"],
+  "eye": phoneIcons.eye,
+  "settings": phoneIcons.settings,
+  "eye-off": icons["eye-off"],
+  "person": redesignIcons.user,
+  "users": redesignIcons.users,
+  "check": redesignIcons["check-bold"],
+  "clock": icons.clock,
+  "clock-outline": icons["clock-outline"],
+  "arrow-down-circle": icons["arrow-down-circle"],
+  "share-box": icons["share-box"],
+  "reply": icons.reply,
+  "forward": icons.forward,
+  "reply-slash": icons["reply-slash"],
+  "double-check": icons["double-check"],
+  "pencil": icons.pencil,
+  "more": icons.ellipsis,
+  "chat-bubble": icons["chat-bubble"],
+  "trash": icons.trash,
+  "user-follow": icons["user-follow"],
+  "user-unfollow": icons["user-unfollow"],
+  "alert": icons["alert-triangle"],
+  "info": icons["info-circle"],
+  "key": icons.key,
+  "fingerprint": icons.fingerprint,
+  "hourglass": icons.hourglass,
+  "scan": icons.scan,
+  "bell": phoneIcons.bell,
+} satisfies Record<string, IconGlyph>
+
+export type IconName = keyof typeof glyphs
+
+const elements: Record<IconShape[0], ComponentType<Record<string, unknown>>> = {
+  path: Path,
+  circle: Circle,
+  rect: Rect,
+  g: G,
+}
+
+interface ShapeProps {
+  shape: IconShape
+  paint: CommonPathProps
+  color: string
+}
+
+/**
+ * An element of a glyph drawn as SVG shapes. A shape takes the glyph's paint unless it sets its own,
+ * and `currentColor` is the icon's color.
+ */
+function Shape({ shape: [tag, attributes, children], paint, color }: ShapeProps) {
+  const Element = elements[tag]
+  const own = Object.fromEntries(
+    Object.entries(attributes).map(([name, value]) => [
+      name,
+      value === "currentColor" ? color : value,
+    ]),
+  )
+  return (
+    <Element {...(tag === "g" ? {} : paint)} {...own}>
+      {children?.map((child, key) => (
+        <Shape key={key} shape={child} paint={paint} color={color} />
+      ))}
+    </Element>
+  )
+}
+
+export function Icon({ name, size, color }: { name: IconName; size: number; color: string }) {
+  const glyph: IconGlyph = glyphs[name]
+  const paint: CommonPathProps = glyph.stroke
+    ? {
+        fill: "none",
+        stroke: color,
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      }
+    : { fill: color, fillRule: glyph.evenodd ? "evenodd" : undefined }
+  return (
+    <Svg width={size} height={size} viewBox={glyph.viewBox ?? "0 0 24 24"}>
+      {glyph.paths?.map((d) => (
+        <Path key={d} d={d} {...paint} />
+      ))}
+      {glyph.shapes?.map((shape, key) => (
+        <Shape key={key} shape={shape} paint={paint} color={color} />
+      ))}
+    </Svg>
+  )
+}

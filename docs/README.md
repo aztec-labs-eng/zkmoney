@@ -24,6 +24,7 @@ Product naming is mid-transition from Obsidion to zk.money to Ultra, so all thre
 | `current` | [`architecture/edge-and-network.md`](architecture/edge-and-network.md) | Every public hostname, the request path through CloudFront, WAF and the ALB, the svc proxy, edge security layers, and the VPC. |
 | `current` | [`architecture/runtime-flows.md`](architecture/runtime-flows.md) | Sequence diagrams for wallet boot, name claims, campaign checks, metrics, screening, deposits, withdrawals, retired JWK task status and tag links. |
 | `current` | [`architecture/delivery.md`](architecture/delivery.md) | CI checks, staging CD, `Deploy zkMoney`, backend rolls, production releases, PR previews, and CI identities. |
+| `current` | [`mobile/README.md`](mobile/README.md) | The mobile app: why the wallet runs as a page in a hidden web view, the engine page and the Expo app, the bridge between them, the web view's rules, how the app proves, how a release is built and sent to the stores, and what is not built. |
 
 Infrastructure runbooks (bring-up, operations, services, wallet hosting, campaign) live with the Terraform: start at [`iac/README.md`](../iac/README.md).
 
@@ -83,6 +84,13 @@ Design documents and scorecards that came from oxide with the code they describe
 | `current` | [`state-migration/metadata-migration.md`](state-migration/metadata-migration.md) | Moving a registered account's record and funds to a new Oxide deployment. |
 | `ops` | [`state-migration/v5-snapshot-runbook.md`](state-migration/v5-snapshot-runbook.md) | Moving the wallet's v5 reads to Oxide's snapshot service before the v5 archive node stops: the URL switch, the recovery check and the teardown gate. |
 
+## Mobile
+
+| Lifecycle | Document | Scope |
+| --- | --- | --- |
+| `current` | [`mobile/android.md`](mobile/android.md) | The Android app: how the Kotlin module hosts the page in a WebView under the iOS module's rules, signs in, signs payments and proves, where Android differs, and what the test phone measured. |
+| `contributor` | [`mobile/native-prover.md`](mobile/native-prover.md) | The mobile app's native Chonk prover: the per-version framework and Android libraries and their entry points, the barretenberg pin and the tests behind it, the builds, the parity tests and their measurements, and the steps to move to a new Aztec version. |
+
 ## Operations and verification
 
 | Lifecycle | Document | Scope |
@@ -110,6 +118,7 @@ Design documents and scorecards that came from oxide with the code they describe
 | `contributor` | [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md) | The wallet architecture and coding guidelines: the engine and the features, the data model, the **Page**, **Session**, **Services**, **Queries** and **Tasks**, operations, layout, copy, errors, tests, lint, performance and debt. The reference for every change to `web-wallet`, `wallet-features`, `front-core` and `passkey-web`. |
 | `contributor` | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Repository rules and preflight checklist for GitHub-renderable Mermaid sequence diagrams. |
 | `contributor` | [`conventions/package-graph.md`](conventions/package-graph.md)         | pnpm-owned task graph, atomic package scripts, the Oxide build adapter, and graph checks. |
+| `contributor` | [`conventions/design-core.md`](conventions/design-core.md) | `@obsidion/design-core`, the design as data for every front: what it holds, how to change it, and how it relates to web-ds's own copy until the convergence after launch. |
 | `contributor` | [`conventions/public-immutable-reads.md`](conventions/public-immutable-reads.md) | Why the sdk reads a `PublicImmutable` through the node, what it relies on, its parity test and removal condition. |
 | `current` | [`conventions/trust-assumptions.md`](conventions/trust-assumptions.md) | What the wallet and the Oxide periphery it runs assume to be trusted rather than defend against, cited by ID to use as evidence for ruling bug and security reports out of scope. |
 | `contributor` | [`conventions/oxide-deployer-copy.md`](conventions/oxide-deployer-copy.md) | The Oxide code the wallet copies rather than moves: the generic deployer code `l1-deployer` needs, and the OTel collector and L1 observer Terraform; each one's rationale, upstream, parity check, owner and removal condition. |

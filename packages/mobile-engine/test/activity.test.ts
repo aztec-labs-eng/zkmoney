@@ -1,0 +1,505 @@
+import {
+  createContacts,
+  memoryBackend,
+  memoryStore,
+  openDatabase,
+  type ChainTime,
+  type ContactRow,
+  type FeedItem,
+  type FeedSources,
+  type PaylinkRecord,
+  type PaymentRequest,
+  type SipaDeposit,
+  type TokenTransaction,
+} from "@obsidion/front-core/headless"
+import copy from "@obsidion/wallet-features/activity/activityRow.copy"
+import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
+import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
+import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { describe, expect, it } from "vitest"
+import { activityItems, openActivity } from "../src/app/activity"
+
+const ME = `0x${"1f".repeat(32)}`
+const BOB = `0x${"2e".repeat(32)}`
+const ZERO = `0x${"00".repeat(32)}`
+const ZERO_L1 = `0x${"00".repeat(20)}` as const
+const DAI = 10n ** 18n
+const url = (hash: string) => `https://explorer.test/tx-effects/${hash}`
+/** The name wallet-features gives the row of a link this account sent. */
+const SENT_LINK = "Sent via paylink"
+
+const transfer = (direction: "in" | "out", tx: Partial<TokenTransaction>, over = {}): FeedItem => ({
+  id: tx.txHash!,
+  ts: 1_000,
+  direction,
+  pending: false,
+  kind: "tx",
+  amount: { atomic: 5n * DAI, decimals: 18 },
+  tx: {
+    id: tx.txHash!,
+    action: direction === "out" ? "send" : "receive",
+    status: "success",
+    timestamp: 1_000,
+    amountAtomic: 5n * DAI,
+    token: {
+      address: "0xd",
+      name: "DAI",
+      symbol: "DAI",
+      decimals: 18,
+      logo: "",
+      amount: 5,
+      price: 1,
+    },
+    ...tx,
+  } as TokenTransaction,
+  ...over,
+})
+
+const link = (canShare: boolean): FeedItem => ({
+  id: "link-1",
+  ts: 2_000,
+  direction: "out",
+  pending: false,
+  kind: "link",
+  link: {
+    id: "link-1",
+    timestamp: 2_000,
+    txHash: "0xl1",
+    amountAtomic: 3n * DAI,
+    flavor: "direct",
+    payToEmailSecret: "",
+    paylink: "https://wallet.test/link#s",
+    memo: "lunch",
+    untilClaimable: 1_900_000_000,
+  } as PaylinkRecord,
+  funding: "settled",
+  amount: { atomic: 3n * DAI, decimals: 18 },
+  view: {
+    kind: "sent",
+    state: canShare ? "awaitingClaim" : "claimed",
+    canShare,
+    recovery: null,
+    recovering: null,
+    refunded: false,
+  },
+  paylinkStatus: canShare ? "awaitingClaim" : "claimed",
+})
+
+const request = (
+  role: "outgoingLink" | "outgoingContact" | "incoming",
+  detected = false,
+): FeedItem => ({
+  id: `req-${role}`,
+  ts: 4_000,
+  direction: "in",
+  pending: true,
+  kind: "request",
+  request: { id: `req-${role}`, note: "rent", contactTag: "alice" } as PaymentRequest,
+  role,
+  amount: { atomic: 5n * DAI, decimals: 18 },
+  detected,
+})
+
+const paidLink = (fulfillmentTxHash?: string): FeedItem => ({
+  id: "req-paid",
+  ts: 5_000,
+  direction: "in",
+  pending: false,
+  kind: "paidLink",
+  request: { id: "req-paid", fulfillmentTxHash } as PaymentRequest,
+  amount: { atomic: 5n * DAI, decimals: 18 },
+})
+
+const deposit = (record: Partial<SipaDeposit>): FeedItem =>
+  ({
+    id: "dep",
+    ts: 3_000,
+    direction: "in",
+    pending: false,
+    kind: "deposit",
+    record: { sipaAddress: "0xs", amount: "10", tokenSymbol: "DAI", ...record } as SipaDeposit,
+    intent: "deposit",
+    offer: null,
+  } as FeedItem)
+
+describe("activityItems", () => {
+  it("names a transfer as the web's row does: a saved contact by name, the zero address as the faucet", () => {
+    const bob: ContactRow = {
+      id: "bob",
+      name: "Bobby",
+      tag: "bob",
+      address: BOB,
+      addressKind: "aztec-l2",
+    }
+    const items = activityItems(
+      [
+        transfer(
+          "out",
+          { txHash: "0xa1", to: BOB, recipientL2Address: BOB, memo: "rent" },
+          { contact: bob },
+        ),
+        transfer("in", { txHash: "0xa2", from: BOB, senderL2Address: BOB, to: "ada" }),
+        transfer("in", { txHash: "0xa3", from: ZERO, senderL2Address: ZERO, to: ME }),
+        { id: "reg", ts: 0, direction: "in", pending: true, kind: "registration" },
+      ],
+      url,
+    )
+    expect(items).toEqual([
+      {
+        id: "0xa1",
+        ts: 1_000,
+        direction: "out",
+        pending: false,
+        title: contactDisplayName(bob),
+        amount: "-$5.00",
+        tx: { hash: "0xa1", url: url("0xa1") },
+        note: "rent",
+        state: "success",
+        kind: "transfer",
+        counterparty: { tag: "bob", address: BOB },
+      },
+      expect.objectContaining({ id: "0xa2", amount: "+$5.00", counterparty: { address: BOB } }),
+      expect.objectContaining({ id: "0xa3", title: copy.counterparty.faucet, counterparty: {} }),
+    ])
+  })
+
+  it("says why a transfer failed", () => {
+    const [failed] = activityItems(
+      [transfer("out", { txHash: "0xf1", to: BOB, status: "failed" })],
+      url,
+    )
+    expect(failed).toMatchObject({ label: copy.status.failed })
+    expect(failed).toHaveProperty("error", expect.any(String))
+  })
+
+  it("gives a created link's address only while whoever holds it can claim it", () => {
+    const [open, claimed] = activityItems([link(true), link(false)], url)
+    expect(open).toEqual({
+      id: "link-1",
+      ts: 2_000,
+      direction: "out",
+      pending: false,
+      title: SENT_LINK,
+      amount: "-$3.00",
+      label: "Unclaimed",
+      tx: { hash: "0xl1", url: url("0xl1") },
+      note: "lunch",
+      kind: "paylink",
+      state: "success",
+      created: true,
+      url: "https://wallet.test/link#s",
+      claimableUntil: 1_900_000_000,
+    })
+    expect(claimed).not.toHaveProperty("url")
+    expect(claimed).toMatchObject({ label: "Claimed" })
+  })
+
+  it("offers a made link's cancel only while the feed offers one, and no reclaim", () => {
+    const offered = (creatorAction?: "cancel" | "reclaim") =>
+      activityItems([{ ...link(true), creatorAction } as FeedItem], url)[0]
+    expect(offered("cancel")).toMatchObject({ cancellable: true })
+    expect(offered("reclaim")).not.toHaveProperty("cancellable")
+    expect(offered()).not.toHaveProperty("cancellable")
+  })
+
+  it("credits only a net headed for the balance, and shows any other deposit's gross unsigned", () => {
+    const net = { netAmount: (9n * DAI).toString(), fee: DAI.toString() }
+    const [swept, refunded, eth, unread] = activityItems(
+      [
+        deposit({ phase: "claimed", ...net }),
+        deposit({ phase: "recovered", ...net }),
+        deposit({ phase: "funded", amount: "0.01", tokenAddress: ZERO_L1 }),
+        deposit({ phase: "resolved", amount: "0" }),
+      ],
+      url,
+    )
+    expect(swept).toEqual({
+      id: "dep",
+      ts: 3_000,
+      direction: "in",
+      pending: false,
+      title: copy.counterparty.deposit,
+      amount: "+$9",
+      kind: "deposit",
+    })
+    expect(refunded).toMatchObject({ label: DEPOSIT_PHASE_COPY.recovered.pill })
+    expect(refunded.amount).not.toMatch(/^\+/)
+    expect(eth.amount).toMatch(/ETH$/)
+    expect(unread.amount).toBe(DETECTING_AMOUNT)
+  })
+
+  it("names the wallet that funded a deposit, but none for an address nobody funded", () => {
+    const l1Wallet = `0x${"4d".repeat(20)}`
+    const [funded, unfunded] = activityItems(
+      [
+        deposit({ phase: "funded", walletAddress: l1Wallet }),
+        deposit({ phase: "resolved", walletAddress: l1Wallet }),
+      ],
+      url,
+    )
+    expect(funded).toMatchObject({ kind: "deposit", from: l1Wallet })
+    expect(unfunded).not.toHaveProperty("from")
+  })
+
+  it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
+    const fundingTxHash = "0xf00d"
+    const [mainnet, local] = activityItems(
+      [
+        deposit({ phase: "claimed", fundingTxHash, l1ChainId: 1 }),
+        deposit({ phase: "claimed", fundingTxHash, l1ChainId: 31337 }),
+      ],
+      url,
+    )
+    expect(mainnet.tx).toEqual({ hash: fundingTxHash, url: "https://etherscan.io/tx/0xf00d" })
+    expect(local.tx).toBeUndefined()
+  })
+
+  it("reads a deposit's amounts in its own token's units", () => {
+    const usd = 10n ** 6n
+    const [swapped, ownToken] = activityItems(
+      [
+        deposit({
+          phase: "claimed",
+          netAmount: (9n * DAI).toString(),
+          fee: DAI.toString(),
+          rowToken: "0xdai",
+          tokenDecimals: 6,
+        }),
+        deposit({
+          phase: "claimed",
+          netAmount: (9n * usd).toString(),
+          fee: usd.toString(),
+          tokenDecimals: 6,
+        }),
+      ],
+      url,
+    )
+    expect(swapped).toMatchObject({ amount: "+$9" })
+    expect(ownToken).toMatchObject({ amount: "+$9" })
+  })
+
+  it("lists the requests the account made, links and to contacts, and none a contact sent", () => {
+    const made = [
+      request("outgoingLink"),
+      request("outgoingContact"),
+      request("incoming"),
+      paidLink(),
+    ]
+    const listed = activityItems(made, url).map((item) =>
+      item.kind === "request"
+        ? [item.id, item.amount, item.pending, item.paid, item.link, item.note]
+        : item.kind,
+    )
+    expect(listed).toEqual([
+      ["req-paid", "+$5.00", false, true, true, undefined],
+      ["req-outgoingLink", "+$5.00", true, false, true, "rent"],
+      ["req-outgoingContact", "+$5.00", true, false, false, "rent"],
+    ])
+  })
+
+  it("marks a request link whose payment the page has seen", () => {
+    const [seen, unseen] = [request("outgoingLink", true), request("outgoingLink")].map(
+      (item) => activityItems([item], url)[0],
+    )
+    expect(seen).toMatchObject({ kind: "request", detected: true })
+    expect(unseen).not.toHaveProperty("detected")
+  })
+
+  it("lists a link paid by a receive it holds as that transfer, with its payer and hash", () => {
+    // Alice is saved by her address, and her transfer carries no name.
+    const receive = transfer("in", { txHash: "0xpaid", from: BOB, senderL2Address: BOB })
+    if (receive.kind !== "tx") throw new Error("not a transfer")
+    const alice: ContactRow = {
+      id: "alice",
+      name: "Alice",
+      tag: "alice",
+      address: BOB,
+      addressKind: "aztec-l2",
+    }
+    const [paid] = activityItems([paidLink("0xPAID")], url, {
+      rows: [receive.tx],
+      contacts: [alice],
+    })
+    expect(paid).toMatchObject({
+      // The request's id, so a sheet open on it while unpaid follows it.
+      id: "req-paid",
+      kind: "transfer",
+      title: contactDisplayName(alice),
+      counterparty: { tag: "alice", address: BOB },
+      tx: { hash: "0xpaid" },
+    })
+  })
+})
+
+describe("a withdrawal", () => {
+  const L1_WALLET = `0x${"3c".repeat(20)}`
+  const withdrawal = (recipientAlias?: string) =>
+    ({
+      id: "w-1",
+      ts: 3_000,
+      direction: "out",
+      pending: false,
+      kind: "withdrawal",
+      record: {
+        localId: "w-1",
+        recipient: L1_WALLET,
+        amount: "20",
+        phase: "done",
+        l2TxHash: "0xburn",
+        startTime: 1_000,
+        minedAt: 2_000,
+        endTime: 3_000,
+        ...(recipientAlias && { recipientAlias }),
+      },
+    } as unknown as FeedItem)
+  const saved = (name: string): ContactRow => ({
+    id: `l1:manual:${L1_WALLET}`,
+    name,
+    address: L1_WALLET.toUpperCase().replace("0X", "0x"),
+    addressKind: "ethereum-l1",
+  })
+
+  it("takes the wallet's saved name, over the name the withdrawal was sent with", () => {
+    const [named] = activityItems([withdrawal("Old name")], url, {
+      rows: [],
+      contacts: [saved("etherfi")],
+    })
+    expect(named).toMatchObject({
+      kind: "withdrawal",
+      title: "etherfi",
+      address: L1_WALLET,
+      ts: 2_000,
+    })
+    const sentWith = "Old name"
+    const [unnamed] = activityItems([withdrawal(sentWith)], url, {
+      rows: [],
+      contacts: [saved("External Wallet")],
+    })
+    expect(unnamed).toMatchObject({ title: sentWith })
+  })
+
+  it("lists by when it was sent or mined, not by the release the feed sorted it by", () => {
+    const between = transfer(
+      "in",
+      { txHash: "0xa9", from: BOB, senderL2Address: BOB },
+      { ts: 2_500 },
+    )
+    expect(activityItems([withdrawal(), between], url).map((item) => item.id)).toEqual([
+      "0xa9",
+      "w-1",
+    ])
+  })
+})
+
+describe("openActivity", () => {
+  const nowSec = 1_900_000_000
+  const made = {
+    id: "0xl1",
+    txHash: "0xl1",
+    flavor: "direct",
+    timestamp: (nowSec - 60) * 1000,
+    amountAtomic: 3n * DAI,
+    token: { address: "0xd", name: "DAI", symbol: "DAI", decimals: 18, logo: "" },
+    payToEmailSecret: "0xs",
+    paylink: "https://wallet.test/link#s",
+    fallbackSecret: "0xf",
+    obsidionAccountAddress: ME,
+    fromClaimable: 0,
+    untilClaimable: nowSec + 86_400,
+    refundableUntil: nowSec + 3_600,
+  } as PaylinkRecord
+  const sources = (links: PaylinkRecord[], operations: never[] = []): FeedSources =>
+    ({
+      rows: { records: [], loaded: true, failed: false },
+      links: { records: links, loaded: true, failed: false },
+      operations: { records: operations, loaded: true, failed: false },
+      requests: [],
+      deposits: { records: [], loaded: true, failed: false },
+      withdrawals: { records: [], hydrated: true },
+      bridgeIns: { records: [], hydrated: true },
+      upgrades: { items: [], recipients: new Set(), loaded: true },
+      moves: { records: [], loaded: true, failed: false },
+      movesReplayed: true,
+      oldVersionWithdrawals: [],
+      processing: new Map(),
+      rotations: [],
+      catchingUp: false,
+      now: nowSec * 1000,
+    } as FeedSources)
+  const opened = (links: PaylinkRecord[], operations: never[] = []) => {
+    const chainClock = memoryStore<ChainTime | undefined>(undefined)
+    const activity = openActivity({
+      feed: memoryStore(sources(links, operations)).readonly,
+      wallet: { networkId: "net" } as never,
+      account: { getAddress: () => ({ toString: () => ME }) } as never,
+      network: "testnet" as never,
+      nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
+      contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
+      chainClock: chainClock.readonly,
+      clock: memoryStore(1).readonly,
+    })
+    return { activity, chainClock }
+  }
+  const linkItem = (activity: ReturnType<typeof openActivity>) => {
+    const off = activity.list.subscribe(() => {})
+    const item = activity.list.get().items.find((i) => i.id === made.id)
+    off()
+    return item
+  }
+
+  it("offers a made link's cancel only once it has read the chain's time", () => {
+    const { activity, chainClock } = opened([made])
+    const before = linkItem(activity)
+    expect(before?.kind).toBe("paylink")
+    expect(before).not.toHaveProperty("cancellable")
+    chainClock.set({ seconds: nowSec, lead: undefined })
+    expect(linkItem(activity)).toMatchObject({ kind: "paylink", cancellable: true })
+  })
+
+  it("withholds a made link's cancel while one runs, and offers it again once that one failed", () => {
+    const refund = (state: "local" | "sent" | "failed", txHash?: string) =>
+      ({
+        operationId: "op-1",
+        flow: "paylink-reclaim",
+        state,
+        startedAt: nowSec * 1000,
+        ...(txHash && { txHash }),
+        kind: "paylink-refund",
+        payload: {
+          networkId: "net",
+          token: made.token,
+          amountAtomic: "3000000000000000000",
+          flavor: "direct",
+          linkId: made.id,
+        },
+      } as never)
+    const cancellableWith = (link: PaylinkRecord, op: never) => {
+      const { activity, chainClock } = opened([link], [op])
+      chainClock.set({ seconds: nowSec, lead: undefined })
+      return linkItem(activity)
+    }
+    expect(cancellableWith(made, refund("local"))).not.toHaveProperty("cancellable")
+    const sent = { ...made, refundTxHash: "0xr1", refundKind: "cancel" } as PaylinkRecord
+    expect(cancellableWith(sent, refund("sent", "0xr1"))).not.toHaveProperty("cancellable")
+    expect(cancellableWith(sent, refund("failed", "0xr1"))).toMatchObject({ cancellable: true })
+  })
+
+  it("lists a made link by its short link, not the full link it stores", () => {
+    // A full link the SDK's codec encoded with seed 0..15.
+    const full =
+      "https://wallet.test/link#2QEDqAECAgAEWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwUBB1ggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0IBwNYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCdhAUAABAgMEBQYHCAkKCwwNDg8"
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    const { activity } = opened([{ ...made, paylink: full }])
+    expect(linkItem(activity)).toMatchObject({
+      url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
+    })
+  })
+
+  it("finds the link a cancel names by its activity id, and no other", () => {
+    const { activity } = opened([made])
+    expect(activity.madeLink(made.id)).toBe(made)
+    expect(activity.madeLink("0xother")).toBeUndefined()
+  })
+})

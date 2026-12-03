@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:tools="http://schemas.android.com/tools">
+  <!-- Keeps the app running while it is away and its work runs (docs/mobile/android.md, "Leaving the app"). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <!-- The browsers an app link goes on to (AppLinks.kt). -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="https" />
+    </intent>
+  </queries>
+
+  <!-- The web view's storage, where the wallet page keeps its databases, stays on this phone:
+       out of cloud backup and of a transfer to a new phone (docs/mobile/android.md). -->
+  <application
+    android:dataExtractionRules="@xml/wallet_engine_data_extraction_rules"
+    android:fullBackupContent="@xml/wallet_engine_backup_rules"
+    tools:targetApi="31">
+    <service
+      android:name=".WorkService"
+      android:exported="false"
+      android:foregroundServiceType="shortService" />
+  </application>
+</manifest>

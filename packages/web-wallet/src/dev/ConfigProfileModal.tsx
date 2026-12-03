@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import {
+  assertProfilePolicy,
   featuresUrlOf,
   parseFeaturesDocument,
+  parseNetwork,
   parseServedFeatures,
   parseServedProfile,
   resolveWalletProfileDocument,
@@ -13,7 +15,6 @@ import { useLeavingLosesTransaction } from "@obsidion/wallet-features/flows/oper
 import { useOpenSession } from "../session/session"
 import { reloadPage } from "../platform/storage/pageExit"
 import { Modal, PageModal, PageModalPanel } from "../ui/parts/Modal"
-import { assertProfilePolicy, parseNetwork } from "../config/profilePolicy"
 import { clearConfigDraft, configDraft, saveConfigDraft, type ConfigDocument } from "./configDraft"
 import { useDomEffect } from "../ui/parts/useDomEffect"
 import { WalletError } from "@obsidion/core/errors"

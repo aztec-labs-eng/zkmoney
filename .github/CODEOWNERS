@@ -26,11 +26,15 @@
 /packages/contracts/contracts/test_token/ @Thunkar
 
 /packages/core/ @Cheetah0x
-/packages/design-system/ @michaelelliot
+/packages/design/web/ @michaelelliot
+/packages/design/mobile/ @madztheo @Cheetah0x
 /packages/desktop-download-web/ @just-mitch
 /packages/e2e-harness/ @randyquaye
 /packages/front-core/ @Cheetah0x
 /packages/metrics-policy/ @madztheo @randyquaye
+/packages/mobile/ @madztheo @Cheetah0x
+/packages/mobile-engine/ @madztheo @Cheetah0x
+/packages/mobile-prover/ @madztheo @Cheetah0x
 /packages/passkey-web/ @madztheo
 /packages/sdk/
 /packages/tooling/

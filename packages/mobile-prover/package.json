@@ -1,0 +1,12 @@
+{
+  "name": "@obsidion/mobile-prover",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework and one Android library per Aztec major version",
+  "type": "module",
+  "scripts": {
+    "build:xcframework": "node scripts/build.mjs",
+    "build:android": "node scripts/build-android.mjs",
+    "test:parity": "node scripts/parity.mjs"
+  }
+}

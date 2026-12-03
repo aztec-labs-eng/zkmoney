@@ -61,6 +61,7 @@ export class WalletSyncCoordinator {
   private readonly scanner: TransferEventScanner
   private balanceRead: Promise<boolean> | null = null
   private balanceReadQueued: Promise<boolean> | null = null
+  private passesRunning = 0
 
   constructor(options: WalletSyncCoordinatorOptions) {
     this.opts = options
@@ -74,9 +75,15 @@ export class WalletSyncCoordinator {
     })
   }
 
-  /** One scan pass. */
-  pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
-    return this.scanner.pass(context, opts)
+  /** One scan pass, then a warm-up of the payment's contracts at the anchor it leaves. */
+  async pass(context: TransferScanContext, opts: TransferScanPass = {}): Promise<boolean> {
+    this.passesRunning++
+    try {
+      return await this.scanner.pass(context, opts)
+    } finally {
+      // Once per anchor in the wallet, so an idle pass's call costs one header read.
+      if (--this.passesRunning === 0 && !opts.signal?.aborted) this.opts.source.warm?.()
+    }
   }
 
   /** Wakes `link` on a new terminal send or a withdrawal leaving `submitting`. Returns the detach. */
@@ -159,7 +166,10 @@ export class WalletSyncCoordinator {
   /** Whether Main's balance was stored, not passed over for a newer read. */
   private async readBalanceNow(): Promise<boolean> {
     const { anchorBlock, ...read } = await this.opts.source.readBalanceSnapshot()
-    return this.writeBalances(read, anchorBlock)
+    const stored = await this.writeBalances(read, anchorBlock)
+    // A running pass warms when it ends; a warm-up now would queue ahead of its reads.
+    if (this.passesRunning === 0) this.opts.source.warm?.()
+    return stored
   }
 }
 

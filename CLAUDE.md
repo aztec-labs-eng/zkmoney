@@ -1,7 +1,7 @@
 # zk.money Wallet
 
 Aztec-based privacy wallet monorepo — web wallet, backend, and smart contracts. Aztec SDK
-version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The native iOS app is paused and lives in git history.
+version: `@aztec-labs/*` `6.0.0` (mirrors the vendored oxide pin exactly). The mobile app (`packages/mobile`) is an Expo app that hosts the wallet engine in a hidden web view; see [the mobile app](./docs/mobile/README.md). The earlier native iOS app lives in git history.
 
 System documentation lives under [docs/](./docs/README.md) — start with the index there.
 
@@ -139,6 +139,10 @@ pnpm build:backend                              # Aggregate build/typecheck acro
 cd packages/web-wallet && pnpm typecheck        # Incremental; about 10s after the first run
 cd packages/web-wallet && pnpm ui:capture --path A --path B --viewport 402x879,1280x832   # Screenshot every state and size in one run (each run costs ~20s to start)
 cd packages/tooling/l2-contracts-deployer && pnpm test:fpc   # FPC deploy-helper integration tests (needs a running sandbox)
+pnpm --filter @obsidion/mobile-prover build:xcframework v6   # The mobile app's native prover, as dist/ZkmProverV6.xcframework (Apple silicon Mac with Xcode; no pnpm install needed)
+pnpm --filter @obsidion/mobile-prover test:parity v6         # Parity test: prove on this Mac, verify with bb 6.0.0
+pnpm --filter @obsidion/mobile-prover build:android v6       # The native prover for Android, as dist/android/<abi>/libzkm_prover_v6.so (Linux x86_64; no pnpm install needed)
+pnpm --filter @obsidion/mobile-prover test:parity v6 --android  # Parity test on Linux, and checks of the built Android libraries
 ```
 
 > **NOTE**: Always use the root `pnpm build:<target>` commands from a clean checkout (not raw `tsc` or `npx tsc`). Package-local `build`, `test`, and `typecheck` scripts are deliberately atomic so pnpm and CI can schedule/cache them. `build` assumes declared dependency outputs already exist. `typecheck`, `test` and the dev server read workspace libraries from source through the `source` export condition, so they need no dependency build except `@obsidion/contracts`, which exports only `dist` ([source resolution](./docs/conventions/package-graph.md#source-resolution)).
@@ -178,7 +182,7 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 ```
 packages/
   core/              — Dependency-free shared foundations (`./types`, `./constants`, and `./oxide`; no root export). Owns types/constants plus platform-neutral Oxide manifest validation and acquisition. Zero workspace deps; type-only @aztec/* imports backed by devDependencies. Imported across the monorepo; the lever that decouples backend typecheck from contract artifact builds.
-  config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
+  config-client/     — Config-profile contract (@obsidion/config-client): schema + fetch/resolve client + toContractServiceConfig + the wallet fronts' profile policy. Depends on core and zod only. Taken by composition roots and backend services; NEVER by contracts/sdk/front-core. See "Where the config-client leaf sits" below.
   service-runtime/   — Backend boot-time runtime (@obsidion/service-runtime): SSM secrets, FPC password assertion, and retry helper. Node-only; imported by backend deploy and service packages through explicit subpaths.
   metrics-policy/    — Shared web metrics build/deployment policy (@obsidion/metrics-policy): target stamping, artifact checks, and environment-separation audit. Tooling-only; not the metrics API.
   passkey-web/       — Browser passkey policy + WebAuthn ceremony (@obsidion/passkey-web): posture, route and slot rules, the gates, refusals and copy, the ceremony drivers. Depends on core and @noble/curves only. Taken by web-wallet and the mobile app's engine; NEVER sdk/front-core. See "Where the passkey-web leaf sits" below.
@@ -188,7 +192,11 @@ packages/
   wallet-features/   — The features, written once for the web wallet and the mobile app (@obsidion/wallet-features): each feature's screen flows and their state, view Selectors, React hooks, copy and Tasks, and the composition of each Session: whatever combines front-core's building blocks, however many features use it. No views, JSX, DOM or browser globals; takes front-core only through `./headless`, and a hook also through `./react`. Only its hook files (`use*.ts`) import React. Its README holds the `src/flows/` split and why it exists.
   front-core/        — Shared front-end library (published as @obsidion/front-core). Its `./opfs` entry opens the PXE store and the wallet database over OPFS for the browser fronts; `./headless` never reaches it.
   generation-v5/     — The Aztec v5 source generation: a bundle built from the pinned v5 wallet commit, loaded by web-wallet to read and refund a frozen v5 deployment
-  design-system/     - Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
+  mobile-prover/     — The mobile app's native Chonk prover: barretenberg at a pinned commit behind one C function, built as one XCFramework and one Android library per ABI per Aztec major version (@obsidion/mobile-prover; docs/mobile/native-prover.md)
+  design/            — The design packages, one folder each
+    core/            — The platform-neutral design (@obsidion/design-core): tokens, text styles, icons, fonts, the avatar palette and the component inventory and contracts. No dependencies. Drawn by the mobile app; web-ds keeps its own copy until a convergence PR after launch. See docs/conventions/design-core.md.
+    mobile/          — The mobile app's design system (@obsidion/mobile-ds): React Native tokens and components over design-core. A member of packages/mobile's pnpm root, not the monorepo's, so React Native stays out of the root install
+    web/             — Web design system (@obsidion/web-ds): React components + CSS tokens + Storybook (source of truth for /design-sync; stories colocated in src/components/)
   backend/           — Production backend services; the root package (@obsidion/backend) holds only the shared image recipes (Dockerfile.service, Dockerfile.oxide-periphery, images.json)
     account-service/  — NameClaim and SignedTerms signer: name claims on Oxide's Registry, the registration fee and minimum deposit
     config-service/   — Host for the @obsidion/config-client leaf: the profile documents plus serve/validate/publish CLIs. Imports the leaf like any other consumer.
@@ -208,6 +216,8 @@ packages/
   e2e-harness/       — Shared-sandbox E2E harness (@obsidion/e2e-harness): suite manifest, fixture coordinator, suite client, provider-neutral runner. Dev dependency of sdk and web-wallet tests.
   web-wallet/        — Browser wallet (React + Vite): full PXE in the browser over OPFS-sqlite, passkey-PRF auth
   web-wallet-desktop/ — Electron launcher running the built web wallet locally
+  mobile-engine/     — The wallet page the mobile app hosts (@obsidion/mobile-engine): the PXE over sdk, front-core and wallet-features' `src/engine/`, built with Vite, with a typed bridge to the app and no UI
+  mobile/            — Expo app for iOS: React Native screens over a hidden web view that runs mobile-engine's built page. NOT a pnpm workspace member — its own pnpm root and lockfile
   auth-web/          — Static site at auth.zk.money, the production WebAuthn RP origin; serves `.well-known/webauthn` for the related origins
   desktop-download-web/ — Desktop wallet download page (download.zk.money) and product docs (docs.zk.money); React + Vite, static
   marketing-web/     — The zk.money marketing site for the apex host; static HTML and CSS whose calls to action open the web wallet
@@ -289,6 +299,10 @@ Moving its platform-neutral rules into `front-core` is deferred (Gregorio, 26 No
 
 `packages/tooling/*` sit above sdk, beside the backend services, and nothing in the chain imports them. `@obsidion/l2-contracts-deployer` is operator code: it deploys and calls the L2 contracts, but with L1 keys, secrets and resume state that do not belong in the client-bundled sdk, so the FPC deploy helpers live there too. It reads every network's inputs from env and never reaches into sandbox files. `@obsidion/sandbox-env` owns the local sandbox and depends on the deployer, never the other way round; its `deploy:contracts` supplies the sandbox's inputs to the deployer.
 
+### Where the mobile packages sit
+
+`@obsidion/mobile-engine` is a second front at the top of the stack, beside `web-wallet`: a page that composes sdk, front-core and wallet-features' `src/engine/` flows and Tasks, with no UI, and nothing imports it. It must not import `web-wallet`; code both fronts need moves down to the layer that owns it. `packages/mobile`, the Expo app, is outside the workspace. It takes the page's built `dist`, the types of its bridge (`mobile-engine/src/protocol.ts`) and `mobile-prover`'s built framework. At run time it imports no workspace package but design-core's dependency-free modules, which its design system (`@obsidion/mobile-ds`, `packages/design/mobile`, a member of the app's own pnpm root) imports from source, so no Aztec code runs in React Native. See [the mobile app](./docs/mobile/README.md).
+
 ### Decision tree
 
 ```
@@ -297,6 +311,8 @@ new code is a shared type/constant, or a dependency-free,
 new code parses, fetches, or maps a config profile          → config-client
 validates or fetches an Oxide deployment manifest           → core/oxide
 browser passkey policy or a WebAuthn ceremony               → passkey-web
+a design token, glyph, font or component contract shared by
+  the web and native fronts                                 → design-core
 new code touches .nr / Noir / contract codegen / artifact loader
   (ContractService, ServiceContractBase)                    → contracts
 calls contract.methods.X() or models on-chain types         → sdk
@@ -310,6 +326,10 @@ combines the engine's building blocks, however many
 a feature's React hook, in a `use*.ts` file                 → wallet-features
 opens the PXE store or the wallet database over OPFS        → front-core/opfs
 browser-only runtime adapters or wallet UI                  → web-wallet
+composes the wallet page the mobile app hosts               → mobile-engine
+React Native screens or native iOS code                     → mobile
+a React Native component or token of the app's
+  design system                                             → design/mobile
 deploys or funds L2 contracts as an operator                → tooling/l2-contracts-deployer
 stands up, funds, or stands in for the local sandbox        → tooling/sandbox-env
 runs an L1 inside a test's own process                     → tooling/l1-sim

@@ -59,6 +59,7 @@ function harness(
       anchorBlock: 100,
     })),
     readBalanceSnapshot: vi.fn(async () => ({ balances: await readBalances(), anchorBlock: 101 })),
+    warm: vi.fn(),
   }
   const transactions = memoryStore<RecordSet<Transaction>>({
     records: [],
@@ -419,6 +420,48 @@ describe("WalletSyncCoordinator", () => {
     await h.refreshBalance()
     expect(h.source.readSnapshot).toHaveBeenCalledTimes(1)
     expect(h.writes.at(-1)).toEqual({ scope: "net:me", token: "0xtok", balance: 9n, anchor: 101 })
+    h.stop()
+  })
+
+  it("warms the payment's contracts after a pass, and after a balance read", async () => {
+    const h = harness({ balance: () => 5n })
+    const log: string[] = []
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 101 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    await h.start()
+    await h.refreshBalance()
+    expect(log).toEqual(["pass", "warm", "balance", "warm"])
+    h.stop()
+  })
+
+  it("leaves the warm-up to a pass still running when a balance read ends, though it stops short", async () => {
+    const h = harness({ balance: () => 5n })
+    await h.start()
+    const log: string[] = []
+    let release: (() => void) | undefined
+    h.source.readSnapshot.mockImplementation(async () => {
+      log.push("pass")
+      await new Promise<void>((resolve) => (release = resolve))
+      return { events: [], balances: { "0xtok": 5n }, anchorBlock: 99 }
+    })
+    h.source.readBalanceSnapshot.mockImplementation(async () => {
+      log.push("balance")
+      return { balances: { "0xtok": 5n }, anchorBlock: 100 }
+    })
+    h.source.warm.mockImplementation(() => void log.push("warm"))
+    const passing = h.coordinator.pass(h.ctx, { full: true })
+    while (!release) await vi.advanceTimersByTimeAsync(0)
+    await h.refreshBalance()
+    release()
+    await passing
+    expect(log).toEqual(["pass", "balance", "warm"])
     h.stop()
   })
 

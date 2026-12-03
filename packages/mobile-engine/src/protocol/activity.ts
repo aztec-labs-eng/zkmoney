@@ -1,0 +1,86 @@
+/** The account's activity: every movement of its funds. */
+
+/** The other side of a transfer: the name the chain verified for it, and its L2 address. */
+export interface Counterparty {
+  tag?: string
+  address?: string
+}
+
+/** A transaction's own state. */
+export type TxState = "pending" | "success" | "failed"
+
+/** One movement of the account's funds, as the activity lists it, in the web wallet's words. */
+export type ActivityItem = {
+  id: string
+  /** When it happened, in ms since 1970. */
+  ts: number
+  /** Out of the balance, or into it. */
+  direction: "in" | "out"
+  pending: boolean
+  /** Whom the funds moved with, or what moved them. */
+  title: string
+  /** The row's figure. Signed when it moves the balance, such as "+$25"; else unsigned. */
+  amount: string
+  /** The row's badge. */
+  label?: string
+  /** The transaction and its explorer page: on L2, or for a deposit the L1 transfer that funded it. */
+  tx?: { hash: string; url: string }
+  /** What the sender wrote on it. */
+  note?: string
+} & (
+  | {
+      kind: "transfer"
+      state: TxState
+      counterparty: Counterparty
+      /** Why it failed. */
+      error?: string
+    }
+  | {
+      kind: "paylink"
+      state: TxState
+      /** A link this account made; else one it claimed. */
+      created: boolean
+      /** Why it failed. */
+      error?: string
+      /** The link to share, while whoever holds it can still claim it. */
+      url?: string
+      /** When its claim window ends, in seconds since 1970. */
+      claimableUntil?: number
+      /**
+       * A link this account made that nobody has claimed, inside its cancel window by the chain's
+       * time: `cancelPaylink` takes its money back to the balance.
+       */
+      cancellable?: true
+    }
+  | {
+      kind: "deposit"
+      /** The Ethereum wallet that funded it, once its transfer is read. */
+      from?: string
+    }
+  | {
+      /** A withdrawal to an Ethereum address, which oxide's relayer pays on L1. */
+      kind: "withdrawal"
+      /** `failed` too once a recovery paid the funds back. */
+      state: TxState
+      address: string
+    }
+  | {
+      /**
+       * A request this account made, with an amount: a link, or one it sent a contact. A paid link
+       * lists as the transfer that paid it once the page holds that transfer.
+       */
+      kind: "request"
+      paid: boolean
+      /** A request link; else a request sent to the contact the title names. */
+      link: boolean
+      /** A request link whose payment the page has seen, before it lists as paid. */
+      detected?: true
+    }
+)
+
+/** The account's activity, newest first. */
+export interface EngineActivity {
+  items: ActivityItem[]
+  /** False until the page has read what it stored, so an empty list may not be empty yet. */
+  complete: boolean
+}

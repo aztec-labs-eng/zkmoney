@@ -6,7 +6,6 @@
 import { WalletError } from "@obsidion/core/errors"
 import type { Holding } from "@obsidion/core/oxide"
 import {
-  broadcastDeferral,
   TransferEventScanner,
   bestEffort,
   bridgeInRebuild,
@@ -33,7 +32,6 @@ import {
   previousAccountFind,
   previousAccountHistory,
   previousAccountScan,
-  provingBusy,
   rebuildPaylinks,
   isMoveBurn,
   moveQuotes,
@@ -61,11 +59,9 @@ import {
   type NotificationSources,
   type OldVersionWithdrawal,
   type OxideResumeDeps,
-  type Prover,
   type ReadonlyStore,
   type Requests,
   type Task,
-  type SipaBroadcastsDeps,
   type SignInDeps,
   type SipaProcessingState,
   type Service,
@@ -130,10 +126,10 @@ import {
   type RegistrationPayloads,
   type RegistrationRebuildFront,
 } from "./broadcasts/registrationExecutor"
-import { broadcastOperation } from "./broadcasts/broadcastOperation"
 import { readAllowanceUsage } from "./broadcasts/readAllowanceUsage"
 import { rotationExecutor } from "./broadcasts/rotationBroadcastExecutor"
 import { slotExecutor } from "./broadcasts/slotExecutor"
+import { broadcastGate } from "./broadcasts/broadcastGate"
 import { resolveTagForCommit, verifyTag } from "./contacts/registryResolution"
 import { movedAccountCatchUp } from "./identity/movedAccountCatchUp"
 import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
@@ -304,28 +300,6 @@ function views(
     accountHistory: history,
   }
 }
-
-/**
- * Every SIPA broadcast this wallet owes is proven one at a time, after the user's own transaction:
- * local proving is single-flight, so an attempt never starts under another proof.
- */
-export const broadcastGate = (
-  proving: Prover,
-  now: () => number,
-): Required<Pick<SipaBroadcastsDeps<ObsidionWallet>, "runExclusive" | "busy" | "describe">> => ({
-  // Checked in the same synchronous block that registers the proof, so a user flow raised during
-  // the attempt's reads makes it wait instead of colliding with it.
-  runExclusive: async (attempt) => {
-    if (provingBusy(proving.state.get())) return broadcastDeferral(now())
-    let result!: Awaited<ReturnType<typeof attempt>>
-    await proving.runBackground(async () => {
-      result = await attempt()
-    })
-    return result
-  },
-  busy: () => provingBusy(proving.state.get()),
-  describe: broadcastOperation,
-})
 
 /** The groups a front picks the Tasks it runs by: each Task belongs to one. */
 export type TaskGroup =
@@ -650,6 +624,7 @@ export function sessionFront(
         mergedRows([transfers.view, open().reads.pending, open().reads.transfers]),
       endpointScope: () => page.config.nodeEndpointDigest,
       secretKey: () => page.auth.getSecretKey(),
+      lastFeeSponsor: page.sponsors.lastFeeSponsor,
       linkFor: (params) => `${page.platform.links.origin}/link#${encodePaylinkInline(params)}`,
     })
     const sighted = memoryStore(false)

@@ -2,13 +2,17 @@
  * A session's Tasks and parts, built over its core: `openSession` takes them through its deps, so
  * the Session imports no feature. Each front wires the domains that have not moved here itself.
  */
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import { RAIL_REGISTERED, type LazySyncTarget } from "@obsidion/sdk"
 import {
   WalletSyncCoordinator,
   balanceScope,
   createTagForwardResolver,
+  claimSponsorRail,
   createWalletSyncSource,
   transferScan,
   type RegistryTagResolution,
+  type FeeSponsor,
   type SessionCore,
   type SessionFeatures,
   type TransferScan,
@@ -40,6 +44,8 @@ export interface AccountReads
   contactsByL2(): WalletSyncCoordinatorOptions["contacts"]
   /** The rows a pending transfer may sit in: it settles wherever it sits, even past the newest. */
   transactions(): WalletSyncCoordinatorOptions["transactions"]
+  /** The ClaimFPC instance and payer an account's sponsored batches last used, if any yet. */
+  lastFeeSponsor(acting: AztecAddress): FeeSponsor | undefined
 }
 
 /** The account's chain sync and sent-link sweep, which the front's account work builds over. */
@@ -112,11 +118,19 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
     tag: () => core.identity.get().value?.handle,
     endpointScope: reads.endpointScope,
     visible: deps.visible,
-    coordinator: ({ wallet, account, token, contractService }, readBalances) =>
-      new WalletSyncCoordinator({
+    coordinator: ({ wallet, account, token, contractService }, readBalances) => {
+      const warmContracts = paymentWarmTargets({
+        account: account.getAddress(),
+        token: AztecAddress.fromStringUnsafe(token.metadata.address),
+        lastFeeSponsor: () => reads.lastFeeSponsor(account.getAddress()),
+        railFpc: async () =>
+          (await claimSponsorRail({ wallet, contractService }, RAIL_REGISTERED)).sponsor.fpcAddress,
+      })
+      return new WalletSyncCoordinator({
         source: createWalletSyncSource({
           readBalances,
           prepareToken: async () => void (await token.getTokenContract()),
+          warmContracts,
           wallet,
           tokenAddress: token.metadata.address,
           accountAddress: account.getAddress().toString(),
@@ -137,7 +151,8 @@ function accountScan(core: SessionCore, reads: AccountReads): AccountScan {
         transactions: reads.transactions(),
         withdrawals: withdrawals.list,
         milestones,
-      }),
+      })
+    },
   })
   const paylinks = paylinkSweep(
     { wallet, account, token, contractService },
@@ -160,5 +175,41 @@ declare module "@obsidion/front-core/headless" {
   interface SessionParts {
     /** A full transfer scan now, settled once a pass begun after the call ends; null for a visitor. */
     refreshTransfers: (() => Promise<void>) | null
+  }
+}
+
+/**
+ * The contracts a send syncs beyond the token the scan already synced, in the order a warm-up
+ * syncs them:
+ * 1. the account contract;
+ * 2. the ClaimFPC the account's batches last used, else the registered rail's current one;
+ * 3. the token, only when another account pays.
+ * When another account pays, the send runs for both accounts, so each contract syncs for both.
+ * The current ClaimFPC is read once, and again after a failed read.
+ */
+export function paymentWarmTargets(deps: {
+  account: AztecAddress
+  token: AztecAddress
+  lastFeeSponsor: () => FeeSponsor | undefined
+  railFpc: () => Promise<AztecAddress>
+}): () => LazySyncTarget[] {
+  let railFpcRead: Promise<AztecAddress | undefined> | undefined
+  const currentFpc = () =>
+    (railFpcRead ??= deps.railFpc().catch((err: unknown) => {
+      railFpcRead = undefined
+      console.warn("[warm-up] could not read the registered rail's ClaimFPC", err)
+      return undefined
+    }))
+  return () => {
+    const last = deps.lastFeeSponsor()
+    const payer = last?.payer && !last.payer.equals(deps.account) ? last.payer : undefined
+    const scopes = payer ? [payer, deps.account] : [deps.account]
+    const syncFor = (contractAddress: AztecAddress | undefined) =>
+      contractAddress && { contractAddress, scopes }
+    return [
+      async () => syncFor(deps.account),
+      async () => syncFor(last?.fpcAddress ?? (await currentFpc())),
+      ...(payer ? [async () => syncFor(deps.token)] : []),
+    ]
   }
 }

@@ -1,0 +1,914 @@
+import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
+import { BackHandler } from "react-native"
+import type { Appearance } from "../../logic/appearance/appearance"
+import { asksConsent } from "../../logic/consent/consent"
+import type { Links } from "../../logic/links/links"
+import type { Sends } from "../../logic/payment/sends"
+import type { OpenedLinks } from "../../logic/links/opened"
+import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
+import { offersDemo } from "../../logic/demo/demoEntry"
+import {
+  PROTOCOL,
+  type EngineClient,
+  type WalletAccount,
+} from "../../logic/engineClient/engineClient"
+import { signInRoute } from "../../logic/passkey/passkey"
+import { paymentRow } from "../../logic/payment/payment"
+import { funded, unfunded } from "../../logic/receive/receive"
+import { screenFor } from "../../logic/screen/screen"
+import { sheetAfter } from "../../logic/sheet/sheet"
+import {
+  asking,
+  IDLE,
+  keptDue,
+  registeredTag,
+  rememberedTag,
+  settle,
+  type KeptTurn,
+} from "../../logic/signIn/signIn"
+import { afterSignOut, lostByLogOut, SIGNED_IN, stoppedByLogOut } from "../../logic/signOut/signOut"
+import {
+  afterSignUp,
+  closable,
+  OFFERED,
+  reach,
+  trying,
+  type SignUp,
+} from "../../logic/signUp/signUp"
+import {
+  back,
+  backAction,
+  stackOf,
+  type Opener,
+  type Tab,
+  type Where,
+} from "../../logic/stack/stack"
+import { walletFirst, type KeptMissed } from "../../logic/walletFirst/walletFirst"
+import { wayIn } from "../../logic/wayIn/wayIn"
+import { ActivityScreen, ROWS_PER_PAGE } from "../ActivityScreen/ActivityScreen"
+import { BootScreen } from "../BootScreen/BootScreen"
+import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
+import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
+import { ContactScreen } from "../ContactScreen/ContactScreen"
+import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { DemoNotice } from "../DemoNotice/DemoNotice"
+import { FeesNotice } from "../FeesNotice/FeesNotice"
+import { HomeScreen } from "../HomeScreen/HomeScreen"
+import { LinkSheet } from "../LinkSheet/LinkSheet"
+import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
+import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
+import { AskSheet } from "../AskSheet/AskSheet"
+import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
+import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
+import { DepositScreen } from "../DepositScreen/DepositScreen"
+import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
+import { RequestScreen } from "../RequestScreen/RequestScreen"
+import { ScanScreen } from "../ScanScreen/ScanScreen"
+import { SendScreen } from "../SendScreen/SendScreen"
+import { SendSheet } from "../SendSheet/SendSheet"
+import { L1WalletScreen } from "../L1WalletScreen/L1WalletScreen"
+import { WithdrawScreen } from "../WithdrawScreen/WithdrawScreen"
+import { NotificationsScreen } from "../NotificationsScreen/NotificationsScreen"
+import { SettingsScreen } from "../SettingsScreen/SettingsScreen"
+import { SetupCard, TagReadyCard } from "../SetupCard/SetupCard"
+import { SignUpSheet } from "../SignUpSheet/SignUpSheet"
+import { Shell } from "../Shell/Shell"
+import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
+import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
+import { WayInNotice } from "../WayInNotice/WayInNotice"
+import { WayInSheet } from "../WayInSheet/WayInSheet"
+
+interface Props {
+  engine: EngineClient
+  /** The paylink whose claim sheet shows, over whatever shows. */
+  links: Links
+  /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
+  openedLinks: OpenedLinks
+  /** The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
+  sends: Sends
+  /** The look Settings picked. */
+  appearance: Appearance
+  /** The app's version and build number, which Settings shows. */
+  app: { version: string; build: string }
+  /** A development build's recorded answer of a test passkey, for a build iOS cannot ask for. */
+  testPasskey?: PasskeyAssertion
+  /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
+  demo: { open(): void; leave(): void }
+  /**
+   * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
+   * then waits for a tap.
+   */
+  askEarly: boolean
+}
+
+/** Redraws each second while `on`, for a wait that shows how long it has run. */
+function useTick(on: boolean) {
+  const [, tick] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    if (!on) return
+    const timer = setInterval(tick, 1000)
+    return () => clearInterval(timer)
+  }, [on])
+}
+
+/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
+type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
+
+/**
+ * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
+ * detail, a request to a contact from their page, a contact's or saved wallet's rename, an open
+ * request's from its bubble, or the pay sheet with the account it opened on, since it outlives a
+ * page that loses the account.
+ */
+type PageSheet =
+  | { kind: "send" }
+  | { kind: "receive" }
+  | { kind: "addFunds" }
+  | { kind: "detail"; item: ActivityItem }
+  | { kind: "ask"; tag: string }
+  | { kind: "rename"; renamed: Renamed }
+  | { kind: "request"; request: OpenedRequest }
+  | { kind: "pay"; to: PayTo; account: WalletAccount }
+
+/**
+ * Starts the wallet page and shows the screen its state calls for. Wallet draws from the first frame
+ * and the way in fills it: a launch that remembers an account asks for its passkey at once, while
+ * the wallet boots, and the app's own sheet shows only when the way in waits on the person.
+ */
+export function Root({
+  engine,
+  links,
+  openedLinks,
+  sends,
+  appearance,
+  app,
+  testPasskey,
+  demo,
+  askEarly,
+}: Props) {
+  const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const claiming = useSyncExternalStore(links.subscribe, links.get)
+  const sent = useSyncExternalStore(sends.subscribe, sends.get)
+  const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
+  const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
+  /** The last account used: the launch asks its passkey, and the phone may keep its Face ID copy. */
+  const last = remembered[0]
+  const look = useSyncExternalStore(appearance.subscribe, appearance.get)
+  const link = useSyncExternalStore(openedLinks.subscribe, openedLinks.get)
+  const [notHosted, setNotHosted] = useState<string>()
+  const [signIn, setSignIn] = useState(IDLE)
+  /** When the sign-in whose @tag the app answered by itself was asked, so it answers once. */
+  const answeredTag = useRef<number>(undefined)
+  /** The launch may still ask the remembered account's passkey by itself: until anything signs in or out. */
+  const [mayAskEarly, setMayAskEarly] = useState(askEarly)
+  const askedEarly = useRef(false)
+  /** The kept account's turn on this page: the launch's page, and each one iOS or Android replaced. */
+  const [keptTurn, setKeptTurn] = useState<KeptTurn>("due")
+  /** Why Face ID or a fingerprint didn't open the kept account, until one signs in or out. */
+  const [missed, setMissed] = useState<KeptMissed["kind"]>()
+  const [signOut, setSignOut] = useState(SIGNED_IN)
+  /** The sign-up, from Create an account until its account opens or the person closes its sheet. */
+  const [signUp, setSignUp] = useState<SignUp>()
+  /** The person closed the first-run sheet, and looks at Wallet with no account. */
+  const [guest, setGuest] = useState(false)
+  const [tab, setTab] = useState<Tab>("wallet")
+  /** The contact or saved wallet page open over the tab, if any. */
+  const [over, setOver] = useState<Over>()
+  const person = over?.kind === "person" ? over.person : undefined
+  /** Where Contacts' back goes: the page it was opened from. */
+  const [contactsFrom, setContactsFrom] = useState<Opener>("send")
+  /** How many rows Activity shows: a page more each time it nears its end. */
+  const [shown, setShown] = useState(ROWS_PER_PAGE)
+  /** The sheet a press on a page opened, one at a time: opening one replaces the one open. */
+  const [pageSheet, changeSheet] = useReducer(sheetAfter<PageSheet>, undefined)
+  const openSheet = (next: PageSheet) => changeSheet({ open: next })
+  /** Closes `sheet`, unless a sheet opened since has replaced it. */
+  const closeSheet = (sheet?: PageSheet) => sheet && changeSheet({ close: sheet })
+  const openDetail = (item: ActivityItem) => openSheet({ kind: "detail", item })
+  const paying = pageSheet?.kind === "pay" ? pageSheet : undefined
+  const detail = pageSheet?.kind === "detail" ? pageSheet : undefined
+  const askedSheet = pageSheet?.kind === "request" ? pageSheet : undefined
+  const asked = askedSheet?.request
+  /** The scanner is open. */
+  const [scanning, setScanning] = useState(false)
+  /**
+   * The @tag of the account Wallet last showed with no money: once its first money arrives, Wallet
+   * says the @tag is theirs, until dismissed.
+   */
+  const [setupFor, setSetupFor] = useState<string>()
+  /** The token the deposit address page takes. */
+  const [depositToken, setDepositToken] = useState<DepositToken>()
+  /** What Send's search holds as it opens: a tag the scanner read, else nothing. */
+  const [sendQuery, setSendQuery] = useState("")
+  const [requestAmount, setRequestAmount] = useState("")
+  /** The person answered the analytics ask, which waits no more for the page to post the answer. */
+  const [consentAnswered, setConsentAnswered] = useState(false)
+  const screen = screenFor(state)
+  if (screen.name === "home" && mayAskEarly) setMayAskEarly(false)
+  if (state?.account && unfunded(state.account) && setupFor !== state.account.tag)
+    setSetupFor(state.account.tag)
+  const tagReady = !!setupFor && state?.account?.tag === setupFor && funded(state.account)
+  const reached = signUp && reach(signUp, state?.signUp?.step)
+  if (reached !== signUp) setSignUp(reached)
+  const hidden = !!state?.prefs?.hideBalances
+  const route = signInRoute(engine.passkeyDomain, state?.network, testPasskey)
+  useTick(
+    (!!state?.signIn && state.signIn.step !== "needsTag") ||
+      (!!state?.account && !state.account.balance),
+  )
+  // Nothing signs in before the page names its network, so the ask, and any sheet that offers a
+  // sign-in, waits for the page's first state.
+  const askingSoon =
+    mayAskEarly && !!last && !state?.account && (!state || route?.kind === "prompt")
+  const autoTag = rememberedTag(state?.signIn, signIn, remembered)
+  // The phone may open the remembered account by itself, so no sheet offers a passkey before then.
+  const keptSoon = keptTurn === "opening" || (keptTurn === "due" && !!last)
+  const method = engine.unlockMethod()
+  const page = walletFirst(
+    wayIn(state, signIn, Date.now()),
+    remembered,
+    askingSoon || keptSoon || !state || !!autoTag || !!signOut.deleting,
+    missed && method && { kind: missed, method: method.kind },
+    guest,
+  )
+  /**
+   * Receive: who the money comes from. A guest signs up first, and an account with no money yet adds
+   * its own, since its @tag takes payments only once the first deposit registers it.
+   */
+  const onReceive = () =>
+    page.guest
+      ? setSignUp(OFFERED)
+      : openSheet(unfunded(state?.account) ? { kind: "addFunds" } : { kind: "receive" })
+
+  useEffect(() => {
+    engine.start().catch((e: unknown) => setNotHosted(String(e)))
+  }, [engine])
+
+  const offered = !!signUp
+  const paged = !!state
+  useEffect(() => {
+    // The page reports the sheet as a sign-up's start, once per page, so a page iOS or Android
+    // replaced under the open sheet hears it again.
+    if (offered && paged) void engine.request("signUpOffered", null)
+  }, [engine, offered, paged])
+
+  /** A sign-in or a sign-up opens its account on Wallet with nothing over it. */
+  const toWallet = () => {
+    setTab("wallet")
+    setOver(undefined)
+    if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
+    setScanning(false)
+    // The notice that the last sign-out left data behind stays until an account signs in.
+    setSignOut(({ dataStayed }) => ({ ...SIGNED_IN, ...(dataStayed && { dataStayed }) }))
+  }
+
+  /** With `credentialId`, the remembered account's passkey alone; without, any of the domain. */
+  const onSignIn = async (credentialId?: string) => {
+    if (!route) return
+    setMayAskEarly(false)
+    const asked = asking(Date.now(), credentialId)
+    setSignIn(asked)
+    toWallet()
+    const reply =
+      route.kind === "recorded"
+        ? await engine.request("signIn", route.answer)
+        : await engine.signInWithPasskey(credentialId)
+    if (reply?.ok) {
+      setSignOut(SIGNED_IN)
+      setMissed(undefined)
+    }
+    setSignIn((current) => settle(current, asked, reply))
+  }
+
+  /**
+   * Asks Face ID or a fingerprint, and opens the account the phone kept without its passkey. A
+   * key that opens nothing leaves the way in to the passkey, as if none was kept. The person's
+   * choice of their passkey asks for it at once. A closed check, or a key that no longer opens,
+   * waits on Welcome back, which says so.
+   */
+  const onReopen = async () => {
+    setKeptTurn("opening")
+    setMissed(undefined)
+    const opening = await engine.openKeptAccount()
+    setKeptTurn("over")
+    switch (opening.outcome) {
+      case "opened":
+        if (!opening.reply.ok) return
+        // The reply may land before the state that holds the account: no passkey is asked for it.
+        setMayAskEarly(false)
+        setSignOut(SIGNED_IN)
+        return
+      case "fallback":
+        askedEarly.current = true
+        if (last) void onSignIn(last.credentialId)
+        return
+      case "cancelled":
+      case "invalidated":
+        setMayAskEarly(false)
+        setMissed(opening.outcome)
+        return
+      case "none":
+        return
+    }
+  }
+
+  /**
+   * Creates an account: the page draws its @tag, the phone saves a passkey for it, and the page
+   * opens the account and claims the tag. The new account opens on Wallet, whose setup card offers
+   * Add money for the first deposit, which registers the tag. A try that failed goes on from where it
+   * stopped.
+   */
+  const onSignUp = async () => {
+    if (!signUp || signUp.busy) return
+    setMayAskEarly(false)
+    setKeptTurn("over")
+    setMissed(undefined)
+    setSignIn(IDLE)
+    toWallet()
+    setSignUp(trying(signUp))
+    const reply = await engine.requestCreating("signUp", null)
+    if (!reply.ok) {
+      setSignUp((current) => current && afterSignUp(current, reply.failure))
+      return
+    }
+    setSignUp(undefined)
+    setSignOut(SIGNED_IN)
+  }
+
+  useEffect(() => {
+    // A page iOS or Android replaced holds no account, and the kept one opens on it again.
+    if (!state && keptTurn === "over" && !signOut.leaving) setKeptTurn("due")
+    if (!keptDue(keptTurn, state, signIn)) return
+    if (engine.keepsAccount()) void onReopen()
+    else setKeptTurn("over")
+  })
+
+  useEffect(() => {
+    if (!askingSoon || !state || !last || askedEarly.current || keptTurn !== "over") return
+    askedEarly.current = true
+    void onSignIn(last.credentialId)
+  })
+
+  // A new account's @tag has registered, so the way in lists it with the others from now on.
+  useEffect(() => {
+    const tag = registeredTag(state?.account, remembered)
+    if (tag) engine.rememberRegistered(tag)
+  })
+
+  useEffect(() => {
+    const { since } = signIn
+    if (!autoTag || since === undefined || answeredTag.current === since) return
+    answeredTag.current = since
+    void engine.request("signInAction", { action: "confirmTag", tag: autoTag }).then((reply) => {
+      // The page took no answer, so the person types the tag, as for any passkey.
+      if (!reply.ok) setSignIn((current) => (current.since === since ? asking(since) : current))
+    })
+  })
+
+  /** Logs out. An account whose @tag never registered goes with its data, so the phone forgets it. */
+  const onSignOut = async () => {
+    const lost = lostByLogOut(state?.account, remembered)
+    setMayAskEarly(false)
+    setKeptTurn("over")
+    setMissed(undefined)
+    if (pageSheet?.kind !== "pay") closeSheet(pageSheet)
+    setSignIn(IDLE)
+    setSignOut({ leaving: true, deleting: true })
+    const out = afterSignOut(await engine.request("signOut", null))
+    if (lost && out.leaving) engine.forgetRemembered(lost)
+    setSignOut(out)
+  }
+
+  /** A remembered account, chosen on the log-in sheet: Face ID for the one the phone kept, else its passkey. */
+  const onOpenAccount = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen) return
+    if (chosen === last && missed === "cancelled" && engine.keepsAccount()) void onReopen()
+    else void onSignIn(chosen.credentialId)
+  }
+
+  /**
+   * Removes a remembered account from the phone. The last account used may still have its data and
+   * its Face ID copy on the phone, so the page's sign-out deletes them, as Log out does.
+   */
+  const onRemoveAccount = (tag: string) => {
+    const chosen = remembered.find((one) => one.tag === tag)
+    if (!chosen) return
+    engine.forgetRemembered(chosen.credentialId)
+    if (chosen === last) void onSignOut()
+  }
+
+  const onNotificationsShown = useCallback(
+    (shown: boolean) =>
+      void engine.request("notificationsAction", { action: shown ? "show" : "hide" }),
+    [engine],
+  )
+  const onHide = (hide: boolean) => void engine.request("savePrefs", { hideBalances: hide })
+  const onShare = (share: boolean) => void engine.request("savePrefs", { analyticsConsent: share })
+  const onConsent = (share: boolean) => {
+    setConsentAnswered(true)
+    onShare(share)
+  }
+  const onUnlock = (on: boolean) => void engine.request("savePrefs", { biometricUnlock: on })
+  const payOpen = !!paying
+  useEffect(() => {
+    if (!payOpen) return
+    // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
+    return () => void engine.request("prepareSend", {})
+  }, [engine, payOpen])
+  const closePay = useCallback(() => {
+    if (paying) changeSheet({ close: paying })
+  }, [paying])
+  const open = (next: Tab) => {
+    setTab(next)
+    setOver(undefined)
+    setShown(ROWS_PER_PAGE)
+  }
+  // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
+  // src/logic/payment/sends.ts), and a send's sheet closes on it.
+  useWhenTrue(!!claiming?.carried, () => open("wallet"))
+  useWhenTrue(!!sent?.carried, () => {
+    closePay()
+    open("wallet")
+  })
+  const openSend = (query = "") => {
+    setSendQuery(query)
+    open("send")
+  }
+  const openRequest = (amount = "") => {
+    setRequestAmount(amount)
+    open("request")
+  }
+  const openContacts = () => {
+    if (tab !== "contacts") setContactsFrom(tab)
+    open("contacts")
+  }
+  // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
+  // iOS ended.
+  const account = screen.name === "home" ? screen.account : paying?.account
+  // The request's sheet follows its bubble, and goes once the request is no longer open.
+  const askedLine =
+    asked &&
+    account?.chats?.byTag[asked.tag.toLowerCase()]?.find((line) => line.request?.id === asked.id)
+  const where: Where = { tab, contactsFrom, person: !!over }
+  const openPerson = (next: Person) => setOver({ kind: "person", person: next })
+  /** Leaves the open page for the one under it. */
+  const goBack = (to: Where) => (to.tab === tab ? setOver(undefined) : open(to.tab))
+  /** Android's back, and the swipe from the left edge on iOS where it leaves a page. */
+  const action =
+    screen.name === "home"
+      ? backAction(where, {
+          sheet: !!(
+            (pageSheet?.kind === "request" ? askedLine?.request : pageSheet) ||
+            scanning ||
+            signUp
+          ),
+          signingOut: !!signOut.leaving,
+        })
+      : undefined
+  useEffect(() => {
+    if (!action) return
+    const handler = BackHandler.addEventListener("hardwareBackPress", () => {
+      goBack(action.to)
+      return true
+    })
+    return () => handler.remove()
+  })
+
+  // A link the phone opened the app with, or its claim sheet, comes to the front, over the scanner.
+  useEffect(() => {
+    if (!link && !claiming) return
+    setScanning(false)
+  }, [link, claiming])
+
+  // A pay link opens Send on its @tag, as a scanned one does, once an account is signed in.
+  useEffect(() => {
+    if (link?.kind !== "send" || screen.name !== "home") return
+    openSend(link.tag)
+    openedLinks.done()
+  })
+
+  if (screen.name === "outdated") {
+    const protocols = `page protocol ${String(screen.protocol)}, app protocol ${PROTOCOL}`
+    return <BootScreen notHosted={protocols} />
+  }
+  if (notHosted && !state) return <BootScreen notHosted={notHosted} />
+
+  const tag = account?.tag
+  const pay = (to: PayTo) => {
+    if (!account) return
+    sends.clear()
+    openSheet({ kind: "pay", to, account })
+    // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
+    draftSend(engine, to, openingForm(to), account.balance)
+  }
+  /** iOS or Android ended the app's background time while the payment ran. */
+  const paused = !!state?.busy?.interrupted
+  // The sheet follows its item as the page updates it.
+  const opened =
+    detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
+  // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
+  // its page is already open.
+  const them = opened && counterpartyOf(opened)
+  const l1Wallet =
+    opened?.kind === "withdrawal"
+      ? opened.address
+      : opened?.kind === "deposit"
+      ? opened.from
+      : undefined
+  const theirPage = (name: string, next: Over) => ({
+    name,
+    open: () => {
+      closeSheet(detail)
+      setOver(next)
+    },
+  })
+  const contact =
+    them && them.tag !== person?.tag
+      ? theirPage(`@${them.tag}`, { kind: "person", person: them })
+      : l1Wallet &&
+        !(over?.kind === "l1Wallet" && over.address.toLowerCase() === l1Wallet.toLowerCase())
+      ? theirPage(
+          l1WalletTitle(
+            l1WalletAt(account?.contacts?.l1Wallets, l1Wallet) ?? { address: l1Wallet },
+          ),
+          {
+            kind: "l1Wallet",
+            address: l1Wallet,
+          },
+        )
+      : undefined
+  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  const sheet =
+    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
+      <ClaimSheet
+        engine={engine}
+        request={claiming}
+        remembered={last?.tag}
+        signingIn={!!state?.signIn}
+        onLogIn={() => void onSignIn(last?.credentialId)}
+        onClose={() => links.close(claiming.id)}
+      />
+    ) : paying ? (
+      <PaySheet
+        engine={engine}
+        to={paying.to}
+        account={state?.account ?? paying.account}
+        signedOut={!state?.account}
+        hidden={hidden}
+        paused={paused}
+        onClose={closePay}
+        sends={sends}
+      />
+    ) : link?.kind === "missing" ? (
+      <LinkSheet
+        feature={link.feature}
+        onOpenInBrowser={openedLinks.openInBrowser}
+        onClose={openedLinks.done}
+      />
+    ) : opened ? (
+      <TxDetailSheet
+        engine={engine}
+        item={opened}
+        onClose={() => closeSheet(detail)}
+        contact={contact}
+      />
+    ) : asked && askedLine?.request ? (
+      <RequestSheet
+        engine={engine}
+        line={askedLine}
+        request={askedLine.request}
+        who={asked.who}
+        canPay={asked.canPay}
+        onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
+        onClose={() => closeSheet(askedSheet)}
+      />
+    ) : account && pageSheet?.kind === "ask" ? (
+      <AskSheet engine={engine} tag={pageSheet.tag} onClose={() => closeSheet(pageSheet)} />
+    ) : account && pageSheet?.kind === "rename" ? (
+      <RenameSheet
+        engine={engine}
+        renamed={pageSheet.renamed}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && pageSheet?.kind === "receive" ? (
+      <ReceiveSheet
+        onYourself={() => openSheet({ kind: "addFunds" })}
+        onSomeoneElse={() => {
+          closeSheet(pageSheet)
+          openRequest()
+        }}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && pageSheet?.kind === "send" ? (
+      <SendSheet
+        onYourself={() => {
+          closeSheet(pageSheet)
+          open("withdraw")
+        }}
+        onSomeoneElse={() => {
+          closeSheet(pageSheet)
+          openSend()
+        }}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : account && pageSheet?.kind === "addFunds" ? (
+      <AddFundsSheet
+        engine={engine}
+        onPick={(token) => {
+          closeSheet(pageSheet)
+          setDepositToken(token)
+          open("deposit")
+        }}
+        onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
+        onClose={() => closeSheet(pageSheet)}
+      />
+    ) : !account && signUp ? (
+      <SignUpSheet
+        signUp={signUp}
+        reports={engine.reports}
+        canAsk={route?.kind === "prompt"}
+        onContinue={() => void onSignUp()}
+        onClose={closable(signUp) ? () => setSignUp(undefined) : undefined}
+      />
+    ) : !account && page.sheet ? (
+      <WayInSheet
+        sheet={page.sheet}
+        reports={engine.reports}
+        route={route?.kind}
+        dataStayed={signOut.dataStayed}
+        onLogIn={() => void onSignIn(last?.credentialId)}
+        onUnlock={() => void onReopen()}
+        onAnotherPasskey={() => void onSignIn()}
+        onOpen={onOpenAccount}
+        onRemove={onRemoveAccount}
+        onCreate={() => setSignUp(OFFERED)}
+        onGuest={() => {
+          setSignIn(IDLE)
+          setGuest(true)
+        }}
+        onConfirmTag={(tag) => engine.request("signInAction", { action: "confirmTag", tag })}
+        onCancelTag={() => {
+          // The sheet stays up and turns into the way in's once the page drops the sign-in.
+          setSignIn(IDLE)
+          void engine.request("signInAction", { action: "cancel" })
+        }}
+        onDemo={offersDemo(state, page.sheet) ? demo.open : undefined}
+      />
+    ) : (
+      !consentAnswered &&
+      asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
+    )
+  const walletOpen = tab === "wallet" && !over && !sheet && !scanning
+  return (
+    <>
+      <Shell
+        engine={engine}
+        account={account}
+        pages={stackOf(account ? where : { ...where, person: false })}
+        onTab={open}
+        onEnd={
+          tab === "activity" && !over ? () => setShown((rows) => rows + ROWS_PER_PAGE) : undefined
+        }
+        onOpen={openPerson}
+        onSend={openSend}
+        onPaylink={(id) => links.claim({ id })}
+        onPay={pay}
+        onRequest={openRequest}
+        onDetail={openDetail}
+        onAction={(action) => {
+          if (action === "send") openSheet({ kind: "send" })
+          else if (action === "receive") onReceive()
+          else if (action === "scan") setScanning(true)
+          else if (action === "contacts") openContacts()
+          else open(action)
+        }}
+        onScan={() => setScanning(true)}
+        onNotifications={() => open("notifications")}
+        swipeBack={action?.kind === "page"}
+        onSwipedBack={() => {
+          const to = back(where)
+          if (to) goBack(to)
+        }}
+        signingOut={!!signOut.leaving}
+        signOutFailure={signOut.failure}
+        onSignOut={() => void onSignOut()}
+        logOutStops={stoppedByLogOut(payment)}
+        remembered={last?.tag}
+        onLogIn={page.guest ? () => setGuest(false) : undefined}
+        onLeaveDemo={engine.demo ? demo.leave : undefined}
+        sheet={sheet}
+      >
+        {(holds) =>
+          holds === "person" ? (
+            over?.kind === "l1Wallet" && account ? (
+              <L1WalletScreen
+                key={over.address}
+                account={account}
+                address={over.address}
+                onBack={() => setOver(undefined)}
+                onSend={(address) => pay({ kind: "address", address })}
+                onRename={(renamed) => openSheet({ kind: "rename", renamed })}
+                onOpen={openDetail}
+              />
+            ) : (
+              person &&
+              account && (
+                <ContactScreen
+                  key={person.tag}
+                  engine={engine}
+                  account={account}
+                  person={person}
+                  onBack={() => setOver(undefined)}
+                  onRemoved={openContacts}
+                  onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
+                  onRequest={(tag) => openSheet({ kind: "ask", tag })}
+                  onRename={(renamed) => openSheet({ kind: "rename", renamed })}
+                  onOpen={openDetail}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
+                />
+              )
+            )
+          ) : (
+            <>
+              {holds === "wallet" && (
+                <HomeScreen
+                  account={account}
+                  hidden={hidden}
+                  onHide={onHide}
+                  notice={
+                    page.notice ? (
+                      <WayInNotice notice={page.notice} reports={engine.reports} />
+                    ) : (
+                      <>
+                        {tag && unfunded(state?.account) ? (
+                          <SetupCard
+                            engine={engine}
+                            tag={tag}
+                            onAddMoney={() => openSheet({ kind: "addFunds" })}
+                          />
+                        ) : null}
+                        {tag && tagReady ? (
+                          <TagReadyCard tag={tag} onDismiss={() => setSetupFor(undefined)} />
+                        ) : null}
+                        {engine.demo && <DemoNotice />}
+                        {account?.feesTooHigh && <FeesNotice />}
+                        <PaymentNotice
+                          payment={payment}
+                          dropped={account?.dropped}
+                          activity={account?.activity}
+                          l1Wallets={account?.contacts?.l1Wallets}
+                          paused={paused}
+                          reports={engine.reports}
+                          open={walletOpen}
+                          onRetry={pay}
+                          onClaimAgain={
+                            claiming?.carried
+                              ? () => links.claim({ ...claiming, carried: undefined })
+                              : undefined
+                          }
+                        />
+                      </>
+                    )
+                  }
+                  receive={page.receive}
+                  send={page.send}
+                  payment={paymentRow(payment, account?.activity, Date.now())}
+                  open={walletOpen}
+                  guest={page.guest}
+                  onReceive={onReceive}
+                  onSend={() => openSheet({ kind: "send" })}
+                  onOpen={openDetail}
+                  onViewAll={() => open("activity")}
+                />
+              )}
+              {holds === "activity" && (
+                <ActivityScreen
+                  activity={account?.activity}
+                  limit={shown}
+                  onOpen={openDetail}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "send" && account && (
+                <SendScreen
+                  key={sendQuery}
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("wallet")}
+                  onPaylink={() => pay({ kind: "link" })}
+                  onPick={(tag) => pay({ kind: "tag", tag })}
+                  onAll={openContacts}
+                  initialQuery={sendQuery}
+                />
+              )}
+              {holds === "withdraw" && account && (
+                <WithdrawScreen
+                  engine={engine}
+                  l1Wallets={account.contacts?.l1Wallets ?? []}
+                  onBack={() => open("wallet")}
+                  onSend={(address) => pay({ kind: "address", address })}
+                  onL1Wallet={(address) => setOver({ kind: "l1Wallet", address })}
+                />
+              )}
+              {holds === "request" && account && (
+                <RequestScreen
+                  key={requestAmount}
+                  engine={engine}
+                  account={account}
+                  initialAmount={requestAmount}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "deposit" && account && depositToken && (
+                <DepositScreen
+                  key={depositToken.address}
+                  engine={engine}
+                  token={depositToken}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "notifications" && account && (
+                <NotificationsScreen
+                  notifications={account.notifications}
+                  onShown={onNotificationsShown}
+                  opener={(item) => {
+                    // Opening an entry may clear it, so only an entry whose row opens is opened.
+                    const row =
+                      item.txHash &&
+                      account.activity?.items.find(({ tx }) => tx?.hash === item.txHash)
+                    if (!row) return undefined
+                    return () => {
+                      void engine.request("notificationsAction", { action: "open", id: item.id })
+                      openDetail(row)
+                    }
+                  }}
+                  onDismiss={(item) =>
+                    void engine.request("notificationsAction", { action: "dismiss", id: item.id })
+                  }
+                  onClear={() => void engine.request("notificationsAction", { action: "clear" })}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "settings" && account && (
+                <SettingsScreen
+                  tag={account.tag}
+                  look={look}
+                  onLook={appearance.set}
+                  hidden={hidden}
+                  onHide={onHide}
+                  sharing={state?.prefs?.analyticsConsent === true}
+                  onShare={onShare}
+                  unlock={method}
+                  unlockOn={state?.prefs?.biometricUnlock !== false}
+                  onUnlock={onUnlock}
+                  network={state?.network}
+                  app={app}
+                  pageBuild={state?.build}
+                  onBack={() => open("wallet")}
+                />
+              )}
+              {holds === "contacts" && account && (
+                <ContactsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open(contactsFrom)}
+                  onOpen={openPerson}
+                />
+              )}
+            </>
+          )
+        }
+      </Shell>
+      {scanning && account && (
+        <ScanScreen
+          engine={engine}
+          contacts={account.contacts?.all ?? []}
+          onClose={() => setScanning(false)}
+          onSend={(tag) => {
+            setScanning(false)
+            openSend(tag)
+          }}
+          onContact={({ tag, address }) => {
+            setScanning(false)
+            openPerson({ tag, address })
+          }}
+          onPaylink={(id) => {
+            setScanning(false)
+            links.claim({ id })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** Runs `run` in the render in which `on` turns true, so no effect follows it. */
+function useWhenTrue(on: boolean, run: () => void) {
+  const [was, setWas] = useState(on)
+  if (on === was) return
+  setWas(on)
+  if (on) run()
+}

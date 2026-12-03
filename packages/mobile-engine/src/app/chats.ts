@@ -1,0 +1,93 @@
+// Each person's chat on their contact page, as the web wallet's contact page builds it: front-core's
+// `selectContactChat` over the feed and the requests, in wallet-features' bubbles.
+import {
+  normalizeTag,
+  remindedRecently,
+  selectContactChat,
+  type ChatContact,
+  type Contact,
+  type Feed,
+  type PaymentRequest,
+} from "@obsidion/front-core/headless"
+import {
+  bubbleViewOf,
+  chatContactOf,
+  chatMessageOf,
+} from "@obsidion/wallet-features/contacts/contactChat"
+import { usdCents } from "@obsidion/wallet-features/money"
+import type { ActivityItem, ChatLine } from "../protocol"
+
+const keyOf = (tag: string) => normalizeTag(tag) ?? tag.toLowerCase()
+
+/** A person's chat: their transfers and the requests exchanged with them, oldest first. */
+export function chatLines(
+  feed: Feed,
+  requests: readonly PaymentRequest[],
+  person: ChatContact,
+  now: number,
+): ChatLine[] {
+  return selectContactChat(feed, requests, person, now).map((item): ChatLine => {
+    const message = chatMessageOf(item, now)
+    const view = bubbleViewOf(item.role)
+    const { source } = item
+    const open = view.request && source.kind === "chatRequest" ? source.request : undefined
+    return {
+      id: item.id,
+      day: message.dateLabel,
+      time: message.timeLabel,
+      amount:
+        (view.request || view.settled) && item.amount !== "detecting"
+          ? usdCents(item.amount.money)
+          : message.amount,
+      ...(message.memo && { memo: message.memo }),
+      side: view.side,
+      label: view.label,
+      icon: view.icon,
+      error: view.error,
+      struck: view.struck,
+      tick: view.tick,
+      settled: view.settled,
+      ...(source.kind !== "chatRequest" && { activity: source.id }),
+      ...(open && {
+        request: {
+          id: open.id,
+          incoming: open.direction === "incoming",
+          amount: String(open.amount),
+          ...(open.note && { note: open.note }),
+          reminded: remindedRecently(open.remindedAt, now),
+        },
+      }),
+    }
+  })
+}
+
+/**
+ * Everyone with a contact page: each contact, each person a transfer in `items` names, and each
+ * person a request names, by lowercase tag.
+ */
+export function chatPeople(
+  book: readonly Contact[],
+  items: readonly ActivityItem[],
+  requests: readonly PaymentRequest[],
+): Map<string, ChatContact> {
+  const people = new Map<string, ChatContact>()
+  for (const entry of book) {
+    const person = chatContactOf(entry)
+    if (person.addressKind === "aztec-l2") people.set(keyOf(person.tag), person)
+  }
+  for (const item of items) {
+    if (item.kind !== "transfer" || !item.counterparty.tag) continue
+    const key = keyOf(item.counterparty.tag)
+    if (!people.has(key))
+      people.set(key, {
+        tag: item.counterparty.tag,
+        ...(item.counterparty.address && { address: item.counterparty.address }),
+        addressKind: "aztec-l2",
+      })
+  }
+  for (const request of requests) {
+    const key = keyOf(request.contactTag)
+    if (!people.has(key)) people.set(key, { tag: request.contactTag, addressKind: "aztec-l2" })
+  }
+  return people
+}

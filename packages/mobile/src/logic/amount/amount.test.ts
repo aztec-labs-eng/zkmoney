@@ -1,0 +1,64 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { dollars, exactDollars, feeDollars, maxAmount, splitCents } from "./amount.ts"
+
+const cases: [what: string, atomic: string, decimals: number, shown: string][] = [
+  ["a balance in an 18-decimal token", "25750000000000000000", 18, "$25.75"],
+  ["nothing", "0", 18, "$0.00"],
+  ["less than a cent", "9999999999999999", 18, "$0.00"],
+  [
+    "a figure just under the next cent, which is not rounded up",
+    "1999999999999999999",
+    18,
+    "$1.99",
+  ],
+  ["thousands", "1234567890000000000000000", 18, "$1,234,567.89"],
+  [
+    "more dollars than a number holds exactly",
+    `9007199254740993${"0".repeat(18)}`,
+    18,
+    "$9,007,199,254,740,993.00",
+  ],
+  ["a 6-decimal token", "1500000", 6, "$1.50"],
+  ["a token with fewer decimals than cents", "125", 1, "$12.50"],
+  ["a token with no decimals", "7", 0, "$7.00"],
+]
+
+for (const [what, atomic, decimals, shown] of cases) {
+  test(`shows ${what} as ${shown}`, () => {
+    assert.equal(dollars(atomic, decimals), shown)
+  })
+}
+
+test("the home page sets a balance's cents apart from its dollars", () => {
+  assert.deepEqual(splitCents(dollars("1234567890000000000000000", 18)), {
+    whole: "$1,234,567",
+    cents: ".89",
+  })
+  assert.deepEqual(splitCents("$0.00"), { whole: "$0", cents: ".00" })
+})
+
+test("MAX types the balance floored to the cent, with no sign or separators", () => {
+  assert.equal(maxAmount("1234567899999999999999", 18), "1234.56")
+  assert.equal(maxAmount("9999999999999999", 18), "0.00")
+  assert.equal(maxAmount("7", 0), "7.00")
+})
+
+test("an activity figure rounds half up to the cent and groups no thousands, as the web's rows", () => {
+  const cases: [atomic: string, decimals: number, shown: string][] = [
+    ["1994999999999999999", 18, "$1.99"],
+    ["1995000000000000000", 18, "$2.00"],
+    ["1234567890000000000000", 18, "$1234.57"],
+    ["125", 1, "$12.50"],
+    ["7", 0, "$7.00"],
+  ]
+  for (const [atomic, decimals, shown] of cases) {
+    assert.equal(exactDollars(atomic, decimals), shown, atomic)
+  }
+})
+
+test("rounds a fee up to the cent, so it never reads as less than it is", () => {
+  assert.equal(feeDollars("104900", 6), "$0.11")
+  assert.equal(feeDollars("100000", 6), "$0.10")
+  assert.equal(feeDollars("7", 0), "$7.00")
+})

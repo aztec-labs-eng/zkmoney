@@ -1,0 +1,21 @@
+/** The activity's words, as the web wallet's rows and detail sheet say them. */
+export const copy = {
+  status: {
+    pending: "Pending",
+    failed: "Failed",
+    completed: "Completed",
+    sending: "Sending",
+    receiving: "Receiving",
+  },
+  filters: { All: "All", Sent: "Sent", Received: "Received", Pending: "Pending" },
+  type: { send: "Send", receive: "Receive" },
+  title: { sent: "Sent", received: "Received" },
+  linkTitle: { sent: "Send via paylink", unsettled: "Paylink" },
+  subtitle: "{tag}.zk.money",
+  expiry: {
+    none: "--",
+    expired: "Expired",
+    day: "{days} day remaining",
+    days: "{days} days remaining",
+  },
+}

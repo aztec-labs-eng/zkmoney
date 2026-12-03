@@ -1,0 +1,75 @@
+{
+  "aztecVersion": "6.0.0",
+  "minimumIos": "18.4",
+  "minimumAndroidApi": 28,
+  "barretenberg": {
+    "repo": "https://github.com/AztecProtocol/aztec-packages.git",
+    "tag": "v6.0.0",
+    "commit": "0219f11d8133970df3974fe5ae65e006bf8c193a"
+  },
+  "crs": {
+    "url": "https://crs.aztec-cdn.foundation/g1_compressed.dat",
+    "points": 262144,
+    "sha256": "5107a7926d504236331b4872b7218a1ca18921b5358d894822576e1aeb684934"
+  },
+  "tools": {
+    "darwin-arm64": {
+      "zig": {
+        "url": "https://ziglang.org/download/0.15.1/zig-aarch64-macos-0.15.1.tar.xz",
+        "sha256": "c4bd624d901c1268f2deb9d8eb2d86a2f8b97bafa3f118025344242da2c54d7b"
+      },
+      "cmake": {
+        "url": "https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-macos-universal.tar.gz",
+        "sha256": "799af7fd545db9bf1b9cfe72f8095880e727a2d4e0df0e3dffc3bc7b95c2d3b0"
+      },
+      "ninja": {
+        "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip",
+        "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b"
+      }
+    },
+    "linux-x64": {
+      "zig": {
+        "url": "https://ziglang.org/download/0.15.1/zig-x86_64-linux-0.15.1.tar.xz",
+        "sha256": "c61c5da6edeea14ca51ecd5e4520c6f4189ef5250383db33d01848293bfafe05"
+      },
+      "cmake": {
+        "url": "https://github.com/Kitware/CMake/releases/download/v3.31.12/cmake-3.31.12-linux-x86_64.tar.gz",
+        "sha256": "0dc2e9a6860f06bf10bd8fadc03e35d9eeb4df46e33763a7e480e987758f385c"
+      },
+      "ninja": {
+        "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip",
+        "sha256": "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6"
+      }
+    }
+  },
+  "ndk": {
+    "darwin-arm64": {
+      "url": "https://dl.google.com/android/repository/android-ndk-r30-darwin.zip",
+      "sha256": "d125634de97b26deb1e1bb1a562f9d839aa5803d1784a1e414485f5ccbe6739f"
+    },
+    "linux-x64": {
+      "url": "https://dl.google.com/android/repository/android-ndk-r30-linux.zip",
+      "sha256": "753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2"
+    }
+  },
+  "parity": {
+    "verifier": {
+      "darwin-arm64": {
+        "url": "https://github.com/AztecProtocol/aztec-packages/releases/download/v6.0.0/barretenberg-arm64-darwin.tar.gz",
+        "sha256": "48bd18a7d53781a2820e7538dfd89584ca5b4d76c7908e8be4910ce994e7c35e"
+      },
+      "linux-x64": {
+        "url": "https://github.com/AztecProtocol/aztec-packages/releases/download/v6.0.0/barretenberg-amd64-linux.tar.gz",
+        "sha256": "6a310ede6457cf47e6dcf11f8d6b59dd709328c272a70c03afb1417c5a798b67"
+      }
+    },
+    "inputs": {
+      "url": "https://aztec-ci-artifacts.s3.us-east-2.amazonaws.com/protocol/bb-chonk-inputs-afe8389cb7f21295.tar.gz",
+      "sha256": "afe8389cb7f21295ad03d7bbeb4e348d152033f925648279576d86a10be42d30"
+    },
+    "hidingKernelVks": {
+      "hiding_kernel_to_rollup": "5cc2dbbcf74b8079e4a0358105583d3204cd09e8c4ac9ac3d9fb55708d2692a8",
+      "hiding_kernel_to_public": "b1e1cc221154c4767dff51b8a184cc0096fc980a46a0851a939fe4f40f52579d"
+    }
+  }
+}

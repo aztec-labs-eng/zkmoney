@@ -1,0 +1,99 @@
+// The Stores the app reads and the actions it calls by name (docs/mobile/README.md, "The bridge").
+import type { EngineActivity } from "./activity"
+import type { EngineChats, EngineContacts } from "./contacts"
+import type { EngineDeposit } from "./deposits"
+import type { LinkClaim } from "./links"
+import type { EngineNotifications } from "./notifications"
+import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
+import type { WithdrawTo } from "./withdraw"
+
+/**
+ * A user transaction's Operation, as the app reads it: the fields of front-core's `OperationRecord`
+ * that the app reads. Background Operations do not cross.
+ */
+export interface OperationView {
+  operationId: string
+  flow: string
+  state: "local" | "sent" | "settled" | "failed"
+  startedAt: number
+  txHash?: string
+  failure?: { code: string }
+  endedAt?: number
+}
+
+/** A persistent Store's records, as front-core's `RecordSet`. */
+export interface RecordsView<R> {
+  readonly records: readonly R[]
+  readonly loaded: boolean
+  readonly failed: boolean
+}
+
+/** Each Store the app can subscribe to, by name, with the value it holds. */
+export interface BridgedStores {
+  /** The account's Operations, as the web's notifications panel reads them. */
+  operations: RecordsView<OperationView>
+  /** The payment the page runs, or ran last. Undefined before the first. */
+  paymentRun: PaymentRun | undefined
+  activity: EngineActivity
+  /**
+   * The bell's list. The page stamps its entries and records its facts whether or not the app
+   * reads it.
+   */
+  notifications: EngineNotifications
+  contacts: EngineContacts
+  chats: EngineChats
+  /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
+  deposits: RecordsView<EngineDeposit>
+  /**
+   * The paylink the app opened last, until it closes. The page's own Store, which needs no account
+   * and outlives a sign-in. Undefined while no paylink is open.
+   */
+  linkClaim: LinkClaim | undefined
+}
+
+/** The Stores the page holds for itself, which the app reads before any account signs in. */
+export type PageStoreName = "linkClaim"
+
+export type StoreName = keyof BridgedStores
+
+/** A batch of changed values, by the subscription id the app chose. */
+export type StoreValues = Record<string, unknown>
+
+export interface StoreRequests {
+  /** The page posts the Store's value now, and again after each change. */
+  storeSubscribe: { params: { id: string; store: StoreName }; result: null }
+  storeUnsubscribe: { params: { id: string }; result: null }
+}
+
+/**
+ * Each flow the app runs by name, with its params and what it resolves with. A payment resolves
+ * once its transaction is in a block, so a screen follows it through `paymentRun` and `operations`.
+ */
+export interface BridgedActions {
+  /**
+   * wallet-features' `sendToContact`: sends the amount to the account `tag` names, and adds them to
+   * the contact book. It asks the app for one signature. `requestId` names the request it pays.
+   */
+  send: { params: Payment & TagQuery & { requestId?: string }; result: Sent }
+  /**
+   * wallet-features' `createSponsoredLink`: puts the amount in a link that whoever holds it can
+   * claim. It asks for one signature.
+   */
+  createPaylink: { params: Payment; result: Sent & { url: string } }
+  /**
+   * wallet-features' `openClaimFlow` claim: moves the paylink the page holds as `id` to the account,
+   * paid by the link's voucher or the account's ClaimFPC rail. It asks for one signature.
+   */
+  claimPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `recoverSponsoredLink`: takes back the money in the paylink this account made
+   * that the activity lists as `id`, to the balance. Offered while the item is `cancellable`. It
+   * asks for one signature.
+   */
+  cancelPaylink: { params: { id: string }; result: Sent }
+  /**
+   * wallet-features' `submitSponsoredWithdrawal`: burns the amount on L2 for `address`, which
+   * oxide's relayer pays on L1, less its fee. It asks for one signature.
+   */
+  withdraw: { params: Pick<Payment, "amount"> & WithdrawTo; result: Sent }
+}

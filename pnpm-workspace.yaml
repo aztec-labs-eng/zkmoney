@@ -12,6 +12,7 @@ packages:
   - packages/wallet-features
   # The Aztec v5 source generation: its build checks out and builds the pinned v5 wallet commit.
   - packages/generation-v5
+  - packages/mobile-prover
   - packages/backend
   - packages/backend/account-service
   - packages/backend/config-service
@@ -20,18 +21,26 @@ packages:
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
+  # The wallet page the mobile app hosts in a hidden web view.
+  - packages/mobile-engine
   - packages/web-faucet
   - packages/web-wallet
   - packages/marketing-web
   - packages/auth-web
   - packages/desktop-download-web
-  - packages/design-system
+  # The design packages, one folder each: design-core, web-ds and the app's design system.
+  - packages/design/*
+  # The app's design system, a member of packages/mobile's own pnpm root.
+  - '!packages/design/mobile'
   - packages/e2e-harness
   # The app e2e suites moved from Oxide, on Oxide's bridge e2e harness.
   - packages/app-e2e
   - packages/lint-config
   # Operator and developer tooling: deployment, local environments, and the package graph check.
   - packages/tooling/*
+  # packages/mobile is deliberately NOT a member: it's the Expo app around mobile-engine's built
+  # dist, with its own pnpm root and lockfile, so the React Native toolchain stays out of the pnpm
+  # graph and the root React pin stays out of the app.
   # packages/web-wallet-desktop is deliberately NOT a member: it's the Electron launcher
   # around web-wallet's built dist, with its own npm lockfile, so the Electron toolchain
   # stays out of the pnpm graph (and out of every root `pnpm i`).

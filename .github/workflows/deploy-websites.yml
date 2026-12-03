@@ -18,7 +18,7 @@ on:
       - "packages/marketing-web/**"
       - "packages/desktop-download-web/**"
       - "packages/auth-web/**"
-      - "packages/design-system/**"
+      - "packages/design/web/**"
       # The donation card bundles these sources (packages/marketing-web/src/xcard/cardSource.ts).
       - "packages/sdk/package.json"
       - "packages/sdk/src/donation.ts"
