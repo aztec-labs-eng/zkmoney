@@ -10,59 +10,7 @@ rails, the browser platform seams, and the Playwright e2e.
 
 ## Run it locally
 
-```shell
-pnpm sandbox:up      # full local stack: anvil (P256) → aztec → oxide + obsidion deploys → services
-pnpm dev             # app on http://localhost:5173 (needs the profile pair below)
-pnpm test:e2e        # headless suite against the sandbox profile the stack serves on 8083
-pnpm sandbox:down    # stop everything; --wipe also drops per-sandbox state for a cold restart
-```
-
-All four run from `packages/web-wallet/` (`sandbox:down` also exists at the repo root). `sandbox:up`
-is idempotent — it completes a partially-up stack, detects a wiped chain under a surviving
-`sandbox.json`, and never restarts a healthy anvil/aztec. Logs land in
-`/tmp/webwallet-sandbox-logs/`.
-
-### What the suite covers
-
-Specs live under `e2e/` in one folder per rail. CI schedules them through [`packages/e2e-harness/suites.json`](../e2e-harness/suites.json): a provider-neutral runner sends ordinary suites through a configurable local lane pool against one shared sandbox, expiry suites run sequentially afterward, and migration has its own stack. Shared helpers for chain control, L1 funding, onboarding and balance reads live in `e2e/support/` and hold no specs of their own.
-
-| Folder        | Rail                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------ |
-| `onboarding/` | PXE boot and route guards, the invitation page's states, the deposit-funded claim, a fault at every registration phase boundary, the analytics consent gate |
-| `payments/`   | Paylinks (create/claim/reclaim), a sponsored send to a @tag resolved from the Registry, payment-request links read by an account-less browser |
-| `bridge/`     | L1→L2 deposits over a one-time SIPA address, and L2→L1 withdrawal — direct, and swapped to another output — through to the L1 credit |
-| `migration/`  | Funds left on a retired deployment, and the modal that will not stay dismissed until they move |
-
-```shell
-pnpm test:e2e:onboarding                # one folder (also :payments, :bridge, :migration)
-pnpm test:e2e bridge/withdraw.spec      # one spec
-```
-
-Every spec runs against the live sandbox: real passkeys (a PRF-capable virtual authenticator over
-CDP), real contracts, a real relayer. Nothing is stubbed except in-browser proving on CI, which is
-upstream's to cover. Where a spec needs the chain to move it says so — `e2e/support/chain.ts` mines
-blocks and warps time over the node's debug RPC rather than sleeping.
-
-### Watching the e2e
-
-The flows are minutes long and mostly assert on user-visible copy, so seeing one run is the
-fastest way to judge what they actually cover.
-
-```shell
-pnpm test:e2e:ui                        # Playwright UI: timeline + DOM snapshot per step
-pnpm test:e2e:headed                    # real browser window, full suite
-pnpm test:e2e:headed payments/paylink   # ...one spec
-E2E_SLOW_MO=250 pnpm test:e2e:headed    # pad every action so the UI is readable
-pnpm test:e2e:debug                     # Playwright Inspector, step through
-pnpm test:e2e:report                    # open the HTML report from the last run
-```
-
-Local runs leave an HTML report in `playwright-report/`; a failing test additionally keeps a trace, a video and a screenshot under `test-results/` (open one with `pnpm exec playwright show-trace <trace.zip>`). Shared CI runs keep separate report directories for each suite in the `shared-e2e-<run>-<attempt>` artifact; migration uploads `web-wallet-e2e-report-migration`. Retries are deliberately off — a red is a bug to fix, so the first failure has to carry enough evidence to diagnose it.
-
-`PW_REUSE_SERVER=1` reuses whatever already serves the port instead of rebuilding — worth it while
-iterating on a spec, wrong the moment you touch app source or a contract artifact.
-
-A sandbox that has been up a while has a chain clock behind wall time (it only advances when a block is mined), which makes every registration open already expired. Local global setup warps the chain up to now before the first spec. Shared CI initializes the clock once on the host and coordinates subsequent mining and expiry warps across suites.
+The [`run` skill](../../.claude/skills/run/SKILL.md) brings up the sandbox and this app. Its [wallet flows](../../.claude/skills/run/wallet-flows.md#the-web-wallet-e2e-suite) cover the Playwright e2e suite.
 
 ## Pointing it at another network
 
@@ -392,6 +340,6 @@ without the flag carries none of it. Caveats and how to read a report:
 
 ## Passkey RP policy
 
-`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([sandbox runbook §2c](../../docs/sandbox-e2e-runbook.md#2c-serve-the-wallet-at-a-public-url)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
+`VITE_PASSKEY_ENVIRONMENT` selects the RP for the wallet: `production` → `auth.zk.money`, `staging`/`preview` → `staging.zk.money`, `prod-preview` → `preview.zk.money`, `local` → `localhost`, or the public host a local dev server is served at ([public URL](../../.claude/skills/run/public-url.md)). Runtime network selection and desktop endpoint overrides cannot change it. Builds reject conflicting `VITE_PASSKEY_RP_ID` overrides and handoff origins from another environment. `passkey-target.json` records the selected environment and RP.
 
 The workflows no longer consume `WEB_WALLET_PASSKEY_RP_ID` or `WEB_WALLET_CAMPAIGN_URL`. Staging/Preview GitHub settings can stay in place. Before account restoration, incompatible credential records, active pointers and cached keys are removed so disposable accounts can onboard again. See the [browser RP runbook](../../docs/account/web-passkey-rps.md) for deployment order, desktop configuration and browser checks.
