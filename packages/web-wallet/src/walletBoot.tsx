@@ -17,7 +17,7 @@ import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOri
 import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
 import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
-import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./app/dialogLayers"
 import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/errorModal"
 import { reportUncaught } from "./errors/uncaughtErrors"
 

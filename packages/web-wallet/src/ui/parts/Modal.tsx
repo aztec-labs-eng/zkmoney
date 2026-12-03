@@ -18,7 +18,7 @@ import { afterAnimations } from "./afterAnimations"
 import { revealFocusedField, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
-import { useDialogLayers, type DialogLayer, type DialogLayers } from "./dialogLayers"
+import { useDialogLayers, type DialogLayer, type DialogLayers } from "../../app/dialogLayers"
 
 type ModalLifecycle = { suspend: () => void; resume: () => void }
 const SuspensionContext = createContext<{
