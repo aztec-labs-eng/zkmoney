@@ -1,12 +1,13 @@
 /**
  * Home's deposit step: the sheet request goes with Home's route and with a registration Home can
- * show, and a lapsed quote's failed re-sign drops it and is reported.
+ * show; however it is asked for, the tag is made final, and a lapsed quote's failed re-sign drops
+ * it and is reported.
  */
 import { describe, expect, it, vi } from "vitest"
 import {
   memoryStore,
   type PendingRegistrationRecord,
-  type RegistrationTerms,
+  type RegistrationAskFacts,
 } from "@obsidion/front-core/headless"
 import { openActivationHomeFlow } from "../../../src/flows/onboarding/activationHomeFlow"
 import {
@@ -72,7 +73,13 @@ describe("registrationGone", () => {
  * The flow over a page whose request starts as `asked`, for a session with no account to sign with
  * whose open registration is `held`. Confirming a tag marks its record.
  */
-function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) {
+function open(
+  asked = true,
+  path = "/",
+  held: PendingRegistrationRecord[] = [],
+  ask = memoryStore<RegistrationAskFacts | null>(null),
+  clock = { now: 2_000_000 },
+) {
   const request = memoryStore(asked)
   const gone = memoryStore(false)
   const report = vi.fn()
@@ -82,6 +89,7 @@ function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) 
     account: null,
     identity: memoryStore(RIVER).readonly,
     registrations: { view: registrations.readonly },
+    registrationAsk: ask.readonly,
     confirmTag: async (confirmed: PendingRegistrationRecord) =>
       registrations.set({
         ...registrations.get(),
@@ -100,7 +108,7 @@ function open(asked = true, path = "/", held: PendingRegistrationRecord[] = []) 
     asked: request,
     gone: gone.readonly,
     path: () => at.path,
-    now: () => 2_000_000,
+    now: () => clock.now,
     report,
   })
   return { flow, request, gone, report, at, session }
@@ -151,25 +159,78 @@ describe("Home's deposit step", () => {
     expect(finalIn(session)).toBe(false)
   })
 
-  it("makes the tag final when Activate asks for the sheet", async () => {
-    const { flow, session } = open(false, "/", [chosen])
-    await flow.activate(chosen, { deadline: 3_000 } as RegistrationTerms)
+  it.each([
+    ["Activate", (flow: { activate(): void }) => flow.activate()],
+    [
+      "any other way in, such as Home's Deposit or /claim",
+      (_: unknown, request: { set(on: boolean): void }) => request.set(true),
+    ],
+  ])("makes the tag final when %s asks for the sheet", async (_, ask) => {
+    const { flow, request, session } = open(false, "/", [chosen])
+    flow.start(new AbortController().signal)
+    ask(flow, request)
     await vi.waitFor(() => expect(finalIn(session)).toBe(true))
   })
 
+  it("leaves the tag open while registrations are paused, and makes it final once they resume", async () => {
+    // A claim signed without a schedule, which the deployment prices: null while it prices none.
+    const unpriced = { ...chosen, terms: { deadline: 3_000 } } as PendingRegistrationRecord
+    const facts = (chainSchedule: RegistrationAskFacts["chainSchedule"]) =>
+      ({ record: unpriced, terms: unpriced.terms, chainSchedule } as RegistrationAskFacts)
+    const ask = memoryStore<RegistrationAskFacts | null>(facts(null))
+    const { flow, session } = open(true, "/", [unpriced], ask)
+    flow.start(new AbortController().signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(finalIn(session)).toBe(false)
+    ask.set(facts({ min: 1n, fee: 1n }))
+    await vi.waitFor(() => expect(finalIn(session)).toBe(true))
+  })
+
+  const quoted = (deadline: number) =>
+    ({ ...record, terms: { deadline } } as unknown as PendingRegistrationRecord)
+
   it("asks for the sheet at once for a live quote", async () => {
-    const { flow, request, report } = open(false)
-    await flow.activate(record, { deadline: 3_000 } as RegistrationTerms)
+    const { flow, request, report } = open(false, "/", [quoted(3_000)])
+    flow.start(new AbortController().signal)
+    flow.activate()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(request.get()).toBe(true)
     expect(flow.state.get()).toEqual({ renewing: false })
     expect(report).not.toHaveBeenCalled()
   })
 
-  it("drops the request and reports a lapsed quote it can't sign again", async () => {
-    const { flow, request, report } = open(false)
-    await flow.activate(record, { deadline: 1_000 } as RegistrationTerms)
-    expect(request.get()).toBe(false)
-    expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" })
+  it("signs a quote again when it lapses while the sheet shows", async () => {
+    const live = quoted(3_000)
+    const ask = memoryStore<RegistrationAskFacts | null>({
+      record: live,
+      terms: live.terms,
+      chainSchedule: undefined,
+    } as unknown as RegistrationAskFacts)
+    const clock = { now: 2_000_000 }
+    const { flow, report } = open(true, "/", [live], ask, clock)
+    flow.start(new AbortController().signal)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(flow.state.get()).toEqual({ renewing: false })
+    clock.now = 4_000_000
+    ask.set(null)
+    await vi.waitFor(() => expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }))
     expect(report).toHaveBeenCalledOnce()
   })
+
+  it.each([
+    ["Activate asks for the sheet", false],
+    ["a signup or sign-in hands the sheet over open", true],
+  ])(
+    "drops the request and reports a lapsed quote it can't sign again when %s",
+    async (_, handed) => {
+      const { flow, request, report } = open(handed, "/", [quoted(1_000)])
+      flow.start(new AbortController().signal)
+      if (!handed) flow.activate()
+      await vi.waitFor(() =>
+        expect(flow.state.get()).toEqual({ renewing: false, outcome: "failed" }),
+      )
+      expect(request.get()).toBe(false)
+      expect(report).toHaveBeenCalledOnce()
+    },
+  )
 })

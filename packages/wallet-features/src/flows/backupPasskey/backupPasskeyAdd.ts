@@ -1,5 +1,7 @@
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
+  pubkeyToR1KeyArg,
+  recoverySecret,
   sealMasterKey,
   type BackupRotationRecord,
   type BackupRotations,
@@ -9,7 +11,13 @@ import {
 } from "@obsidion/front-core/headless"
 import { WalletError } from "@obsidion/core/errors"
 import type { UpgradeStatus } from "../../migration/upgradeState"
-import type { Address } from "viem"
+import {
+  deriveMskFromPrfOutput,
+  recoveryEntryToHex,
+  type backupPointerEntry,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
+import { bytesToHex, type Address } from "viem"
 import { BackupStepError, LeftoverPasskeyError } from "./backupFailure"
 import type { BackupFlowDeps } from "./backupFlowDeps"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
@@ -30,7 +38,10 @@ export interface BackupAddDeps {
   store: BackupRotations
   /** An upgrade run has yet to finish: the add would move the account out from under it. */
   upgradeUnfinished(): boolean
-  seal?: typeof sealMasterKey
+  /** Seals the master key to the backup's PRF output: its envelope. */
+  seal: typeof sealMasterKey
+  /** Seals the backup's recovery pointer to its envelope. */
+  sealPointer: typeof backupPointerEntry
   /** Wall time, ms epoch. */
   now: () => number
   attemptId?: () => string
@@ -84,24 +95,33 @@ export function startBackupAdd(
 }
 
 /**
- * Seals the master key under the new backup passkey's PRF output for `owner`, and returns the
- * backup's record fields. The PRF output and the master key copy are zeroed either way.
+ * Seals the master key under the new backup passkey's PRF output for `owner`, and the recovery
+ * pointer to that envelope, and returns the backup's record fields. The PRF output and the master
+ * key copy are zeroed either way.
  */
 export async function sealBackup(
   creation: BackupKeyCreation,
-  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal">,
+  deps: Pick<BackupAddDeps, "owner" | "masterKey" | "passkey" | "seal" | "sealPointer">,
 ): Promise<BackupRotationRecord["backup"] & { envelopeHex: string }> {
   const { created } = creation
   let masterKey: Uint8Array | undefined
   let envelope: Uint8Array
+  let pointer: RecoveryEntry
   try {
     masterKey = deps.masterKey()
-    envelope = await (deps.seal ?? sealMasterKey)({
+    envelope = await deps.seal({
       masterKey,
       prfOutput: creation.prfOutput,
       slot: creation.slot,
       account: deps.owner,
       credentialId: created.credentialId,
+    })
+    // Sealed under the candidate a sign-in with this passkey derives from the same PRF output.
+    const candidate = recoverySecret(deriveMskFromPrfOutput(creation.prfOutput))
+    pointer = await deps.sealPointer(candidate, {
+      key: pubkeyToR1KeyArg(toHex(created.pubkey)),
+      account: deps.owner,
+      envelope: bytesToHex(envelope),
     })
   } finally {
     creation.prfOutput.fill(0)
@@ -111,11 +131,14 @@ export async function sealBackup(
     credentialId: created.credentialId,
     pubkeyHex: toHex(created.pubkey),
     envelopeHex: toHex(envelope),
+    pointer: recoveryEntryToHex(pointer),
     userHandle: deps.passkey.base64Url(created.userHandle),
     prfSlot: creation.slot,
     prfAaguid: created.aaguid,
     securityKey: creation.securityKey,
+    ...(created.backupEligible !== undefined && { backupEligible: created.backupEligible }),
     transports: created.transports,
+    ...(creation.nonDiscoverable && { nonDiscoverable: true }),
   }
 }
 

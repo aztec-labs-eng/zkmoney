@@ -64,8 +64,6 @@ balance instead, so your transactions wait until sponsorship resumes.
 a job yourself: "Sweep now" on a late deposit, the last transaction of a withdrawal that no relayer
 finalizes, or sending a failed deposit back to an address you control.
 
-There is no charge beyond the amounts above.
-
 The free fee cover is subject to change in the future. There is no date for when it ends.
 
 ## Address screening
