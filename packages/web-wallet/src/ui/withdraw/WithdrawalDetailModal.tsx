@@ -41,6 +41,7 @@ import {
   withdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "./withdrawAssetIcons/withdrawAssetIcons"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { l2TxUrl, originAddressUrl } from "../../lib/explorer"
 import rowCopy from "../parts/ActivityRow.copy"
 import { l1Links, whenLabel } from "../parts/detailRows"
@@ -181,6 +182,8 @@ export function WithdrawalDetailModal({
   const tokenOption = swapOption ?? WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   // The Token row: the burned coin, then what the recipient receives where that differs.
   const receivedSymbol = tokenOption?.symbol ?? burnedSymbol
+  const landedLabel = (symbol: string) =>
+    bridgeTokenLabel(config, "out", record.bridgeOut?.chainId, symbol)
   const burned = WITHDRAWAL_RECEIVE_ASSETS.find((o) => o.symbol === burnedSymbol)
   const burnedIcon = burned && receiveAssetIcon(burned.id)
   const burnedHop = {
@@ -258,7 +261,7 @@ export function WithdrawalDetailModal({
                 : [
                     burnedHop,
                     {
-                      label: receivedSymbol,
+                      label: landedLabel(receivedSymbol),
                       icon: tokenOption && (
                         <img src={receiveAssetIcon(tokenOption.id)} alt="" width={16} height={16} />
                       ),
@@ -475,7 +478,7 @@ export function WithdrawalDetailModal({
                   }
                 >
                   <b>
-                    {tokenAmount(estimate.outDisplay)} {swapOption.symbol}
+                    {tokenAmount(estimate.outDisplay)} {landedLabel(swapOption.symbol)}
                   </b>
                 </DepositFact>
               </>

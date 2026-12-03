@@ -37,6 +37,7 @@ export const ACROSS_EVM_DESTINATIONS = {
     hyperEvm: { chainId: 999n, address: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', decimals: 6 },
     ink: { chainId: 57_073n, address: '0x0200C29006150606B650577BBE7B6248F58470c1', decimals: 6 },
     linea: { chainId: 59_144n, address: '0xA219439258ca9da29E9Cc4cE5596924745e12B93', decimals: 6 },
+    megaEth: { chainId: 4_326n, address: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', decimals: 6 },
     monad: { chainId: 143n, address: '0xe7cd86e13AC4309349F30B3435a9d337750fC82D', decimals: 6 },
     opMainnet: { chainId: 10n, address: '0x94b008aA00579c1307B0EF2c499aD98a8ce58e58', decimals: 6 },
     plasma: { chainId: 9_745n, address: '0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb', decimals: 6 },
@@ -56,6 +57,8 @@ export const ACROSS_EVM_DESTINATIONS = {
     monad: { chainId: 143n, address: '0x754704Bc059F8C67012fEd69BC8A327a5aafb603', decimals: 6 },
     opMainnet: { chainId: 10n, address: '0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85', decimals: 6 },
     polygon: { chainId: 137n, address: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359', decimals: 6 },
+    // Bridged USDC.e. Circle does not issue USDC on Tempo.
+    tempo: { chainId: 4_217n, address: '0x20C000000000000000000000b9537d11c60E8b50', decimals: 6 },
     unichain: { chainId: 130n, address: '0x078D782b760474a361dDA0AF3839290b0EF57AD6', decimals: 6 },
     worldChain: { chainId: 480n, address: '0x79A02482A880bCE3F13e09Da970dC34db4CD24d1', decimals: 6 },
   },
