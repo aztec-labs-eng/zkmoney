@@ -226,10 +226,10 @@ const WINDOWS_HELLO_NO_PRF =
 // Proposed copy, pending review.
 const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
 
-/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
+/** An assertion names no provider, so an iPhone or iPad that returned no key gets this as advice. */
 // Proposed copy, pending review.
 const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
+  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone or iPad. Sign in ` +
   "on the computer or Android phone that made it."
 
 function noPrfLead(manager: LocalManager | undefined): string {

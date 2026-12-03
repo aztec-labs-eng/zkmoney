@@ -58,6 +58,7 @@ import {
   fakePrf,
 } from "./support/fakePasskeyCeremony.js"
 import { WINDOWS_FIREFOX_UA, edge, windows } from "./support/laptopRows.js"
+import { IPADS } from "./support/iosDevices.js"
 
 /** Outside the measured set, and unknown to the name table, so a refusal cannot name it. */
 const UNMEASURED = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"
@@ -1113,6 +1114,59 @@ describe("runPasskeyCreation", () => {
         "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
       ),
     ).toBe(true)
+  })
+
+  it("reads a zero-id platform passkey from a desktop-mode iPad as stored, as on an iPhone", async () => {
+    for (const mode of ["Safari, desktop mode", "Chrome, desktop mode"]) {
+      const userAgent = parseUserAgent(IPADS[mode]!)
+      expect(userAgent.osFamily).toBe("ios")
+      const run = await create("phone", { route: "local", aaguid: ZERO_AAGUID }, { userAgent }).run
+      expect(run.nonDiscoverable).toBeUndefined()
+    }
+  })
+
+  describe("replaying report 334E-KY3H, iCloud Keychain on iOS 27.3 under its new id", () => {
+    const IOS_27_ID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+    const IOS_27 = {
+      "an iPhone":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+      "an iPad":
+        "Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1",
+      "a desktop-mode iPad":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Safari/605.1.15",
+    }
+    const replay = (userAgent: string, aaguid: string) => {
+      const info = parseUserAgent({ userAgent, maxTouchPoints: 5 })
+      return create(
+        "phone",
+        { route: "local", aaguid, transports: ["internal", "hybrid"], backupEligible: true },
+        { userAgent: info },
+      ).run
+    }
+
+    it.each(Object.entries(IOS_27))(
+      "on %s, admits it, binds second and reads it as stored",
+      async (_, userAgent) => {
+        const result = await replay(userAgent, IOS_27_ID)
+        expect(result.slot).toBe("second")
+        expect(result.securityKey).toBe(false)
+        expect(result.backupEligible).toBe(true)
+        expect(result.prfOutput).toHaveLength(32)
+        expect(result.nonDiscoverable).toBeUndefined()
+        expect(providerNameFor(result.created.aaguid)).toBe(providerNameFor(APPLE_ICLOUD_AAGUID))
+      },
+    )
+
+    it.each(Object.entries(IOS_27))(
+      "on %s, still admits the zero id and Apple's older id as before",
+      async (_, userAgent) => {
+        for (const aaguid of [ZERO_AAGUID, APPLE_ICLOUD_AAGUID]) {
+          const result = await replay(userAgent, aaguid)
+          expect(result.slot).toBe("second")
+          expect(result.nonDiscoverable).toBeUndefined()
+        }
+      },
+    )
   })
 
   it("gives a laptop's phone five minutes to answer, and names no timeout on a phone", async () => {

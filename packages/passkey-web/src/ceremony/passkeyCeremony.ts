@@ -11,7 +11,7 @@ import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passk
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
-import { iosBelowFloor, parseUserAgent } from "../browser/userAgentInfo.js"
+import { currentUserAgentInfoSync, iosBelowFloor } from "../browser/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   type AuthenticatorDataFlags,
@@ -753,7 +753,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
     !isRpDomainSuffix(location.hostname, rpId)
   ) {
     return new RelatedOriginPasskeyError(error, {
-      iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      iosBelowFloor: iosBelowFloor(currentUserAgentInfoSync()),
       bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }

@@ -70,7 +70,11 @@ import {
   type PasskeyReason,
   type PasskeyRoute,
 } from "./passkeyTelemetryVocabulary.js"
-import { currentUserAgentInfo, parseUserAgent } from "../browser/userAgentInfo.js"
+import {
+  currentUserAgentInfo,
+  currentUserAgentInfoSync,
+  parseUserAgent,
+} from "../browser/userAgentInfo.js"
 
 /** The props of one `passkey_ceremony` event. */
 export type PasskeyCeremonyProps = {
@@ -263,9 +267,7 @@ const defaultEnvironment = async (): Promise<PasskeyTelemetryEnvironment> => ({
 
 const defaultSyncEnvironment = (): PasskeyTelemetryEnvironment => ({
   posture: currentDevicePosture(),
-  userAgent: parseUserAgent({
-    userAgent: typeof navigator === "undefined" ? "" : navigator.userAgent ?? "",
-  }),
+  userAgent: currentUserAgentInfoSync(),
 })
 
 const defaultPageHideTarget = (): EventTarget | undefined => {

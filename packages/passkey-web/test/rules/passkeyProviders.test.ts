@@ -142,6 +142,25 @@ describe("localManagersClause", () => {
   })
 })
 
+describe("iCloud Keychain under the id iOS 27.3 reports", () => {
+  const IOS_27_ID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+
+  it("counts wherever Apple's older id counts", () => {
+    for (const id of [IOS_27_ID, IOS_27_ID.toUpperCase()]) {
+      expect(PASSKEY_MANAGER_AAGUIDS.has(id.toLowerCase())).toBe(true)
+      expect(providerAllowed(id, false)).toBe(true)
+      expect(providerAllowed(id, true)).toBe(false)
+      expect(providerNameFor(id)).toBe(providerNameFor(APPLE_ICLOUD_AAGUID))
+      expect(providerSlugFor(id)).toBe("icloud_keychain")
+      expect(localManagerFor(id)).toBe("apple")
+      expect(localProviderVerdict(id, ["apple", "gpm"])).toBe("admitted")
+      expect(localProviderVerdict(id, ["gpm"])).toBe("apple")
+      expect(isNonDiscoverable({ aaguid: id, backupEligible: true })).toBe(false)
+      expect(isNonDiscoverable({ aaguid: id, backupEligible: false })).toBe(true)
+    }
+  })
+})
+
 describe("providerAllowed", () => {
   it("admits every measured manager to a phone passkey", () => {
     for (const id of [APPLE_ICLOUD_AAGUID, GPM_AAGUID, ONEPASSWORD_AAGUID]) {
