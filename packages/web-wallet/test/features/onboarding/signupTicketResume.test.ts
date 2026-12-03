@@ -53,7 +53,13 @@ it("reports the completion of a ticket signup an earlier visit bound to its acco
   })
   await session.registrations.ready
   const io = {
-    telemetry: () => createPasskeyTelemetry({ send: () => {} }),
+    telemetry: () =>
+      createPasskeyTelemetry({
+        send: () => {},
+        now: () => performance.now(),
+        wallClock: () => Date.now(),
+        capabilities: () => new Promise(() => {}),
+      }),
     fire: vi.fn(),
     fireOnboarding: vi.fn(),
     landing: vi.fn(),

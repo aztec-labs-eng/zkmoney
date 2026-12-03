@@ -508,7 +508,7 @@ test("storage migrations, channel implementations and other packages hold no leg
 })
 
 
-test("page-time code reads no Date.now or performance.now: no call, default or fallback; other code may", async () => {
+test("page-time code reads no wall clock: no Date.now or performance.now call, default or fallback, and no new Date() or Date(); other code may", async () => {
   const timed = new ESLint({
     cwd: import.meta.dirname,
     overrideConfigFile: true,
@@ -529,9 +529,12 @@ test("page-time code reads no Date.now or performance.now: no call, default or f
     "export const read = (now?: () => number) => (now ?? Date.now)()\n",
     "export const lap = () => performance.now()\n",
     "export const make = (now = performance.now) => now\n",
+    "export const today = () => new Date()\n",
+    "export const stamp = () => Date()\n",
   ])
     assert.equal(await clock("src/engine/store.ts", code), 1, code)
   assert.equal(await clock("src/engine/store.ts", "export const at = (now: () => number) => now()\n"), 0)
   assert.equal(await clock("src/engine/store.ts", "export const origin = performance.timeOrigin\n"), 0)
+  assert.equal(await clock("src/engine/store.ts", "export const day = (at: number) => new Date(at)\n"), 0)
   assert.equal(await clock("src/app/page.ts", "export const now = Date.now\n"), 0)
 })

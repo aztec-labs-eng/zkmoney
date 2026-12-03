@@ -431,11 +431,12 @@ describe("the deposit modal's sheet", () => {
     const { flow } = world()
     flow.entry({ intent: "wallet" })
     flow.carry({ amount: "20", side: "from" })
-    flow.open({ kind: "sent", deposit: sent })
+    flow.open({ kind: "sent", deposit: sent, at: 1 })
     flow.awaitAccount({ kind: "fund", saved: SAVED })
     expect(selectEntrySheet(flow.state.get(), { account: ACCOUNT, accounts: [ACCOUNT] })).toEqual({
       kind: "sent",
       deposit: sent,
+      at: 1,
     })
     flow.close()
     const s = flow.state.get()
@@ -768,7 +769,7 @@ describe("the pool read on open", () => {
     },
     {
       holds: "a sent deposit's detail is open",
-      initial: { sheet: { kind: "sent", deposit: sent } },
+      initial: { sheet: { kind: "sent", deposit: sent, at: 1 } },
       async open() {
         return { options: {}, lift: (w) => w.flow.shut("sent") }
       },

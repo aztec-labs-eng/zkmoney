@@ -3,6 +3,7 @@ import { APPLE_ICLOUD_AAGUID, GPM_AAGUID, ZERO_AAGUID } from "@obsidion/core/con
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { bytesToHex, hexToBytes } from "../../src/ceremony/bytes.js"
 import { NATIVE_LOCK_KEY } from "../../src/ceremony/nativeLock.js"
+import { timerClock } from "../support/clock.js"
 import { NATIVE_CREATE, NATIVE_GET, installCredentials } from "../support/extensionWrappers.js"
 import { type UserHandleProvenance, encodeUserHandle } from "../../src/ceremony/userHandle.js"
 import {
@@ -68,6 +69,12 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
       everySent.push(props)
     },
     now: () => time,
+    wallClock: () => time,
+    capabilities: () =>
+      Promise.resolve({
+        clientCapabilities: { state: "absent" },
+        platformAuthenticator: { state: "absent" },
+      }),
     environment: () => Promise.resolve(HINTED_MAC),
     syncEnvironment: () => ({
       posture: "laptop",
@@ -1645,7 +1652,12 @@ describe("pagehide", () => {
 
   it("listens on the page itself by default", () => {
     const sent: PasskeyCeremonyProps[] = []
-    const telemetry = createPasskeyTelemetry({ send: (props) => void sent.push(props) })
+    const telemetry = createPasskeyTelemetry({
+      send: (props) => void sent.push(props),
+      now: () => performance.now(),
+      wallClock: () => Date.now(),
+      capabilities: () => new Promise(() => {}),
+    })
     telemetry.begin({ ceremony: "create" })
     window.dispatchEvent(new Event("pagehide"))
     expect(sent).toEqual([expect.objectContaining({ ceremony: "create", outcome: "abandoned" })])
@@ -1950,7 +1962,9 @@ describe("over the browser ceremony", () => {
 
   it("counts no prompt for a call cancelled while it waits its turn", async () => {
     const h = harness()
-    const ceremony = h.telemetry.wrap(new BrowserPasskeyCeremony(timing, h.telemetry.requestHook))
+    const ceremony = h.telemetry.wrap(
+      new BrowserPasskeyCeremony(timerClock, timing, h.telemetry.requestHook),
+    )
     let settleFirst!: (credential: unknown) => void
     get.mockImplementationOnce(() => new Promise((resolve) => (settleFirst = resolve)))
 
@@ -1973,7 +1987,9 @@ describe("over the browser ceremony", () => {
 
   it("counts a re-issue as the same prompt, timed from its first issue", async () => {
     const h = harness()
-    const ceremony = h.telemetry.wrap(new BrowserPasskeyCeremony(timing, h.telemetry.requestHook))
+    const ceremony = h.telemetry.wrap(
+      new BrowserPasskeyCeremony(timerClock, timing, h.telemetry.requestHook),
+    )
     get.mockImplementationOnce(() => {
       h.advance(5_000)
       return Promise.reject(pending())
@@ -1991,7 +2007,9 @@ describe("over the browser ceremony", () => {
 
   it("tells a run's listener of each issue of a re-issued request", async () => {
     const h = harness()
-    const ceremony = h.telemetry.wrap(new BrowserPasskeyCeremony(timing, h.telemetry.requestHook))
+    const ceremony = h.telemetry.wrap(
+      new BrowserPasskeyCeremony(timerClock, timing, h.telemetry.requestHook),
+    )
     get.mockImplementationOnce(() => Promise.reject(pending()))
     get.mockImplementationOnce(() => Promise.resolve(assertionCredential()))
     const heard: string[] = []
@@ -2005,7 +2023,9 @@ describe("over the browser ceremony", () => {
 
   it("keeps the provider of a creation that answered and then failed to decode", async () => {
     const h = harness()
-    const ceremony = h.telemetry.wrap(new BrowserPasskeyCeremony(timing, h.telemetry.requestHook))
+    const ceremony = h.telemetry.wrap(
+      new BrowserPasskeyCeremony(timerClock, timing, h.telemetry.requestHook),
+    )
     // Flags: attested data and backup eligible; then the iCloud id.
     const authData = new Uint8Array(37 + 16)
     authData[32] = 0x40 | 0x08

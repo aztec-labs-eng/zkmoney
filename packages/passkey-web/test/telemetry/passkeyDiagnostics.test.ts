@@ -25,6 +25,7 @@ import {
   type PasskeyTelemetryOptions,
   createPasskeyTelemetry,
 } from "../../src/telemetry/passkeyTelemetryTracker.js"
+import { timerClock } from "../support/clock.js"
 import { installCredentials } from "../support/extensionWrappers.js"
 
 const IPHONE_27_3 =
@@ -100,6 +101,7 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
   }
   const telemetry = createPasskeyTelemetry({
     send: (props) => void sent.push(props),
+    now: timerClock.now,
     environment: () => Promise.resolve(environment),
     syncEnvironment: () => environment,
     platformAuthenticator: () => Promise.resolve("yes"),
@@ -111,7 +113,9 @@ function harness(options: Partial<PasskeyTelemetryOptions> = {}) {
     pageHideTarget: new EventTarget(),
     ...options,
   })
-  const ceremony = telemetry.wrap(new BrowserPasskeyCeremony(timing, telemetry.requestHook))
+  const ceremony = telemetry.wrap(
+    new BrowserPasskeyCeremony(timerClock, timing, telemetry.requestHook),
+  )
   return { telemetry, ceremony, sent }
 }
 
@@ -401,7 +405,7 @@ describe("readPasskeyCapabilities", () => {
       Promise.resolve({ "hybridTransport": true, "extension:prf": true, "bad": "yes" })
     statics.isUserVerifyingPlatformAuthenticatorAvailable = () => new Promise(() => {})
 
-    expect(await readPasskeyCapabilities(10)).toEqual({
+    expect(await readPasskeyCapabilities(timerClock.wait, 10)).toEqual({
       clientCapabilities: {
         state: "read",
         value: { "hybridTransport": true, "extension:prf": true },
@@ -413,7 +417,7 @@ describe("readPasskeyCapabilities", () => {
   it("says absent where the browser has no such method, and failed where it throws", async () => {
     statics.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.reject(new Error("no"))
 
-    expect(await readPasskeyCapabilities(10)).toEqual({
+    expect(await readPasskeyCapabilities(timerClock.wait, 10)).toEqual({
       clientCapabilities: { state: "absent" },
       platformAuthenticator: { state: "failed" },
     })

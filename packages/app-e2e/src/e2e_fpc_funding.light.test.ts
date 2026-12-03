@@ -11,7 +11,9 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { PORTAL_CONSTANT_SECRET } from '@oxide/oxide-lib/oxide_constants.gen.js';
 
+import { FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode } from '@obsidion/l1-contracts/abis/FPCFunderFeePool.js';
 import { FPCFunderTestnetAbi, FPCFunderTestnetBytecode } from '@obsidion/l1-contracts/abis/FPCFunderTestnet.js';
+import { FeePoolAbi, FeePoolBytecode } from '@obsidion/l1-contracts/abis/FeePool.js';
 import { IFPCFunderAbi } from '@obsidion/l1-contracts/abis/IFPCFunder.js';
 import { MockSwapRouterAbi, MockSwapRouterBytecode } from '@obsidion/l1-contracts/abis/MockSwapRouter.js';
 import { deployOperationExecutor } from '@obsidion/l1-contracts/deploy/deploy_operation_executor.js';
@@ -32,6 +34,10 @@ const UNIVERSAL_ROUTER = '0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b' as Address
 const DUMMY_PORTAL = '0x0000000000000000000000000000000000000001' as Address;
 const TOKEN_UNIT = 10n ** 18n;
 const FUNDING_CAP = 500n * TOKEN_UNIT;
+const BRIDGE_ID = 'bri-local';
+const DAY = 86_400n;
+/** A FeePool rate cap that never limits a pull in these tests. */
+const UNLIMITED_AMOUNT_PER_PERIOD = 10n ** 30n;
 
 const RELAYER_PRIVATE_KEY_ENV_VAR = 'OXIDE_E2E_RELAYER_PRIVATE_KEY';
 
@@ -55,6 +61,8 @@ describe('e2e_fpc_funding', () => {
   let feeAsset: TokenContract;
   let feeAssetHandler: FeeAssetHandlerContract;
   let funder: FunderContract;
+  let feePool: Address;
+  let fpcFunderFeePool: Address;
   let executor: Address;
   let relayerAddress: Address;
   let swapOutput: bigint;
@@ -115,28 +123,28 @@ describe('e2e_fpc_funding', () => {
     expect((await funder.read.inputToken()).toLowerCase()).toBe(inputToken.address.toLowerCase());
     executor = (await deployOperationExecutor(l1Client)).toString();
 
-    const relayerPrivateKey = getL1PrivateKey(9);
-    relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
-    relayer = await RelayerHarness.start({
-      rollupSetup,
-      tempDirPrefix: 'oxide-relayer-fpc-funding-e2e-',
-      relayerPrivateKey,
-      deployment: relayerDeploymentAt(DUMMY_PORTAL, rollupSetup, {
-        token: inputToken.address,
-        operationExecutor: executor,
-        fpcFunder: funder.address,
-      }),
-      config: {
-        readL1RpcUrl: getL1RpcUrl(rollupSetup),
-        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
-        modes: ['fpc-funding'],
-        signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
-        disableSubmission: false,
-        // The production profit policy: the relayer calls the funder once the bounty covers its gas.
-        allowUnprofitable: false,
-        fpcFundingPollIntervalMs: 2_000,
+    feePool = await deploy(l1Client, FeePoolAbi, FeePoolBytecode, [l1Client.account.address, feeAsset.address]);
+    fpcFunderFeePool = await deploy(l1Client, FPCFunderFeePoolAbi, FPCFunderFeePoolBytecode, [
+      l1ContractAddresses.registryAddress.toString(),
+      BigInt(rollupVersion),
+      beneficiary.toString(),
+      feePool,
+      TOKEN_UNIT,
+    ]);
+    const { timestamp } = await l1Client.getBlock();
+    const pool = getContract({ address: feePool, abi: FeePoolAbi, client: l1Client });
+    const appendTx = await pool.write.append([
+      {
+        spender: fpcFunderFeePool,
+        idleTimeout: DAY,
+        reserve: 0n,
+        activeUntil: timestamp + 30n * DAY,
+        amountPerPeriod: UNLIMITED_AMOUNT_PER_PERIOD,
+        period: DAY,
       },
-    });
+      0n,
+    ]);
+    await waitForL1(l1Client, appendTx);
   });
 
   afterEach(async () => {
@@ -144,6 +152,7 @@ describe('e2e_fpc_funding', () => {
   });
 
   it('relays a balance below the cap and credits the beneficiary on L2', async () => {
+    await startRelayer(false);
     await waitForL1(l1Client, await inputToken.write.mint([funder.address, 200n * TOKEN_UNIT]));
 
     const deposit = await waitForFunding(1);
@@ -167,6 +176,7 @@ describe('e2e_fpc_funding', () => {
   });
 
   it('funds 1,200 input tokens as 500, 500, and 200 across L1 blocks and claims all three deposits', async () => {
+    await startRelayer(false);
     await waitForL1(l1Client, await inputToken.write.mint([funder.address, 1200n * TOKEN_UNIT]));
 
     const first = await waitForFunding(1);
@@ -219,6 +229,79 @@ describe('e2e_fpc_funding', () => {
     );
   });
 
+  it('calls the FPCFunderFeePool, which pays no bounty, and credits the beneficiary on L2', async () => {
+    await startRelayer(true);
+    const relayerBalanceBefore = await feeAsset.read.balanceOf([relayerAddress]);
+    await waitForL1(l1Client, await feeAssetHandler.write.mint([feePool]));
+    const pooled = await feeAsset.read.balanceOf([feePool]);
+
+    const [event] = await retryUntil(
+      async () => {
+        relayer!.assertHealthy();
+        const events = await l1Client.getContractEvents({
+          address: fpcFunderFeePool,
+          abi: FPCFunderFeePoolAbi,
+          eventName: 'Funded',
+          fromBlock: 0n,
+        });
+        return events.length > 0 ? events : undefined;
+      },
+      'FeePool funding call from the relayer',
+      120,
+      1,
+    );
+    const { feeAssetAmount, index, key } = event.args;
+    if (feeAssetAmount === undefined || index === undefined || key === undefined) {
+      throw new Error('Funded event is missing args');
+    }
+
+    expect(feeAssetAmount).toBe(pooled);
+    expect(await feeAsset.read.balanceOf([feePool])).toBe(0n);
+    expect(await feeAsset.read.balanceOf([relayerAddress])).toBe(relayerBalanceBefore);
+
+    const balanceBefore = await getFeeJuiceBalance(beneficiary, rollupSetup.context.aztecNode);
+    await rollupSetup.makeInboxMessageConsumable(Fr.fromHexString(key));
+    await claimDeposit({ feeAssetAmount, index });
+    expect(await getFeeJuiceBalance(beneficiary, rollupSetup.context.aztecNode)).toBe(balanceBefore + feeAssetAmount);
+  });
+
+  /**
+   * Without `allowUnprofitable`, the relayer keeps the production profit policy: it calls the funder once the bounty
+   * covers its gas.
+   */
+  async function startRelayer(allowUnprofitable: boolean): Promise<void> {
+    const relayerPrivateKey = getL1PrivateKey(9);
+    relayerAddress = privateKeyToAccount(relayerPrivateKey).address;
+    relayer = await RelayerHarness.start({
+      rollupSetup,
+      tempDirPrefix: 'oxide-relayer-fpc-funding-e2e-',
+      relayerPrivateKey,
+      deployment: relayerDeploymentAt(DUMMY_PORTAL, rollupSetup, {
+        token: inputToken.address,
+        operationExecutor: executor,
+        fpcFunder: funder.address,
+        bridgeId: BRIDGE_ID,
+        features: {
+          'fea-fee-pool': {
+            project: 'fee-pool',
+            bridges: { funded: BRIDGE_ID },
+            contracts: { feePool, fpcFunderFeePool },
+            variables: {},
+          },
+        },
+      }),
+      config: {
+        readL1RpcUrl: getL1RpcUrl(rollupSetup),
+        flashbotsBlockRange: DEFAULT_FLASHBOTS_BLOCK_RANGE,
+        modes: ['fpc-funding'],
+        signer: { backend: 'env', privateKeyEnvVar: RELAYER_PRIVATE_KEY_ENV_VAR },
+        disableSubmission: false,
+        allowUnprofitable,
+        fpcFundingPollIntervalMs: 2_000,
+      },
+    });
+  }
+
   async function refillRouter(): Promise<void> {
     // The mock pays its whole fee-asset balance, so each funding call needs a refill.
     await waitForL1(l1Client, await feeAssetHandler.write.mint([UNIVERSAL_ROUTER]));
@@ -250,7 +333,7 @@ describe('e2e_fpc_funding', () => {
     return { blockNumber: event.blockNumber, feeAssetAmount, bounty, key, index };
   }
 
-  async function claimDeposit(deposit: FundingDeposit): Promise<void> {
+  async function claimDeposit(deposit: Pick<FundingDeposit, 'feeAssetAmount' | 'index'>): Promise<void> {
     const { wallet, accounts } = rollupSetup.context;
     const feeJuice = FeeJuiceContract.withWallet(wallet);
     await feeJuice.methods

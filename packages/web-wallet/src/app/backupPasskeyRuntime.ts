@@ -19,6 +19,7 @@ import {
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFlowDeps"
 import type { BackupAddDeps } from "@obsidion/wallet-features/flows/backupPasskey/backupPasskeyAdd"
 import { trackBackupPasskeyAdd } from "../lib/backupPasskeyTelemetry"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { backupRecordFor } from "../platform/auth/WebPasskeyIdentityMap"
 import { upgradeLockNow } from "@obsidion/wallet-features/flows/migration/upgradeLock"
 import type { ReadonlyStore } from "@obsidion/front-core"
@@ -59,6 +60,7 @@ export const backupCreate =
   <T>(save: (creation: BackupPasskeyCreation) => Promise<T>, signal?: AbortSignal): Promise<T> =>
     trackBackupPasskeyAdd(
       session.page.analytics,
+      ceremonyClock(session.page),
       async (ceremony, observe) =>
         save(
           await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
@@ -84,6 +86,7 @@ export const existingBackupPick =
   <T>(save: (picked: ExistingBackupPasskey) => Promise<T>, signal?: AbortSignal): Promise<T> =>
     trackBackupPasskeyAdd(
       session.page.analytics,
+      ceremonyClock(session.page),
       async (ceremony, observe) =>
         save(
           await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {

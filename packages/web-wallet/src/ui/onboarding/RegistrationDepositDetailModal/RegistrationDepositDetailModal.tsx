@@ -17,7 +17,7 @@ import {
   reservedUntil,
   type L1ExitStage,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
 import { useScreener, useStore } from "@obsidion/front-core/react"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
@@ -126,6 +126,7 @@ export function RegistrationDepositDetailModal({
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
+  const now = useStore(session.page.wallClock)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
@@ -134,9 +135,7 @@ export function RegistrationDepositDetailModal({
   }
   // Unknown while the withdrawals load; the row that opens this waits for them too.
   if (!stage || !status) return null
-  const holdEnds = isTerminalRegistrationPhase(record.phase)
-    ? undefined
-    : reservedUntil(terms, Date.now())
+  const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
       <div
@@ -177,12 +176,21 @@ export function RegistrationDepositDetailModal({
         label={copy.rows.name}
         value={fmt(copy.rows.tag, { tag: record.tag })}
       />
-      <ConfirmationSheetDetailRow label={copy.rows.started} value={whenLabel(record.startTime)} />
+      <ConfirmationSheetDetailRow
+        label={copy.rows.started}
+        value={whenLabel(record.startTime, now)}
+      />
       {record.fundedAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.seen} value={whenLabel(record.fundedAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.seen}
+          value={whenLabel(record.fundedAt, now)}
+        />
       )}
       {record.sweptAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.swept} value={whenLabel(record.sweptAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.swept}
+          value={whenLabel(record.sweptAt, now)}
+        />
       )}
       {deposited === undefined ? (
         <DetectingRow label={copy.rows.deposited} />
@@ -203,7 +211,7 @@ export function RegistrationDepositDetailModal({
         />
       )}
       {holdEnds !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds)} />
+        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds, now)} />
       )}
       <ConfirmationSheetDetailRow
         label={copy.rows.address}
@@ -378,10 +386,7 @@ export function ManualSweepAction({
         return
       }
       if (isGateCancelled(err) || prompt.cancelled(request)) return
-      analytics.fireEvent("action_failed", {
-        action: "registration_deposit",
-        code: failureCode(err),
-      })
+      actionFailed(analytics.fireEvent, "registration_deposit", err)
       if (isPasskeyPolicyError(err)) {
         setRefusal({ name: err.name, message: errorMessage(err) })
         return

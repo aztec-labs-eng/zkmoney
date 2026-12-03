@@ -68,6 +68,12 @@ const { defaultConfig, openedTestSession } = await import("../../support/page")
 const { DepositRoute } = await import("../../../src/ui/deposit/DepositRoute/DepositRoute")
 const { useOpenDeposit } = await import("../../../src/ui/deposit/useOpenDeposit")
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
+const { default: walletModalCopy } = await import(
+  "@obsidion/wallet-features/deposit/DepositFromWalletModal/DepositFromWalletModal.copy"
+)
+const { default: depositCopy } = await import(
+  "@obsidion/wallet-features/deposit/DepositScreen/DepositScreen.copy"
+)
 import { PAID_ASK, RANDOM, usd } from "../../support/registrationPrices"
 import type { DepositAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 
@@ -355,6 +361,34 @@ describe("DepositScreen — claiming gate", () => {
     expect(document.querySelector("[aria-label='Deposit address QR code']")).toBeNull()
     expect(navigate).not.toHaveBeenCalledWith("/claim/alice")
     expect(depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("holds Home's sheet while a transfer an earlier build saved may still land, and asks once it is gone", async () => {
+    await seedPendingClaim({ l1ChainId: defaultConfig.l1ChainId, broadcast: false })
+    // That build's pay block saved its transfer's hash and dropped its send hold before the receipt.
+    const txHash = ("0x" + "7e".repeat(32)) as Hex
+    await patch({
+      tagConfirmed: true,
+      submittedFunding: { txHash, at: Date.now(), from: ACCOUNT as Hex, nonce: 3 },
+    })
+    await renderSheet()
+
+    const pending = () => byId("deposit-transfer-pending")
+    await vi.waitFor(() =>
+      expect(pending()?.textContent).toContain(walletModalCopy.stages.confirming),
+    )
+    expect(pending()?.textContent).toContain(depositCopy.hold.paused)
+    expect(byId("deposit-coin-continue")).toBeNull()
+    expect(byId("deposit-address")).toBeNull()
+
+    // The chain shows the transfer never lands: the saved hash goes, as a failed submission leaves it.
+    await act(async () => {
+      await patch({ submittedFunding: undefined })
+    })
+    expect(pending()).toBeNull()
+    await vi.waitFor(() =>
+      expect(byId("deposit-coin-continue")?.hasAttribute("disabled")).toBe(false),
+    )
   })
 
   it("encodes an EIP-681 transfer URI so a wallet scan pre-fills send", async () => {

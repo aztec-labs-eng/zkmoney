@@ -85,7 +85,6 @@ import {
   type PasskeyDiagnosticsInput,
   passkeyDiagnosticsFor,
   passkeyReference,
-  readPasskeyCapabilities,
 } from "./passkeyDiagnostics.js"
 
 /** The props of one `passkey_ceremony` event. */
@@ -181,7 +180,8 @@ export type PasskeyTelemetryOptions = {
   /** The front's own error names and tests, tried after the policy's. */
   extraNames?: Readonly<Record<string, PasskeyClassification>>
   extraPredicates?: readonly PasskeyErrorPredicate[]
-  now?: () => number
+  /** The front's clock, in ms, which times each request. */
+  now: () => number
   /** The full environment, Client Hints included; read once, when the tracker is created. */
   environment?: () => Promise<PasskeyTelemetryEnvironment>
   /** What an event or snapshot uses until `environment` resolves. */
@@ -198,12 +198,15 @@ export type PasskeyTelemetryOptions = {
   /** The provider a snapshot names before any request of this page load. */
   fallbackProvider?: () => PasskeyProvider
   pageHideTarget?: EventTarget
-  /** What the browser says it can do; read once per diagnostic snapshot, when it is taken. */
-  capabilities?: () => Promise<PasskeyCapabilities>
+  /**
+   * What the browser says it can do; read once per diagnostic snapshot, when it is taken, usually
+   * `readPasskeyCapabilities` on the front's clock.
+   */
+  capabilities: () => Promise<PasskeyCapabilities>
   /** A diagnostic snapshot's reference. */
   reference?: () => string
   /** Wall-clock time for a diagnostic snapshot, in ms since the epoch. */
-  wallClock?: () => number
+  wallClock: () => number
 }
 
 export type PasskeyTelemetry = {
@@ -298,8 +301,6 @@ function quiet<T>(action: () => T): T | undefined {
   return bestEffortSync("unknown", action, undefined)
 }
 
-const defaultNow = () => (typeof performance === "undefined" ? Date.now() : performance.now())
-
 const currentTouch = (): TouchSnapshot | undefined =>
   typeof navigator === "undefined"
     ? undefined
@@ -345,7 +346,7 @@ const defaultPageHideTarget = (): EventTarget | undefined => {
 }
 
 export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): PasskeyTelemetry {
-  const now = options.now ?? defaultNow
+  const { now } = options
   const syncEnvironment = options.syncEnvironment ?? defaultSyncEnvironment
   const pageHideTarget = options.pageHideTarget ?? defaultPageHideTarget()
 
@@ -431,10 +432,9 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
   /** Starts the capability read a snapshot reports once it answers. */
   function taking(input: Capture["input"]): Capture {
     const taken: Capture = { input }
-    void bestEffort(
-      "passkey.capabilitiesUnread",
-      (async () => (options.capabilities ?? readPasskeyCapabilities)())(),
-    ).then((read) => void (taken.capabilities = read ?? UNREAD_CAPABILITIES))
+    void bestEffort("passkey.capabilitiesUnread", (async () => options.capabilities())()).then(
+      (read) => void (taken.capabilities = read ?? UNREAD_CAPABILITIES),
+    )
     return taken
   }
 
@@ -466,7 +466,7 @@ export function createPasskeyTelemetry(options: PasskeyTelemetryOptions): Passke
     const call = describedCall(attempt)
     return {
       reference: (options.reference ?? passkeyReference)(),
-      takenAt: (options.wallClock ?? Date.now)(),
+      takenAt: options.wallClock(),
       environment: currentEnvironment(),
       ...(attempt
         ? {

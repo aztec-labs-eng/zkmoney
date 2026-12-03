@@ -9,6 +9,7 @@ import {
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
 import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
 import { reloadPage } from "../../../platform/storage/pageExit"
+import { sinceLoad } from "../../../platform/wallClock"
 import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../parts/Modal"
 /**
@@ -379,7 +380,7 @@ export function MigrationDetectionMount({
     // eslint-disable-next-line local/timer-in-view -- ZKM-1625
     const wait = setTimeout(() => decide(false), RECORD_CHECK_WAIT_MS)
     void bestEffort("migration.recordUnread", record().read()).then((state) => {
-      if (state) console.info(`[migration] record ${state} at ${Math.round(performance.now())}ms`)
+      if (state) console.info(`[migration] record ${state} at ${Math.round(sinceLoad())}ms`)
       decide(state === "other")
     })
     return () => {
@@ -1336,7 +1337,7 @@ export function MigrationDetectionMount({
       "unknown",
       notifications.report({
         id: RESIDUALS_NOTIFICATION_ID,
-        at: Date.now(),
+        at: session.page.now(),
         kind: "migrationResiduals",
         data: { items: stuck },
       }),
@@ -1555,12 +1556,12 @@ export function MigrationDetectionMount({
       "unknown",
       notifications.report({
         id: RUN_NOTIFICATION_ID,
-        at: Date.now(),
+        at: session.page.now(),
         kind: "migrationRun",
         data: { stop },
       }),
     )
-  }, [needsYou, movedOn, notifications])
+  }, [needsYou, movedOn, notifications, session.page])
   useMigrationFunnel(session, {
     account,
     record: metadataRecord,
@@ -2429,8 +2430,7 @@ function unattended(record: MetadataMigrationRecord): boolean {
 /** Every batch is sent: what is left needs no tab and no user. */
 const SENT: ReadonlySet<string> = new Set(["arriving", "done"])
 
-const logStep = (step: string) =>
-  console.log(`[migration] ${step} at ${Math.round(performance.now())}ms`)
+const logStep = (step: string) => console.log(`[migration] ${step} at ${Math.round(sinceLoad())}ms`)
 
 /** A source still taking transactions. The metadata flow neither reads nor moves one without a run. */
 function liveSource(r: HistoricResidualSummary): boolean {

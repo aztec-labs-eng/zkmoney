@@ -15,6 +15,7 @@ import {
 } from "../browser/devicePosture.js"
 import type { BrowserFamily, OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 import type {
+  CeremonyClock,
   PasskeyAnswerEvidence,
   PasskeyAssertRequest,
   PasskeyAttachment,
@@ -281,13 +282,14 @@ type CredentialStatics = {
 async function bounded<T>(
   read: (() => Promise<unknown>) | undefined,
   keep: (value: unknown) => T | undefined,
+  wait: CeremonyClock["wait"],
   waitMs: number,
 ): Promise<PasskeyCapabilityRead<T>> {
   if (typeof read !== "function") return { state: "absent" }
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<{ state: "timeout" }>((resolve) => {
-    timer = setTimeout(() => resolve({ state: "timeout" }), waitMs)
-  })
+  const answered = new AbortController()
+  const timeout = wait(waitMs, answered.signal).then(
+    (): PasskeyCapabilityRead<T> => ({ state: "timeout" }),
+  )
   const answer = bestEffort("passkey.capabilitiesUnread", (async () => keep(await read()))()).then(
     (value): PasskeyCapabilityRead<T> =>
       value === undefined ? { state: "failed" } : { state: "read", value },
@@ -295,7 +297,7 @@ async function bounded<T>(
   try {
     return await Promise.race([answer, timeout])
   } finally {
-    clearTimeout(timer)
+    answered.abort()
   }
 }
 
@@ -309,20 +311,22 @@ function booleanEntries(value: unknown): Record<string, boolean> | undefined {
 }
 
 /**
- * What the browser says it can do, each read bounded so a call that never answers leaves the
- * snapshot without it instead of holding the sheet.
+ * What the browser says it can do, each read bounded on `wait`, the caller's clock, so a call that
+ * never answers leaves the snapshot without it instead of holding the sheet.
  */
 export async function readPasskeyCapabilities(
+  wait: CeremonyClock["wait"],
   waitMs: number = CAPABILITY_WAIT_MS,
 ): Promise<PasskeyCapabilities> {
   const statics = (
     typeof PublicKeyCredential === "undefined" ? {} : PublicKeyCredential
   ) as CredentialStatics
   const [clientCapabilities, platformAuthenticator] = await Promise.all([
-    bounded(statics.getClientCapabilities?.bind(statics), booleanEntries, waitMs),
+    bounded(statics.getClientCapabilities?.bind(statics), booleanEntries, wait, waitMs),
     bounded(
       statics.isUserVerifyingPlatformAuthenticatorAvailable?.bind(statics),
       (value) => (typeof value === "boolean" ? value : undefined),
+      wait,
       waitMs,
     ),
   ])

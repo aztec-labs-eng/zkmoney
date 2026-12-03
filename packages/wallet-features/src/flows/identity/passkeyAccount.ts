@@ -134,6 +134,22 @@ export interface SignInDeps<
   handOff(session: S, account: ObsidionAccount): S
 }
 
+/**
+ * Whether the account a sign-in committed must reload the page before anything writes its records:
+ * the records this page loaded went stale, the page served another account before it, or the
+ * session no longer serves the account the device committed.
+ */
+export const pageReloads = (
+  session: Parameters<WalletPlatform["session"]["stillCommitted"]>[0] & {
+    auth: { recordsStale(): boolean }
+    device: Parameters<WalletPlatform["session"]["servesAnotherAccount"]>[0]
+    page: { platform: Pick<WalletPlatform, "session"> }
+  },
+) =>
+  session.auth.recordsStale() ||
+  session.page.platform.session.servesAnotherAccount(session.device) ||
+  (session.namespace.id !== null && !session.page.platform.session.stillCommitted(session))
+
 /** The record an adoption writes for its key: the account `derived` under the key's set. */
 export const recoveryRecord = (
   recovered: Pick<

@@ -4,7 +4,6 @@
  * Home counts the chunk as still to move until a balance read holds that block.
  */
 import { TxStatus } from "@aztec-labs/stdlib/tx"
-import type { TxHashCallback } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { moveRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
@@ -17,14 +16,16 @@ describe("a move chunk's block", () => {
     [TxStatus.PROPOSED, "included"],
     [TxStatus.CHECKPOINTED, "mined"],
   ] as const)("is saved when its send resolves at %s", async (status, state) => {
-    const { deps, store, world } = harness()
-    deps.move.send = vi.fn(async (_t: string, _a: bigint, onTxHash: TxHashCallback) => {
-      await onTxHash(HASH, { expiresAtMs: 5000 })
-      world.receipts.set(HASH, receipt(status, false, 77))
-    })
+    const { deps, store, world, asSend, joined } = harness()
+    deps.move.send = vi.fn(
+      asSend(async (_t, _a, onTxHash) => {
+        await onTxHash(HASH, { expiresAtMs: 5000 })
+        world.receipts.set(HASH, receipt(status, false, 77))
+      }),
+    )
     await store.put(signedRecord("rerooted"))
     const sent = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(sent.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(sent.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state,
       txHash: HASH,
       inclusion: { blockNumber: 77 },
@@ -32,14 +33,14 @@ describe("a move chunk's block", () => {
   })
 
   it("is kept when a later read first finds the send checkpointed", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const sent = await moveRotation(deps, (await store.get(OWNER))!)
-    const hash = sent.record.move!.runs[0]!.chunks[0]!.txHash!
-    expect(sent.record.move?.runs[0]?.chunks[0]?.state).toBe("submitted")
-    world.receipts.set(hash, receipt(TxStatus.CHECKPOINTED, false, 78))
+    const chunk = await joined(sent.record.move!.runs[0]!.chunks[0]!)
+    expect(chunk.state).toBe("submitted")
+    world.receipts.set(chunk.txHash!, receipt(TxStatus.CHECKPOINTED, false, 78))
     const read = await moveRotation(deps, sent.record)
-    expect(read.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(read.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "mined",
       inclusion: { blockNumber: 78 },
     })

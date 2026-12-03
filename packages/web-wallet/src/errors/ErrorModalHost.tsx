@@ -11,9 +11,10 @@ import type { Network } from "@obsidion/core/constants"
 
 /**
  * The failure on screen in the page's error modal, over every route. The boot failure screen and
- * the app each mount one, never together, and both show the same queue.
+ * the app each mount one, never together, and both show the same queue. A copied report is stamped
+ * with `now`.
  */
-export function ErrorModalHost({ network }: { network: Network }) {
+export function ErrorModalHost({ network, now }: { network: Network; now: () => number }) {
   const analytics = useAnalytics()
   const errors = useErrorModal()
   const payload = useStore(errors.shown, (shown) => shown[0])
@@ -31,7 +32,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
   const copy = () =>
     bestEffort(
       "unknown",
-      copyErrorReport(payload, network).then(() => setCopyLabel("Copied")),
+      copyErrorReport(payload, network, now()).then(() => setCopyLabel("Copied")),
     )
   const report = async () => {
     setReportLabel("Sending…")

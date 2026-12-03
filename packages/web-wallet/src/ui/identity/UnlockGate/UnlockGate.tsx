@@ -8,7 +8,7 @@ import {
   type Service,
   type ServiceState,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { WalletError } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import type { ObsidionAccount } from "@obsidion/sdk"
@@ -253,7 +253,7 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         // verdict that picks the copy.
         const verdict = mismatchVerdictOf(e)
         if (verdict) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           const mac = currentMacCopyMayBeWrong(observedOf(e))
           refuse({
             name: STORED_ADDRESS_MISMATCH,
@@ -267,14 +267,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           refuse({ name: e.name, message: errorMessage(e), cause: e })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.
         const unusable = inAppBrowserRefusal(e)
         if (unusable) {
-          analytics.fireEvent("action_failed", { action: "identity:unlock", code: failureCode(e) })
+          actionFailed(analytics.fireEvent, "identity:unlock", e)
           refuse({ ...unusable, cause: e })
           return
         }
