@@ -61,6 +61,7 @@ import {
   enterTiers,
   type WalletPlatform,
   accountServiceFor,
+  registerOxideToken,
   registrationSessionDeps,
   restoreRecordedRegistration,
   within,
@@ -1003,8 +1004,9 @@ async function enterOnce(
     )
     // The registration the record's broadcast published, at the address that broadcast named, for
     // either passkey: a fresh claim would derive under a fresh fee, and a backup cannot open one.
-    // The account is committed by now, so an L1 that does not answer restores nothing, and the
-    // sign-in goes on as one whose record names no registration. A page that must reload still
+    // The account is committed by now, so an L1 that does not answer, or an address no broadcast of
+    // the record published, restores nothing, and the sign-in goes on as one whose record names no
+    // registration. A page that must reload still
     // holds the stores it loaded for another account: it restores nothing under them, and the
     // reloaded page's sign-in restores under the committed account's.
     const restored =
@@ -1014,6 +1016,16 @@ async function enterOnce(
             restoreRecordedRegistration(
               {
                 page,
+                wallet,
+                // What the session's deposit scan reads its `SIPA` events with.
+                eventSources: async (tuple) => {
+                  await adopted.session.sipaDiscovery().ready()
+                  await registerOxideToken(
+                    wallet,
+                    options.contractService,
+                    requireTupleField(tuple, "l2Token"),
+                  )
+                },
                 networkId: wallet.networkId,
                 masterSecret: msk,
                 l2Address: adopted.account.getAddress().toString() as Hex,
