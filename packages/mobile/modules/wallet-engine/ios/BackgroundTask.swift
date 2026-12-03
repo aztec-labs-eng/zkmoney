@@ -10,7 +10,8 @@ import UIKit
 @MainActor
 final class BackgroundTask {
   /// What the Live Activity says, and how many of the work's steps are done. `stalled` is what it
-  /// says in place of `subtitle` once the app can no longer follow the work while it is away.
+  /// says in place of `subtitle` once the app can no longer follow the work while it is away, and
+  /// `waiting` that the first step waits on the network or the passkey before its work starts.
   struct Words: Equatable {
     let title: String
     let subtitle: String
@@ -19,6 +20,7 @@ final class BackgroundTask {
     var stalled: String? = nil
     /// How long each step usually takes on this phone, which the app learns (`workPace.ts`).
     var pace: [StepPace] = []
+    var waiting = false
   }
 
   /// How long one step usually takes, in seconds, with the app in front and away, and how many
@@ -37,7 +39,12 @@ final class BackgroundTask {
   /// How much of a step the creep covers by the time the step usually takes.
   private static let byUsual = 0.9
   /// The bar's units for each second a step is expected to take.
-  private static let unitsPerSecond: Double = 100
+  private static let unitsPerSecond: Double = 10_000
+  /// The units at a step's end the creep keeps for one each second, so the bar moves on through a
+  /// step that lasts minutes.
+  private static let tail: Int64 = 600
+  /// The share of the first step that preparing and the passkey creep through before the work.
+  private static let waitingShare = 0.1
   /// In Release too: what the app told the Live Activity, and the task's start and end, which say
   /// whether it heard the payment while the app was away. Steps and outcomes only, never the words.
   /// Its lines are in `WorkLogCopy`.
@@ -181,19 +188,25 @@ final class BackgroundTask {
   }
 
   /// Moves the bar on toward the next step's mark, which it never reaches, at the pace that covers
-  /// most of the step by the time it usually takes.
+  /// most of the step by the time it usually takes, then by one unit each second for `tail`. A step
+  /// still waiting for its work creeps through its first `waitingShare` only.
   private func creep() {
     guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask else {
       return
     }
-    let next = mark(words.done + 1) - 1
+    let start = mark(words.done)
+    let end =
+      words.waiting
+      ? start + Int64(Double(mark(words.done + 1) - start) * Self.waitingShare)
+      : mark(words.done + 1) - 1
     let completed = task.progress.completedUnitCount
-    guard completed < next else { return }
+    guard completed < end else { return }
     let away = UIApplication.shared.applicationState == .background
     // The share of what is left that it covers each second, so it has covered `byUsual` of the step
     // by the time it usually takes.
     let rate = 1 - pow(1 - Self.byUsual, 1 / seconds(words.done, away: away))
-    task.progress.completedUnitCount = completed + max(1, Int64(Double(next - completed) * rate))
+    let gap = Double(max(0, end - Self.tail - completed))
+    task.progress.completedUnitCount = min(end, completed + max(1, Int64(gap * rate)))
   }
 
   /// The work ended, and the Live Activity goes, saying `last` when the app named how it ended: its

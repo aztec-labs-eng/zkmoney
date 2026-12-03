@@ -26,6 +26,31 @@ class WorkBarTest {
   }
 
   @Test
+  fun theBarKeepsMovingForTenMinutesInEveryStep() {
+    for (away in listOf(false, true)) {
+      for (step in 0..1) {
+        val bar = WorkBar(2, pace).apply { show(step) }
+        repeat(600) {
+          val before = bar.progress
+          bar.creep(away)
+          assertTrue("step $step, away $away, second $it", bar.progress > before)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun waitingBeforeTheWorkLeavesMostOfTheStepForIt() {
+    val bar = WorkBar(2, pace)
+    bar.show(0, waiting = true)
+    repeat(300) { bar.creep(away = false) }
+    assertTrue("after a 5 minute wait: ${bar.progress}", bar.progress < bar.marks[1] / 2)
+    bar.show(0)
+    repeat(10) { bar.creep(away = false) }
+    assertTrue("90% of proving after 10 s: ${bar.progress}", bar.progress >= bar.marks[1] * 0.85)
+  }
+
+  @Test
   fun awayTheCreepIsSlower() {
     val front = WorkBar(2, pace).apply { show(0); repeat(5) { creep(away = false) } }
     val away = WorkBar(2, pace).apply { show(0); repeat(5) { creep(away = true) } }

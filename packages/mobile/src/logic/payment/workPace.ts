@@ -22,17 +22,16 @@ export interface WorkPace {
   /** Each of `total` steps of `kind`, as this phone has learned them, from the seeds until then. */
   estimate(kind: BusyWork, total: number): StepPace[]
   /**
-   * `step` of `total` of `kind` took `seconds`, all of it with the app `away` or all in front, or
-   * undefined when it moved between them, with `parts` proof steps streamed in it.
+   * `step` of `total` of `kind` took `took` seconds with the app in front and away, with `parts`
+   * proof steps streamed in it.
    */
-  record(
-    kind: BusyWork,
-    step: number,
-    total: number,
-    seconds: number,
-    away: boolean | undefined,
-    parts: number,
-  ): void
+  record(kind: BusyWork, step: number, total: number, took: StepTook, parts: number): void
+}
+
+/** The seconds a step ran with the app in front and away. */
+export interface StepTook {
+  front: number
+  away: number
 }
 
 /** How much the newest time counts toward a step's usual time. */
@@ -77,15 +76,50 @@ export function seed(kind: BusyWork, step: number, total: number): StepPace {
 /** The proof steps each kind streamed while proving on 2026-12-03. */
 const SEED_PARTS: Partial<Record<BusyWork, number>> = { send: 8, withdraw: 10, createPaylink: 14 }
 
-/** The pace the native module keeps for the app, learned from each payment that finishes a step. */
-export function createWorkPace(native: WorkPaceNative): WorkPace {
-  let learned: Record<string, StepPace> = {}
+/**
+ * A step's time away, from one that ran in front first: the share of the step it covered there at
+ * its usual pace, and the rest away. Only when at least this much was left for away, as an earlier
+ * move says too little of the time away.
+ */
+const LEFT_AWAY = 0.5
+
+/** Under this many seconds in one place, a step counts as all in the other. */
+const MOMENT_S = 0.5
+
+const seconds = (value: unknown): value is number =>
+  typeof value === "number" && value > 0 && value <= LONGEST_S
+
+/**
+ * The pace the phone kept, with only the times and proof steps that read: a pace that doesn't read
+ * starts again from the seeds.
+ */
+function readPace(json: string | null | undefined): Record<string, Partial<StepPace>> {
   try {
-    const kept: unknown = JSON.parse(native.workPace?.() ?? "{}")
-    if (kept && typeof kept === "object") learned = kept as Record<string, StepPace>
+    const kept: unknown = JSON.parse(json ?? "{}")
+    if (!kept || typeof kept !== "object") return {}
+    return Object.fromEntries(
+      Object.entries(kept as Record<string, Partial<Record<keyof StepPace, unknown>>>).map(
+        ([key, { front, away, parts } = {}]) => [
+          key,
+          {
+            ...(seconds(front) && { front }),
+            ...(seconds(away) && { away }),
+            ...(Number.isInteger(parts) && (parts as number) > 0 && { parts: parts as number }),
+          },
+        ],
+      ),
+    )
   } catch {
-    // A pace that doesn't read starts again from the seeds.
+    return {}
   }
+}
+
+/**
+ * The pace the native module keeps for the app, learned from each payment that finishes a step. It
+ * keeps only what it learned, so the seeds of a later release still reach this phone.
+ */
+export function createWorkPace(native: WorkPaceNative): WorkPace {
+  let learned = readPace(native.workPace?.())
   const key = (kind: BusyWork, step: number, total: number) => `${kind}.${total}.${step}`
   const stepPace = (kind: BusyWork, step: number, total: number): StepPace => ({
     ...seed(kind, step, total),
@@ -94,14 +128,18 @@ export function createWorkPace(native: WorkPaceNative): WorkPace {
   return {
     estimate: (kind, total) =>
       Array.from({ length: total }, (_, step) => stepPace(kind, step, total)),
-    record(kind, step, total, seconds, away, parts) {
-      const pace = stepPace(kind, step, total)
-      if (parts > 0) pace.parts = parts
-      if (away !== undefined && seconds > 0 && seconds <= LONGEST_S) {
-        const place = away ? "away" : "front"
-        pace[place] += (seconds - pace[place]) * NEWEST
+    record(kind, step, total, took, parts) {
+      const usual = stepPace(kind, step, total)
+      const next = { ...learned[key(kind, step, total)] }
+      if (parts > 0) next.parts = parts
+      const learn = (place: "front" | "away", took: number) => {
+        if (seconds(took)) next[place] = usual[place] + (took - usual[place]) * NEWEST
       }
-      learned = { ...learned, [key(kind, step, total)]: pace }
+      const left = 1 - took.front / usual.front
+      if (took.away < MOMENT_S) learn("front", took.front + took.away)
+      else if (took.front < MOMENT_S) learn("away", took.front + took.away)
+      else if (left >= LEFT_AWAY) learn("away", took.away / left)
+      learned = { ...learned, [key(kind, step, total)]: next }
       native.setWorkPace?.(JSON.stringify(learned))
     },
   }
@@ -111,12 +149,12 @@ export function createWorkPace(native: WorkPaceNative): WorkPace {
 export interface WorkTiming {
   /**
    * The payment's words, and `since`, when its step began by the payment's own clock
-   * (`EnginePayment.since`), which Wallet's countdown also runs from.
+   * (`EnginePayment.since`), which Wallet's ring also runs from.
    */
   saw(words: LiveNotificationCopy | null, since?: number): void
   provedPart(): void
-  /** Stops hearing the app's place. */
-  stop(): void
+  /** Whether the app went to the background during the step that began at `since`. */
+  leftDuring(since: number): boolean
 }
 
 /**
@@ -132,20 +170,33 @@ export function followWorkPace(pace: WorkPace, front: AppFront, now = Date.now):
         done: number
         total: number
         since: number
-        front: boolean
-        away: boolean
+        /** The milliseconds it ran away until the app last returned, and since when it is away. */
+        awayMs: number
+        awayFrom?: number
         parts: number
       }
     | undefined
   const finish = (at: number) => {
     if (!running) return
-    const { kind, done, total, since, parts } = running
-    const place = running.front && running.away ? undefined : running.away
-    pace.record(kind, done, total, (at - since) / 1000, place, parts)
+    const { kind, done, total, since, awayFrom, parts } = running
+    const awayMs = running.awayMs + (awayFrom === undefined ? 0 : at - awayFrom)
+    pace.record(
+      kind,
+      done,
+      total,
+      { front: (at - since - awayMs) / 1000, away: awayMs / 1000 },
+      parts,
+    )
   }
-  const { remove } = front.addEventListener("change", (state) => {
+  front.addEventListener("change", (state) => {
     away = state === "background"
-    if (running) running[away ? "away" : "front"] = true
+    if (!running) return
+    const at = now()
+    if (away) running.awayFrom ??= Math.max(at, running.since)
+    else if (running.awayFrom !== undefined) {
+      running.awayMs += Math.max(0, at - running.awayFrom)
+      running.awayFrom = undefined
+    }
   })
   return {
     saw(words, at = now()) {
@@ -164,14 +215,15 @@ export function followWorkPace(pace: WorkPace, front: AppFront, now = Date.now):
         done: words.done,
         total: words.total,
         since: at,
-        front: !away,
-        away,
+        awayMs: 0,
+        ...(away && { awayFrom: at }),
         parts: 0,
       }
     },
     provedPart() {
       if (running) running.parts += 1
     },
-    stop: remove,
+    leftDuring: (since) =>
+      running?.since === since && (running.awayMs > 0 || running.awayFrom !== undefined),
   }
 }

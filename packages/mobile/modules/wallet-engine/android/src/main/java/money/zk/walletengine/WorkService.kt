@@ -33,7 +33,8 @@ import androidx.core.os.bundleOf
 class WorkService : Service() {
   /**
    * What the notification says of the payment, as the app describes it, and its steps done.
-   * `stalled` is what to say once the app can no longer follow the payment while it is away.
+   * `stalled` is what to say once the app can no longer follow the payment while it is away, and
+   * `waiting` that its first step waits on the network or the passkey before its work starts.
    */
   data class Words(
     val title: String,
@@ -42,6 +43,7 @@ class WorkService : Service() {
     val total: Int,
     val stalled: String?,
     val pace: List<StepPace> = emptyList(),
+    val waiting: Boolean = false,
   )
 
   companion object {
@@ -100,7 +102,9 @@ class WorkService : Service() {
 
     fun stop() {
       wanted = false
-      running?.stopSelf()
+      // A refresh before Android destroys the service would post its notification again, past the
+      // service, where nothing removes it.
+      running?.let { running = null; it.stopSelf() }
     }
 
     /** Says `next` in the notification from now on, or nothing once it is null. */
@@ -112,7 +116,7 @@ class WorkService : Service() {
         ticks.postDelayed(creep, CREEP_MS)
       }
       words = next
-      if (next == null) forget() else bar?.show(next.done)
+      if (next == null) forget() else bar?.show(next.done, next.waiting)
       refresh()
     }
 
@@ -137,7 +141,7 @@ class WorkService : Service() {
      * how, `last`, for a minute: the service's own goes with the service.
      */
     fun ended(context: Context, last: Words, sent: Boolean, away: Boolean) {
-      val ending = bar ?: WorkBar(last.total, last.pace).apply { show(last.done) }
+      val ending = barOf(last)
       words = null
       forget()
       val notifications = NotificationManagerCompat.from(context)
@@ -222,10 +226,15 @@ class WorkService : Service() {
       if (!allowed) ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
+    /** Whether this process made the channel, which the bar's refresh each second needs only once. */
+    private var channelMade = false
+
     private fun channel(context: Context): String {
+      if (channelMade) return CHANNEL
       context.getSystemService(NotificationManager::class.java).createNotificationChannel(
         NotificationChannel(CHANNEL, context.applicationInfo.loadLabel(context.packageManager), NotificationManager.IMPORTANCE_LOW),
       )
+      channelMade = true
       return CHANNEL
     }
 
@@ -240,7 +249,7 @@ class WorkService : Service() {
         .setProgress(bar.progress)
 
     /** The payment's bar, or one at the start of the step `words` names when none runs. */
-    private fun barOf(words: Words) = bar ?: WorkBar(words.total, words.pace).apply { show(words.done) }
+    private fun barOf(words: Words) = bar ?: WorkBar(words.total, words.pace).apply { show(words.done, words.waiting) }
 
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -296,6 +305,7 @@ class WorkService : Service() {
     Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
     // Nothing updates the payment's words once the service goes, so they say to open the app.
     words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, barOf(left), null) } }
+    if (running === this) running = null
     stopSelf()
     timedOut()
   }
@@ -317,10 +327,11 @@ class WorkService : Service() {
       .setSilent(true)
       .setContentIntent(opening(this))
     words ?: return builder.build()
+    val bar = barOf(words)
     return builder
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setProgress(barOf(words).length, barOf(words).progress, false)
+      .setProgress(bar.length, bar.progress, false)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
   }

@@ -4,8 +4,8 @@ import type {
   EngineFailure,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useReducer, useState } from "react"
-import { AccessibilityInfo, AppState } from "react-native"
+import { useEffect, useReducer } from "react"
+import { AccessibilityInfo } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
@@ -18,8 +18,7 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
-import { AWAY } from "../../logic/payment/liveNotificationCopy"
-import { progressOf, type WorkPace } from "../../logic/payment/workPace"
+import { useTick } from "../../hooks/useTick"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -39,8 +38,8 @@ interface Props {
   reports: Reports
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
-  /** What this phone took before, to show proving's progress with. None, a spinner. */
-  workPace?: WorkPace
+  /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
+  paymentProgress?(payment: EnginePayment, now: number): number | undefined
 }
 
 /**
@@ -56,21 +55,16 @@ export function PaymentNotice({
   paused,
   reports,
   onRetry,
-  workPace,
+  paymentProgress,
 }: Props) {
-  const proving = payment?.step === "proving" ? payment.since : undefined
-  const left = useLeftDuring(proving)
-  const filling = workPace && payment?.step === "proving" && !paused && !left
-  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined, !!filling)
+  const filling = paymentProgress && payment?.step === "proving" && !paused
+  useTick(!!filling)
+  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
   return (
     <>
       <Tile
         notice={paymentNotice(payment, activity, paused, now)}
-        progress={
-          filling
-            ? progressOf(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
-            : undefined
-        }
+        progress={filling ? paymentProgress(payment, now) : undefined}
         retry={payment && retryOf(payment)}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
@@ -169,24 +163,8 @@ function wordsOf(
   }
 }
 
-/**
- * Whether the app went to the background during the step that began at `since`: the ring's times
- * are the phone's in front, so it no longer says how far the step has come.
- */
-function useLeftDuring(since: number | undefined) {
-  const [left, setLeft] = useState<number>()
-  useEffect(() => {
-    if (since === undefined) return
-    const { remove } = AppState.addEventListener("change", (state) => {
-      if (state === "background") setLeft(since)
-    })
-    return remove
-  }, [since])
-  return since !== undefined && left === since
-}
-
-/** The time, drawn again at `until`, when what shows depends on it, and each second while `ticking`. */
-function useNow(until: number | undefined, ticking: boolean) {
+/** The time, drawn again at `until`, when what shows depends on it. */
+function useNow(until: number | undefined) {
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     if (until === undefined) return
@@ -195,10 +173,5 @@ function useNow(until: number | undefined, ticking: boolean) {
     const timer = setTimeout(redraw, wait)
     return () => clearTimeout(timer)
   }, [until])
-  useEffect(() => {
-    if (!ticking) return
-    const timer = setInterval(redraw, 1000)
-    return () => clearInterval(timer)
-  }, [ticking])
   return Date.now()
 }

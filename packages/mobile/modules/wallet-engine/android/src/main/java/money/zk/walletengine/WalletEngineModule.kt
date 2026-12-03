@@ -262,6 +262,7 @@ class WalletEngineModule : Module() {
             described.total,
             described.stalled,
             described.pace.map { StepPace(it.front, it.away, it.parts) },
+            described.waiting,
           )
         }
         val outcome = words?.outcome
@@ -365,6 +366,8 @@ class WorkWords : Record {
   @Field val stalled: String? = null
   /** How long each step usually takes on this phone, which sizes and paces the bar. */
   @Field val pace: List<WorkStepPace> = emptyList()
+  /** The first step waits on the network or the passkey, before its work starts. */
+  @Field val waiting: Boolean = false
 }
 
 /** One step's pace in `WorkWords`: its usual seconds in front and away, and its proof steps. */

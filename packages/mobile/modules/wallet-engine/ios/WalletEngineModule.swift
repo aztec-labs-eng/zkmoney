@@ -179,7 +179,8 @@ public final class WalletEngineModule: Module {
         BackgroundTask.Words(
           title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
           stalled: $0.stalled,
-          pace: $0.pace.map { .init(front: $0.front, away: $0.away, parts: $0.parts) })
+          pace: $0.pace.map { .init(front: $0.front, away: $0.away, parts: $0.parts) },
+          waiting: $0.waiting)
       }
       let outcome = words?.outcome
       Task { @MainActor in
@@ -317,14 +318,15 @@ public final class WalletEngineModule: Module {
   }
 }
 
-/// What `describeWork` takes from JavaScript: the Live Activity's words, how many of the work's
-/// `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+/// One step's pace in `WorkWords`: its usual seconds in front and away, and its proof steps.
 struct WorkStepPace: Record {
   @Field var front: Double = 0
   @Field var away: Double = 0
   @Field var parts: Int? = nil
 }
 
+/// What `describeWork` takes from JavaScript: the Live Activity's words, how many of the work's
+/// `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
 struct WorkWords: Record {
   @Field var title: String = ""
   @Field var subtitle: String = ""
@@ -332,6 +334,7 @@ struct WorkWords: Record {
   @Field var total: Int = 0
   @Field var outcome: String? = nil
   @Field var stalled: String? = nil
-  @Field var kind: String = ""
   @Field var pace: [WorkStepPace] = []
+  /// The first step waits on the network or the passkey, before its work starts.
+  @Field var waiting: Bool = false
 }

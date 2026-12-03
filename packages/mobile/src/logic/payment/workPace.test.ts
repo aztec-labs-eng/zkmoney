@@ -50,36 +50,59 @@ test("a phone with no past starts from the seeds, where proving takes longer awa
 
 test("repeated times bring a step to what it takes on this phone, and one odd time moves it less than halfway", () => {
   const pace = createWorkPace(native())
-  for (let i = 0; i < 15; i++) pace.record("send", 0, 2, 9, false, 8)
+  for (let i = 0; i < 15; i++) pace.record("send", 0, 2, { front: 9, away: 0 }, 8)
   assert.ok(Math.abs(pace.estimate("send", 2)[0].front - 9) < 0.1)
-  pace.record("send", 0, 2, 109, false, 8)
+  pace.record("send", 0, 2, { front: 109, away: 0 }, 8)
   assert.ok(pace.estimate("send", 2)[0].front < 59)
 })
 
 test("each kind, and the app in front or away, learn apart", () => {
   const pace = createWorkPace(native())
-  pace.record("send", 0, 2, 9, false, 8)
+  pace.record("send", 0, 2, { front: 9, away: 0 }, 8)
   assert.deepEqual(pace.estimate("withdraw", 2), createWorkPace(native()).estimate("withdraw", 2))
   assert.equal(pace.estimate("send", 2)[0].away, seed("send", 0, 2).away)
 })
 
-test("a step that moved between front and away, or waited on a suspended page, teaches only its proof steps", () => {
+test("a step that moved away early teaches its time away, from what was left of it", () => {
   const pace = createWorkPace(native())
-  pace.record("send", 0, 2, 50, undefined, 9)
-  pace.record("send", 0, 2, LONGEST_S + 1, true, 9)
+  const usual = seed("send", 0, 2)
+  pace.record("send", 0, 2, { front: usual.front / 4, away: 30 }, 8)
   const [proving] = pace.estimate("send", 2)
-  assert.deepEqual(proving, { ...seed("send", 0, 2), parts: 9 })
+  assert.equal(proving.front, usual.front)
+  assert.equal(proving.away, usual.away + (40 - usual.away) * 0.3)
+})
+
+test("a step mostly done in front before it moved away, or that waited on a suspended page, teaches only its proof steps", () => {
+  const pace = createWorkPace(native())
+  const usual = seed("send", 0, 2)
+  pace.record("send", 0, 2, { front: usual.front * 0.8, away: 50 }, 9)
+  pace.record("send", 0, 2, { front: 0, away: LONGEST_S + 1 }, 9)
+  const [proving] = pace.estimate("send", 2)
+  assert.deepEqual(proving, { ...usual, parts: 9 })
 })
 
 test("the pace the phone learned is there at the next launch, and an unreadable one starts again", () => {
   const kept = native()
-  createWorkPace(kept).record("send", 0, 2, 9, false, 8)
+  createWorkPace(kept).record("send", 0, 2, { front: 9, away: 0 }, 8)
   assert.notEqual(createWorkPace(kept).estimate("send", 2)[0].front, seed("send", 0, 2).front)
-  kept.kept = "not json"
-  assert.deepEqual(
-    createWorkPace(kept).estimate("send", 2),
-    createWorkPace(native()).estimate("send", 2),
-  )
+  const fresh = createWorkPace(native()).estimate("send", 2)
+  for (const unreadable of ["not json", '{"send.2.0":{"front":"9","away":1e308,"parts":-1}}']) {
+    kept.kept = unreadable
+    assert.deepEqual(createWorkPace(kept).estimate("send", 2), fresh)
+  }
+})
+
+test("the phone keeps only what it learned, so the seeds of a later release still reach it", () => {
+  const kept = native()
+  createWorkPace(kept).record("send", 0, 2, { front: 9, away: 0 }, 8)
+  createWorkPace(kept).record("send", 1, 2, { front: LONGEST_S + 1, away: 0 }, 0)
+  assert.deepEqual(JSON.parse(kept.kept ?? "{}"), {
+    "send.2.0": {
+      front: seed("send", 0, 2).front + (9 - seed("send", 0, 2).front) * 0.3,
+      parts: 8,
+    },
+    "send.2.1": {},
+  })
 })
 
 test("the payment's steps are timed from its words, where the app was, and its proof steps", () => {
@@ -95,14 +118,30 @@ test("the payment's steps are timed from its words, where the app was, and its p
   timing.saw(words(1))
   app.set("background")
   now = 10_500
-  timing.saw(words(1))
   timing.saw(words(2, { outcome: "sent", subtitle: "Sent" }))
   const [proving, sending] = pace.estimate("send", 2)
   const fresh = createWorkPace(native()).estimate("send", 2)
   assert.ok(proving.front < fresh[0].front, "a 5 s proving step in front pulls its time down")
   assert.equal(proving.away, fresh[0].away)
   assert.equal(proving.parts, 8)
-  assert.deepEqual(sending, fresh[1], "sending moved from front to away, so it teaches no time")
+  assert.equal(sending.front, fresh[1].front, "sending ran away")
+  assert.equal(sending.away, fresh[1].away + (0.5 - fresh[1].away) * 0.3)
+})
+
+test("the timing says whether the app left during the step that began at a time", () => {
+  let now = 0
+  const app = front()
+  const timing = followWorkPace(createWorkPace(native()), app, () => now)
+  timing.saw(words(0), 1_000)
+  assert.equal(timing.leftDuring(1_000), false)
+  now = 3_000
+  app.set("background")
+  now = 4_000
+  app.set("active")
+  assert.equal(timing.leftDuring(1_000), true)
+  assert.equal(timing.leftDuring(500), false, "another step")
+  timing.saw(words(1), 6_000)
+  assert.equal(timing.leftDuring(6_000), false)
 })
 
 test("a payment that fails while proving teaches nothing", () => {
