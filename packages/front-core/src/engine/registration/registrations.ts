@@ -229,9 +229,13 @@ export interface RegistrationStore {
   ): Promise<RegistrationChange[]>
   /**
    * A session's record, in one write: the account's other open records close as replaced, and a
-   * route that confirms the tag owes the address's broadcast.
+   * route that confirms the tag owes the address's broadcast. In the caller's `w`, the caller hears
+   * nothing.
    */
-  start(event: Extract<RegistrationEvent, { type: "started" }>): Promise<PendingRegistrationRecord>
+  start(
+    event: Extract<RegistrationEvent, { type: "started" }>,
+    w?: Write,
+  ): Promise<PendingRegistrationRecord>
   /** The user settled on the tag, and the address's broadcast is owed, in one write. */
   confirmTag(sipaAddress: string): Promise<RegistrationChange | undefined>
   /**
@@ -366,10 +370,10 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         : await own((store, w) => applied(store, [[sipaAddress, event]], w))
       return change
     },
-    async start(event) {
+    async start(event, outer) {
       const { account, sipaAddress } = event.record
       let started: PendingRegistrationRecord | undefined
-      await own(async (store, w) => {
+      const write = async (store: PersistentStore<PendingRegistrationRecord>, w: Write) => {
         const replaced = others(store, account, sipaAddress).map(
           (r) => [r.sipaAddress, { type: "replaced" }] as const,
         )
@@ -382,7 +386,8 @@ export function createRegistrations(deps: RegistrationsDeps): RegistrationStore 
         if (started && routeConfirmsTag(started.route) && owesBroadcast(started))
           await owe(started, w)
         return changes
-      })
+      }
+      await (outer ? writing(outer, write) : own(write))
       if (!started) throw new WalletError("invariant", "registrations: a start wrote no record")
       return started
     },

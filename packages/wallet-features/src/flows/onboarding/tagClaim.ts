@@ -268,6 +268,7 @@ export interface ClaimRequest {
   ticket: TicketSignupStash | null
   linkDeposit?: LinkDeposit
   route?: RegistrationRoute
+  startWith?: OxideRegistrationSessionDeps["startWith"]
 }
 
 /**
@@ -305,6 +306,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
       broadcastSpent: prior.broadcast || prior.replaced?.broadcastSpent === true,
     }
   }
+  if (request.startWith) session.startWith = request.startWith
   // The address commits the fee, so a quote that only lowered the minimum re-derives the old
   // address: the session re-enters that record under the corrected quote instead of replacing it.
   const sameAddress = (sipaAddress: string) =>

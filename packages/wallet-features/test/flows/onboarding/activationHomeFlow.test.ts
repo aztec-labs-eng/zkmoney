@@ -16,6 +16,10 @@ import {
   registrationTagConfirmed,
   type OpenRegistrationReads,
 } from "../../../src/flows/registration/openRegistration"
+import {
+  backupOverClaimOwed,
+  selectBackupOverClaim,
+} from "../../../src/flows/registration/backupOverClaim"
 
 const RIVER = { value: { handle: "river", address: "0xriver", claimedAt: 0 }, loaded: true }
 const record = {
@@ -233,4 +237,47 @@ describe("Home's deposit step", () => {
       expect(report).toHaveBeenCalledOnce()
     },
   )
+})
+
+const openOf = (held: PendingRegistrationRecord) =>
+  openRegistration(reads({ records: [held], loaded: true, failed: false }))
+
+describe("selectBackupOverClaim", () => {
+  it.each([
+    ["nothing with no registration", null, false, undefined],
+    ["add while the tag can change", openOf(record), false, "add"],
+    ["later once the tag is final", openOf(record), true, "later"],
+    ["later once the address holds funds", openOf({ ...record, fundedAt: 5 }), false, "later"],
+  ] as const)("offers %s", (_, open, confirmed, offer) => {
+    expect(selectBackupOverClaim(open, confirmed)).toBe(offer)
+  })
+})
+
+describe("backupOverClaimOwed", () => {
+  const session = (backupAt: string | undefined) =>
+    ({
+      device: memoryStore({ passkeyMap: "map" }).readonly,
+      page: {
+        config: { rpId: "rp" },
+        platform: {
+          identityMap: {
+            accountBackupFor: (_map: string, _rp: string, address: string) =>
+              address === backupAt ? { credentialId: "backup" } : undefined,
+          },
+        },
+      },
+    } as never)
+  const account = (address: string) =>
+    ({ getAddress: () => ({ toString: () => address }) } as never)
+
+  it.each([
+    ["owed when the account left for a set this device backs up", "0xtwo", "0xtwo", record, true],
+    ["not while the account is at the record's address", "0xriver", "0xriver", record, false],
+    ["not for a set this device holds no backup of", "0xtwo", undefined, record, false],
+    ["not once the address holds funds", "0xtwo", "0xtwo", { ...record, fundedAt: 5 }, false],
+  ] as const)("is %s", (_, at, backupAt, held, owed) => {
+    const open = openOf(held as PendingRegistrationRecord)
+    expect(open).not.toBeNull()
+    expect(backupOverClaimOwed(session(backupAt), open!, account(at))).toBe(owed)
+  })
 })

@@ -63,10 +63,11 @@ import {
 } from "@obsidion/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
 import { actionFailed, failureCode } from "../../failureCode"
+import { backupAddFailure } from "./backupAddFailure"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
-import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
+import type { ObsidionAccount } from "@obsidion/sdk"
 import { afterGate, type SpeedDecision } from "../../paylink/registrationSpeed"
 import {
   expectsEarned,
@@ -1083,14 +1084,11 @@ export function openSignupFlow<P extends CreateTypes>(
         if (!platform.passkey.onLaptop()) dispatch({ type: "to", step: "ready" })
         return
       }
-      if (backup.sameManager(err))
-        return dispatch({ type: "backupRefused", refusal: "same-manager" })
-      // Any other refused backup shows the card a refused sign-up passkey shows.
-      const refusal = backup.refusal(err)
-      if (refusal) return dispatch({ type: "backupRefusal", refusal })
-      actionFailed(io.fire, "add_backup_passkey", err)
-      if (err instanceof BackupCredentialIdLengthError)
-        return dispatch({ type: "backupRefused", refusal: "credential-too-long" })
+      const failure = backupAddFailure(backup, io.fire, err)
+      if (failure.kind === "refused")
+        return dispatch({ type: "backupRefused", refusal: failure.refused })
+      if (failure.kind === "refusal")
+        return dispatch({ type: "backupRefusal", refusal: failure.refusal })
       dispatch({ type: "backupFailed", error: err })
     } finally {
       if (ran === op) dispatch({ type: "backupBusy", on: false })
