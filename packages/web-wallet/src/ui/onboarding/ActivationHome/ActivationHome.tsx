@@ -54,6 +54,7 @@ import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
+import { backupPasskeySignupEnabled } from "../../../config/features"
 
 /** The chosen-name claim under this build's asks. */
 const claimName = claimChosenName(askRules)
@@ -295,6 +296,8 @@ function AccountPasskeys(props: {
   staleFor?: string
   /** Absent where no backup can be added from here. */
   onAddBackup?: () => void
+  /** No backup can be added before activation: the row says one can be added later. */
+  later?: boolean
 }) {
   const staleFor = props.backup && props.staleFor
   const stale = staleFor !== undefined
@@ -330,6 +333,8 @@ function AccountPasskeys(props: {
                     old: staleFor,
                     tag: props.tag,
                   })
+                : props.later
+                ? copy.backupLater
                 : copy.backupMissing}
             </span>
           </span>
@@ -581,7 +586,15 @@ export function ActivationHome() {
         deposit: depositPitch(total),
       }}
       passkeys={
-        root && <AccountPasskeys root={root} backup={backup} tag={record.tag} staleFor={staleFor} />
+        root && (
+          <AccountPasskeys
+            root={root}
+            backup={backup}
+            tag={record.tag}
+            staleFor={staleFor}
+            later={backupPasskeySignupEnabled}
+          />
+        )
       }
       verified={pastUser ? { account: verifiedAccount } : undefined}
       below={paidPending && <PastUserBanner />}

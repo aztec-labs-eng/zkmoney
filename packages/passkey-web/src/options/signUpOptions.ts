@@ -146,9 +146,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const script = extension !== "none"
   // A script the page cannot use: any pop-up it opens must be closed.
   const unsupported = extension === "bitwarden" || extension === "other"
-  // A row whose extension surface is withdrawn offers 1Password through the Mac's window alone, as
-  // a Mac with no extension does; off a Mac its app gives no key.
-  const viaExtension = extension === "1password" && !row?.extensionWithdrawn
+  const viaExtension = extension === "1password"
   // With no 1Password option beside it, This Mac reaches 1Password through the Mac's window.
   const macOnePassword = mac && listsOnePassword && !viaExtension
   const macWindow = macOnePassword && onePasswordAlone
