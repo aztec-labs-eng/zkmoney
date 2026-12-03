@@ -1,15 +1,5 @@
 import type { LinkRequest, RequestProblem } from "@obsidion/mobile-engine/protocol"
 
-/**
- * What a request link offers while no account is signed in. `logIn`: Log in as the account the
- * phone remembers, then Send; a phone that remembers none hands the link to the browser. `browser`:
- * every phone signed out hands the link to the browser, as the app did before it paid request links.
- */
-export type SignedOutWay = "logIn" | "browser"
-
-/** The way the app takes, until Niall's call on it (AZT-616). */
-export const SIGNED_OUT: SignedOutWay = "logIn"
-
 /** What a request link's sheet shows of the request the page holds. */
 export type RequestStep =
   /** The page looks a short link up, or runs the web's checks of the request. */
@@ -37,21 +27,19 @@ export type RequestStep =
 export interface RequestContext {
   /** The phone remembers an account, which Log in opens. */
   remembered: boolean
-  /** What the sheet offers while no account is signed in. */
-  signedOut?: SignedOutWay
 }
 
 /** The sheet's step for `view`, the `linkRequest` Store's value. */
 export function requestStep(
   view: LinkRequest | undefined,
-  { remembered, signedOut = SIGNED_OUT }: RequestContext,
+  { remembered }: RequestContext,
 ): RequestStep {
   if (!view) return { kind: "reading" }
   if (view.refused) return { kind: "refused" }
   if (view.problem) return { kind: "problem", problem: view.problem }
   if (view.failed) return { kind: "failed" }
   if (view.reading) return { kind: "reading" }
-  if (!view.signedIn) return { kind: remembered && signedOut === "logIn" ? "logIn" : "noAccount" }
+  if (!view.signedIn) return { kind: remembered ? "logIn" : "noAccount" }
   if (view.own) return { kind: "own" }
   const { tag, pay } = view
   if (!tag || !pay) return { kind: "reading" }
