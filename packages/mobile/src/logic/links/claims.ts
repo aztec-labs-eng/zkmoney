@@ -21,7 +21,8 @@ export function followClaims(
     if (!shown) return
     const last = payment.get()
     if (shown.carried) {
-      if (last?.kind !== "claimPaylink" || last.step === "settled") links.close(shown.id)
+      if (last?.kind !== "claimPaylink" || (last.step === "settled" && last.inBlock))
+        links.close(shown.id)
       return
     }
     const view = claims.get()
@@ -31,7 +32,9 @@ export function followClaims(
       return
     }
     const ours = paymentSince(last, idle.at)
-    if (ours?.kind === "claimPaylink" && onWallet(ours)) links.carry(shown.id)
+    // The page can still call a claim sent once its payment failed, so Try again shows the sheet.
+    if (ours?.kind === "claimPaylink" && ours.step !== "failed" && onWallet(ours))
+      links.carry(shown.id)
   }
   links.subscribe(follow)
   claims.subscribe(follow)

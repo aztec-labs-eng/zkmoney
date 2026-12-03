@@ -96,3 +96,26 @@ test("keeps a failed claim's link, for Try again", () => {
   assert.equal(links.get()?.carried, true)
   assert.deepEqual(dropped, [])
 })
+
+test("keeps a carried claim's link while the node still holds it unconfirmed", () => {
+  const { links, payment, dropped, carry } = phone()
+  carry()
+  payment.set({ ...claim("proving"), step: "settled", txHash: "0x1", inBlock: false })
+  assert.equal(links.get()?.carried, true)
+  assert.deepEqual(dropped, [])
+})
+
+test("Try again shows the sheet on a claim the page still calls sent after it failed", () => {
+  const { links, claims, payment, carry } = phone()
+  carry()
+  claims.set({ ...RUNNING, claim: { state: "sent" } })
+  payment.set({
+    ...claim("proving"),
+    step: "failed",
+    during: "sent",
+    failure: { code: "tx.failed" },
+    txHash: "0x1",
+  })
+  links.claim({ id: "l1" })
+  assert.equal(links.get()?.carried, undefined)
+})
