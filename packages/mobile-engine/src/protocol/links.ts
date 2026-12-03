@@ -113,7 +113,10 @@ export type RequestProblem = "expired" | "wrongNetwork" | "wrongToken"
 export interface LinkRequest {
   /** The id `openLink` or `readScan` gave the link. */
   id: string
-  /** The link doesn't decode to a request, or its short form names something else. */
+  /**
+   * The link doesn't decode to a request, its short form names something else, or it asks for a
+   * fraction of a cent, which only a hand-built link does.
+   */
   refused?: "unreadable"
   /** The page looks a short link up, or checks the request, and can't say yet whether it pays. */
   reading: boolean

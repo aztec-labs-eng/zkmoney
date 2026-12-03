@@ -135,7 +135,9 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
       if (!fragment) return set({ refused: "unreadable" })
     }
     const packet = landingPacket(fragment, held.tag)
-    if (!packet) return set({ refused: "unreadable" })
+    // The web asks for whole cents. Only a hand-built link asks for less, which the sheet can't show.
+    const cent = 10n ** BigInt(Math.max((packet?.tokenDecimals ?? 6) - 2, 0))
+    if (!packet || packet.amountAtomic % cent !== 0n) return set({ refused: "unreadable" })
     const { links } = page.platform
     const { network } = page.config
     set({

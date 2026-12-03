@@ -176,6 +176,10 @@ describe("openLinkRequests", () => {
       "a short paylink on a request link",
       held(encodeLinkFragment(LinkKind.Paylink, new Uint8Array(16))),
     ],
+    [
+      "a request for a fraction of a cent, which the sheet would show as $0.00",
+      held(fragmentOf({ amount: 1_234_567n * 10n ** BigInt(DECIMALS - 6) })),
+    ],
   ])("refuses %s as unreadable", async (_, link) => {
     const { requests } = open(link)
     await expect.poll(() => requests.view.get()?.refused).toBe("unreadable")
