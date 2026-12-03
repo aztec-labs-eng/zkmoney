@@ -12,9 +12,9 @@ import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
-import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
+import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
-import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
+import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -32,16 +32,17 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
 // under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
 // design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
-const paymentActivity =
-  PaymentActivity && showPaymentActivity(PaymentActivity, () => AppState.currentState === "active")
-if (paymentActivity) {
-  WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
-  WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
+const liveActivityWidget =
+  LiveActivityWidget &&
+  showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
+if (liveActivityWidget) {
+  WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
+  WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
 }
 if (WalletEngine.describeWork)
   followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
     WalletEngine.describeWork?.(words)
-    paymentActivity?.describe(words)
+    liveActivityWidget?.describe(words)
   })
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
