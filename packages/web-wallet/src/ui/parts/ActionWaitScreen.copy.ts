@@ -1,3 +1,3 @@
 export default {
-  back: "Back to wallet",
+  backToWallet: "Back to wallet",
 } as const

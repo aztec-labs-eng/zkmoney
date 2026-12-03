@@ -34,6 +34,7 @@ import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
 import {
   oldVersionRefundOffer,
@@ -597,6 +598,7 @@ function EthereumAvatar() {
  */
 function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   const host = useActivityHost()
+  const { page } = useSession()
   const { record, pays } = item
   const back = record.status !== "pending" && record.status !== "filled"
   const returned = bridgeInReturned(record)
@@ -608,7 +610,10 @@ function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
       timestamp={rowTimestamp(record.startTime, now)}
       amount={
         back
-          ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
+          ? tokenFigure(
+              formatUnits(returned.amount, returned.decimals),
+              bridgeTokenLabel(page.config, "in", record.originChainId, returned.symbol),
+            )
           : `${pays ? "-" : "+"}${usdFigure(
               formatUnits(BigInt(record.outputAmount), record.outputDecimals),
             )}`

@@ -4,6 +4,7 @@ import {
   useLeavingLosesTransaction,
   type OpenSession,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
+import copy from "./LogoutModal.copy"
 
 export function LogoutModal({
   session,
@@ -17,29 +18,30 @@ export function LogoutModal({
   // Read live: the warning clears by itself if the transaction settles while the sheet is open.
   const losesTransaction = useLeavingLosesTransaction(session)
   return (
-    <Modal variant="bare" label="Log out" className="ww-modal--create ww-logout" onClose={onClose}>
+    <Modal
+      variant="bare"
+      label={copy.label}
+      className="ww-modal--create ww-logout"
+      onClose={onClose}
+    >
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-logout__icon">
         <Icon name="logout" size={32} color="#fff" />
       </div>
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        {losesTransaction ? "A payment is still being sent" : "Log out of zk.money?"}
+        {losesTransaction ? copy.losesTransaction.title : copy.title}
       </GradientText>
-      {losesTransaction && (
-        <p className="ww-logout__body">
-          Logging out now loses it. Wait for it to finish, then log out.
-        </p>
-      )}
+      {losesTransaction && <p className="ww-logout__body">{copy.losesTransaction.body}</p>}
       <div className="ww-logout__actions">
         <PrimaryGradientButton
-          title={losesTransaction ? "Wait" : "Cancel"}
+          title={losesTransaction ? copy.losesTransaction.wait : copy.cancel}
           buttonStyle="secondary"
           onClick={onClose}
         />
         <PrimaryGradientButton
-          title={losesTransaction ? "Log out anyway" : "Log out"}
+          title={losesTransaction ? copy.losesTransaction.logOutAnyway : copy.logOut}
           buttonStyle="secondary"
           onClick={onConfirm}
         />

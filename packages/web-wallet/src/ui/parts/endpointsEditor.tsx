@@ -15,6 +15,8 @@ import {
   type EndpointKind,
   type EndpointOverrides,
 } from "../../config/endpointOverrides"
+import { fmt } from "../../lib/fmt"
+import copy from "./endpointsEditor.copy"
 
 type Field = {
   kind: EndpointKind
@@ -23,61 +25,16 @@ type Field = {
   short: string
   /** Shown when the host does not know the default's address. */
   placeholder: string
-  hints: string[]
+  hints: readonly string[]
 }
-
-const BUILT_IN = "Leave blank to use the address built into the app"
-const CONFIGURED = "Leave blank to use the address in zk.money's configuration"
 
 /** The node comes first, with its key; the old network's node follows it. */
 const FIELDS: Field[] = [
-  {
-    kind: "node",
-    label: "Aztec node URL",
-    short: "node",
-    placeholder: BUILT_IN,
-    hints: [
-      "How the wallet reads the Aztec Network and sends payments. Any node serving the same network works.",
-      "The node's operator sees your IP address and can tell which payments your wallet sends and receives, but not what is in them.",
-      "Switching starts a fresh sync of your activity for this node. Your activity on the default node is kept.",
-    ],
-  },
-  {
-    kind: "sourceNode",
-    label: "Old network node URL",
-    short: "old node",
-    placeholder: CONFIGURED,
-    hints: [
-      "Only used to upgrade money from the old network: how the wallet reads the version being retired. Any node serving that network works.",
-      "Switching starts a fresh sync of your activity on the old network for this node.",
-    ],
-  },
-  {
-    kind: "l1Rpc",
-    label: "Ethereum RPC URL",
-    short: "RPC",
-    placeholder: BUILT_IN,
-    hints: [
-      "How the wallet reads Ethereum. Any provider's endpoint works, including one you pay for.",
-    ],
-  },
-  {
-    kind: "enclave",
-    label: "Enclave URL",
-    short: "enclave",
-    placeholder: CONFIGURED,
-    hints: [
-      "The Oxide enclave that co-signs your sends and withdrawals. Any registered enclave works.",
-    ],
-  },
+  { kind: "node", ...copy.fields.node, placeholder: copy.builtIn },
+  { kind: "sourceNode", ...copy.fields.sourceNode, placeholder: copy.configured },
+  { kind: "l1Rpc", ...copy.fields.l1Rpc, placeholder: copy.builtIn },
+  { kind: "enclave", ...copy.fields.enclave, placeholder: copy.configured },
 ]
-
-const INVALID_URL = "Enter a full http(s) URL, with no username or password."
-const INVALID_ENCLAVE = "Enter the enclave's origin only: no query, fragment or /rpc."
-const KEY_WITHOUT_NODE = "Enter the node URL this key is for."
-const INVALID_KEY = "Enter the key as issued: no spaces, at most 512 characters."
-const REFUSED = "Couldn't save: this browser refused the write."
-const CHANGED = "Another tab changed the endpoints. Close this and open it again to edit them."
 
 type Values = Record<EndpointKind, string> & { nodeApiKey: string }
 
@@ -89,7 +46,7 @@ export function customEndpointsLabel(
   endpoints: Partial<Record<EndpointKind, { isDefault: boolean }>>,
 ): string | undefined {
   const custom = FIELDS.filter((f) => endpoints[f.kind]?.isDefault === false).map((f) => f.short)
-  return custom.length ? `Custom ${custom.join(", ")}` : undefined
+  return custom.length ? fmt(copy.custom, { kinds: custom.join(", ") }) : undefined
 }
 
 /** The host of a default URL, for a placeholder; undefined when it is not an absolute URL. */
@@ -101,16 +58,16 @@ export function defaultHost(url: string): string | undefined {
 /** Why a typed value cannot be stored, by the same rules the store applies; undefined when it can. */
 function invalidReason(kind: EndpointKind, value: string): string | undefined {
   if (value === "") return undefined
-  if (tryNormalizeEndpoint(value) === undefined) return INVALID_URL
-  if (storableOverride(kind, value) === undefined) return INVALID_ENCLAVE
+  if (tryNormalizeEndpoint(value) === undefined) return copy.invalidUrl
+  if (storableOverride(kind, value) === undefined) return copy.invalidEnclave
   return undefined
 }
 
 /** A key is stored only beside the node URL it is for. */
 function invalidKeyReason(key: string, node: string): string | undefined {
   if (key === "") return undefined
-  if (node === "") return KEY_WITHOUT_NODE
-  return storableApiKey(key) === undefined ? INVALID_KEY : undefined
+  if (node === "") return copy.keyWithoutNode
+  return storableApiKey(key) === undefined ? copy.invalidKey : undefined
 }
 
 const valuesOf = (stored: EndpointOverrides): Values => ({
@@ -165,7 +122,7 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
     if (!dirty) {
       return sameOverrides(readEndpointOverrides(), baseline)
         ? { ok: true }
-        : { ok: false, reason: "changed", message: CHANGED }
+        : { ok: false, reason: "changed", message: copy.changed }
     }
     const result = writeEndpointOverrides({ ...values, nodeApiKey: apiKey }, baseline)
     if (result.ok) {
@@ -179,13 +136,13 @@ export function useEndpointEditor({ onEdit }: { onEdit?: () => void } = {}) {
       return {
         ok: false,
         reason: "invalid",
-        message: result.kind === "nodeApiKey" ? INVALID_KEY : INVALID_URL,
+        message: result.kind === "nodeApiKey" ? copy.invalidKey : copy.invalidUrl,
       }
     }
     return {
       ok: false,
       reason: result.reason,
-      message: result.reason === "changed" ? CHANGED : REFUSED,
+      message: result.reason === "changed" ? copy.changed : copy.refused,
     }
   }
 
@@ -229,7 +186,7 @@ export function EndpointFields({
                       )
                     }
                   >
-                    Use default
+                    {copy.useDefault}
                   </button>
                 )}
               </div>
@@ -237,7 +194,7 @@ export function EndpointFields({
                 id={id}
                 type="url"
                 className="zkm-field-focus ww-endpoints__input"
-                placeholder={host ? `Default: ${host}` : field.placeholder}
+                placeholder={host ? fmt(copy.defaultHost, { host }) : field.placeholder}
                 value={values[field.kind]}
                 autoComplete="off"
                 autoCapitalize="none"
@@ -261,14 +218,14 @@ export function EndpointFields({
             {field.kind === "node" && (
               <div className="ww-endpoints__field">
                 <div className="ww-endpoints__label-row">
-                  <label htmlFor="endpoint-nodeApiKey">Aztec node API key</label>
+                  <label htmlFor="endpoint-nodeApiKey">{copy.apiKey.label}</label>
                 </div>
                 {/* CSS-masked, not type="password", so password managers leave it alone. */}
                 <input
                   id="endpoint-nodeApiKey"
                   type="text"
                   className="zkm-field-focus ww-endpoints__input ww-endpoints__input--secret"
-                  placeholder="Leave blank if your node needs no key"
+                  placeholder={copy.apiKey.placeholder}
                   value={apiKey}
                   autoComplete="off"
                   data-1p-ignore
@@ -289,14 +246,12 @@ export function EndpointFields({
                 {keyWithheld && (
                   <p className="ww-endpoints__note" data-testid="endpoints-key-withheld">
                     <Icon name="info-circle" size={14} color="var(--text-secondary)" />
-                    <span>
-                      The saved key was for the previous node, so it is not sent to this one.
-                    </span>
+                    <span>{copy.apiKey.withheld}</span>
                   </p>
                 )}
                 <p className="ww-endpoints__note">
                   <Icon name="info-circle" size={14} color="var(--text-secondary)" />
-                  <span>Only needed if the node above asks for one.</span>
+                  <span>{copy.apiKey.note}</span>
                 </p>
               </div>
             )}

@@ -15,7 +15,6 @@ export { customEndpointsLabel } from "./endpointsEditor"
 
 /** The config field each dialed default comes from; the old network's node shows no host. */
 const CONFIG_KEYS = { node: "nodeUrl", l1Rpc: "l1RpcUrl", enclave: "enclaveUrl" } as const
-const BUSY = "A payment is still being sent, and saving reloads the wallet. Wait for it to finish."
 
 type EndpointsModalProps = { config: WebWalletConfig; onClose: () => void; reload?: () => void }
 
@@ -70,16 +69,16 @@ function EndpointsDialog({
   }
 
   return (
-    <Modal variant="create" label="Endpoints" onClose={onClose} className="ww-feedback">
+    <Modal variant="create" label={copy.title} onClose={onClose} className="ww-feedback">
       <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-        Endpoints
+        {copy.title}
       </GradientText>
-      <p className="ww-endpoints__intro">Leave a field empty to use the default.</p>
+      <p className="ww-endpoints__intro">{copy.intro}</p>
       <div className="ww-feedback__body">
         <EndpointFields editor={editor} defaults={defaults} disabled={saving} />
         {losesTransaction && (
           <p className="ww-feedback__error" role="alert" data-testid="endpoints-busy">
-            {BUSY}
+            {copy.busy}
           </p>
         )}
         {saveError && (
@@ -89,7 +88,7 @@ function EndpointsDialog({
         )}
       </div>
       <PrimaryGradientButton
-        title="Save & reload"
+        title={copy.save}
         isLoading={saving}
         isDisabled={!canSave}
         onClick={save}

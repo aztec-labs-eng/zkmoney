@@ -4,6 +4,22 @@ export default {
   recipientReceives: "Recipient receives",
   minimumReceived: "Minimum received",
   releasingTo: "Releasing to {chain}",
+  waiting: {
+    finalization: "Waiting for your finalization",
+    swap: "Waiting for your swap",
+    recovery: "Waiting for your recovery",
+  },
+  recipientAlias: {
+    registration: "Registration address",
+    backup: "Backup passkey deposit address",
+  },
+  titles: {
+    registration: "Registration details",
+    paylink: "Paylink withdrawal details",
+    withdrawal: "Withdrawal details",
+  },
+  ethOut: " ≈ {amount} ETH",
+  checkAgain: "Check again",
   facts: {
     status: "Status",
     to: "To",

@@ -67,7 +67,7 @@ resource "contract" "plainWithdrawalExecutor" {
   code_hash = var.withdrawalExecutorCodeHash
   creation_proof_mode = "pinned_runtime"
   created_code = [{ getter = "SUBSIDY", create_nonce = 1, code_hash = var.withdrawalSubsidyCodeHash }]
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, var.owner, externals.withdrawalPriceFeed.address]
+  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary, var.owner, externals.withdrawalPriceFeed.address]
 }
 
 resource "check" "plainWithdrawalExecutorState" {
@@ -79,7 +79,7 @@ resource "check" "plainWithdrawalExecutorState" {
 resource "check" "plainWithdrawalExecutorFee" {
   target = contracts.plainWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
+  BENEFICIARY = var.withdrawalFeeBeneficiary
 }
 
 # Stablecoin withdrawal executor: a second executor of the Portal, with the same fee and beneficiary. It reads the
@@ -91,7 +91,7 @@ resource "contract" "stablecoinWithdrawalExecutor" {
   source = "src/periphery/StablecoinWithdrawalExecutor.sol"
   name = "StablecoinWithdrawalExecutor"
   salt = derive
-  args = [var.portal, var.plainWithdrawalExecutorFee, contracts.fpcFunder.address, externals.withdrawalPriceFeed.address]
+  args = [var.portal, var.plainWithdrawalExecutorFee, var.withdrawalFeeBeneficiary, externals.withdrawalPriceFeed.address]
 }
 
 resource "check" "stablecoinWithdrawalExecutorState" {
@@ -104,7 +104,7 @@ resource "check" "stablecoinWithdrawalExecutorState" {
 resource "check" "stablecoinWithdrawalExecutorFee" {
   target = contracts.stablecoinWithdrawalExecutor
   FEE = var.plainWithdrawalExecutorFee
-  BENEFICIARY = contracts.fpcFunder.address
+  BENEFICIARY = var.withdrawalFeeBeneficiary
 }
 
 # Outputs
@@ -120,18 +120,6 @@ output "portal" {
 # Each constructor below stores the address and does not call it.
 
 execution_assumptions = [
-  {
-    consumer = contracts.plainWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
-  {
-    consumer = contracts.stablecoinWithdrawalExecutor
-    location = "args[2]"
-    reference = contracts.fpcFunder.address
-    reason = "FeeChargingExecutorBase.sol: the constructor stores BENEFICIARY."
-  },
   {
     consumer = contracts.stablecoinWithdrawalSubsidy
     location = "args[3]"

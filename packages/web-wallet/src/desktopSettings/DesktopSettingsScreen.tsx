@@ -5,6 +5,7 @@ import { bestEffort } from "@obsidion/core/errors"
 import { tryNormalizeEndpoint } from "../config/endpointOverrides"
 import { assertHostProfileUrl, parseNetwork } from "../config/profilePolicy"
 import { formatLocalDate, formatUtcDate } from "../lib/date"
+import { fmt, fmtNodes } from "../lib/fmt"
 import { EndpointFields, useEndpointEditor } from "../ui/parts/endpointsEditor"
 import {
   readDesktopSettingsState,
@@ -13,15 +14,12 @@ import {
   type DesktopSettingsState,
 } from "./state"
 import { useDomEffect } from "../ui/parts/useDomEffect"
+import copy from "./DesktopSettingsScreen.copy"
 
 const ENV_NAMES: Record<ConfigKey, string> = {
   configProfileUrl: "OBSIDION_CONFIG_PROFILE_URL",
   bootFromBakedProfile: "OBSIDION_BOOT_FROM_BAKED_PROFILE",
 }
-const NOT_HTTP = "Enter a full http(s) URL."
-const WRONG_SHAPE =
-  "Enter a profile address of the form https://<host>/profiles/<generation>/<current or x.y.z>.json."
-
 // The launcher answers on loopback; a request still open after this counts as unanswered.
 const REQUEST_TIMEOUT_MS = 15_000
 
@@ -31,13 +29,13 @@ type Answer = { ok: true; status?: string } | { ok: false; error: string } | "no
 /** Why the launcher or the wallet would refuse this URL; undefined when neither would. */
 function profileUrlError(url: string, shipped: boolean, network: Network): string | undefined {
   if (url === "") return undefined
-  if (tryNormalizeEndpoint(url) === undefined) return NOT_HTTP
+  if (tryNormalizeEndpoint(url) === undefined) return copy.notHttp
   // The switch starts the wallet without fetching, so the URL goes unused.
   if (shipped) return undefined
   try {
     assertHostProfileUrl(url, network)
   } catch {
-    return WRONG_SHAPE
+    return copy.wrongShape
   }
   return undefined
 }
@@ -45,7 +43,7 @@ function profileUrlError(url: string, shipped: boolean, network: Network): strin
 function EnvWarning({ name }: { name: string }) {
   return (
     <p className="ww-dsettings__hint ww-dsettings__hint--err">
-      The <code>{name}</code> environment variable is set and overrides whatever is saved here.
+      {fmtNodes(copy.envOverrides, { name: <code>{name}</code> })}
     </p>
   )
 }
@@ -65,75 +63,43 @@ function banners(state: DesktopSettingsState, shippedOn: boolean): ReactNode[] {
   for (const [i, problem] of state.problems.entries()) {
     out.push(
       <Banner key={`problem-${i}`}>
-        {problem.key === null ? (
-          <>
-            The saved settings could not be read ({problem.message}). Saving this page replaces
-            them.
-          </>
-        ) : problem.source === "env" ? (
-          <>
-            The <code>{ENV_NAMES[problem.key]}</code> environment variable holds an invalid value
-            and was ignored: {problem.message}.
-          </>
-        ) : (
-          <>
-            A saved setting is invalid and was ignored: {problem.message}. Saving this page replaces
-            it.
-          </>
-        )}
+        {problem.key === null
+          ? fmt(copy.problems.unreadable, { message: problem.message })
+          : problem.source === "env"
+          ? fmtNodes(copy.problems.env, {
+              name: <code>{ENV_NAMES[problem.key]}</code>,
+              message: problem.message,
+            })
+          : fmt(copy.problems.invalid, { message: problem.message })}
       </Banner>,
     )
   }
   const probe = state.profileProbe
   if (!probe) return out
   // Names whatever served the configuration, so the copy stays true under an override.
-  const source = probe.overridden
-    ? "The configuration URL you set"
-    : "zk.money's configuration service"
-  const shipped = <strong>Shipped configuration</strong>
+  const from = probe.overridden ? "overridden" : "service"
+  const detail = probe.detail
+  const shipped = <strong>{copy.shipped.title}</strong>
   if (probe.state === "rejected" && shippedOn) {
     out.push(
       <Banner info key="probe">
-        {source} did not provide a usable configuration when the app started ({probe.detail}). It is
-        being ignored while {shipped} is on, and the wallet is running on the shipped copy.
+        {fmtNodes(copy.probe.ignored[from], { detail, shipped })}
       </Banner>,
     )
   } else if (probe.state === "rejected" && probe.overridden) {
-    out.push(
-      <Banner key="probe">
-        {source} did not provide a usable configuration when the app started ({probe.detail}), so
-        the wallet cannot start. Correct or clear the URL below and relaunch.
-      </Banner>,
-    )
+    out.push(<Banner key="probe">{fmtNodes(copy.probe.overriddenRejected, { detail })}</Banner>)
   } else if (probe.state === "rejected") {
     out.push(
-      <Banner key="probe">
-        {source} did not provide a usable configuration when the app started ({probe.detail}), so
-        the wallet cannot start. First check for a newer release of zk.money Desktop: this is what
-        an out-of-date app sees once zk.money has moved on. If there is none because zk.money has
-        shut down, turn on {shipped} below and relaunch.
-      </Banner>,
+      <Banner key="probe">{fmtNodes(copy.probe.serviceRejected, { detail, shipped })}</Banner>,
     )
   } else if (probe.state === "unreachable" && !state.profile.baked) {
-    out.push(
-      <Banner key="probe">
-        {source} could not be reached when the app started ({probe.detail}), and this build carries
-        no shipped configuration to fall back on. The wallet cannot start until it answers.
-      </Banner>,
-    )
+    out.push(<Banner key="probe">{fmtNodes(copy.probe.noFallback[from], { detail })}</Banner>)
   } else if (probe.state === "unreachable" && probe.bakedExpired && !shippedOn) {
-    out.push(
-      <Banner key="probe">
-        {source} could not be reached when the app started ({probe.detail}), and the shipped copy
-        has expired, so the wallet cannot start on its own. Check for a newer release of zk.money
-        Desktop.
-      </Banner>,
-    )
+    out.push(<Banner key="probe">{fmtNodes(copy.probe.expired[from], { detail })}</Banner>)
   } else if (probe.state === "ok" && shippedOn) {
     out.push(
       <Banner info key="probe">
-        {source} answered normally when the app started. Turn {shipped} off and relaunch to go back
-        to it.
+        {fmtNodes(copy.probe.answered[from], { shipped })}
       </Banner>,
     )
   }
@@ -156,10 +122,8 @@ export function DesktopSettingsScreen({
   if (!state) {
     return (
       <main className="ww-dsettings">
-        <h1>zk.money Desktop: endpoint settings</h1>
-        <p data-testid="dsettings-missing">
-          Open this page from the zk.money Desktop menu: Endpoint Settings….
-        </p>
+        <h1>{copy.title}</h1>
+        <p data-testid="dsettings-missing">{copy.missing}</p>
       </main>
     )
   }
@@ -187,6 +151,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
   const urlError = urlActivated ? profileUrlError(typedUrl, shipped, network) : undefined
   const configChanged = repair || resetAsked || typedUrl !== saved.url || shipped !== saved.shipped
   const baked = state.profile.baked
+  const profileUrl = <code>{state.profile.url ?? ""}</code>
   const canSave = editor.valid && urlError === undefined && !busy && !relaunching
 
   // Closing the page mid-save would leave it half done with nobody told.
@@ -232,9 +197,7 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
         bootFromBakedProfile: shipped,
       })
       if (answer === "no-answer") {
-        return fail(
-          "The configuration may not have been saved and the endpoints were not. Reopen this page to check.",
-        )
+        return fail(copy.status.notSaved)
       }
       if (!answer.ok) return fail(answer.error)
       setSaved({ url: typedUrl, shipped })
@@ -244,22 +207,14 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
     }
     const committed = editor.commit()
     if (!committed.ok) {
-      const lead = configPosted ? "The configuration was saved, but the endpoints" : "The endpoints"
-      if (committed.reason === "changed") {
-        return fail(
-          `${lead} were not: another window changed them. Reopen this page to review them.`,
-        )
-      }
-      if (committed.reason === "storage") {
-        return fail(`${lead} could not be confirmed saved. Reopen this page to check them.`)
-      }
+      const posted = configPosted ? "configSaved" : "alone"
+      if (committed.reason === "changed") return fail(copy.status.changed[posted])
+      if (committed.reason === "storage") return fail(copy.status.unconfirmed[posted])
       return fail(committed.message)
     }
     const relaunch = await post("/desktop-settings/relaunch", {})
     if (relaunch === "no-answer" || !relaunch.ok) {
-      return fail(
-        "Your settings are saved, but the relaunch may not have started. Press the button again, or restart zk.money Desktop.",
-      )
+      return fail(copy.status.relaunchFailed)
     }
     setRelaunching(true)
     setBusy(false)
@@ -267,8 +222,8 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       tone: "info",
       text:
         relaunch.status === "already-relaunching"
-          ? "Your settings are saved. The wallet is already relaunching; restart zk.money Desktop if nothing happens."
-          : "Relaunching… This window closes with the wallet. Restart zk.money Desktop if nothing happens.",
+          ? copy.status.alreadyRelaunching
+          : copy.status.relaunching,
     })
   }
 
@@ -282,47 +237,46 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
 
   return (
     <main className="ww-dsettings">
-      <h1>zk.money Desktop: endpoint settings</h1>
+      <h1>{copy.title}</h1>
       {banners(state, saved.shipped)}
-      <p>
-        Settings apply to this computer only and survive app updates. Leave a field blank to use the
-        value built into the app.
-      </p>
+      <p>{copy.intro}</p>
 
       <EndpointFields editor={editor} disabled={busy || relaunching} />
 
-      <h2>Contract configuration</h2>
-      <p className="ww-dsettings__hint">
-        The configuration is the list of contracts the wallet sends money to. The app fetches it
-        from zk.money each time it starts, unless it's overridden by the settings below.
-      </p>
+      <h2>{copy.contracts.title}</h2>
+      <p className="ww-dsettings__hint">{copy.contracts.hint}</p>
       <div className="ww-dsettings__tablewrap">
         <table className="ww-dsettings__table">
           <tbody>
             <tr>
-              <td>Bundle built</td>
-              <td>{state.builtAt ? formatUtcDate(state.builtAt) : "unknown"}</td>
+              <td>{copy.table.built}</td>
+              <td>{state.builtAt ? formatUtcDate(state.builtAt) : copy.table.unknown}</td>
             </tr>
             <tr>
-              <td>Shipped configuration</td>
+              <td>{copy.table.shipped}</td>
               <td>
-                {baked
-                  ? `version ${baked.current}, published ${formatUtcDate(baked.publishedAt)}` +
-                    (baked.expiresAt ? `, expires ${formatLocalDate(baked.expiresAt)}` : "")
-                  : "none in this build"}
+                {!baked
+                  ? copy.table.noneShipped
+                  : baked.expiresAt
+                  ? fmt(copy.table.bakedExpires, {
+                      version: baked.current,
+                      published: formatUtcDate(baked.publishedAt),
+                      expires: formatLocalDate(baked.expiresAt),
+                    })
+                  : fmt(copy.table.baked, {
+                      version: baked.current,
+                      published: formatUtcDate(baked.publishedAt),
+                    })}
               </td>
             </tr>
             <tr>
-              <td>Configuration in use</td>
+              <td>{copy.table.inUse}</td>
               <td>
-                {saved.shipped ? (
-                  "shipped configuration"
-                ) : (
-                  <>
-                    <code>{state.profile.url ?? ""}</code>
-                    {state.profile.overridden ? " (your override)" : ""}
-                  </>
-                )}
+                {saved.shipped
+                  ? copy.table.shippedInUse
+                  : state.profile.overridden
+                  ? fmtNodes(copy.table.override, { url: profileUrl })
+                  : profileUrl}
               </td>
             </tr>
           </tbody>
@@ -330,15 +284,15 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
       </div>
 
       <div className="ww-endpoints__field">
-        <label htmlFor="config-profile-url">Configuration URL</label>
+        <label htmlFor="config-profile-url">{copy.url.label}</label>
         <input
           id="config-profile-url"
           type="url"
           className="zkm-field-focus ww-endpoints__input"
           placeholder={
             !state.profile.overridden && state.profile.url
-              ? `${state.profile.url} (default)`
-              : "Leave blank to use zk.money's own address"
+              ? fmt(copy.url.defaultPlaceholder, { url: state.profile.url })
+              : copy.url.placeholder
           }
           value={url}
           autoComplete="off"
@@ -356,38 +310,25 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
             {urlError}
           </p>
         )}
-        <p className="ww-dsettings__hint">
-          Where the app fetches that list, of the form
-          https://&lt;host&gt;/profiles/&lt;generation&gt;/current.json. Leave it blank to use
-          zk.money's. Set a URL here only once zk.money's own is gone for good and someone you trust
-          publishes a replacement.
-        </p>
+        <p className="ww-dsettings__hint">{copy.url.hint}</p>
         <div className="ww-dsettings__danger" data-testid="dsettings-fund-warning">
-          <strong>Only use a URL you are sure of.</strong> The document at that URL decides which
-          contracts the wallet sends money to, so one written by an attacker points the wallet at
-          contracts the attacker controls, and money sent to them is gone.
+          <strong>{copy.url.danger.lead}</strong> {copy.url.danger.body}
           <br />
           <br />
-          Never use a URL a stranger sent you, and treat a message saying the wallet is broken and
-          offering a URL as an attack. If zk.money is simply down, you do not need this field: the
-          app falls back to its shipped copy on its own.
+          {copy.url.danger.never}
         </div>
         {state.sources.configProfileUrl === "env" && (
           <EnvWarning name={ENV_NAMES.configProfileUrl} />
         )}
         {shipped && typedUrl && (
           <p className="ww-dsettings__hint">
-            Ignored while <strong>Shipped configuration</strong> is on, because that setting starts
-            the wallet without fetching anything.
+            {fmtNodes(copy.url.ignored, { shipped: <strong>{copy.shipped.title}</strong> })}
           </p>
         )}
       </div>
 
-      <h3>Shipped configuration</h3>
-      <p className="ww-dsettings__hint">
-        Every release carries a copy of zk.money's configuration as it was when that release was
-        built. The app falls back to that copy on its own whenever zk.money cannot be reached.
-      </p>
+      <h3>{copy.shipped.title}</h3>
+      <p className="ww-dsettings__hint">{copy.shipped.hint}</p>
       <label className="ww-dsettings__switch">
         <input
           type="checkbox"
@@ -398,20 +339,16 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
             setStatus(undefined)
           }}
         />
-        Use the shipped copy, whatever the live service says
+        {copy.shipped.toggle}
       </label>
       <p className="ww-dsettings__hint ww-dsettings__hint--warn">
-        You only need this when zk.money no longer serves its configuration. The app opens this page
-        and says so when that happens.
+        {copy.shipped.onlyWhen}
         <br />
-        If a newer release of zk.money Desktop exists, install it instead: zk.money has moved to new
-        contracts and this app is out of date.
+        {copy.shipped.newerRelease}
         <br />
-        On the shipped copy the wallet uses the contracts from{" "}
-        {baked ? formatUtcDate(baked.publishedAt) : "the release date"}. If zk.money has moved
-        since, payments may fail, deposits can land in a retired portal, and if those contracts were
-        retired for a fault your money could be at risk. Confirm through a source you trust before
-        you send money.
+        {baked
+          ? fmt(copy.shipped.risk.dated, { date: formatUtcDate(baked.publishedAt) })
+          : copy.shipped.risk.undated}
       </p>
       {state.sources.bootFromBakedProfile === "env" && (
         <EnvWarning name={ENV_NAMES.bootFromBakedProfile} />
@@ -424,13 +361,11 @@ function SettingsForm({ state, network }: { state: DesktopSettingsState; network
           disabled={busy || relaunching}
           onClick={reset}
         >
-          Reset to defaults
+          {copy.reset}
         </button>
-        <p className="ww-dsettings__hint">
-          Reset only clears the fields. Nothing changes until you save and relaunch.
-        </p>
+        <p className="ww-dsettings__hint">{copy.resetHint}</p>
         <PrimaryGradientButton
-          title="Save and relaunch"
+          title={copy.save}
           isLoading={busy}
           isDisabled={!canSave}
           onClick={() => void save()}

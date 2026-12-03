@@ -27,7 +27,7 @@ import { depositStatus } from "../../../src/ui/parts/DepositDetailModal/DepositD
 import { backupFeeStatus, backupHoldLine, backupNote } from "../../../src/ui/parts/backupFee"
 import { fmt } from "../../../src/lib/fmt"
 import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
-import modalCopy from "../../../src/ui/withdraw/WithdrawalDetailModal.copy"
+import modalCopy from "@obsidion/wallet-features/withdraw/WithdrawalDetailModal.copy"
 import { statusBadgeStyle } from "@obsidion/web-ds"
 
 const WITHDRAWAL_PHASE_LABEL = Object.fromEntries(

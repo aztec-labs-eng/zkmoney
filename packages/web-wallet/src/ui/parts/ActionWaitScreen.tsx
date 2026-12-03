@@ -32,7 +32,7 @@ export function ActionWaitScreen({
           </span>
           {action}
           <div style={{ alignSelf: "center" }}>
-            <TextLink onClick={() => navigate("/")}>{copy.back}</TextLink>
+            <TextLink onClick={() => navigate("/")}>{copy.backToWallet}</TextLink>
           </div>
         </div>
       </Card>

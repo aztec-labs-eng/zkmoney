@@ -1,6 +1,7 @@
 import { Link, useInRouterContext } from "react-router-dom"
 import brandCopy from "./brand/brand.copy"
 import { BrandTile } from "./brand/BrandTile/BrandTile"
+import copy from "./BrandLockup.copy"
 import "../shell/shell.css"
 
 /**
@@ -28,7 +29,7 @@ export function BrandLockup({ onClick, ariaLabel }: { onClick?: () => void; aria
     )
   if (!inRouter) return <div className="ww-brand">{body}</div>
   return (
-    <Link to="/" className="ww-brand" aria-label="zk.money home">
+    <Link to="/" className="ww-brand" aria-label={copy.home}>
       {body}
     </Link>
   )
