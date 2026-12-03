@@ -21,7 +21,7 @@ import type { SignupFront, SignupSession } from "./signupFlow"
 import type { SignupBackupRefusal } from "./signupTransition"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 import { backupAddFailure } from "./backupAddFailure"
-import { addBackupOverClaim, backupOverClaimOwed, claimOver } from "../registration/backupOverClaim"
+import { addBackupOverClaim, backupOverClaimOwed, claimOver } from "./backupOverClaim"
 
 /** Home's deposit step: whether a lapsed quote is being signed again, and how the last one ended. */
 export interface ActivationHomeState {

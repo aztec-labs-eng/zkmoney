@@ -19,7 +19,7 @@ import {
 import {
   backupOverClaimOwed,
   selectBackupOverClaim,
-} from "../../../src/flows/registration/backupOverClaim"
+} from "../../../src/flows/onboarding/backupOverClaim"
 
 const RIVER = { value: { handle: "river", address: "0xriver", claimedAt: 0 }, loaded: true }
 const record = {

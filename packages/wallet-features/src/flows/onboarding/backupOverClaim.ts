@@ -11,15 +11,15 @@ import { expectsEarned } from "../../registration/admission"
 import type { AskRules } from "../../registration/registrationAsk"
 import type { BackupAddChoice } from "../identity/backupPasskeyTerms"
 import { sameAddress } from "../identity/movedAccount"
-import { claimTag } from "../onboarding/oxideOnboarding"
-import type { SignupBackupFront, SignupSession } from "../onboarding/signupFlow"
-import type { SignupPasskey } from "../onboarding/signupTransition"
-import { replaceableRecord } from "./chooseOwnName"
+import { claimTag } from "./oxideOnboarding"
+import type { SignupBackupFront, SignupSession } from "./signupFlow"
+import type { SignupPasskey } from "./signupTransition"
+import { replaceableRecord } from "../registration/chooseOwnName"
 import {
   openRegistration,
   registrationTagConfirmed,
   type OpenRegistration,
-} from "./openRegistration"
+} from "../registration/openRegistration"
 
 /** The session a backup over a claim runs in. */
 export type BackupOverClaimSession = SignupSession & { account: Service<ObsidionAccount> | null }
