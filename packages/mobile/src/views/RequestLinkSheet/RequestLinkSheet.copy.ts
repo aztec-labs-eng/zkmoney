@@ -1,3 +1,4 @@
+// Proposed copy, pending review.
 /**
  * A request link's sheet's own words, where the web's pay page says nothing that means the same.
  * The rest are the pay page's, in wallet-features' RequestLandingScreen.copy. `{amount}` is dollars,
