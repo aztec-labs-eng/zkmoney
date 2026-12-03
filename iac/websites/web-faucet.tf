@@ -23,8 +23,9 @@ module "web_faucet" {
   publish             = true
   runtime_secret_arns = [module.web_faucet_secret[0].path_arn, module.web_faucet_secret[0].arn_pattern]
   env = {
-    PUBLIC_BASE_URL      = "https://${local.faucet_host}"
-    FAUCET_DRIPS_ENABLED = "true"
+    PUBLIC_BASE_URL       = "https://${local.faucet_host}"
+    FAUCET_DRIPS_ENABLED  = "true"
+    FAUCET_COOLDOWN_TABLE = aws_dynamodb_table.web_faucet_cooldown[0].name
   }
 }
 
@@ -164,4 +165,33 @@ resource "aws_route53_record" "web_faucet" {
   type    = "CNAME"
   ttl     = 300
   records = [aws_apigatewayv2_domain_name.web_faucet[0].domain_name_configuration[0].target_domain_name]
+}
+
+resource "aws_dynamodb_table" "web_faucet_cooldown" {
+  count        = local.faucet
+  name         = "obsidion-prod-web-faucet-cooldown"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "key"
+  attribute {
+    name = "key"
+    type = "S"
+  }
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+}
+
+resource "aws_iam_role_policy" "web_faucet_cooldown" {
+  count = local.faucet
+  name  = "web-faucet-cooldown"
+  role  = module.web_faucet[0].role_name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "dynamodb:PutItem"
+      Resource = aws_dynamodb_table.web_faucet_cooldown[0].arn
+    }]
+  })
 }

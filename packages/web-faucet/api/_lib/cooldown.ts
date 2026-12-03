@@ -1,3 +1,9 @@
+import {
+  DynamoDBClient,
+  TransactionCanceledException,
+  TransactWriteItemsCommand,
+} from "@aws-sdk/client-dynamodb"
+
 // Cooldown store. With Upstash Redis configured (env vars auto-injected by the
 // Vercel marketplace integration) the limit is atomic and shared across all
 // serverless instances; without it, falls back to per-instance memory (local
@@ -9,6 +15,45 @@
 export class CooldownError extends Error {
   constructor(readonly retryAfterSeconds: number) {
     super(`Please wait ${retryAfterSeconds}s before requesting again`)
+  }
+}
+
+let dynamodb: DynamoDBClient | undefined
+
+async function reserveViaDynamo(keys: string[], windowSeconds: number, now: number): Promise<void> {
+  const TableName = process.env.FAUCET_COOLDOWN_TABLE
+  if (!TableName) throw new Error("FAUCET_COOLDOWN_TABLE is required")
+  const expiresAt = now + windowSeconds * 1000
+  dynamodb ??= new DynamoDBClient({})
+  try {
+    await dynamodb.send(new TransactWriteItemsCommand({
+      TransactItems: keys.map((key) => ({
+        Put: {
+          TableName,
+          Item: {
+            key: { S: key },
+            expiresAt: { N: String(expiresAt) },
+            ttl: { N: String(Math.ceil(expiresAt / 1000)) },
+          },
+          ConditionExpression: "attribute_not_exists(#key) OR expiresAt <= :now",
+          ExpressionAttributeNames: { "#key": "key" },
+          ExpressionAttributeValues: { ":now": { N: String(now) } },
+          ReturnValuesOnConditionCheckFailure: "ALL_OLD",
+        },
+      })),
+    }))
+  } catch (error) {
+    if (!(error instanceof TransactionCanceledException)) throw error
+    const reasons = error.CancellationReasons
+    if (
+      !reasons?.length ||
+      reasons.some((r) => r.Code !== "None" && r.Code !== "ConditionalCheckFailed")
+    ) throw error
+    const remaining = reasons
+      .filter((r) => r.Code === "ConditionalCheckFailed")
+      .map((r) => Number(r.Item?.expiresAt?.N) - now)
+    if (!remaining.length || remaining.some((ms) => !Number.isFinite(ms) || ms <= 0)) throw error
+    throw new CooldownError(Math.ceil(Math.max(...remaining) / 1000))
   }
 }
 
@@ -52,11 +97,8 @@ async function reserveViaRedis(
   if (!response.ok) throw new Error(`cooldown store unavailable: HTTP ${response.status}`)
   const data = (await response.json()) as { result?: unknown; error?: string }
   if (data.error) throw new Error(`cooldown store error: ${data.error}`)
-  const sharedRequired = process.env.FAUCET_RUNTIME === "aws"
-  const remainingMs = sharedRequired ? data.result : Number(data.result)
-  if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs) || (sharedRequired && remainingMs < 0)) {
-    throw new Error("cooldown store returned a malformed result")
-  }
+  const remainingMs = Number(data.result)
+  if (!Number.isFinite(remainingMs)) throw new Error("cooldown store returned a malformed result")
   if (remainingMs > 0) throw new CooldownError(Math.ceil(remainingMs / 1000))
 }
 
@@ -82,12 +124,12 @@ export async function reserveCooldown(
   windowSeconds: number,
   now = Date.now(),
 ): Promise<void> {
-  const redis = redisConfig()
   const sharedRequired = process.env.FAUCET_RUNTIME === "aws"
-  if (sharedRequired && !redis) throw new Error("Shared cooldown store required")
   if (sharedRequired && !(windowSeconds > 0 && Number.isFinite(windowSeconds)))
     throw new Error("Positive cooldown window required")
+  if (sharedRequired) return reserveViaDynamo(keys, windowSeconds, now)
   if (windowSeconds <= 0) return
+  const redis = redisConfig()
   if (redis) return reserveViaRedis(redis, keys, windowSeconds)
   reserveInMemory(keys, windowSeconds, now)
 }
