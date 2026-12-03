@@ -1,4 +1,8 @@
-import type { PaymentRunningStep } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineContacts,
+  EngineL1Wallet,
+  PaymentRunningStep,
+} from "@obsidion/mobile-engine/protocol"
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./payment.copy.ts"
@@ -7,7 +11,7 @@ import { payeeOf, paymentFigure, reached, sheetBeat, type EnginePayment } from "
 /**
  * What iOS's Live Activity, on iOS 26 and later, and Android's notification say of a payment that
  * runs while the person is away from the app: the work, which for a send or a withdrawal names its
- * amount and payee as the pay sheet does, and for a paylink its amount,
+ * amount and payee as Wallet's card does, a saved wallet by its name, and for a paylink its amount,
  * its step, and how many of its steps are done for the bar. Once the page's work for it ended, its
  * `outcome`: `sent` once the node has it, or `failed`.
  */
@@ -26,14 +30,15 @@ const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving
 
 /**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:
- * the page's work for it ends there. None without a payment.
+ * the page's work for it ends there. None without a payment. `l1Wallets` name the saved wallets.
  */
 export function liveNotificationCopy(
   payment: EnginePayment | undefined,
+  l1Wallets?: readonly EngineL1Wallet[],
 ): LiveNotificationCopy | undefined {
   if (!payment) return undefined
   const running = RUNNING.indexOf(reached(payment) as PaymentRunningStep)
-  const payee = payeeOf(payment)
+  const payee = payeeOf(payment, l1Wallets)
   const amount = paymentFigure(payment.amount)
   const words: LiveNotificationCopy = {
     title:
@@ -56,21 +61,22 @@ export function liveNotificationCopy(
 /**
  * Tells `describe` the payment's Live Activity words each time they change, its outcome once it
  * ended, and null once the payment goes (docs/mobile/README.md, "Leaving the app"). Nothing until a
- * payment runs. Returns the stop.
+ * payment runs. `contacts` names a withdrawal's saved wallet. Returns the stop.
  */
 export function followLiveNotificationCopy(
   payment: EngineStore<EnginePayment>,
+  contacts: EngineStore<EngineContacts>,
   describe: (words: LiveNotificationCopy | null) => void,
 ): () => void {
   let told = "null"
   const update = () => {
-    const words = liveNotificationCopy(payment.get()) ?? null
+    const words = liveNotificationCopy(payment.get(), contacts.get()?.l1Wallets) ?? null
     const text = JSON.stringify(words)
     if (text === told) return
     told = text
     describe(words)
   }
-  const stop = payment.subscribe(update)
+  const stops = [payment.subscribe(update), contacts.subscribe(update)]
   update()
-  return stop
+  return () => stops.forEach((stop) => stop())
 }

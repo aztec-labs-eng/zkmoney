@@ -1,3 +1,4 @@
+import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { EngineStore } from "../engineClient/engineClient.ts"
@@ -85,6 +86,14 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     )
 })
 
+test("the Live Activity names a withdrawal's saved wallet, as Wallet's card does", () => {
+  const savings = [{ address: WITHDRAW.address.toUpperCase().replace("0X", "0x"), name: "Savings" }]
+  assert.equal(
+    liveNotificationCopy(at("proving", {}, WITHDRAW), savings)?.title,
+    "Withdrawing $25.00 to Savings",
+  )
+})
+
 test("the Live Activity hears the payment sent once the node has it, or failed where it failed", () => {
   assert.equal(liveNotificationCopy(undefined), undefined)
   for (const payment of [SENT, MINED, GAVE_UP])
@@ -114,7 +123,8 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
 test("the Live Activity hears each new step once, the outcome once, and null once the payment goes", () => {
   const payment = held<EnginePayment | undefined>(undefined)
   const told: unknown[] = []
-  const stop = followLiveNotificationCopy(payment, (words) =>
+  const contacts = held<EngineContacts | undefined>(undefined)
+  const stop = followLiveNotificationCopy(payment, contacts, (words) =>
     told.push(words ? words.outcome ?? words.subtitle : null),
   )
   assert.deepEqual(told, [])

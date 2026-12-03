@@ -30,7 +30,9 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
 // under it (docs/mobile/README.md and android.md, "Leaving the app").
 if (WalletEngine.describeWork)
-  followLiveNotificationCopy(engine.payment, (words) => WalletEngine.describeWork?.(words))
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) =>
+    WalletEngine.describeWork?.(words),
+  )
 
 // Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
 // only the phone's settings change (src/logic/payment/showingWork.ts).
