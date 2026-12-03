@@ -3,10 +3,11 @@
  * its fragment, a bearer secret, and the app holds only the id the page gave it (docs/mobile/README.md,
  * "Claiming a paylink").
  *
- * Whatever hands the app a paylink calls `claim` with the page's id: the scanner and the paste
- * field with `readScan`'s, and a link the phone opened the app with, with `openLink`'s. Root shows
- * the claim sheet over whatever shows while `get` holds a paylink. The other kinds `openLink`
- * answers go elsewhere: a `pay` link opens Send on its tag, as a scanned one does.
+ * Whatever hands the app a paylink calls `claim` with the page's id: the scanner, its paste field
+ * and the top bar's search with `readScan`'s, and a link the phone opened the app with, with
+ * `openLink`'s. Root shows the claim sheet over whatever shows while `get` holds a paylink. The
+ * other kinds `openLink` answers go elsewhere: a `pay` link opens Send on its tag, as a scanned
+ * one does.
  */
 export interface ClaimRequest {
   /** The page's id for the paylink. */
@@ -18,6 +19,8 @@ export interface ClaimRequest {
   openInBrowser?: () => void
   /** Hears the sheet go, once the page has dropped the link: closed, or replaced by a newer one. */
   onClose?: () => void
+  /** Wallet carries the link's claim: the sheet is gone, and the page keeps the link until `close`. */
+  carried?: true
 }
 
 export interface Links {
@@ -31,6 +34,11 @@ export interface Links {
   claim(request: ClaimRequest): void
   /** Closes the sheet on `id`, when it shows: the page drops the link, then `onClose` hears it. */
   close(id: string): void
+  /**
+   * Hands the claim of `id` to Wallet: the sheet goes, and the page keeps the link, since dropping
+   * it would stop the claim. `claim` shows the sheet again, and `close` drops it.
+   */
+  carry(id: string): void
 }
 
 /** The claim sheet's paylink. `closeLink` has the page drop a link the sheet no longer shows. */
@@ -55,6 +63,9 @@ export function createLinks(closeLink: (id: string) => void): Links {
     claim: show,
     close(id) {
       if (shown?.id === id) show(undefined)
+    },
+    carry(id) {
+      if (shown?.id === id && !shown.carried) show({ ...shown, carried: true })
     },
   }
 }
