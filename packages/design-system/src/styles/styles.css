@@ -352,6 +352,10 @@
 .zkm-glass-circle--bright {
   background: rgba(var(--ink-rgb), 0.2);
 }
+button.zkm-glass-circle:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 
 .zkm-glass-pill {
   display: inline-flex;

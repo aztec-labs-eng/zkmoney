@@ -7,6 +7,8 @@ export default {
   notePlaceholder: "What's it for?",
   people: "How many people, including you?",
   peopleCount: "{count} people",
+  /** Under the name field once every place a split holds is named. */
+  full: "You've reached the limit of {count} people, including you.",
   fewer: "Fewer people",
   more: "More people",
   eachPays: "Each person pays {each}, so you get back {back}.",
@@ -36,7 +38,6 @@ export default {
     empty: "Type a name or a @tag",
     self: "That's you. You're on the list already",
     already: "They're on the list already",
-    full: "You can split a bill with up to 16 people",
     long: "Use a shorter name.",
     unregistered: "That tag isn't registered",
   },

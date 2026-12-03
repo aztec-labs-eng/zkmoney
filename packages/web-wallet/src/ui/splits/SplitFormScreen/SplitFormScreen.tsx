@@ -26,7 +26,12 @@ import {
 } from "@obsidion/wallet-features/flows/payDetails/payWays"
 import { usePayWays } from "@obsidion/wallet-features/flows/payDetails/usePayWays"
 import { openSplitFlow, tokenDecimals } from "@obsidion/wallet-features/flows/splits/splitFlow"
-import { shownWays, splitFormView } from "@obsidion/wallet-features/flows/splits/splitForm"
+import {
+  atLimit,
+  listFull,
+  shownWays,
+  splitFormView,
+} from "@obsidion/wallet-features/flows/splits/splitForm"
 import { createSplit } from "@obsidion/wallet-features/flows/splits/splits"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { taggedPayerName } from "@obsidion/wallet-features/splits/splitPayer"
@@ -249,6 +254,7 @@ export function SplitFormScreen() {
     if (await flow.add(entry)) setTyped((now) => (now === was ? "" : now))
   }
   const query = typed.trim()
+  const full = listFull(s)
   const addButton = (entry: string) => (
     <button
       type="button"
@@ -260,26 +266,30 @@ export function SplitFormScreen() {
     </button>
   )
   const listed = (tag: string) => s.places.some((p) => "tag" in p.payer && p.payer.tag === tag)
-  const suggestions = query
-    ? filterContacts(contacts, query.replace(/^@/, ""))
-        .flatMap((c) =>
-          c.addressKind === "aztec-l2" && !listed(c.tag.toLowerCase()) ? [c.tag.toLowerCase()] : [],
-        )
-        .slice(0, 4)
-    : []
+  const suggestions =
+    query && !full
+      ? filterContacts(contacts, query.replace(/^@/, ""))
+          .flatMap((c) =>
+            c.addressKind === "aztec-l2" && !listed(c.tag.toLowerCase())
+              ? [c.tag.toLowerCase()]
+              : [],
+          )
+          .slice(0, 4)
+      : []
   const addRow = (
     <>
-      <div className={styles.add}>
+      <div className={styles.add} data-full={full || undefined}>
         <IconCircle name="plus" />
         <input
           className={styles.addInput}
           aria-label={copy.addPlaceholder}
           placeholder={copy.addPlaceholder}
+          disabled={full}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && void add(typed)}
         />
-        {query && addButton(typed)}
+        {query && !full && addButton(typed)}
       </div>
       {suggestions.length > 0 && (
         <div className={styles.suggestions}>
@@ -299,7 +309,11 @@ export function SplitFormScreen() {
           })}
         </div>
       )}
-      {s.refusal && <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>}
+      {full ? (
+        <span className={styles.note}>{fmt(copy.full, { count: s.places.length + 1 })}</span>
+      ) : (
+        s.refusal && <span className="ww-receive__error">{copy.refusals[s.refusal]}</span>
+      )}
     </>
   )
 
@@ -344,7 +358,12 @@ export function SplitFormScreen() {
             {fmt(copy.peopleCount, { count: s.places.length + 1 })}
           </span>
           <TopNavIconButton icon="minus" ariaLabel={copy.fewer} onClick={flow.fewer} />
-          <TopNavIconButton icon="plus" ariaLabel={copy.more} onClick={flow.more} />
+          <TopNavIconButton
+            icon="plus"
+            ariaLabel={copy.more}
+            onClick={flow.more}
+            disabled={atLimit(s)}
+          />
         </span>
       </div>
       <div className={styles.summary}>

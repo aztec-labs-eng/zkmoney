@@ -6,6 +6,7 @@ import { bestEffort, WalletError } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore, type Session } from "@obsidion/front-core/headless"
 import { fixedCents } from "../../money"
 import {
+  listFull,
   payerOf,
   shownWays,
   splitFormView,
@@ -88,7 +89,7 @@ export function openSplitFlow(
     more: () => dispatch({ type: "more" }),
     fewer: () => dispatch({ type: "fewer" }),
     async add(typed) {
-      if (state.get().checking) return false
+      if (state.get().checking || listFull(state.get())) return false
       const first = payerOf(typed, state.get(), latest().ownTag)
       if (typeof first !== "string" && "tag" in first) {
         dispatch({ type: "checking", tag: first.tag })

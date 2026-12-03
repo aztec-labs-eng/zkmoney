@@ -74,6 +74,14 @@ export type SplitScreenEvent =
 const OPEN: SplitPlace = { payer: { open: true }, amount: "" }
 const isOpen = (place: SplitPlace) => "open" in place.payer
 
+/** The split holds as many places as it can, so the counter adds no more. */
+export const atLimit = (s: Pick<SplitScreenState, "places">): boolean =>
+  s.places.length >= MAX_SPLIT_SHARES
+
+/** Every place is named and the split holds no more, so Add has nowhere to put a payer. */
+export const listFull = (s: Pick<SplitScreenState, "places">): boolean =>
+  atLimit(s) && !s.places.some(isOpen)
+
 /** A new split of `total` for `note`: the requester and one open place. */
 export const splitScreenStart = (total = "", note = ""): SplitScreenState => ({
   step: "form",
@@ -93,7 +101,7 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
     case "note":
       return { ...s, note: e.value }
     case "more":
-      return places.length < MAX_SPLIT_SHARES ? { ...s, places: [...places, OPEN] } : s
+      return atLimit(s) ? s : { ...s, places: [...places, OPEN] }
     case "fewer": {
       const last = places.at(-1)
       return places.length > 1 && last && isOpen(last) ? { ...s, places: places.slice(0, -1) } : s
@@ -101,8 +109,8 @@ export function splitScreenTransition(s: SplitScreenState, e: SplitScreenEvent):
     case "checking":
       return { ...s, checking: e.tag, refusal: undefined }
     case "add": {
+      if (listFull(s)) return { ...s, checking: undefined }
       const open = places.findIndex(isOpen)
-      if (open < 0 && places.length >= MAX_SPLIT_SHARES) return { ...s, checking: undefined }
       const added = { payer: e.payer, amount: open < 0 ? "" : places[open]!.amount }
       return {
         ...s,
@@ -232,11 +240,11 @@ export const shownWays = (s: Pick<SplitScreenState, "ways">, saved: readonly num
  * Why a name or tag isn't added: nothing typed, the requester, on the list already, too long, or a
  * tag the registry doesn't hold.
  */
-export type AddRefusal = "empty" | "self" | "already" | "full" | "long" | "unregistered"
+export type AddRefusal = "empty" | "self" | "already" | "long" | "unregistered"
 
 /**
  * Who a typed entry adds: a tag for `@tag`, else a name. Refused when it is the requester,
- * someone already on the list, past what a split holds, or a name the record can't take.
+ * someone already on the list, or a name the record can't take.
  */
 export function payerOf(
   typed: string,
@@ -245,7 +253,6 @@ export function payerOf(
 ): NamedPayer | AddRefusal {
   const value = typed.trim()
   if (!value) return "empty"
-  if (s.places.length >= MAX_SPLIT_SHARES && !s.places.some(isOpen)) return "full"
   const tag = value.startsWith("@") ? normalizeTag(value) : null
   if (tag) {
     if (tag === ownTag) return "self"

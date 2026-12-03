@@ -3,6 +3,8 @@ import { expect, it } from "vitest"
 import { MAX_SPLIT_SHARES } from "@obsidion/front-core/headless"
 import {
   amountOf,
+  atLimit,
+  listFull,
   payerOf,
   shownWays,
   splitFormView,
@@ -125,10 +127,13 @@ it("adds a tag for @tag and a name otherwise, refusing the requester and anyone 
   expect(payerOf("  ", s, "joe")).toBe("empty")
 })
 
-it("refuses a payer once every place is named and the split is full", () => {
-  let s = base
+it("is full once every place a split holds is named, and adds no payer past it", () => {
+  let s = run(base, ...Array<SplitScreenEvent>(MAX_SPLIT_SHARES).fill({ type: "more" }))
+  expect(atLimit(s)).toBe(true)
+  expect(listFull(s)).toBe(false)
   for (let i = 0; i < MAX_SPLIT_SHARES; i++) s = run(s, { type: "add", payer: { name: "p" + i } })
-  expect(payerOf("Kit", s, undefined)).toBe("full")
+  expect(listFull(s)).toBe(true)
+  expect(run(s, { type: "add", payer: { name: "Kit" } }).places).toBe(s.places)
 })
 
 it("shows every saved way until one is switched off, and only ways still saved", () => {

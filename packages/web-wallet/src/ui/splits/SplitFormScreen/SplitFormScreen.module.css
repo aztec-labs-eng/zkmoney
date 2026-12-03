@@ -84,6 +84,9 @@
 .addInput:focus {
   outline: none;
 }
+.add[data-full] {
+  opacity: 0.5;
+}
 .suggestions {
   display: flex;
   flex-direction: column;
