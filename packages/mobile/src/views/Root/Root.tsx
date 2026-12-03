@@ -654,6 +654,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
+        onPaylink={(id) => links.claim({ id })}
         onPay={pay}
         onRequest={openRequest}
         onDetail={openDetail}
