@@ -3,7 +3,6 @@ import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec-labs/stdlib/abi"
 import { describe, expect, it } from "vitest"
 import type { ContractService } from "@obsidion/contracts"
-import { CLAIM_FPC_MAX_FEE_PER_GAS } from "@obsidion/core/constants"
 
 import {
   CLAIM_FPC_POLICY_DEPTH,
@@ -20,7 +19,10 @@ import {
   railByName,
   serializeClaimFpcPolicyManifest,
 } from "../../../src/feePaymentMethod/claimFpc/claimSponsoredCall.js"
-import { loadClaimFpcPolicy } from "../../../src/services/claimFpc/claimSponsor.js"
+import {
+  loadClaimFpcMaxFeePerGas,
+  loadClaimFpcPolicy,
+} from "../../../src/services/claimFpc/claimSponsor.js"
 import { buildSponsoredCallBatch } from "../../../src/feePaymentMethod/claimFpc/sponsoredCall.js"
 
 const entries = [
@@ -130,10 +132,10 @@ describe("ClaimFPC Merkle policy", () => {
     await expect(parseClaimFpcPolicyManifest(manifest)).resolves.toEqual(await expectedRails())
   })
 
-  it("prices a manifest from before the fee field at the core default", async () => {
+  it("prices a manifest from before the fee field at 1e13, the one fee those FPCs were configured at", async () => {
     const { maxFeePerGas: _fee, ...legacy } = await twoRailManifest()
     await expect(parseClaimFpcPolicyManifest(legacy)).resolves.toEqual(
-      await expectedRails(CLAIM_FPC_MAX_FEE_PER_GAS),
+      await expectedRails(10n ** 13n),
     )
   })
 
@@ -234,6 +236,15 @@ describe("ClaimFPC Merkle policy", () => {
       rail: (await expectedRails())[1],
       fpcAddress,
     })
+  })
+
+  it("reads the current FPC's fee from the parse that prices its batches, and none without a manifest", async () => {
+    const recordWith = (policyManifest: unknown) =>
+      ({
+        getContractRecord: async () => ({ meta: { policyManifest }, address: undefined }),
+      } as unknown as ContractService)
+    await expect(loadClaimFpcMaxFeePerGas(recordWith(await twoRailManifest()))).resolves.toBe(FEE)
+    await expect(loadClaimFpcMaxFeePerGas(recordWith(undefined))).rejects.toThrow("missing")
   })
 
   it("changes the root when any policy field changes", async () => {

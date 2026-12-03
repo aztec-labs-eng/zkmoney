@@ -39,6 +39,8 @@ export interface FpcRefuelTarget {
 export interface RefuelDeposit {
   amount: bigint
   leafIndex: bigint
+  /** The FPC's fee-per-gas, read with its claim secret: what the claim's `refuel` send declares. */
+  maxFeesPerGas: GasFees
 }
 
 /** An FPC's refuel reads and its `refuel` send: its caller picks the deposit, and when. */
@@ -97,7 +99,6 @@ export class FpcRefuelService {
     await ensureContractRegisteredInPXE(this.wallet.pxe, this.wallet.node, fpc.address, () =>
       Promise.resolve(fpc.artifact),
     )
-    const { maxFeesPerGas } = await this.refuelConfig(fpc)
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
     const requested = await contract.methods.refuel!(deposit.amount, deposit.leafIndex).request()
     // Declare the FPC as feePayer (it set_as_fee_payer()s in-circuit) so no wallet default
@@ -111,7 +112,7 @@ export class FpcRefuelService {
     )
     await this.wallet.sendTx(payload, {
       from: NO_FROM,
-      fee: claimFpcRefuelFee(maxFeesPerGas),
+      fee: claimFpcRefuelFee(deposit.maxFeesPerGas),
       wait: NO_WAIT,
     })
     log.info(`refuel submitted: ${deposit.amount} fee juice (leaf ${deposit.leafIndex})`)

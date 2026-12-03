@@ -257,6 +257,7 @@ export function testPage(
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
+  const contractService = never("contractService")
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
@@ -355,7 +356,7 @@ export function testPage(
     wagmi: testWagmi,
     l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,
-    contractService: never("contractService"),
+    contractService,
     manifestGate: never("manifestGate"),
     capacity: depositCapacityRegistry(
       {
@@ -385,6 +386,7 @@ export function testPage(
       query,
       { network: config.network, publicClient: () => l1PublicClient(config) },
       wallet.wallet,
+      contractService,
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),

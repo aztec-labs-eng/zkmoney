@@ -257,13 +257,13 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
       // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
-      const { claimSecret } = await service.refuelConfig(target)
+      const { claimSecret, maxFeesPerGas } = await service.refuelConfig(target)
       const [nullifier] = await service.claimNullifiers(claimSecret, [messageHash])
       expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
       // The refuel send itself is NO_WAIT.
-      await service.refuel(target, { amount, leafIndex })
+      await service.refuel(target, { amount, leafIndex, maxFeesPerGas })
 
       let after = before
       const deadline = Date.now() + 120_000

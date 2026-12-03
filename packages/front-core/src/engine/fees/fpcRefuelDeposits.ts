@@ -83,7 +83,11 @@ export class FpcRefuelDeposits {
       return { cursor: next }
     }
     return {
-      deposit: { amount: candidate.amount, leafIndex: candidate.leafIndex },
+      deposit: {
+        amount: candidate.amount,
+        leafIndex: candidate.leafIndex,
+        maxFeesPerGas: candidate.maxFeesPerGas,
+      },
       cursor: next,
     }
   }
@@ -136,6 +140,7 @@ export class FpcRefuelDeposits {
       blockNumber,
       amount: args.amount,
       leafIndex: args.index,
+      maxFeesPerGas,
       messageHash: messageHashes[i]!,
       nullifier: nullifiers[i]!,
     }))

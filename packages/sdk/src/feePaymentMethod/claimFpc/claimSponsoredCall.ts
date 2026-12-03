@@ -101,7 +101,7 @@ export interface ClaimFpcPolicyManifest {
   version: typeof CLAIM_FPC_POLICY_VERSION
   depth: typeof CLAIM_FPC_POLICY_DEPTH
   /** The fee-per-gas the FPC sponsors at, as a decimal string. A manifest published before the deploy
-   * target set it has none, and its FPC sponsors at the core default. */
+   * target set it has none, and its FPC sponsors at 1e13. */
   maxFeePerGas?: string
   rails: Array<{
     name: string
@@ -378,10 +378,16 @@ export function serializeClaimFpcPolicyManifest(
   }
 }
 
+/**
+ * The fee-per-gas of every ClaimFPC whose policy manifest predates `maxFeePerGas`. It describes
+ * manifests already published, so it stays fixed whatever the deploy default becomes.
+ */
+const CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS = 10n ** 13n
+
 /** The fee-per-gas a published policy manifest's FPC sponsors at. */
-export function claimFpcPolicyManifestMaxFeePerGas(raw: unknown): bigint {
-  const fee = (raw as Partial<ClaimFpcPolicyManifest> | undefined)?.maxFeePerGas
-  if (fee === undefined) return CLAIM_FPC_MAX_FEE_PER_GAS
+function manifestMaxFeePerGas(manifest: Partial<ClaimFpcPolicyManifest>): bigint {
+  const fee = manifest.maxFeePerGas
+  if (fee === undefined) return CLAIM_FPC_LEGACY_MAX_FEE_PER_GAS
   if (typeof fee !== "string" || !/^[1-9][0-9]*$/.test(fee)) {
     throw new Error(`invalid ClaimFPC policy maxFeePerGas ${String(fee)}`)
   }
@@ -417,7 +423,7 @@ export async function parseClaimFpcPolicyManifest(raw: unknown): Promise<ClaimFp
     )
   }
 
-  const maxFeePerGas = claimFpcPolicyManifestMaxFeePerGas(manifest)
+  const maxFeePerGas = manifestMaxFeePerGas(manifest)
 
   const names = new Set<string>()
   const rails: ClaimFpcRailPolicy[] = []

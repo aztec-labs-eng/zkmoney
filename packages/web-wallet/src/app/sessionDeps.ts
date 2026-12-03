@@ -407,6 +407,7 @@ export function openPage(
       query,
       { network: config.network, publicClient: () => l1PublicClient(config) },
       wallet,
+      contractService,
     ),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),
