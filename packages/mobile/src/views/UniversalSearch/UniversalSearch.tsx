@@ -83,8 +83,6 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Send with a tag in its search, as a pasted pay link asks. */
   onSend(tag: string): void
-  /** Opens the claim sheet on a pasted paylink, which the page holds as `id`. */
-  onPaylink(id: string): void
   /** Opens the pay sheet for a typed send, to a tag or a saved wallet. */
   onPay(to: PayTo): void
   /** Opens Receive for a typed request, with its amount. */
@@ -105,7 +103,6 @@ export function UniversalSearch({
   ownTag,
   onOpen,
   onSend,
-  onPaylink,
   onPay,
   onRequest,
   onDetail,
@@ -184,7 +181,6 @@ export function UniversalSearch({
   const go = (next: ScanNext) => {
     if (next.kind === "send") leave(() => onSend(next.tag))
     else if (next.kind === "contact") leave(() => onOpen(next.contact))
-    else if (next.kind === "paylink") leave(() => onPaylink(next.id))
   }
   const withdraw = (l1Wallet: EngineL1Wallet) => {
     if (!intent) return
@@ -198,7 +194,7 @@ export function UniversalSearch({
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
     else if (lookup.kind === "looking-up") return
     else if (l1Wallet) withdraw(l1Wallet)
-    else if (scanned) go(scanned)
+    else if (scanned?.kind === "send" || scanned?.kind === "contact") go(scanned)
   }
 
   const results = (
@@ -464,8 +460,6 @@ function LinkRow({ next, onGo }: { next: ScanNext; onGo(next: ScanNext): void })
       )
     case "contact":
       return <ContactItem contact={next.contact} onPress={() => onGo(next)} />
-    case "paylink":
-      return <IntentRow icon="link" title={searchCopy.paylink} onPress={() => onGo(next)} />
     case "missing":
       return (
         <ListRow
