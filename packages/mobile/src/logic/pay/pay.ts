@@ -180,3 +180,14 @@ export function afterPay(
   const { url } = reply.value as { url: string }
   return { outcome: { kind: "link", url, asks: request.method === "createRequestLink" } }
 }
+
+/**
+ * Where a request's reply leaves its sheet: closed once the contact has the request, else on the
+ * form again, saying what went wrong. A request the sheet stopped as it closed says nothing.
+ */
+export function afterAsk(
+  reply: EngineReply<"requestFromContact">,
+): "sent" | { failure?: EngineFailure } {
+  if (reply.ok) return "sent"
+  return reply.failure.code === "aborted" ? {} : { failure: reply.failure }
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  afterAsk,
   afterFindTag,
   afterPay,
   amountProblem,
@@ -84,6 +85,22 @@ test("a request to a contact asks for an amount above zero, with its note trimme
   })
   for (const amount of ["", "0", "0.00", "1.234", "ten"]) {
     assert.equal(contactRequest({ amount, note: "" }, "alice"), undefined, `"${amount}"`)
+  }
+})
+
+test("a request's reply closes its sheet once the contact has it, and else says what went wrong", () => {
+  assert.equal(afterAsk({ ok: true, value: null }), "sent")
+  assert.deepEqual(afterAsk({ ok: false, failure: { code: "contact.cannotReceive" } }), {
+    failure: { code: "contact.cannotReceive" },
+  })
+  // The sheet stopped it as it closed: nothing is left to say.
+  assert.deepEqual(afterAsk({ ok: false, failure: { code: "aborted" } }), {})
+})
+
+test("a mistyped amount is never over the balance, so the amount step says one or the other", () => {
+  for (const amount of ["five", "1.234", "12.5.0", "99999999.999", "$3"]) {
+    assert.ok(amountProblem(amount), amount)
+    assert.equal(checkAmount(amount, BALANCE), "invalid", amount)
   }
 })
 

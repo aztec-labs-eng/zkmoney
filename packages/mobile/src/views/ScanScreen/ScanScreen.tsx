@@ -10,16 +10,20 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Button,
   Field,
   GradientSpinner,
+  haptic,
+  PinnedHead,
   ScreenHeader,
   space,
   Text,
   themedStyles,
+  useHeadInset,
   usePageSides,
   Viewfinder,
 } from "@obsidion/mobile-ds"
@@ -60,6 +64,8 @@ export function ScanScreen({
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
+  const scrollView = useRef<ScrollViewInstance>(null)
+  const [headInset, onHeadInset] = useHeadInset()
   const [permission, ask, recheck] = useCameraPermissions()
   const [broken, setBroken] = useState(false)
   const [shown, setShown] = useState<Shown>({ kind: "scanning" })
@@ -78,6 +84,15 @@ export function ScanScreen({
     return () => listener.remove()
   }, [recheck])
 
+  // A reading that ends after the scanner closed plays nothing.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
   // The camera reports a code many times a second: one reading at a time.
   const reading = useRef(false)
   const read = async (scanned: string) => {
@@ -89,8 +104,16 @@ export function ScanScreen({
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
     else if (next.kind === "paylink" || next.kind === "request") onLink(next)
-    else if (next.kind === "missing") setShown(next)
-    else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
+    else {
+      if (mounted.current) haptic("failure")
+      if (next.kind === "missing") setShown(next)
+      else setShown({ kind: "problem", message: copy.problem[next.problem], failure: next.failure })
+    }
+  }
+  // The camera's catch, not a pasted code's: the person holds the phone up and can stop.
+  const scanned = (data: string) => {
+    if (!reading.current) haptic("caught")
+    void read(data)
   }
   const submit = (value: string) => {
     if (value.trim()) void read(value)
@@ -161,53 +184,56 @@ export function ScanScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.screen}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.body,
-            {
-              paddingTop: insets.top + space[16],
-              paddingBottom: insets.bottom + space[16],
-              paddingLeft: sides.left,
-              paddingRight: sides.right,
-            },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <ScreenHeader title={copy.title} backLabel={copy.close} onBack={onClose} closes />
-          <Viewfinder corners={scanning} cover={cover}>
-            {step === "live" && (
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                active={scanning}
-                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                onBarcodeScanned={scanning ? ({ data }) => void read(data) : undefined}
-                onMountError={() => setBroken(true)}
-              />
+        <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
+          <ScrollView
+            ref={scrollView}
+            contentContainerStyle={[
+              styles.body,
+              {
+                paddingTop: insets.top + headInset,
+                paddingBottom: insets.bottom + space[16],
+                paddingLeft: sides.left,
+                paddingRight: sides.right,
+              },
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <ScreenHeader title={copy.title} backLabel={copy.close} onBack={onClose} closes />
+            <Viewfinder corners={scanning} cover={cover}>
+              {step === "live" && (
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  active={scanning}
+                  barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                  onBarcodeScanned={scanning ? ({ data }) => scanned(data) : undefined}
+                  onMountError={() => setBroken(true)}
+                />
+              )}
+            </Viewfinder>
+            {scanning && (
+              <Text tone="secondary" align="center">
+                {copy.hint}
+              </Text>
             )}
-          </Viewfinder>
-          {scanning && (
-            <Text tone="secondary" align="center">
-              {copy.hint}
-            </Text>
-          )}
-          <View style={styles.paste}>
-            <Field
-              label={copy.paste.label}
-              placeholder={copy.paste.placeholder}
-              value={text}
-              onChangeText={setText}
-              onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
-              autoCapitalize="none"
-            />
-            <Button
-              buttonStyle="secondary"
-              title={copy.paste.submit}
-              isDisabled={!text.trim() || shown.kind === "reading"}
-              onPress={() => submit(text)}
-            />
-          </View>
-        </ScrollView>
+            <View style={styles.paste}>
+              <Field
+                label={copy.paste.label}
+                placeholder={copy.paste.placeholder}
+                value={text}
+                onChangeText={setText}
+                onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
+                autoCapitalize="none"
+              />
+              <Button
+                buttonStyle="secondary"
+                title={copy.paste.submit}
+                isDisabled={!text.trim() || shown.kind === "reading"}
+                onPress={() => submit(text)}
+              />
+            </View>
+          </ScrollView>
+        </PinnedHead>
       </KeyboardAvoidingView>
     </Modal>
   )

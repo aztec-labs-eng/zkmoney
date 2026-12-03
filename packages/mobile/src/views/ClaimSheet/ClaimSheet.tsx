@@ -11,6 +11,7 @@ import {
   size,
   space,
   Text,
+  useHaptic,
 } from "@obsidion/mobile-ds"
 import { exactDollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
@@ -43,7 +44,13 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
   const view = read?.id === request.id ? read : undefined
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   /** The sheet's last Claim, for the link it asked about: a reply for another link changes nothing. */
-  const [asked, setAsked] = useState<{ id: string; asking: boolean; refusal?: EngineFailure }>()
+  const [asked, setAsked] = useState<{
+    id: string
+    /** When the person tapped Claim, so each Claim's outcome plays its haptic once. */
+    at: number
+    asking: boolean
+    refusal?: EngineFailure
+  }>()
   const mine = asked?.id === request.id ? asked : undefined
   const [now, tick] = useReducer(() => Date.now(), Date.now())
   const step = claimStep(view, {
@@ -53,6 +60,10 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
   const waiting = step.kind === "waiting"
+  // How the sheet's own Claim ended, once for each tap. A closed passkey sheet is no failure.
+  const outcome =
+    step.kind === "received" ? "success" : step.kind === "failed" ? "failure" : undefined
+  useHaptic(mine && outcome && `${outcome}:${mine.at}`, outcome)
   useEffect(() => {
     if (!waiting) return
     tick()
@@ -63,10 +74,13 @@ export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, on
 
   const claim = async () => {
     const { id } = request
-    setAsked({ id, asking: true })
+    const at = Date.now()
+    setAsked({ id, at, asking: true })
     const reply = await engine.requestSigned("claimPaylink", { id })
     setAsked((now) =>
-      now?.id === id ? { id, asking: false, ...(!reply.ok && { refusal: reply.failure }) } : now,
+      now?.id === id
+        ? { id, at: now.at, asking: false, ...(!reply.ok && { refusal: reply.failure }) }
+        : now,
     )
   }
 
