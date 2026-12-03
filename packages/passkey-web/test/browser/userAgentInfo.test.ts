@@ -5,7 +5,6 @@ import {
   MACOS_SYNCED_COPY_FLOORS,
   atLeast,
   currentUserAgentInfo,
-  currentUserAgentInfoSoon,
   iosBelowFloor,
   macosGivesApplePrf,
   macosSyncedCopyReadsRight,
@@ -26,11 +25,11 @@ const cases: [string, string, ReturnType<typeof parseUserAgent>][] = [
     },
   ],
   [
-    "Safari 26 on iOS reports 18.6",
+    "Safari 26 on iOS sends 18_6 and is read from its own version",
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
     {
       osFamily: "ios",
-      osVersionReported: "18.6",
+      osVersionReported: "26.0",
       browserFamily: "safari",
       browserVersionReported: "26.0",
     },
@@ -175,8 +174,38 @@ describe("parseUserAgent", () => {
     const iphone =
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
     const info = parseUserAgent({ userAgent: iphone, userAgentData: { platformVersion: "18.6.0" } })
-    expect(info.osVersionReported).toBe("18.6")
+    expect(info.osVersionReported).toBe("26.0")
     expect(info.osVersionFromHints).toBeUndefined()
+  })
+})
+
+describe("parseUserAgent on Safari for iOS 26 and later", () => {
+  const iphone = (os: string, version: string, extra = "") =>
+    `Mozilla/5.0 (iPhone; CPU iPhone OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${extra}Version/${version} Mobile/15E148 Safari/604.1`
+  const ipad = (os: string, version: string) =>
+    `Mozilla/5.0 (iPad; CPU OS ${os} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Mobile/15E148 Safari/604.1`
+  const osOf = (userAgent: string) => parseUserAgent({ userAgent }).osVersionReported
+
+  it("reads iOS 27.3 from Safari's version, past the frozen 18_7 an iPhone and an iPad send", () => {
+    expect(osOf(iphone("18_7", "27.3"))).toBe("27.3")
+    expect(osOf(ipad("18_7", "27.3"))).toBe("27.3")
+  })
+
+  it("reads iOS 26 from Safari's version, past the 18_6 it sends", () => {
+    expect(osOf(iphone("18_6", "26.0"))).toBe("26.0")
+    expect(osOf(ipad("18_6", "26.1"))).toBe("26.1")
+  })
+
+  it("keeps the OS token through iOS 18, whatever Safari's version says", () => {
+    expect(osOf(iphone("18_3", "18.3"))).toBe("18.3")
+    expect(osOf(iphone("17_5", "17.5"))).toBe("17.5")
+    expect(osOf(ipad("16_7_10", "16.6"))).toBe("16.7.10")
+  })
+
+  it("keeps the OS token for Chrome, Firefox and Edge, whose Version token copies a Safari's", () => {
+    expect(osOf(iphone("18_7", "27.3", "CriOS/141.0.7390.96 "))).toBe("18.7")
+    expect(osOf(iphone("18_7", "27.3", "FxiOS/150.0 "))).toBe("18.7")
+    expect(osOf(iphone("18_7", "27.3", "EdgiOS/141.0.3537.71 "))).toBe("18.7")
   })
 })
 
@@ -334,93 +363,6 @@ describe("currentUserAgentInfo", () => {
     expect(info.osVersionReported).toBe("10.15.7")
     expect(info.osVersionFromHints).toBeUndefined()
     expect(info.architectureReported).toBeUndefined()
-  })
-})
-
-describe("currentUserAgentInfoSoon", () => {
-  const CHROME_MAC =
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
-
-  afterEach(() => {
-    vi.useRealTimers()
-    vi.unstubAllGlobals()
-  })
-
-  it("takes the hints when they settle, and leaves no timer behind", async () => {
-    vi.useFakeTimers()
-    vi.stubGlobal("navigator", {
-      userAgent: CHROME_MAC,
-      userAgentData: {
-        platform: "macOS",
-        brands: [],
-        getHighEntropyValues: vi.fn().mockResolvedValue({ platformVersion: "26.4.1" }),
-      },
-    })
-    const info = await currentUserAgentInfoSoon()
-    expect(info).toMatchObject({ osVersionReported: "26.4.1", osVersionFromHints: true })
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it("falls back to the user-agent string when the hints never settle", async () => {
-    vi.useFakeTimers()
-    vi.stubGlobal("navigator", {
-      userAgent: CHROME_MAC,
-      userAgentData: {
-        platform: "macOS",
-        brands: [],
-        getHighEntropyValues: () => new Promise(() => {}),
-      },
-    })
-    const reading = currentUserAgentInfoSoon()
-    await vi.advanceTimersByTimeAsync(1000)
-    const info = await reading
-    expect(info).toMatchObject({ osFamily: "macos", osVersionReported: "10.15.7" })
-    expect(info.osVersionFromHints).toBeUndefined()
-  })
-
-  it("keeps the fallback when the hints settle late, however they settle", async () => {
-    for (const late of ["resolve", "reject"] as const) {
-      vi.useFakeTimers()
-      let settle!: () => void
-      vi.stubGlobal("navigator", {
-        userAgent: CHROME_MAC,
-        userAgentData: {
-          platform: "macOS",
-          brands: [],
-          getHighEntropyValues: () =>
-            new Promise((resolve, reject) => {
-              settle =
-                late === "resolve"
-                  ? () => resolve({ platformVersion: "26.4.1" })
-                  : () => reject(new Error("late"))
-            }),
-        },
-      })
-      const reading = currentUserAgentInfoSoon()
-      await vi.advanceTimersByTimeAsync(1000)
-      settle()
-      await vi.advanceTimersByTimeAsync(0)
-      const info = await reading
-      expect(info.osVersionReported).toBe("10.15.7")
-      expect(info.osVersionFromHints).toBeUndefined()
-      expect(vi.getTimerCount()).toBe(0)
-      vi.useRealTimers()
-      vi.unstubAllGlobals()
-    }
-  })
-
-  it("falls back to the user-agent string when the hints read throws, and leaves no timer behind", async () => {
-    vi.useFakeTimers()
-    vi.stubGlobal("navigator", {
-      userAgent: CHROME_MAC,
-      get userAgentData() {
-        throw new Error("no hints")
-      },
-    })
-    const info = await currentUserAgentInfoSoon()
-    expect(info).toMatchObject({ osFamily: "macos", osVersionReported: "10.15.7" })
-    expect(info.osVersionFromHints).toBeUndefined()
-    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

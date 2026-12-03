@@ -35,6 +35,8 @@ SIPA pins, or the fee prices requires deployment and funding of a new instance. 
 [ClaimFPC contract overview and storage](../../packages/contracts/contracts/fee_paying/claim_fpc/src/main.nr#L44)
 and [ClaimFPC config](../../packages/contracts/contracts/fee_paying/claim_fpc/src/config.nr#L83).
 
+A new instance needs a new address. Three inputs fix it: the class ID, the configure-password hash and a salt. zk.money keeps them for each bridge in the bridge's ClaimFPC seed, `packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/<bridge>.json`. The periphery derives the address from that seed and binds the bridge's FPC funder to it, so a new salt also deploys a new funder and the withdrawal executors that pay it. The fee price is the deploy target's `claimFpcMaxFeePerGas` ([targets](../../targets/README.md)), `CLAIM_FPC_MAX_FEE_PER_GAS` (1e13) when the target sets none. The deploy publishes it in the policy manifest, and a sponsored batch declares it as its fee-per-gas. The node refuses a batch while the FPC holds less than the batch's declared gas times that price, so a higher price needs a better-funded FPC.
+
 ### 1.1 Rails
 
 A **rail** is one sponsorship offer of a deployment: a gate that admits users, a Merkle policy

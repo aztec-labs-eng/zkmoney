@@ -21,7 +21,7 @@ import {
   SET_UNREAD,
   STORED_ADDRESS_MISMATCH,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { failureCode, type FailureCode } from "../../failureCode"
 import { fmt } from "../../fmt"
 import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import { isCommittedFailure } from "../identity/passkeyAccount"
@@ -94,6 +94,7 @@ export const refusalOf = (
   name: e.name,
   message: platform.errors.message(e),
   extensionAdvice: extensionAdviceFor(platform, e),
+  cause: e,
   ...extra,
 })
 
@@ -192,7 +193,7 @@ export function pinnedMiss(
   platform: SettlePlatform,
   result: Unknown,
   { tag, l2Address, moreKeys }: { tag: string; l2Address: string; moreKeys?: boolean },
-): { code: string; refusal: Refusal } {
+): { code: FailureCode; refusal: Refusal } {
   if (result.storedAddressMismatch && result.verdict)
     return {
       code: BY_TAG_FAILURE_CODES.PASSKEY_KEY_MISMATCH,
@@ -229,7 +230,7 @@ export function classifyEntryFailure(
   e: unknown,
   kind: SignInKind,
   tag: string,
-): { refusal?: Refusal; code?: string; reported?: boolean } {
+): { refusal?: Refusal; code?: FailureCode | null; reported?: boolean } {
   const { passkey, authErrors } = platform
   const pinned = kind === "pinned"
   const unusable = kind === "probe" ? undefined : passkey.inAppRefusal(e)
@@ -239,19 +240,22 @@ export function classifyEntryFailure(
       refusal: unusable
         ? { ...unusable, cause: e }
         : pinned
-        ? { name: PASSKEY_NOT_ON_DEVICE, message: fmt(copy.notOnDevice, { tag }) }
-        : { name: PASSKEY_NOT_OFFERED, message: copy.notOffered },
+        ? { name: PASSKEY_NOT_ON_DEVICE, message: fmt(copy.notOnDevice, { tag }), cause: e }
+        : { name: PASSKEY_NOT_OFFERED, message: copy.notOffered, cause: e },
     }
   // A record this browser holds no longer reproduces from this passkey: its verdict picks the copy.
   if (e instanceof StoredAddressMismatchError)
     return {
       code: failureCode(e),
-      refusal: mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+      refusal: {
+        ...mismatchCard(platform, authErrors.mismatchVerdict(e), authErrors.observed(e)),
+        cause: e,
+      },
     }
   if (e instanceof Error && e.name === "PasskeyMismatchError")
     return {
       code: BY_TAG_FAILURE_CODES.wrongCredential,
-      refusal: { name: e.name, message: platform.errors.message(e) },
+      refusal: { name: e.name, message: platform.errors.message(e), cause: e },
     }
   // A backup record's envelope did not open, or the account holds more keys than the sign-in
   // could read: the wallet's own cards, as the policy's are.
@@ -268,10 +272,10 @@ export function classifyEntryFailure(
   if (isCommittedFailure(e))
     return {
       reported: true,
-      refusal: { name: "error", message: copy.network, probeCommitted: true },
+      refusal: { name: "error", message: copy.network, probeCommitted: true, cause: e },
     }
   if (kind === "probe") return { code: failureCode(e) }
   if (unusable) return { code: failureCode(e), refusal: { ...unusable, cause: e } }
   // Reported, but the user stays: /claim would mint a second account for someone who has one.
-  return { reported: true, refusal: { name: "error", message: copy.network } }
+  return { reported: true, refusal: { name: "error", message: copy.network, cause: e } }
 }

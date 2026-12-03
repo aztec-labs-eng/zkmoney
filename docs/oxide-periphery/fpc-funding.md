@@ -31,4 +31,4 @@ The funder is pinned to one rollup version. When that rollup is no longer canoni
 
 ## Claiming on L2
 
-The deposit uses the public constant secret, so anyone can claim it on L2, and the claim can only credit the FPC. The FPC address is counterfactual, and the deploy derives it from the bridge seed. The funder binds the address, so a new FPC address needs a new funder.
+The deposit uses the public constant secret, so anyone can claim it on L2, and the claim can only credit the FPC. The FPC address is counterfactual, and the deploy derives it from the bridge's ClaimFPC seed (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`). The funder binds the address, so a new FPC address needs a new funder.

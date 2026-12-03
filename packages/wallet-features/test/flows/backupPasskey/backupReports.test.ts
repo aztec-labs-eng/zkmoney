@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import {
   createBackupFunnel,
+  createOperations,
   memoryBackend,
   openDatabase,
   startRuntime,
@@ -22,7 +23,10 @@ describe("backupReports", () => {
     await rotations.put(signedRecord("signed", { updatedAt: 2 }))
 
     const runtime = sessions(startRuntime)
-    runtime.tasks.push(backupReports({ rotations, funnel: createBackupFunnel({ db }), telemetry }))
+    const operations = createOperations({ db, now: () => 0 })
+    runtime.tasks.push(
+      backupReports({ rotations, operations, funnel: createBackupFunnel({ db }), telemetry }),
+    )
     runtime.start()
     await expect.poll(phases).toEqual([["backup_rotation_phase", "signed"]])
 
