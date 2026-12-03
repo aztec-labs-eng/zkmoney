@@ -781,9 +781,8 @@ async function createSponsoredLinkFlow(
   const masterSecret = await stores.auth.getSecretKey()
   if (!masterSecret) throw new WalletError("account.locked", "no master secret to create a paylink")
 
-  // Anchor the windows AFTER the passkey ceremony — a slow approval must not eat the grace
-  // period the creator is promised. Proving/inclusion delay still shortens it, but that is
-  // machine time, not a human wait.
+  // Read chain time before the deposit is signed and sent: the deposit lands at or after it, so a
+  // `from_claimable` of `chainNow` is open in any block that holds the note.
   const chainNow = BigInt(await latestChainSeconds(deps.wallet.node))
   // The escrow address derives from the `(day, n, flavor)` nonce, not the deposit params, so a
   // block-quantised claim window is collision-free.

@@ -348,11 +348,13 @@ export const DEFAULT_DECIMALS = 18
 export const SECONDS_IN_A_DAY = 86400n
 
 /**
- * Seconds after deposit before a paylink becomes claimable. Create sites pass
- * `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable immediately. The
- * creator's refund window is independent of this and opens at creation.
+ * Seconds past the chain time a create reads before signing until a paylink becomes claimable.
+ * Create sites pass `chainNow + PAYLINK_GRACE_PERIOD_SECONDS` as `from_claimable`. `0` = claimable
+ * at once: the deposit lands at or after `chainNow`, so any block that holds the note is at or past
+ * it. The wallet still holds its claim offer a short margin past `from_claimable`. The creator's
+ * refund window is independent of this and opens at creation.
  */
-export const PAYLINK_GRACE_PERIOD_SECONDS = 100n
+export const PAYLINK_GRACE_PERIOD_SECONDS = 0n
 
 /**
  * Seconds before `refundable_until` at which the wallet stops offering Cancel. The refund tx expires
