@@ -426,9 +426,12 @@ export function WithdrawFlow({
     { chainId: l1ChainId, name: chainsCopy.ethereum },
     ...ctx.routes.map(({ chain }) => ({ chainId: chain.chainId, name: chain.name })),
   ]
+  const outLabel = (id: number, symbol: string) =>
+    ctx.routes.find((r) => r.chain.chainId === id)?.tokens.find((t) => t.symbol === symbol)?.label
   const coinsOn = (id: number): Coin[] =>
     v.offered(id).map((symbol) => ({
       symbol,
+      label: outLabel(id, symbol),
       name: tokenName(symbol),
       icon: <CoinIcon token={{ icon: receiveAssetIcon(symbol) }} size={32} />,
       // Only the connected wallet's balances: a typed or saved address is not read.

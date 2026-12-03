@@ -42,6 +42,7 @@ import { groupedCents } from "../../groupedCents"
 /** A token a bridge chain carries in: its contract, else the chain's gas token. */
 export interface OriginToken {
   symbol: string
+  label?: string
   address?: string
   comingSoon?: boolean
 }
@@ -71,6 +72,9 @@ export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
   chain: C
   tokens: OriginToken[]
 }
+
+/** What a bridge token is shown as: its label, else its symbol. */
+export const tokenLabel = (token: { symbol: string; label?: string }) => token.label ?? token.symbol
 
 /** The token's contract; a chain's gas token is the zero address, as Across takes it. */
 export const tokenAddress = (token: OriginToken): Address =>
@@ -342,6 +346,7 @@ export function bridgeRefusedFee({
   outDecimals,
   rate,
   symbol,
+  label,
   depositFee,
 }: {
   refused: { amount: bigint; fee: bigint } | undefined
@@ -355,6 +360,7 @@ export function bridgeRefusedFee({
   /** The last quote, for its rate into the landing coin. */
   rate?: BridgeInQuote
   symbol: string
+  label?: string
   /** The deposit fee, decimal in the landing coin, a dollar coin. */
   depositFee: string
 }): string | undefined {
@@ -364,7 +370,7 @@ export function bridgeRefusedFee({
   if (exactOutput) return whole(formatUnits(share(output ?? typed), outDecimals))
   if (dollars) return whole(formatUnits(share(typed), inDecimals))
   const usd = rate && bridgeUsdValue(rate, share(typed), outDecimals)
-  return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol)
+  return usd !== undefined ? whole(usd) : coinFigure(share(typed), inDecimals, symbol, label)
 }
 
 /** Where bridging opens: the profile's first chain that is not the L1. */

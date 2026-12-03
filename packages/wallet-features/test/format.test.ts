@@ -108,4 +108,8 @@ describe("coinFigure", () => {
   it("shows a coin with fewer decimals than its display places exactly", () => {
     expect(shown("1.5", 1, "ETH")).toBe("1.5")
   })
+
+  it("names a coin by its label at its symbol's places", () => {
+    expect(coinFigure(parseUnits("0.0123456", 18), 18, "ETH", "WETH.e")).toBe("0.01235 WETH.e")
+  })
 })

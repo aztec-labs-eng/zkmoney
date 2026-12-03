@@ -21,6 +21,7 @@ import { tokenName } from "@obsidion/wallet-features/token/tokenName"
 import {
   firstDepositNetwork,
   tokenAddress,
+  tokenLabel,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { AcrossChain } from "@obsidion/config-client"
@@ -183,7 +184,7 @@ export function DepositFlow({
     { chainId: l1ChainId, name: chainName },
     ...routes.map(({ chain }) => ({ chainId: chain.chainId, name: chain.name })),
   ]
-  const balance = (id: number, address: Address, coinSymbol: string) =>
+  const balance = (id: number, address: Address, coinSymbol: string, label = coinSymbol) =>
     account && (
       <CoinBalance
         account={account}
@@ -191,6 +192,7 @@ export function DepositFlow({
         l1={id === l1ChainId}
         token={address}
         symbol={coinSymbol}
+        label={label}
         pricing={coinPricing(coins, coinSymbol)}
       />
     )
@@ -205,10 +207,13 @@ export function DepositFlow({
       : (routes.find((r) => r.chain.chainId === id)?.tokens ?? []).map((t) => {
           return {
             symbol: t.symbol,
+            label: tokenLabel(t),
             name: tokenName(t.symbol),
             icon: <OriginTokenIcon symbol={t.symbol} coins={coins} size={size} />,
             comingSoon: t.comingSoon,
-            trailing: t.comingSoon ? undefined : balance(id, tokenAddress(t), t.symbol),
+            trailing: t.comingSoon
+              ? undefined
+              : balance(id, tokenAddress(t), t.symbol, tokenLabel(t)),
           }
         })
   const network = networks.find((n) => n.chainId === chainId) ?? networks[0]!
@@ -275,7 +280,7 @@ export function DepositFlow({
   const crumb = (locked: boolean) => (
     <Crumb
       network={network}
-      coin={coin.symbol}
+      coin={coin.label ?? coin.symbol}
       coinIcon={coinsOn(network.chainId, 20).find((c) => c.symbol === coin.symbol)?.icon}
       locked={locked || originLocked}
       onOpen={() => openPicker("change")}
@@ -498,7 +503,10 @@ export function DepositFlow({
                 >
                   {coinsOn(network.chainId, 44).find((c) => c.symbol === coin.symbol)?.icon}
                   <span className="ww-deposit__coin-name">
-                    {fmt(flowCopy.crumb.label, { coin: coin.symbol, network: network.name })}
+                    {fmt(flowCopy.crumb.label, {
+                      coin: coin.label ?? coin.symbol,
+                      network: network.name,
+                    })}
                   </span>
                   {!originLocked && (
                     <Icon name="chevron-down" size={12} color="var(--text-primary)" />
@@ -508,7 +516,10 @@ export function DepositFlow({
               <p className="ww-deposit-coin__note">
                 {onL1
                   ? intro?.l1Note
-                  : fmt(copy.intro.noteBridge, { coin: coin.symbol, network: network.name })}
+                  : fmt(copy.intro.noteBridge, {
+                      coin: coin.label ?? coin.symbol,
+                      network: network.name,
+                    })}
               </p>
             </div>
             <PrimaryGradientButton
