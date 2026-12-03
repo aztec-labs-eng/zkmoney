@@ -2,7 +2,16 @@ import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
 import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
 import { Share, StyleSheet, View } from "react-native"
-import { Button, Field, QrCard, ScreenHeader, space, Text } from "@obsidion/mobile-ds"
+import {
+  Button,
+  Field,
+  haptic,
+  QrCard,
+  ScreenHeader,
+  space,
+  Text,
+  useHaptic,
+} from "@obsidion/mobile-ds"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -78,6 +87,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const isCopied = !!current && copied === current
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
+  useHaptic(paid?.id, "success")
 
   const onShare = async () => {
     if (!current) return
@@ -95,6 +105,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const onCopy = async () => {
     if (!current) return
     await Clipboard.setStringAsync(current)
+    haptic("success")
     setCopied(current)
   }
   const again = () => {
