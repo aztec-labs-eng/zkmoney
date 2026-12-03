@@ -28,6 +28,11 @@ test("places the request link the page shows at its sheet's step", () => {
       { kind: "own", link: "https://zk.money/request#f" },
     ],
     [
+      { ...READY, pay: undefined, problem: "expired", own: { link: "https://zk.money/request#f" } },
+      {},
+      { kind: "problem", problem: "expired", own: "https://zk.money/request#f" },
+    ],
+    [
       READY,
       {},
       {

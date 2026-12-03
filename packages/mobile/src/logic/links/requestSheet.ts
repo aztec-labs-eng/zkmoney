@@ -7,8 +7,11 @@ export type RequestStep =
   | { kind: "reading" }
   /** The link doesn't decode to a request. */
   | { kind: "refused" }
-  /** The checks refused the request, as the web's pay page does. */
-  | { kind: "problem"; problem: RequestProblem }
+  /**
+   * The checks refused the request, as the web's pay page does. On the account's own request, Share
+   * link still hands out `own`, as the pay page's foot does.
+   */
+  | { kind: "problem"; problem: RequestProblem; own?: string }
   /** The checks failed for a reason that isn't the request's: Try again checks it again. */
   | { kind: "failed" }
   | SignedOutStep
@@ -34,7 +37,8 @@ export function requestStep(
 ): RequestStep {
   if (!view) return { kind: "reading" }
   if (view.refused) return { kind: "refused" }
-  if (view.problem) return { kind: "problem", problem: view.problem }
+  if (view.problem)
+    return { kind: "problem", problem: view.problem, ...(view.own && { own: view.own.link }) }
   if (view.failed) return { kind: "failed" }
   if (view.reading) return { kind: "reading" }
   const signedOut = signedOutStep(view, remembered)

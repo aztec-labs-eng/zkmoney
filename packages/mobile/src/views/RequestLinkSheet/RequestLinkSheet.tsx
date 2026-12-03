@@ -106,6 +106,13 @@ function Body({
   onClose(): void
 }) {
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
+  const share = (link: string) => (
+    <Button
+      icon="share-forward"
+      title={landing.shareLink}
+      onPress={() => void shareOwn(link, tag)}
+    />
+  )
   switch (step.kind) {
     case "reading":
       return <LinkReading title={copy.reading} />
@@ -127,7 +134,7 @@ function Body({
             title={copy.problem}
             body={fill(landing.problems[step.problem], { tag })}
           />
-          {close}
+          {step.own ? share(step.own) : close}
         </>
       )
     case "failed":
@@ -153,11 +160,7 @@ function Body({
       return (
         <>
           <Notice icon="info" title={copy.own.title} body={copy.own.body} />
-          <Button
-            icon="share-forward"
-            title={landing.shareLink}
-            onPress={() => void shareOwn(step.link, tag)}
-          />
+          {share(step.link)}
         </>
       )
     case "ready":
