@@ -1083,7 +1083,10 @@ export function openSignupFlow<P extends CreateTypes>(
           return dispatch({ type: "backupRefused", refusal: "same-manager" })
         // Any other refused backup shows the card a refused sign-up passkey shows; the card words a
         // provider's under the unsupported-provider title, without its own.
-        return dispatch({ type: "backupRefusal", refusal: { code: err.code, data: err.data } })
+        return dispatch({
+          type: "backupRefusal",
+          refusal: { code: err.code, data: err.data, cause: err },
+        })
       }
       actionFailed(io.fire, "add_backup_passkey", err)
       if (err instanceof BackupCredentialIdLengthError)
@@ -1130,7 +1133,7 @@ export function openSignupFlow<P extends CreateTypes>(
       )
         return dispatch({
           type: "existingBackupRefused",
-          refusal: { code: err.code, data: err.data },
+          refusal: { code: err.code, data: err.data, cause: err },
         })
       const code = failureCode(err)
       if (code) io.fire("action_failed", { action: "use_existing_backup", code })

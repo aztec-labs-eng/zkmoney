@@ -93,15 +93,20 @@ describe("a signup a sign-in restarted", () => {
     "keeps the card with a pick's own reason when the pick is refused as %s, never a new backup's",
     async (kind) => {
       const { flow, front } = await restarted()
+      const refused = existingBackupRefused(kind)
       Object.assign(front.signupBackup!, {
         useExisting: async () => {
-          throw existingBackupRefused(kind)
+          throw refused
         },
       })
       flow.useExistingBackup()
       await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
       const shown = flow.state.get().backupRefusal
-      expect(shown).toEqual({ code: "passkey.existingBackupRefused", data: { kind } })
+      expect(shown).toEqual({
+        code: "passkey.existingBackupRefused",
+        data: { kind },
+        cause: refused,
+      })
       expect(codeCopy({ code: "passkey.existingBackupRefused", data: { kind } })).not.toBe(
         codeCopy(backupRefused(kind)),
       )

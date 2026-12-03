@@ -138,6 +138,31 @@ describe("a passkey made before the claim", () => {
     })
   })
 
+  it("shows any other refused backup on the card, with the refusal as its cause", async () => {
+    const { flow, io, front } = await open(undefined, "drawn", {}, true)
+    io.makePasskey.mockResolvedValueOnce({ credentialId: "made" })
+    const refused = backupRefused("no-prf")
+    Object.assign(front, {
+      signupBackup: {
+        ...signupBackup,
+        make: async () => {
+          throw refused
+        },
+      },
+    })
+    flow.createChosenAccount()
+    await flush()
+    flow.pickBackup()
+    flow.addBackup()
+    await vi.waitFor(() => expect(flow.state.get().backupBusy).toBe(false))
+    expect(flow.state.get()).toMatchObject({ step: "backup", modalError: undefined })
+    expect(flow.state.get().backupRefusal).toEqual({
+      code: "passkey.backupRefused",
+      data: refused.data,
+      cause: refused,
+    })
+  })
+
   it("is never one an earlier visit made, even after this visit adds its backup", async () => {
     await writeDeviceKeys(testCore().database, {
       storageId: "a1",

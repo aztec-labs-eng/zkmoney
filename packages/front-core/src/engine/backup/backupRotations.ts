@@ -253,17 +253,13 @@ export function rotationDepositOrigin(
 }
 
 /** A record stripped of what the sdk's rotation needs cannot be checked or swept again. */
-export class RotationStrippedError extends Error {
-  constructor(readonly field: "salt" | "signature" | "envelope") {
-    super(`backup rotation: the ${field} has left the record`)
-    this.name = "RotationStrippedError"
-  }
-}
+const stripped = (field: "salt" | "signature" | "envelope") =>
+  new WalletError("backupPasskey.recordStripped", `the ${field} has left the record`)
 
 export function persistedRotation(stored: BackupRotationStored): PersistedRotation {
-  if (!stored.sharedSecretSalt) throw new RotationStrippedError("salt")
-  if (!stored.signature) throw new RotationStrippedError("signature")
-  if (!stored.add.envelope) throw new RotationStrippedError("envelope")
+  if (!stored.sharedSecretSalt) throw stripped("salt")
+  if (!stored.signature) throw stripped("signature")
+  if (!stored.add.envelope) throw stripped("envelope")
   const { intent, builtOver, deployArgs } = stored
   return {
     owner: stored.owner,
@@ -977,7 +973,7 @@ export async function balanceMovingNow(
   address: string,
 ): Promise<boolean> {
   if (!rotations) return false
-  const records = await bestEffort("unknown", loadRecords(rotations.view))
+  const records = await bestEffort("backupPasskey.recordsUnread", loadRecords(rotations.view))
   return !records || balanceMoving(records, address)
 }
 
@@ -1075,7 +1071,8 @@ export function unreadableRow(
   return { ...row, outcome: fundingState(entry, ops) }
 }
 
-const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
+const damaged = (key: string) =>
+  new WalletError("backupPasskey.recordDamaged", `backup rotation ${key} is damaged`)
 
 /** A stored record every reader can act on, or a throw that fails the read. */
 export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
@@ -1100,7 +1097,7 @@ export function createBackupRotations({
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync("unknown", () => onUnreadable?.(unreadableRead(value)), undefined)
+    bestEffortSync("invariant", () => onUnreadable?.(unreadableRead(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {
