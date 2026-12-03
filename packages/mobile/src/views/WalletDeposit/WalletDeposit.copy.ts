@@ -1,3 +1,4 @@
+import { copy as amountForm } from "../AmountForm/AmountForm.copy"
 import { copy as pay } from "../PaySheet/PaySheet.copy"
 
 /**
@@ -15,8 +16,8 @@ export const copy = {
     review: "Review",
   },
   check: {
-    number: pay.amountProblem.number,
-    places: pay.amountProblem.places,
+    number: amountForm.amountProblem.number,
+    places: amountForm.amountProblem.places,
     below: "The least you can add is {amount}",
     over: "Not enough in your wallet",
     overLimit: "The most you can add at once is {amount}",
