@@ -38,13 +38,6 @@ export const copy = {
     proving: "Proving privately…",
     sending: "Sending to the network…",
   },
-  received: {
-    title: "Money received",
-    body: "Received {amount} from @{tag}.",
-    /** When the registry names no sender. */
-    bodyNoTag: "Received {amount}.",
-    done: "Done",
-  },
   taken: {
     title: "Already claimed",
     body: "Someone claimed this paylink, or the sender cancelled it. No money moved.",

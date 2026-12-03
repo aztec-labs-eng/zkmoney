@@ -1,47 +1,31 @@
-import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useState } from "react"
+import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
 import { Button, ChatHeader } from "@obsidion/mobile-ds"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
-import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
-import { fill } from "../../logic/fill/fill"
+import type { WalletAccount } from "../../logic/engineClient/engineClient"
 import { shortAddress, l1WalletAt, l1WalletChat } from "../../logic/withdraw/withdraw"
 import { ChatList } from "../ChatList/ChatList"
-import { RenameForm } from "../RenameForm/RenameForm"
+import type { Renamed } from "../RenameSheet/RenameSheet"
 import { copy } from "./L1WalletScreen.copy"
 
 interface Props {
-  engine: EngineClient
   account: WalletAccount
   /** The wallet's address. */
   address: string
   onBack(): void
   onSend(address: string): void
+  /** Opens the rename sheet, which names the wallet. */
+  onRename(renamed: Renamed): void
   /** Opens a withdrawal's detail sheet. */
   onOpen(item: ActivityItem): void
 }
 
 /** A saved Ethereum wallet, as a contact page: its name, the withdrawals to it, and Send. */
-export function L1WalletScreen({ engine, account, address, onBack, onSend, onOpen }: Props) {
+export function L1WalletScreen({ account, address, onBack, onSend, onRename, onOpen }: Props) {
   const saved = l1WalletAt(account.contacts?.l1Wallets, address)
   const short = shortAddress(address)
   const name = saved?.name
   const me = { name: account.tag ?? contactsCopy.me }
   const chat = l1WalletChat(account.activity?.items ?? [], address, Date.now())
-  /** The name being typed, while the rename form is open. */
-  const [draft, setDraft] = useState<string>()
-  const [renaming, setRenaming] = useState(false)
-  const [problem, setProblem] = useState<EngineFailure>()
-
-  const rename = async () => {
-    if (draft === undefined || renaming) return
-    setRenaming(true)
-    setProblem(undefined)
-    const reply = await engine.request("renameL1Wallet", { address, name: draft })
-    setRenaming(false)
-    if (reply.ok) setDraft(undefined)
-    else setProblem(reply.failure)
-  }
-
   return (
     <>
       <ChatHeader
@@ -54,34 +38,13 @@ export function L1WalletScreen({ engine, account, address, onBack, onSend, onOpe
           saved || chat.length > 0
             ? {
                 label: copy.rename,
-                onPress: () => {
-                  setProblem(undefined)
-                  setDraft(name ?? "")
-                },
+                onPress: () => onRename({ kind: "l1Wallet", address, name: name ?? "" }),
               }
             : undefined
         }
       />
       <ChatList chat={chat} me={me} them={me} onOpen={onOpen} />
-      {draft === undefined ? (
-        <Button title={copy.send} onPress={() => onSend(address)} />
-      ) : (
-        <RenameForm
-          title={copy.rename}
-          placeholder={copy.renameForm.placeholder}
-          hint={fill(copy.renameForm.blankAddress, { address: short })}
-          value={draft}
-          onChange={setDraft}
-          saving={renaming}
-          problem={problem}
-          reports={engine.reports}
-          onSave={() => void rename()}
-          onCancel={() => {
-            setProblem(undefined)
-            setDraft(undefined)
-          }}
-        />
-      )}
+      <Button title={copy.send} onPress={() => onSend(address)} />
     </>
   )
 }

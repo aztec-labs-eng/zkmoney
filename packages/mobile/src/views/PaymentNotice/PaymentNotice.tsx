@@ -40,6 +40,8 @@ interface Props {
   open: boolean
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
+  /** Opens the claim sheet again, for a claim that failed while the page still holds its paylink. */
+  onClaimAgain?(): void
 }
 
 /**
@@ -56,8 +58,12 @@ export function PaymentNotice({
   reports,
   open,
   onRetry,
+  onClaimAgain,
 }: Props) {
-  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
+  // A send's note shows once the node has it, and a claim's once a block has it.
+  const noted =
+    payment?.step === "sent" || (payment?.kind === "claimPaylink" && payment.step === "settled")
+  const now = useNow(noted ? payment.since + SENT_NOTE_MS : undefined)
   const notice = paymentNotice(payment, activity, paused, now)
   // Played only while Wallet shows: under a sheet, a page or the scanner it takes the payment silently.
   const felt = noticeHaptic(payment, notice)
@@ -66,16 +72,18 @@ export function PaymentNotice({
     <>
       <Tile
         notice={notice}
-        retry={payment && retryOf(payment)}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
-        onRetry={onRetry}
+        onRetry={
+          payment?.kind === "claimPaylink"
+            ? onClaimAgain
+            : payment && (() => onRetry(retryOf(payment)))
+        }
       />
       <Tile
         notice={droppedNotice(dropped)}
-        retry={dropped && retryOf(dropped)}
         l1Wallets={l1Wallets}
-        onRetry={onRetry}
+        onRetry={dropped && (() => onRetry(retryOf(dropped)))}
       />
     </>
   )
@@ -83,15 +91,14 @@ export function PaymentNotice({
 
 interface TileProps {
   notice: Said | undefined
-  /** Where Try again opens the pay sheet, for the payment the notice is on. */
-  retry: PayTo | undefined
   l1Wallets: readonly EngineL1Wallet[] | undefined
   /** The failure Report sends, for a payment that failed in the page. */
   report?: { failure: EngineFailure; reports: Reports }
-  onRetry(to: PayTo): void
+  /** Try again, for the payment the notice is on. None, no Try again. */
+  onRetry: (() => void) | undefined
 }
 
-function Tile({ notice, retry, l1Wallets, report, onRetry }: TileProps) {
+function Tile({ notice, l1Wallets, report, onRetry }: TileProps) {
   const words = notice && wordsOf(notice, l1Wallets)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
@@ -111,11 +118,7 @@ function Tile({ notice, retry, l1Wallets, report, onRetry }: TileProps) {
     case "dropped":
       return (
         <Notice compact icon="alert" tone="bad" title={words.title} body={words.body}>
-          <Button
-            buttonStyle="secondary"
-            title={copy.tryAgain}
-            onPress={() => retry && onRetry(retry)}
-          />
+          {onRetry && <Button buttonStyle="secondary" title={copy.tryAgain} onPress={onRetry} />}
           {report && (
             <ReportAction failure={report.failure} title={words.title} reports={report.reports} />
           )}
@@ -133,13 +136,27 @@ function wordsOf(
   const payee = payeeOf(notice, l1Wallets)
   const values = { amount: notice.amount, tag: payee ?? "" }
   const link = payee === undefined
+  if (notice.claim && notice.kind !== "dropped") {
+    const from = notice.tag !== undefined
+    switch (notice.kind) {
+      case "running":
+        return {
+          title: fill(from ? copy.claim.running : copy.claim.runningNoTag, values),
+          body: beatOf(notice),
+        }
+      case "sent":
+        return { title: fill(from ? copy.claim.received : copy.claim.receivedNoTag, values) }
+      case "unconfirmed":
+        return { title: fill(copy.claim.unconfirmed, values) }
+      case "failed":
+        return { title: copy.claim.failed, body: copy.claim.failedBody }
+    }
+  }
   switch (notice.kind) {
     case "running":
       return {
         title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
-        body: [copy.beat[notice.beat], notice.paused && paymentCopy.paused]
-          .filter(Boolean)
-          .join(" "),
+        body: beatOf(notice),
       }
     case "sent":
       return { title: fill(copy.sent, values), body: copy.sentBody }
@@ -151,6 +168,9 @@ function wordsOf(
       return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
   }
 }
+
+const beatOf = (notice: Extract<Said, { kind: "running" }>) =>
+  [copy.beat[notice.beat], notice.paused && paymentCopy.paused].filter(Boolean).join(" ")
 
 /** The time, drawn again at `until`, when what shows depends on it. */
 function useNow(until: number | undefined) {
