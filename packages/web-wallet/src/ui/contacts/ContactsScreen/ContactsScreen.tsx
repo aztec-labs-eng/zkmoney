@@ -33,7 +33,7 @@ import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
 import { AddContactSheet } from "../AddContactSheet/AddContactSheet"
-import { useActivationFirst } from "../../deposit/useOpenDeposit"
+import { useActivationFirst } from "../../shell/useActivationFirst"
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 

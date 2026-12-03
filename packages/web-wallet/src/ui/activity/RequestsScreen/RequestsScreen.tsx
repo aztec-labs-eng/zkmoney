@@ -19,7 +19,7 @@ import {
   NonContactRequestsEntry,
   useNonContactInbox,
 } from "../../requests/NonContactRequestsScreen"
-import { useActivationFirst } from "../../deposit/useOpenDeposit"
+import { useActivationFirst } from "../../shell/useActivationFirst"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
