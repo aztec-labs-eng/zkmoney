@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -31,21 +30,6 @@ import androidx.core.os.bundleOf
  * (docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
  */
 class WorkService : Service() {
-  /**
-   * What the notification says of the payment, as the app describes it, and its steps done.
-   * `stalled` is what to say once the app can no longer follow the payment while it is away, and
-   * `waiting` that its first step waits on the network or the passkey before its work starts.
-   */
-  data class Words(
-    val title: String,
-    val subtitle: String,
-    val done: Int,
-    val total: Int,
-    val stalled: String?,
-    val bar: BarPlan = BarPlan(listOf(0), emptyList(), 0, 0),
-    val waiting: Boolean = false,
-  )
-
   companion object {
     private const val CHANNEL = "work"
     private const val NOTIFICATION = 1
@@ -69,7 +53,7 @@ class WorkService : Service() {
     /** Hears that the service's time ran out, or that it could not come to the foreground. */
     var timedOut: () -> Unit = {}
     /** What the app last described of the payment that runs, until it ended. */
-    private var words: Words? = null
+    private var words: WorkWords? = null
     /** When the app first described it: the Live Update's chip counts up from then. */
     private var since = 0L
     /** The payment's bar, as the app first described it, until it ended. */
@@ -112,10 +96,10 @@ class WorkService : Service() {
      * Says `next` in the notification from now on, or nothing once it is null. A payment the app no
      * longer describes, with no outcome, takes the notification that said it stalled with it.
      */
-    fun describe(context: Context, next: Words?) {
+    fun describe(context: Context, next: WorkWords?) {
       if (words == null && next != null) {
         since = System.currentTimeMillis()
-        bar = WorkBar(next.bar)
+        bar = WorkBar(next.bar.plan())
         ticks.removeCallbacks(creep)
         ticks.postDelayed(creep, CREEP_MS)
       }
@@ -152,7 +136,7 @@ class WorkService : Service() {
      * The payment the app described ended, `sent` or not. While the app is away, a notification says
      * how, `last`, for a minute: the service's own goes with the service.
      */
-    fun ended(context: Context, last: Words, sent: Boolean, away: Boolean) {
+    fun ended(context: Context, last: WorkWords, sent: Boolean, away: Boolean) {
       val ending = barOf(last)
       words = null
       forget()
@@ -207,7 +191,7 @@ class WorkService : Service() {
      * it stalled, with `text` in place of the step and `bar` where it stood, in `color` from
      * Android 16 and on the icon's circle before it. It goes once opened, or after `shownMs`.
      */
-    private fun aside(context: Context, words: Words, text: String, color: Int, bar: WorkBar, shownMs: Long?) {
+    private fun aside(context: Context, words: WorkWords, text: String, color: Int, bar: WorkBar, shownMs: Long?) {
       val notifications = NotificationManagerCompat.from(context)
       if (!notifications.areNotificationsEnabled()) return
       val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -241,20 +225,6 @@ class WorkService : Service() {
       }
     }
 
-    /**
-     * Asks the person once, the first time a payment runs, to let the app post notifications, so
-     * its notification shows while the app is away. From Android 13; Android shows none before.
-     */
-    fun askToNotify(context: Context, activity: Activity?) {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || activity == null) return
-      val preferences = walletPreferences(context)
-      if (preferences.getBoolean(ASKED_TO_NOTIFY, false)) return
-      preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
-      val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
-      if (!allowed) ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-    }
-
     /** Whether this process made the channel, which the bar's refresh each second needs only once. */
     private var channelMade = false
 
@@ -278,7 +248,7 @@ class WorkService : Service() {
         .setProgress(bar.progress)
 
     /** The payment's bar, or one at the start of the step `words` names when none runs. */
-    private fun barOf(words: Words) = bar ?: WorkBar(words.bar).apply { show(words.done, words.waiting) }
+    private fun barOf(words: WorkWords) = bar ?: WorkBar(words.bar.plan()).apply { show(words.done, words.waiting) }
 
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -376,7 +346,7 @@ class WorkService : Service() {
    * template. Android promotes only its own templates, so the card stays Android's.
    */
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-  private fun liveUpdate(words: Words): Notification =
+  private fun liveUpdate(words: WorkWords): Notification =
     Notification.Builder(this, channel(this))
       .setSmallIcon(R.drawable.wallet_engine_notification)
       .setColor(BLUE)

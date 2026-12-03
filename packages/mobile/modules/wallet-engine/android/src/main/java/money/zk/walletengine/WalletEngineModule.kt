@@ -245,41 +245,26 @@ class WalletEngineModule : Module() {
 
     /**
      * What the payment's notification says while it runs, how it ended once it has an `outcome`,
-     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). The
-     * first payment asks the person to let the app post notifications.
+     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). It asks
+     * for no permission: the person turns notifications on in Settings.
      */
     Function("describeWork") { words: WorkWords? ->
       val app = context.applicationContext
-      val activity = appContext.currentActivity
       ContextCompat.getMainExecutor(app).execute {
-        val described = words?.let { described ->
-          WorkService.Words(
-            described.title,
-            described.subtitle,
-            described.done,
-            described.total,
-            described.stalled,
-            described.bar.let { bar ->
-              BarPlan(bar.marks, bar.steps.map { BarStep(it.front, it.away, it.parts) }, bar.waitingEnd, bar.tail)
-            },
-            described.waiting,
-          )
-        }
         val outcome = words?.outcome
         val away = appAway()
         when {
-          described == null -> {
+          words == null -> {
             Log.i(WORK_TAG, WorkLogCopy.nothingToDescribe)
             WorkService.describe(app, null)
           }
           outcome != null -> {
             Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
-            WorkService.ended(app, described, outcome == "sent", away)
+            WorkService.ended(app, words, outcome == "sent", away)
           }
           else -> {
-            Log.i(WORK_TAG, WorkLogCopy.described(described.done, described.total, away))
-            WorkService.describe(app, described)
-            WorkService.askToNotify(app, activity)
+            Log.i(WORK_TAG, WorkLogCopy.described(words.done, words.total, away))
+            WorkService.describe(app, words)
           }
         }
       }
@@ -358,7 +343,8 @@ class WalletEngineModule : Module() {
 
 /**
  * What `describeWork` takes from JavaScript: the notification's words, how many of the work's
- * `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed".
+ * `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed". `stalled` is what
+ * to say once the app can no longer follow the payment while it is away.
  */
 class WorkWords : Record {
   @Field val title: String = ""
@@ -379,6 +365,8 @@ class WorkBarRecord : Record {
   @Field val steps: List<WorkBarStep> = emptyList()
   @Field val waitingEnd: Int = 0
   @Field val tail: Int = 0
+
+  fun plan() = BarPlan(marks, steps.map { BarStep(it.front, it.away, it.parts) }, waitingEnd, tail)
 }
 
 /** One step of `WorkBarRecord`, as `BarStep` holds it. */
