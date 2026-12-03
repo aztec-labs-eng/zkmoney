@@ -1,3 +1,5 @@
+import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
+
 /** `{amount}` is dollars and `{tag}` a tag with its @. */
 export const copy = {
   tag: {
@@ -42,14 +44,7 @@ export const copy = {
   amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
   /** From the tap until the passkey answers. */
   wait: {
-    beat: {
-      /** While the page holds the payment until the last one is in a block. */
-      landing: "Waiting for your last payment to land…",
-      preparing: "Preparing transaction…",
-      passkey: "Confirm with your passkey",
-      proving: "Proving privately…",
-      sending: "Sending to the network…",
-    },
+    beat: paymentCopy.beat,
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
