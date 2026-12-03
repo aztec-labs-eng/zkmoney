@@ -37,6 +37,25 @@ describe("bootPrefetch", () => {
     expect(fetch).toHaveBeenCalledTimes(2)
   })
 
+  it("starts the previous generation's profile the last profile named, and the boot takes it over", async () => {
+    const previous = "https://cdn.example.test/profiles/v5/0.1.0.json"
+    const [script] = tagsOf(bootPrefetch(env))
+    const fetch = vi.fn(async (url: string) =>
+      url === URL
+        ? new Response(JSON.stringify({ shared: { previousGenerationProfile: previous } }))
+        : new Response(url),
+    )
+    const stash = { get: () => previous, set: vi.fn(), remove: vi.fn() }
+    const page = createContext({ fetch, AbortController, localStorage: { getItem: stash.get } })
+    runInContext(script!.children as string, page)
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([URL, FEATURES_URL, previous])
+
+    const profileFetch = prefetchProfile(env, page.__profilePrefetch, stash)!
+    await (await profileFetch(URL)).json()
+    expect(await (await profileFetch(previous)).text()).toBe(previous)
+    expect(fetch).toHaveBeenCalledTimes(3)
+  })
+
   it("requests no profile on a desktop build, whose launcher may name another", () => {
     expect(tagsOf(bootPrefetch({ ...env, VITE_DESKTOP_BUILD: "true" }))).toEqual([])
   })

@@ -1,15 +1,20 @@
 import { featuresUrlOf } from "@obsidion/config-client/features-url"
 import type { HtmlTagDescriptor, Plugin, Rollup } from "vite"
+import type { DeviceStorageKey } from "./src/platform/storage/rollupStorage"
 
 /** Where the page's HTML leaves its profile requests for `src/config/profilePrefetch.ts`. */
 export const HTML_PREFETCH_GLOBAL = "__profilePrefetch"
+
+/** The previous generation's profile the last served profile named, as `prefetchProfile` keeps it. */
+const PREVIOUS_PROFILE: DeviceStorageKey = "webwallet.previous-profile"
 
 /** The modules the boot imports dynamically, in the order it reaches them. */
 const BOOT_MODULES = ["/src/main.tsx", "/src/walletBoot.tsx"]
 
 /**
  * Starts the boot's network work from the page's HTML instead of from each module that needs it:
- * the config profile and its features document, which the first screen waits on, and the chunks
+ * the config profile and its features document, which the first screen waits on, the previous
+ * generation's profile the last served profile named, which the boot reads next, and the chunks
  * of the modules the boot imports dynamically, which the browser would otherwise only fetch once
  * the module before each had loaded and run. `prefetchProfile` hands each profile response to the
  * boot's first request for it. No profile request on a desktop build, whose launcher may point
@@ -25,7 +30,9 @@ export function bootPrefetch(env: Record<string, string | undefined>): Plugin {
   // a failed request's error; the handler only keeps it from reporting as unhandled before then.
   const script = `globalThis.${HTML_PREFETCH_GLOBAL}=Object.fromEntries(${JSON.stringify(
     urls,
-  )}.map(function(url){var controller=new AbortController();var response=fetch(url,{headers:{accept:"application/json"},signal:controller.signal});response.catch(function(){});return[url,{response:response,controller:controller}]}))`
+  )}.concat(function(){try{var url=localStorage.getItem(${JSON.stringify(
+    PREVIOUS_PROFILE,
+  )});return url?[url]:[]}catch(e){return[]}}()).map(function(url){var controller=new AbortController();var response=fetch(url,{headers:{accept:"application/json"},signal:controller.signal});response.catch(function(){});return[url,{response:response,controller:controller}]}))`
   let base = "/"
   return {
     name: "boot-prefetch",
