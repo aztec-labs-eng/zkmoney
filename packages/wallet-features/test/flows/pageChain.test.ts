@@ -235,6 +235,7 @@ describe("createPageChain", () => {
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
     }
     const every = {
+      manifest: reads.manifest(config.oxideProfile.manifestUrl),
       oxideTuple: reads.oxideTuple,
       oxideDeployment: reads.oxideDeployment,
       feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
