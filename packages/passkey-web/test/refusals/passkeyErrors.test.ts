@@ -20,7 +20,11 @@ import {
   passkeyWritten,
 } from "../../src/refusals/passkeyErrors.js"
 import { bitwardenLineFor } from "../../src/refusals/refusalCopy.js"
-import { WINDOWS_HELLO, localManagersClause } from "../../src/rules/passkeyProviders.js"
+import {
+  PROTON_PASS,
+  WINDOWS_HELLO,
+  localManagersClause,
+} from "../../src/rules/passkeyProviders.js"
 import { MACOS_APPLE_PRF_FLOOR } from "../../src/browser/userAgentInfo.js"
 import { windows } from "../support/laptopRows.js"
 
@@ -169,7 +173,7 @@ describe("the written mark", () => {
 
 describe("the backup refusal sheets", () => {
   const named = { providerName: "Bitwarden" }
-  /** The eight refusals, the ones that name where to delete the leftover passkey first. */
+  /** The nine refusals, the ones that name where to delete the leftover passkey first. */
   const cleaned = [
     new BackupPasskeyRefusedError("no-prf", {
       providerName: WINDOWS_HELLO,
@@ -182,14 +186,21 @@ describe("the backup refusal sheets", () => {
     new BackupPasskeyRefusedError("provider", named),
     new BackupPasskeyRefusedError("provider", { ...named, overQr: true }),
     new BackupPasskeyRefusedError("no-prf", named),
+    new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS }),
     new BackupPasskeyRefusedError("unverified"),
     new BackupPasskeyRefusedError("other-credential"),
   ]
 
   it("gives each its own title and a fix", () => {
     const all = [...cleaned, ...plain]
-    expect(new Set(all.map((e) => e.copy.title)).size).toBe(8)
+    expect(new Set(all.map((e) => e.copy.title)).size).toBe(9)
     for (const { copy } of all) expect(copy.fix).not.toBe("")
+  })
+
+  it("asks a Proton Pass backup with no key for the app update the sign-up refusal asks for", () => {
+    const proton = new BackupPasskeyRefusedError("no-prf", { providerName: PROTON_PASS }).copy.fix
+    expect(proton).not.toBe(new BackupPasskeyRefusedError("no-prf", named).copy.fix)
+    expect(new NoPrfError({ manager: "proton" }).message).toContain(proton)
   })
 
   it("says where to delete the leftover passkey only where the device names it, in its message", () => {

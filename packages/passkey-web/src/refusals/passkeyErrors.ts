@@ -417,7 +417,10 @@ function backupRefusalCopy(
       if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
       return {
         title: `${manager} can't make a backup key on this device`,
-        fix: "Try again with a different passkey manager, or a security key.",
+        fix:
+          providerName === PROTON_PASS
+            ? PROTON_APP_UPDATE
+            : "Try again with a different passkey manager, or a security key.",
       }
     case "key-no-prf":
       return {
