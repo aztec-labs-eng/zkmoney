@@ -49,7 +49,8 @@ export default {
   free: "Free",
   noFee: "No fee. Your payment stays private.",
   tryAgain: "Try again",
-  ownPreview: "This is a preview of your pay page. Share it to get paid.",
+  // Proposed copy, pending review.
+  ownPreview: "This is a preview of your pay page. Share it to receive money.",
   copied: "Copied",
   shareLink: "Share link",
   payWithZkMoneyInstead: "Pay with zk.money instead",
