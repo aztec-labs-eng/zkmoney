@@ -1044,6 +1044,11 @@ export function OnboardingScreen({
           busy={s.modalBusy}
           continueLabel={signupContinueLabel}
           onAdd={flow.pickBackup}
+          {...(flow.restarted && {
+            onUseExisting: flow.useExistingBackup,
+            existingBusy: s.backupBusy === true,
+            error: s.backupRefusal?.message ?? modalError,
+          })}
           onContinue={flow.readyContinue}
           // A held passkey can be given up for another; a saved account's cannot.
           onBack={s.keys ? undefined : flow.backFromReady}

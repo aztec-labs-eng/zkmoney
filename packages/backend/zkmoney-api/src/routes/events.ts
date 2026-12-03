@@ -288,6 +288,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // A restarted signup's pick of the backup passkey its first run added.
+    "use_existing_backup",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -455,7 +457,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "account",
     "ethereum",
     // backup_place_chosen / backup_passkey_add: where the backup passkey is saved; `none` is an
-    // add with no picker.
+    // add with no picker, `existing` a backup the account already has, picked again.
     "phone",
     "phone-or-key",
     "key",
@@ -463,6 +465,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "proton",
     "computer",
     "none",
+    "existing",
   ),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
   // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
@@ -695,6 +698,10 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "unverified",
     "other-credential",
     "same-manager",
+    // A refused pick of a backup passkey the account already has also carries
+    // EXISTING_BACKUP_REFUSAL_KINDS: no-prf and unverified above, and these.
+    "sign-up",
+    "other-account",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,

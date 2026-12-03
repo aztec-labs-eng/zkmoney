@@ -36,6 +36,7 @@ import {
   type LaptopCreation,
   type LocalManager,
   LaptopPasskeyRefusedError,
+  type ExistingBackupPasskey,
   type PasskeyAssertResult,
   type PasskeyAttachment,
   type PasskeyCeremony,
@@ -75,7 +76,7 @@ import {
   type BackupSignInRoute,
   noteBackupSignIn,
 } from "../../telemetry/backupSignIn"
-import type { BackupCreation, BackupCreationDriver } from "./backupCreation"
+import type { BackupCreation, BackupCreationDriver, ExistingBackupDriver } from "./backupCreation"
 import { openBackupEnvelope } from "./backupEnvelope"
 import {
   NO_SESSION,
@@ -1258,6 +1259,33 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       bytesToBase64Url(creation.created.userHandle),
     )
     return creation
+  }
+
+  /**
+   * Pick a backup passkey the account already has from the browser's list on `ceremony`, and read
+   * the PRF output and the public key the master key is sealed to it under. `signUpCredentialId`,
+   * the passkey the session signed in with, is refused: it can't be its own backup. So is a passkey
+   * made for any account but `tag`'s.
+   */
+  async pickExistingBackup(
+    driver: ExistingBackupDriver,
+    ceremony: PasskeyCeremony,
+    opts: {
+      signUpCredentialId: string
+      tag: string
+      observe?: CeremonyObserver
+      signal?: AbortSignal
+    },
+  ): Promise<ExistingBackupPasskey> {
+    opts.signal?.throwIfAborted()
+    return driver(ceremony, {
+      rpId: this.rpId,
+      signUpCredentialId: opts.signUpCredentialId,
+      tag: opts.tag,
+      challenge: () => new Uint8Array(randomChallenge()),
+      ...(opts.observe ? { observe: opts.observe } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    })
   }
 
   /**

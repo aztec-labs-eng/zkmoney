@@ -209,6 +209,18 @@ export interface SignupBackupFront {
     ticketId?: string
     signal: AbortSignal
   }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
+  /**
+   * Picks a backup passkey the account already has, seals the master key to it again and moves the
+   * one-key account to the set it completes, the sign-up passkey first, as `add` does.
+   */
+  useExisting(input: {
+    session: SignupSession
+    keys: OnboardingKeys
+    tag: string
+    /** The backup's try in this signup, from 1, shared with `add`; its report carries it. */
+    attempt: number
+    signal: AbortSignal
+  }): Promise<{ account: ObsidionAccount; session: SignupSession; passkey: SignupPasskey }>
   /** The error refuses a backup in the sign-up passkey's own manager. */
   sameManager(error: unknown): boolean
   /** Any other refusal of the backup, as the refusal card a refused sign-up passkey shows reads it. */
@@ -408,6 +420,8 @@ export function openSignupFlow<P extends CreateTypes>(
   })()
   const resumedTicket = ticketAttempt !== null && !isTicketSignupCreating(ticketAttempt)
   const resuming = params.get("resume") === "1"
+  /** A sign-in found this signup's account with no account record: it restarts after its passkey. */
+  const restarted = resuming && params.get("restart") === "1"
   const recoveryVisit = params.get("recovery") === "1"
   const entryCohort = routeHandle ? "link" : "direct"
   const mock = deps.mock ?? null
@@ -839,8 +853,9 @@ export function openSignupFlow<P extends CreateTypes>(
 
   /** A claim landed: a kept tag is confirmed, and the tab's stashed choice has served. */
   const settleClaim = async (route: RegistrationRoute | undefined) => {
-    // Kept at signup: the tag is settled, so its address may be broadcast.
-    const claimed = route === "random" || route === "past_user" ? record() : null
+    // Kept at signup, or the reservation a restarted signup holds: the tag is settled, so its
+    // address may be broadcast.
+    const claimed = route === "random" || route === "past_user" || restarted ? record() : null
     if (claimed) await session.confirmTag(claimed)
     // The account is entered: Home stops hosting the signup and opens on it.
     if (
@@ -953,16 +968,18 @@ export function openSignupFlow<P extends CreateTypes>(
       const { handle, route } = s()
       const claimRoute = handle ? (fromPaylink ? "ticket" : route) : undefined
       // Sent before a ticket resume or session reload can leave the page: the request outlives it.
-      io.fireOnboarding("onboarding_account_created", {
-        duration_ms: elapsed(),
-        mode: held || lastAttempt === CREATE_PASSKEY ? "create" : "enter",
-        route: claimRoute,
-      })
+      // A restarted signup's account was created by its first run, and its sign-in was reported.
+      if (!restarted)
+        io.fireOnboarding("onboarding_account_created", {
+          duration_ms: elapsed(),
+          mode: held || lastAttempt === CREATE_PASSKEY ? "create" : "enter",
+          route: claimRoute,
+        })
       if ((await resumeTicketWithKeys(keys, before)) || ran !== op || signal.aborted) return
       if (platform.session.reloadIfSessionSwitched(before, address)) return abandonOp()
       // A passkey this tab just created shows its protection, and may take a backup, before the
       // claim commits the account's address.
-      if (front.signupBackup && (lastAttempt === CREATE_PASSKEY || backupNext))
+      if (front.signupBackup && (lastAttempt === CREATE_PASSKEY || backupNext || restarted))
         return showPasskey(front.signupBackup)
       dispatch({ type: "claiming" })
       await claimAndApply(keys, claimRoute)
@@ -1073,6 +1090,45 @@ export function openSignupFlow<P extends CreateTypes>(
       actionFailed(io.fire, "add_backup_passkey", err)
       if (err instanceof BackupCredentialIdLengthError)
         return dispatch({ type: "backupRefused", refusal: "credential-too-long" })
+      dispatch({ type: "backupFailed", error: err })
+    } finally {
+      if (ran === op) dispatch({ type: "backupBusy", on: false })
+    }
+  }
+
+  /**
+   * The restarted signup's way back to the backup its first run added: the browser lists the
+   * account's passkeys, the master key is sealed again to the one picked, and the account moves to
+   * the set the first run derived, the sign-up passkey first. A pick the backup gates refuse stays
+   * on the passkey-ready card with its reason.
+   */
+  const useExistingBackup = async () => {
+    const { keys, handle } = s()
+    const backup = front.signupBackup
+    if (!backup || !keys || s().backupBusy) return
+    op = restart(op)
+    const ran = op
+    dispatch({ type: "backupBusy", on: true })
+    try {
+      const added = await backup.useExisting({
+        session,
+        keys,
+        tag: handle,
+        attempt: ++backupAttempts,
+        signal: ran.signal,
+      })
+      if (ran !== op) return
+      session = added.session
+      const next = await collectOnboardingKeys(session, added.account)
+      const address = next.account.getAddress().toString()
+      dispatch({ type: "keys", keys: next, address, recovered: s().recovered })
+      dispatch({ type: "backupAdded", passkey: added.passkey })
+    } catch (err) {
+      if (ran !== op || platform.passkey.isCancelled(err)) return
+      const refusal = backup.refusal(err)
+      if (refusal) return dispatch({ type: "existingBackupRefused", refusal })
+      const code = failureCode(err)
+      if (code) io.fire("action_failed", { action: "use_existing_backup", code })
       dispatch({ type: "backupFailed", error: err })
     } finally {
       if (ran === op) dispatch({ type: "backupBusy", on: false })
@@ -1946,6 +2002,7 @@ export function openSignupFlow<P extends CreateTypes>(
     openRecord,
     mock,
     resuming,
+    restarted,
     boundGrantOwner: () => resuming && latest().boundGrantOwner === latest().routeHandle,
     sweepAttempt,
     record,
@@ -1993,6 +2050,11 @@ export function openSignupFlow<P extends CreateTypes>(
           }),
         )
       }
+      // A restarted signup picks its passkey back up from the sign-in that sent it here, once.
+      if (restarted && !mock)
+        void Promise.resolve().then(() => {
+          if (!signal.aborted) createChosenAccount()
+        })
       // The tap taken before boot runs once: a start StrictMode discards never takes it.
       if (startedBeforeBoot)
         void Promise.resolve().then(() => {
@@ -2093,6 +2155,7 @@ export function openSignupFlow<P extends CreateTypes>(
       ),
     backFromBackup: () => dispatch({ type: "to", step: "ready" }),
     addBackup: onTap((choice?: BackupAddChoice) => void addBackup(choice)),
+    useExistingBackup: onTap(() => void useExistingBackup()),
     enterGo: go,
     retryClaim: onTap(retryClaim),
     settlePendingPaylink: onTap(settlePendingPaylink),
