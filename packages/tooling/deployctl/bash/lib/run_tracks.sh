@@ -33,7 +33,7 @@ stop_tracks() {
     kill -INT -- "-${pid}" 2>/dev/null || true
   done
   for pid in "${!track_names[@]}"; do
-    if ! wait "${pid}" 2>/dev/null && [ "$1" = stoppable ] && [ -n "${must_finish[${pid}]:-}" ]; then
+    if ! wait "${pid}" 2>/dev/null; then
       failed+=("${track_names[${pid}]}")
     fi
   done

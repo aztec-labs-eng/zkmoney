@@ -8,6 +8,8 @@ capture_log() {
     if [[ ${line} =~ ^[[:space:]]*::add-mask:: ]]; then
       # Register masks before any buffered output can be replayed.
       [ "${GITHUB_ACTIONS:-}" != true ] || printf '%s\n' "${line}" >&2
+    elif [[ ${line} =~ ^[[:space:]]*::warning([[:space:]][^:]*)?:: ]]; then
+      printf '%s\n' "${line}" >&2
     else
       printf '[%s] %s\n' "${name}" "${line}"
     fi
