@@ -218,6 +218,24 @@ test("iOS's own card replaces the Live Activity while iOS holds the payment, unt
   assert.equal(calls.at(-1)!.kind, "start")
 })
 
+test("the Live Activity comes back at the next step once iOS ends its own card first", () => {
+  const { state, calls, shown } = phone({ front: true })
+  shown.describe(words("Proving privately…", 0))
+  shown.held(true)
+  state.now += 60_000
+  shown.held(false)
+  shown.describe(words("Sending to the network…", 1))
+  assert.deepEqual(
+    calls.map((call) => [call.kind, call.props?.subtitle]),
+    [
+      ["start", "Proving privately…"],
+      ["end", undefined],
+      ["start", "Sending to the network…"],
+    ],
+  )
+  assert.equal(calls.at(-1)!.props?.since, NOW)
+})
+
 test("the Live Activity stays when iOS won't hold the payment", () => {
   const { calls, shown } = phone({ front: true })
   shown.describe(words("Proving privately…", 0))

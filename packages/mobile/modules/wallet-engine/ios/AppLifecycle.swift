@@ -19,6 +19,7 @@ final class AppLifecycle {
   var onEnded: (Bool) -> Void = { _ in }
   /// Hears whether iOS holds the work the app described as a continued processing task, which iOS
   /// shows in a Live Activity of its own, so the app's own Live Activity steps aside while it does.
+  /// It hears false too once iOS ends the task first or the person stops it, and iOS's card with it.
   var onHeld: (Bool) -> Void = { _ in }
   /// Asks the page to answer, and calls back once it has. WebKit may suspend the web view while the
   /// app is away, even while iOS keeps the app running, and its answer then waits until it runs again.
@@ -203,6 +204,7 @@ final class AppLifecycle {
     backgroundTask = BackgroundTask.start(words) { [weak self] in
       // While the background time still holds the work, its own expiry tells the page, once.
       if self?.pageWork?.ended == true { self?.tell("expired") }
+      self?.onHeld(false)
     }
     onHeld(backgroundTask != nil)
   }
