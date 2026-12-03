@@ -78,17 +78,18 @@ final class AppLifecycle {
     startBackgroundTask()
   }
 
-  /// The continued processing task outlives it until the app says how the work ended, which comes
-  /// just after. A task the app says nothing more of ends as failed.
+  /// The work the app described outlives it until the app says how the work ended, which comes
+  /// just after. Work the app says nothing more of ends as failed, and with it the continued
+  /// processing task and the app's own Live Activity, which runs without the task too.
   func pageWorkEnded() {
     let away = UIApplication.shared.applicationState == .background
     BackgroundTask.log.notice("\(WorkLogCopy.pageWorkEnded(away: away), privacy: .public)")
     pageWork?.end()
     pageWork = nil
-    guard let ending = backgroundTask else { return }
+    guard let described = words else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
-      guard let self, self.backgroundTask === ending, self.pageWork == nil else { return }
+      guard let self, self.words == described, self.pageWork == nil else { return }
       self.describedWorkEnded(nil, succeeded: false)
     }
   }
