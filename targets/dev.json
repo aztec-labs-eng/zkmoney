@@ -9,6 +9,7 @@
   "l1ChainId": 11155111,
   "domain": "dev.zk.money",
   "zkmoneyApi": true,
+  "claimFpcMaxFeePerGas": "1000000000000000",
   "shared": {
     "xmtpEnv": "dev",
     "rollupVersion": "679261766"
