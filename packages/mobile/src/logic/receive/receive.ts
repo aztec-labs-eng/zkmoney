@@ -112,14 +112,18 @@ export function paidRequest(
 }
 
 /**
- * What Receive's code holds for the request link `made`, and how its short form's publish stands,
- * from the page's `requestLink` while that follows the same link. The code holds the link itself
- * until its short form is published, as the web's does.
+ * What a hand-out of the request link `made` gives, what Receive's code holds, and how its short
+ * form's publish stands, from the page's `requestLink` while that follows the same link. The code
+ * holds the link itself until its short form is published, as the web's does.
  */
 export function requestLinkCode(
   made: { id: string; url: string } | undefined,
   share: RequestLinkShare | undefined,
-): { qrUrl?: string; status: ShortLinkStatus } {
+): { url?: string; qrUrl?: string; status: ShortLinkStatus } {
   const short = made && share?.id === made.id ? share : undefined
-  return { qrUrl: short?.qrUrl ?? made?.url, status: short?.status ?? "idle" }
+  return {
+    url: short?.url ?? made?.url,
+    qrUrl: short?.qrUrl ?? made?.url,
+    status: short?.status ?? "idle",
+  }
 }

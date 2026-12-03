@@ -135,20 +135,44 @@ test("Receive's code holds the full link until the page publishes its short one"
   const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
   const short = "https://wallet.test/request#short"
   const share = { id: "r1", url: short, qrUrl: made.url, status: "publishing" } as const
-  assert.deepEqual(requestLinkCode(undefined, share), { qrUrl: undefined, status: "idle" })
-  assert.deepEqual(requestLinkCode(made, undefined), { qrUrl: made.url, status: "idle" })
-  // The page already follows a newer link than the one Receive shows.
-  assert.deepEqual(requestLinkCode(made, { ...share, id: "r2" }), {
+  assert.deepEqual(requestLinkCode(undefined, share), {
+    url: undefined,
+    qrUrl: undefined,
+    status: "idle",
+  })
+  assert.deepEqual(requestLinkCode(made, undefined), {
+    url: made.url,
     qrUrl: made.url,
     status: "idle",
   })
-  assert.deepEqual(requestLinkCode(made, share), { qrUrl: made.url, status: "publishing" })
-  assert.deepEqual(requestLinkCode(made, { ...share, status: "failed" }), {
+  // The page already follows a newer link than the one Receive shows.
+  assert.deepEqual(requestLinkCode(made, { ...share, id: "r2" }), {
+    url: made.url,
     qrUrl: made.url,
-    status: "failed",
+    status: "idle",
+  })
+  assert.deepEqual(requestLinkCode(made, share), {
+    url: short,
+    qrUrl: made.url,
+    status: "publishing",
   })
   assert.deepEqual(requestLinkCode(made, { ...share, qrUrl: short, status: "ready" }), {
+    url: short,
     qrUrl: short,
     status: "ready",
   })
+})
+
+test("after a failed publish, a hand-out gives the fresh short link, not the one copied before", () => {
+  const made = { id: "r1", url: "https://wallet.test/pay/ada#full" }
+  const copied = "https://wallet.test/request#first"
+  const fresh = "https://wallet.test/request#fresh"
+  const failed = { id: "r1", url: fresh, qrUrl: made.url, status: "failed" } as const
+  assert.deepEqual(requestLinkCode(made, failed), {
+    url: fresh,
+    qrUrl: made.url,
+    status: "failed",
+  })
+  // The next hand-out publishes the fresh link, which Copy link never copied.
+  assert.notEqual(requestLinkCode(made, { ...failed, status: "publishing" }).url, copied)
 })

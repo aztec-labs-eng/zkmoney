@@ -1789,6 +1789,58 @@ describe("engine payments", () => {
 
 describe("engine lifecycle", () => {
   it.each([
+    { name: "its Operation holds the transaction's hash", hashed: true },
+    { name: "the publish ends before that", hashed: false },
+  ])(
+    "has the app hold background time while a link's first hand-out publishes, until $name",
+    async ({ hashed }) => {
+      const operations = memoryStore<RecordsView<OperationView>>({
+        records: [],
+        loaded: true,
+        failed: false,
+      })
+      const publishing = memoryStore(true)
+      const page = (open = running(
+        holding(
+          account({
+            bridged: bridged({}, operations),
+            shareRequestLink: () => ({ url: SHORT_REQUEST_LINK, publishing: publishing.readonly }),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("shareRequestLink", '{"id":"request-1"}')).toEqual({
+        ok: true,
+        value: { url: SHORT_REQUEST_LINK },
+      })
+      const begun = Date.now()
+      await vi.waitFor(() =>
+        expect(page.states.at(-1)?.busy).toEqual({ work: ["shareRequestLink"] }),
+      )
+      expect(page.holds).toEqual([true])
+      const op = (state: OperationView["state"], startedAt: number): OperationView => ({
+        operationId: `request-link-${startedAt}`,
+        flow: "request-link",
+        state,
+        startedAt,
+      })
+      // An earlier publish's, and this one's before its transaction, leave the hold on.
+      operations.set({
+        records: [op("sent", begun - 60_000), op("local", begun)],
+        loaded: true,
+        failed: false,
+      })
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(page.holds).toEqual([true])
+      if (hashed) operations.set({ records: [op("sent", begun)], loaded: true, failed: false })
+      else publishing.set(false)
+      await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+    },
+  )
+
+  it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
   ] as const)(
