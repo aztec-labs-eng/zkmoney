@@ -4,3 +4,6 @@ packages:
   # The app's design system, @obsidion/mobile-ds. It sits with the other design packages, but React Native
   # installs only here, so it is a member of this root and not the monorepo's.
   - "../design/mobile"
+  # The native module the design system's top bar takes for iOS 26's scroll edge effect. Expo links it from
+  # `modules/` like the app's own module, and the design system lists it as a peer, like its other native views.
+  - "modules/scroll-edge-effect"
