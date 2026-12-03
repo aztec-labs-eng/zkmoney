@@ -14,6 +14,7 @@ import {
 } from "../support/browser"
 import { onboard, pendingRegistrationRecord } from "../support/onboarding"
 import { fundWalletBalance, L1_RPC } from "../support/l1"
+import { homeScreen, openCreatePaymentLink } from "../support/wallet"
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 
@@ -45,10 +46,10 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
   // The creator signs up without a backup.
   const creatorAddress = await onboard(page, suiteHandle("gbc"), FLOW_TIMEOUT)
   await fundWalletBalance(page, creatorAddress, 50n * 10n ** 18n)
-  await page.getByRole("button", { name: "Create payment link" }).click()
+  await openCreatePaymentLink(page)
   await page.getByLabel("Amount", { exact: true }).fill("20")
   await page.getByRole("button", { name: "Next" }).click()
-  await page.getByRole("button", { name: "Confirm", exact: true }).click()
+  await page.getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")
@@ -84,7 +85,7 @@ test("golden ticket: a backup passkey at sign-up rides the ticket's registration
     await expect(done).toBeVisible({ timeout: 180_000 })
     await shot(visitor, "c6-a4-account-ready")
     await done.click()
-    await expect(visitor.getByText(/^(Balance|Main account)$/i)).toBeVisible({ timeout: 300_000 })
+    await expect(homeScreen(visitor)).toBeVisible({ timeout: 300_000 })
     await shot(visitor, "c12-home")
 
     await expect
