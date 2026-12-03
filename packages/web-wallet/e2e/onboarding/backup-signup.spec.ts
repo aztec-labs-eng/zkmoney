@@ -3,7 +3,7 @@ import { getAuthKeys } from "@obsidion/l1-contracts/account.js"
 import { createPublicClient, http, type Address } from "viem"
 import { foundry } from "viem/chains"
 import { expect, test } from "../support/test"
-import { homeScreen } from "../support/wallet"
+import { homeScreen, logOut } from "../support/wallet"
 import {
   addVirtualAuthenticator,
   afterOnePrompt,
@@ -70,9 +70,7 @@ test("onboarding: a backup passkey at sign-up installs both keys", async ({ cont
   // The backup alone opens the account on this browser, whose records hold its envelope: the
   // sign-up key leaves the authenticator. A wiped browser has no reader for the envelope the
   // registration put on L1, so that recovery is not this spec's.
-  await page.getByRole("button", { name: "Log out" }).click()
-  await page.getByRole("button", { name: "Log out" }).last().click()
-  await expect(page).toHaveURL(/\/claim$/, { timeout: 60_000 })
+  await logOut(page)
   await authenticator.cdp.send("WebAuthn.removeCredential", {
     authenticatorId: authenticator.authenticatorId,
     credentialId: Buffer.from(rootId, "base64url").toString("base64"),
