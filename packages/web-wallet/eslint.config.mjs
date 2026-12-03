@@ -40,8 +40,6 @@ const lint = migrated({
     "src/ui/onboarding/steps/WelcomeStep.tsx",
     "src/ui/savings/EarningsCalculator.tsx",
     "src/ui/backupPasskey/PasskeysModal.tsx",
-    // ZKM-1945
-    "src/errors/ErrorModalHost.tsx",
     // ZKM-1988
     "src/ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen.tsx",
     "src/ui/parts/DepositDetailModal/DepositDetailModal.tsx",
