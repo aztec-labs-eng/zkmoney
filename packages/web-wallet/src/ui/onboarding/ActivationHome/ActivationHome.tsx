@@ -16,6 +16,8 @@ import {
 import { createPortal } from "react-dom"
 import { nextTheme, type Theme } from "../../../platform/storage/theme"
 import { HeaderSlot } from "../../shell/AppShell/headerSlot"
+import { BrandLockup } from "../../parts/BrandLockup"
+import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import { reservedUntil } from "@obsidion/front-core/headless"
 import { useAnalytics } from "../../../lib/analytics"
@@ -78,28 +80,40 @@ const depositPitch = (amount: string) => fmt(copy.depositPitch, { amount })
 
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 
-/** The draft's controls at the end of the shell's top bar: the theme switch, and Log out. */
+/**
+ * The draft's controls in the shell's top bar: the theme switch, and the way out that drops the
+ * draft, Log out on a desktop and the logo on a phone.
+ */
 function DraftActions({ onLogOut }: { onLogOut: () => void }) {
   const { page } = useSession()
-  const host = useContext(HeaderSlot)
+  const { lead, end } = useContext(HeaderSlot)
+  const phone = usePhoneLayout()
   const next = nextTheme(useStore(page.theme.current))
-  if (!host) return null
-  return createPortal(
+  return (
     <>
-      <TopNavIconButton
-        variant="outline"
-        icon={THEME_ICONS[next]}
-        ariaLabel={copy.theme[next]}
-        onClick={() => page.theme.set(next)}
-      />
-      <TopNavIconButton
-        variant="outline"
-        icon="logout"
-        ariaLabel={copy.logOut}
-        onClick={onLogOut}
-      />
-    </>,
-    host,
+      {end &&
+        createPortal(
+          <>
+            <TopNavIconButton
+              variant="outline"
+              icon={THEME_ICONS[next]}
+              ariaLabel={copy.theme[next]}
+              onClick={() => page.theme.set(next)}
+            />
+            {!phone && (
+              <TopNavIconButton
+                variant="outline"
+                icon="logout"
+                iconSize={18}
+                ariaLabel={copy.logOut}
+                onClick={onLogOut}
+              />
+            )}
+          </>,
+          end,
+        )}
+      {lead && createPortal(<BrandLockup ariaLabel={copy.logOut} onClick={onLogOut} />, lead)}
+    </>
   )
 }
 

@@ -22,6 +22,10 @@ export const Outline: Story = {
   args: { icon: "notification-2-line", ariaLabel: "Notifications", variant: "outline" },
 }
 
+export const IconSize: Story = {
+  args: { icon: "logout", ariaLabel: "Log out", variant: "outline", iconSize: 18 },
+}
+
 export const WithBadge: Story = {
   args: {
     icon: "notification-2-line",

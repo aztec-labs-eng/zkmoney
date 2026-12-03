@@ -219,8 +219,10 @@ export function SidebarLayout({
     phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
-  const headerHost = <div ref={setHeaderSlot} className={styles.headerHost} />
+  const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null)
+  const [headerLead, setHeaderLead] = useState<HTMLElement | null>(null)
+  const headerSlot = useMemo(() => ({ lead: headerLead, end: headerEnd }), [headerLead, headerEnd])
+  const headerHost = <div ref={setHeaderEnd} className={styles.headerHost} />
   const scannerAvailable =
     enablePhoneScan &&
     phone &&
@@ -533,7 +535,9 @@ export function SidebarLayout({
                   {phone ? (
                     <div className="ww-topbar">
                       {account}
-                      {unlocked ? (
+                      {unpicked ? (
+                        <div ref={setHeaderLead} className={styles.headerHost} />
+                      ) : unlocked ? (
                         <TagSearchBar field placeholder={copy.searchNav} />
                       ) : (
                         <BrandLockup />

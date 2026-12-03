@@ -44,6 +44,8 @@ export interface TopNavIconButtonProps {
   testId?: string
   /** "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with the brand gradient, as the phone's account button. */
   variant?: "glass" | "outline" | "brand"
+  /** The glyph's size, for a glyph whose drawing fills more of its box than its neighbors'. */
+  iconSize?: number
   /** Pinned to the top-right corner, such as a CountBadge. */
   badge?: ReactNode
   /** Laid over the whole circle without catching the pointer, such as a progress ring. */
@@ -61,6 +63,7 @@ export function TopNavIconButton({
   disabled,
   testId,
   variant = "glass",
+  iconSize,
   badge,
   overlay,
   expanded,
@@ -86,7 +89,7 @@ export function TopNavIconButton({
       disabled={disabled}
       data-testid={testId}
     >
-      <Icon name={icon} size={variant === "glass" ? 16 : 24} color="var(--ink)" />
+      <Icon name={icon} size={iconSize ?? (variant === "glass" ? 16 : 24)} color="var(--ink)" />
       {overlay && <span className="zkm-top-nav-icon__overlay">{overlay}</span>}
       {badge && <span className="zkm-top-nav-icon__badge">{badge}</span>}
     </button>
