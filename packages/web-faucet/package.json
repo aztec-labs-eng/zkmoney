@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-dynamodb": "3.1177.0",
     "@obsidion/service-runtime": "workspace:*",
     "jose": "^5.9.6",
     "react": "19.1.0",
