@@ -12,6 +12,7 @@ import type { PhoneReach } from "../../src/browser/passkeyCapabilities.js"
 import type { PasskeyExtension } from "../../src/telemetry/passkeyTelemetryVocabulary.js"
 import {
   PHONE_STEPS_COPY,
+  SECURITY_KEY_NAME,
   SIGN_UP_SHEET_COPY,
   SUPPORTED_NAMES,
 } from "../../src/refusals/refusalCopy.js"
@@ -105,7 +106,6 @@ function sheet(ua: UserAgentInfo, input: Partial<SignUpOptionsInput> = {}): Sign
     refusedOften: false,
     ignoresHints: ignoresHintsFor(ua),
     os: ua.osFamily,
-    backupAddable: true,
     phoneLink: false,
     ...input,
   })
@@ -127,9 +127,7 @@ const {
   "1password": ONE_PASSWORD,
   "proton": PROTON,
 } = SUPPORTED_NAMES
-const KEY = PHONE_STEPS_COPY.supported.providers.filter(
-  (p) => !Object.values(SUPPORTED_NAMES).includes(p),
-)
+const KEY = [SECURITY_KEY_NAME]
 
 type Row = {
   name: string
@@ -758,12 +756,6 @@ describe("signUpOptionsFor", () => {
       expect(option(chromium, id).keyWarning).toBeUndefined()
     }
     expect(option(sheet(UA.macSafari), "phone-or-key").keyWarning).toEqual(C.keyWarning)
-  })
-
-  it("the key warning names no backup passkey where none can be added", () => {
-    const off = { backupAddable: false } as const
-    expect(option(sheet(UA.macChrome, off), "key").keyWarning).toBe(C.keyWarningNoBackup)
-    expect(option(sheet(UA.macSafari, off), "phone-or-key").keyWarning).toBe(C.keyWarningNoBackup)
   })
 
   it("the 1Password option carries no advice, whatever else is offered", () => {
