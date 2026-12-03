@@ -214,7 +214,9 @@ describe("the device a report says it came from", () => {
       }
       const encodings = (bytes: Uint8Array) =>
         (["hex", "base64", "base64url"] as const).map((form) => Buffer.from(bytes).toString(form))
-      const message = `Unknown failure: ${Object.values(leaked).flatMap(encodings).join(", ")}`
+      // The worker's own text, as Firefox's SQLite worker refused the PXE store.
+      const workerText = "Unknown failure"
+      const message = `${workerText}: ${Object.values(leaked).flatMap(encodings).join(", ")}`
       const thrown = Object.assign(new Error(message), { name: "OperationError" })
       thrown.stack = `OperationError: ${message}\n    at resolve (${location.origin}/assets/sqlite-opfs.js:6:3701)`
       act(() => report(thrown, "pxe:boot", { title: "zk.money failed to start" }))
@@ -225,8 +227,8 @@ describe("the device a report says it came from", () => {
         ["copied text", copied[0]!],
         ["sent report", sent],
       ] as const) {
-        expect(text, where).toContain("OperationError")
-        expect(text, where).toContain("Unknown failure")
+        expect(text, where).toContain(thrown.name)
+        expect(text, where).toContain(workerText)
         for (const [name, bytes] of Object.entries(leaked)) {
           for (const encoded of encodings(bytes)) {
             for (let at = 0; at + 16 <= encoded.length; at++)
