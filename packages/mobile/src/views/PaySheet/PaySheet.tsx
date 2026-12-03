@@ -462,7 +462,13 @@ export function PaySheet({
             : copy.link.note
         }
       >
-        {failure && <FailureMessage failure={failure} reports={engine.reports} />}
+        {failure && (
+          <FailureMessage
+            failure={failure}
+            reports={engine.reports}
+            {...(toTag && { tag: to.tag })}
+          />
+        )}
         {quoted.failure && (
           <FailureMessage
             failure={quoted.failure}
