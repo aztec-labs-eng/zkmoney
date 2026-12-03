@@ -7,20 +7,31 @@ import {
   rotationExecutor,
   type ExecutorSession,
 } from "@obsidion/wallet-features/flows/broadcasts/rotationBroadcastExecutor"
-import { OWNER, SIPA, signedRecord, testRotations, word } from "../../support/backupAdd"
+import {
+  OWNER,
+  SIPA,
+  signedRecord,
+  storedRotation,
+  testRotations,
+  word,
+} from "../../support/backupAdd"
 
 const job = {
   address: SIPA.toLowerCase(),
   source: { type: "rotation", owner: OWNER },
 } as unknown as BroadcastJobOf<"rotation">
 
-/** The executor over a published record, on a node whose receipts name block 77. */
-async function landing() {
+/** The executor over a published record, on a node whose receipts name block 77 by default. */
+async function landing(
+  receipt: { status: TxStatus; blockNumber?: number } = {
+    status: TxStatus.PROPOSED,
+    blockNumber: 77,
+  },
+  record = signedRecord({ phase: "published" }),
+) {
   const backupRotations = testRotations()
-  await backupRotations.put(signedRecord({ phase: "published" }))
-  const wallet = {
-    node: { getTxReceipt: async () => ({ status: TxStatus.PROPOSED, blockNumber: 77 }) },
-  } as unknown as ObsidionWallet
+  await backupRotations.put(record)
+  const wallet = { node: { getTxReceipt: async () => receipt } } as unknown as ObsidionWallet
   const session = { backupRotations, page: { now: () => 1_000 } } as unknown as ExecutorSession
   return { executor: rotationExecutor(wallet, session), backupRotations }
 }
@@ -39,5 +50,26 @@ describe("the rotation executor's landing", () => {
     await executor.onLanded!(job, undefined)
     expect((await backupRotations.get(OWNER))?.publish).toBeUndefined()
     expect(await executor.landed(job)).toBe(false)
+  })
+
+  it("refuses a receipt that shows no block as a dropped broadcast, and records no landing", async () => {
+    const { executor, backupRotations } = await landing({ status: TxStatus.DROPPED })
+    await expect(executor.onLanded!(job, word(0x77))).rejects.toMatchObject({
+      code: "deposit.broadcastDropped",
+    })
+    expect((await backupRotations.get(OWNER))?.publish).toBeUndefined()
+    expect(await executor.landed(job)).toBe(false)
+  })
+})
+
+describe("the rotation executor's send", () => {
+  it("retires the address of a finished record whose change lost its salt, so the broadcast is dropped", async () => {
+    const { executor } = await landing(
+      undefined,
+      signedRecord({ phase: "done", rotation: storedRotation({ sharedSecretSalt: undefined }) }),
+    )
+    await expect(executor.send(job, { onTxHash: async () => {} })).rejects.toMatchObject({
+      code: "deposit.addressRetired",
+    })
   })
 })

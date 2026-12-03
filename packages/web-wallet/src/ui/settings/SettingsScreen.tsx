@@ -15,9 +15,9 @@ import {
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
+import { fmt } from "../../lib/fmt"
 import { BugReportModal, FeedbackModal } from "../parts/FeedbackModals"
 import { ContractAddressesModal } from "./ContractAddressesModal"
 import { PasskeysSheet } from "../backupPasskey/PasskeysSheet/PasskeysSheet"
@@ -31,7 +31,6 @@ import { NON_CONTACT_REQUESTS_PATH } from "@obsidion/wallet-features/requests/no
 import { useNonContactInbox } from "../requests/NonContactRequestsScreen"
 import { RESET_PATH } from "../shell/ResetScreen"
 import { BUG_REPORTS_PATH } from "./settingsPaths"
-import { fmt } from "@obsidion/wallet-features/fmt"
 import {
   bugReportsListed,
   fixedBugReportCount,
@@ -128,16 +127,16 @@ export function SettingsScreen() {
     <div className="ww-panel ww-panel--settings">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
-          Settings
+          {copy.title}
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
         <div className="ww-settings__user">
           <GradientInitialAvatar name={identity?.handle ?? "?"} size={80} />
           <GradientText gradient="title" size={24} weight={600}>
-            @{identity?.handle ?? "unknown"}
+            {fmt(copy.handle, { handle: identity?.handle ?? copy.unknownHandle })}
           </GradientText>
-          <span className="ww-settings__domain">.zk.money</span>
+          <span className="ww-settings__domain">{copy.domain}</span>
         </div>
 
         <div className="ww-settings__banners">
@@ -148,7 +147,7 @@ export function SettingsScreen() {
           >
             <IconCircle name="bug" glyphSize={24} />
             <span className="ww-settings__banner-text">
-              <span>Report a bug</span>
+              <span>{copy.reportBug}</span>
             </span>
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
@@ -181,16 +180,16 @@ export function SettingsScreen() {
           >
             <IconCircle name="megaphone" glyphSize={24} />
             <span className="ww-settings__banner-text">
-              <span>Provide feedback to improve zk.money</span>
+              <span>{copy.feedback}</span>
             </span>
             <Icon name="chevron-right" size={16} color="#fff" />
           </button>
         </div>
 
-        <Section label="General">
+        <Section label={copy.general}>
           <SettingsRow
             icon="eye-off"
-            label="Hide balance"
+            label={copy.hideBalance}
             trailing={
               <GradientToggle
                 isOn={hideBal}
@@ -215,17 +214,19 @@ export function SettingsScreen() {
           />
           <SettingsRow
             icon="at"
-            label="Tag"
+            label={copy.tag}
             trailing={
               <>
-                <Trailing>{identity ? `@${identity.handle}` : "—"}</Trailing>
+                <Trailing>
+                  {identity ? fmt(copy.handle, { handle: String(identity.handle) }) : copy.noTag}
+                </Trailing>
                 {tagChangeable ? (
                   <button
                     type="button"
                     className="zkm-btn-reset ww-deposit__link"
                     onClick={() => setModal("name")}
                   >
-                    Change
+                    {copy.change}
                   </button>
                 ) : (
                   <Icon name="lock" size={16} color="var(--text-secondary)" />
@@ -234,32 +235,29 @@ export function SettingsScreen() {
             }
           />
           <PasskeysRow onClick={() => setModal("passkeys")} />
-          {/* Only adding a backup passkey makes an entry. */}
-          {(backupPasskeySettingsEnabled || historyRow !== "none") && (
-            <SettingsRow
-              icon="history-clock"
-              label={historyCopy.title}
-              onClick={() => setModal("history")}
-              trailing={
-                <>
-                  {historyRow === "found" ? (
-                    <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
-                  ) : (
-                    <Trailing>{historyCopy.row[historyRow]}</Trailing>
-                  )}
-                  <RowChevron />
-                </>
-              }
-            />
-          )}
+          <SettingsRow
+            icon="history-clock"
+            label={historyCopy.title}
+            onClick={() => setModal("history")}
+            trailing={
+              <>
+                {historyRow === "found" ? (
+                  <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+                ) : (
+                  <Trailing>{historyCopy.row[historyRow]}</Trailing>
+                )}
+                <RowChevron />
+              </>
+            }
+          />
           <SettingsRow
             icon="link"
-            label="Network"
+            label={copy.network}
             trailing={<Trailing>{config.network}</Trailing>}
           />
           <SettingsRow
             icon="gift"
-            label="Sponsored transactions"
+            label={copy.sponsored}
             onClick={() => setModal("allowance")}
             trailing={
               <>
@@ -270,7 +268,7 @@ export function SettingsScreen() {
           />
           <SettingsRow
             icon="shield-check"
-            label="Limits"
+            label={copy.limits}
             onClick={() => setModal("limits")}
             trailing={<RowChevron />}
           />
@@ -279,29 +277,25 @@ export function SettingsScreen() {
         <Section
           label={
             <span className="ww-settings__label">
-              Payment requests
-              <ComingSoonPill label="New" />
+              {copy.requests.title}
+              <ComingSoonPill label={copy.requests.new} />
             </span>
           }
         >
           <SettingsRow
             icon="contacts-line"
-            label="Allow requests from people not in your contacts"
+            label={copy.requests.allowNonContacts}
             className="ww-settings__described"
             description={
               <>
-                <span>
-                  Anyone who knows your tag can ask you for funds. Their requests go to a separate
-                  inbox in Contacts, never to Activity or notifications. Turn this off to block
-                  them.
-                </span>
+                <span>{copy.requests.description}</span>
                 {nonContact.requests.length > 0 && (
                   <button
                     type="button"
                     className="zkm-btn-reset zkm-pressable ww-settings__pending"
                     onClick={() => navigate(NON_CONTACT_REQUESTS_PATH)}
                   >
-                    {nonContact.requests.length} pending
+                    {fmt(copy.requests.pending, { count: nonContact.requests.length })}
                     <Icon name="arrow-right-s-line" size={11} />
                   </button>
                 )}
@@ -316,19 +310,19 @@ export function SettingsScreen() {
           />
         </Section>
 
-        <Section label="Others">
-          <ExternalLink icon="info-circle" label="FAQs" href={FAQ_URL} />
+        <Section label={copy.others}>
+          <ExternalLink icon="info-circle" label={copy.faqs} href={FAQ_URL} />
         </Section>
 
-        <Section label="Socials">
-          <ExternalLink icon="share" label="Follow us on X" href={X_URL} />
+        <Section label={copy.socials}>
+          <ExternalLink icon="share" label={copy.followX} href={X_URL} />
         </Section>
 
-        <Section label="Advanced">
+        <Section label={copy.advanced}>
           {import.meta.env.VITE_CONFIG_EDITOR === "true" && (
             <SettingsRow
               icon="pencil"
-              label="Config profile"
+              label={copy.configProfile}
               onClick={() => setModal("config")}
               trailing={<RowChevron />}
             />
@@ -343,36 +337,38 @@ export function SettingsScreen() {
           )}
           <SettingsRow
             icon="file-copy"
-            label="Contract addresses"
+            label={copy.contractAddresses}
             onClick={() => setModal("contracts")}
             trailing={<RowChevron />}
           />
           <SettingsRow
             icon="link"
-            label="Endpoints"
+            label={copy.endpoints}
             onClick={() => setModal("endpoints")}
             trailing={
               <>
-                <Trailing wrap>{customEndpointsLabel(config.endpoints) ?? "Default"}</Trailing>
+                <Trailing wrap>
+                  {customEndpointsLabel(config.endpoints) ?? copy.defaultEndpoints}
+                </Trailing>
                 <RowChevron />
               </>
             }
           />
           <SettingsRow
             icon="tray-withdraw"
-            label="Recover a Deposit"
+            label={copy.recoverDeposit}
             onClick={() => setModal("recover")}
             trailing={<RowChevron />}
           />
           <SettingsRow
             icon="trash"
-            label="Clear local data"
+            label={copy.clearData}
             onClick={() => void leavePage(RESET_PATH, true)}
             trailing={<RowChevron />}
           />
         </Section>
 
-        <span className="ww-settings__version">V {appVersion}</span>
+        <span className="ww-settings__version">{fmt(copy.version, { version: appVersion })}</span>
       </div>
 
       {modal === "feedback" && (

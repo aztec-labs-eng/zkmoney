@@ -42,7 +42,7 @@ function Sheet({
   return (
     <Modal variant="bare" label={title} className="ww-modal--create ww-feedback" onClose={onClose}>
       <div className="ww-modal__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       {lead}
       <GradientText
@@ -64,9 +64,9 @@ function Thanks({ onClose }: { onClose: () => void }) {
     <>
       <div className="ww-feedback__thanks" role="status">
         <Icon name="check" size={36} color="var(--accent-green)" strokeWidth={2.5} />
-        <span>Got it.</span>
+        <span>{copy.thanks}</span>
       </div>
-      <PrimaryGradientButton title="Done" onClick={onClose} />
+      <PrimaryGradientButton title={copy.done} onClick={onClose} />
     </>
   )
 }
@@ -74,7 +74,7 @@ function Thanks({ onClose }: { onClose: () => void }) {
 function SendFailed() {
   return (
     <p className="ww-feedback__error" role="alert">
-      Couldn't send — please try again.
+      {copy.sendFailed}
     </p>
   )
 }
@@ -123,13 +123,13 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
   )
 
   return (
-    <Sheet title="Help us improve zk.money" onClose={onClose}>
+    <Sheet title={copy.feedback.title} onClose={onClose}>
       {status === "sent" ? (
         <Thanks onClose={onClose} />
       ) : (
         <>
           <div className="ww-feedback__body">
-            <Field label="How are you liking zk.money?" as="div">
+            <Field label={copy.feedback.rating} as="div">
               <div className="ww-feedback__rate">
                 {(["good", "bad"] as const).map((r) => (
                   <button
@@ -141,15 +141,15 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
                     onClick={() => setRating(r)}
                   >
                     <Icon name={r === "good" ? "thumb-up" : "thumb-down"} size={16} />
-                    {r === "good" ? "Good" : "Bad"}
+                    {copy.feedback.rate[r]}
                   </button>
                 ))}
               </div>
             </Field>
-            <Field label="What other feedback do you have?">
+            <Field label={copy.feedback.more}>
               <textarea
                 className="ww-feedback__textarea"
-                placeholder="A feature you want, something that felt slow or confusing, or anything that would make zk.money better."
+                placeholder={copy.feedback.placeholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
               />
@@ -158,7 +158,7 @@ export function FeedbackModal({ onClose, ...usageData }: { onClose: () => void }
           </div>
           {status === "failed" && <SendFailed />}
           <PrimaryGradientButton
-            title="Send feedback"
+            title={copy.feedback.send}
             isLoading={status === "sending"}
             isDisabled={!rating && !text.trim()}
             onClick={submit}
@@ -201,9 +201,9 @@ export function BugReportModal({
     )
   }
   return (
-    <Sheet title="Report a bug" onClose={onClose}>
+    <Sheet title={copy.bug.title} onClose={onClose}>
       <div className="ww-feedback__body">
-        <Field label="Describe the bug">
+        <Field label={copy.bug.describe}>
           <textarea
             className="ww-feedback__textarea"
             placeholder={copy.bugPlaceholder}
@@ -229,7 +229,7 @@ export function BugReportModal({
       </div>
       {status === "failed" && <SendFailed />}
       <PrimaryGradientButton
-        title="Submit"
+        title={copy.bug.submit}
         isLoading={status === "sending"}
         isDisabled={!text.trim()}
         onClick={submit}

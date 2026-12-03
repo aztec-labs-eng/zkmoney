@@ -61,7 +61,7 @@ describe("publishing", () => {
     const replacement = signedRecord("signed", { rotation: storedRotation({ sipa: addr(21) }) })
     await store.put(replacement)
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await store.get(OWNER)).toMatchObject({ phase: "signed", rotation: { sipa: addr(21) } })
     expect(deps.publish).toHaveBeenCalledTimes(1)
   })
@@ -90,7 +90,9 @@ describe("publishing", () => {
     const { deps, store } = harness()
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const record = (await store.get(OWNER))!
-    await expect(publishRotation(deps, record)).rejects.toMatchObject({ code: "phase" })
+    await expect(publishRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect(deps.publish).not.toHaveBeenCalled()
     expect(await store.get(OWNER)).toEqual(record)
   })
@@ -180,7 +182,7 @@ describe("publishing", () => {
       () => recordPublishSend(deps, first),
       () => recordPublishLanded(deps, first, 12),
     ])
-      await expect(write()).rejects.toMatchObject({ code: "phase" })
+      await expect(write()).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await store.get(OWNER)).toEqual(replacement)
   })
 

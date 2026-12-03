@@ -12,7 +12,6 @@ import {
 import type { GateResult } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import type { BrowserPasskey } from "../../src/platform/browserPlatform"
 import { scopeOfStatus } from "../../src/platform/auth/passkeyAttemptScope"
-import { signupBackup } from "../../src/app/signupBackup"
 import { closeTestSession } from "./page"
 import { pageHide, passkeyTelemetryHarness, type HeldRequest } from "./passkeyTelemetryHarness"
 import { openTestSession } from "./session"
@@ -56,8 +55,10 @@ export async function openSignup(
   drawTag = vi.fn(async () => ({ tag: "drawn", grantToken: "g" })),
   draftTag?: string,
   over: Partial<SignupInputs> = {},
-  /** The build offers a backup at sign-up, so a passkey is held until the claim. */
+  /** The front offers a backup at sign-up, so a passkey is held until the claim. */
   backupOffered = false,
+  /** What the auth service and the outside calls answer from the flow's start. */
+  before: { auth?: object; io?: object } = {},
 ) {
   const session = openTestSession({
     wallet: { networkId: "0xnet" },
@@ -68,12 +69,15 @@ export async function openSignup(
       recordsStale: () => false,
       createdFacts: () => ({ securityKey: false }),
       lockOut: vi.fn(),
+      ...before.auth,
     },
   })
   await session.registrations.ready
   const telemetry = createPasskeyTelemetry({
     send: (props) => void events.push(props),
     now: () => performance.now(),
+    wallClock: () => Date.now(),
+    capabilities: () => new Promise(() => {}),
   })
   harness = await passkeyTelemetryHarness(telemetry)
   const io = {
@@ -91,6 +95,7 @@ export async function openSignup(
     viewLink: vi.fn(async () => ({ flavor: "direct" })),
     claimLink: vi.fn(async () => {}),
     ticketActivation: vi.fn(() => ({ state: "ready", stash: { fragment: "frag" } })),
+    ...before.io,
   }
   const gate = { gate: vi.fn(async () => LAPTOP), cancel: vi.fn(), dismiss: vi.fn() }
   const navigate = vi.fn()
@@ -106,9 +111,11 @@ export async function openSignup(
     params: new URLSearchParams(),
     ...over,
   }
+  // The page's front always offers the backup; a test opts in to it.
+  const { signupBackup: offered, ...base } = session.page.signupFront(session.page)
   const front = {
-    ...session.page.signupFront(session.page),
-    ...(backupOffered && { signupBackup }),
+    ...base,
+    ...(backupOffered && { signupBackup: offered }),
     discardPasskey: vi.fn(),
   }
   const flow = openSignupFlow({ session, front, io: io as never }, () => inputs)
