@@ -3,6 +3,7 @@
 // docs/mobile/README.md, "Paying and requesting").
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  derived,
   liveStore,
   memoryStore,
   normalizeTag,
@@ -59,8 +60,11 @@ type ShortRequestLink = ReturnType<typeof shortRequestLink>
 export interface Payments {
   findTag(query: TagQuery): Promise<FoundTag>
   createRequestLink(request: Payment): Promise<{ url: string; id: string }>
-  /** Hands out the link `createRequestLink` made last: its first hand-out publishes its short form. */
-  shareRequestLink(id: string): { url: string }
+  /**
+   * Hands out the link `createRequestLink` made last: its first hand-out publishes its short form.
+   * `publishing` comes with the hand-out that started the publish, and reads true until it ends.
+   */
+  shareRequestLink(id: string): { url: string; publishing?: ReadonlyStore<boolean> }
   /** The link `createRequestLink` made last, with what its hand-out shares and its code holds. */
   requestLink: ReadonlyStore<RequestLinkShare | undefined>
   /** Ends early once `signal` aborts, as a web screen's request does when the screen closes. */
@@ -128,8 +132,12 @@ export function openPayments(deps: PaymentsDeps): Payments {
     shareRequestLink(id) {
       const made = shown.get()
       if (made?.id !== id) throw new WalletError("invariant", "the page shows another request link")
-      made.link.publish()
-      return { url: made.link.view.get().url }
+      const { view, publish } = made.link
+      const before = view.get().status
+      publish()
+      const { url, status } = view.get()
+      if (before === "publishing" || status !== "publishing") return { url }
+      return { url, publishing: derived([view], (shown) => shown.status === "publishing") }
     },
 
     // Follows the newest link's short form while the app reads it, as the web's Receive renders it.

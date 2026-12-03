@@ -892,7 +892,27 @@ export function createEngine(deps: EngineDeps): Engine {
     remindRequest: async (request) => signedIn().requests.remindRequest(request),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
-    shareRequestLink: async ({ id }) => signedIn().shareRequestLink(id),
+    async shareRequestLink({ id }) {
+      const held = signedIn()
+      const startedAt = deps.now()
+      const { url, publishing } = held.shareRequestLink(id)
+      // Whoever shares a link leaves the app at once, so its publish holds background time as a
+      // payment does: until its Operation holds the transaction's hash, or it ends before that.
+      if (publishing) {
+        const sent = derived(
+          [held.bridged.stores.operations, publishing] as const,
+          ({ records }, running) =>
+            !running ||
+            records.some(
+              (r) => r.flow === "request-link" && r.startedAt >= startedAt && r.state !== "local",
+            ),
+        )
+        void deps.lifecycle.backgroundWork("shareRequestLink", () =>
+          until(sent, (done) => done || undefined),
+        )
+      }
+      return { url }
+    },
     async requestFromContact(request) {
       const asked = new AbortController()
       asking = asked

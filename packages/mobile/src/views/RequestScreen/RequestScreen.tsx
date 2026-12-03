@@ -54,7 +54,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const [failure, setFailure] = useState<EngineFailure>()
   /** Bumped by Try again and Create new link, to make a link for the same params. */
   const [attempt, setAttempt] = useState(0)
-  /** The id of the link Copy link copied last. */
+  /** The URL Copy link copied last. */
   const [copied, setCopied] = useState<string>()
   // Subscribing makes the page follow the link's short form, which a hand-out publishes.
   const shares = engine.store("requestLink")
@@ -91,7 +91,8 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const code = requestLinkCode(link, share)
   const publishing = code.status === "publishing"
   const notPublished = !!current && code.status === "failed"
-  const isCopied = !!current && copied === current.id && !notPublished
+  // A failed publish leaves a fresh short link, so a copy of the one before no longer counts.
+  const isCopied = !!current && copied === code.url
   const asksAmount = checkAmount(amount) === "ok"
   const paid = paidRequest(account.activity?.items, link?.id)
   useHaptic(paid?.id, "success")
@@ -118,9 +119,10 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   }
   const onCopy = async () => {
     if (!current) return
-    await Clipboard.setStringAsync(await handOut(current))
+    const url = await handOut(current)
+    await Clipboard.setStringAsync(url)
     haptic("success")
-    setCopied(current.id)
+    setCopied(url)
   }
   const again = () => {
     setFailure(undefined)

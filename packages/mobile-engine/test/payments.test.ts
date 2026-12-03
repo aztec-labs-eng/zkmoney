@@ -256,9 +256,19 @@ describe("handing out a request link", () => {
   it("hands out the full link, and publishes nothing, on a deployment that states no link locator", async () => {
     const { made, link, share, announced } = await shown(announcing({ locator: false }))
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(made.shareRequestLink(link.id).url).toBe(link.url)
+    expect(made.shareRequestLink(link.id)).toEqual({ url: link.url })
     expect(share()).toMatchObject({ url: link.url, qrUrl: link.url, status: "idle" })
     expect(announced).toEqual([])
+  })
+
+  it("marks the hand-out that started the publish, which reads true until the publish ends", async () => {
+    const { made, link, share, land } = await shown()
+    await vi.waitFor(() => expect(share().url).not.toBe(link.url))
+    const { publishing } = made.shareRequestLink(link.id)
+    expect(publishing?.get()).toBe(true)
+    expect(made.shareRequestLink(link.id).publishing).toBeUndefined()
+    land()
+    await vi.waitFor(() => expect(publishing?.get()).toBe(false))
   })
 
   it("hands out a fresh short link after a failed publish, which the next hand-out publishes", async () => {
