@@ -39,3 +39,21 @@ test("the same paylink again keeps it open with the new callbacks", () => {
   assert.equal(links.get()?.openInBrowser, browse)
   assert.deepEqual(dropped, [])
 })
+
+test("a paylink whose claim Wallet carries leaves the sheet, and the page keeps it until it closes", () => {
+  const dropped: string[] = []
+  const links = createLinks((id) => dropped.push(id))
+  links.claim({ id: "a" })
+  links.carry("b")
+  assert.equal(links.get()?.carried, undefined)
+  links.carry("a")
+  assert.equal(links.get()?.carried, true)
+  assert.deepEqual(dropped, [])
+  // Try again on Wallet shows the sheet again on the link the page still holds.
+  links.claim({ id: "a" })
+  assert.equal(links.get()?.carried, undefined)
+  links.carry("a")
+  links.close("a")
+  assert.equal(links.get(), undefined)
+  assert.deepEqual(dropped, ["a"])
+})

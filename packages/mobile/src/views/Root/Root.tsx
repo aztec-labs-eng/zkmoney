@@ -5,6 +5,7 @@ import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
+import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
@@ -61,6 +62,7 @@ import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
 import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
 import { AskSheet } from "../AskSheet/AskSheet"
+import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
@@ -89,6 +91,8 @@ interface Props {
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
+  /** The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
+  sends: Sends
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
@@ -119,9 +123,9 @@ type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: st
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, the wallet to
- * connect, an activity item's detail, a request to a contact from their page, an open request's
- * from its bubble, or the pay sheet with the account it opened on, since it outlives a page that
- * loses the account.
+ * connect, an activity item's detail, a request to a contact from their page, a contact's or saved
+ * wallet's rename, an open request's from its bubble, or the pay sheet with the account it opened
+ * on, since it outlives a page that loses the account.
  */
 type PageSheet =
   | { kind: "send" }
@@ -130,6 +134,7 @@ type PageSheet =
   | { kind: "wallet"; back?: "addFunds" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "ask"; tag: string }
+  | { kind: "rename"; renamed: Renamed }
   | { kind: "request"; request: OpenedRequest }
   | { kind: "pay"; to: PayTo; account: WalletAccount }
 
@@ -142,6 +147,7 @@ export function Root({
   engine,
   links,
   openedLinks,
+  sends,
   appearance,
   app,
   testPasskey,
@@ -152,6 +158,7 @@ export function Root({
   const wallet = useConnectedWallet()
   useWalletRequests()
   const claiming = useSyncExternalStore(links.subscribe, links.get)
+  const sent = useSyncExternalStore(sends.subscribe, sends.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   /** The last account used: the launch asks its passkey, and the phone may keep its Face ID copy. */
@@ -424,13 +431,6 @@ export function Root({
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
-  /** Wallet carries a send once its passkey answered: the sheet closes on it. */
-  const payOnWallet = useCallback(() => {
-    if (paying) changeSheet({ close: paying })
-    setTab("wallet")
-    setOver(undefined)
-    setShown(ROWS_PER_PAGE)
-  }, [paying])
   /** Where the wallet picker goes once a wallet connects: back to Add money, or to the page under it. */
   const connectWallet = (back?: "addFunds") =>
     openSheet(back ? { kind: "wallet", back } : { kind: "wallet" })
@@ -439,6 +439,13 @@ export function Root({
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }
+  // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
+  // src/logic/payment/sends.ts), and a send's sheet closes on it.
+  useWhenTrue(!!claiming?.carried, () => open("wallet"))
+  useWhenTrue(!!sent?.carried, () => {
+    closePay()
+    open("wallet")
+  })
   const openSend = (query = "") => {
     setSendQuery(query)
     open("send")
@@ -505,6 +512,7 @@ export function Root({
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
+    sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
@@ -549,7 +557,7 @@ export function Root({
     recovering && (account?.activity?.items.find(({ id }) => id === recovering.id) ?? recovering)
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
-    claiming && state?.signIn?.step !== "needsTag" ? (
+    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
       <ClaimSheet
         engine={engine}
         request={claiming}
@@ -567,7 +575,7 @@ export function Root({
         hidden={hidden}
         paused={paused}
         onClose={closePay}
-        onWallet={payOnWallet}
+        sends={sends}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -599,6 +607,12 @@ export function Root({
       />
     ) : account && pageSheet?.kind === "ask" ? (
       <AskSheet engine={engine} tag={pageSheet.tag} onClose={() => closeSheet(pageSheet)} />
+    ) : account && pageSheet?.kind === "rename" ? (
+      <RenameSheet
+        engine={engine}
+        renamed={pageSheet.renamed}
+        onClose={() => closeSheet(pageSheet)}
+      />
     ) : account &&
       (pageSheet?.kind === "receive" ||
         pageSheet?.kind === "addFunds" ||
@@ -699,6 +713,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
+        onPaylink={(id) => links.claim({ id })}
         onPay={pay}
         onRequest={openRequest}
         onDetail={openDetail}
@@ -730,11 +745,11 @@ export function Root({
             over?.kind === "l1Wallet" && account ? (
               <L1WalletScreen
                 key={over.address}
-                engine={engine}
                 account={account}
                 address={over.address}
                 onBack={() => setOver(undefined)}
                 onSend={(address) => pay({ kind: "address", address })}
+                onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                 onOpen={openDetail}
               />
             ) : (
@@ -749,6 +764,7 @@ export function Root({
                   onRemoved={openContacts}
                   onSend={(tag, request) => pay({ kind: "tag", tag, ...(request && { request }) })}
                   onRequest={(tag) => openSheet({ kind: "ask", tag })}
+                  onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
                   onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
@@ -787,6 +803,11 @@ export function Root({
                           reports={engine.reports}
                           open={tab === "wallet" && !over && !sheet && !scanning}
                           onRetry={pay}
+                          onClaimAgain={
+                            claiming?.carried
+                              ? () => links.claim({ ...claiming, carried: undefined })
+                              : undefined
+                          }
                         />
                       </>
                     )
@@ -933,4 +954,12 @@ export function Root({
       )}
     </>
   )
+}
+
+/** Runs `run` in the render in which `on` turns true, so no effect follows it. */
+function useWhenTrue(on: boolean, run: () => void) {
+  const [was, setWas] = useState(on)
+  if (on === was) return
+  setWas(on)
+  if (on) run()
 }
