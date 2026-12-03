@@ -192,9 +192,13 @@ export function claimFpcDeclaredGas(
  * The `fee` to send a sponsored batch with: `{ fee: claimFpcSponsoredFee(policy, innerCalls) }`.
  *
  * The budget is declared EXACTLY — no padding on top. A private tx is charged its METERED gas, not
- * its declared limits, so declaring the whole budget costs nothing, while padding it would eat the
- * ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays the base fee,
- * not its declared maximum.
+ * its declared limits, so declaring the whole budget does not raise what the FPC pays, while padding
+ * it would eat the ceiling's fee room. The fee-per-gas is the config's for the same reason: a tx pays
+ * the base fee, not its declared maximum.
+ *
+ * The declaration still has a price. The node admits a sponsored tx only while the FPC holds declared
+ * gas x declared fee-per-gas for each of its pending txs. An FPC with a higher fee-per-gas needs a
+ * larger balance before it sponsors anything.
  *
  * Teardown is zero: no sponsorable call registers a public teardown function, and the assert sums
  * both dimensions, so the whole allowance rides `gasLimits`.
