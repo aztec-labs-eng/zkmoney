@@ -394,10 +394,11 @@ export const CLOCK_SKEW_MARGIN_MS = 30_000
  * less than `bridgeBelow`. After that, a wallet tops it up with a skim `refuel` tx whenever it holds
  * less than `refuelBelow`.
  *
- * Testnet's `refuelBelow` is sized for a ClaimFPC that sponsors at a fee-per-gas of 1e15. The node
- * holds about 2,466 FJ of such an FPC's balance for each pending sponsored tx, so 10,000 FJ covers
- * four. The testnet deploy still bridges a small `initial`, and an operator funds the rest. Sandbox
- * has no skim pool, so its e2e suites spend the initial balance. */
+ * Testnet's `initial` and `refuelBelow` are sized for a ClaimFPC that sponsors at a fee-per-gas of
+ * 1e15. The node holds about 2,466 FJ of such an FPC's balance for each pending sponsored tx, so
+ * 10,000 FJ covers four. The testnet deploy bridges the whole `initial` only when its L1 key holds
+ * that much. With less, it mints from the faucet and bridges the faucet's fixed amount. Sandbox has
+ * no skim pool, so its e2e suites spend the initial balance. */
 export const CLAIM_FPC_FUNDING: Record<
   Network,
   { initial: bigint; bridgeBelow: bigint; refuelBelow: bigint }
@@ -408,7 +409,7 @@ export const CLAIM_FPC_FUNDING: Record<
     refuelBelow: 100n * 10n ** 18n,
   },
   [Network.TESTNET]: {
-    initial: 100n * 10n ** 18n,
+    initial: 10_000n * 10n ** 18n,
     bridgeBelow: 100n * 10n ** 18n,
     refuelBelow: 10_000n * 10n ** 18n,
   },
