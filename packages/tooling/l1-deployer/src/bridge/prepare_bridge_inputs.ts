@@ -53,7 +53,9 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
 // The inputs of the gadgets of one bridge: the bridge module's variables and the evidence that records them. Oxide's
 // bridges file gives the Portal, zk.money's ClaimFPC seed gives the ClaimFPC that the FPC funder pays, and Oxide's seed
 // of the bridge, which keeps the gadget fields in place, gives the rest. `factoryId` is the bridge factory that the
-// seed's published bytes name. A local run gives its own document and ClaimFPC.
+// seed's published bytes name. The withdrawal executors pay `feesJar`, the jar of the run's fees. The fee beneficiary
+// is an immutable of each executor, so it decides their pinned runtimes. A local run gives its own document and
+// ClaimFPC.
 export async function bridgeInputs(
   environment: string,
   id: string,
@@ -61,6 +63,7 @@ export async function bridgeInputs(
   common: RootCommon,
   oxide: OxideBridge,
   store: Store,
+  feesJar: string,
   document: BridgeSeedDocument = readSeedDocument(environment, id, factoryId),
   claimFpc: BridgeClaimFpc = readClaimFpcSeed(environment, id),
 ) {
@@ -115,7 +118,7 @@ export async function bridgeInputs(
     l2Beneficiary: fpcBeneficiary,
   };
   const fpcFunder = fpcFunderAddress(withdrawalExecutor, funder);
-  const pins = computeWithdrawalExecutorPins(resolveWithdrawalExecutorInputs(withdrawalExecutor, fpcFunder));
+  const pins = computeWithdrawalExecutorPins(resolveWithdrawalExecutorInputs(withdrawalExecutor, feesJar));
   return {
     id,
     document,
@@ -136,6 +139,7 @@ export async function bridgeInputs(
       claimFpc,
       withdrawalExecutor,
       fpcFunder: funder,
+      withdrawalFeeBeneficiary: feesJar,
       pins,
       ...pricing,
     },

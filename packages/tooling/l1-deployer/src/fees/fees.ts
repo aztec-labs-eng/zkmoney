@@ -254,9 +254,26 @@ const closedThreshold = (2n ** 256n - 1n).toString();
 // The addresses of the setter and the FeePool that the root deploys, once prepare_root_bindings has measured them.
 export type FeesMeasured = { thresholdSetter: string; feePool: string };
 
-// The root variables and evidence of one fees ID. The factory scopes the jar's salt to its caller, the FeePool owner.
-// The salt comes from the fees ID alone, so the jar stays at one address for the ID, whichever tables pay it. The jar's
-// releaser depends on the setter and the FeePool, so it is null until `measured` gives their addresses.
+// The jar of a fees ID. The factory scopes the jar's salt to its caller, the FeePool owner. The salt comes from the fees
+// ID alone, so the jar stays at one address for the ID, whichever tables and bridges pay it.
+export function feesJar(environment: string, id: string, common: RootCommon) {
+  const { seed } = readFeesSeed(environment, id);
+  const owner = common.portalOwner;
+  const salt = keccak256(stringToHex(etherplanMixer(environment, 'fees', id)));
+  const predicted = run('cast', [
+    'call',
+    seed.converter.factoryAddress,
+    'predictJar(address,bytes32)(address)',
+    owner,
+    salt,
+    '--rpc-url',
+    l1Rpc(),
+  ]).stdout.trim();
+  return { owner, salt, jar: stringField(predicted, 'predicted fee jar', address).toLowerCase() };
+}
+
+// The root variables and evidence of one fees ID. The jar's releaser depends on the setter and the FeePool, so it is
+// null until `measured` gives their addresses.
 export async function feesInputs(
   environment: string,
   id: string,
@@ -278,13 +295,7 @@ export async function feesInputs(
     `fees ${id}: the funder's activeUntil must be in the future`,
   );
   const mixer = etherplanMixer(environment, 'fees', id);
-  const owner = common.portalOwner;
-  const salt = keccak256(stringToHex(mixer));
-  const jar = stringField(
-    cast(['call', seed.converter.factoryAddress, 'predictJar(address,bytes32)(address)', owner, salt]),
-    'predicted fee jar',
-    address,
-  ).toLowerCase();
+  const { owner, salt, jar } = feesJar(environment, id, common);
   const current = readCurrent(store, feesUnit, id);
   const chain = environmentChain(environment);
   requireAnchor(
