@@ -6,8 +6,6 @@ import {
   useDepositShown,
 } from "@obsidion/wallet-features/flows/registration/useDepositAdmission"
 import type { Address } from "viem"
-import { tokenDecimalsForNetwork } from "@obsidion/core/constants"
-import type { RegistrationKind } from "@obsidion/core/types"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import {
   fundsIn,
@@ -18,7 +16,6 @@ import {
   serviceStatus,
   reservedUntil,
   type L1ExitStage,
-  registrationOverLimit,
 } from "@obsidion/front-core"
 import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { truncateMiddle } from "@obsidion/wallet-features/truncateMiddle"
@@ -33,14 +30,7 @@ import {
   TopNavIconButton,
   type StatusBadgeStyle,
 } from "@obsidion/web-ds"
-import {
-  AddressRow,
-  CopyableValue,
-  DetectingRow,
-  HashRow,
-  useL1Links,
-  whenLabel,
-} from "../../parts/detailRows"
+import { AddressRow, DetectingRow, HashRow, useL1Links, whenLabel } from "../../parts/detailRows"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { useL1Wallet } from "../../../session/useL1Wallet"
 import { useWalletPrompt, useWalletPromptStall } from "../../../session/walletPrompt"
@@ -57,7 +47,8 @@ import { reusePasskeyAccount } from "@obsidion/wallet-features/flows/identity/pa
 import { openScreenAttempt } from "@obsidion/wallet-features/flows/identity/screenAttempt"
 import { reloadIfSessionSwitched } from "../../../session/sessionReload"
 import { useAnalytics } from "../../../lib/analytics"
-import { canManualRegistrationSweep, registrationDepositState } from "@obsidion/front-core"
+import { canManualRegistrationSweep } from "@obsidion/front-core"
+import { selectRegistrationDeposit } from "@obsidion/wallet-features/flows/onboarding/registrationDepositView"
 import { manualRegistrationSweep } from "@obsidion/wallet-features/flows/registration/registrationSweep"
 import { askRules } from "../../../app/askRules"
 import type { PasskeyAttempt } from "@obsidion/front-core"
@@ -66,22 +57,8 @@ import { DepositProcessingNotice } from "../../deposit/DepositProcessingNotice/D
 import exitCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { useSipaProcessing } from "@obsidion/wallet-features/flows/deposit/useSipaProcessing"
 import { BroadcastStatusRow } from "../../broadcasts/BroadcastStatusRow/BroadcastStatusRow"
-import {
-  DepositAddressRow,
-  DepositPayBlock,
-  useRegistrationFunding,
-} from "../steps/DepositAddress/DepositAddress"
-import { AddressCapacityPanel } from "../../deposit/AddressCapacity"
-import { ADDRESS_RECHECK_NOTE } from "@obsidion/wallet-features/limits/limitsCopy"
-import { PendingLimitsLink, WalletAboutLimitsSheet } from "../../limits/AboutLimitsSheet"
-import { sourceFromTarget } from "@obsidion/wallet-features/limits/capacitySources"
-import {
-  DepositLimitRows,
-  type DepositTerms,
-} from "../../deposit/DepositTermsRows/DepositTermsRows"
-import { InfoButton } from "../../parts/InfoButton/InfoButton"
+import { PendingLimitsLink } from "../../limits/AboutLimitsSheet"
 import { useScreenFlow } from "../../parts/useScreenFlow"
-import type { LimitsTopic } from "@obsidion/wallet-features/limits/aboutLimitsView"
 import { useSession } from "../../../session/session"
 import type { RegistrationDepositDetail } from "@obsidion/wallet-features/flows/onboarding/useRegistrationDepositEntry"
 import copy from "@obsidion/wallet-features/onboarding/RegistrationDepositDetailModal/RegistrationDepositDetailModal.copy"
@@ -114,8 +91,8 @@ function useSweepTx(record: PendingRegistrationRecord) {
 /**
  * Registration-deposit detail, the registration counterpart of DepositDetailModal: the amount and
  * where the registration stands, over the same facts a deposit shows (funder, funding and sweep
- * transactions with explorer links, the address) plus the terms the claim carried. While the
- * address still needs funds, the pay QR and copyable address render right here.
+ * transactions with explorer links, the address) plus the terms the claim carried. The deposit
+ * screen's sheet asks for a deposit the address still needs.
  */
 export function RegistrationDepositDetailModal({
   record,
@@ -126,7 +103,6 @@ export function RegistrationDepositDetailModal({
   deposited,
   fee,
   feeWaived,
-  pay,
   onClose,
 }: RegistrationDepositDetail) {
   const { l1TxUrl } = useL1Links()
@@ -137,7 +113,7 @@ export function RegistrationDepositDetailModal({
   const seen = useDepositShown(session, record)
   const refunded = useRegistrationRefunded(session, record)
   const stage = useRegistrationStage(session, record)
-  const { needsRefund, publishing, fundingOpen } = registrationDepositState(
+  const { needsRefund, publishing } = selectRegistrationDeposit(
     record,
     terms,
     stage,
@@ -150,6 +126,7 @@ export function RegistrationDepositDetailModal({
   const fundingTxHash = record.fundingTxHash ?? funding?.txHash
   const { shown: processing, capacityKey } = useSipaProcessing(session, record.sipaAddress)
   const sweepTxHash = useSweepTx(record)
+  const now = useStore(session.page.wallClock)
   // The manual sweep's passkey attempt: closing the modal is the user's cancel of it.
   const sweepAttempt = useRef<PasskeyAttempt<BrowserPasskey> | undefined>(undefined)
   const close = () => {
@@ -158,9 +135,7 @@ export function RegistrationDepositDetailModal({
   }
   // Unknown while the withdrawals load; the row that opens this waits for them too.
   if (!stage || !status) return null
-  const holdEnds = isTerminalRegistrationPhase(record.phase)
-    ? undefined
-    : reservedUntil(terms, Date.now())
+  const holdEnds = isTerminalRegistrationPhase(record.phase) ? undefined : reservedUntil(terms, now)
   return (
     <Modal variant="bare" label={copy.label} onClose={close}>
       <div
@@ -201,12 +176,21 @@ export function RegistrationDepositDetailModal({
         label={copy.rows.name}
         value={fmt(copy.rows.tag, { tag: record.tag })}
       />
-      <ConfirmationSheetDetailRow label={copy.rows.started} value={whenLabel(record.startTime)} />
+      <ConfirmationSheetDetailRow
+        label={copy.rows.started}
+        value={whenLabel(record.startTime, now)}
+      />
       {record.fundedAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.seen} value={whenLabel(record.fundedAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.seen}
+          value={whenLabel(record.fundedAt, now)}
+        />
       )}
       {record.sweptAt !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.swept} value={whenLabel(record.sweptAt)} />
+        <ConfirmationSheetDetailRow
+          label={copy.rows.swept}
+          value={whenLabel(record.sweptAt, now)}
+        />
       )}
       {deposited === undefined ? (
         <DetectingRow label={copy.rows.deposited} />
@@ -227,18 +211,15 @@ export function RegistrationDepositDetailModal({
         />
       )}
       {holdEnds !== undefined && (
-        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds)} />
+        <ConfirmationSheetDetailRow label={copy.rows.reserved} value={whenLabel(holdEnds, now)} />
       )}
       <ConfirmationSheetDetailRow
         label={copy.rows.address}
         value={
-          fundingOpen ? (
-            <span title={record.sipaAddress} data-testid="registration-detail-address">
-              {truncateMiddle(record.sipaAddress, 12)}
-            </span>
-          ) : (
-            <CopyableValue clock={session.page} text={record.sipaAddress} />
-          )
+          // Only the deposit screen offers the address, once its broadcast lets it.
+          <span title={record.sipaAddress} data-testid="registration-detail-address">
+            {truncateMiddle(record.sipaAddress, 12)}
+          </span>
         }
       />
       {publishing && <BroadcastStatusRow address={record.sipaAddress} />}
@@ -256,9 +237,6 @@ export function RegistrationDepositDetailModal({
       )}
       {sweepTxHash && (
         <HashRow label={copy.rows.sweep} hash={sweepTxHash} url={l1TxUrl(sweepTxHash)} />
-      )}
-      {pay && !depositAdmitted && !needsRefund && (
-        <PayAtAddress address={record.sipaAddress as Address} pay={pay} />
       )}
       <p className="zkm-type-body-sm" style={{ color: "var(--text-secondary)", marginTop: 12 }}>
         {record.retiredAt === undefined ? copy.sweepNote : copy.retired}
@@ -283,78 +261,6 @@ export function RegistrationDepositDetailModal({
         <ManualSweepAction record={record} attempt={sweepAttempt} showReason={false} />
       )}
     </Modal>
-  )
-}
-
-/** The address and the pay action, held when the ask is over a per-deposit limit. */
-function PayAtAddress({
-  address,
-  pay,
-}: {
-  address: Address
-  pay: {
-    token: Address
-    chainId: number
-    total: bigint
-    tokenSymbol: string
-    kind?: RegistrationKind
-    heldToken?: Address
-    terms?: DepositTerms
-  }
-}) {
-  const session = useSession()
-  const { network } = session.page.config
-  const decimals = tokenDecimalsForNetwork(network)
-  const feeSymbol = useDepositTokens(session, "registration")?.settlement.symbol ?? pay.tokenSymbol
-  const overLimit = registrationOverLimit({
-    token: pay.token,
-    chainId: pay.chainId,
-    decimals,
-    askAtomic: pay.total,
-  })
-  const [aboutLimits, setAboutLimits] = useState<LimitsTopic>()
-  const { capacity, view, hold, capacityWarning, funding } = useRegistrationFunding({
-    address,
-    askAtomic: pay.total,
-    decimals,
-    tokenSymbol: pay.tokenSymbol,
-  })
-  return (
-    <div style={{ marginTop: 16 }}>
-      <DepositAddressRow
-        address={address}
-        overLimit={overLimit}
-        capacityHold={hold}
-        capacityWarning={capacityWarning}
-      />
-      <AddressCapacityPanel
-        view={view}
-        onRetry={capacity.retry}
-        onAboutLimits={() => setAboutLimits("capacity")}
-      />
-      {aboutLimits && (
-        <WalletAboutLimitsSheet
-          topic={aboutLimits}
-          details={{ capacity: <p className="ww-about-limits__note">{ADDRESS_RECHECK_NOTE}</p> }}
-          capacity={sourceFromTarget(capacity)}
-          settlementSymbol={feeSymbol}
-          onClose={() => setAboutLimits(undefined)}
-        />
-      )}
-      <DepositLimitRows
-        info={<InfoButton label={copy.limitInfo} onClick={() => setAboutLimits("limit")} />}
-      />
-      <DepositPayBlock
-        address={address}
-        token={pay.token}
-        chainId={pay.chainId}
-        total={pay.total}
-        heldToken={pay.heldToken}
-        terms={pay.terms}
-        overLimit={overLimit}
-        funding={funding}
-      />
-    </div>
   )
 }
 

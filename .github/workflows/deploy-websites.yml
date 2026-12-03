@@ -1,0 +1,124 @@
+name: Deploy Websites
+run-name: Deploy websites (${{ inputs.target || 'staging' }}) @ ${{ github.sha }}
+
+# Builds every website for a tier, then publishes each one: marketing (apex), download and docs,
+# and auth (prod only). A push to main publishes staging through `sites-staging`. Prod is a
+# dispatch from main through `sites-production`, whose one approval gates the whole job. Every
+# site is built before the job requests AWS credentials.
+#
+# Setup, by hand:
+# - Secret WEB_WALLET_L1_RPC_URL in `sites-staging` and `sites-production`.
+# - Each site's hosting facts from iac/websites; its README gives the apply order.
+# - The publisher roles from iac/accounts/staging and iac/accounts/prod.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/marketing-web/**"
+      - "packages/desktop-download-web/**"
+      - "packages/auth-web/**"
+      - "packages/design-system/**"
+      # The donation card bundles these sources (packages/marketing-web/src/xcard/cardSource.ts).
+      - "packages/sdk/package.json"
+      - "packages/sdk/src/donation.ts"
+      - "packages/sdk/src/oxide/withdrawal/donationTotal.ts"
+      - "packages/sdk/src/services/donation/**"
+      - "packages/core/package.json"
+      - "packages/core/src/oxide/**"
+      - "packages/core/src/constants/**"
+      - "packages/core/src/errors/**"
+      - "packages/config-client/**"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/scripts/marketing-web-publish.sh"
+      - ".github/scripts/static-sites-prepare.sh"
+      - ".github/scripts/static-sites-publish.sh"
+      - ".github/workflows/deploy-websites.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Tier to publish to"
+        type: choice
+        options: [staging, prod]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-websites-${{ inputs.target || 'staging' }}
+  cancel-in-progress: false
+
+env:
+  TARGET: ${{ inputs.target || 'staging' }}
+
+jobs:
+  deploy:
+    name: Build and publish (${{ inputs.target || 'staging' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ inputs.target == 'prod' && 'sites-production' || 'sites-staging' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::publishes only from main, got ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+
+      - uses: ./.github/actions/setup-pnpm
+        with:
+          install-args: >-
+            --filter "@obsidion/marketing-web..."
+            --filter "@obsidion/desktop-download-web..."
+            --filter "@obsidion/auth-web..."
+
+      # CI does not block a push to main, so the sites' own checks gate publication here.
+      - name: Check
+        run: |
+          pnpm --filter @obsidion/marketing-web typecheck
+          pnpm --filter @obsidion/marketing-web test
+          pnpm --filter @obsidion/desktop-download-web typecheck
+
+      - name: Build marketing
+        run: pnpm --filter @obsidion/marketing-web build
+        env:
+          # The donation card reads L1 logs through the wallet's keyed RPC; the profile's is pruned.
+          VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
+
+      - name: Build download and docs
+        run: .github/scripts/static-sites-prepare.sh packages/desktop-download-web
+        env:
+          DOWNLOAD_WEB_TARGET: ${{ env.TARGET == 'prod' && 'production' || 'staging' }}
+
+      - name: Build auth
+        if: env.TARGET == 'prod'
+        run: .github/scripts/static-sites-prepare.sh packages/auth-web
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-2
+
+      - name: Publish marketing
+        run: .github/scripts/marketing-web-publish.sh "$TARGET"
+
+      - name: Publish download and docs
+        run: .github/scripts/static-sites-publish.sh "$TARGET" packages/desktop-download-web
+
+      - name: Publish auth
+        if: env.TARGET == 'prod'
+        run: .github/scripts/static-sites-publish.sh "$TARGET" packages/auth-web

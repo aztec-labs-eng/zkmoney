@@ -69,7 +69,15 @@ const server = createServer({ key: readFileSync(keyFile), cert }, (req, res) => 
     res.writeHead(200, { "content-type": "text/html" })
     res.end(`<script type="module">
         import { BrowserPasskeyCeremony, selectWebPasskeyRpId } from "/page.js"
-        window.ceremony = new BrowserPasskeyCeremony({focusWaitMs: 0})
+        const clock = {
+          now: () => Date.now(),
+          wait: (ms, signal) =>
+            new Promise((resolve) => {
+              const timer = setTimeout(() => resolve(true), ms)
+              signal.addEventListener("abort", () => (clearTimeout(timer), resolve(false)), { once: true })
+            }),
+        }
+        window.ceremony = new BrowserPasskeyCeremony(clock, { focusWaitMs: 0 })
         window.rp = (environment) => selectWebPasskeyRpId({ VITE_PASSKEY_ENVIRONMENT: environment })
       </script>`)
   }

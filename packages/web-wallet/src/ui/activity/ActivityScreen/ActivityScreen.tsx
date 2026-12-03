@@ -13,7 +13,7 @@ import {
   type ActivityFilter,
   type TransferPages,
 } from "@obsidion/front-core"
-import { formatDateLabel } from "@obsidion/wallet-features/dateLabels"
+import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -34,10 +34,10 @@ import styles from "./ActivityScreen.module.css"
 const FILTERS = ["All", "Sent", "Received", "Pending"] as const satisfies readonly ActivityFilter[]
 
 /** Newest-first items bucketed under their day label (Today / Yesterday / date). */
-function groupByDay<T extends { ts: number }>(items: readonly T[]): [string, T[]][] {
+function groupByDay<T extends { ts: number }>(items: readonly T[], now: number): [string, T[]][] {
   const groups = new Map<string, T[]>()
   for (const item of items) {
-    const label = formatDateLabel(item.ts)
+    const label = formatDateLabel(item.ts, now)
     groups.set(label, [...(groups.get(label) ?? []), item])
   }
   return [...groups]
@@ -87,6 +87,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const demoMode = useDemoMode()
   const { feed, chainName } = useActivityHost()
   const { transfers, reads, page: sessionPage } = useSession()
+  const today = useStore(sessionPage.wallClock, localDay)
   const page = useStore(pages.rows)
   const items = pagedItems(feed.items, page)
   const walletToken =
@@ -97,11 +98,11 @@ function Activity({ pages }: { pages: TransferPages }) {
   const hydrated = savings ? feed.savings.hydrated : feed.hydrated
   const total = savings ? feed.savings.items.length : items.length
   const list: [string, ReactNode[]][] = savings
-    ? groupByDay(selectActivity(feed.savings.items, filter)).map(([label, items]) => [
+    ? groupByDay(selectActivity(feed.savings.items, filter), today).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
-    : groupByDay(selectActivity(items, filter)).map(([label, items]) => [
+    : groupByDay(selectActivity(items, filter), today).map(([label, items]) => [
         label,
         items.map((item) => (
           <Fragment key={item.id}>

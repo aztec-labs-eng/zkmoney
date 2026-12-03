@@ -4,15 +4,26 @@ import { bestEffort } from "@obsidion/core/errors"
 import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { useAnalytics } from "../lib/analytics"
+import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
 import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
 import type { Network } from "@obsidion/core/constants"
 
 /**
  * The failure on screen in the page's error modal, over every route. The boot failure screen and
- * the app each mount one, never together, and both show the same queue.
+ * the app each mount one, never together, and both show the same queue. A copied report is stamped
+ * with `now`. `exit` is a way off the page under the modal, offered in it: the modal sits in the
+ * top layer, so nothing on the page can be reached while it is open.
  */
-export function ErrorModalHost({ network }: { network: Network }) {
+export function ErrorModalHost({
+  network,
+  now,
+  exit,
+}: {
+  network: Network
+  now: () => number
+  exit?: { label: string; run: () => void }
+}) {
   const analytics = useAnalytics()
   const errors = useErrorModal()
   const payload = useStore(errors.shown, (shown) => shown[0])
@@ -30,7 +41,7 @@ export function ErrorModalHost({ network }: { network: Network }) {
   const copy = () =>
     bestEffort(
       "unknown",
-      copyErrorReport(payload, network).then(() => setCopyLabel("Copied")),
+      copyErrorReport(payload, network, now()).then(() => setCopyLabel("Copied")),
     )
   const report = async () => {
     setReportLabel("Sending…")
@@ -108,6 +119,9 @@ export function ErrorModalHost({ network }: { network: Network }) {
           }}
         />
       )}
+      {exit && (
+        <PrimaryGradientButton title={exit.label} buttonStyle="secondary" onClick={exit.run} />
+      )}
       {payload.showReport && (
         <>
           <div style={{ display: "flex", gap: 12 }}>
@@ -131,8 +145,22 @@ export function ErrorModalHost({ network }: { network: Network }) {
               fontSize: 12,
             }}
           >
-            The report includes your device type, OS, browser and passkey provider.
+            {payload.diagnostics
+              ? reportIncludesPasskey
+              : "The report includes your device type, OS, browser and passkey provider."}
           </span>
+          {payload.diagnostics && (
+            <span
+              data-testid="error-report-reference"
+              style={{
+                color: "var(--text-secondary)",
+                fontFamily: "var(--font-body)",
+                fontSize: 12,
+              }}
+            >
+              {reportReference} {payload.diagnostics.reference}
+            </span>
+          )}
         </>
       )}
     </Modal>

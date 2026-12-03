@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
-import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
+import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -60,11 +60,17 @@ export interface BackupRotationPasskey {
   pubkeyHex: string
   /** The master key sealed under this passkey's PRF, hex; absent from `done` on. */
   envelopeHex?: string
+  /** The recovery pointer to that envelope, sealed under the same PRF output and kept as hex. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
   /** The WebAuthn user handle it was created with, base64url; the identity map takes it at install. */
   userHandle: string
   prfSlot: PrfSlot
   prfAaguid?: string
   securityKey: boolean
+  /** The authenticator's backup-eligible flag, as its creation reported; absent when unread. */
+  backupEligible?: boolean
   transports?: readonly string[]
 }
 
@@ -699,12 +705,14 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   if (!isObj(b) || !isStr(b.credentialId) || !isStr(b.pubkeyHex) || !isStr(b.userHandle))
     return false
   if (!oneOf(PRF_SLOTS, b.prfSlot) || !isBool(b.securityKey)) return false
+  if (!optional(b.backupEligible, isBool)) return false
   if (
     b.envelopeHex === undefined
       ? !STRIPPED.includes(v.phase)
       : !isHexBytes(b.envelopeHex, PASSKEY_ENVELOPE_BYTES)
   )
     return false
+  if (!optional(b.pointer, (p) => isHexOf(p, 32 * (1 + RECOVERY_LOG_FIELDS)))) return false
   if (v.plan === undefined ? PLANNED.includes(v.phase) : !isPlan(v.plan)) return false
   if (
     v.rotation === undefined
