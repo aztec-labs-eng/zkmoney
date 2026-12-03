@@ -23,6 +23,7 @@ import {
 } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { DepositArt } from "../../parts/DepositArt"
 import { HighGasNotice, HighL2FeeNotice } from "../../fees/HighGasNotice/HighGasNotice"
 import { PhoneIcon } from "../../parts/PhoneIcon"
@@ -388,7 +389,8 @@ function Home() {
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
   const updating = !onSavings && mainUpdating
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
+  const toDeposit = useOpenDeposit()
+  const openDeposit = () => guard("deposit", () => toDeposit())
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
   // An activation surface asked for the claim of a link that funds the pending name: its review

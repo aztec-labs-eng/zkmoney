@@ -1,6 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PrfSlot, SipaGeneration } from "@obsidion/core/types"
-import { isIntentDeployArgs, type PersistedRotation } from "@obsidion/sdk"
+import { isIntentDeployArgs, RECOVERY_LOG_FIELDS, type PersistedRotation } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { PASSKEY_ENVELOPE_BYTES } from "../../oxide/passkeyEnvelope.js"
 import { migrateBackupRotations } from "../../storageMigrations/backupRotations"
@@ -60,11 +60,17 @@ export interface BackupRotationPasskey {
   pubkeyHex: string
   /** The master key sealed under this passkey's PRF, hex; absent from `done` on. */
   envelopeHex?: string
+  /** The recovery pointer to that envelope, sealed under the same PRF output and kept as hex. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
   /** The WebAuthn user handle it was created with, base64url; the identity map takes it at install. */
   userHandle: string
   prfSlot: PrfSlot
   prfAaguid?: string
   securityKey: boolean
+  /** The authenticator's backup-eligible flag, as its creation reported; absent when unread. */
+  backupEligible?: boolean
   transports?: readonly string[]
 }
 
@@ -247,17 +253,13 @@ export function rotationDepositOrigin(
 }
 
 /** A record stripped of what the sdk's rotation needs cannot be checked or swept again. */
-export class RotationStrippedError extends Error {
-  constructor(readonly field: "salt" | "signature" | "envelope") {
-    super(`backup rotation: the ${field} has left the record`)
-    this.name = "RotationStrippedError"
-  }
-}
+const stripped = (field: "salt" | "signature" | "envelope") =>
+  new WalletError("backupPasskey.recordStripped", `the ${field} has left the record`)
 
 export function persistedRotation(stored: BackupRotationStored): PersistedRotation {
-  if (!stored.sharedSecretSalt) throw new RotationStrippedError("salt")
-  if (!stored.signature) throw new RotationStrippedError("signature")
-  if (!stored.add.envelope) throw new RotationStrippedError("envelope")
+  if (!stored.sharedSecretSalt) throw stripped("salt")
+  if (!stored.signature) throw stripped("signature")
+  if (!stored.add.envelope) throw stripped("envelope")
   const { intent, builtOver, deployArgs } = stored
   return {
     owner: stored.owner,
@@ -703,12 +705,14 @@ function isRecord(v: unknown, key: string): v is BackupRotationRecord {
   if (!isObj(b) || !isStr(b.credentialId) || !isStr(b.pubkeyHex) || !isStr(b.userHandle))
     return false
   if (!oneOf(PRF_SLOTS, b.prfSlot) || !isBool(b.securityKey)) return false
+  if (!optional(b.backupEligible, isBool)) return false
   if (
     b.envelopeHex === undefined
       ? !STRIPPED.includes(v.phase)
       : !isHexBytes(b.envelopeHex, PASSKEY_ENVELOPE_BYTES)
   )
     return false
+  if (!optional(b.pointer, (p) => isHexOf(p, 32 * (1 + RECOVERY_LOG_FIELDS)))) return false
   if (v.plan === undefined ? PLANNED.includes(v.phase) : !isPlan(v.plan)) return false
   if (
     v.rotation === undefined
@@ -969,7 +973,7 @@ export async function balanceMovingNow(
   address: string,
 ): Promise<boolean> {
   if (!rotations) return false
-  const records = await bestEffort("unknown", loadRecords(rotations.view))
+  const records = await bestEffort("backupPasskey.recordsUnread", loadRecords(rotations.view))
   return !records || balanceMoving(records, address)
 }
 
@@ -1067,7 +1071,8 @@ export function unreadableRow(
   return { ...row, outcome: fundingState(entry, ops) }
 }
 
-const damaged = (key: string) => new WalletError("unknown", `backup rotation ${key} is damaged`)
+const damaged = (key: string) =>
+  new WalletError("backupPasskey.recordDamaged", `backup rotation ${key} is damaged`)
 
 /** A stored record every reader can act on, or a throw that fails the read. */
 export function rotationRecordOf(value: unknown, key: string): BackupRotationRecord {
@@ -1092,7 +1097,7 @@ export function createBackupRotations({
   const saved = (value: unknown, key: string): BackupRotationRecord => {
     if (isRecord(value, key)) return value
     // A hook that throws must not replace the damaged-row error the read fails with.
-    bestEffortSync("unknown", () => onUnreadable?.(unreadableRead(value)), undefined)
+    bestEffortSync("invariant", () => onUnreadable?.(unreadableRead(value)), undefined)
     throw damaged(key)
   }
   const records = strictRecords(db, {

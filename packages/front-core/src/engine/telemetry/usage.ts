@@ -27,13 +27,18 @@ export interface UsageReport {
   message: string
   /**
    * The error a report describes. It sends its name, code, scrubbed message and frames, then the
-   * frames of each error it wraps, up to five.
+   * name, scrubbed message and frames of each error it wraps, up to five.
    */
   error?: Error
   /** The step that failed, such as `deposit:send`. */
   context?: string
   /** The device description the front adds, which zkmoney-api checks on its own. */
   env?: unknown
+  /**
+   * A passkey sheet's diagnostic snapshot, sent as it is: zkmoney-api holds it to its own schema
+   * and drops it whole when it does not fit.
+   */
+  diagnostics?: unknown
   /** The origin of the front's own scripts: a frame from anywhere else says only `[external]`. */
   origin: string
 }
@@ -159,11 +164,57 @@ export function deviceBaseId(
     bestEffortSync("storage.unavailable", stored, undefined) ?? (memory.id ??= crypto.randomUUID())
 }
 
+/**
+ * A run of hex, base64 or base64url characters long enough to encode a key or an id. It never
+ * starts at a `/`, so a URL keeps its `://` for the scrub's URL rule.
+ */
+const OPAQUE_RUN = /[A-Za-z0-9+_=-][A-Za-z0-9+/_=-]{15,}/g
+const HEX_ADDRESS = /^0x[0-9a-f]+$/i
+
+/**
+ * Text a report copies or sends: `scrubErrorText`, after any run that could encode a PRF output, a
+ * key, a credential id, a user handle or a signature (16 or more encoding characters, holding a
+ * letter and a digit) becomes `[token]`. Stricter than the analytics scrub, which keeps a long id
+ * whole so it can be traced; a `0x` run is left to its `[hex]` rule. The runs go first, whole: the
+ * scrub's amount rule would cut one into pieces too short to match.
+ */
+export function scrubReportText(text: string): string {
+  return scrubErrorText(
+    text.replace(OPAQUE_RUN, (run) =>
+      !HEX_ADDRESS.test(run) && /[A-Za-z]/.test(run) && /\d/.test(run) ? "[token]" : run,
+    ),
+  )
+}
+
+/** How deep a report follows an error's `cause`, and how much of it a report carries. */
+const CAUSE_DEPTH = 5
+const ERROR_LINE_MAX = 512
+const ERROR_TEXT_MAX = 2_048
+
 /** A `WalletError`'s code and scrubbed detail, else the error's scrubbed message or name. */
 function reportedMessage(error: Error): string {
   if (error instanceof WalletError)
-    return error.detail ? `${error.code}: ${scrubErrorText(error.detail)}` : error.code
-  return scrubErrorText(error.message) || scrubErrorText(error.name)
+    return error.detail ? `${error.code}: ${scrubReportText(error.detail)}` : error.code
+  return scrubReportText(error.message) || scrubReportText(error.name)
+}
+
+/**
+ * The error's `Name: message`, then a `Caused by: Name: message` line for each error its `cause`
+ * wraps, five deep: scrubbed for a report, each line cut to 512 characters and all of them to 2048.
+ */
+export function reportedErrorLines(error: Error): string[] {
+  const lines: string[] = []
+  let length = 0
+  let wrapped: unknown = error
+  for (let depth = 0; depth <= CAUSE_DEPTH && wrapped instanceof Error; depth++) {
+    const named = `${scrubReportText(wrapped.name).slice(0, 64)}: ${reportedMessage(wrapped)}`
+    const line = (depth ? `Caused by: ${named}` : named).slice(0, ERROR_LINE_MAX)
+    length += line.length + (depth ? 1 : 0)
+    if (length > ERROR_TEXT_MAX) break
+    lines.push(line)
+    wrapped = wrapped.cause
+  }
+  return lines
 }
 
 export function createUsage({ target, live, baseId }: UsageDeps): Usage {
@@ -235,7 +286,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
         undefined,
       )
     },
-    async report({ title, message, error, context, env, origin }) {
+    async report({ title, message, error, context, env, diagnostics, origin }) {
       if (!live()) return true
       if (!url) return false
       const stacks: string[] = []
@@ -255,9 +306,15 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
           method: "POST",
           headers: BODY_TYPE,
           body: JSON.stringify({
-            title: scrubErrorText(title),
-            message: (error ? reportedMessage(error) : scrubErrorText(message)).slice(0, 2_048),
-            type: error && scrubErrorText(error.name).slice(0, 64),
+            title: scrubReportText(title),
+            message: (error
+              ? [
+                  reportedMessage(error).slice(0, ERROR_LINE_MAX),
+                  ...reportedErrorLines(error).slice(1),
+                ].join("\n")
+              : scrubReportText(message)
+            ).slice(0, ERROR_TEXT_MAX),
+            type: error && scrubReportText(error.name).slice(0, 64),
             frames,
             context,
             // Report-scoped id, NOT the analytics id: report free text may carry raw tags or
@@ -267,6 +324,7 @@ export function createUsage({ target, live, baseId }: UsageDeps): Usage {
             platform,
             app_version: appVersion,
             env,
+            diagnostics,
           }),
         })
         return res.ok

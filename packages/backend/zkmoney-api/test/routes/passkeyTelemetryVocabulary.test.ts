@@ -5,14 +5,12 @@ import {
   PASSKEY_CEREMONY_ENUM_PROPS as VOCABULARY_ENUM_PROPS,
   PASSKEY_CEREMONY_EVENT,
   PASSKEY_CEREMONY_INTEGER_PROPS as VOCABULARY_INTEGER_PROPS,
-  PASSKEY_MAJOR_MAX,
-  PASSKEY_MAJOR_MIN,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import {
   FORWARDED_EVENTS,
   PASSKEY_CEREMONY_ENUM_PROPS,
-  PASSKEY_CEREMONY_MAJOR_PROPS,
+  PASSKEY_CEREMONY_INTEGER_PROPS,
   forwardedEnvelope,
   projectPasskeyCeremony,
 } from "../../src/routes/events.js"
@@ -28,18 +26,18 @@ describe("passkey_ceremony projection against the passkey-web vocabulary", () =>
     expect(sorted(PASSKEY_CEREMONY_ENUM_PROPS)).toEqual(
       sorted(Object.entries(VOCABULARY_ENUM_PROPS)),
     )
-    expect([...PASSKEY_CEREMONY_MAJOR_PROPS].sort()).toEqual([...VOCABULARY_INTEGER_PROPS].sort())
+    expect(Object.fromEntries(PASSKEY_CEREMONY_INTEGER_PROPS)).toEqual(VOCABULARY_INTEGER_PROPS)
     expect(FORWARDED_EVENTS.has(PASSKEY_CEREMONY_EVENT)).toBe(true)
   })
 
-  it("keeps every vocabulary value and both major bounds", () => {
+  it("keeps every vocabulary value and both bounds of each whole number, and nothing past them", () => {
     for (const [key, values] of Object.entries(VOCABULARY_ENUM_PROPS)) {
       for (const value of values) expect(payloadOf({ [key]: value })).toEqual({ [key]: value })
     }
-    for (const key of VOCABULARY_INTEGER_PROPS) {
-      for (const value of [PASSKEY_MAJOR_MIN, PASSKEY_MAJOR_MAX]) {
-        expect(payloadOf({ [key]: value })).toEqual({ [key]: value })
-      }
+    for (const [key, [min, max]] of Object.entries(VOCABULARY_INTEGER_PROPS)) {
+      for (const value of [min, max]) expect(payloadOf({ [key]: value })).toEqual({ [key]: value })
+      for (const value of [min - 1, max + 1, min + 0.5])
+        expect(payloadOf({ [key]: value })).toEqual({})
     }
   })
 

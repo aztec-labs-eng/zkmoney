@@ -4,12 +4,13 @@
  */
 import {
   BROADCAST_WAIT_MS,
-  broadcastDeferredError,
+  broadcastDeferral,
   WalletError,
   isTerminalRegistrationPhase,
   rebuildRegistrationBroadcast,
   registrationAt,
   type AccountRecord,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type PendingRegistrationRecord,
@@ -47,6 +48,8 @@ export type RegistrationBroadcastStores = DetectionStores &
   KeyedSession & {
     registrationPayloads: RegistrationPayloads
     accountRecord: Pick<AccountRecord, "get"> | null
+    page: Pick<Page, "platform">
+    device: ReadonlyStore<{ passkeyMap: string | null }>
   }
 
 /** What a rebuild reads from the front: this build's registration asks, and its detection deps. */
@@ -91,7 +94,7 @@ async function rebuild(
   record: PendingRegistrationRecord,
   keys: NonNullable<Awaited<ReturnType<typeof unlockedSessionKeys>>>,
   session: RegistrationBroadcastStores,
-): Promise<RegistrationBroadcastPayload> {
+): Promise<RegistrationBroadcastPayload | BroadcastDeferral> {
   const signDeps = await retrySignDeps(session, keys, networkId, record)
   const { accountService } = signDeps
   const deps = await front.detectionDeps()
@@ -107,22 +110,24 @@ async function rebuild(
     },
   })
   if (result.kind === "payload") return result.payload
-  if (result.kind === "wait") throw broadcastDeferredError(session.page.now() + result.ms)
+  if (result.kind === "wait") return broadcastDeferral(session.page.now() + result.ms)
   throw new WalletError("deposit.addressRetired", result.kind)
 }
 
 /**
  * What publishes a registration's address, and the unlocked account that sends it: the session's
- * own payload while its claim and terms hold, else one rebuilt and re-signed. Throws
- * `broadcast.deferred` while the wallet is locked or the rebuild must wait, and `BroadcastAbandoned`
- * when nothing is left to publish.
+ * own payload while its claim and terms hold, else one rebuilt and re-signed. A deferral while the
+ * wallet is locked or the rebuild must wait; throws `deposit.addressRetired` when nothing is left
+ * to publish.
  */
 export async function registrationBroadcastPayload(
   wallet: ObsidionWallet,
   front: RegistrationRebuildFront,
   record: PendingRegistrationRecord,
   session: RegistrationBroadcastStores,
-): Promise<{ payload: RegistrationBroadcastPayload; account: ObsidionAccount }> {
+): Promise<
+  { payload: RegistrationBroadcastPayload; account: ObsidionAccount } | BroadcastDeferral
+> {
   if (isTerminalRegistrationPhase(record.phase))
     throw new WalletError("deposit.addressRetired", "registration ended")
   if (record.replaced?.broadcastSpent)
@@ -133,18 +138,15 @@ export async function registrationBroadcastPayload(
   const keys = await unlockedSessionKeys(session, wallet)
   const owned =
     keys?.account.getAddress().toString().toLowerCase() === record.l2Address.toLowerCase()
-  if (!keys || !owned)
-    throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "unlock")
+  if (!keys || !owned) return broadcastDeferral(session.page.now() + BROADCAST_WAIT_MS, "unlock")
   // A cached payload whose claim or signed terms have lapsed would be refused at the sweep.
   const cached = session.registrationPayloads.get(record.sipaAddress.toLowerCase())
   const fresh =
     cached && payloadDeadlineMs(cached) > session.page.now() + BROADCAST_WAIT_MS
       ? cached
       : undefined
-  return {
-    payload: fresh ?? (await rebuild(front, wallet.networkId, record, keys, session)),
-    account: keys.account,
-  }
+  const payload = fresh ?? (await rebuild(front, wallet.networkId, record, keys, session))
+  return "deferred" in payload ? payload : { payload, account: keys.account }
 }
 
 export function registrationExecutor(
@@ -173,12 +175,9 @@ export function registrationExecutor(
       // An address the registration moved off (a refund at the earned price) closed as replaced:
       // it is recovered, not swept.
       if (!record) throw new WalletError("deposit.addressRetired", "registration ended")
-      const { payload, account } = await registrationBroadcastPayload(
-        wallet,
-        front,
-        record,
-        session,
-      )
+      const built = await registrationBroadcastPayload(wallet, front, record, session)
+      if ("deferred" in built) return built
+      const { payload, account } = built
       const broadcast = createRegistrationBroadcaster({
         wallet,
         account,

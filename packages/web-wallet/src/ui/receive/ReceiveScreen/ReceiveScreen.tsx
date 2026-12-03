@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { GradientText, Icon, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { WalletError } from "@obsidion/core/errors"
 import {
@@ -53,6 +54,7 @@ const demoCode = (tag: string, codes: ReceiveCodes, now: () => number) =>
 export function ReceiveScreen() {
   const analytics = useAnalytics()
   const navigate = useNavigate()
+  const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
@@ -175,7 +177,7 @@ export function ReceiveScreen() {
       <button
         type="button"
         className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
-        onClick={() => navigate("/deposit")}
+        onClick={() => openDeposit()}
       >
         {copy.notActive}
       </button>
