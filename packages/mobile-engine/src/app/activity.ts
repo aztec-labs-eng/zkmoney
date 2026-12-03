@@ -18,6 +18,7 @@ import {
   type Contacts,
   type FeedItem,
   type FeedSources,
+  type LinkOrigins,
   type PaylinkRecord,
   type ReadonlyStore,
   type TokenTransaction,
@@ -34,7 +35,9 @@ import {
   requestRow,
   txRow,
 } from "@obsidion/wallet-features/flows/activity/activityRows"
-import type { ActivityItem, Counterparty, EngineActivity } from "../protocol"
+import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
+import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
 
 export interface ActivityDeps {
@@ -45,17 +48,25 @@ export interface ActivityDeps {
   tag?: string
   network: Network
   nodeUrl: string
+  /** The origins a made link's short link is shared from. */
+  links: LinkOrigins
   /** The account's contact book, which names a transfer's other side. */
   contacts: Contacts
+  /** The time, which ends a request that expires and moves a day's label. */
+  clock: ReadonlyStore<number>
   /** The chain's time, which offers a link's cancel. The activity polls it while followed. */
   chainClock: ChainClock
 }
 
 export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
+  /** Each person's chat, which the web's contact page builds from the same feed. */
+  chats: ReadonlyStore<EngineChats>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
 }
+
+const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
 
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -75,20 +86,39 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         activeNetworkId: wallet.networkId,
         ...(nowSec !== undefined && { chainNowSec: nowSec }),
       })
-      return { feed, rows: sources.rows.records, contacts }
+      const items = activityItems(
+        feed.items,
+        (hash) => `${explorer}${hash}`,
+        { rows: sources.rows.records, contacts },
+        (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+      )
+      return { sources, book: book.records, feed, items }
     },
   )
   const list = derived(
     [read],
-    ({ feed, rows, contacts }): EngineActivity => ({
-      items: activityItems(feed.items, (hash) => `${explorer}${hash}`, { rows, contacts }),
-      complete: feed.hydrated,
-    }),
-    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+    ({ feed, items }): EngineActivity => ({ items, complete: feed.hydrated }),
+    sameJson,
+  )
+  // ponytail: every chat is built again on each change and clock tick; build only the open
+  // contact page's if a long history makes that slow.
+  const chats = derived(
+    [read, deps.clock] as const,
+    ({ sources, book, feed, items }, now): EngineChats => {
+      const people = chatPeople(book, items, sources.requests)
+      return {
+        byTag: Object.fromEntries(
+          [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
+        ),
+        complete: feed.hydrated && sources.requestsLoaded !== false,
+      }
+    },
+    sameJson,
   )
 
   return {
     list,
+    chats,
     madeLink(id) {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
@@ -125,6 +155,8 @@ export function activityItems(
     rows: [],
     contacts: [],
   },
+  /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
+  shareUrl: (stored: string) => string = (stored) => stored,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -162,7 +194,7 @@ export function activityItems(
             kind: "paylink",
             state: row.status,
             created: true,
-            ...(row.canShare && row.paylink && { url: row.paylink }),
+            ...(row.canShare && row.paylink && { url: shareUrl(row.paylink) }),
             ...(item.link.untilClaimable !== undefined && {
               claimableUntil: item.link.untilClaimable,
             }),
@@ -222,8 +254,8 @@ export function activityItems(
       }
       case "request":
       case "paidLink": {
-        // The page makes only request links: it neither sends nor receives a request to a contact.
-        if (item.kind === "request" && item.role !== "outgoingLink") return []
+        // The app lists the requests it made. It neither shows nor pays a request a contact sent.
+        if (item.kind === "request" && item.role === "incoming") return []
         // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
         const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)
         if (receive) {
@@ -252,6 +284,8 @@ export function activityItems(
             ...noted(item.request.note),
             kind: "request",
             paid: item.kind === "paidLink",
+            link: item.kind === "paidLink" || item.role === "outgoingLink",
+            ...(item.kind === "request" && item.detected && { detected: true as const }),
           },
         ]
       }

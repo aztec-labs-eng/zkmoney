@@ -16,6 +16,7 @@ import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { DEPOSIT_PHASE_COPY } from "@obsidion/wallet-features/depositPhase"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { DETECTING_AMOUNT } from "@obsidion/wallet-features/flows/activity/activityRows"
+import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import { activityItems, openActivity } from "../src/app/activity"
 
@@ -85,16 +86,19 @@ const link = (canShare: boolean): FeedItem => ({
   paylinkStatus: canShare ? "awaitingClaim" : "claimed",
 })
 
-const request = (role: "outgoingLink" | "incoming"): FeedItem => ({
+const request = (
+  role: "outgoingLink" | "outgoingContact" | "incoming",
+  detected = false,
+): FeedItem => ({
   id: `req-${role}`,
   ts: 4_000,
   direction: "in",
   pending: true,
   kind: "request",
-  request: { id: `req-${role}`, note: "rent" } as PaymentRequest,
+  request: { id: `req-${role}`, note: "rent", contactTag: "alice" } as PaymentRequest,
   role,
   amount: { atomic: 5n * DAI, decimals: 18 },
-  detected: false,
+  detected,
 })
 
 const paidLink = (fulfillmentTxHash?: string): FeedItem => ({
@@ -275,32 +279,31 @@ describe("activityItems", () => {
     expect(ownToken).toMatchObject({ amount: "+$9" })
   })
 
-  it("lists the request links the account made, unpaid or paid, and no request to a contact", () => {
-    expect(activityItems([paidLink(), request("outgoingLink"), request("incoming")], url)).toEqual([
-      {
-        id: "req-paid",
-        ts: 5_000,
-        direction: "in",
-        pending: false,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.paid,
-        kind: "request",
-        paid: true,
-      },
-      {
-        id: "req-outgoingLink",
-        ts: 4_000,
-        direction: "in",
-        pending: true,
-        title: copy.counterparty.requestLink,
-        amount: "+$5.00",
-        label: copy.status.unpaid,
-        note: "rent",
-        kind: "request",
-        paid: false,
-      },
+  it("lists the requests the account made, links and to contacts, and none a contact sent", () => {
+    const made = [
+      request("outgoingLink"),
+      request("outgoingContact"),
+      request("incoming"),
+      paidLink(),
+    ]
+    const listed = activityItems(made, url).map((item) =>
+      item.kind === "request"
+        ? [item.id, item.amount, item.pending, item.paid, item.link, item.note]
+        : item.kind,
+    )
+    expect(listed).toEqual([
+      ["req-paid", "+$5.00", false, true, true, undefined],
+      ["req-outgoingLink", "+$5.00", true, false, true, "rent"],
+      ["req-outgoingContact", "+$5.00", true, false, false, "rent"],
     ])
+  })
+
+  it("marks a request link whose payment the page has seen", () => {
+    const [seen, unseen] = [request("outgoingLink", true), request("outgoingLink")].map(
+      (item) => activityItems([item], url)[0],
+    )
+    expect(seen).toMatchObject({ kind: "request", detected: true })
+    expect(unseen).not.toHaveProperty("detected")
   })
 
   it("lists a link paid by a receive it holds as that transfer, with its payer and hash", () => {
@@ -432,8 +435,10 @@ describe("openActivity", () => {
       account: { getAddress: () => ({ toString: () => ME }) } as never,
       network: "testnet" as never,
       nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
       contacts: createContacts({ db: openDatabase(memoryBackend()), now: () => 1 }),
       chainClock: chainClock.readonly,
+      clock: memoryStore(1).readonly,
     })
     return { activity, chainClock }
   }
@@ -479,6 +484,17 @@ describe("openActivity", () => {
     const sent = { ...made, refundTxHash: "0xr1", refundKind: "cancel" } as PaylinkRecord
     expect(cancellableWith(sent, refund("sent", "0xr1"))).not.toHaveProperty("cancellable")
     expect(cancellableWith(sent, refund("failed", "0xr1"))).toMatchObject({ cancellable: true })
+  })
+
+  it("lists a made link by its short link, not the full link it stores", () => {
+    // A full link the SDK's codec encoded with seed 0..15.
+    const full =
+      "https://wallet.test/link#2QEDqAECAgAEWCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACwUBB1ggAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0IBwNYIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCdhAUAABAgMEBQYHCAkKCwwNDg8"
+    const seed = Uint8Array.from({ length: 16 }, (_, i) => i)
+    const { activity } = opened([{ ...made, paylink: full }])
+    expect(linkItem(activity)).toMatchObject({
+      url: `https://wallet.test/link#${encodeLinkFragment(LinkKind.Paylink, seed)}`,
+    })
   })
 
   it("finds the link a cancel names by its activity id, and no other", () => {

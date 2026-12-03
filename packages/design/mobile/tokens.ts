@@ -234,8 +234,8 @@ export const size = {
   /** A shortcut tile's disc and its icon. */
   shortcutDisc: 40,
   shortcutIcon: 20,
-  /** The icon before an example chip's words. */
-  exampleIcon: 14,
+  /** The cross at a search field's end, which empties it. */
+  clearIcon: 14,
   /** The explorer icon after a transaction hash. */
   hashIcon: 14,
   /** The counterparty's avatar over a transaction detail sheet's title. */
@@ -270,6 +270,8 @@ export const layout = {
   topBarInset: 16,
   /** From the safe area's top to a page's first line, clear of the top bar. */
   pageInset: 80,
+  /** From the safe area's top to a pushed page's first line, clear of its head pinned over it (`PinnedHead`), while the head is no taller than its button. */
+  pinnedHeadInset: 84,
   /** A page's inset from the safe area's sides. */
   pageSide: 16,
   /**
@@ -313,6 +315,13 @@ export const motion = {
   glyphShimmer: 1400,
   /** The top bar's search opening over the page, and closing. */
   search: 250,
+  /**
+   * The search field's hints: how long its placeholder stays as the search opens, counted from the
+   * tap, how long each line stays after that, and the roll from one line to the next.
+   */
+  searchHintFirst: 3000,
+  searchHintHold: 2400,
+  searchHintRoll: 400,
 } as const
 
 /** How a motion eases, as a cubic Bézier curve's control points. */

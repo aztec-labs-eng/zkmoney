@@ -38,7 +38,7 @@ export function ChatHeader({
   if (remove) actions.push({ icon: "trash", destructive: true, ...remove })
   return (
     <View style={styles.head}>
-      <RoundButton icon="chevron-left" label={backLabel} onPress={onBack} />
+      <RoundButton icon="chevron-left" label={backLabel} onPress={onBack} glass />
       <View style={styles.who}>
         <Pressable
           accessibilityRole={rename ? "button" : "header"}
@@ -56,8 +56,8 @@ export function ChatHeader({
         </Text>
       </View>
       {actions.length > 0 ? (
-        <Menu label={actionsLabel} actions={actions}>
-          <RoundButton icon="more" label={actionsLabel} />
+        <Menu label={actionsLabel} actions={actions} glass>
+          <RoundButton icon="more" label={actionsLabel} onGlass />
         </Menu>
       ) : (
         <View style={styles.end} />

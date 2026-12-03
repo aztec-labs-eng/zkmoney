@@ -6,6 +6,7 @@ import {
   amountProblem,
   amountText,
   checkAmount,
+  contactRequest,
   EMPTY_FORM,
   payRequest,
   shownAmount,
@@ -71,9 +72,46 @@ test("a request for zero asks for any amount, as the web wallet's does", () => {
   assert.equal(payRequest("request", form({ amount: "1.234" }), IDLE), undefined)
 })
 
+test("a request to a contact asks for an amount above zero, with its note trimmed", () => {
+  assert.deepEqual(contactRequest({ amount: "10,5", note: " rent " }, "alice"), {
+    tag: "alice",
+    amount: "10.50",
+    note: "rent",
+  })
+  assert.deepEqual(contactRequest({ amount: "3", note: "  " }, "alice"), {
+    tag: "alice",
+    amount: "3.00",
+  })
+  for (const amount of ["", "0", "0.00", "1.234", "ten"]) {
+    assert.equal(contactRequest({ amount, note: "" }, "alice"), undefined, `"${amount}"`)
+  }
+})
+
 test("shows a typed amount as dollars, and keeps only what an amount is written with", () => {
   assert.equal(shownAmount("1234,5"), "$1,234.50")
   assert.equal(amountText("5@bob.5 "), "5.5")
+})
+
+test("an amount typed from its separator gets the zero before it, and then reads as one", () => {
+  const cases: [string, string, ReturnType<typeof checkAmount>][] = [
+    [".", "0.", "invalid"],
+    [",", "0,", "invalid"],
+    [".3", "0.3", "ok"],
+    [",3", "0,3", "ok"],
+    [".05", "0.05", "ok"],
+    [".345", "0.345", "invalid"],
+  ]
+  for (const [typed, kept, check] of cases) {
+    const amount = amountText(typed)
+    assert.equal(amount, kept, `"${typed}"`)
+    assert.equal(checkAmount(amount, BALANCE), check, `"${typed}"`)
+  }
+  assert.equal(amountProblem(amountText(".")), undefined)
+  assert.equal(shownAmount(amountText(",3")), "$0.30")
+  assert.deepEqual(contactRequest({ amount: amountText(".3"), note: "" }, "alice"), {
+    tag: "alice",
+    amount: "0.30",
+  })
 })
 
 test("a lookup's reply says whether the tag can be paid, and which account it names", () => {
@@ -107,6 +145,11 @@ test("the form asks the page for a send, a paylink or a request link", () => {
   assert.deepEqual(payRequest("send", send, { ...BOB, typed }, BALANCE), {
     method: "send",
     params: { amount: "5.50", tag: "bob", note: "lunch" },
+  })
+  // A send that pays a contact's request carries its id, so the page settles that request.
+  assert.deepEqual(payRequest("send", { ...send, requestId: "r1" }, { ...BOB, typed }, BALANCE), {
+    method: "send",
+    params: { amount: "5.50", tag: "bob", note: "lunch", requestId: "r1" },
   })
   assert.deepEqual(payRequest("send", form({ amount: "3", target: "link" }), IDLE, BALANCE), {
     method: "createPaylink",

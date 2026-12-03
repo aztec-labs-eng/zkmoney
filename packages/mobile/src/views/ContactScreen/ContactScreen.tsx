@@ -1,15 +1,30 @@
-import type { ActivityItem, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import { useRef, useState } from "react"
+import type { ActivityItem, ChatLine, EngineFailure } from "@obsidion/mobile-engine/protocol"
+import detailCopy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
+import chatCopy from "@obsidion/wallet-features/contacts/contactChat.copy"
+import { Fragment, useEffect, useRef, useState } from "react"
 import { Alert, StyleSheet, View } from "react-native"
-import { Announced, Button, ChatHeader, NoticeRow, space } from "@obsidion/mobile-ds"
-import { chatOf, givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import {
+  Announced,
+  Button,
+  ChatBubble,
+  ChatHeader,
+  EmptyState,
+  Field,
+  NoticeRow,
+  space,
+  Text,
+} from "@obsidion/mobile-ds"
+import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import { ChatList } from "../ChatList/ChatList"
+import { amountProblem, amountText, contactRequest } from "../../logic/pay/pay"
 import type { Reports } from "../../logic/report/report"
+import { ChatScroll } from "../ChatList/ChatList"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
+import type { PaidRequest } from "../PaySheet/PaySheet"
 import { RenameForm } from "../RenameForm/RenameForm"
+import type { OpenedRequest } from "../RequestSheet/RequestSheet"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
 
@@ -20,17 +35,26 @@ interface Props {
   onBack(): void
   /** Called once the page has taken the contact out of the book. */
   onRemoved(): void
-  onSend(tag: string): void
+  /** Opens the pay sheet for them, filled with the request a send pays. */
+  onSend(tag: string, request?: PaidRequest): void
   /** Opens a transfer's detail sheet. */
   onOpen(item: ActivityItem): void
+  /** Opens an open request's sheet, where it is answered. */
+  onOpenRequest(request: OpenedRequest): void
 }
 
 /** A draft's problem: the words the page shows, or the page's failure. */
 type Problem = string | EngineFailure
 
+/** An open request's pill is gold, a paid one's green, and a declined or failed one's red. */
+const toneOf = (line: ChatLine) =>
+  line.error ? "error" : line.request ? "request" : line.settled ? "settled" : "plain"
+
 /**
- * The web's contact page: who they are, the transfers with them as a chat, and Send. Someone the
- * user has not saved can be added; a saved contact can be renamed or deleted.
+ * The web's contact page: who they are, the chat the page builds of the transfers and requests with
+ * them, Send, and Request, which asks them for an amount over XMTP. An open request's bubble opens
+ * its sheet, where it is answered: Decline or Send one they sent, Cancel or Remind one the user sent.
+ * Someone the user has not saved can be added; a saved contact can be renamed or deleted.
  */
 export function ContactScreen({
   engine,
@@ -40,21 +64,35 @@ export function ContactScreen({
   onRemoved,
   onSend,
   onOpen,
+  onOpenRequest,
 }: Props) {
   const { tag } = person
   const { contact, saved, address } = personOf(account.contacts, person)
   const words = headWords(contact ?? { tag, name: tag })
   const avatar = { name: words.initial }
   const me = { name: account.tag ?? contactsCopy.me }
-  const chat = chatOf(account.activity?.items ?? [], { tag, address }, Date.now())
+  const chat = account.chats?.byTag[tag.toLowerCase()] ?? []
+  const items = account.activity?.items ?? []
   const [adding, setAdding] = useState(false)
   const [addProblem, setAddProblem] = useState<{ words: string; failure?: EngineFailure }>()
   /** The name being typed, while the rename form is open. */
   const [draft, setDraft] = useState<string>()
   const [renaming, setRenaming] = useState(false)
   const [problem, setProblem] = useState<Problem>()
+  /** The request being written, while its form is open. */
+  const [ask, setAsk] = useState<{ amount: string; note: string }>()
+  const [requesting, setRequesting] = useState(false)
+  const asked = ask && contactRequest(ask, tag)
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
+  /** A request is on its way, which the page stops if it closes first. */
+  const sending = useRef(false)
+  useEffect(
+    () => () => {
+      if (sending.current) void engine.request("abandonContactRequest", null)
+    },
+    [engine],
+  )
 
   const add = async () => {
     if (!address || adding) return
@@ -69,6 +107,23 @@ export function ContactScreen({
   const startRename = () => {
     setProblem(undefined)
     setDraft((contact && givenName(contact)) ?? "")
+  }
+
+  const startRequest = () => {
+    setProblem(undefined)
+    setAsk({ amount: "", note: "" })
+  }
+
+  const request = async () => {
+    if (!asked || requesting) return
+    setRequesting(true)
+    setProblem(undefined)
+    sending.current = true
+    const reply = await engine.request("requestFromContact", asked)
+    sending.current = false
+    setRequesting(false)
+    if (!reply.ok) return setProblem(reply.failure)
+    setAsk(undefined)
   }
 
   const rename = async () => {
@@ -105,7 +160,9 @@ export function ContactScreen({
     ])
   }
 
-  const action = (label: string, onPress: () => void) => (saved ? { label, onPress } : undefined)
+  // The header's actions wait while a request is being written, so its form never hides another.
+  const action = (label: string, onPress: () => void) =>
+    saved && !ask ? { label, onPress } : undefined
   return (
     <>
       <ChatHeader
@@ -137,11 +194,127 @@ export function ContactScreen({
           )}
         </View>
       )}
-      <ChatList chat={chat} me={me} them={avatar} onOpen={onOpen} />
-      {draft === undefined ? (
+      <ChatScroll empty={chat.length === 0}>
+        {chat.length === 0 &&
+          (account.chats?.complete ? (
+            <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+          ) : (
+            <Text variant="caption" tone="secondary" align="center">
+              {detailCopy.catchingUp}
+            </Text>
+          ))}
+        {chat.map((line, i) => {
+          const item = line.activity && items.find((it) => it.id === line.activity)
+          const open = line.request
+          return (
+            <Fragment key={line.id}>
+              {chat[i - 1]?.day !== line.day && (
+                <Text variant="captionMed" tone="secondary" align="center">
+                  {line.day}
+                </Text>
+              )}
+              <ChatBubble
+                side={line.side}
+                label={line.label}
+                icon={line.icon}
+                tone={toneOf(line)}
+                struck={line.struck}
+                amount={line.amount}
+                memo={line.memo}
+                time={line.time}
+                tick={line.tick}
+                avatar={line.side === "right" ? me : avatar}
+                {...(item && {
+                  accessibilityLabel: chatCopy.aria.transaction,
+                  onPress: () => onOpen(item),
+                })}
+                {...(open && {
+                  accessibilityLabel: chatCopy.aria.request,
+                  onPress: () =>
+                    onOpenRequest({
+                      tag,
+                      id: open.id,
+                      who: { title: words.title, initial: words.initial },
+                      canPay: !!address,
+                    }),
+                })}
+              />
+            </Fragment>
+          )
+        })}
+      </ChatScroll>
+      {ask ? (
+        <View style={styles.form}>
+          <Text variant="bodyBold">{fill(copy.requestForm.title, { tag })}</Text>
+          <Field
+            label={copy.requestForm.amount}
+            leading="$"
+            value={ask.amount}
+            onChangeText={(text) => setAsk({ ...ask, amount: amountText(text) })}
+            editable={!requesting}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+            autoFocus
+            error={amountError(ask.amount)}
+            trailing={
+              <Text variant="bodyMed" tone="secondary">
+                {copy.requestForm.currency}
+              </Text>
+            }
+          />
+          <Field
+            label={copy.requestForm.note}
+            placeholder={copy.requestForm.notePlaceholder}
+            value={ask.note}
+            onChangeText={(note) => setAsk({ ...ask, note })}
+            editable={!requesting}
+            onSubmitEditing={() => void request()}
+            autoCorrect
+          />
+          {problem && <ProblemLine problem={problem} reports={engine.reports} />}
+          <View style={styles.buttons}>
+            <View style={styles.button}>
+              <Button
+                buttonStyle="secondary"
+                title={copy.requestForm.cancel}
+                isDisabled={requesting}
+                onPress={() => {
+                  setProblem(undefined)
+                  setAsk(undefined)
+                }}
+              />
+            </View>
+            <View style={styles.button}>
+              <Button
+                title={requesting ? copy.requestForm.sending : copy.request}
+                busy={requesting}
+                isDisabled={!asked}
+                onPress={() => void request()}
+              />
+            </View>
+          </View>
+        </View>
+      ) : draft === undefined ? (
         <>
           {problem && <ProblemLine problem={problem} reports={engine.reports} />}
-          <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+          {address && !account.tag && (
+            <Text variant="caption" tone="secondary">
+              {copy.requestForm.noTag}
+            </Text>
+          )}
+          <View style={styles.buttons}>
+            <View style={styles.button}>
+              <Button
+                buttonStyle="secondary"
+                title={copy.request}
+                isDisabled={!address || !account.tag}
+                onPress={startRequest}
+              />
+            </View>
+            <View style={styles.button}>
+              <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+            </View>
+          </View>
         </>
       ) : (
         <RenameForm
@@ -164,6 +337,12 @@ export function ContactScreen({
   )
 }
 
+/** Why a typed amount cannot be asked for: none for a blank or a zero, which only disable. */
+function amountError(amount: string): string | undefined {
+  const problem = amountProblem(amount)
+  return problem && copy.requestForm.amountProblem[problem]
+}
+
 function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports }) {
   return typeof problem === "string" ? (
     <Announced tone="bad">{problem}</Announced>
@@ -173,5 +352,8 @@ function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports 
 }
 
 const styles = StyleSheet.create({
+  form: { gap: space[12] },
   problem: { gap: space[4] },
+  buttons: { flexDirection: "row", gap: space[12] },
+  button: { flex: 1 },
 })
