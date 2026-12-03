@@ -423,8 +423,8 @@ export function Root({
   }
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it.
-  useRise(!!claiming?.carried, () => open("wallet"))
-  useRise(!!sent?.carried, () => {
+  useWhenTrue(!!claiming?.carried, () => open("wallet"))
+  useWhenTrue(!!sent?.carried, () => {
     if (paying) changeSheet({ close: paying })
     open("wallet")
   })
@@ -887,10 +887,10 @@ export function Root({
   )
 }
 
-/** Runs `rise` in the render in which `on` turns true, so no effect follows it. */
-function useRise(on: boolean, rise: () => void) {
+/** Runs `run` in the render in which `on` turns true, so no effect follows it. */
+function useWhenTrue(on: boolean, run: () => void) {
   const [was, setWas] = useState(on)
   if (on === was) return
   setWas(on)
-  if (on) rise()
+  if (on) run()
 }
