@@ -158,8 +158,8 @@ oxide#1678 deletes these files.
 | `deployer/src/names/common.ts` | `src/names/common.ts` | adapted |
 | `deployer/src/names/name_core.ts` | `src/names/name_core.ts` | adapted |
 | `deployer/src/names/names_smoke.ts` | `src/names/names_smoke.ts` | adapted |
-| `deployer/src/operations/common.ts` | `src/operations/common.ts` | byte for byte |
-| `deployer/src/operations/ens_cutover.ts` | `src/operations/ens_cutover.ts` | byte for byte |
+| `deployer/src/operations/common.ts` | `src/operations/common.ts` | adapted |
+| `deployer/src/operations/ens_cutover.ts` | `src/operations/ens_cutover.ts` | adapted |
 | `deployer/src/operations/freeze_portals.ts` | `src/operations/freeze_portals.ts` | byte for byte |
 | `deployer/src/operations/fund_migration_subsidies.ts` | `src/operations/fund_migration_subsidies.ts` | byte for byte |
 | `deployer/src/operations/verify_etherscan.ts` | `src/operations/verify_etherscan.ts` | adapted |
