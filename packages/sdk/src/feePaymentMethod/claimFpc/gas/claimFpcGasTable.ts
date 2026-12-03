@@ -95,6 +95,14 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1408,
     l2Gas: 678112,
   },
+  "sponsor[oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_4k,noticeboard.post]": {
+    daGas: 4864,
+    l2Gas: 735986,
+  },
+  "sponsor[oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,noticeboard.post]": {
+    daGas: 4128,
+    l2Gas: 690612,
+  },
   "sponsor[paylink_direct.claim_to_l1,broadcaster.broadcast_l1_operation_2k,oxide_token.publish_da]": {
     daGas: 1952,
     l2Gas: 752451,
@@ -119,6 +127,14 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1408,
     l2Gas: 678112,
   },
+  "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_4k,broadcaster.broadcast_l1_operation_4k,noticeboard.post]": {
+    daGas: 5952,
+    l2Gas: 740986,
+  },
+  "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,noticeboard.post]": {
+    daGas: 4672,
+    l2Gas: 693112,
+  },
   "subscribe[registration,authorize_intents,test_token.transfer]": {
     daGas: 5568,
     l2Gas: 677700,
@@ -131,8 +147,16 @@ export const CLAIM_FPC_GAS_TABLE: Record<string, ClaimFpcMeasuredTx> = /* TABLE_
     daGas: 1344,
     l2Gas: 486200,
   },
+  "subscribe[registration,noticeboard.post]": {
+    daGas: 5152,
+    l2Gas: 503700,
+  },
   "subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]": {
     daGas: 1408,
     l2Gas: 678112,
+  },
+  "subscribe[registration,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_4k,noticeboard.post]": {
+    daGas: 3584,
+    l2Gas: 688112,
   },
 } /* TABLE_END */

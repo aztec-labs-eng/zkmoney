@@ -26,6 +26,7 @@ import {
 } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
+import { flagOlderNonDiscoverable } from "./storageMigrations/passkeyMapNonDiscoverable"
 import { walletStoreIsPersistent } from "./walletStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
@@ -312,6 +313,11 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
           readsPref,
         )
         for (const p of absent) saved = { ...saved, [p]: prefs.get(PREF_KEYS[p]) ?? null }
+        const passkeyMap = flagOlderNonDiscoverable(saved.passkeyMap)
+        if (passkeyMap !== saved.passkeyMap) {
+          w.put(DEVICE_KEYS.passkeyMap, passkeyMap!)
+          saved = { ...saved, passkeyMap }
+        }
         const merged = older === null ? undefined : withOlder(saved.unresolvedPayments, older)
         if (merged !== undefined) {
           carried = true

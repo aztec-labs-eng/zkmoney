@@ -49,49 +49,7 @@ code-signed).
 
 ## Deploy
 
-`.github/workflows/deploy-desktop-download-web.yml` deploys prebuilt to Vercel: `vercel build` runs
-in CI and `vercel deploy --prebuilt` uploads the result, so Vercel's build container never runs. The
-Vercel project has no connected Git repository, making this workflow the only deploy path: anyone
-who can push or PR to this repo (including bots) triggers deploys without being a Vercel team
-member. A protected `v*` tag hits the project's production slot; a push to `main` deploys to the
-`staging` custom environment; PRs touching this package get a preview from ready-for-review (drafts
-and fork PRs deploy nothing). The `vercel-deploy` label opts a draft PR into previews, and removing
-and re-adding it re-triggers a deploy on any PR (the path filter still applies). Build/output
-settings are pinned in `vercel.json`. Until the one-time setup below is done, the gate job's
-provisioning preflight skips PR previews with a notice (instead of failing every page PR on the
-missing project id) — branch deploys still fail loudly.
-
-Previews take two workflows, and the split is a security boundary rather than a convenience.
-`.github/workflows/ci-vercel-pages.yml` builds the bundle from PR code holding no secrets and
-uploads it as an artifact; the deploy workflow picks that artifact up over `workflow_run`, which
-always runs the default branch's copy of the file. A `pull_request`-triggered deploy would instead
-run the PR's own copy of the workflow with the Vercel token in scope, and a `pnpm install` lifecycle
-script could hijack any later step even without editing the file. So the deploy job checks out the
-PR's **base** commit, never its head, and rewrites `vercel.json`'s `buildCommand` — executable code
-in its own right — to a no-op before `vercel build`, which then runs only to turn the trusted
-rewrites and headers into the deployment's route config. A build run whose head no longer matches
-the PR's is skipped rather than deployed, so the artifact, the stable alias, and the GitHub
-Deployment record always name the same commit. Branch and dispatch deploys have no build run and
-build in-job from already-merged code.
-
-One-time setup:
-
-- Vercel dashboard: create the `desktop-download-web` project with Root Directory empty (the CLI
-  runs with `--cwd packages/desktop-download-web`) and no connected Git repository (deploys come
-  only from the workflow).
-- Vercel dashboard: attach `download.zk.money` and `docs.zk.money` to the production slot, and
-  `download.staging.zk.money` and `docs.staging.zk.money` to the `staging` environment. DNS alone
-  serves nothing: Vercel issues the certificate only once the domain is attached on its side too.
-  The CNAMEs live in `iac/accounts/prod/dns.tf` and `iac/accounts/staging/dns.tf` (`cname_records`,
-  the project-specific target from the Domains tab), applied from a workstation; the live production
-  `download` record was created by hand and is not managed there.
-- Vercel dashboard: a custom environment named `staging` (Project Settings > Environments). The
-  `main` deploy runs `vercel pull --environment=staging` and fails if it doesn't exist.
-- GitHub secrets: `VERCEL_DESKTOP_DOWNLOAD_WEB_PROJECT_ID`, plus the shared `VERCEL_TOKEN` /
-  `VERCEL_ORG_ID`. Every deploy is attributed to the shared token; selecting a per-actor
-  `VERCEL_TOKEN_<ACTOR>` required handing `toJSON(secrets)` — the whole repository secret store — to
-  the deploy job, which is not a trade worth a display name on the Vercel dashboard. The GitHub
-  Deployment record and the run link already identify who deployed.
+`Deploy Websites` (`.github/workflows/deploy-websites.yml`) builds the site with `DOWNLOAD_WEB_TARGET` set to the tier (`staging` or `production`) and publishes `dist/` to the tier's bucket. A push to `main` publishes staging; production is a manual dispatch with one approval. Hosting, the edge function and the `download` and `docs` CNAMEs live in `iac/websites` (`desktop-download-web.tf`). There are no PR previews.
 
 ## Routing and the sidebar
 
@@ -100,11 +58,11 @@ three outcomes: the download page at `/`, a bundled doc at its own path, or not-
 serves an environment's two hosts: on a `docs.` host the root is the docs index, and the sidebar's
 download link leaves for the `download.` host beside it (`docs.zk.money` for `download.zk.money`,
 `docs.staging.zk.money` for `download.staging.zk.money`); everywhere else (the download hosts,
-previews, localhost) the root is the download page. The build writes one HTML file per entry in that
-table (see Prerendering below), so the filesystem answers every real route. `vercel.json` hands what
-is left — except `/assets/`, which keeps its own 404 so a missing hashed file cannot be cached as
-HTML for a year — to `not-found.html`. The CDN still decides nothing about routes: both the files and
-the fallback come from the same table, so it cannot drift out of step with the deployment. The
+localhost) the root is the download page. The build writes one HTML file per entry in that table
+(see Prerendering below), so the bucket answers every real route. CloudFront's viewer-request
+function maps a page path to its file and the docs host's root to the docs index; any other missing
+key, a hashed asset included, gets `not-found.html` with HTTP 404. The CDN decides nothing else about
+routes: the files come from the same table, so it cannot drift out of step with the deployment. The
 prerender has no hostname, so its snapshot of a docs host's root is the download page and its
 download link is `/`; React replaces both on mount with the host-aware route and link.
 
@@ -114,11 +72,8 @@ unlisted, and the sidebar cannot list a page that does not resolve. Adding a pag
 `DOC_PAGES`. `test/routes.test.ts` pins the route list and the sidebar shape literally, so adding or
 removing a page is a deliberate edit rather than a silent one.
 
-The cost of that arrangement is a soft 404: an unknown path answers HTTP 200 with the not-found
-body. That body is `not-found.html`, which carries `robots: noindex` in its markup rather than
-adding it from JavaScript, so a crawler that never runs the app still sees it. A real 404 status
-would need either a per-route rewrite list in `vercel.json` — the second list this design exists to
-remove — or a serverless function. Neither is worth it at this size.
+`not-found.html` carries `robots: noindex` in its markup rather than adding it from JavaScript, so a
+crawler that never runs the app still sees it.
 
 ## Prerendering
 
@@ -141,8 +96,8 @@ still needs no second piece of copy and a description cannot drift from its page
 a page whose first paragraph does not stand alone gets a weak description; `describe()` in
 `src/prerenderEntry.tsx` is where to change that if it becomes worth authoring them.
 
-The rewrite and the prerender are coupled: pointing the fallback at `not-found.html` is only safe
-because the real routes exist as files. So the plugin throws when the route table renders nothing,
+The not-found fallback and the prerender are coupled: serving `not-found.html` for a missing key is
+only safe because the real routes exist as files. So the plugin throws when the route table renders nothing,
 which fails the build rather than shipping a site where every path falls through to not-found.
 
 ## Docs content
@@ -154,20 +109,21 @@ Anything bundled here must stay repository-committed for that to hold.
 Review notes live in the content as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`, and
 so on). They do not show on the page but they ship in its source, so the production build refuses
 while any remain: the `docs-review-comment-guard` plugin in `vite.config.ts` fails `vite build` when
-`VERCEL_ENV=production` (set only by the `main` deploy's `vercel build --target=production`) and any
-file under `content/` contains `<!--`, listing every site. PR previews, the staging slot, CI's own
-build check and local builds are unaffected. `src/reviewComments.ts` holds the logic;
-`test/reviewComments.test.ts` pins it.
+the build target is `production` and any file under `content/` contains `<!--`, listing every site.
+`DOWNLOAD_WEB_TARGET` sets the target: `production`, `staging` or `preview`. Unset builds as
+`preview`; any other value fails the build. Only a `production` build runs the guard and reads
+mainnet enclave images. `src/buildTarget.ts` reads the target and `src/reviewComments.ts` finds the
+comments.
 
 The FAQ is the one page that is not a markdown file. `content/faq.json` is a list of
 `{ id, status, question, answer }` entries; `src/faq.ts` checks the shape (non-empty list, kebab-case
 unique ids, `status` of `draft` or `published`, no blank question or answer) and renders the list as one markdown document, so the page goes
 through the same pipeline, sidebar and link check as every other doc. Adding, removing or reordering
 a question is an edit to one entry. Answers are markdown, and review flags live in them as HTML
-comments, as in the other pages. A production build renders `published` entries only. A build with
-`VITE_DOCS_SHOW_DRAFTS=true` — the PR-preview build in `ci-vercel-pages.yml`, and `vite dev` — renders
-drafts too, each heading labelled "Draft" and the page opening with a note; production and staging
-build inside `vercel build`, which never sets the flag, so a missing flag hides drafts (`src/env.ts`).
+comments, as in the other pages. A build renders `published` entries only, unless it is `vite dev`
+or sets `VITE_DOCS_SHOW_DRAFTS=true`; then it renders drafts too, each heading labelled "Draft" and
+the page opening with a note. `Deploy Websites` never sets the flag, so a missing flag hides drafts
+(`src/env.ts`).
 The `/docs/faq` route and its sidebar link exist only while at least one entry renders; with none, the
 path is not-found, which keeps the rule that no page exists unlisted. `test/faq.test.ts` and
 `test/routes.test.ts` pin the shape check and both sides of the gate.
@@ -188,14 +144,8 @@ The download-verification commands in `content/desktop.md` are pinned to `verify
 There is no analytics code on these pages, and adding some is a deliberate no.
 
 The number the launch experiment needs is a daily count of visits to `/docs/*` — whether anybody
-reads the documentation at all. Vercel's own request analytics answers that for the deployed project
-with no code, no beacon and no cookie, which matters on pages whose subject is what the product can
-see about you.
-
-If that proves too coarse, the smallest next step is Vercel Web Analytics, which is one line in
-`index.html` (`<script defer src="/_vercel/insights/script.js"></script>`) plus a toggle on the
-project. It needs no dependency and no lockfile change. Take that step only when the dashboard
-number has actually failed to answer the question.
+reads the documentation at all. The distribution's CloudFront reports answer that with no code, no
+beacon and no cookie, which matters on pages whose subject is what the product can see about you.
 
 What is NOT available at any price here is the _fraction_ of new accounts that read the docs. That
 needs an identifier that spans two origins and survives a tab close, which the wallet's analytics

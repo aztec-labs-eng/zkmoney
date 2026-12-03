@@ -1,15 +1,19 @@
 /**
  * A backup passkey rotation's deposit-address broadcast on the ledger: the `SIPA` event to the
- * two-key account and the sweep order the relayer runs, sponsored on the registered rail. Each
+ * two-key account, the sweep order the relayer runs and the recovery entries for the two-key set,
+ * sponsored on the registered rail. Each
  * attempt is counted on the rotation's record, with its hash, before the node takes it, and each
  * landing written back; the flow's bound on that count decides when a funded, unswept address is
  * given up on. An attempt that dies before its hash sent nothing and is not counted.
  */
 import { NO_FROM } from "@aztec-labs/aztec.js/account"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
+import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
 import {
+  devicePasskeyFacts,
+  rotationRecoveryEntries,
   BROADCAST_WAIT_MS,
   broadcastDeferredError,
   WalletError,
@@ -35,6 +39,8 @@ import {
   getOxideToken,
   requireTupleField,
   type KeyedSession,
+  type Page,
+  type ReadonlyStore,
 } from "@obsidion/front-core/headless"
 import {
   RAIL_REGISTERED,
@@ -44,7 +50,9 @@ import {
   claimFpcSponsoredFee,
   encodeAddPasskeyIntentData,
   encodeAddPasskeyProofs,
+  noticeboardPostInteractions,
   OxideSipaIntent,
+  type RecoveryEntry,
   sipaFactoryOf,
   type ObsidionWallet,
   type PersistedRotation,
@@ -59,7 +67,11 @@ export type RotationSession = Pick<Session, "sipaDeposits" | "wake"> & {
 /** The session's stores its executors send over: a visitor has no rotations. */
 export type ExecutorSession = SponsorParts &
   KeyedSession &
-  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService">
+  Pick<Session, "backupRotations" | "sipaDeposits" | "contractService" | "identity"> & {
+    page: Pick<Page, "platform">
+    /** The device's records of its passkeys, which name where each key of the set lives. */
+    device: ReadonlyStore<{ passkeyMap: string | null }>
+  }
 
 /**
  * Owe a backup passkey rotation's deposit-address broadcast; the record under `owner` rebuilds it.
@@ -96,6 +108,26 @@ async function recordOf(
     throw err
   })
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
+}
+
+/** The recovery entries the rotation's broadcast writes, under the account's tag when it has one. */
+async function rotationEntries(
+  session: Pick<ExecutorSession, "identity" | "page" | "device">,
+  masterSecret: Fr,
+  record: BackupRotationRecord,
+  rotation: PersistedRotation,
+): Promise<RecoveryEntry[]> {
+  await session.identity.ready
+  const handle = session.identity.get().value?.handle
+  const { env } = await session.page.chain.oxideEnv.read()
+  return rotationRecoveryEntries({
+    masterSecret,
+    record,
+    rotation,
+    env: { factory: env.factory as Address, ensDomain: env.ensDomain },
+    facts: (key) => devicePasskeyFacts(session.page, session.device, key),
+    ...(handle && { tag: handle }),
+  })
 }
 
 function signedRotation(record: BackupRotationRecord): PersistedRotation {
@@ -150,7 +182,7 @@ export function rotationExecutor(
           bridgeUnderlying(tuple),
         ),
       ])
-      const interactions = buildSipaSweepBroadcasts(token, broadcaster, {
+      const sweeps = buildSipaSweepBroadcasts(token, broadcaster, {
         recipient: AztecAddress.fromStringUnsafe(record.plan.address),
         sharedSecretSalt: rotation.sharedSecretSalt,
         resweepable: rotation.deployArgs.resweepable,
@@ -166,6 +198,12 @@ export function rotationExecutor(
         chainId: BigInt(config.l1ChainId),
         routes,
       })
+      const recovery = await noticeboardPostInteractions(
+        wallet,
+        contractService,
+        await rotationEntries(session, keys.secretKey, record, rotation),
+      )
+      const interactions = [...sweeps, ...recovery]
       const innerCalls = (await Promise.all(interactions.map((call) => call.request()))).flatMap(
         (request) => request.calls,
       )

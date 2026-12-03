@@ -261,13 +261,14 @@ export function UnlockGate({ children }: { children: ReactNode }) {
             verdict,
             ...(mac ? { macUpdate: true } : {}),
             ...(mac && verdict === "wrong-key" ? { macPhone: true } : {}),
+            cause: e,
           })
           return
         }
         // A backup record's envelope did not open, or the policy refused: the card by name.
         if (isPasskeyPolicyError(e) || (e instanceof Error && e.name === BACKUP_ENVELOPE)) {
           actionFailed(analytics.fireEvent, "identity:unlock", e)
-          refuse({ name: e.name, message: errorMessage(e) })
+          refuse({ name: e.name, message: errorMessage(e), cause: e })
           return
         }
         // Closed prompts returned above, an iOS app's included: only a NotSupportedError is left.

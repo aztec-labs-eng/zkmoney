@@ -1,4 +1,4 @@
-import { APPLE_ICLOUD_AAGUID, ZERO_AAGUID } from "@obsidion/core/constants"
+import { APPLE_ICLOUD_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
 import { bestEffort } from "@obsidion/core/errors"
 import type { PasskeyAttachment } from "../ceremony/passkeyCeremony.js"
 import { type DevicePosture, currentDevicePosture } from "./devicePosture.js"
@@ -8,7 +8,7 @@ import {
   type UserAgentInfo,
   UNKNOWN,
   currentUserAgentInfo,
-  parseUserAgent,
+  currentUserAgentInfoSync,
   versionBelow,
 } from "./userAgentInfo.js"
 
@@ -79,8 +79,9 @@ const MISLABEL_CEILING = "26"
 
 /**
  * Whether the browser reports a version inside that window. A window on the reported version,
- * not proof of the browser: a desktop-mode iPad or a WebKit-family browser sending Safari's UA
- * lands inside it too, and the evidence gates on the response carry the safety.
+ * not proof of the browser: a WebKit-family browser sending Safari's Mac string lands inside it
+ * too, and the evidence gates on the response carry the safety. A desktop-mode iPad reads as iOS,
+ * so it stays outside.
  */
 export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
   if (ua.osFamily !== "macos" || ua.browserFamily !== "safari") return false
@@ -89,10 +90,9 @@ export function safariMislabelsCrossDevice(ua: UserAgentInfo): boolean {
   return !versionBelow(version, MISLABEL_FLOOR) && versionBelow(version, MISLABEL_CEILING)
 }
 
-/** The live browser's answer from its user-agent string alone; Safari sends no Client Hints. */
+/** The live browser's answer from its user-agent string and touch points; Safari sends no Client Hints. */
 export function currentMisreportsCrossDevice(): boolean {
-  if (typeof navigator === "undefined") return false
-  return safariMislabelsCrossDevice(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+  return safariMislabelsCrossDevice(currentUserAgentInfoSync())
 }
 
 /** The first Safari seen labelling a phone's answer as another device's. */
@@ -121,8 +121,7 @@ export function trustsAttachmentLabel(ua: UserAgentInfo): boolean {
 
 /** The live browser's answer; no browser to read is not trusted. */
 export function currentTrustsAttachmentLabel(): boolean {
-  if (typeof navigator === "undefined") return false
-  return trustsAttachmentLabel(parseUserAgent({ userAgent: navigator.userAgent ?? "" }))
+  return trustsAttachmentLabel(currentUserAgentInfoSync())
 }
 
 /** The parts of a create answer the gate below reads. */
@@ -225,15 +224,14 @@ export function macCopyMayBeWrong(
   if (env.posture !== "laptop" || env.osFamily !== "macos") return false
   if (answer?.attachment === "cross-platform" && env.labelTrusted) return false
   const made = answer?.recordAaguid?.toLowerCase()
-  return !made || made === ZERO_AAGUID || made === APPLE_ICLOUD_AAGUID
+  return !made || made === ZERO_AAGUID || APPLE_ICLOUD_AAGUIDS.includes(made)
 }
 
 /** The live browser's answer. */
 export function currentMacCopyMayBeWrong(answer: MissedAnswer | undefined): boolean {
-  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent ?? ""
   return macCopyMayBeWrong(answer, {
     posture: currentDevicePosture(),
-    osFamily: parseUserAgent({ userAgent }).osFamily,
+    osFamily: currentUserAgentInfoSync().osFamily,
     labelTrusted: currentTrustsAttachmentLabel() && !currentMisreportsCrossDevice(),
   })
 }

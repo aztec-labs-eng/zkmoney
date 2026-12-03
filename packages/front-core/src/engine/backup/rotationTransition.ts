@@ -83,17 +83,17 @@ export const moveSendLanded = (send: MoveSend): boolean =>
   !!send.checkpointed || (!!send.inclusion && send.effect !== "reverted")
 
 /**
- * The record as `done` keeps it: the signature, the envelope and the moves' pre-authorization gone,
- * the salt too once no funding can land unswept (`landing`, as {@link fundingInFlight} joins it), nothing is
- * held and the sweep is no longer re-read. A record whose funding resolves later is stripped again
- * by the same function.
+ * The record as `done` keeps it: the signature, the envelope, its recovery pointer and the moves'
+ * pre-authorization gone, the salt too once no funding can land unswept (`landing`, as
+ * {@link fundingInFlight} joins it), nothing is held and the sweep is no longer re-read. A record
+ * whose funding resolves later is stripped again by the same function.
  */
 export function stripSettled(
   settled: BackupRotationRecord,
   landing: boolean,
 ): BackupRotationRecord {
   const { preauth: _preauth, ...record } = settled
-  const { envelopeHex: _envelope, ...backup } = record.backup
+  const { envelopeHex: _envelope, pointer: _pointer, ...backup } = record.backup
   if (!record.rotation) return { ...record, backup }
   const { signature: _signature, sharedSecretSalt, add, ...rest } = record.rotation
   const { envelope: _sealed, ...addRest } = add

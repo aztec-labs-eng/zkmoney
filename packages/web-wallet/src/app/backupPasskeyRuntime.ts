@@ -1,11 +1,14 @@
-import { accountRotations, type Session } from "@obsidion/front-core"
+import { accountRotations, sealMasterKey, type Session } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
   isPasskeyCancelled,
   runBackupPasskeyCreation,
+  runExistingBackupAssertion,
   type BackupAddChoice,
   type BackupPasskeyCreation,
+  type ExistingBackupPasskey,
 } from "@obsidion/passkey-web"
+import { backupPointerEntry } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -72,6 +75,31 @@ export const backupCreate =
     )
 
 /**
+ * Picks a backup passkey `tag`'s account already has, other than `signUpCredentialId`, through
+ * the auth service, hands it to `save` and reports the pick once `save` settles.
+ */
+export const existingBackupPick =
+  (
+    session: Pick<Session, "auth" | "page">,
+    input: { signUpCredentialId: string; tag: string; attempt: number },
+  ) =>
+  <T>(save: (picked: ExistingBackupPasskey) => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    trackBackupPasskeyAdd(
+      session.page.analytics,
+      ceremonyClock(session.page),
+      async (ceremony, observe) =>
+        save(
+          await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {
+            signUpCredentialId: input.signUpCredentialId,
+            tag: input.tag,
+            observe,
+            ...(signal ? { signal } : {}),
+          }),
+        ),
+      { choice: "existing", attempt: input.attempt > 1 ? "2+" : "1" },
+    )
+
+/**
  * The add's dependencies for the signed-in session and the account the record names: the session
  * key is the root key, the auth service creates the passkey under the add's report, and its
  * rotations keep the record. Nothing here reads the account's key list.
@@ -100,6 +128,8 @@ export async function buildBackupAddDeps(input: {
     }),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
+    seal: sealMasterKey,
+    sealPointer: backupPointerEntry,
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state
