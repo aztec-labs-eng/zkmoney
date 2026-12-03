@@ -49,6 +49,7 @@ import type {
   PasskeyAssertion,
   PaymentRun,
   RecordsView,
+  RequestLinkShare,
 } from "../src/protocol"
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
@@ -87,6 +88,7 @@ const REOPEN = JSON.stringify(KEPT)
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
+const SHORT_REQUEST_LINK = "https://wallet.test/request#c"
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
@@ -159,6 +161,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  shareRequestLink: () => ({ url: SHORT_REQUEST_LINK }),
+  requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
@@ -219,7 +223,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 17, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 18, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -437,6 +441,21 @@ describe("engine account", () => {
     states
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("posts the request link Receive shows, and its short link's publish as it moves", async () => {
+    const shown = memoryStore<RequestLinkShare | undefined>(undefined)
+    const page = (open = running(holding(account({ requestLink: shown.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.subscribe("r", "requestLink")).toEqual({ ok: true, value: null })
+    const share = { id: REQUEST_LINK.id, url: SHORT_REQUEST_LINK, qrUrl: REQUEST_LINK.url }
+    shown.set({ ...share, status: "publishing" })
+    await vi.waitFor(() => expect(page.posted("r")?.r).toEqual({ ...share, status: "publishing" }))
+    shown.set({ ...share, qrUrl: SHORT_REQUEST_LINK, status: "ready" })
+    await vi.waitFor(() =>
+      expect(page.posted("r")?.r).toEqual({ ...share, qrUrl: SHORT_REQUEST_LINK, status: "ready" }),
+    )
+  })
 
   it("says while network fees are above what the ClaimFPC pays", async () => {
     const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
@@ -975,6 +994,11 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
       askContact: () => Promise.resolve(),
+      // The deployment states no link locator: a hand-out shares the link itself.
+      shortLink: ({ url }) => ({
+        view: memoryStore({ url, qrUrl: url, status: "idle" as const }).readonly,
+        publish: () => {},
+      }),
       now: Date.now,
     })
 
@@ -1336,6 +1360,11 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    {
+      method: "shareRequestLink",
+      params: '{"id":"request-1"}',
+      value: { url: SHORT_REQUEST_LINK },
+    },
     { method: "requestFromContact", params: '{"amount":"5","tag":"bob"}', value: null },
     { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {

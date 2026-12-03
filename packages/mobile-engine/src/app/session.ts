@@ -105,6 +105,7 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -585,6 +586,8 @@ const mobileFront =
         subscriptionChecks,
         device: NO_DEVICE,
         requests,
+        // Each request link's short link, which its first hand-out publishes, as the web's Receive.
+        shortLinks: sessionShortLinks(sponsored, requests),
         claims: createClaims(),
         linkStatus: page.linkStatus,
         // The app's claim funds no registration, so no claim holds its broadcast.

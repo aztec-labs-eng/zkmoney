@@ -41,6 +41,7 @@ import {
   remindRequestById,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { shortRequestLink } from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { openActivity } from "./activity"
 import { openNotifications } from "./notifications"
 import { openContacts } from "./contacts"
@@ -241,6 +242,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
           await within(session.token.ready(), "token", { ms: TOKEN_READY_MS, signal })
         await requestFromContact(session, request, signal)
       },
+      shortLink: (request) => shortRequestLink(session, request),
       now: page.now,
     })
 
