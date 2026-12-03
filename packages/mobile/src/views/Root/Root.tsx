@@ -748,6 +748,7 @@ export function Root({
                           l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
+                          open={tab === "wallet" && !over && !sheet && !scanning}
                           onRetry={pay}
                         />
                       </>

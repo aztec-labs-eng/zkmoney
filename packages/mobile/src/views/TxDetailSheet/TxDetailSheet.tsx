@@ -8,6 +8,7 @@ import {
   type DetailItem,
   DetailRows,
   Disc,
+  haptic,
   HashLink,
   Icon,
   Sheet,
@@ -109,6 +110,7 @@ export function TxDetailSheet({
   const cancellable = item.kind === "paylink" && item.cancellable
   const copyLink = async (link: string) => {
     await Clipboard.setStringAsync(link)
+    haptic("success")
     onClose()
   }
   return (

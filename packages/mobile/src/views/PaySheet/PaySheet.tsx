@@ -6,6 +6,7 @@ import {
   Button,
   Disc,
   GradientSpinner,
+  haptic,
   Icon,
   NoteLine,
   Pill,
@@ -571,6 +572,9 @@ function Held({ what, onSend, onCancel }: { what: string; onSend(): void; onCanc
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(title)
   }, [title])
+  useEffect(() => {
+    haptic("failure")
+  }, [])
   return (
     <View style={styles.wait}>
       <View style={styles.close}>
@@ -621,6 +625,9 @@ function Unsent({
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(sentences(title, body))
   }, [title, body])
+  useEffect(() => {
+    haptic("failure")
+  }, [])
   return (
     <View style={styles.wait}>
       <View style={styles.close}>
@@ -684,6 +691,10 @@ function Ready({
   useEffect(() => {
     AccessibilityInfo.announceForAccessibility(`${copy.ready.title}. ${lead} ${line}`)
   }, [lead, line])
+  // Once, as the link shows: not again when the network confirms it.
+  useEffect(() => {
+    haptic("success")
+  }, [])
   const onShare = async () => {
     try {
       await Share.share({
@@ -696,6 +707,7 @@ function Ready({
   }
   const onCopy = async () => {
     await Clipboard.setStringAsync(url)
+    haptic("success")
     setCopied(true)
   }
   return (
