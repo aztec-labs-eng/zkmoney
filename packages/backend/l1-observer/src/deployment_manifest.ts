@@ -39,7 +39,7 @@ export interface Deployment {
   withdrawalSubsidy: Address;
   stablecoinWithdrawalSubsidy?: Address;
   proverSubsidy: Address;
-  fpcFunder: Address;
+  fpcFunder?: Address;
   l2Token: string;
   rollupVersion: string;
   l2Broadcaster?: string;
@@ -279,7 +279,7 @@ function parseDeployment(value: unknown, where: string): Deployment {
     stablecoinWithdrawalSubsidy: optionalContractField(entry, 'stablecoinWithdrawalSubsidy', where),
     proverSubsidy:
       legacy && entry.proverSubsidy === undefined ? ZERO_ADDRESS : addressField(entry, 'proverSubsidy', where),
-    fpcFunder: addressField(entry, 'fpcFunder', where),
+    fpcFunder: blankAddress(entry.fpcFunder) ? undefined : addressField(entry, 'fpcFunder', where),
     l2Token: aztecAddressField(entry, 'l2Token', where),
     rollupVersion: rollupVersionField(entry, where),
     l2Broadcaster: entry.l2Broadcaster === undefined ? undefined : aztecAddressField(entry, 'l2Broadcaster', where),

@@ -1,10 +1,12 @@
 import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import { GradientText, PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
 import { decimalInput, floorToCents } from "../parts/format"
 import { Modal } from "../parts/Modal"
 import { useDomLayoutEffect } from "../parts/useDomEffect"
+import { useSession } from "../../session/session"
 
 export const CALCULATOR_HORIZONS = [1, 5, 10] as const
 export type CalculatorHorizon = (typeof CALCULATOR_HORIZONS)[number]
@@ -71,7 +73,7 @@ export function calculatorSteps(
   monthly: number,
   horizon: CalculatorHorizon,
   apy: bigint,
-  now = Date.now(),
+  now: number,
 ): CalculatorStep[] {
   if (horizon === 1) {
     const thisMonth = new Date(now).getMonth()
@@ -176,6 +178,7 @@ export function EarningsCalculator({
   balances?: CalculatorBalances
   onMove: (amount: number) => void
 }) {
+  const now = useStore(useSession().page.wallClock)
   // A balance read after the sheet opened still fills the field, until the user has typed in it.
   const [typedStart, setStart] = useState<number>()
   const start = typedStart ?? calculatorStart(balances)
@@ -187,7 +190,7 @@ export function EarningsCalculator({
   // What the user is typing, shown as typed until the field blurs.
   const [rateDraft, setRateDraft] = useState<string>()
   const [horizon, setHorizon] = useState<CalculatorHorizon>(5)
-  const rows = calculatorSteps(start, monthly, horizon, rate ?? 0n)
+  const rows = calculatorSteps(start, monthly, horizon, rate ?? 0n, now)
   // Funds already in Savings are the start, so the next move is a top-up.
   const saved = balances?.savings !== undefined && balances.savings >= CALCULATOR_DUST
   const toAdd = saved ? monthly : start

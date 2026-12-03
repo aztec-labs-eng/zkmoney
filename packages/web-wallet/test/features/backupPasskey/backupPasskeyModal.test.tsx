@@ -130,6 +130,7 @@ import {
   createdRecord,
   makeBackupAddDeps,
   makeFlowDeps,
+  paid,
   sent,
   signedRecord,
   testRotations,
@@ -796,7 +797,11 @@ describe("the Passkeys modal's add entry", () => {
   })
 
   it("closes the sheet from a paid add's Close, and the add goes on", async () => {
-    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    // The session's Operations outlive the test, so its funding's has an id of its own.
+    await paid(session.operations, Date.now(), "withdraw-paid-close")
+    await rotations.put(
+      signedRecord({ phase: "funded", ...sent({ operationId: "withdraw-paid-close" }) }),
+    )
     await mount()
     await flush(2)
     const close = container.querySelector<HTMLButtonElement>('[data-testid="backup-close"]')
@@ -852,7 +857,7 @@ describe("the Passkeys modal's add entry", () => {
     let settle: (identity: unknown) => void = () => {}
     h.resolveOxideIdentity.mockReturnValue(new Promise((resolve) => (settle = resolve)))
     const other = `0x${"22".repeat(20)}`
-    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent(1) }))
+    await rotations.put(signedRecord({ owner: other, phase: "funded", ...sent() }))
     await mount()
     await flush(3)
     // A1's head at once, rather than a loading screen.
@@ -1026,7 +1031,7 @@ describe("the Passkeys modal's key read", () => {
     ["removed", {}],
     ["kept while its sweep is watched", { sweep: SWEEP }],
   ])("lists the keys once a finished backup is closed, its record %s", async (_, over) => {
-    await rotations.put(signedRecord({ phase: "done", ...sent(5, { outcome: "swept" }), ...over }))
+    await rotations.put(signedRecord({ phase: "done", ...sent({ outcome: "swept" }), ...over }))
     await mount()
     await flush(2)
     listKeys(2)
@@ -1165,7 +1170,10 @@ describe("leaving a saved add", () => {
   })
 
   it("closes at once from a step that offers Close, and from a finished add", async () => {
-    await rotations.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    await paid(session.operations, Date.now(), "withdraw-offers-close")
+    await rotations.put(
+      signedRecord({ phase: "funded", ...sent({ operationId: "withdraw-offers-close" }) }),
+    )
     await mount()
     await flush(2)
     await clickOutside()

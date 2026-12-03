@@ -8,7 +8,7 @@ let demoOn = false
 const pageDemo = { active: () => demoOn }
 
 /** A page load's analytics. */
-const pageAnalytics = () => createAnalytics(captureLanding(), pageDemo)
+const pageAnalytics = () => createAnalytics(captureLanding(Date.now()), pageDemo)
 
 /** Runs the callback with the page in demo mode. */
 async function inDemoMode(run: () => void | Promise<void>): Promise<void> {
@@ -81,7 +81,7 @@ describe("base metrics identifier", () => {
     try {
       const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
       const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
-      const analytics = freshAnalytics(freshLanding(), pageDemo)
+      const analytics = freshAnalytics(freshLanding(Date.now()), pageDemo)
       analytics.bindConsent(() => true)
       analytics.fireEvent("send_submitted", { flow: "send" })
       const { sendErrorReport: freshSendErrorReport } = await import(
@@ -190,7 +190,7 @@ describe("reportLanding", () => {
     try {
       const { createAnalytics: freshAnalytics } = await import("../../src/lib/analytics")
       const { captureLanding: freshLanding } = await import("../../src/lib/trafficSource")
-      const analytics = freshAnalytics(freshLanding(), pageDemo)
+      const analytics = freshAnalytics(freshLanding(Date.now()), pageDemo)
       analytics.reportLanding("paylink")
       analytics.reportLanding("signup")
       expect(fetch).toHaveBeenCalledOnce()
