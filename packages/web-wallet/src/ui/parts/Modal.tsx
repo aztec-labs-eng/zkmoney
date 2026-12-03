@@ -462,6 +462,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       size.current = next ? measured : null
       if (prev === null || !next || Math.abs(next - prev) <= 1) return
       if (reducedMotion()) return
+      el.dataset.resizing = ""
       el.style.overflow = "hidden"
       el.style.height = `${prev}px`
       void el.offsetHeight
@@ -482,6 +483,7 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
         el.style.transition = ""
         el.style.height = ""
         el.style.overflow = ""
+        delete el.dataset.resizing
         stop.current = null
       }
       // A change the observer does not see is caught up from where the card landed.

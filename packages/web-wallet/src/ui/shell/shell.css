@@ -1606,6 +1606,16 @@
 .ww-modal::-webkit-scrollbar-track {
   margin-block: var(--space-24);
 }
+/* While the card eases to a new size its scroll boxes overflow for a moment, so no scrollbar shows
+   until the card settles and the content still overflows. */
+.ww-modal:is([data-phase], [data-resizing]),
+.ww-modal:is([data-phase], [data-resizing]) * {
+  scrollbar-width: none;
+}
+.ww-modal:is([data-phase], [data-resizing])::-webkit-scrollbar,
+.ww-modal:is([data-phase], [data-resizing]) *::-webkit-scrollbar {
+  display: none;
+}
 
 .ww-modal:focus {
   outline: none;
