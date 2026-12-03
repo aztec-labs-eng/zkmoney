@@ -15,7 +15,13 @@ import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotifi
 import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
 import { followShowingWork } from "./src/logic/payment/showingWork"
 import { reached, type EnginePayment } from "./src/logic/payment/payment"
-import { createWorkPace, followWorkPace, progressOf, PROGRESS } from "./src/logic/payment/workPace"
+import {
+  createWorkPace,
+  followWorkPace,
+  progressOf,
+  PROGRESS,
+  workBar,
+} from "./src/logic/payment/workPace"
 import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
 import { Root } from "./src/views/Root/Root"
 
@@ -54,7 +60,7 @@ if (WalletEngine.describeWork) {
     WalletEngine.describeWork?.(
       words && {
         ...words,
-        pace: workPace.estimate(words.kind, words.total),
+        bar: workBar(workPace.estimate(words.kind, words.total)),
         // Preparing and the passkey wait on the network and the person, before proving's time.
         waiting: step === "preparing" || step === "passkey",
       },

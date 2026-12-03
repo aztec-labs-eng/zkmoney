@@ -160,7 +160,7 @@ final class AppLifecycle {
     backgroundTask?.show(
       BackgroundTask.Words(
         title: running.title, subtitle: stalled, done: running.done, total: running.total,
-        pace: running.pace))
+        bar: running.bar, waiting: running.waiting))
     onStalled()
   }
 

@@ -179,7 +179,10 @@ public final class WalletEngineModule: Module {
         BackgroundTask.Words(
           title: $0.title, subtitle: $0.subtitle, done: Int64($0.done), total: Int64($0.total),
           stalled: $0.stalled,
-          pace: $0.pace.map { .init(front: $0.front, away: $0.away, parts: $0.parts) },
+          bar: .init(
+            marks: $0.bar.marks.map(Int64.init),
+            steps: $0.bar.steps.map { .init(front: $0.front, away: $0.away, parts: $0.parts) },
+            waitingEnd: Int64($0.bar.waitingEnd), tail: Int64($0.bar.tail)),
           waiting: $0.waiting)
       }
       let outcome = words?.outcome
@@ -318,8 +321,16 @@ public final class WalletEngineModule: Module {
   }
 }
 
-/// One step's pace in `WorkWords`: its usual seconds in front and away, and its proof steps.
-struct WorkStepPace: Record {
+/// The bar in `WorkWords`, as `BackgroundTask.Bar` holds it.
+struct WorkBarRecord: Record {
+  @Field var marks: [Int] = [0]
+  @Field var steps: [WorkBarStep] = []
+  @Field var waitingEnd: Int = 0
+  @Field var tail: Int = 0
+}
+
+/// One step of `WorkBarRecord`, as `BackgroundTask.Step` holds it.
+struct WorkBarStep: Record {
   @Field var front: Double = 0
   @Field var away: Double = 0
   @Field var parts: Int? = nil
@@ -334,7 +345,8 @@ struct WorkWords: Record {
   @Field var total: Int = 0
   @Field var outcome: String? = nil
   @Field var stalled: String? = nil
-  @Field var pace: [WorkStepPace] = []
+  /// The bar the app drew from how long each step usually takes on this phone.
+  @Field var bar = WorkBarRecord()
   /// The first step waits on the network or the passkey, before its work starts.
   @Field var waiting: Bool = false
 }

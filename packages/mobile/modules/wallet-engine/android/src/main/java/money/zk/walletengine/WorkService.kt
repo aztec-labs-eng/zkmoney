@@ -42,7 +42,7 @@ class WorkService : Service() {
     val done: Int,
     val total: Int,
     val stalled: String?,
-    val pace: List<StepPace> = emptyList(),
+    val bar: BarPlan = BarPlan(listOf(0), emptyList(), 0, 0),
     val waiting: Boolean = false,
   )
 
@@ -73,7 +73,7 @@ class WorkService : Service() {
     private var words: Words? = null
     /** When the app first described it: the Live Update's chip counts up from then. */
     private var since = 0L
-    /** The payment's bar, from the pace the app first described it with, until it ended. */
+    /** The payment's bar, as the app first described it, until it ended. */
     private var bar: WorkBar? = null
     private val ticks = Handler(Looper.getMainLooper())
     private val creep: Runnable = object : Runnable {
@@ -111,7 +111,7 @@ class WorkService : Service() {
     fun describe(next: Words?) {
       if (words == null && next != null) {
         since = System.currentTimeMillis()
-        bar = WorkBar(next.total, next.pace)
+        bar = WorkBar(next.bar)
         ticks.removeCallbacks(creep)
         ticks.postDelayed(creep, CREEP_MS)
       }
@@ -249,7 +249,7 @@ class WorkService : Service() {
         .setProgress(bar.progress)
 
     /** The payment's bar, or one at the start of the step `words` names when none runs. */
-    private fun barOf(words: Words) = bar ?: WorkBar(words.total, words.pace).apply { show(words.done, words.waiting) }
+    private fun barOf(words: Words) = bar ?: WorkBar(words.bar).apply { show(words.done, words.waiting) }
 
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {

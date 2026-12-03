@@ -51,15 +51,68 @@ export const PROGRESS = process.env.EXPO_PUBLIC_PAYMENT_PROGRESS === "true"
 /** Where the ring stops while the payment runs, so it never reads as done before it is. */
 const MOST = 0.95
 
+/** How much of a step the ring and the phones' bars have covered by the time it usually takes. */
+const BY_USUAL = 0.9
+
+/** How much is left of a stretch after `seconds`, when `usual` seconds leave `1 - BY_USUAL`. */
+const left = (seconds: number, usual: number) => (1 - BY_USUAL) ** (seconds / Math.max(usual, 1))
+
 /**
  * How far a payment whose steps began at `since` has come at `now`, from 0 to 1, from their times
- * in front: 90% by then, as iOS's bar creeps (`BackgroundTask.swift`), then ever slower, up to 95%.
+ * in front: 90% by then, as the phones' bars creep (`workBar`), then ever slower, up to 95%.
  */
 export const progressOf = (pace: readonly StepPace[], since: number, now: number) =>
   Math.min(
     MOST,
-    1 - 0.1 ** ((now - since) / 1000 / pace.reduce((sum, step) => sum + step.front, 0)),
+    1 -
+      left(
+        (now - since) / 1000,
+        pace.reduce((sum, step) => sum + step.front, 0),
+      ),
   )
+
+/**
+ * The bar iOS's Live Activity and Android's notification draw, in whole units: where each step
+ * starts on it, and its end last, as wide as the step usually takes in front. Each second the
+ * phone moves it on by a step's `front` or `away` share of what is left before the step's end,
+ * wherever the app is, and by at least one unit, keeping `tail` units at the end for one each
+ * second. A step `waiting` for its work goes no further than `waitingEnd`. Each proof step moves
+ * it to that share of the step's `parts`. It never reaches the next step by itself.
+ */
+export interface WorkBar {
+  marks: number[]
+  steps: { front: number; away: number; parts?: number }[]
+  waitingEnd: number
+  tail: number
+}
+
+/** The bar's units for each second a step usually takes. */
+const UNITS_PER_SECOND = 10_000
+/**
+ * The units at a step's end the phones keep for one each second, so the bar moves on for at least
+ * 10 minutes in a step that lasts that long. iOS ends a task whose bar stands still.
+ */
+const TAIL = 600
+/** The share of the first step that preparing and the passkey creep through before the work. */
+const WAITING_SHARE = 0.1
+
+/** The bar for a payment whose steps take `pace`. */
+export function workBar(pace: readonly StepPace[]): WorkBar {
+  const marks = [0]
+  for (const step of pace)
+    marks.push(marks[marks.length - 1] + Math.round(Math.max(step.front, 1) * UNITS_PER_SECOND))
+  const share = (usual: number) => 1 - left(1, usual)
+  return {
+    marks,
+    steps: pace.map(({ front, away, parts }) => ({
+      front: share(front),
+      away: share(away),
+      ...(parts && { parts }),
+    })),
+    waitingEnd: Math.round((marks[1] ?? 0) * WAITING_SHARE),
+    tail: TAIL,
+  }
+}
 
 /**
  * A step's time before this phone has one: about twice what an iPhone 17 Pro took on 2026-12-03 in

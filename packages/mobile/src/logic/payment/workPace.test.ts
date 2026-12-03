@@ -7,6 +7,7 @@ import {
   LONGEST_S,
   progressOf,
   seed,
+  workBar,
   type WorkPaceNative,
 } from "./workPace.ts"
 
@@ -192,4 +193,31 @@ test("a payment that fails while sending keeps what its proving taught", () => {
   const usual = createWorkPace(native()).estimate("send", 2)
   assert.equal(proving.front, usual[0].front + (6 - usual[0].front) * 0.3)
   assert.deepEqual(sending, usual[1])
+})
+
+const pace = [
+  { front: 10, away: 40, parts: 4 },
+  { front: 1, away: 2 },
+]
+
+test("each step is as wide on the bar as it usually takes in front, and keeps its proof steps", () => {
+  const { marks, steps } = workBar(pace)
+  assert.equal(marks[0], 0)
+  assert.equal((marks[1] - marks[0]) / (marks[2] - marks[1]), 10)
+  assert.deepEqual(
+    steps.map((step) => step.parts),
+    [4, undefined],
+  )
+})
+
+test("the creep covers 90% of a step by the time it usually takes, more slowly away", () => {
+  const [proving] = workBar(pace).steps
+  assert.ok(Math.abs((1 - proving.front) ** 10 - 0.1) < 1e-9)
+  assert.ok(Math.abs((1 - proving.away) ** 40 - 0.1) < 1e-9)
+})
+
+test("the bar keeps its tail and the wait before the work inside the first step", () => {
+  const { marks, waitingEnd, tail } = workBar(pace)
+  assert.ok(waitingEnd > tail && waitingEnd < marks[1] / 2)
+  assert.ok(tail < marks[2] - marks[1], "the shortest step still has room for the tail")
 })

@@ -18,14 +18,23 @@ final class BackgroundTask {
     let done: Int64
     let total: Int64
     var stalled: String? = nil
-    /// How long each step usually takes on this phone, which the app learns (`workPace.ts`).
-    var pace: [StepPace] = []
+    /// The bar the app drew from how long each step usually takes on this phone.
+    var bar = Bar()
     var waiting = false
   }
 
-  /// How long one step usually takes, in seconds, with the app in front and away, and how many
-  /// proof steps the native prover streams in it, when known.
-  struct StepPace: Equatable {
+  /// The bar the app drew for the work (`workBar` in `src/logic/payment/workPace.ts`): where each
+  /// step starts and the bar ends, each step's share of what is left that a second's creep covers
+  /// with the app in front or away, and its proof steps, where a waiting step stops, and the units
+  /// each step keeps at its end for one each second.
+  struct Bar: Equatable {
+    var marks: [Int64] = [0]
+    var steps: [Step] = []
+    var waitingEnd: Int64 = 0
+    var tail: Int64 = 0
+  }
+
+  struct Step: Equatable {
     let front: Double
     let away: Double
     var parts: Int? = nil
@@ -34,17 +43,6 @@ final class BackgroundTask {
   /// Each task's identifier is this and a new suffix, which `BGTaskSchedulerPermittedIdentifiers`
   /// in `app.config.ts` permits. iOS ends an app that registers one identifier twice.
   private static let prefix = "\(Bundle.main.bundleIdentifier ?? "money.zk.mobile").work."
-  /// The seconds a step takes when the app gave no pace for it.
-  private static let unknown: Double = 60
-  /// How much of a step the creep covers by the time the step usually takes.
-  private static let byUsual = 0.9
-  /// The bar's units for each second a step is expected to take.
-  private static let unitsPerSecond: Double = 10_000
-  /// The units at a step's end the creep keeps for one each second, so the bar moves on through a
-  /// step that lasts minutes.
-  private static let tail: Int64 = 600
-  /// The share of the first step that preparing and the passkey creep through before the work.
-  private static let waitingShare = 0.1
   /// In Release too: what the app told the Live Activity, and the task's start and end, which say
   /// whether it heard the payment while the app was away. Steps and outcomes only, never the words.
   /// Its lines are in `WorkLogCopy`.
@@ -57,9 +55,6 @@ final class BackgroundTask {
   private var step: Int64?
   private var stepStarted = Date()
   private var parts = 0
-  /// Where each step starts on the bar, as wide as it usually takes with the app in front, where
-  /// the work starts, and where the last ends.
-  private var marks: [Int64] = []
   /// The task, once iOS runs it.
   private var task: BGTask?
   private var ended = false
@@ -135,14 +130,8 @@ final class BackgroundTask {
       return
     }
     task.updateTitle(words.title, subtitle: words.subtitle)
-    if marks.count != words.total + 1 {
-      marks = [0]
-      for step in 0..<max(words.total, 0) {
-        let width = Int64(seconds(step, away: false) * Self.unitsPerSecond)
-        marks.append(marks[marks.count - 1] + max(width, 1))
-      }
-      task.progress.totalUnitCount = marks[marks.count - 1]
-    }
+    let length = words.bar.marks.last ?? 0
+    if task.progress.totalUnitCount != length { task.progress.totalUnitCount = length }
     guard step != words.done else { return }
     logStep()
     step = words.done
@@ -157,7 +146,7 @@ final class BackgroundTask {
   func provedPart() {
     parts += 1
     guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask,
-      let step, let expected = pace(step)?.parts, expected > 0
+      let step, let expected = barStep(step)?.parts, expected > 0
     else { return }
     let start = mark(step)
     let at = start + (mark(step + 1) - start) * Int64(min(parts, expected)) / Int64(expected + 1)
@@ -172,41 +161,30 @@ final class BackgroundTask {
     Self.log.notice("\(took, privacy: .public)")
   }
 
-  private func pace(_ step: Int64) -> StepPace? {
-    step >= 0 && step < Int64(words.pace.count) ? words.pace[Int(step)] : nil
-  }
-
-  /// How long `step` usually takes with the app `away` or in front.
-  private func seconds(_ step: Int64, away: Bool) -> Double {
-    guard let pace = pace(step) else { return Self.unknown }
-    return max(away ? pace.away : pace.front, 1)
+  private func barStep(_ step: Int64) -> Step? {
+    step >= 0 && step < Int64(words.bar.steps.count) ? words.bar.steps[Int(step)] : nil
   }
 
   /// Where `step` starts on the bar.
   private func mark(_ step: Int64) -> Int64 {
-    marks.isEmpty ? 0 : marks[Int(min(max(step, 0), Int64(marks.count - 1)))]
+    let marks = words.bar.marks
+    return marks.isEmpty ? 0 : marks[Int(min(max(step, 0), Int64(marks.count - 1)))]
   }
 
-  /// Moves the bar on toward the next step's mark, which it never reaches, at the pace that covers
-  /// most of the step by the time it usually takes, then by one unit each second for `tail`. A step
-  /// still waiting for its work creeps through its first `waitingShare` only.
+  /// Moves the bar on toward the next step's mark, which it never reaches, by the step's share of
+  /// what is left with the app in front or away, and by at least one unit, keeping `tail` units for
+  /// one each second. A step still waiting for its work goes no further than `waitingEnd`.
   private func creep() {
-    guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask else {
-      return
-    }
-    let start = mark(words.done)
-    let end =
-      words.waiting
-      ? start + Int64(Double(mark(words.done + 1) - start) * Self.waitingShare)
-      : mark(words.done + 1) - 1
+    guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask,
+      let step = barStep(words.done)
+    else { return }
+    let next = mark(words.done + 1) - 1
+    let end = words.waiting ? min(words.bar.waitingEnd, next) : next
     let completed = task.progress.completedUnitCount
     guard completed < end else { return }
-    let away = UIApplication.shared.applicationState == .background
-    // The share of what is left that it covers each second, so it has covered `byUsual` of the step
-    // by the time it usually takes.
-    let rate = 1 - pow(1 - Self.byUsual, 1 / seconds(words.done, away: away))
-    let gap = Double(max(0, end - Self.tail - completed))
-    task.progress.completedUnitCount = min(end, completed + max(1, Int64(gap * rate)))
+    let share = UIApplication.shared.applicationState == .background ? step.away : step.front
+    let gap = Double(max(0, end - words.bar.tail - completed))
+    task.progress.completedUnitCount = min(end, completed + max(1, Int64(gap * share)))
   }
 
   /// The work ended, and the Live Activity goes, saying `last` when the app named how it ended: its

@@ -111,9 +111,14 @@ declare class WalletEngineModule extends NativeModule<Events> {
       total: number
       outcome?: "sent" | "failed"
       stalled?: string
-      /** The payment's kind, and how long each of its steps usually takes (`workPace.ts`). */
+      /** The payment's kind, and the bar its steps' usual times draw (`workBar` in `workPace.ts`). */
       kind: string
-      pace?: { front: number; away: number; parts?: number }[]
+      bar?: {
+        marks: number[]
+        steps: { front: number; away: number; parts?: number }[]
+        waitingEnd: number
+        tail: number
+      }
       /** The first step waits on the network or the passkey, before its work starts. */
       waiting?: boolean
     } | null,

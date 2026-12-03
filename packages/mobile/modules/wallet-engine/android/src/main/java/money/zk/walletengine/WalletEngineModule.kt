@@ -261,7 +261,9 @@ class WalletEngineModule : Module() {
             described.done,
             described.total,
             described.stalled,
-            described.pace.map { StepPace(it.front, it.away, it.parts) },
+            described.bar.let { bar ->
+              BarPlan(bar.marks, bar.steps.map { BarStep(it.front, it.away, it.parts) }, bar.waitingEnd, bar.tail)
+            },
             described.waiting,
           )
         }
@@ -364,14 +366,22 @@ class WorkWords : Record {
   @Field val total: Int = 0
   @Field val outcome: String? = null
   @Field val stalled: String? = null
-  /** How long each step usually takes on this phone, which sizes and paces the bar. */
-  @Field val pace: List<WorkStepPace> = emptyList()
+  /** The bar the app drew from how long each step usually takes on this phone. */
+  @Field val bar: WorkBarRecord = WorkBarRecord()
   /** The first step waits on the network or the passkey, before its work starts. */
   @Field val waiting: Boolean = false
 }
 
-/** One step's pace in `WorkWords`: its usual seconds in front and away, and its proof steps. */
-class WorkStepPace : Record {
+/** The bar in `WorkWords`, as `BarPlan` holds it. */
+class WorkBarRecord : Record {
+  @Field val marks: List<Int> = listOf(0)
+  @Field val steps: List<WorkBarStep> = emptyList()
+  @Field val waitingEnd: Int = 0
+  @Field val tail: Int = 0
+}
+
+/** One step of `WorkBarRecord`, as `BarStep` holds it. */
+class WorkBarStep : Record {
   @Field val front: Double = 0.0
   @Field val away: Double = 0.0
   @Field val parts: Int? = null

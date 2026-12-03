@@ -2,42 +2,24 @@ package money.zk.walletengine
 
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 
 /**
- * How long one of a payment's steps usually takes on this phone, in seconds, with the app in
- * front or away, and how many proof steps the native prover streams in it, as the app learned them
- * (src/logic/payment/workPace.ts).
+ * The bar the app drew for a payment (`workBar` in src/logic/payment/workPace.ts): where each step
+ * starts and the bar ends, each step's share of what is left that a second's creep covers with the
+ * app in front or away, and its proof steps, where a waiting step stops, and the units each step
+ * keeps at its end for one each second.
  */
-data class StepPace(val front: Double, val away: Double, val parts: Int?)
+data class BarPlan(val marks: List<Int>, val steps: List<BarStep>, val waitingEnd: Int, val tail: Int)
+
+data class BarStep(val front: Double, val away: Double, val parts: Int?)
 
 /**
- * The payment notification's bar for one payment of `total` steps, as iOS's (BackgroundTask.swift):
- * each step as long as it usually takes in front, a creep each second toward the next step that
- * covers 90% of the step by the time it usually takes, and a move on each proof step. It never
- * reaches the next step by itself, and moves on for at least 10 minutes. Used on the main thread
- * only.
+ * The payment notification's bar, as iOS's (BackgroundTask.swift), moved as `plan` says: a creep
+ * each second toward the next step, which it never reaches by itself, and a move on each proof
+ * step. Used on the main thread only.
  */
-class WorkBar(total: Int, private val pace: List<StepPace>) {
-  private companion object {
-    /** A step's seconds when the app gave no pace for it. */
-    const val UNKNOWN_S = 60.0
-    const val BY_USUAL = 0.9
-    const val UNITS_PER_SECOND = 10_000.0
-    /**
-     * The units at a step's end the creep keeps for one each second, so the bar moves on through a
-     * step that lasts minutes. iOS ends a task whose bar stands still.
-     */
-    const val TAIL = 600
-    /** The share of the first step that preparing and the passkey creep through before the work. */
-    const val WAITING_SHARE = 0.1
-  }
-
-  /** Where each step starts on the bar, and its end last. */
-  val marks: List<Int> = (0 until max(total, 0)).runningFold(0) { at, step ->
-    at + max((seconds(step, away = false) * UNITS_PER_SECOND).toInt(), 1)
-  }
-  val length get() = marks.last()
+class WorkBar(private val plan: BarPlan) {
+  val length get() = plan.marks.last()
   var progress = 0
     private set
   private var step = -1
@@ -62,26 +44,22 @@ class WorkBar(total: Int, private val pace: List<StepPace>) {
    */
   fun provedPart() {
     parts++
-    val expected = pace.getOrNull(step)?.parts?.takeIf { it > 0 } ?: return
+    val expected = plan.steps.getOrNull(step)?.parts?.takeIf { it > 0 } ?: return
     val start = mark(step)
     progress = max(progress, start + (mark(step + 1) - start) * min(parts, expected) / (expected + 1))
   }
 
-  /** One second's creep toward the next step, at the pace for the app `away` or in front. */
+  /** One second's creep toward the next step, at the share for the app `away` or in front. */
   fun creep(away: Boolean) {
-    val start = mark(step)
-    val end = if (waiting) start + ((mark(step + 1) - start) * WAITING_SHARE).toInt() else mark(step + 1) - 1
+    val share = plan.steps.getOrNull(step)?.let { if (away) it.away else it.front } ?: return
+    val end = if (waiting) min(plan.waitingEnd, mark(step + 1) - 1) else mark(step + 1) - 1
     if (progress >= end) return
-    val rate = 1 - (1 - BY_USUAL).pow(1 / seconds(step, away))
-    progress = min(end, progress + max(1, (max(0, end - TAIL - progress) * rate).toInt()))
+    progress = min(end, progress + max(1, (max(0, end - plan.tail - progress) * share).toInt()))
   }
 
   fun fill() {
     progress = length
   }
 
-  private fun seconds(step: Int, away: Boolean): Double =
-    pace.getOrNull(step)?.let { max(if (away) it.away else it.front, 1.0) } ?: UNKNOWN_S
-
-  private fun mark(step: Int) = marks[step.coerceIn(0, marks.size - 1)]
+  private fun mark(step: Int) = plan.marks[step.coerceIn(0, plan.marks.size - 1)]
 }
