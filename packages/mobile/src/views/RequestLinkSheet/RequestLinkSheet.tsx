@@ -11,9 +11,6 @@ import type { PaidRequest } from "../PaySheet/PaySheet"
 import { LinkReading, LinkRefused, SignedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
 
-/** The pay page's words for each problem, but where the app keeps its own. */
-const problems: Record<RequestProblem, string> = { ...landing.problems, ...copy.problems }
-
 /** The sheet's words for a phone with no account signed in. */
 const signedOut = {
   logIn: { ...copy.logIn, button: landing.logIn },
@@ -83,7 +80,7 @@ export function RequestLinkSheet({
 }
 
 /** A refused request the web's pay page words as one that ran out, rather than a wrong one. */
-const lapsed = (problem: RequestProblem) => problem === "expired" || problem === "notUpgraded"
+const lapsed = (problem: RequestProblem) => problem === "expired"
 
 function Body({
   step,
@@ -128,7 +125,7 @@ function Body({
             icon={lapsed(step.problem) ? "hourglass" : "alert"}
             tone={lapsed(step.problem) ? "warn" : "bad"}
             title={copy.problem}
-            body={fill(problems[step.problem], { tag })}
+            body={fill(landing.problems[step.problem], { tag })}
           />
           {close}
         </>

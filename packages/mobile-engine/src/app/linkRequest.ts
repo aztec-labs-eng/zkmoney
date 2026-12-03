@@ -19,7 +19,7 @@ import {
 import type { SignedInLanding } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
-import type { LinkRequest } from "../protocol"
+import type { LinkRequest, RequestProblem } from "../protocol"
 import { lookUpShortLink, type HeldLink } from "./links"
 import type { MobilePage } from "./session"
 
@@ -82,7 +82,8 @@ export function linkRequestView(
     ...(packet && { tag: packet.requesterTag }),
     ...(amount && { amount }),
     ...(packet?.note && { note: packet.note }),
-    ...(landing?.kind === "problem" && { problem: landing.problem }),
+    // `openSignedInRequestFlow` checks a link's packet alone, with `validateRequestPacket`.
+    ...(landing?.kind === "problem" && { problem: landing.problem as RequestProblem }),
     ...(landing?.kind === "failed" && { failed: true as const }),
     ...(pay && { pay }),
     ...(own && link && { own: { link } }),

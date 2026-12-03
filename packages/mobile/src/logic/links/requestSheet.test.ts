@@ -55,8 +55,8 @@ test("a phone signed out logs in as the account it remembers, else hands the lin
   assert.deepEqual(requestStep(out, context), { kind: "logIn" })
   assert.deepEqual(requestStep(out, { remembered: false }), { kind: "noAccount" })
   // The checks need no account, so their answer shows before any sign-in.
-  assert.deepEqual(requestStep({ ...out, pay: undefined, problem: "requesterMoved" }, context), {
+  assert.deepEqual(requestStep({ ...out, pay: undefined, problem: "expired" }, context), {
     kind: "problem",
-    problem: "requesterMoved",
+    problem: "expired",
   })
 })

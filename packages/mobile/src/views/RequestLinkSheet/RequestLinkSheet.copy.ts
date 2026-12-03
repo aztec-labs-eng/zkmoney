@@ -28,15 +28,5 @@ export const copy = {
   unreadable: "Check that you have the whole link, then open it again.",
   /** Over each problem's words, which say why. */
   problem: "Can't use this request link",
-  /**
-   * Where the pay page's words don't fit the app: its older link talks of the web, and its words for
-   * a requester who hasn't upgraded sit in wallet-features' upgradeCopy, which imports core, so the
-   * app's bundle can't take it.
-   */
-  problems: {
-    legacyUnverifiable:
-      "This request link was made on an earlier version of zk.money. Ask @{tag} for a new one.",
-    notUpgraded: "@{tag} hasn't upgraded yet. You can send them money once they upgrade.",
-  },
   close: "Close",
 }

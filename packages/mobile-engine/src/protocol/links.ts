@@ -93,20 +93,12 @@ export interface LinkClaim {
 }
 
 /**
- * Why a request link can't be paid: wallet-features' `PayProblem`, which the web's pay page words.
- * `requesterMoved`, `requesterChanged` and `requesterMismatch` refuse the requester: the link's
- * @tag names another account than the one it was made for.
+ * Why a request link can't be paid, of wallet-features' `PayProblem`, which the web's pay page
+ * words. The page's checks are the web's for a payer who is signed in, which read the request's
+ * expiry, network and token alone. They don't look the requester up: `send` refuses a @tag that
+ * names another account by then (`contact.requestMismatch`).
  */
-export type RequestProblem =
-  | "expired"
-  | "wrongNetwork"
-  | "wrongToken"
-  | "legacyUnverifiable"
-  | "unknownPayee"
-  | "notUpgraded"
-  | "requesterMoved"
-  | "requesterChanged"
-  | "requesterMismatch"
+export type RequestProblem = "expired" | "wrongNetwork" | "wrongToken"
 
 /**
  * The request link the app opened last, as the page reads it: the `linkRequest` Store. The page runs

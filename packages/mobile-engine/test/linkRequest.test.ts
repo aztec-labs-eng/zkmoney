@@ -116,9 +116,9 @@ describe("linkRequestView", () => {
     ],
     [
       "a request the checks refused",
-      { packet, landing: { kind: "problem", problem: "requesterMoved" } },
+      { packet, landing: { kind: "problem", problem: "wrongNetwork" } },
       undefined,
-      { reading: false, problem: "requesterMoved" },
+      { reading: false, problem: "wrongNetwork" },
     ],
     [
       "checks that failed",
