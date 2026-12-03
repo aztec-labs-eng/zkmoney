@@ -54,10 +54,10 @@ export type AuthConfig = { network: Network; rpId: string; rpName: string }
 
 /**
  * The page's auth service over its database, device keys and session lock: `onSessionSaved`
- * follows each saved session change. `backupPasskeySettings` says a backup passkey can be added.
+ * follows each saved session change.
  */
 export function createAuthService(
-  config: AuthConfig & { backupPasskeySettings: boolean },
+  config: AuthConfig,
   page: Pick<
     WebAlphaAuthServiceOptions,
     "database" | "device" | "sessionLock" | "signing" | "analytics" | "now"
@@ -88,9 +88,6 @@ export function createAuthService(
     ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, page.database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
-    // Windows Hello keeps the only copy and Proton Pass opens no wallet on an iPhone: both are
-    // offered only where a backup can be added.
-    withdrawnManagers: config.backupPasskeySettings ? undefined : ["windows_hello", "proton"],
     onSessionSaved,
   })
 }

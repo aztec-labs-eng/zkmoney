@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import {
-  fundRotation,
-  FundingCheckpointError,
-  publishRotation,
-  RotationFlowError,
-} from "../../../src/core/rotation/backupRotationFlow"
+import { fundRotation, publishRotation } from "../../../src/core/rotation/backupRotationFlow"
 import { type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import {
   addr,
@@ -16,7 +11,15 @@ import {
   unsentFunding,
   word,
 } from "../../__test-helpers__/backupRotation"
-import { balances, DAI, DEPOSITING, FLOOR, harness, reopen } from "./rotationFlowHarness"
+import {
+  balances,
+  DAI,
+  DEPOSITING,
+  FLOOR,
+  harness,
+  refuseWrites,
+  reopen,
+} from "./rotationFlowHarness"
 
 describe("funding", () => {
   it("marks a send that threw before its hash never-sent, and Fund again mints a new id beside it", async () => {
@@ -55,7 +58,9 @@ describe("funding", () => {
         sent.push("sent")
       }),
     )
-    await expect(fundRotation(deps, record)).rejects.toThrow(FundingCheckpointError)
+    await expect(fundRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.fundingUnsaved",
+    })
     expect(sent).toEqual([])
   })
 
@@ -63,14 +68,47 @@ describe("funding", () => {
     const { deps, store, fundingsNow } = harness()
     ;(deps.tracker.stamp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("locked"))
     await store.put(signedRecord("published"))
-    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toThrow(
-      FundingCheckpointError,
-    )
+    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
+      code: "backupPasskey.fundingUnsaved",
+    })
     const after = (await store.get(OWNER))!
     expect(after.phase).toBe("published")
     const [unstamped] = await fundingsNow(after.fundings)
     expect(unstamped).toMatchObject({ state: "never-sent" })
     expect(unstamped).not.toHaveProperty("txHash")
+  })
+
+  it("still aborts an unstamped send whose mark does not save, and logs that write", async () => {
+    const { deps, store } = harness()
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.tracker.stamp as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("locked"))
+    refuseWrites(deps, diskFull, (event) => event.type === "fundingUnstamped")
+    await store.put(signedRecord("published"))
+    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
+      code: "backupPasskey.fundingUnsaved",
+    })
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
+  })
+
+  it("throws the send's own failure when its never-sent mark does not save, and logs that write", async () => {
+    const { deps, store, asFund } = harness()
+    const proofFailed = new Error("proof failed")
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.fund as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asFund(() => Promise.reject(proofFailed)),
+    )
+    refuseWrites(deps, diskFull, (event) => event.type === "fundingUnsent")
+    await store.put(signedRecord("published"))
+    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toBe(proofFailed)
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
   })
 
   it("declines the send when a resume parked the record while its funding proved, and the record still reads", async () => {
@@ -91,7 +129,9 @@ describe("funding", () => {
         sent.push("sent")
       }),
     )
-    await expect(fundRotation(deps, record)).rejects.toThrow(FundingCheckpointError)
+    await expect(fundRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.fundingUnsaved",
+    })
     expect(sent).toEqual([])
     const after = (await reopen(storage).get(OWNER))!
     expect(after).toMatchObject({
@@ -120,10 +160,12 @@ describe("funding", () => {
   it("refuses a second funding while one may still land", async () => {
     const { deps, store } = harness()
     await store.put(signedRecord("funded", { fundings: [funding()] }))
-    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toThrow(RotationFlowError)
+    await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     await store.put(signedRecord("published", { fundings: [unsentFunding({ session: "life-1" })] }))
     await expect(fundRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
-      code: "funding-open",
+      code: "backupPasskey.fundingOpen",
     })
     expect(deps.fund).not.toHaveBeenCalled()
   })
@@ -207,7 +249,9 @@ describe("funding", () => {
     await store.put(signedRecord("published"))
     const snapshot = (await store.get(OWNER))!
     await store.put(signedRecord("published", { fundings: [unsentFunding()] }))
-    await expect(fundRotation(deps, snapshot, 400n)).rejects.toThrow(RotationFlowError)
+    await expect(fundRotation(deps, snapshot, 400n)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect(deps.fund).not.toHaveBeenCalled()
     const after = (await store.get(OWNER))!
     expect(after.plan).toEqual(PLAN)
@@ -315,7 +359,7 @@ describe("funding", () => {
     expect(fast.record.phase).toBe("funded")
     expect(await fundingsNow(fast.record.fundings)).toMatchObject([{ txHash: word(0x101) }])
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     const kept = (await store.get(OWNER))!
     expect(kept.phase).toBe("funded")
     expect(await fundingsNow(kept.fundings)).toMatchObject([{ txHash: word(0x101) }])
@@ -337,7 +381,7 @@ describe("funding", () => {
     await new Promise((r) => setTimeout(r, 0))
     await store.put(signedRecord("published", { rotation: storedRotation({ sipa: addr(21) }) }))
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await store.get(OWNER)).toMatchObject({
       phase: "published",
       rotation: { sipa: addr(21) },

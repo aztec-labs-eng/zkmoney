@@ -1,7 +1,6 @@
 /** What a saved backup rotation that fails its check tells telemetry, before the read fails. */
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
-  WalletError,
   createBackupRotations,
   loadRecords,
   memoryBackend,
@@ -91,13 +90,17 @@ describe("a saved backup rotation that fails its check", () => {
     expect(heard).toEqual([{ phase: "published", funding: "none", unswept: false }])
   })
 
-  it("fails the read with the damaged-row error when the hook throws", async () => {
+  it("fails the read with the damaged-row error when the hook throws, and logs the hook's", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     const text = JSON.stringify({ [KEY]: null })
+    const thrown = new Error("hook")
     const { store, heard } = rotationsOver(new Map([[LEGACY, text]]), () => {
-      throw new WalletError("invariant", "hook")
+      throw thrown
     })
-    await expect(store.ready).rejects.toMatchObject({ code: "unknown" })
+    await expect(store.ready).rejects.toMatchObject({ code: "backupPasskey.recordDamaged" })
     expect(heard).toHaveLength(1)
+    expect(warn).toHaveBeenCalledWith("[invariant]", thrown)
+    warn.mockRestore()
   })
 
   it("reports nothing for a write the check refuses", async () => {

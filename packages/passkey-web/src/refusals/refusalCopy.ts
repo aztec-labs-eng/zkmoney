@@ -151,6 +151,8 @@ export type StepsRoute = { hint: PasskeyHint; label: string }
 
 const USE_SECURITY_KEY = "Use a security key"
 const USE_PHONE = "Use my phone"
+/** How the sheet names the security keys it supports. */
+export const SECURITY_KEY_NAME = "YubiKey 5, Trezor or Ledger security key"
 
 /**
  * The two things a laptop user does next, shown before every ceremony. The passkey may live on a
@@ -178,11 +180,14 @@ export const PHONE_STEPS_COPY = {
   supported: {
     label: "Supported passkeys",
     title: "Works with",
+    // Proposed copy, pending review: Proton Pass and Windows Hello added.
     providers: [
-      "iCloud Keychain",
+      "Apple Passwords",
       "Google Password Manager",
       "1Password",
-      "YubiKey 5, Trezor or Ledger security key",
+      "Proton Pass",
+      "Windows Hello on Windows 11",
+      SECURITY_KEY_NAME,
     ],
     refused: "Other password managers aren't supported yet.",
   },
@@ -219,10 +224,6 @@ export const PHONE_STEPS_COPY = {
     note:
       "Your security key keeps the only copy of your passkey, and there is no account recovery. " +
       "Add a backup passkey in Settings once you're in; until then, lose the key, lose the wallet.",
-    /** The note where the front offers no backup passkey. */
-    noteNoBackup:
-      "Your security key keeps the only copy of your passkey. A second key can't be added as a " +
-      "backup, and there is no account recovery: lose the key, lose the wallet.",
     /** The key families the wallet admits; not every model of each is measured. */
     models: "YubiKey 5 series, Trezor and Ledger keys are supported today",
     /** Back to the phone variant; offered only where a phone route exists. */
@@ -297,7 +298,7 @@ export const bitwardenLineFor = (host: string): string =>
 
 /** How the sheet names each manager. */
 export const SUPPORTED_NAMES: Readonly<Record<LocalManager, string>> = {
-  "apple": "iCloud Keychain",
+  "apple": "Apple Passwords",
   "gpm": "Google Password Manager",
   "windows_hello": "Windows Hello",
   "1password": "1Password",
@@ -381,8 +382,9 @@ export const SIGN_UP_SHEET_COPY = {
     warning: {
       label: "About Proton Pass",
       note:
-        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
-        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+        // Proposed copy, pending review.
+        "Your passkey works on this computer through Proton Pass's extension, and on your phone " +
+        "with the Proton Pass app. On an iPhone, update the app to version 1.23 or later.",
     },
   },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */
@@ -433,12 +435,6 @@ export const SIGN_UP_SHEET_COPY = {
     note: PHONE_STEPS_COPY.noPhone.note,
     models: PHONE_STEPS_COPY.noPhone.models,
   },
-  /** The same line where the front offers no backup passkey. */
-  keyWarningNoBackup: {
-    label: PHONE_STEPS_COPY.noPhone.detailsLabel,
-    note: PHONE_STEPS_COPY.noPhone.noteNoBackup,
-    models: PHONE_STEPS_COPY.noPhone.models,
-  },
 } as const
 
 /** The settings sheet's backup picker; `backupAddOptionsFor` picks among these and the sign-up's. */
@@ -469,12 +465,12 @@ export const BACKUP_ADD_SHEET_COPY = {
   // Proposed copy, pending review: reworded from "Scan a QR code to save it."
   phone: {
     description:
-      "Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password.",
+      "Scan a QR code and save it to Apple Passwords, Google Password Manager or 1Password.",
   },
   // Proposed copy, pending review.
   phoneOrKey: { description: "Scan a QR code and save it on your phone, or use a security key." },
-  // Proposed copy, pending review: reworded from "YubiKey 5 or newer."
-  key: { description: "A YubiKey 5 or newer. Some older keys can't hold a backup." },
+  /** The sign-up sheet's own line, so both sheets name the same keys. */
+  key: { description: SIGN_UP_SHEET_COPY.key.description },
   /** A key keeps the only copy of the backup; the wallet's other passkey still opens it. */
   keyWarning: {
     label: PHONE_STEPS_COPY.noPhone.detailsLabel,

@@ -26,14 +26,10 @@ import {
  * Windows app returns none and is refused after creation. It needs no trusted attachment label:
  * the Mac's window offers no phone for a creation on this Mac, so a 1Password answer on Firefox's
  * Mac row is this Mac's, and one without its key is refused with no follow-up.
- * Its Firefox extension gives up on production's related-origin requests, so that row offers
- * 1Password through the Mac's window alone (`extensionWithdrawn`), and Firefox on Windows, which
- * sends no Client Hints and whose row is read from the user-agent string, ships its extensions
- * withdrawn, keeping Windows Hello; Linux's row, read the same way, keeps 1Password. Proton Pass is
- * admitted on every row through its browser extension, measured with key material in Chrome on a
- * Mac; only a request that opted into the wrapper the page-start lock kept aside reaches the
- * extension, so the sheet offers it where that wrapper is kept. Firefox prints the wrapper as a
- * named native, nothing is kept, and its rows ship Proton withdrawn. The sheet decides where it
+ * Firefox on Windows and Linux sends no Client Hints, so their rows are read from the user-agent
+ * string. Proton Pass is admitted on every row through its browser extension, measured with key
+ * material in Chrome on a Mac; only a request that opted into the wrapper the page-start lock kept
+ * aside reaches the extension, so the sheet offers it where that wrapper is kept. The sheet decides where it
  * opens; the row only says what is admitted.
  */
 
@@ -72,8 +68,6 @@ export type LaptopCreation =
       withdrawn: readonly LocalManager[]
       /** Set on a row left with the extensions and Windows Hello alone, for the sheet's Chrome tip. */
       chromeTip?: ChromeTip
-      /** The sheet offers no extension-backed 1Password option: the Mac's window is its surface. */
-      extensionWithdrawn?: true
       /** Client Hints say Windows 10, whose Windows Hello gives no key; the sheet says so first. */
       windows10?: true
     }
@@ -91,24 +85,14 @@ export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
   macSafari: [],
-  // Firefox prints Proton Pass's wrapper as a named native, so the lock keeps none to route to.
-  macFirefox: ["proton"],
+  macFirefox: [],
   windowsChrome: [],
   windowsEdgeBrave: [],
-  // 1Password's Firefox extension (8.12.41) gives up on production's related-origin requests.
-  windowsFirefox: ["1password", "proton"],
+  windowsFirefox: [],
   linuxChrome: [],
   linuxEdgeBrave: [],
-  // 1Password admitted despite 8.12.41: without it, Firefox on Linux can sign up only on a security key.
-  linuxFirefox: ["proton"],
+  linuxFirefox: [],
 }
-
-/**
- * Rows whose 1Password surface is the Mac's passkey window alone: 1Password's Firefox extension
- * (8.12.41) gives up on production's related-origin requests. Lifted with the Windows Firefox entry
- * in `WITHDRAWN`.
- */
-export const EXTENSION_WITHDRAWN: readonly Row[] = ["macFirefox"]
 
 /** The first Firefox that reports the provider's id for a passkey made on a Mac; older ones zero it. */
 export const MAC_FIREFOX_PROVIDER_ID_FLOOR = "153"
@@ -148,9 +132,6 @@ function row(
     managers,
     withdrawn: base.filter((m) => gone.includes(m)),
     ...(alone && chromeTip ? { chromeTip } : {}),
-    ...(managers.includes("1password") && EXTENSION_WITHDRAWN.includes(key)
-      ? { extensionWithdrawn: true as const }
-      : {}),
   }
 }
 

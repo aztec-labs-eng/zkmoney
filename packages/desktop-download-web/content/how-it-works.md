@@ -67,7 +67,7 @@ deposit or withdrawal, so no money moves.
 
 ## zk.money Desktop never handles your passkey
 
-Your passkey never leaves where it is kept, whether that is iCloud Keychain, Google Password
+Your passkey never leaves where it is kept, whether that is Apple Passwords, Google Password
 Manager, 1Password or a security key. The wallet asks your authenticator for the same operation the
 zk.money website asks for, and your authenticator applies the same checks it always does. Like the
 website, the app keeps your [secret key](/docs/passkeys#two-keys) in its own browser storage until

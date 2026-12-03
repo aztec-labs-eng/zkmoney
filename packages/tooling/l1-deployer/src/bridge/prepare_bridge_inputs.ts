@@ -4,6 +4,7 @@ import { etherplanMixer } from '../lib/unit_id.js';
 import { type Store, readCurrent } from '../lib/unit_record.js';
 import { bridgeUnit } from './bridge_receipt.js';
 import type { OxideBridge } from './bridges_file.js';
+import { type BridgeClaimFpc, readClaimFpcSeed } from './claim_fpc_seed.js';
 import { deriveClaimFpcAddress } from './derive_claim_fpc_address.js';
 import { type BridgeSeedDocument, deploymentSeedSha256, readSeedDocument } from './parse_bridge_seed.js';
 import {
@@ -50,10 +51,11 @@ export function withdrawalSubsidyPricing(document: BridgeSeedDocument): {
 }
 
 // The inputs of the gadgets of one bridge: the bridge module's variables and the evidence that records them. Oxide's
-// bridges file gives the Portal, and Oxide's seed of the bridge, which keeps the gadget fields in place, gives the
-// rest. `factoryId` is the bridge factory that the seed's published bytes name. The withdrawal executors pay `feesJar`,
-// the jar of the run's fees. The fee beneficiary is an immutable of each executor, so it decides their pinned runtimes.
-// A local run gives its own document.
+// bridges file gives the Portal, zk.money's ClaimFPC seed gives the ClaimFPC that the FPC funder pays, and Oxide's seed
+// of the bridge, which keeps the gadget fields in place, gives the rest. `factoryId` is the bridge factory that the
+// seed's published bytes name. The withdrawal executors pay `feesJar`, the jar of the run's fees. The fee beneficiary
+// is an immutable of each executor, so it decides their pinned runtimes. A local run gives its own document and
+// ClaimFPC.
 export async function bridgeInputs(
   environment: string,
   id: string,
@@ -63,6 +65,7 @@ export async function bridgeInputs(
   store: Store,
   feesJar: string,
   document: BridgeSeedDocument = readSeedDocument(environment, id, factoryId),
+  claimFpc: BridgeClaimFpc = readClaimFpcSeed(environment, id),
 ) {
   const seed = document.deployment;
   requireValue(seed.rollupVersion === common.rollupVersion, `bridge ${id} serves another L2 than its deployment`);
@@ -93,7 +96,7 @@ export async function bridgeInputs(
     );
   }
   const mixer = etherplanMixer(environment, 'bridge', id);
-  const fpcBeneficiary = await deriveClaimFpcAddress(document.claimFpc);
+  const fpcBeneficiary = await deriveClaimFpcAddress(claimFpc);
   const assetDecimals = Number(
     run('cast', ['call', seed.underlyingAddress, 'decimals()(uint8)', '--rpc-url', l1Rpc()])
       .stdout.trim()
@@ -133,7 +136,7 @@ export async function bridgeInputs(
       previous: current?.ref ?? null,
       oxide,
       token: document.token,
-      claimFpc: document.claimFpc,
+      claimFpc,
       withdrawalExecutor,
       fpcFunder: funder,
       withdrawalFeeBeneficiary: feesJar,
@@ -144,7 +147,8 @@ export async function bridgeInputs(
 }
 
 // The root variables of one bridge: the inputs of its bridge module. `computed` gives the Portal and its runtime hash
-// from the bridges file, the ClaimFPC address of the seed and the runtime pins of the withdrawal executor.
+// from the bridges file, the ClaimFPC address of zk.money's ClaimFPC seed and the runtime pins of the withdrawal
+// executor.
 export function bridgeVariables(
   environment: string,
   id: string,
