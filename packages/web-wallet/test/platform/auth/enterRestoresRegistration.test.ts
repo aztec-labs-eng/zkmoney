@@ -196,6 +196,12 @@ async function signedUp(
     deriveAccountAddress: derive,
     createObsidionAccount: async () => account,
     getPrivateEvents: async () => events,
+    // The PXE holds the token that sent the event.
+    pxe: {
+      getContractInstance: async () => ({ originalContractClassId: "0xc1a55" }),
+      getContractArtifact: async () => ({}),
+    },
+    node: {},
     networkId: "0xnet",
   }
   return { ceremony, root, backup, owner, backupEntry, original, logs, events, wallet }
@@ -206,6 +212,7 @@ async function signInWith(
   up: Awaited<ReturnType<typeof signedUp>>,
   credentialId: string,
   oxideEnv = async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+  discovery: () => Promise<unknown> = async () => ({}),
 ) {
   h.service = serviceOver(up.ceremony)
   openTestSession({ auth: h.service })
@@ -221,8 +228,26 @@ async function signInWith(
     recoveryLogs: up.logs,
   } as never
   return enterWithPasskey(up.wallet as never, browser, undefined, {
-    signIn: signInDeps,
-    contractService: {} as never,
+    signIn: {
+      get accounts() {
+        return signInDeps.accounts
+      },
+      get session() {
+        return signInDeps.session
+      },
+      handOff: signInDeps.handOff,
+      // The committed session's PXE SIPA discovery, set up by `discovery`.
+      commit: async (...args: Parameters<typeof signInDeps.commit>) => {
+        const committed = await signInDeps.commit(...args)
+        if (committed)
+          Object.defineProperty(committed.session, "sipaDiscovery", {
+            configurable: true,
+            value: () => ({ ready: discovery }),
+          })
+        return committed
+      },
+    },
+    contractService: { getArtifactForContract: async () => ({}) } as never,
     gate: gateFor().gate,
     tiers: masterKeyOnly(up.root.secretKey),
     chooser: true,
@@ -367,6 +392,22 @@ describe("a sign-in into an unfinished registration restores it from the account
     expect(result.restored).toBeUndefined()
     expect(await loadRecords(result.session.registrations.view)).toEqual([])
     expect(await result.session.sipaDeposits.get(today.derivation.sipaAddress)).toBeUndefined()
+  })
+
+  it("a sign-in whose PXE cannot set up its SIPA discovery restores nothing", async () => {
+    const up = await signedUp()
+    const result = await signInWith(
+      up,
+      up.root.credentialId,
+      async () => ({ tuple: TUPLE, env: ENV, publicClient }),
+      async () => {
+        throw new Error("no sponsor sender")
+      },
+    )
+    if (result.entered || result.reason !== "unclaimed") throw new Error("not unclaimed")
+    expect(result).toMatchObject({ recordTag: "alice" })
+    expect(result.restored).toBeUndefined()
+    expect(await loadRecords(result.session.registrations.view)).toEqual([])
   })
 
   it("a sign-in whose account holds no event of the record's broadcast restores nothing", async () => {

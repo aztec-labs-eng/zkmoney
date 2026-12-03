@@ -61,6 +61,7 @@ import {
   enterTiers,
   type WalletPlatform,
   accountServiceFor,
+  registerOxideToken,
   registrationSessionDeps,
   restoreRecordedRegistration,
   within,
@@ -1009,6 +1010,15 @@ async function enterOnce(
               {
                 page,
                 wallet,
+                // What the session's deposit scan reads its `SIPA` events with.
+                eventSources: async (tuple) => {
+                  await adopted.session.sipaDiscovery().ready()
+                  await registerOxideToken(
+                    wallet,
+                    options.contractService,
+                    requireTupleField(tuple, "l2Token"),
+                  )
+                },
                 networkId: wallet.networkId,
                 masterSecret: msk,
                 l2Address: adopted.account.getAddress().toString() as Hex,

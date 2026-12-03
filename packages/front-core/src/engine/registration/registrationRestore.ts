@@ -7,6 +7,7 @@ import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { bytesToHex, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { WalletError } from "@obsidion/core/errors"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { backupKeyEntry, type AccountRecord, type ObsidionWallet } from "@obsidion/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
@@ -15,6 +16,7 @@ import { createRegistrationSipaDeriver } from "../../oxide/oxideRegistrationDeps
 import { credentialIdToMetadata, metadataToCredentialId } from "../../oxide/oxideWebAuthn"
 import { parseKeyMetadata } from "../../oxide/passkeyEnvelope"
 import { loadRecords } from "../store/persistentStore"
+import { within } from "../runtime/runtime"
 import {
   isTerminalRegistrationPhase,
   type PendingRegistrationBackup,
@@ -27,11 +29,18 @@ import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
 import { sipaEventSeen } from "./registrationResume"
 import type { RegistrationStore } from "./registrations"
 
+/** How long a sign-in waits to read the record's broadcast off its account's PXE before it restores
+ *  nothing. A browser that never held the account syncs the token's events for it from scratch. */
+export const RESTORE_BROADCAST_READ_MS = 30_000
+
 /** What restoring derives with: the deployment and its L1, the account's stores, and the wallet
  *  whose PXE holds the account's `SIPA` events. */
 export interface RegistrationRestoreDeps {
   page: Pick<RegistrationPage, "chain"> & Pick<Page, "now">
   wallet: Pick<ObsidionWallet, "getPrivateEvents">
+  /** Registers what the PXE reads the account's `SIPA` events with: the senders their tags name
+   *  and `tuple`'s token, which sent them. A browser that never held the account holds neither. */
+  eventSources: (tuple: OxideEnvTuple) => Promise<unknown>
   networkId: string
   masterSecret: Fr
   l2Address: Hex
@@ -99,10 +108,17 @@ export async function restoreRecordedRegistration(
   // The record keeps the fee and the salt, but the address also commits to what the deployment
   // gives today: the resolver operator it selects, the rollup and the name's domain. Only the
   // `SIPA` event the record's broadcast sent the account shows it published this address.
-  const published = await sipaEventSeen(deps.wallet, tuple, deps.l2Address, {
-    salt: record.salt,
-    intentHash: derivation.registration,
-  })
+  const salt = record.salt
+  const published = await within(
+    deps.eventSources(tuple).then(() =>
+      sipaEventSeen(deps.wallet, tuple, deps.l2Address, {
+        salt,
+        intentHash: derivation.registration,
+      }),
+    ),
+    "restore broadcast read",
+    { ms: RESTORE_BROADCAST_READ_MS },
+  )
   if (!published)
     throw new WalletError(
       "recovery.restoreUnread",
