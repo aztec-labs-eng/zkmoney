@@ -18,7 +18,7 @@ import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
 import {
   useHoldingPrices,
-  useSavingsTokens,
+  useSavingsPortals,
 } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
@@ -75,8 +75,8 @@ export function useFeed({
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
-  const savingsTokens = useSavingsTokens(session)
-  const savingsUnknown = savingsTokens === undefined
+  const savingsPortals = useSavingsPortals(session)
+  const savingsUnknown = savingsPortals === undefined
   const rotations = rotationView(session)
   const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
   const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
@@ -108,7 +108,7 @@ export function useFeed({
       account: account ?? address,
       balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
       holdingPrices,
-      savingsTokens,
+      savingsPortals,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
@@ -127,7 +127,7 @@ export function useFeed({
     mainReadAt,
     sharesReadAt,
     holdingPrices,
-    savingsTokens,
+    savingsPortals,
     savingsUnknown,
     oldMain,
     oldSavings,

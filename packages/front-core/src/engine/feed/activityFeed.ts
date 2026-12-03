@@ -179,8 +179,8 @@ export interface FeedContext {
   balanceReadAt?: BalanceReadAt
   /** Each holding's price by holding id. */
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  /** The holding a deposit swept on an L1 token lands in, by that token in lowercase. */
-  savingsTokens?: ReadonlyMap<string, string>
+  /** The holding a deposit swept through a portal lands in, by that portal in lowercase. */
+  savingsPortals?: ReadonlyMap<string, string>
   /** The holdings are not known yet, so no swept deposit can be placed. */
   savingsUnknown?: boolean
   /** What the account holds on old versions. */
@@ -898,20 +898,21 @@ function groupItems(groups: readonly WithdrawalGroup[], now: number): FeedItem[]
 /**
  * Funds each balance is owed but does not hold yet, at what will land, so a balance never drops
  * when funds arrive. A deposit counts in the balance its row credits once its sweep fixes the net:
- * Savings' for a deposit on a holding's token, at that holding's price. A migration or a holding
- * move counts once its burn has left the source, at its quote, then at its deposit once the route
- * has run, until its destination's balance, a move in's own holding's, is read after the claim. A replayed move never counts: another device may have claimed
- * its deposit into the balance already. An upgrade's own deposits never count: the upgrade lock
- * holds Home's figure until the balance holds them. A backup passkey add's move counts until the
- * balance holds each chunk, each holding's shares at its own price. Shares of a holding with no
- * price yet count as nothing: no other holding's price stands in.
+ * Savings' for a deposit through a holding's portal, at that holding's price. A migration or a
+ * holding move counts once its burn has left the source, at its quote, then at its deposit once the
+ * route has run, until its destination's balance, a move in's own holding's, is read after the
+ * claim. A replayed move never counts: another device may have claimed its deposit into the balance
+ * already. An upgrade's own deposits never count: the upgrade lock holds Home's figure until the
+ * balance holds them. A backup passkey add's move counts until the balance holds each chunk, each
+ * holding's shares at its own price. Shares of a holding with no price yet count as nothing: no
+ * other holding's price stands in.
  */
 export function arrivingFunds(input: {
   deposits: readonly SipaDeposit[]
   burns: readonly WithdrawalRecord[]
   moves: readonly MoveRecord[]
   holdingPrices?: ReadonlyMap<string, HoldingPrice>
-  savingsTokens?: ReadonlyMap<string, string>
+  savingsPortals?: ReadonlyMap<string, string>
   /** A deposit is held until its row can be placed: the balance rises late, never drops. */
   savingsUnknown?: boolean
   rows: readonly Transaction[]
@@ -947,6 +948,9 @@ export function arrivingFunds(input: {
   // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
     !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
+  // A sweep saved before rows names no portal: it is claimed into Main.
+  const sweepPortal = (record: SipaDeposit) =>
+    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex)?.portal
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
@@ -960,8 +964,8 @@ export function arrivingFunds(input: {
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
-    // A swept record reads as its row's token: a holding's shares, else Main's.
-    const holdingId = input.savingsTokens?.get(lower(record.tokenAddress ?? ""))
+    // A swept record lands where its sweep's portal does: a holding's shares, else Main's.
+    const holdingId = input.savingsPortals?.get(lower(sweepPortal(record) ?? ""))
     if (held(record, holdingId)) continue
     const net = BigInt(record.netAmount!)
     if (holdingId === undefined) main += net
@@ -1170,7 +1174,7 @@ export function selectFeed(sources: FeedSources, ctx: FeedContext): Feed {
       burns: withdrawals,
       moves,
       holdingPrices: ctx.holdingPrices,
-      savingsTokens: ctx.savingsTokens,
+      savingsPortals: ctx.savingsPortals,
       savingsUnknown: ctx.savingsUnknown,
       rows,
       balanceReadAt: ctx.balanceReadAt,

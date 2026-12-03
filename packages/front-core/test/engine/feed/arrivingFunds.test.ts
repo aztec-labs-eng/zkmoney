@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest"
 import { PaylinkActionEnum } from "@obsidion/core/constants"
-import type { SipaDeposit } from "../../../src/engine/deposits/sipaDeposits"
+import type { SipaDeposit, SIPAPendingSweep } from "../../../src/engine/deposits/sipaDeposits"
 import type { WithdrawalPhase, WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import type { MoveQuote, MoveRecord } from "../../../src/engine/moves/moveTransition"
 import type { Transaction } from "../../../src/types/transactions"
@@ -13,11 +13,14 @@ import type { HoldingPrice } from "../../../src/core/services/holdings/holdingFi
 
 const E18 = 10n ** 18n
 const SIPA = `0x${"5a".repeat(20)}` as const
-const SUSDS = "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd"
+const SKY_PORTAL = `0x${"5b".repeat(20)}`
 const none = { deposits: [], burns: [], moves: [], rows: [] }
 
 const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SipaDeposit)
+
+/** The pending sweep at inbox index 26, through `portal`. */
+const through = (portal: string) => [{ inboxIndex: "26", portal } as SIPAPendingSweep]
 
 /** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>
@@ -119,7 +122,7 @@ describe("arrivingFunds", () => {
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      tokenAddress: SUSDS,
+      pendingSweeps: through(SKY_PORTAL),
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
@@ -128,7 +131,7 @@ describe("arrivingFunds", () => {
       arrivingFunds({
         ...none,
         deposits: [landed],
-        savingsTokens: new Map([[SUSDS, "fea-sky"]]),
+        savingsPortals: new Map([[SKY_PORTAL, "fea-sky"]]),
         holdingPrices: pricedAt({ "fea-sky": 2n * E18 }),
         balanceReadAt,
       })
@@ -146,12 +149,12 @@ describe("arrivingFunds", () => {
     })
   })
 
-  it("matches a share deposit to its holding by its token, whatever the holdings' rails", () => {
+  it("matches a share deposit to its holding by its sweep's portal, whatever the holdings' rails", () => {
     const OTHER = `0x${"b7".repeat(20)}`
     const shares = 5n * E18
     const landed = deposit({
       phase: "pendingClaim",
-      tokenAddress: OTHER.toUpperCase().replace("0X", "0x"),
+      pendingSweeps: through(OTHER.toUpperCase().replace("0X", "0x")),
       inboxIndex: "26",
       netAmount: shares.toString(),
       claimLanded: { inboxIndex: "26", at: 500 },
@@ -160,8 +163,8 @@ describe("arrivingFunds", () => {
       arrivingFunds({
         ...none,
         deposits: [landed],
-        savingsTokens: new Map([
-          [SUSDS, "fea-first"],
+        savingsPortals: new Map([
+          [SKY_PORTAL, "fea-first"],
           [OTHER, "fea-second"],
         ]),
         holdingPrices: pricedAt(prices),
