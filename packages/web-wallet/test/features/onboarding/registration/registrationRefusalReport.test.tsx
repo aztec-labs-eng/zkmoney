@@ -12,22 +12,19 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 vi.setConfig({ testTimeout: 30_000 })
 
-const h = vi.hoisted(() => ({ refusal: undefined as unknown }))
-
-vi.mock("@obsidion/wallet-features/flows/identity/passkeyAccount", async (original) => ({
-  ...(await original<object>()),
-  reusePasskeyAccount: async () => {
-    throw h.refusal
+/** An auth with nothing cached whose every passkey prompt ends in `refusal`. */
+const refusingAuth = (refusal: Error) => ({
+  rpId: "localhost",
+  recoverFromCache: async () => undefined,
+  beginRecovery: async () => {
+    throw refusal
   },
-}))
+  adoptAccountPasskey: async () => {
+    throw refusal
+  },
+})
 
-vi.mock("../../../../src/session/useL1Wallet", () => ({
-  useL1Wallet: () => ({
-    account: "0x00000000000000000000000000000000000000f1",
-    walletName: "Test wallet",
-    connect: async () => {},
-  }),
-}))
+const ACCOUNT = "0x00000000000000000000000000000000000000f1"
 
 let container: HTMLDivElement
 let root: Root
@@ -36,9 +33,13 @@ const flush = () => act(async () => new Promise((r) => setTimeout(r, 0)))
 
 beforeEach(async () => {
   const { noPrf } = await import("@obsidion/passkey-web")
-  h.refusal = noPrf()
   const { openTestSession } = await import("../../../support/session")
-  openTestSession({ wallet: {} })
+  const { fakeL1Wallet, withL1Wallet } = await import("../../../support/fakeL1Wallet")
+  const session = openTestSession({ wallet: {}, auth: refusingAuth(noPrf()) })
+  withL1Wallet(
+    session,
+    fakeL1Wallet({ account: ACCOUNT, accounts: [ACCOUNT], walletName: "Test wallet" }).wallet,
+  )
   const { pageRoot } = await import("../../../support/page")
   container = document.createElement("div")
   document.body.appendChild(container)
@@ -51,6 +52,14 @@ afterEach(async () => {
   const { testErrors } = await import("../../../support/errors")
   while (testErrors().shown.get().length) testErrors().dismiss()
 })
+
+/** Taps Continue on the sign-in sheet, so the passkey is asked. */
+async function continueSignIn() {
+  await act(async () =>
+    container.querySelector<HTMLElement>('[data-testid="sign-in-continue"]')!.click(),
+  )
+  await flush()
+}
 
 /** Clicks the card's Report this issue and returns the outcome its snapshot carries. */
 async function reportedOutcome() {
@@ -80,6 +89,7 @@ describe("a registration screen's passkey refusal report", () => {
       container.querySelector<HTMLElement>('[data-testid="manual-sweep"]')!.click(),
     )
     await flush()
+    await continueSignIn()
 
     expect(await reportedOutcome()).toMatchObject({
       outcome: "refused",
@@ -107,6 +117,7 @@ describe("a registration screen's passkey refusal report", () => {
     )!
     await act(async () => recover.click())
     await flush()
+    await continueSignIn()
 
     expect(await reportedOutcome()).toMatchObject({
       outcome: "refused",
