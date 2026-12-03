@@ -37,6 +37,6 @@ describe("registrationBroadcastPayload", () => {
   })
 
   it("waits for the unlock on an open, live address", async () => {
-    await expect(payload(record())).rejects.toMatchObject({ code: "broadcast.deferred" })
+    await expect(payload(record())).resolves.toMatchObject({ deferred: { wait: "unlock" } })
   })
 })
