@@ -205,6 +205,11 @@ describe("a report's error text", () => {
       `sent to 0x${"ab12".repeat(10)} at https://rpc.example/v2/KEY`,
       "sent to [hex] at [url]",
     ],
+    [
+      "a URL whose host or path could be a token, whole",
+      "fetch https://rpc1234567890123.example/private/alice?key=s3cr3tKey9876543210 failed",
+      "fetch [url] failed",
+    ],
     ...[
       "Unknown failure",
       "ContractFunctionExecutionError: the contract function reverted",

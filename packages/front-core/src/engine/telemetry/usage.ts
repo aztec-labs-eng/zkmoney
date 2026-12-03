@@ -164,15 +164,19 @@ export function deviceBaseId(
     bestEffortSync("storage.unavailable", stored, undefined) ?? (memory.id ??= crypto.randomUUID())
 }
 
-/** A run of hex, base64 or base64url characters long enough to encode a key or an id. */
-const OPAQUE_RUN = /[A-Za-z0-9+/_=-]{16,}/g
+/**
+ * A run of hex, base64 or base64url characters long enough to encode a key or an id. It never
+ * starts at a `/`, so a URL keeps its `://` for the scrub's URL rule.
+ */
+const OPAQUE_RUN = /[A-Za-z0-9+_=-][A-Za-z0-9+/_=-]{15,}/g
 const HEX_ADDRESS = /^0x[0-9a-f]+$/i
 
 /**
  * Text a report copies or sends: `scrubErrorText`, after any run that could encode a PRF output, a
  * key, a credential id, a user handle or a signature (16 or more encoding characters, holding a
  * letter and a digit) becomes `[token]`. Stricter than the analytics scrub, which keeps a long id
- * whole so it can be traced; a `0x` run is left to its `[hex]` rule.
+ * whole so it can be traced; a `0x` run is left to its `[hex]` rule. The runs go first, whole: the
+ * scrub's amount rule would cut one into pieces too short to match.
  */
 export function scrubReportText(text: string): string {
   return scrubErrorText(
