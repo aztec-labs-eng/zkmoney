@@ -76,6 +76,29 @@ export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
 /** What a bridge token is shown as: its label, else its symbol. */
 export const tokenLabel = (token: { symbol: string; label?: string }) => token.label ?? token.symbol
 
+type LabeledToken = { symbol: string; label?: string }
+
+/** What the profile shows `symbol` as on bridge chain `chainId`, bridged `in` or `out`. */
+export function bridgeTokenLabel(
+  config: {
+    features: {
+      across?: {
+        chains: readonly {
+          chainId: number
+          in?: readonly LabeledToken[]
+          out?: readonly LabeledToken[]
+        }[]
+      }
+    }
+  },
+  direction: "in" | "out",
+  chainId: number | undefined,
+  symbol: string,
+): string {
+  const chain = config.features.across?.chains.find((c) => c.chainId === chainId)
+  return chain?.[direction]?.find((t) => t.symbol === symbol)?.label ?? symbol
+}
+
 /** The token's contract; a chain's gas token is the zero address, as Across takes it. */
 export const tokenAddress = (token: OriginToken): Address =>
   "address" in token ? (token.address as Address) : zeroAddress
