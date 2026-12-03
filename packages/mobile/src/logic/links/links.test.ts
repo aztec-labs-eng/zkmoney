@@ -27,7 +27,10 @@ test("a paylink shows until its sheet closes, and the page then drops it", () =>
 test("a newer paylink replaces the one that shows, which closes", () => {
   const dropped: string[] = []
   const closed: string[] = []
-  const links = createLinks((id) => dropped.push(id), () => {})
+  const links = createLinks(
+    (id) => dropped.push(id),
+    () => {},
+  )
   links.show({ kind: "paylink", id: "a", onClose: () => closed.push("a") })
   links.show({ kind: "paylink", id: "b", onClose: () => closed.push("b") })
   assert.equal(links.get()?.id, "b")

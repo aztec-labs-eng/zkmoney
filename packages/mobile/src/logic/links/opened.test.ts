@@ -98,7 +98,13 @@ const settle = () => new Promise((resolve) => setImmediate(resolve))
 /** The app's entry to a link's sheet, and what the page dropped. */
 function claims() {
   const dropped: string[] = []
-  return { links: createLinks((id) => dropped.push(id), () => {}), dropped }
+  return {
+    links: createLinks(
+      (id) => dropped.push(id),
+      () => {},
+    ),
+    dropped,
+  }
 }
 
 test("a link that cold-starts the app waits for the page, then opens once", async () => {

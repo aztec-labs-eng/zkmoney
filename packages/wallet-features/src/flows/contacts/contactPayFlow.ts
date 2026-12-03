@@ -290,8 +290,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
         // split rides tx_timing (flow "send").
         if (result.txHash) {
           fireSendSubmitted({ duration_ms: elapsed() })
-          if (route.request)
-            fireRequestPaid(telemetry, requestSource, requestAmountBucket(parsed))
+          if (route.request) fireRequestPaid(telemetry, requestSource, requestAmountBucket(parsed))
         }
         if (result.contactUnsaved) errors.report(new WalletError("contact.unsaved"), "contact:save")
         if (isSend) return
