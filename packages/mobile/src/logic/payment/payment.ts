@@ -427,6 +427,21 @@ export function paymentNotice(
 }
 
 /**
+ * The haptic Wallet's notice plays as it turns to a payment's outcome: success once the node has it,
+ * failure once it failed. Its key names the outcome and the payment, so each plays once.
+ */
+export function noticeHaptic(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): { key: string; haptic: "success" | "failure" } | undefined {
+  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return {
+    key: `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`,
+    haptic: notice.kind === "sent" ? "success" : "failure",
+  }
+}
+
+/**
  * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
  * A send that paid a contact's request pays that request again, for the amount it sent.
  */

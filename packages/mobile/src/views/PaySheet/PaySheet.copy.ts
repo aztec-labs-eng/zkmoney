@@ -24,7 +24,6 @@ export const copy = {
     /** Under the button. */
     note: "The money leaves your balance now. You can cancel it any time before it's claimed.",
   },
-  amount: "Amount",
   /**
    * Under the amount, `{amount}` in dollars: what can be spent, the balance less a payment still
    * waiting for its block.
@@ -36,11 +35,8 @@ export const copy = {
   hiddenSpoken: "Hidden",
   checking: "Checking balance…",
   max: "Max",
-  note: "Message",
-  notePlaceholder: "Add a message (optional)",
   overspent: "Not enough available",
-  amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-  /** From the tap until the passkey answers. */
+  /** From the tap until the passkey answers, or until a request to a contact has gone. */
   wait: {
     beat: {
       /** While the page holds the payment until the last one is in a block. */
@@ -49,12 +45,16 @@ export const copy = {
       passkey: "Confirm with your passkey",
       proving: "Proving privately…",
       sending: "Sending to the network…",
+      requesting: "Sending request…",
     },
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
     slow: "Taking longer than usual · {time}",
     slowSpoken: "Taking longer than usual, {time}",
     slowWhy: "The first payment after you sign in takes the longest.",
-    /** What VoiceOver calls the button that closes the sheet while it waits for the last payment. */
+    /**
+     * What VoiceOver calls the button that closes the sheet while it waits for the last payment, or
+     * while a request goes.
+     */
     close: "Close",
     /** The last payment failed while this one waited for it: it goes only if sent anyway. */
     held: {

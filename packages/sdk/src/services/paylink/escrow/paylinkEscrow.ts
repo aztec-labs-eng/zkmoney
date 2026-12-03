@@ -5,6 +5,7 @@ import {
   type ContractInstanceWithAddress,
   getContractInstanceFromInstantiationParams,
 } from "@aztec-labs/stdlib/contract"
+import type { PublicKeys } from "@aztec-labs/stdlib/keys"
 import { type ContractService, DEFAULT_CONTRACTS, type ContractName } from "@obsidion/contracts"
 import type { PaylinkParams } from "../PaylinkService.js"
 import { assertLinkClass, LINK_CLASS_REFUSAL } from "../link/paylinkInlineCodec.js"
@@ -14,6 +15,36 @@ export type PaylinkFlavor = "direct" | "email"
 
 export function paylinkTypeOf(flavor: PaylinkFlavor): ContractName {
   return flavor === "email" ? DEFAULT_CONTRACTS.paylinkEmail : DEFAULT_CONTRACTS.paylinkDirect
+}
+
+const saltZeroInstances = new WeakMap<ContractArtifact, Promise<ContractInstanceWithAddress>>()
+
+/**
+ * `artifact`'s instance at salt 0 with no initializer, deployer or keys, kept per artifact: hashing
+ * the class dominates the derivation.
+ */
+export function saltZeroInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
+  let instance = saltZeroInstances.get(artifact)
+  if (!instance) {
+    instance = getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
+    saltZeroInstances.set(artifact, instance)
+    instance.catch(() => saltZeroInstances.delete(artifact))
+  }
+  return instance
+}
+
+/**
+ * The escrow `publicKeys` derive under `artifact`'s class: salt 0 and no initializer. Equal to
+ * `getContractInstanceFromInstantiationParams(artifact, { salt: 0, publicKeys })`, but hashes the
+ * class once per artifact rather than once per escrow.
+ */
+export async function escrowInstance(
+  artifact: ContractArtifact,
+  publicKeys: PublicKeys,
+): Promise<ContractInstanceWithAddress> {
+  const { address: _, ...fields } = await saltZeroInstance(artifact)
+  const instance = { ...fields, publicKeys }
+  return { ...instance, address: await computeContractAddressFromInstance(instance) }
 }
 
 /**
@@ -29,10 +60,7 @@ export async function paylinkEscrowInstance(
 ): Promise<ContractInstanceWithAddress> {
   const artifact = await contractService.getArtifactForContract(paylinkTypeOf(flavor))
   const keys = await derivePaylinkKeys({ secretKey: secret, fallbackKeyHash })
-  return getContractInstanceFromInstantiationParams(artifact, {
-    salt: new Fr(0n),
-    publicKeys: keys.publicKeys,
-  })
+  return escrowInstance(artifact, keys.publicKeys)
 }
 
 /** The same keys' escrow under each of `classIds`, `instance` itself first. */
@@ -91,10 +119,7 @@ export async function linkEscrow(
     secretKey: params.secret,
     fallbackKeyHash: params.fallbackKeyHash,
   })
-  const instance = await getContractInstanceFromInstantiationParams(artifact, {
-    salt: new Fr(0n),
-    publicKeys: keys.publicKeys,
-  })
+  const instance = await escrowInstance(artifact, keys.publicKeys)
   assertLinkClass(params, instance)
   return { artifact, keys, instance }
 }
