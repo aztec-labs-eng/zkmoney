@@ -36,7 +36,14 @@ class WorkService : Service() {
    * What the notification says of the payment, as the app describes it, and its steps done.
    * `stalled` is what to say once the app can no longer follow the payment while it is away.
    */
-  data class Words(val title: String, val subtitle: String, val done: Int, val total: Int, val stalled: String?)
+  data class Words(
+    val title: String,
+    val subtitle: String,
+    val done: Int,
+    val total: Int,
+    val stalled: String?,
+    val pace: List<StepPace> = emptyList(),
+  )
 
   companion object {
     private const val CHANNEL = "work"
@@ -53,8 +60,7 @@ class WorkService : Service() {
     private const val GREEN = 0xFF56E79D.toInt()
     private const val PINK = 0xFFFE708B.toInt()
     private const val AMBER = 0xFFF5A524.toInt()
-    /** The bar's length for each step. The zk mark stands halfway through the step that runs. */
-    private const val STEP = 100
+    private const val CREEP_MS = 1000L
 
     /** Whether the app still wants the service, which it may no longer when the service starts. */
     private var wanted = false
@@ -66,6 +72,17 @@ class WorkService : Service() {
     private var words: Words? = null
     /** When the app first described it: the Live Update's chip counts up from then. */
     private var since = 0L
+    /** The payment's bar, from the pace the app first described it with, until it ended. */
+    private var bar: WorkBar? = null
+    private val ticks = Handler(Looper.getMainLooper())
+    private val creep: Runnable = object : Runnable {
+      override fun run() {
+        val bar = bar ?: return
+        bar.creep(appAway())
+        refresh()
+        ticks.postDelayed(this, CREEP_MS)
+      }
+    }
 
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
@@ -89,10 +106,31 @@ class WorkService : Service() {
 
     /** Says `next` in the notification from now on, or nothing once it is null. */
     fun describe(next: Words?) {
-      if (words == null && next != null) since = System.currentTimeMillis()
+      if (words == null && next != null) {
+        since = System.currentTimeMillis()
+        bar = WorkBar(next.total, next.pace)
+        ticks.removeCallbacks(creep)
+        ticks.postDelayed(creep, CREEP_MS)
+      }
       words = next
+      if (next == null) forget() else bar?.show(next.done)
+      refresh()
+    }
+
+    /** The native prover took one more of the proof's steps: the bar moves ahead of its creep. */
+    fun provedPart() {
+      bar?.provedPart() ?: return
+      refresh()
+    }
+
+    private fun refresh() {
       val service = running ?: return
       service.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, service.notification())
+    }
+
+    private fun forget() {
+      bar = null
+      ticks.removeCallbacks(creep)
     }
 
     /**
@@ -100,12 +138,14 @@ class WorkService : Service() {
      * how, `last`, for a minute: the service's own goes with the service.
      */
     fun ended(context: Context, last: Words, sent: Boolean, away: Boolean) {
+      val ending = bar ?: WorkBar(last.total, last.pace).apply { show(last.done) }
       words = null
+      forget()
       val notifications = NotificationManagerCompat.from(context)
       // In front, the app says how it ended, and a notification that said it stalled goes.
       if (!away) return notifications.cancel(OUTCOME)
-      val (color, progress) = if (sent) GREEN to last.total * STEP else PINK to halfway(last)
-      aside(context, last, last.subtitle, color, progress, OUTCOME_SHOWN_MS)
+      if (sent) ending.fill()
+      aside(context, last, last.subtitle, if (sent) GREEN else PINK, ending, OUTCOME_SHOWN_MS)
     }
 
     /**
@@ -132,10 +172,10 @@ class WorkService : Service() {
 
     /**
      * A notification apart from the service's own, which outlives it: how the payment ended, or that
-     * it stalled, with `text` in place of the step and the bar up to `progress`, in `color` from
+     * it stalled, with `text` in place of the step and `bar` where it stood, in `color` from
      * Android 16 and on the icon's circle before it. It goes once opened, or after `shownMs`.
      */
-    private fun aside(context: Context, words: Words, text: String, color: Int, progress: Int, shownMs: Long?) {
+    private fun aside(context: Context, words: Words, text: String, color: Int, bar: WorkBar, shownMs: Long?) {
       val notifications = NotificationManagerCompat.from(context)
       if (!notifications.areNotificationsEnabled()) return
       val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
@@ -145,7 +185,7 @@ class WorkService : Service() {
           .setColor(color)
           .setContentTitle(words.title)
           .setContentText(text)
-          .setStyle(bar(context, words, color, progress))
+          .setStyle(style(context, bar, color))
           .setAutoCancel(true)
           .setContentIntent(opening(context))
           .apply { shownMs?.let { setTimeoutAfter(it) } }
@@ -156,7 +196,7 @@ class WorkService : Service() {
           .setColor(color)
           .setContentTitle(words.title)
           .setContentText(text)
-          .setProgress(words.total * STEP, progress, false)
+          .setProgress(bar.length, bar.progress, false)
           .setSilent(true)
           .setAutoCancel(true)
           .setContentIntent(opening(context))
@@ -192,21 +232,22 @@ class WorkService : Service() {
     }
 
     /**
-     * iOS's bar on Android 16's progress template: a segment for each of the payment's steps and a
-     * point between them, in `color`, with the zk mark at `progress`. Android dims what lies past it.
+     * iOS's bar on Android 16's progress template: a segment for each of the payment's steps, as long
+     * as it usually takes, and a point between them, in `color`, with the zk mark where `bar` stands.
+     * Android dims what lies past it.
      */
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun bar(context: Context, words: Words, color: Int, progress: Int): Notification.ProgressStyle {
-      val steps = words.total.coerceAtLeast(1)
+    private fun style(context: Context, bar: WorkBar, color: Int): Notification.ProgressStyle {
+      val steps = bar.marks.zipWithNext { from, to -> to - from }.ifEmpty { listOf(1) }
       return Notification.ProgressStyle()
-        .setProgressSegments(List(steps) { Notification.ProgressStyle.Segment(STEP).setColor(color) })
-        .setProgressPoints(List(steps - 1) { Notification.ProgressStyle.Point((it + 1) * STEP).setColor(color) })
-        .setProgress(progress)
+        .setProgressSegments(steps.map { Notification.ProgressStyle.Segment(it).setColor(color) })
+        .setProgressPoints(bar.marks.drop(1).dropLast(1).map { Notification.ProgressStyle.Point(it).setColor(color) })
+        .setProgress(bar.progress)
         .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
     }
 
-    /** Where the bar stands while the step in `words` runs, or when it stalled or failed there. */
-    private fun halfway(words: Words) = words.done * STEP + STEP / 2
+    /** The payment's bar, or one at the start of the step `words` names when none runs. */
+    private fun barOf(words: Words) = bar ?: WorkBar(words.total, words.pace).apply { show(words.done) }
 
     private fun opening(context: Context): PendingIntent? =
       context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -261,7 +302,8 @@ class WorkService : Service() {
     over = true
     Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
     // Nothing updates the payment's words once the service goes, so they say to open the app.
-    words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, halfway(left), null) } }
+    words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, barOf(left), null) } }
+    forget()
     stopSelf()
     timedOut()
   }
@@ -286,7 +328,7 @@ class WorkService : Service() {
     return builder
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setProgress(words.total * STEP, halfway(words), false)
+      .setProgress(barOf(words).length, barOf(words).progress, false)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .build()
   }
@@ -304,7 +346,7 @@ class WorkService : Service() {
       .setColor(BLUE)
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setStyle(bar(this, words, BLUE, halfway(words)))
+      .setStyle(style(this, barOf(words), BLUE))
       .setWhen(since)
       .setShowWhen(true)
       .setUsesChronometer(true)

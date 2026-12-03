@@ -152,10 +152,7 @@ function wordsOf(
     case "running":
       return {
         title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
-        body: [
-          copy.beat[notice.beat],
-          notice.paused && paymentCopy.paused,
-        ]
+        body: [copy.beat[notice.beat], notice.paused && paymentCopy.paused]
           .filter(Boolean)
           .join(" "),
       }

@@ -30,6 +30,10 @@ class WalletEngineModule : Module() {
      */
     private var host: EngineHost? = null
 
+    private const val PREFERENCES = "money.zk.walletengine"
+    /** Where `setWorkPace` keeps the pace the app learned, as iOS's `workPaceKey`. */
+    private const val WORK_PACE = "workPace.proving"
+
     /** The page's requests that create a passkey (`CreatingMethod` in its protocol). */
     private val creating = setOf("createPasskey", "signUp")
     /** The passkey a sign-up created whose account the page has not opened yet. */
@@ -62,7 +66,7 @@ class WalletEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores")
+    Events("onState", "onStores", "onProvedPart")
 
     /** Starts the page if it is not running. Resolves with the page's last state, as JSON, or null. */
     AsyncFunction("start") Coroutine { ->
@@ -71,6 +75,7 @@ class WalletEngineModule : Module() {
         appContext.currentActivity?.let(host::attach)
         host.onState = { json -> sendEvent("onState", bundleOf("state" to json)) }
         host.onStores = { json -> sendEvent("onStores", bundleOf("values" to json)) }
+        host.onProvedPart = { sendEvent("onProvedPart") }
         host.state
       }
     }
@@ -225,6 +230,16 @@ class WalletEngineModule : Module() {
       AppearanceChoice.apply(context, json)
     }
 
+    /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
+    Function("workPace") {
+      context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(WORK_PACE, null)
+    }
+
+    /** Keeps the pace the app learned, for the next launch. */
+    Function("setWorkPace") { json: String ->
+      context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putString(WORK_PACE, json).apply()
+    }
+
     /** The app's version and build number, from its package. */
     Function("appVersion") {
       AppVersion.of(context).fields
@@ -239,7 +254,16 @@ class WalletEngineModule : Module() {
       val app = context.applicationContext
       val activity = appContext.currentActivity
       ContextCompat.getMainExecutor(app).execute {
-        val described = words?.let { WorkService.Words(it.title, it.subtitle, it.done, it.total, it.stalled) }
+        val described = words?.let { described ->
+          WorkService.Words(
+            described.title,
+            described.subtitle,
+            described.done,
+            described.total,
+            described.stalled,
+            described.pace.map { StepPace(it.front, it.away, it.parts) },
+          )
+        }
         val outcome = words?.outcome
         val away = appAway()
         when {
@@ -339,4 +363,13 @@ class WorkWords : Record {
   @Field val total: Int = 0
   @Field val outcome: String? = null
   @Field val stalled: String? = null
+  /** How long each step usually takes on this phone, which sizes and paces the bar. */
+  @Field val pace: List<WorkStepPace> = emptyList()
+}
+
+/** One step's pace in `WorkWords`: its usual seconds in front and away, and its proof steps. */
+class WorkStepPace : Record {
+  @Field val front: Double = 0.0
+  @Field val away: Double = 0.0
+  @Field val parts: Int? = null
 }

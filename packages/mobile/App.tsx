@@ -40,7 +40,8 @@ if (paymentActivity) {
   WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
 }
 // How long each step of each kind of payment takes on this phone, learned from the payments it
-// makes, which iOS's bar is sized and paced by (src/logic/payment/workPace.ts).
+// makes, which the bar of iOS's Live Activity and Android's notification is sized and paced by
+// (src/logic/payment/workPace.ts).
 const workPace = createWorkPace(WalletEngine)
 if (WalletEngine.describeWork) {
   const timing = followWorkPace(workPace, AppState)
