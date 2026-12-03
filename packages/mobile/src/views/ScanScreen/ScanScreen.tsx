@@ -10,16 +10,19 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   Button,
   Field,
   GradientSpinner,
+  PinnedHead,
   ScreenHeader,
   space,
   Text,
   themedStyles,
+  useHeadInset,
   usePageSides,
   Viewfinder,
 } from "@obsidion/mobile-ds"
@@ -59,6 +62,8 @@ export function ScanScreen({
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   const sides = usePageSides()
+  const scrollView = useRef<ScrollViewInstance>(null)
+  const [headInset, onHeadInset] = useHeadInset()
   const [permission, ask, recheck] = useCameraPermissions()
   const [broken, setBroken] = useState(false)
   const [shown, setShown] = useState<Shown>({ kind: "scanning" })
@@ -160,53 +165,56 @@ export function ScanScreen({
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.screen}
       >
-        <ScrollView
-          contentContainerStyle={[
-            styles.body,
-            {
-              paddingTop: insets.top + space[16],
-              paddingBottom: insets.bottom + space[16],
-              paddingLeft: sides.left,
-              paddingRight: sides.right,
-            },
-          ]}
-          keyboardShouldPersistTaps="handled"
-        >
-          <ScreenHeader title={copy.title} backLabel={copy.close} onBack={onClose} closes />
-          <Viewfinder corners={scanning} cover={cover}>
-            {step === "live" && (
-              <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                active={scanning}
-                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-                onBarcodeScanned={scanning ? ({ data }) => void read(data) : undefined}
-                onMountError={() => setBroken(true)}
-              />
+        <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
+          <ScrollView
+            ref={scrollView}
+            contentContainerStyle={[
+              styles.body,
+              {
+                paddingTop: insets.top + headInset,
+                paddingBottom: insets.bottom + space[16],
+                paddingLeft: sides.left,
+                paddingRight: sides.right,
+              },
+            ]}
+            keyboardShouldPersistTaps="handled"
+          >
+            <ScreenHeader title={copy.title} backLabel={copy.close} onBack={onClose} closes />
+            <Viewfinder corners={scanning} cover={cover}>
+              {step === "live" && (
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  active={scanning}
+                  barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                  onBarcodeScanned={scanning ? ({ data }) => void read(data) : undefined}
+                  onMountError={() => setBroken(true)}
+                />
+              )}
+            </Viewfinder>
+            {scanning && (
+              <Text tone="secondary" align="center">
+                {copy.hint}
+              </Text>
             )}
-          </Viewfinder>
-          {scanning && (
-            <Text tone="secondary" align="center">
-              {copy.hint}
-            </Text>
-          )}
-          <View style={styles.paste}>
-            <Field
-              label={copy.paste.label}
-              placeholder={copy.paste.placeholder}
-              value={text}
-              onChangeText={setText}
-              onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
-              autoCapitalize="none"
-            />
-            <Button
-              buttonStyle="secondary"
-              title={copy.paste.submit}
-              isDisabled={!text.trim() || shown.kind === "reading"}
-              onPress={() => submit(text)}
-            />
-          </View>
-        </ScrollView>
+            <View style={styles.paste}>
+              <Field
+                label={copy.paste.label}
+                placeholder={copy.paste.placeholder}
+                value={text}
+                onChangeText={setText}
+                onSubmitEditing={({ nativeEvent }) => submit(nativeEvent.text)}
+                autoCapitalize="none"
+              />
+              <Button
+                buttonStyle="secondary"
+                title={copy.paste.submit}
+                isDisabled={!text.trim() || shown.kind === "reading"}
+                onPress={() => submit(text)}
+              />
+            </View>
+          </ScrollView>
+        </PinnedHead>
       </KeyboardAvoidingView>
     </Modal>
   )
