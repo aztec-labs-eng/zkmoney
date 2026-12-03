@@ -1,0 +1,86 @@
+---
+name: create-pr
+description: Open a draft PR for the current branch, with a Motivation/Approach/Changes body, an Excalidraw diagram and the ci-draft label.
+disable-model-invocation: true
+argument-hint: "[title]"
+---
+
+# Create a pull request
+
+Each PR implements one Linear sub-issue, and each sub-issue has exactly one PR. Its umbrella issue is the sub-issue's parent.
+
+## 1. Gather context
+
+Run these in parallel:
+
+- `git status` (never `-uall`)
+- `git log origin/main..HEAD` and `git diff origin/main...HEAD`. For a branch that builds on another open PR's branch, diff against that branch instead.
+
+Find the sub-issue in the conversation, the plan or the branch name, and read it with the Linear tools. If there is none, stop and ask. Then look for a PR that already names it:
+
+```bash
+gh pr list --state all --search "ZKM-<n> in:title" --json number,title,state,url
+```
+
+If one exists, stop and report it. A follow-up goes into that PR as a new commit.
+
+Done when you know the sub-issue, its umbrella, the base branch and every commit on the branch.
+
+## 2. Draw the diagram
+
+Draw at least one diagram with the `excalidraw-skill` skill and render it to PNG. Show the change: a code-change diagram, or Before and After side by side. Put the PNG on the `<branch>-pr-assets` branch and link it through the commit, as §3 and §4 of the [pr-screenshots skill](../pr-screenshots/SKILL.md#3-put-the-images-on-an-assets-branch) do.
+
+Done when the push prints `pushed <commit>` and you have the image link.
+
+## 3. Write the title and body
+
+**Title.** Conventional-commit style, under 70 characters, ending with the sub-issue ID: `fix(web-wallet): keep the balance during a resync (ZKM-1234)`. If `$ARGUMENTS` holds a title, use it. Name the sub-issue, never the umbrella: Linear closes the issue that a merged PR's title names.
+
+**Body.** Exactly these sections, at most 400 words not counting code, images and the `Part of` line:
+
+```markdown
+## Motivation
+
+Why the change exists: the problem, or the bug and how a person hits it. Two to four sentences.
+
+## Approach
+
+How it works, in concepts and subsystems, not files. Two to four sentences.
+
+![<alt text that states the diagram's point>](https://github.com/aztec-labs-eng/zkmoney/blob/<commit>/diagram.png?raw=true)
+
+## Changes
+
+- **<package or area>**: what changed and why.
+
+Part of ZKM-<umbrella>
+```
+
+The body describes what the code is. Decisions, history and test inventories belong in Linear. Leave out a footer, a checklist and a test plan.
+
+Count the words:
+
+````bash
+awk '/^```/{c=!c; next} !c && !/^!\[/ && !/^Part of /' body.md | wc -w
+````
+
+Then run a `writing-well` pass over the title and every sentence of the body.
+
+Done when the count is at most 400 and the writing-well pass changes nothing more.
+
+## 4. Open the draft
+
+Push with `git push -u origin HEAD`. Then open the PR as a draft.
+
+- A branch on `main`: `gh pr create --draft --base main --title "<title>" --body-file body.md`.
+- A branch on another open PR's branch: link it into a stack with `gh stack link --base main <lower PRs, bottom first> <branch>`. This creates the PR. Set its title and body with `gh pr edit <branch> --title "<title>" --body-file body.md`. If `gh pr view <branch> --json isDraft` shows `false`, run `gh pr ready --undo <branch>`.
+
+Never pass a feature branch to `gh pr create --base`. Check a stack with `gh stack view`.
+
+Add the label that starts CI on a draft: `gh pr edit <branch> --add-label ci-draft`. Running this skill is the user's consent to that label.
+
+Done when `gh pr view <branch> --json isDraft,labels,url` shows a draft with `ci-draft`. Return the URL.
+
+---
+
+Adapted from `create-pr` in github.com/dbanks12/agent-config. MIT License, Copyright (c) 2026 David Banks.
