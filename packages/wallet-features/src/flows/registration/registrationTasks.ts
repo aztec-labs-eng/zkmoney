@@ -187,12 +187,16 @@ const savedFunding = (record: PendingRegistrationRecord) =>
   registrationPayment(record.sipaAddress, record, { status: "none" }) === "check"
 
 /**
- * Clears each funding transfer an earlier build saved once the chain shows it never lands: replaced,
- * dropped or reverted. That build's pay block saved the hash and dropped its send hold before the
+ * Clears each funding transfer an earlier build saved once the chain shows it never lands (replaced,
+ * dropped or reverted), or once it landed and the rail sees funds at the address, so a short one
+ * asks for the rest. That build's pay block saved the hash and dropped its send hold before the
  * receipt, so Home's sheet holds new funding while one is saved. It reads L1 only while one is.
+ * The rail's balance carries no block: an address that already held funds releases on the receipt,
+ * so until the rail reads the transfer the sheet may ask for more than is left.
  */
 export function registrationSavedFunding(own: {
   registrations: Pick<RegistrationStore, "view" | "apply">
+  sipaDeposits: Pick<SipaDeposits, "view">
   l1Client(): Pick<PublicClient, "getTransaction" | "getTransactionCount" | "getTransactionReceipt">
   now(): number
 }): Task {
@@ -201,17 +205,19 @@ export function registrationSavedFunding(own: {
     const client = own.l1Client()
     const learned = (known: SubmittedTx) =>
       registrations.apply(record.sipaAddress, { type: "fundingSubmitted", tx: known })
-    const gone =
-      (await submissionGone(client, tx, learned, own.now())) ||
-      (await client.getTransactionReceipt({ hash: tx.txHash }).then(
-        (receipt) => receipt.status !== "success",
-        (e: unknown) => {
-          if (e instanceof TransactionReceiptNotFoundError) return false
-          throw e
-        },
-      ))
-    if (gone)
-      await registrations.apply(record.sipaAddress, { type: "submissionFailed", txHash: tx.txHash })
+    const failed = { type: "submissionFailed", txHash: tx.txHash } as const
+    if (await submissionGone(client, tx, learned, own.now()))
+      return void (await registrations.apply(record.sipaAddress, failed))
+    const receipt = await client.getTransactionReceipt({ hash: tx.txHash }).catch((e: unknown) => {
+      if (e instanceof TransactionReceiptNotFoundError) return undefined
+      throw e
+    })
+    if (!receipt) return
+    if (receipt.status !== "success")
+      return void (await registrations.apply(record.sipaAddress, failed))
+    const deposit = selectSipaDeposit(own.sipaDeposits.view.get(), record.sipaAddress)
+    if (BigInt(deposit?.heldBalance ?? 0) > 0n)
+      await registrations.apply(record.sipaAddress, { type: "fundingLanded", txHash: tx.txHash })
   }
   return task("registrationSavedFunding", {
     needs: {},

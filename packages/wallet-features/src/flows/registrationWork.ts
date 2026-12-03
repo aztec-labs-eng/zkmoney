@@ -124,6 +124,7 @@ export function registrationWork(
   const refunds = registrationRefunds({ ...session, recovery })
   const savedFunding = registrationSavedFunding({
     registrations,
+    sipaDeposits,
     l1Client: () => page.chain.l1Client(),
     now: page.now,
   })
