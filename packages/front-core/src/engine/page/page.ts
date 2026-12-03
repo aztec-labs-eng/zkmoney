@@ -924,23 +924,30 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
   const { pace, visible, now } = platform
   const database = openDatabase(platform.databaseBackend)
   const query = queries({ pace, visible, now })
-  const wallet = createPageWallet({
-    contractService: contractServiceFactory({
-      network: config.network,
-      storage: platform.contractStorage,
-      options: config.contractServiceOptions,
-    }),
-  })
-  const contractService = openContractService({
-    wallet: wallet.wallet,
-    options: config.contractServiceOptions,
-  })
   const chain = openPageChain(
     config,
     { query, database, client: () => l1PublicClient(config) },
     config.contractServiceOptions.resolveClassArtifact,
     primed,
   )
+  const wallet = createPageWallet({
+    contractService: contractServiceFactory({
+      network: config.network,
+      storage: platform.contractStorage,
+      options: {
+        ...config.contractServiceOptions,
+        // Its manifest client reads the page's manifest Query, which the boot has filled by then.
+        fetchFunction: async (manifestUrl, init) => {
+          const manifest = await chain.manifest(manifestUrl).read(init?.signal)
+          return { ok: true, status: 200, json: async () => manifest }
+        },
+      },
+    }),
+  })
+  const contractService = openContractService({
+    wallet: wallet.wallet,
+    options: config.contractServiceOptions,
+  })
   const leaving = memoryStore<Leaving>("no")
   return {
     platform,

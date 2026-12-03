@@ -60,6 +60,8 @@ export interface PrimedReads {
  * it returns one entry per key.
  */
 export interface ChainFacts {
+  /** The manifest document at `manifestUrl`: one fetch shared by every read of it. */
+  manifest(manifestUrl: string): QueryEntry<unknown>
   /** The pinned bridge's tuple. */
   oxideTuple: QueryEntry<OxideEnvTuple>
   /** The pinned deployment with every bridge. */
@@ -232,6 +234,7 @@ export function createChainFacts(
   })
 
   const reads: ChainFacts = {
+    manifest,
     oxideTuple: tuple,
     oxideDeployment: deployment,
     /**
