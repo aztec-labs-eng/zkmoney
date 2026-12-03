@@ -1711,6 +1711,18 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@18.19.130)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))
 
+  packages/tooling/local-review-vscode:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.6
+        version: 22.19.20
+      '@types/vscode':
+        specifier: ^1.97.0
+        version: 1.146.0
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
+
   packages/tooling/package-graph:
     dependencies:
       typescript:
@@ -7036,6 +7048,9 @@ packages:
 
   '@types/trusted-types@2.0.7':
     resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
+
+  '@types/vscode@1.146.0':
+    resolution: {integrity: sha512-OtU25faeM997QQsW+D07FN9cX06j+EEI4aQaPw/UO3HWlCM39N1W7fG8ewhdZKluut31KffyMsmDzJzgMu6t8Q==}
 
   '@types/yargs-parser@21.0.3':
     resolution: {integrity: sha512-I4q9QU9MQv4oEOz4tAHJtNz1cwuLxn2F3xcc2iV5WdqLPpUnj30aUuxt1mAxYTG+oe8CZMV/+6rU4S4gRDzqtQ==}
@@ -20606,6 +20621,8 @@ snapshots:
   '@types/tough-cookie@4.0.5': {}
 
   '@types/trusted-types@2.0.7': {}
+
+  '@types/vscode@1.146.0': {}
 
   '@types/yargs-parser@21.0.3': {}
 

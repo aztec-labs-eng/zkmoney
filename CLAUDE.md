@@ -69,7 +69,7 @@ All under `packages/`:
 - `design-system`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
 - `e2e-harness`: the shared-sandbox E2E harness. `app-e2e`: the app E2E suites moved from Oxide.
 - `backend/`: `account-service`, `config-service`, `l1-observer`, `oxide-relayer`, `resolver-service`, `zkmoney-api`.
-- `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `package-graph`, `sandbox-env`.
+- `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
 - `cli/xmtp-bot`: a development counterparty over XMTP.
 - `web-wallet-desktop`: the Electron launcher, outside the pnpm workspace.
 - `auth-web`, `desktop-download-web`, `marketing-web`, `web-faucet`: static sites and the team faucet.

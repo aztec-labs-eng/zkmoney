@@ -92,6 +92,9 @@ CLAUDE.md
 .mcp.json
 .claude/settings.local.json
 .claude/worktrees/
+.vscode/local-reviews/
+packages/tooling/local-review-vscode/out/
+packages/tooling/local-review-vscode/*.vsix
 res
 .context/
 
