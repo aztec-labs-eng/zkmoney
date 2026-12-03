@@ -70,6 +70,9 @@ vi.mock("@obsidion/web-ds", () => ({
 const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
 const { seedOnboarded } = await import("../../support/identity")
+const { default: onboardingCopy } = await import(
+  "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+)
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
@@ -201,6 +204,41 @@ describe("the signup wizard with the token started", () => {
     // No passkey here holds its key: sign-in brings it back and opens the deposit sheet.
     await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(started()).toBe(false)
+  })
+
+  it("/claim shows the pending step's retry when the hand-off's entry fails, and the retry hands it on", async () => {
+    await seedPending("external")
+    const save = vi
+      .spyOn(session.page.platform.session, "saveIdentity")
+      .mockRejectedValueOnce(new Error("the database refused the write"))
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    const retry = () =>
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === onboardingCopy.retryEnter,
+      )
+    // The failed entry stops the hand-off: the step shows, with its retry, instead of a loader.
+    await vi.waitFor(() => expect(retry()).toBeDefined())
+    expect(save).toHaveBeenCalledOnce()
+    // The retry enters again; with no key here, sign-in brings it back and opens the deposit sheet.
+    await act(async () => retry()!.click())
+    await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
+    expect(save).toHaveBeenCalledTimes(2)
   })
 })
 
