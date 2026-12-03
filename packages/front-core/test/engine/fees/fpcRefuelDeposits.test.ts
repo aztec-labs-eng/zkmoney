@@ -84,13 +84,37 @@ describe("FpcRefuelDeposits", () => {
 
   it.each([
     ["isn't a skim deposit", { secretHash: new Fr(8n).toString() }],
-    ["can't pay for its claim at the market fee", { amount: WORTH_AMOUNT - 1n }],
-  ])("passes over a deposit that %s, so it never holds the scans", async (_, deposit) => {
+    ["can't pay the market fee and is older than WAIT_BLOCKS", { amount: WORTH_AMOUNT - 1n }],
+  ])("passes over a deposit that %s, so it doesn't hold the scans", async (_, deposit) => {
     const fixture = chain([
       { block: OLD_BLOCK, index: 0n, ...deposit },
       { block: OLD_BLOCK + SCAN_BLOCKS, index: 1n },
     ])
     expect(await firstLeaf(scanner(fixture, async () => 1n))).toBe(1n)
+  })
+
+  it("claims past a recent deposit the base fee prices out, and claims that one when the fee falls", async () => {
+    const pricedOut: Deposit = { block: HEAD - 1_000n, index: 0n, amount: WORTH_AMOUNT }
+    const later: Deposit = { block: HEAD - 500n, index: 1n }
+    const fixture = chain([pricedOut, later])
+    fixture.state.baseFee = BASE_FEE * 10n
+    const scan = scanner(fixture, async () => 1n)
+    expect(await firstLeaf(scan)).toBe(1n)
+
+    later.consumed = "finalized"
+    fixture.state.baseFee = BASE_FEE
+    expect(await leafOf(scan)).toBe(0n)
+  })
+
+  it("stops waiting for a deposit after WAIT_BLOCKS, and reaches the deposits after it", async () => {
+    const fixture = chain([{ block: HEAD - 1_000n, index: 0n, amount: 1n }])
+    const scan = scanner(fixture, async () => 1n)
+    expect(await firstLeaf(scan)).toBeUndefined()
+
+    fixture.state.head += 2n * SCAN_BLOCKS
+    fixture.state.finalized += 2n * SCAN_BLOCKS
+    fixture.state.deposits.push({ block: fixture.state.head - 10n, index: 1n })
+    expect(await firstLeaf(scan)).toBe(1n)
   })
 
   it("claims a deposit that pays the market fee but not the FPC's, at no more than it holds", async () => {

@@ -24,11 +24,17 @@ import type { FpcRefuelCursor } from "./fpcRefuelCursors"
 export const SCAN_BLOCKS = 50_000n
 
 /**
+ * How many L1 blocks a deposit waits for the base fee to fall to what it can pay: about three and a
+ * half days. Half of `SCAN_BLOCKS`, so a scan from a waiting deposit still reads to the head.
+ */
+const WAIT_BLOCKS = SCAN_BLOCKS / 2n
+
+/**
  * Finds the oldest skim deposit to an FPC that is worth claiming now. A deposit stays claimable
  * however old it is, so a scan without a cursor starts at the scan floor. The cursor a scan returns
- * is the oldest such deposit it read that is not consumed at the finalized L2 block, or else the
- * block after the last one it read. It never passes the finalized L1 block, so a reorg on either
- * chain can't hide a deposit behind it.
+ * is the oldest deposit it read that waits for its claim and is not consumed at the finalized L2
+ * block, or else the block after the last one it read. It never passes the finalized L1 block, so a
+ * reorg on either chain can't hide a deposit behind it.
  */
 export class FpcRefuelDeposits {
   constructor(
@@ -70,7 +76,7 @@ export class FpcRefuelDeposits {
     const toBlock = windowEnd < head ? windowEnd : head
     const logs = await this.depositLogs(portal, fpc.address, fromBlock, toBlock)
 
-    const deposits = logs.length ? await this.refuelable(fpc, logs) : []
+    const deposits = logs.length ? await this.waiting(fpc, logs, head) : []
     const nullifiers = deposits.map((deposit) => deposit.nullifier)
     const [atFinalized, atLatest] = await Promise.all([
       this.consumed(nullifiers, "finalized"),
@@ -82,9 +88,12 @@ export class FpcRefuelDeposits {
     // A fallback scan can start after the oldest open deposit, so it returns no cursor.
     const next = start === undefined ? undefined : { portal, block: capped }
 
-    const candidate = deposits.find((_, i) => !atLatest[i])
+    const candidate = deposits.find((deposit, i) => deposit.maxFeesPerGas && !atLatest[i])
     // Blocks insert messages in Inbox order, so no deposit after an unready one is ready.
-    if (!candidate || !(await isL1ToL2MessageReady(this.node, candidate.messageHash))) {
+    if (
+      !candidate?.maxFeesPerGas ||
+      !(await isL1ToL2MessageReady(this.node, candidate.messageHash))
+    ) {
       return { cursor: next }
     }
     return {
@@ -123,13 +132,14 @@ export class FpcRefuelDeposits {
   }
 
   /**
-   * The deposits worth claiming now, each with the fee-per-gas its `refuel` declares. Only skim
-   * deposits carry the hash of the FPC's claim secret, and `refuel` caps its fee at the deposit it
-   * claims, so a deposit is worth claiming when it can pay for its claim at the market fee, or at
-   * the FPC's fee-per-gas (`claimFpcRefuelFees`). No other deposit holds the cursor: a scan that
-   * passes a deposit while the base fee is too high for it leaves it to a wallet that scans later.
+   * The skim deposits that wait for their claim, each with the fee-per-gas its `refuel` declares
+   * when it is worth claiming now. Only skim deposits carry the hash of the FPC's claim secret, and
+   * `refuel` caps its fee at the deposit it claims, so a deposit is worth claiming when it can pay
+   * for its claim at the market fee, or at the FPC's fee-per-gas (`claimFpcRefuelFees`). One that
+   * can't yet waits for `WAIT_BLOCKS`, since the base fee may fall. After that it holds no scan, so
+   * a deposit too small to ever pay for its claim can't stall them.
    */
-  private async refuelable(fpc: FpcRefuelTarget, logs: DepositLog[]) {
+  private async waiting(fpc: FpcRefuelTarget, logs: DepositLog[], head: bigint) {
     const [{ claimSecret: secret, maxFeesPerGas: fpcFees }, baseFees] = await Promise.all([
       this.claims.refuelConfig(fpc),
       getBlockBaseMaxFees(this.node),
@@ -142,13 +152,16 @@ export class FpcRefuelDeposits {
         entry.args.index !== undefined &&
         entry.args.secretHash?.toLowerCase() === skimSecretHash,
     )
-    const claimable = skims.flatMap(({ blockNumber, args }) => {
-      const maxFeesPerGas = claimFpcRefuelFees(args.amount, fpcFees, baseFees)
-      return maxFeesPerGas ? [{ blockNumber, args, maxFeesPerGas }] : []
-    })
-    const messageHashes = claimable.map(({ args }) => Fr.fromHexString(args.key))
+    const waiting = skims
+      .map(({ blockNumber, args }) => ({
+        blockNumber,
+        args,
+        maxFeesPerGas: claimFpcRefuelFees(args.amount, fpcFees, baseFees),
+      }))
+      .filter((deposit) => deposit.maxFeesPerGas || deposit.blockNumber + WAIT_BLOCKS > head)
+    const messageHashes = waiting.map(({ args }) => Fr.fromHexString(args.key))
     const nullifiers = await this.claims.claimNullifiers(secret, messageHashes)
-    return claimable.map(({ blockNumber, args, maxFeesPerGas }, i) => ({
+    return waiting.map(({ blockNumber, args, maxFeesPerGas }, i) => ({
       blockNumber,
       amount: args.amount,
       leafIndex: args.index,
