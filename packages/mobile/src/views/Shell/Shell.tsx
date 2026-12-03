@@ -87,6 +87,8 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
+  /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
+  onPaylink(id: string): void
   /** Opens the pay sheet for a send typed into the search. */
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
@@ -137,6 +139,7 @@ export function Shell({
   onTab,
   onOpen,
   onSend,
+  onPaylink,
   onPay,
   onRequest,
   onDetail,
@@ -257,6 +260,7 @@ export function Shell({
         ownTag={account?.tag}
         onOpen={onOpen}
         onSend={onSend}
+        onPaylink={onPaylink}
         onPay={onPay}
         onRequest={onRequest}
         onDetail={onDetail}

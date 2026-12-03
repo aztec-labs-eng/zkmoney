@@ -3,10 +3,11 @@
  * its fragment, a bearer secret, and the app holds only the id the page gave it (docs/mobile/README.md,
  * "Claiming a paylink").
  *
- * Whatever hands the app a paylink calls `claim` with the page's id: the scanner and the paste
- * field with `readScan`'s, and a link the phone opened the app with, with `openLink`'s. Root shows
- * the claim sheet over whatever shows while `get` holds a paylink. The other kinds `openLink`
- * answers go elsewhere: a `pay` link opens Send on its tag, as a scanned one does.
+ * Whatever hands the app a paylink calls `claim` with the page's id: the scanner, its paste field
+ * and the top bar's search with `readScan`'s, and a link the phone opened the app with, with
+ * `openLink`'s. Root shows the claim sheet over whatever shows while `get` holds a paylink. The
+ * other kinds `openLink` answers go elsewhere: a `pay` link opens Send on its tag, as a scanned
+ * one does.
  */
 export interface ClaimRequest {
   /** The page's id for the paylink. */
