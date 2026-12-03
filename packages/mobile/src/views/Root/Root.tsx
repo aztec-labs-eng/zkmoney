@@ -4,6 +4,7 @@ import { BackHandler } from "react-native"
 import type { Appearance } from "../../logic/appearance/appearance"
 import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
+import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
 import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
@@ -85,6 +86,8 @@ interface Props {
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
+  /** The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
+  sends: Sends
   /** The look Settings picked. */
   appearance: Appearance
   /** The app's version and build number, which Settings shows. */
@@ -136,6 +139,7 @@ export function Root({
   engine,
   links,
   openedLinks,
+  sends,
   appearance,
   app,
   testPasskey,
@@ -144,6 +148,7 @@ export function Root({
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
+  const sent = useSyncExternalStore(sends.subscribe, sends.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   const remembered = useSyncExternalStore(engine.subscribe, engine.getRemembered)
   /** The last account used: the launch asks its passkey, and the phone may keep its Face ID copy. */
@@ -414,18 +419,18 @@ export function Root({
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
-  /** Wallet carries a send once its passkey answered: the sheet closes on it. */
-  const payOnWallet = useCallback(() => {
-    if (paying) changeSheet({ close: paying })
-    setTab("wallet")
-    setOver(undefined)
-    setShown(ROWS_PER_PAGE)
-  }, [paying])
   const open = (next: Tab) => {
     setTab(next)
     setOver(undefined)
     setShown(ROWS_PER_PAGE)
   }
+  // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
+  // src/logic/payment/sends.ts), and a send's sheet closes on it.
+  useWhenTrue(!!claiming?.carried, () => open("wallet"))
+  useWhenTrue(!!sent?.carried, () => {
+    closePay()
+    open("wallet")
+  })
   const openSend = (query = "") => {
     setSendQuery(query)
     open("send")
@@ -492,6 +497,7 @@ export function Root({
   const tag = account?.tag
   const pay = (to: PayTo) => {
     if (!account) return
+    sends.clear()
     openSheet({ kind: "pay", to, account })
     // A sheet that opens with its amount can be confirmed at once, so its send prepares now.
     draftSend(engine, to, openingForm(to), account.balance)
@@ -534,7 +540,7 @@ export function Root({
       : undefined
   // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
   const sheet =
-    claiming && state?.signIn?.step !== "needsTag" ? (
+    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
       <ClaimSheet
         engine={engine}
         request={claiming}
@@ -552,7 +558,7 @@ export function Root({
         hidden={hidden}
         paused={paused}
         onClose={closePay}
-        onWallet={payOnWallet}
+        sends={sends}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -659,6 +665,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
+        onPaylink={(id) => links.claim({ id })}
         onPay={pay}
         onRequest={openRequest}
         onDetail={openDetail}
@@ -747,6 +754,11 @@ export function Root({
                           reports={engine.reports}
                           open={tab === "wallet" && !over && !sheet && !scanning}
                           onRetry={pay}
+                          onClaimAgain={
+                            claiming?.carried
+                              ? () => links.claim({ ...claiming, carried: undefined })
+                              : undefined
+                          }
                         />
                       </>
                     )
@@ -889,4 +901,12 @@ export function Root({
       )}
     </>
   )
+}
+
+/** Runs `run` in the render in which `on` turns true, so no effect follows it. */
+function useWhenTrue(on: boolean, run: () => void) {
+  const [was, setWas] = useState(on)
+  if (on === was) return
+  setWas(on)
+  if (on) run()
 }
