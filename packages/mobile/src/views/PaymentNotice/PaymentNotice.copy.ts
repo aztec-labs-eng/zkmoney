@@ -2,7 +2,7 @@
 export const copy = {
   beat: { proving: "Proving privately…", sending: "Sending…" },
   /** `{seconds}` is a whole number, from what this phone took before. */
-  left: "About {seconds} s left.",
+  left: "{seconds}s",
   sent: "Sent to {tag}",
   sentBody: "On its way.",
   /** Five minutes passed with no block and no drop, and the page still watches the payment. */

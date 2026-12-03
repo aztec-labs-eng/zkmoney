@@ -97,7 +97,7 @@ interface TileProps {
 }
 
 function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
-  const words = notice && wordsOf(notice, l1Wallets, left)
+  const words = notice && wordsOf(notice, l1Wallets)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
     words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
@@ -109,7 +109,17 @@ function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
   if (!notice || !words) return null
   switch (notice.kind) {
     case "running":
-      return <Notice compact busy sweep icon="info" title={words.title} body={words.body} />
+      return (
+        <Notice
+          compact
+          busy
+          sweep
+          icon="info"
+          title={words.title}
+          aside={left === undefined ? undefined : fill(copy.left, { seconds: String(left) })}
+          body={words.body}
+        />
+      )
     case "sent":
       return <Notice compact icon="check" tone="brand" title={words.title} body={words.body} />
     case "failed":
@@ -134,7 +144,6 @@ function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
 function wordsOf(
   notice: Said,
   l1Wallets: readonly EngineL1Wallet[] | undefined,
-  left: number | undefined,
 ): { title: string; body?: string } {
   const payee = payeeOf(notice, l1Wallets)
   const values = { amount: notice.amount, tag: payee ?? "" }
@@ -145,7 +154,6 @@ function wordsOf(
         title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
         body: [
           copy.beat[notice.beat],
-          left !== undefined && fill(copy.left, { seconds: String(left) }),
           notice.paused && paymentCopy.paused,
         ]
           .filter(Boolean)
