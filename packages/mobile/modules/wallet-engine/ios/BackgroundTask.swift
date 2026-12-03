@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import OSLog
+import UIKit
 
 /// The page's work held as a continued processing task, on iOS 26 and later. iOS keeps the app
 /// running for it once the person leaves, past the background time an `AppLifecycle.Hold` gets,
@@ -16,13 +17,27 @@ final class BackgroundTask {
     let done: Int64
     let total: Int64
     var stalled: String? = nil
+    /// How long each step usually takes on this phone, which the app learns (`workPace.ts`).
+    var pace: [StepPace] = []
+  }
+
+  /// How long one step usually takes, in seconds, with the app in front and away, and how many
+  /// proof steps the native prover streams in it, when known.
+  struct StepPace: Equatable {
+    let front: Double
+    let away: Double
+    var parts: Int? = nil
   }
 
   /// Each task's identifier is this and a new suffix, which `BGTaskSchedulerPermittedIdentifiers`
   /// in `app.config.ts` permits. iOS ends an app that registers one identifier twice.
   private static let prefix = "\(Bundle.main.bundleIdentifier ?? "money.zk.mobile").work."
-  /// The bar's units for each step, which it creeps through while the step runs.
-  private static let unit: Int64 = 10_000
+  /// The seconds a step takes when the app gave no pace for it.
+  private static let unknown: Double = 60
+  /// How much of a step the creep covers by the time the step usually takes.
+  private static let byUsual = 0.9
+  /// The bar's units for each second a step is expected to take.
+  private static let unitsPerSecond: Double = 100
   /// In Release too: what the app told the Live Activity, and the task's start and end, which say
   /// whether it heard the payment while the app was away. Steps and outcomes only, never the words.
   /// Its lines are in `WorkLogCopy`.
@@ -30,8 +45,14 @@ final class BackgroundTask {
     subsystem: Bundle.main.bundleIdentifier ?? "money.zk.mobile", category: "work")
 
   private var words: Words
-  /// The step the bar last started, which it creeps on from.
+  /// The step the bar last started, which it creeps on from, when it started, and how many proof
+  /// steps the native prover streamed in it.
   private var step: Int64?
+  private var stepStarted = Date()
+  private var parts = 0
+  /// Where each step starts on the bar, as wide as it usually takes with the app in front, where
+  /// the work starts, and where the last ends.
+  private var marks: [Int64] = []
   /// The task, once iOS runs it.
   private var task: BGTask?
   private var ended = false
@@ -107,22 +128,72 @@ final class BackgroundTask {
       return
     }
     task.updateTitle(words.title, subtitle: words.subtitle)
-    task.progress.totalUnitCount = words.total * Self.unit
+    if marks.count != words.total + 1 {
+      marks = [0]
+      for step in 0..<max(words.total, 0) {
+        let width = Int64(seconds(step, away: false) * Self.unitsPerSecond)
+        marks.append(marks[marks.count - 1] + max(width, 1))
+      }
+      task.progress.totalUnitCount = marks[marks.count - 1]
+    }
     guard step != words.done else { return }
+    logStep()
     step = words.done
+    stepStarted = Date()
+    parts = 0
     // Never none: iOS reads a task that reports no progress as stuck.
-    task.progress.completedUnitCount = words.done * Self.unit + 1
+    task.progress.completedUnitCount = max(task.progress.completedUnitCount, mark(words.done) + 1)
   }
 
-  /// Moves the bar a hundredth of the way to the next step's mark, which it never reaches.
+  /// The native prover took one more of the proof's steps. With how many the step usually streams,
+  /// the bar moves to that share of the step, ahead of its creep.
+  func provedPart() {
+    parts += 1
+    guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask,
+      let step, let expected = pace(step)?.parts, expected > 0
+    else { return }
+    let start = mark(step)
+    let at = start + (mark(step + 1) - start) * Int64(min(parts, expected)) / Int64(expected + 1)
+    task.progress.completedUnitCount = max(task.progress.completedUnitCount, at)
+  }
+
+  /// Logs how long the step the bar last started took. The app learns the pace from its own timing.
+  private func logStep() {
+    guard let step else { return }
+    let seconds = Date().timeIntervalSince(stepStarted)
+    let took = WorkLogCopy.stepTook(step, of: words.total, seconds: seconds, parts: parts)
+    Self.log.notice("\(took, privacy: .public)")
+  }
+
+  private func pace(_ step: Int64) -> StepPace? {
+    step >= 0 && step < Int64(words.pace.count) ? words.pace[Int(step)] : nil
+  }
+
+  /// How long `step` usually takes with the app `away` or in front.
+  private func seconds(_ step: Int64, away: Bool) -> Double {
+    guard let pace = pace(step) else { return Self.unknown }
+    return max(away ? pace.away : pace.front, 1)
+  }
+
+  /// Where `step` starts on the bar.
+  private func mark(_ step: Int64) -> Int64 {
+    marks.isEmpty ? 0 : marks[Int(min(max(step, 0), Int64(marks.count - 1)))]
+  }
+
+  /// Moves the bar on toward the next step's mark, which it never reaches, at the pace that covers
+  /// most of the step by the time it usually takes.
   private func creep() {
     guard #available(iOS 26.0, *), !ended, let task = task as? BGContinuedProcessingTask else {
       return
     }
-    let mark = (words.done + 1) * Self.unit - 1
+    let next = mark(words.done + 1) - 1
     let completed = task.progress.completedUnitCount
-    guard completed < mark else { return }
-    task.progress.completedUnitCount = completed + max(1, (mark - completed) / 100)
+    guard completed < next else { return }
+    let away = UIApplication.shared.applicationState == .background
+    // The share of what is left that it covers each second, so it has covered `byUsual` of the step
+    // by the time it usually takes.
+    let rate = 1 - pow(1 - Self.byUsual, 1 / seconds(words.done, away: away))
+    task.progress.completedUnitCount = completed + max(1, Int64(Double(next - completed) * rate))
   }
 
   /// The work ended, and the Live Activity goes, saying `last` when the app named how it ended: its
@@ -130,6 +201,7 @@ final class BackgroundTask {
   /// nothing.
   func end(succeeded: Bool, saying last: Words? = nil) {
     guard !ended else { return }
+    if succeeded { logStep() }
     ended = true
     self.succeeded = succeeded
     creeping?.cancel()
