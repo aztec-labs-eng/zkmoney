@@ -25,7 +25,8 @@ the address, which a browser never sends to a server.
 **Ethereum is public.** Funds enter from an address on Ethereum, or on a network
 you bridge from, and leave to an address on Ethereum, or on a network you bridge to. Those amounts
 and addresses are public. The tie between a deposit address and you is not, because that address
-comes from a shared secret.
+comes from a shared secret. The deposit that claims your tag is different: it is tied to your
+account address in public.
 
 **The tag-to-address link is public.** Two contracts on Ethereum hold it. The NameRegistry pairs
 your tag with your Ethereum account address, and the AccountMetadataRegistry pairs that account
