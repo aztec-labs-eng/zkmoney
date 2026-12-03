@@ -28,6 +28,7 @@ const [provider, providerTail] = passkey["passkey.providerUnsupported"]
 const [singleSalt, singleSaltTail] = passkey["passkey.singleSalt"]
 const [phoneUnreachable, update] = passkey["passkey.phoneUnreachable"]
 const [relatedOrigin] = passkey["passkey.relatedOrigin"]
+const [existingBackup] = passkey["passkey.existingBackupRefused"]
 
 const toManagers = fmt(tails.local, { managers: GPM_OR_1PASSWORD })
 const bitwarden = fmt(advice.cases.bitwarden, { host: HOST })
@@ -309,6 +310,10 @@ const SHOWN: readonly Shown[] = [
   ["passkey.claimMismatch", {}, passkey["passkey.claimMismatch"]],
   ["passkey.envelopeUnopened", { reason: "unverified" }, passkey["passkey.envelopeUnopened"]],
   ["passkey.storedAddressMismatch", {}, passkey["passkey.storedAddressMismatch"]],
+  ["passkey.existingBackupRefused", { kind: "sign-up" }, existingBackup.cases["sign-up"]],
+  ["passkey.existingBackupRefused", { kind: "other-account" }, existingBackup.else],
+  ["passkey.existingBackupRefused", { kind: "no-prf" }, existingBackup.else],
+  ["passkey.existingBackupRefused", { kind: "unverified" }, existingBackup.else],
 ]
 
 /** The codes a passkey refusal throws. */
@@ -324,6 +329,7 @@ const PASSKEY_CODES = [
   "passkey.providerUnsupported",
   "passkey.singleSalt",
   "passkey.backupRefused",
+  "passkey.existingBackupRefused",
   "passkey.noWallet",
   "passkey.phoneUnreachable",
   "passkey.credentialRotated",
