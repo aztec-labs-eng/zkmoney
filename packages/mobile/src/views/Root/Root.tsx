@@ -411,11 +411,17 @@ export function Root({
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
-  // The page keeps a claim's link while Wallet carries it, and a failed claim's for Try again.
-  useEffect(() => {
-    if (claiming?.carried && !(payment?.kind === "claimPaylink" && payment.step !== "settled"))
-      links.close(claiming.id)
-  }, [links, claiming, payment])
+  // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
+  const carried = !!claiming?.carried
+  const [wasCarried, setWasCarried] = useState(carried)
+  if (carried !== wasCarried) {
+    setWasCarried(carried)
+    if (carried) {
+      setTab("wallet")
+      setOver(undefined)
+      setShown(ROWS_PER_PAGE)
+    }
+  }
   /** Wallet carries a send once its passkey answered: the sheet closes on it. */
   const payOnWallet = useCallback(() => {
     if (paying) changeSheet({ close: paying })
@@ -544,10 +550,6 @@ export function Root({
         signingIn={!!state?.signIn}
         onLogIn={() => void onSignIn(last?.credentialId)}
         onClose={() => links.close(claiming.id)}
-        onWallet={() => {
-          links.carry(claiming.id)
-          payOnWallet()
-        }}
       />
     ) : paying ? (
       <PaySheet

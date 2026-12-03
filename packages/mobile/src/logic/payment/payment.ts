@@ -225,7 +225,7 @@ export const shownLink = (payment: EnginePayment | undefined) =>
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
-/** A paylink's claim and its cancel bring money in, and their own sheets follow them. */
+/** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
   payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
 

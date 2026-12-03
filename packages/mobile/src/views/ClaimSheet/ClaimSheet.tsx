@@ -16,7 +16,6 @@ import { exactDollars } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
-import { onWallet, paymentSince } from "../../logic/payment/payment"
 import type { ClaimRequest } from "../../logic/links/links"
 import { elapsed } from "../../logic/time/time"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -32,34 +31,19 @@ interface Props {
   signingIn: boolean
   onLogIn(): void
   onClose(): void
-  /** Wallet carries the claim from the passkey's answer on, as it does a send, so the sheet goes. */
-  onWallet(): void
 }
 
 /**
  * A received paylink's claim: what the page read of it, then Claim to the account signed in. Log in
  * comes first on a phone that remembers an account, and the browser claims it on one with none.
  */
-export function ClaimSheet({
-  engine,
-  request,
-  remembered,
-  signingIn,
-  onLogIn,
-  onClose,
-  onWallet: toWallet,
-}: Props) {
+export function ClaimSheet({ engine, request, remembered, signingIn, onLogIn, onClose }: Props) {
   const claims = engine.store("linkClaim")
   const read = useSyncExternalStore(claims.subscribe, claims.get)
   const view = read?.id === request.id ? read : undefined
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
   /** The sheet's last Claim, for the link it asked about: a reply for another link changes nothing. */
-  const [asked, setAsked] = useState<{
-    id: string
-    asking: boolean
-    at: number
-    refusal?: EngineFailure
-  }>()
+  const [asked, setAsked] = useState<{ id: string; asking: boolean; refusal?: EngineFailure }>()
   const mine = asked?.id === request.id ? asked : undefined
   const [now, tick] = useReducer(() => Date.now(), Date.now())
   const step = claimStep(view, {
@@ -68,13 +52,6 @@ export function ClaimSheet({
     asking: !!mine?.asking,
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
-  // Only the payment this sheet's Claim began: an earlier claim's can still be the page's last.
-  const ours = mine && paymentSince(payment, mine.at)
-  const carried =
-    view?.claim?.state === "running" && ours?.kind === "claimPaylink" && onWallet(ours)
-  useEffect(() => {
-    if (carried) toWallet()
-  }, [carried, toWallet])
   const waiting = step.kind === "waiting"
   useEffect(() => {
     if (!waiting) return
@@ -86,13 +63,10 @@ export function ClaimSheet({
 
   const claim = async () => {
     const { id } = request
-    const at = Date.now()
-    setAsked({ id, asking: true, at })
+    setAsked({ id, asking: true })
     const reply = await engine.requestSigned("claimPaylink", { id })
     setAsked((now) =>
-      now?.id === id
-        ? { id, asking: false, at, ...(!reply.ok && { refusal: reply.failure }) }
-        : now,
+      now?.id === id ? { id, asking: false, ...(!reply.ok && { refusal: reply.failure }) } : now,
     )
   }
 
@@ -116,7 +90,6 @@ export function ClaimSheet({
         <Body
           step={step}
           amount={amount}
-          tag={view?.senderTag}
           remembered={remembered}
           now={now}
           signingIn={signingIn}
@@ -135,7 +108,6 @@ export function ClaimSheet({
 function Body({
   step,
   amount,
-  tag,
   remembered,
   now,
   signingIn,
@@ -148,7 +120,6 @@ function Body({
 }: {
   step: ClaimStep
   amount: string | undefined
-  tag: string | undefined
   remembered: string | undefined
   now: number
   signingIn: boolean
@@ -241,21 +212,6 @@ function Body({
       )
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
-    case "received":
-      return (
-        <>
-          <Notice
-            icon="check"
-            tone="brand"
-            title={copy.received.title}
-            body={fill(tag ? copy.received.body : copy.received.bodyNoTag, {
-              amount: amount ?? "",
-              tag: tag ?? "",
-            })}
-          />
-          <Button title={copy.received.done} onPress={onClose} />
-        </>
-      )
     case "failed":
       return (
         <>
