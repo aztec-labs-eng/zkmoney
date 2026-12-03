@@ -30,7 +30,7 @@ final class AppLifecycle {
   static let pageSilence: Duration = .seconds(15)
   /// How long the app keeps running once the work it described ended while it is away, so the app's
   /// own Live Activity says how in the Dynamic Island before it ends (`ENDED_HELD_MS` in
-  /// src/logic/payment/paymentActivity.ts), not until the app next runs.
+  /// src/logic/payment/liveActivityWidget.ts), not until the app next runs.
   static let endedHeld: Duration = .seconds(6)
   /// How long the work the app described outlives the page's work, waiting for the app to say how
   /// it ended, before it ends as failed.

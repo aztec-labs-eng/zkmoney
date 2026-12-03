@@ -12,7 +12,7 @@ import { createLinks } from "./src/logic/links/links"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
-import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
+import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
 import { followShowingWork } from "./src/logic/payment/showingWork"
 import { reached, type EnginePayment } from "./src/logic/payment/payment"
 import {
@@ -22,7 +22,7 @@ import {
   PROGRESS,
   workBar,
 } from "./src/logic/payment/workPace"
-import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
+import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -40,11 +40,12 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
 // under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
 // design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
-const paymentActivity =
-  PaymentActivity && showPaymentActivity(PaymentActivity, () => AppState.currentState === "active")
-if (paymentActivity) {
-  WalletEngine.addListener("onWorkStalled", () => paymentActivity.stalled())
-  WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
+const liveActivityWidget =
+  LiveActivityWidget &&
+  showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
+if (liveActivityWidget) {
+  WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
+  WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
 }
 // How long each step of each kind of payment takes on this phone, learned from the payments it
 // makes, which the bar of iOS's Live Activity and Android's notification is sized and paced by
@@ -65,7 +66,7 @@ if (WalletEngine.describeWork) {
         waiting: step === "preparing" || step === "passkey",
       },
     )
-    paymentActivity?.describe(words)
+    liveActivityWidget?.describe(words)
   })
 }
 

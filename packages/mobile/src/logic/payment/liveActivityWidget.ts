@@ -2,16 +2,16 @@ import type { LiveActivity, LiveActivityFactory } from "expo-widgets"
 import { endedCopy, type LiveNotificationCopy } from "./liveNotificationCopy.ts"
 
 /**
- * What the payment's Live Activity shows (src/views/PaymentActivity/PaymentActivity.tsx): the
+ * What the payment's Live Activity shows (src/views/LiveActivityWidget/LiveActivityWidget.tsx): the
  * payment's live notification copy, and `since`, when the activity began, in ms since the epoch,
  * which it counts up from by itself. It says `stalled` once the app stopped telling it, as when
  * iOS suspended the app.
  */
-export interface PaymentActivityProps extends LiveNotificationCopy {
+export interface LiveActivityWidgetProps extends LiveNotificationCopy {
   since: number
 }
 
-export interface PaymentActivity {
+export interface LiveActivityWidget {
   /**
    * Shows the payment's live notification copy while it runs. Copy that says how it ended, or null,
    * stops the beat and leaves the end to `ended`.
@@ -72,14 +72,14 @@ const ignore = () => {}
  * seconds, and then on the Lock Screen for a minute. Activities a previous run of the app left end
  * at once, since nothing follows them.
  */
-export function showPaymentActivity(
-  factory: Pick<LiveActivityFactory<PaymentActivityProps>, "start" | "getInstances">,
+export function showLiveActivityWidget(
+  factory: Pick<LiveActivityFactory<LiveActivityWidgetProps>, "start" | "getInstances">,
   inFront: () => boolean,
   { now, every, after } = clock,
-): PaymentActivity {
+): LiveActivityWidget {
   for (const leftover of factory.getInstances()) void leftover.end("immediate").catch(ignore)
-  let activity: LiveActivity<PaymentActivityProps> | undefined
-  let props: PaymentActivityProps | undefined
+  let activity: LiveActivity<LiveActivityWidgetProps> | undefined
+  let props: LiveActivityWidgetProps | undefined
   /** Stops the beat that tells the activity its words are still current, while it beats. */
   let beating: (() => void) | undefined
   const stopBeating = () => {

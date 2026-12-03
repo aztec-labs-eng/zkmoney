@@ -29,9 +29,12 @@ import {
   tint,
 } from "@expo/ui/swift-ui/modifiers"
 import { createLiveActivity, type LiveActivityEnvironment } from "expo-widgets"
-import type { PaymentActivityProps } from "../../logic/payment/paymentActivity"
+import type { LiveActivityWidgetProps } from "../../logic/payment/liveActivityWidget"
 
-const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityEnvironment) => {
+const LiveActivityWidget = (
+  props: LiveActivityWidgetProps,
+  environment: LiveActivityEnvironment,
+) => {
   "widget"
   const blue = "#2E6DFE"
   const purple = "#9907FF"
@@ -185,5 +188,5 @@ const PaymentActivity = (props: PaymentActivityProps, environment: LiveActivityE
 }
 
 export default Platform.OS === "ios"
-  ? createLiveActivity("PaymentActivity", PaymentActivity)
+  ? createLiveActivity("LiveActivityWidget", LiveActivityWidget)
   : undefined

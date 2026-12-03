@@ -6,9 +6,9 @@ import {
   CURRENT_MS,
   ENDED_HELD_MS,
   ENDED_SHOWN_MS,
-  showPaymentActivity,
-  type PaymentActivityProps,
-} from "./paymentActivity.ts"
+  showLiveActivityWidget,
+  type LiveActivityWidgetProps,
+} from "./liveActivityWidget.ts"
 
 const NOW = 1_764_676_800_000
 
@@ -27,8 +27,8 @@ const words = (
 })
 
 type Call =
-  | { kind: "start" | "update"; props: PaymentActivityProps; until?: number }
-  | { kind: "end"; id: number; policy: unknown; props?: PaymentActivityProps }
+  | { kind: "start" | "update"; props: LiveActivityWidgetProps; until?: number }
+  | { kind: "end"; id: number; policy: unknown; props?: LiveActivityWidgetProps }
 
 /** A phone whose activities, clock and front the test drives. */
 function phone({ left = 0, front = false } = {}) {
@@ -41,13 +41,13 @@ function phone({ left = 0, front = false } = {}) {
   }
   const calls: Call[] = []
   const activity = (id: number) => ({
-    update: async (props: PaymentActivityProps, staleDate?: Date) =>
+    update: async (props: LiveActivityWidgetProps, staleDate?: Date) =>
       void calls.push({ kind: "update", props, ...(staleDate && { until: staleDate.getTime() }) }),
-    end: async (policy?: unknown, props?: PaymentActivityProps) =>
+    end: async (policy?: unknown, props?: LiveActivityWidgetProps) =>
       void calls.push({ kind: "end", id, policy, ...(props && { props }) }),
   })
   const factory = {
-    start(props: PaymentActivityProps, _url?: string, staleDate?: Date) {
+    start(props: LiveActivityWidgetProps, _url?: string, staleDate?: Date) {
       if (state.refuse) throw new Error("Live Activities are off")
       calls.push({ kind: "start", props, until: staleDate!.getTime() })
       return activity(0) as never
@@ -65,7 +65,7 @@ function phone({ left = 0, front = false } = {}) {
       state.later.push({ at: state.now + ms, run })
     },
   }
-  const shown = showPaymentActivity(factory, () => state.front, clock)
+  const shown = showLiveActivityWidget(factory, () => state.front, clock)
   const beat = () => {
     state.now += BEAT_MS
     for (const run of state.beats) run()
@@ -142,7 +142,7 @@ test("a stall says to open the app at once, until the next step", () => {
   )
 })
 
-const endedProps = (outcome: "sent" | "failed", done: number): PaymentActivityProps => ({
+const endedProps = (outcome: "sent" | "failed", done: number): LiveActivityWidgetProps => ({
   ...words(outcome === "sent" ? "Sent" : "Failed", done, outcome),
   since: NOW,
 })
