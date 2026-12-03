@@ -59,14 +59,15 @@ export function secondsLeft(pace: readonly StepPace[], since: number, now: numbe
 }
 
 /**
- * A step's time before this phone has one: twice what an iPhone 17 Pro took on 2026-12-03 in front,
- * and 35 seconds for proving away, where the native prover ran 5 to 10 times slower (Niall,
- * 2026-12-03). The last step is sending, which took 0.1 seconds.
+ * A step's time before this phone has one: about twice what an iPhone 17 Pro took on 2026-12-03 in
+ * front, from Proving privately to sending, 6 to 12 seconds for a send, and 35 seconds for proving
+ * away, where the native prover ran 5 to 10 times slower (Niall, 2026-12-03). The last step is
+ * sending, which took 0.1 seconds.
  */
 export function seed(kind: BusyWork, step: number, total: number): StepPace {
   if (step === total - 1) return { front: 1, away: 2 }
   const parts = SEED_PARTS[kind]
-  return { front: kind === "send" ? 25 : 30, away: 35, ...(step === 0 && parts && { parts }) }
+  return { front: kind === "send" ? 14 : 18, away: 35, ...(step === 0 && parts && { parts }) }
 }
 
 /** The proof steps each kind streamed while proving on 2026-12-03. */
@@ -104,7 +105,11 @@ export function createWorkPace(native: WorkPaceNative): WorkPace {
 
 /** Hears the payment's Live Activity words, the app's place, and the native prover's proof steps. */
 export interface WorkTiming {
-  saw(words: LiveNotificationCopy | null): void
+  /**
+   * The payment's words, and `since`, when its step began by the payment's own clock
+   * (`EnginePayment.since`), which Wallet's countdown also runs from.
+   */
+  saw(words: LiveNotificationCopy | null, since?: number): void
   provedPart(): void
   /** Stops hearing the app's place. */
   stop(): void
@@ -128,30 +133,33 @@ export function followWorkPace(pace: WorkPace, front: AppFront, now = Date.now):
         parts: number
       }
     | undefined
-  const finish = () => {
+  const finish = (at: number) => {
     if (!running) return
     const { kind, done, total, since, parts } = running
     const place = running.front && running.away ? undefined : running.away
-    pace.record(kind, done, total, (now() - since) / 1000, place, parts)
+    pace.record(kind, done, total, (at - since) / 1000, place, parts)
   }
   const { remove } = front.addEventListener("change", (state) => {
     away = state === "background"
     if (running) running[away ? "away" : "front"] = true
   })
   return {
-    saw(words) {
+    saw(words, at = now()) {
       if (!words || words.outcome) {
-        if (words?.outcome === "sent") finish()
+        if (words?.outcome === "sent") finish(at)
         running = undefined
         return
       }
-      if (running?.kind === words.kind && running.done === words.done) return
-      if (running?.kind === words.kind && running.done < words.done) finish()
+      // A step is timed from its last beat: in the first, preparing and the passkey wait on the
+      // network and the person, and only proving is the phone's own time.
+      if (running?.kind === words.kind && running.done === words.done && running.since === at)
+        return
+      if (running?.kind === words.kind && running.done < words.done) finish(at)
       running = {
         kind: words.kind,
         done: words.done,
         total: words.total,
-        since: now(),
+        since: at,
         front: !away,
         away,
         parts: 0,
