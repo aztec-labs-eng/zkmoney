@@ -121,11 +121,14 @@ test("each allowed shape passes", () => {
       },
     ],
     [
-      "skill file",
+      "Claude Code files",
       {
         files: [
-          { filename: ".claude/skills/a/SKILL.md", status: "added", additions: 1, deletions: 0 },
-        ],
+          ".claude/skills/a/SKILL.md",
+          ".claude/agents/a.md",
+          ".claude/review/team-rules.md",
+          ".claude/scripts/monitor/prompts/a.md",
+        ].map((filename) => ({ filename, status: "added", additions: 1, deletions: 0 })),
       },
     ],
     ["link in code", { markdown: { "docs/a.md": "`[c](c.md)`\n\n```\n[d](d.md)\n```" } }],

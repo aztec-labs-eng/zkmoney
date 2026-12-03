@@ -96,7 +96,8 @@ const changedLines = (files) =>
     .filter((f) => f.status !== "removed" && !isGenerated(f.filename))
     .reduce((sum, f) => sum + f.additions + f.deletions, 0)
 
-const ALLOWED_MD = /^(docs|\.claude\/skills|\.labsbox|\.design-sync)\//
+const ALLOWED_MD =
+  /^(docs|\.claude\/(skills|agents|review|scripts\/monitor\/prompts)|\.labsbox|\.design-sync)\//
 
 /** The Markdown files a PR adds outside the places docs belong. */
 const misplacedDocs = (files) =>
