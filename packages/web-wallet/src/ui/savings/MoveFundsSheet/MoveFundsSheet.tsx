@@ -11,7 +11,7 @@ import {
   type SavingsMoveTiming,
   WalletError,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import {
@@ -212,6 +212,7 @@ export function MoveFundsSheet({
   const busyLabel = busyLabelOf(useCurrentOperation(useOpenSession()))
   const unsponsored = useSponsoredActionBlock(phase === "confirm")
   const timing = useSavingsMoveTiming(session)
+  const now = useStore(session.page.wallClock)
 
   const from = direction === "in" ? copy.main : copy.savings
   const intoSymbol = intoRow?.symbol
@@ -454,7 +455,7 @@ export function MoveFundsSheet({
         setPhase("confirm")
         return
       }
-      analytics.fireEvent("action_failed", { action: "savings:move", code: failureCode(e) })
+      actionFailed(analytics.fireEvent, "savings:move", e)
       if (left.current) return
       session.page.platform.errors.report(e, "savings:move")
       setPhase("confirm")
@@ -711,7 +712,7 @@ export function MoveFundsSheet({
                 </DepositFact>
               )}
               <DepositFact label={copy.estimatedTime}>
-                <b>{moveEstimate(timing, Date.now())}</b>
+                <b>{moveEstimate(timing, now)}</b>
               </DepositFact>
             </div>
             {(overspent || feeOverspent) && <span className="ww-pay__error">{copy.overspent}</span>}
