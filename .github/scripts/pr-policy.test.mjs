@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { evaluate, proseWords } from "./pr-policy.mjs"
+import { evaluate, proseWords, reachesMain } from "./pr-policy.mjs"
 
 const DIAGRAM =
   '<img src="https://api.capy.ai/pr-assets/abc.png" width="720" alt="Before and after">'
@@ -31,7 +31,7 @@ const facts = ({ pr, ...over } = {}) => ({
   claudeMd: "word ".repeat(1200),
   parent: "ZKM-2411",
   duplicates: [],
-  baseHasOpenPr: true,
+  reachesMain: true,
   ...over,
 })
 
@@ -56,12 +56,12 @@ test("each broken rule fails only its own line", () => {
     ["merge checklist", { pr: { body: `${BODY}\n\n## Required before merging\n` } }, ["body"]],
     ["tool footer", { pr: { body: `${BODY}\n\nGenerated with [Tool](https://x)` } }, ["body"]],
     ["801 changed lines", { files: [big] }, ["size"]],
-    ["stacked by hand", { pr: { base: { ref: "feat" } } }, ["stack"]],
     [
-      "base with no PR",
-      { pr: { base: { ref: "feat" }, stack: {} }, baseHasOpenPr: false },
-      ["stack"],
+      "801 lines, with deletions inside a file",
+      { files: [{ ...big, status: "modified", additions: 0, deletions: 801 }] },
+      ["size"],
     ],
+    ["stacked by hand", { pr: { base: { ref: "feat" } } }, ["stack"]],
     [
       "Markdown outside docs",
       { files: [{ filename: "src/NOTES.md", status: "added", additions: 1, deletions: 0 }] },
@@ -96,9 +96,15 @@ test("each allowed shape passes", () => {
     ],
     ["stack member", { pr: { base: { ref: "feat" }, stack: { base: { ref: "main" } } } }],
     [
-      "package README",
+      "deleted files",
+      { files: [{ filename: "a.ts", status: "removed", additions: 0, deletions: 18000 }] },
+    ],
+    [
+      "README in any directory",
       {
-        files: [{ filename: "packages/x/README.md", status: "added", additions: 1, deletions: 0 }],
+        files: [
+          { filename: "iac/websites/README.md", status: "added", additions: 1, deletions: 0 },
+        ],
       },
     ],
     [
@@ -112,6 +118,28 @@ test("each allowed shape passes", () => {
     ["link in code", { markdown: { "docs/a.md": "`[c](c.md)`\n\n```\n[d](d.md)\n```" } }],
   ]
   for (const [name, over] of cases) assert.deepEqual(failing(evaluate(facts(over))), [], name)
+})
+
+test("a PR whose base does not lead to main is skipped and passes", () => {
+  const rows = evaluate(facts({ pr: { base: { ref: "v6" }, title: "wip" }, reachesMain: false }))
+  assert.deepEqual(
+    rows.map((r) => [r.rule, r.ok]),
+    [["scope", null]],
+  )
+})
+
+test("a base leads to main only through a chain of open PRs that ends at main", () => {
+  const open = { a: ["main"], b: ["a"], c: ["d"], d: ["c"], e: ["next", "a"] }
+  const basesOf = (branch) => open[branch] ?? []
+  const cases = [
+    ["main", true],
+    ["a", true],
+    ["b", true],
+    ["e", true],
+    ["next", false],
+    ["c", false],
+  ]
+  for (const [base, expected] of cases) assert.equal(reachesMain(base, basesOf), expected, base)
 })
 
 test("outages skip the rules they block instead of failing them", () => {

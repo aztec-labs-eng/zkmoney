@@ -87,27 +87,20 @@ const isGenerated = (path) =>
   /(^|\/)dist\//.test(path) ||
   path.startsWith("vendor/")
 
-/** Changed lines, not counting generated files. */
+/** Changed lines, not counting generated files or files the PR deletes. */
 const changedLines = (files) =>
   files
-    .filter((f) => !isGenerated(f.filename))
+    .filter((f) => f.status !== "removed" && !isGenerated(f.filename))
     .reduce((sum, f) => sum + f.additions + f.deletions, 0)
 
 const ALLOWED_MD = /^(docs|\.claude\/skills|\.labsbox|\.design-sync)\//
 
 /** The Markdown files a PR adds outside the places docs belong. */
-const misplacedDocs = (files, tree) =>
+const misplacedDocs = (files) =>
   files
     .filter((f) => ["added", "renamed", "copied"].includes(f.status) && f.filename.endsWith(".md"))
     .map((f) => f.filename)
-    .filter(
-      (p) =>
-        !ALLOWED_MD.test(p) &&
-        !(
-          posix.basename(p) === "README.md" &&
-          tree.has(posix.join(posix.dirname(p), "package.json"))
-        ),
-    )
+    .filter((p) => !ALLOWED_MD.test(p) && posix.basename(p) !== "README.md")
 
 const outsideFences = (markdown) => markdown.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "")
 
@@ -143,21 +136,14 @@ const brokenLinks = (file, markdown, tree) =>
     .filter((t) => !resolves(tree, file, t))
     .map((t) => `${file}: ${t}`)
 
-/** Reasons the base breaks the stack rule. */
-function stackRule({ base, stack, baseHasOpenPr }) {
-  if (base === "main") return []
-  const problems = []
-  if (!baseHasOpenPr) problems.push(`no open PR has the base \`${base}\` as its head`)
-  if (!stack) problems.push("the PR is not part of a `gh stack`")
-  return problems
-}
-
 /** Whitespace-separated words, as `wc -w` counts them. */
 const words = (text) => text.split(/\s+/).filter(Boolean).length
 
 /** The verdicts for a PR, given everything read about it. */
 export function evaluate(facts) {
-  const { pr, files, tree, markdown, claudeMd, parent, duplicates, baseHasOpenPr } = facts
+  const { pr, files, tree, markdown, claudeMd, parent, duplicates, reachesMain } = facts
+  if (!reachesMain)
+    return [verdict("scope", null, `skipped: the base \`${pr.base.ref}\` does not lead to main`)]
   const rows = []
 
   const { issue, problems: titleProblems } = titleRule(pr.title)
@@ -211,17 +197,22 @@ export function evaluate(facts) {
     ),
   )
 
-  const stackProblems = stackRule({ base: pr.base.ref, stack: pr.stack, baseHasOpenPr })
   rows.push(
-    verdict("stack", !stackProblems.length, stackProblems.join("; ") || `base ${pr.base.ref}`),
+    verdict(
+      "stack",
+      pr.base.ref === "main" || Boolean(pr.stack),
+      pr.base.ref === "main" || pr.stack
+        ? `base ${pr.base.ref}`
+        : `the base \`${pr.base.ref}\` is an open PR's head, but the PR is not in a \`gh stack\``,
+    ),
   )
 
   if (!files) rows.push(verdict("docs", null, "GitHub did not list the changed files"))
   else {
-    const misplaced = misplacedDocs(files, tree)
+    const misplaced = misplacedDocs(files)
     const broken = Object.entries(markdown).flatMap(([file, text]) => brokenLinks(file, text, tree))
     const docProblems = [
-      ...misplaced.map((p) => `${p} is outside docs/ and package READMEs`),
+      ...misplaced.map((p) => `${p} is outside docs/ and is not a README`),
       ...broken.map((b) => `${b} does not resolve`),
     ]
     rows.push(
@@ -311,9 +302,28 @@ function duplicatePrs(repo, number, issue) {
   }
 }
 
+/**
+ * Whether a base leads to main: it is main, or the head of an open PR whose base leads to main.
+ * basesOf(branch) gives the bases of the open PRs with that head.
+ */
+export function reachesMain(base, basesOf, seen = new Set()) {
+  if (base === "main") return true
+  if (seen.has(base)) return false
+  seen.add(base)
+  return basesOf(base).some((next) => reachesMain(next, basesOf, seen))
+}
+
 /** Reads what the rules need about a PR from GitHub and Linear. */
 export async function gather(repo, number, env) {
   const pr = ghJson(`repos/${repo}/pulls/${number}`)
+  const owner = repo.split("/")[0]
+  const basesOf = (branch) =>
+    ghJson(`repos/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(branch)}`).map(
+      (p) => p.base.ref,
+    )
+  // A gh stack keeps its base when the PR below it merges and its branch stays.
+  if (pr.stack?.base?.ref !== "main" && !reachesMain(pr.base.ref, basesOf))
+    return { pr, reachesMain: false }
   const sha = pr.head.sha
   let files = null
   try {
@@ -334,19 +344,15 @@ export async function gather(repo, number, env) {
       .map((f) => [f.filename, fileAt(repo, sha, f.filename) ?? ""]),
   )
   const issue = titleRule(pr.title).issue
-  const owner = repo.split("/")[0]
   return {
     pr,
+    reachesMain: true,
     files,
     tree,
     markdown,
     claudeMd: fileAt(repo, sha, "CLAUDE.md") ?? "",
     parent: issue ? await linearParent(env, issue) : undefined,
     duplicates: issue ? duplicatePrs(repo, pr.number, issue) : undefined,
-    baseHasOpenPr:
-      pr.base.ref === "main" ||
-      ghJson(`repos/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(pr.base.ref)}`)
-        .length > 0,
   }
 }
 
