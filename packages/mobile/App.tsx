@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar"
 import { useState } from "react"
-import { Appearance } from "react-native"
+import { Appearance, AppState } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
@@ -29,8 +29,19 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
-// The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts).
-const sends = followSends(engine.payment)
+// The pay sheet's payment, which Wallet carries (src/logic/payment/sends.ts). Its passkey asks only
+// in front, and not under the claim sheet, where it would seem to be the claim's.
+const sends = followSends(engine, {
+  inFront: () => AppState.currentState === "active" && (!links.get() || !!links.get()?.carried),
+  subscribe(listener) {
+    const heard = AppState.addEventListener("change", listener)
+    const off = links.subscribe(listener)
+    return () => {
+      heard.remove()
+      off()
+    }
+  },
+})
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.

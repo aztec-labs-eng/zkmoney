@@ -250,7 +250,8 @@ export function spendable(
 /**
  * A payment the person confirmed, which `send` asks the page for once: when the last payment has
  * ended, and the app is in front, where the passkey can ask. When the last payment it waited on
- * failed, it holds until the person sends it anyway. Once cancelled, it never sends.
+ * failed, it holds until the person sends it anyway, unless that was a paylink's claim or cancel,
+ * which took nothing from the balance. Once cancelled, it never sends.
  */
 export function queuePayment(send: () => void) {
   let state: "waiting" | "held" | "sendAnyway" | "gone" = "waiting"
@@ -266,7 +267,8 @@ export function queuePayment(send: () => void) {
         waited = true
         return false
       }
-      if (state === "waiting" && waited && last?.step === "failed") state = "held"
+      if (state === "waiting" && waited && last?.step === "failed" && !bringsIn(last))
+        state = "held"
       if (state === "held") return true
       if (state === "gone" || !inFront) return false
       state = "gone"
