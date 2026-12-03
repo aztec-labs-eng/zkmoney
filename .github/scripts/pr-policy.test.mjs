@@ -120,16 +120,34 @@ test("each allowed shape passes", () => {
   for (const [name, over] of cases) assert.deepEqual(failing(evaluate(facts(over))), [], name)
 })
 
-test("a PR whose base does not lead to main is skipped and passes", () => {
-  const rows = evaluate(facts({ pr: { base: { ref: "v6" }, title: "wip" }, reachesMain: false }))
-  assert.deepEqual(
-    rows.map((r) => [r.rule, r.ok]),
-    [["scope", null]],
-  )
+test("a PR into a long-lived branch or one that does not lead to main is skipped and passes", () => {
+  const cases = [
+    ["v6", false, "skipped: long-lived base `v6`"],
+    ["claude/mobile-app-revival-53e3aa", true, "skipped: long-lived base"],
+    ["feat", false, "skipped: the base `feat` does not lead to main"],
+  ]
+  for (const [ref, reachesMain, reason] of cases) {
+    const rows = evaluate(facts({ pr: { base: { ref }, title: "wip" }, reachesMain }))
+    assert.deepEqual(
+      rows.map((r) => [r.rule, r.ok]),
+      [["scope", null]],
+      ref,
+    )
+    assert.ok(rows[0].reason.startsWith(reason), ref)
+  }
 })
 
 test("a base leads to main only through a chain of open PRs that ends at main", () => {
-  const open = { a: ["main"], b: ["a"], c: ["d"], d: ["c"], e: ["next", "a"] }
+  const open = {
+    "a": ["main"],
+    "b": ["a"],
+    "c": ["d"],
+    "d": ["c"],
+    "e": ["next", "a"],
+    "next": ["main"],
+    "claude/mobile-app-revival-1": ["main"],
+    "f": ["claude/mobile-app-revival-1"],
+  }
   const basesOf = (branch) => open[branch] ?? []
   const cases = [
     ["main", true],
@@ -137,6 +155,7 @@ test("a base leads to main only through a chain of open PRs that ends at main", 
     ["b", true],
     ["e", true],
     ["next", false],
+    ["f", false],
     ["c", false],
   ]
   for (const [base, expected] of cases) assert.equal(reachesMain(base, basesOf), expected, base)
