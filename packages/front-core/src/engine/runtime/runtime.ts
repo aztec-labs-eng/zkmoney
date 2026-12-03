@@ -182,8 +182,8 @@ interface Slot {
   woken: boolean
   /** Cancels the next run's wait: a cadence's poll wait and its due timer, or a backoff's timer. */
   cancel?: () => void
-  /** The wait in place is `every`'s store value: when the last run ended, and its pace mark. */
-  follows?: { endedAt: number; since: number }
+  /** The wait in place is `every`'s store value: the last run's end, its pace mark and due time. */
+  follows?: { endedAt: number; since: number; dueAt?: number }
   waiters: (() => void)[]
   /** A run came due, or was aborted, while the runtime was held: whether it runs woken. */
   due?: boolean
@@ -411,8 +411,10 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     if (!holds(slot)) return
     if (again) return go(slot)
     schedule(slot, delay, cadence, began, due)
-    if (cadence && next === undefined && shown && typeof spec.every === "object")
-      slot.follows = { endedAt: deps.now(), since: began }
+    if (cadence && next === undefined && shown && typeof spec.every === "object") {
+      const endedAt = deps.now()
+      slot.follows = { endedAt, since: began, dueAt: due === undefined ? undefined : endedAt + due }
+    }
   }
 
   const go = (slot: Slot, woken = true) => {
@@ -515,7 +517,9 @@ export function startRuntime(tasks: readonly Task[], deps: RuntimeDeps): Runtime
     const { follows, spec } = slot
     if (stopped || !follows || !shown || spec.every === "once") return
     const left = interval(spec.every) - (deps.now() - follows.endedAt)
-    schedule(slot, Math.max(0, left), true, follows.since)
+    const dueLeft =
+      follows.dueAt === undefined ? undefined : Math.max(0, follows.dueAt - deps.now())
+    schedule(slot, Math.max(0, left), true, follows.since, dueLeft)
     slot.follows = follows
   }
 

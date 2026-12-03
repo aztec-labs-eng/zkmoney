@@ -777,6 +777,20 @@ describe("task runtime", () => {
       expect(run).toHaveBeenCalledTimes(3)
     })
 
+    it("signalled: a change to its store's interval keeps the due time a clean run returned", async () => {
+      const pace = createPace({ signalled: true })
+      const interval = memoryStore(5_000)
+      const run = vi.fn(async () => ({ dueMs: 30_000 }))
+      start([t({ every: interval.readonly, run })], { pace })
+      await flush()
+      await vi.advanceTimersByTimeAsync(10_000)
+      interval.set(8_000)
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(run).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run).toHaveBeenCalledTimes(2)
+    })
+
     it("signalled: a passed interval from its store waits for a wake", async () => {
       const pace = createPace({ signalled: true })
       const interval = memoryStore(10_000)
