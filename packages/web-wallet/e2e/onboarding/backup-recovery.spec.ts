@@ -41,12 +41,12 @@ async function addBackup(page: Page): Promise<void> {
   const protectedTitle = page.getByRole("heading", { name: "Your account is protected" })
   // The sheet is a modal: only its own buttons can be pressed while it is open.
   const steps = [
-    sheet.getByRole("button", { name: "Choose where to save it" }),
+    sheet.getByRole("button", { name: "Choose a place" }),
     sheet.getByRole("button", { name: "Continue", exact: true }),
     sheet.getByTestId("backup-add"),
     sheet.getByRole("button", { name: /^Approve adding / }),
     sheet.getByRole("button", { name: /^Approve and pay / }),
-    sheet.getByRole("button", { name: "Finish with sign-up passkey" }),
+    sheet.getByRole("button", { name: "Finish with passkey" }),
     sheet.getByRole("button", { name: "Check again" }),
   ]
   const deadline = Date.now() + FLOW_TIMEOUT
