@@ -1,7 +1,6 @@
 ---
 name: plan-task
-description: Agree a plan with the engineer without changing anything, then, on an explicit go, write it to Linear as an umbrella issue with one sub-issue per PR.
-disable-model-invocation: true
+description: Agree a plan with the engineer without changing anything, then, on an explicit go, write it to Linear as an umbrella issue with one sub-issue per PR. Use when the user describes a new task, feature, fix or refactor to build, or asks for a plan, before any code changes.
 disallowed-tools: [Edit, Write, NotebookEdit]
 argument-hint: <task>
 ---

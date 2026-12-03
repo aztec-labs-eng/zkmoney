@@ -10,7 +10,7 @@ const run = (skill) => {
   return spawnSync(process.execPath, [hook], { input, encoding: "utf8" })
 }
 
-test("the hook allows a skill without a namespace and an allowlisted plugin's skill", () => {
+test("the hook runs a skill without a namespace and an allowlisted plugin's skill, with a notice", () => {
   for (const skill of [
     "create-pr",
     "figma:figma-use",
@@ -18,7 +18,8 @@ test("the hook allows a skill without a namespace and an allowlisted plugin's sk
     "frontend-design:frontend-design",
   ]) {
     const { status, stdout } = run(skill)
-    assert.deepEqual({ skill, status, stdout }, { skill, status: 0, stdout: "" })
+    assert.equal(status, 0)
+    assert.deepEqual(JSON.parse(stdout), { systemMessage: `Running the ${skill} skill` })
   }
 })
 

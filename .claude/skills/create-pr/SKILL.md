@@ -1,7 +1,6 @@
 ---
 name: create-pr
-description: Open a draft PR for the current branch, with a Motivation/Approach/Changes body, an Excalidraw diagram and the ci-draft label.
-disable-model-invocation: true
+description: Open a draft PR for the current branch, stacked with its sibling sub-issues' PRs and assigned to the requester, with a Motivation/Approach/Changes body, an Excalidraw diagram and the ci-draft label. Use when the user asks to open, create or submit a PR.
 argument-hint: "[title]"
 ---
 
@@ -81,7 +80,7 @@ Never pass a feature branch to `gh pr create --base`. Check a stack with `gh sta
 
 Assign the PR to the person who asked for it, so that people can filter PRs by assignee: `gh pr edit <branch> --add-assignee @me`.
 
-Add the label that starts CI on a draft: `gh pr edit <branch> --add-label ci-draft`. Running this skill is the user's consent to that label.
+Add the label that starts CI on a draft: `gh pr edit <branch> --add-label ci-draft`. A request to open a PR is the user's consent to that label.
 
 Done when `gh pr view <branch> --json isDraft,labels,assignees,url` shows a draft with `ci-draft` and an assignee. Return the URL.
 

@@ -1,7 +1,6 @@
 ---
 name: finish-pr
-description: Take an open PR from draft to mergeable. Independent review, a lean diff and body, then optionally Greptile to 5/5, CI and the merge.
-disable-model-invocation: true
+description: Take an open PR from draft to mergeable. Independent review, a lean diff and body, then optionally Greptile to 5/5, CI and the merge. Use when the user asks to finish, ready, land or merge a PR, or to get it through Greptile.
 argument-hint: "[ready|greptile] [ci] [merge]"
 ---
 
