@@ -18,6 +18,7 @@ import {
   holdsNext,
   INCLUDED_WAIT_MS,
   linkConfirmation,
+  noticeHaptic,
   onWallet,
   paymentFigure,
   paymentNotice,
@@ -370,6 +371,37 @@ test("Wallet's notice says a payment it carried failed", () => {
   assert.equal(paymentNotice(failed("proving"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("sent"), NOTHING, false, NOW)?.kind, "failed")
   assert.equal(paymentNotice(failed("passkey"), NOTHING, false, NOW), undefined)
+})
+
+test("Wallet's notice keys its haptic on the payment: success once the node has it, failure once it failed", () => {
+  const felt = (payment: EnginePayment | undefined, now: number) =>
+    noticeHaptic(payment, paymentNotice(payment, NOTHING, false, now))
+  const first = { ...SEND, operationId: "op-1" }
+  const second = { ...SEND, amount: "5.00", operationId: "op-2" }
+  const sent = (about: object) => at("sent", { txHash: HASH, since: NOW }, about)
+  // One key while "Sent" shows, so drawing it again plays nothing more.
+  assert.deepEqual(felt(sent(first), NOW), { key: "sent:op-1", haptic: "success" })
+  assert.deepEqual(felt(sent(first), NOW + SENT_NOTE_MS - 1), felt(sent(first), NOW))
+  assert.equal(felt(sent(first), NOW + SENT_NOTE_MS), undefined)
+  // The next payment, and the same payment failing, each have their own.
+  assert.deepEqual(felt(sent(second), NOW), { key: "sent:op-2", haptic: "success" })
+  assert.deepEqual(felt(failed("sent", first), NOW), { key: "failed:op-1", haptic: "failure" })
+  // A run that failed before its Operation is keyed on when it failed: Try again's failure is new.
+  const retried = failed("proving", { ...SEND, since: NOW + 3_000 })
+  assert.equal(felt(failed("proving"), NOW)?.haptic, "failure")
+  assert.deepEqual(felt(failed("proving"), NOW + 1_000), felt(failed("proving"), NOW))
+  assert.deepEqual(felt(retried, NOW + 3_000), {
+    key: `failed:send@${NOW + 3_000}`,
+    haptic: "failure",
+  })
+  // None while it runs, once the page gave up on its block, for a paylink's link, or for a drop.
+  assert.equal(felt(at("sending", {}, first), NOW), undefined)
+  assert.equal(felt(GAVE_UP, NOW), undefined)
+  assert.equal(felt(sent(LINK), NOW), undefined)
+  assert.equal(
+    noticeHaptic(undefined, droppedNotice({ kind: "send", amount: "5", tag: "bob" })),
+    undefined,
+  )
 })
 
 test("Wallet's notice says a queued payment a restart dropped, a send's or a paylink's", () => {
