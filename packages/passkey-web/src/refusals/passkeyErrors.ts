@@ -117,15 +117,19 @@ export const creationIncomplete = (
 
 /**
  * The provider returned no PRF output at creation nor on the follow-up assertion. `manager` is the
- * laptop manager a creation's answer named; a sign-in names none, and an iPhone's is told a Proton
- * Pass passkey cannot open the wallet there.
+ * laptop manager a creation's answer named; a sign-in names none. Proton Pass's answer with no route
+ * of its own, and an iPhone's sign-in, are told to update the Proton Pass app.
  */
 export const noPrf = (
   options: { manager?: LocalManager; signInOnIos?: true } & LocalRouteOptions = {},
 ): WalletError =>
   refusal("passkey.noPrf", {
     manager: options.manager,
-    ...(options.localManagers && localTail(options.localManagers)),
+    ...(options.localManagers
+      ? localTail(options.localManagers)
+      : options.manager === "proton"
+      ? { tail: "protonApp" }
+      : {}),
     advice: options.signInOnIos ? "signInOnIos" : undefined,
   })
 
@@ -138,7 +142,7 @@ export const providerUnsupported = (
   kind: "manager" | "security-key",
   options: {
     providerName?: string
-    /** The browser's claims; an iPhone's Proton Pass answer gets words about its app. */
+    /** The browser's claims. */
     userAgent?: UserAgentInfo
     advice?: Advice
   } & LocalRouteOptions = {},
@@ -148,8 +152,6 @@ export const providerUnsupported = (
   const words: Data =
     kind === "security-key"
       ? { variant: "securityKey", ...local }
-      : providerName === PROTON_PASS && options.userAgent?.osFamily === "ios"
-      ? { variant: "protonIos", tail: "protonIos" }
       : providerName === PROTON_PASS && localManagers?.includes("proton")
       ? { variant: "protonSheet", ...local }
       : { ...(local ?? { tail: "managersOrKey" }) }
@@ -204,9 +206,9 @@ function backupVariant(
 ): string {
   switch (kind) {
     case "provider":
-      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios") return "providerProtonIos"
       return overQr ? "providerOverQr" : "provider"
     case "no-prf":
+      if (providerName === PROTON_PASS) return "noPrfProton"
       if (providerName !== WINDOWS_HELLO) return "noPrf"
       return userAgent && windowsReleaseFromHints(userAgent) === "10"
         ? "noPrfWindows10"

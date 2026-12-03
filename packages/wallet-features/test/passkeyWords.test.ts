@@ -44,10 +44,6 @@ const backupParts = (words: { title: string; fix: string; cleanup?: string }) =>
 
 const BACKUP_PARTS: readonly Parts[] = [
   [
-    { kind: "provider", variant: "providerProtonIos", provider: "Proton Pass" },
-    backupParts(backupRefusals.providerProtonIos),
-  ],
-  [
     { kind: "provider", variant: "providerOverQr", provider: "Bitwarden" },
     backupParts({
       ...backupRefusals.providerOverQr,
@@ -81,6 +77,13 @@ const BACKUP_PARTS: readonly Parts[] = [
     backupParts({
       ...backupRefusals.noPrf,
       title: fmt(backupRefusals.noPrf.title, { provider: "Bitwarden" }),
+    }),
+  ],
+  [
+    { kind: "no-prf", variant: "noPrfProton", provider: "Proton Pass" },
+    backupParts({
+      ...backupRefusals.noPrfProton,
+      title: fmt(backupRefusals.noPrfProton.title, { provider: "Proton Pass" }),
     }),
   ],
   [{ kind: "key-no-prf", variant: "keyNoPrf" }, backupParts(backupRefusals.keyNoPrf)],
@@ -176,7 +179,11 @@ const SHOWN: readonly Shown[] = [
     join(noPrf.cases.proton, toManagers),
   ],
   ["passkey.noPrf", { manager: "proton", tail: "phone" }, join(noPrf.cases.proton, tails.phone)],
-  ["passkey.noPrf", { manager: "proton" }, join(noPrf.cases.proton, noPrfTail.else)],
+  [
+    "passkey.noPrf",
+    { manager: "proton", tail: "protonApp" },
+    join(noPrf.cases.proton, noPrfTail.cases.protonApp),
+  ],
   // Google Password Manager has no lead of its own, so it reads the generic one.
   [
     "passkey.noPrf",
@@ -204,11 +211,6 @@ const SHOWN: readonly Shown[] = [
     "passkey.providerUnsupported",
     { kind: "security-key", variant: "securityKey" },
     join(provider.cases.securityKey, providerTail.else),
-  ],
-  [
-    "passkey.providerUnsupported",
-    { kind: "manager", variant: "protonIos", provider: "Proton Pass", tail: "protonIos" },
-    join(provider.cases.protonIos, providerTail.cases.protonIos),
   ],
   [
     "passkey.providerUnsupported",
@@ -343,6 +345,10 @@ const PASSKEY_CODES = [
 describe("passkey refusal words", () => {
   it.each(SHOWN)("%s reads its words for %j", (code, data, words) => {
     expect(codeCopy({ code, data })).toBe(words)
+  })
+
+  it("asks a Proton Pass backup with no key for the app update the sign-up refusal asks for", () => {
+    expect(backupRefusals.noPrfProton.fix).toBe(noPrfTail.cases.protonApp)
   })
 
   it.each(BACKUP_PARTS)("a backup refusal for %j reads each part apart", (data, parts) => {

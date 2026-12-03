@@ -193,11 +193,11 @@ describe("the unsupported-provider refusal", () => {
     })
   })
 
-  it("tells Proton Pass's iPhone app apart, and the sheet's own option on a row that names it", () => {
+  it("gives Proton Pass's iPhone app the refusal it gets elsewhere, and tells the sheet's own option apart on a row that names it", () => {
     const proton = { kind: "manager", provider: PROTON_PASS }
     expect(
       providerUnsupported("manager", { providerName: PROTON_PASS, userAgent: iphone }).data,
-    ).toEqual({ ...proton, variant: "protonIos", tail: "protonIos" })
+    ).toEqual({ ...proton, tail: "managersOrKey" })
     expect(
       providerUnsupported("manager", { providerName: PROTON_PASS, userAgent: android }).data,
     ).toEqual({ ...proton, tail: "managersOrKey" })
@@ -304,10 +304,7 @@ describe("the backup refusal", () => {
     const sheets = [
       [backupRefused("provider", named), "provider"],
       [backupRefused("provider", { ...named, overQr: true }), "providerOverQr"],
-      [
-        backupRefused("provider", { providerName: PROTON_PASS, userAgent: iphone }),
-        "providerProtonIos",
-      ],
+      [backupRefused("provider", { providerName: PROTON_PASS, userAgent: iphone }), "provider"],
       [backupRefused("provider", { providerName: PROTON_PASS, userAgent: android }), "provider"],
       [backupRefused("no-prf", named), "noPrf"],
       [
@@ -330,6 +327,11 @@ describe("the backup refusal", () => {
     for (const [refusal, variant] of sheets) {
       expect(refusal).toMatchObject({ code: "passkey.backupRefused", data: { variant } })
     }
+  })
+
+  it("asks a Proton Pass backup with no key for the app update the sign-up refusal asks for", () => {
+    expect(backupRefused("no-prf", { providerName: PROTON_PASS }).data?.variant).toBe("noPrfProton")
+    expect(noPrf({ manager: "proton" }).data).toEqual({ manager: "proton", tail: "protonApp" })
   })
 
   it("carries its kind, and the provider that answered when there is one", () => {

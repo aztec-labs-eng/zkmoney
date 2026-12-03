@@ -673,7 +673,11 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
   }
   const rows = [
     ["Edge on Windows 11", windows(edge), { tail: "local", managers: "1password,proton" }],
-    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), { tail: "phone" }],
+    [
+      "Firefox on Windows",
+      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+      { tail: "local", managers: "1password,proton" },
+    ],
   ] as const
 
   describe.each(rows)("%s", (_, ua, others) => {
@@ -894,25 +898,13 @@ describe("Proton Pass at creation", () => {
     const proton = (extra: Parameters<typeof create>[2] = {}, fake: FakeCeremonyOptions = {}) =>
       create("phone", { route: "local", aaguid: PROTON_PASS_AAGUID, ...fake }, extra)
 
-    it("binds on every OS the browser names but iOS", async () => {
-      for (const userAgent of [android, mac]) {
+    it("binds on every OS the browser names", async () => {
+      for (const userAgent of [android, iphone, mac]) {
         const { ceremony, run } = proton({ userAgent })
         const result = await run
         expect(result).toMatchObject({ slot: "second", securityKey: false, backupEligible: true })
         expect(ceremony.creates[0]!.extensionAllowed).toBeUndefined()
       }
-    })
-
-    it("is refused on an iPhone, before any follow-up, with copy about its app", async () => {
-      const { ceremony, run } = proton({ userAgent: iphone }, { prfAtCreate: false })
-      await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toHaveProperty("data", {
-        kind: "manager",
-        provider: PROTON_PASS,
-        variant: "protonIos",
-        tail: "protonIos",
-      })
-      expect(ceremony.assertRequests).toHaveLength(0)
     })
 
     it("is refused when the browser does not say which OS it runs", async () => {
@@ -934,7 +926,7 @@ describe("Proton Pass at creation", () => {
     it("keeps the key-material gate, naming Proton Pass with the phone route's tail", async () => {
       const { run } = proton({ userAgent: android }, { prfAtCreate: false, prfAtAssert: false })
       await expect(run).rejects.toMatchObject({ code: "passkey.noPrf" })
-      await expect(run).rejects.toHaveProperty("data", { manager: "proton" })
+      await expect(run).rejects.toHaveProperty("data", { manager: "proton", tail: "protonApp" })
     })
   })
 })

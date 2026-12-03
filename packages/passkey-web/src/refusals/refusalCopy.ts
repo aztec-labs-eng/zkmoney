@@ -356,8 +356,9 @@ export const SIGN_UP_SHEET_COPY = {
     warning: {
       label: "About Proton Pass",
       note:
-        "Your passkey works on this computer through Proton Pass's extension, and on an Android " +
-        "phone with Proton Pass. It can't open your wallet on an iPhone.",
+        // Proposed copy, pending review.
+        "Your passkey works on this computer through Proton Pass's extension, and on your phone " +
+        "with the Proton Pass app. On an iPhone, update the app to version 1.23 or later.",
     },
   },
   /** Over the running button while a script zk.money cannot use answers the page's creation. */

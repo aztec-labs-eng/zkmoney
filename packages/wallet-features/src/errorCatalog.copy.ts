@@ -397,6 +397,11 @@ export const links = {
 /** The button a code whose `retry` is `reload` offers. */
 export const reload = "Reload page"
 
+/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
+// Proposed copy, pending review.
+const PROTON_APP_UPDATE =
+  "Update the Proton Pass app, then try again, or pick a different passkey provider."
+
 /** How the laptop's own route ends a refusal: the managers its retry names, or the phone. */
 const localTails = {
   local: "Try again and choose {managers}, or use your phone instead.",
@@ -410,9 +415,9 @@ const advice = {
     // Bitwarden's excluded domains match the exact host, so the line names the page's own.
     bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
     samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
-    // Proposed copy, pending review.
+    // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
     signInOnIos:
-      "If this passkey is saved in Proton Pass, it can't open the wallet on an iPhone or iPad. Sign in on the computer or Android phone that made it.",
+      "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",
   },
   else: "",
 } as const
@@ -508,7 +513,7 @@ export const passkey = {
     },
     {
       by: "tail",
-      cases: localTails,
+      cases: { ...localTails, protonApp: PROTON_APP_UPDATE },
       else: "Try again and pick a different passkey manager in the browser's prompt.",
     },
     advice,
@@ -519,9 +524,6 @@ export const passkey = {
       cases: {
         securityKey:
           "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today.",
-        // Proposed copy, pending review.
-        protonIos:
-          "Proton Pass's iPhone app can't protect a wallet: it doesn't return the key a wallet needs.",
         // Proposed copy, pending review. The row names Proton Pass, but another option was picked.
         protonSheet:
           "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there.",
@@ -534,8 +536,6 @@ export const passkey = {
         ...localTails,
         managersOrKey:
           "Try again with iCloud Keychain, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key.",
-        protonIos:
-          "Try again with iCloud Keychain or 1Password. If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
       },
       else: "Try again with iCloud Keychain, Google Password Manager, or 1Password.",
     },
@@ -597,11 +597,6 @@ const WINDOWS_CLEANUP =
  * the designer's. Proposed copy, pending review: the others' split into title and fix.
  */
 export const backupRefusals = {
-  providerProtonIos: {
-    title: "Proton Pass's iPhone app can't make a backup passkey",
-    fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-    cleanup: "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
-  },
   providerOverQr: {
     title: "{provider} can't hold a backup passkey from a phone over QR",
     fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
@@ -624,6 +619,10 @@ export const backupRefusals = {
   noPrf: {
     title: "{provider} can't make a backup passkey on this device",
     fix: "Try again with a different passkey manager, or a security key.",
+  },
+  noPrfProton: {
+    title: "{provider} can't make a backup passkey on this device",
+    fix: PROTON_APP_UPDATE,
   },
   keyNoPrf: {
     title: "Your security key can't hold a backup",

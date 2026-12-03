@@ -108,7 +108,7 @@ describe("backupProviderAllowed", () => {
 
   const SHIPPED: [string, readonly string[], readonly OsFamily[]][] = [
     ["Windows Hello", WINDOWS_HELLO_IDS, ["windows"]],
-    ["Proton Pass", [PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
+    ["Proton Pass", [PROTON_PASS], OS_FAMILIES],
     ["Samsung Pass", [SAMSUNG_PASS], ["android"]],
   ]
   it.each(SHIPPED)(
@@ -292,12 +292,12 @@ describe("backupRefused", () => {
       ...(platformVersion ? { userAgentData: { platform: "Windows", platformVersion } } : {}),
     })
 
-  it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
+  it("gives Proton Pass on an iPhone the refusal it gets elsewhere", () => {
     const proton = (userAgent?: ReturnType<typeof parseUserAgent>) =>
       backupRefused("provider", { providerName: PROTON_PASS_NAME, userAgent }).data
     const elsewhere = proton()
     expect(elsewhere).toEqual({ kind: "provider", variant: "provider", provider: PROTON_PASS_NAME })
-    expect(proton(iphone)).toEqual({ ...elsewhere, variant: "providerProtonIos" })
+    expect(proton(iphone)).toEqual(elsewhere)
     expect(proton(windows())).toEqual(elsewhere)
   })
 

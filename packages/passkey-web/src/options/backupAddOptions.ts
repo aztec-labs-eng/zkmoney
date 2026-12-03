@@ -106,7 +106,8 @@ export function backupAddOptionsFor(input: BackupAddOptionsInput): BackupAddOpti
     advice: lines(extension !== "1password" && script && PHONE_STEPS_COPY.local.extension),
     ...(phone === undefined && { managersLink: own.managersLink }),
   })
-  if (protonKept) {
+  // A backup in the sign-up passkey's own manager is refused.
+  if (protonKept && signUpProvider !== "proton_pass") {
     options.push({
       id: "proton",
       label: own.proton.label,

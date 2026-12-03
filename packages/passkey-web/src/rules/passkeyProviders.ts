@@ -115,6 +115,8 @@ const PROVIDERS: Readonly<Record<string, { name: string; slug: PasskeyProvider }
   "531126d6-e717-415c-9320-3d9aa6981239": { name: "Dashlane", slug: "dashlane" },
   [PROTON_PASS_AAGUID]: { name: PROTON_PASS, slug: "proton_pass" },
   [SAMSUNG_PASS_AAGUID]: { name: "Samsung Pass", slug: "samsung_pass" },
+  // Windows' synced provider, a plugin beside Windows Hello: named, not admitted.
+  "d3452668-01fd-4c12-926c-83a4204853aa": { name: "Microsoft Password Manager", slug: "other" },
 }
 
 /**
@@ -302,10 +304,9 @@ export function localProviderVerdict(
  * Where Proton Pass may make the wallet's first passkey, beside `providerAllowed`, whose id-only
  * check cannot say it. On a laptop, only the sheet's Proton Pass pick (`extensionAllowed`) on a row
  * that names it: the whole row is handed down for every local pick, and the extension answers that
- * pick alone. On a phone, the device's own Proton Pass on every known OS but iOS, whose app returns
- * no key material. Never over QR, and never on a build that withdraws it. The backup table admits
- * an unknown OS; a first passkey does not, since nothing downstream can catch a wrong binding
- * before the account exists.
+ * pick alone. On a phone, the device's own Proton Pass on every known OS. Never over QR, and never
+ * on a build that withdraws it. The backup table admits an unknown OS; a first passkey does not,
+ * since nothing downstream can catch a wrong binding before the account exists.
  */
 export function protonPassAdmitted(input: {
   posture: DevicePosture
@@ -319,5 +320,5 @@ export function protonPassAdmitted(input: {
   if (posture === "laptop") {
     return extensionAllowed === true && (localManagers?.includes("proton") ?? false)
   }
-  return osFamily !== undefined && osFamily !== "unknown" && osFamily !== "ios"
+  return osFamily !== undefined && osFamily !== "unknown"
 }
