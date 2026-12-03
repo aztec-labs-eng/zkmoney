@@ -54,6 +54,8 @@ export type RegistrationEvent =
   | { type: "fundingSubmitted" | "sweepSubmitted"; tx: SubmittedTx }
   /** That transaction's receipt shows it did not land. */
   | { type: "submissionFailed"; txHash: Hex }
+  /** The saved funding transfer landed and the address shows its funds: it holds nothing back. */
+  | { type: "fundingLanded"; txHash: Hex }
   /** A refund off the address; `entry` is the wallet entry it bought, when it bought one. */
   | {
       type: "refunded"
@@ -207,6 +209,9 @@ function next(
       return { ...record, submittedFunding: event.tx }
     case "sweepSubmitted":
       return { ...record, submittedSweep: event.tx }
+    case "fundingLanded":
+      if (record.submittedFunding?.txHash !== event.txHash) return undefined
+      return { ...record, submittedFunding: undefined }
     case "submissionFailed": {
       const funding = record.submittedFunding?.txHash === event.txHash
       const sweep = record.submittedSweep?.txHash === event.txHash

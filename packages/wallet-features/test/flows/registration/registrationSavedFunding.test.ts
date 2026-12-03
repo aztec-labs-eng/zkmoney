@@ -1,6 +1,7 @@
 /**
  * The saved-funding Task: a transfer an earlier build saved is cleared once the chain shows it never
- * lands, and kept while it may, so Home's sheet holds new funding until then. Nothing saved, no L1.
+ * lands, or once it landed and the rail sees funds at the address, and kept until then, so Home's
+ * sheet holds new funding meanwhile. Nothing saved, no L1.
  */
 import { afterEach, expect, it } from "vitest"
 import { TransactionReceiptNotFoundError, type Hex } from "viem"
@@ -11,6 +12,7 @@ import {
   memoryBackend,
   openDatabase,
   registrationId,
+  sipaDepositId,
   startRuntime,
   type PendingRegistrationRecord,
   type Runtime,
@@ -43,6 +45,8 @@ const saved = { txHash: TX, at: NOW, from: record.account as Hex, nonce: 3 }
 interface Chain {
   receipt?: "success" | "reverted"
   confirmed: number
+  /** What the rail last saw the address hold, raw units; unset while it holds no record of it. */
+  held?: string
 }
 
 const ended: Runtime[] = []
@@ -55,16 +59,29 @@ async function savedFunding(over: Partial<PendingRegistrationRecord>, chain: Cha
   const now = () => NOW
   const deposits = createSipaDeposits({ db, account: true, now })
   const registrations = createRegistrations({ db, legacy: root, deposits, account: true, now })
-  await db.write(async (w) =>
+  await db.write(async (w) => {
     w.put(
       "acct/registrations/" + registrationId(record.sipaAddress),
       encodeRecord({ ...record, ...over }),
-    ),
-  )
+    )
+    if (chain.held !== undefined)
+      w.put(
+        "acct/sipaDeposits/" + sipaDepositId(record.sipaAddress),
+        encodeRecord({
+          sipaAddress: record.sipaAddress,
+          phase: "resolved",
+          networkId: "0xnet",
+          amount: "0",
+          startTime: 1,
+          heldBalance: chain.held,
+        }),
+      )
+  })
   await Promise.all([registrations.ready, deposits.ready])
   const reads = { count: 0 }
   const task = registrationSavedFunding({
     registrations,
+    sipaDeposits: deposits,
     now,
     l1Client: () =>
       ({
@@ -101,9 +118,19 @@ it.each<[string, Chain, boolean]>([
   ["that reverted is cleared", { receipt: "reverted", confirmed: 4 }, true],
   ["still pending, its sender's nonce not yet past it, is kept", { confirmed: 3 }, false],
   [
-    "that landed is kept: the address's funds end the hold",
+    "that landed is kept while the rail sees nothing at the address",
     { receipt: "success", confirmed: 4 },
     false,
+  ],
+  [
+    "that landed is kept while the rail sees the address empty",
+    { receipt: "success", confirmed: 4, held: "0" },
+    false,
+  ],
+  [
+    "that landed is cleared once the rail sees funds at the address, even short of the ask",
+    { receipt: "success", confirmed: 4, held: "1" },
+    true,
   ],
 ])("a saved transfer %s", async (_, chain, cleared) => {
   const r = await savedFunding({ submittedFunding: saved }, chain)
