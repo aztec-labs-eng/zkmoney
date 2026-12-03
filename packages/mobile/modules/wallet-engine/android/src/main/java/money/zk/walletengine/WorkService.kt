@@ -84,6 +84,8 @@ class WorkService : Service() {
         ticks.postDelayed(this, CREEP_MS)
       }
     }
+    /** Whether the notification apart from the service's says the payment stalled. */
+    private var saidStalled = false
 
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
@@ -107,8 +109,11 @@ class WorkService : Service() {
       running?.let { running = null; it.stopSelf() }
     }
 
-    /** Says `next` in the notification from now on, or nothing once it is null. */
-    fun describe(next: Words?) {
+    /**
+     * Says `next` in the notification from now on, or nothing once it is null. A payment the app no
+     * longer describes, with no outcome, takes the notification that said it stalled with it.
+     */
+    fun describe(context: Context, next: Words?) {
       if (words == null && next != null) {
         since = System.currentTimeMillis()
         bar = WorkBar(next.bar)
@@ -116,7 +121,15 @@ class WorkService : Service() {
         ticks.postDelayed(creep, CREEP_MS)
       }
       words = next
-      if (next == null) forget() else bar?.show(next.done, next.waiting)
+      if (next != null) {
+        bar?.show(next.done, next.waiting)
+      } else {
+        forget()
+        if (saidStalled) {
+          saidStalled = false
+          NotificationManagerCompat.from(context).cancel(OUTCOME)
+        }
+      }
       refresh()
     }
 
@@ -144,6 +157,7 @@ class WorkService : Service() {
       val ending = barOf(last)
       words = null
       forget()
+      saidStalled = false
       val notifications = NotificationManagerCompat.from(context)
       // In front, the app says how it ended, and a notification that said it stalled goes.
       if (!away) return notifications.cancel(OUTCOME)
@@ -152,12 +166,25 @@ class WorkService : Service() {
     }
 
     /**
+     * Whether Android shows the payment's notification: the app may post notifications, and the
+     * person left its channel on.
+     */
+    fun canNotify(context: Context): Boolean {
+      val notifications = NotificationManagerCompat.from(context)
+      return notifications.areNotificationsEnabled() && !channelOff(notifications)
+    }
+
+    private fun channelOff(notifications: NotificationManagerCompat) =
+      notifications.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /**
      * Asks the person to let the app post notifications while Android still lets the app ask, from
-     * Android 13 until they refused twice. Otherwise opens the app's notification settings, where
-     * only the person turns them on or off.
+     * Android 13 until they refused twice. Otherwise opens the app's notification settings, or its
+     * channel's when only the channel is off, where only the person turns them on or off.
      */
     fun changeNotifying(activity: Activity) {
-      val allowed = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+      val notifications = NotificationManagerCompat.from(activity)
+      val allowed = notifications.areNotificationsEnabled()
       if (!allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         val mayAsk = !preferences.getBoolean(ASKED_TO_NOTIFY, false) ||
@@ -168,9 +195,12 @@ class WorkService : Service() {
           return
         }
       }
-      activity.startActivity(
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName),
-      )
+      val settings = if (allowed && channelOff(notifications)) {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+      } else {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+      }
+      activity.startActivity(settings.putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
     }
 
     /**
@@ -304,7 +334,12 @@ class WorkService : Service() {
     over = true
     Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
     // Nothing updates the payment's words once the service goes, so they say to open the app.
-    words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, barOf(left), null) } }
+    words?.let { left ->
+      left.stalled?.let {
+        aside(this, left, it, AMBER, barOf(left), null)
+        saidStalled = true
+      }
+    }
     if (running === this) running = null
     stopSelf()
     timedOut()

@@ -53,7 +53,7 @@ export function liveNotificationCopy(
         : payment.kind === "createPaylink"
         ? fill(copy.creating, { amount })
         : copy.liveNotification.title[payment.kind],
-    subtitle: copy.liveNotification.step[sheetBeat(payment)],
+    subtitle: copy.beat[sheetBeat(payment)],
     kind: payment.kind,
     done: sent ? AWAY.length : Math.max(0, AWAY.indexOf(step as PaymentRunningStep)),
     total: AWAY.length,

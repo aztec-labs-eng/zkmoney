@@ -25,6 +25,10 @@ final class AppLifecycle {
   /// How long the page may take to answer while the app is away before the Live Activities say to
   /// open the app.
   static let pageSilence: Duration = .seconds(15)
+  /// How long the app keeps running once the work it described ended while it is away, so the app's
+  /// own Live Activity says how in the Dynamic Island before it ends (`ENDED_HELD_MS` in
+  /// src/logic/payment/paymentActivity.ts), not until the app next runs.
+  static let endedHeld: Duration = .seconds(6)
   /// The page's work, from its "start" to its "end".
   private var pageWork: Hold?
   /// The work the app described, held as a continued processing task too, until the app says it
@@ -80,17 +84,18 @@ final class AppLifecycle {
     startBackgroundTask()
   }
 
-  /// The continued processing task outlives it until the app says how the work ended, which comes
-  /// just after. A task the app says nothing more of ends as failed.
+  /// The work the app described outlives it until the app says how the work ended, which comes
+  /// just after. Work the app says nothing more of ends as failed, and with it the continued
+  /// processing task and the app's own Live Activity, which runs without the task too.
   func pageWorkEnded() {
     let away = UIApplication.shared.applicationState == .background
     BackgroundTask.log.notice("\(WorkLogCopy.pageWorkEnded(away: away), privacy: .public)")
     pageWork?.end()
     pageWork = nil
-    guard let ending = backgroundTask else { return }
+    guard let described = words else { return }
     Task { @MainActor [weak self] in
       try? await Task.sleep(nanoseconds: 10_000_000_000)
-      guard let self, self.backgroundTask === ending, self.pageWork == nil else { return }
+      guard let self, self.words == described, self.pageWork == nil else { return }
       self.describedWorkEnded(nil, succeeded: false)
     }
   }
@@ -169,11 +174,24 @@ final class AppLifecycle {
   /// and so does the app's own Live Activity.
   func describedWorkEnded(_ last: BackgroundTask.Words?, succeeded: Bool) {
     stopWatching()
-    if words != nil { onEnded(succeeded) }
+    if words != nil {
+      if UIApplication.shared.applicationState == .background { holdForEnd() }
+      onEnded(succeeded)
+    }
     words = nil
     backgroundTask?.end(succeeded: succeeded, saying: last)
     backgroundTask = nil
     askedForBackgroundTask = false
+  }
+
+  /// Holds background time for `endedHeld`, which the continued processing task and the page's work
+  /// no longer hold. Its expiry tells the page nothing: no work of the page's runs.
+  private func holdForEnd() {
+    let held = Hold(name: "zk.money ended work") {}
+    Task { @MainActor in
+      try? await Task.sleep(for: Self.endedHeld)
+      held.end()
+    }
   }
 
   /// Asks iOS, once per piece of work the app describes, to hold the page's work as a continued

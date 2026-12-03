@@ -12,6 +12,15 @@ export const copy = {
   now: "Now",
   /** Once the phone ended the app's background time while the payment ran. */
   paused: "It paused while zk.money was in the background, and goes on now that it's open.",
+  /** Each step, as the pay sheet, the claim sheet and the live notification say it. */
+  beat: {
+    /** While the page holds the payment until the last one is in a block. */
+    landing: "Waiting for your last payment to land…",
+    preparing: "Preparing transaction…",
+    passkey: "Confirm with your passkey",
+    proving: "Proving privately…",
+    sending: "Sending to the network…",
+  },
   /**
    * The Live Activity iOS shows, and the notification Android shows, while a payment runs and the
    * person is away from the app: the work and its step. A send's title is `sending` instead, and a
@@ -32,13 +41,5 @@ export const copy = {
      * on iOS when nothing followed the proof, on Android when its notification's time ran out.
      */
     stalled: "Open zk.money to finish",
-    /** As the pay sheet says each step. */
-    step: {
-      landing: "Waiting for your last payment to land…",
-      preparing: "Preparing transaction…",
-      passkey: "Confirm with your passkey",
-      proving: "Proving privately…",
-      sending: "Sending to the network…",
-    },
   },
 }
