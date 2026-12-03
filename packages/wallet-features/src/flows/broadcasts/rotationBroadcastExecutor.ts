@@ -15,7 +15,7 @@ import {
   devicePasskeyFacts,
   rotationRecoveryEntries,
   BROADCAST_WAIT_MS,
-  broadcastDeferredError,
+  broadcastDeferral,
   WalletError,
   isFailedSubmission,
   persistedRotation,
@@ -26,6 +26,7 @@ import {
   RotationStrippedError,
   type BackupRotationRecord,
   type BackupRotations,
+  type BroadcastDeferral,
   type BroadcastExecutor,
   type BroadcastJobOf,
   type Session,
@@ -102,11 +103,12 @@ async function recordOf(
   rotations: BackupRotations,
   job: BroadcastJobOf<"rotation">,
   now: () => number,
-): Promise<BackupRotationRecord | null> {
+): Promise<BackupRotationRecord | null | BroadcastDeferral> {
   const record = await rotations.get(job.source.owner).catch((err: unknown) => {
-    if (rotations.view.get().failed) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS)
+    if (rotations.view.get().failed) return broadcastDeferral(now() + BROADCAST_WAIT_MS)
     throw err
   })
+  if (record && "deferred" in record) return record
   return record?.rotation?.sipa.toLowerCase() === job.address ? record : null
 }
 
@@ -153,16 +155,19 @@ export function rotationExecutor(
   return {
     landed: async (job) => {
       const record = await recordOf(store(), job, now)
-      return record ? publishLanded(record, job.republishSince ?? 0) : false
+      return record && !("deferred" in record)
+        ? publishLanded(record, job.republishSince ?? 0)
+        : false
     },
     send: async (job, attempt) => {
       const record = await recordOf(store(), job, now)
+      if (record && "deferred" in record) return record
       if (!record?.plan) throw ended()
       // The flow gives a funded, unswept address up at this count; nothing more is proved for it.
       if ((record.publish?.count ?? 0) >= PUBLISH_BOUND) throw ended()
       const rotation = signedRotation(record)
       const keys = await unlockedSessionKeys(session, wallet)
-      if (!keys) throw broadcastDeferredError(now() + BROADCAST_WAIT_MS, "unlock")
+      if (!keys) return broadcastDeferral(now() + BROADCAST_WAIT_MS, "unlock")
       const { config, chain } = session.page
 
       const contractService = await session.contractService.ready()
@@ -244,6 +249,7 @@ export function rotationExecutor(
     // broadcast in a block records nothing, and the scheduler asks the chain again.
     onLanded: async (job, txHash) => {
       const record = await recordOf(store(), job, now)
+      if (record && "deferred" in record) return record
       if (!record || !txHash) return
       const receipt = await wallet.node.getTxReceipt(TxHash.fromString(txHash))
       if (receipt.blockNumber === undefined || isFailedSubmission(receipt))
