@@ -181,6 +181,19 @@ test("a newer link of another kind closes the claim sheet, and the phone keeps t
   assert.equal(app.held(), "https://staging.zk.money/r#b")
 })
 
+test("a link of another kind leaves a claim Wallet carries running", async () => {
+  const app = phone({ loaded: true })
+  const { links, dropped } = claims()
+  followOpenedLinks(app.engine, links, app.native)
+  app.link("https://staging.zk.money/p#a")
+  await settle()
+  links.carry("1:https://staging.zk.money/p#a")
+  app.link("https://staging.zk.money/r#b")
+  await settle()
+  assert.equal(links.get()?.id, "1:https://staging.zk.money/p#a")
+  assert.deepEqual(dropped, [])
+})
+
 test("a reloaded page gets the open paylink again, and the phone keeps holding it", async () => {
   const app = phone({ loaded: true })
   const { links, dropped } = claims()
