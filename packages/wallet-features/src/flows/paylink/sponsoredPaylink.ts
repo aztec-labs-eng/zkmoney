@@ -772,8 +772,9 @@ async function createSponsoredLinkFlow(
   const decimals = tokenDecimalsForNetwork(network)
   const { atomic: amount, human } = parseEscrowAmount(amountDisplay, decimals)
   const stores = deps.session
+  const sponsorRead = deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
   const [sponsor, voucherRail, masterSecret, chainSeconds, token] = await Promise.all([
-    deps.session.page.sponsors.context(deps, RAIL_REGISTERED),
+    sponsorRead,
     // A link matters more than the gift riding it: a voucher rail that has rolled away or cannot
     // be read since the review sheet asked costs the recipient a cash-out, not the creator their
     // link.
@@ -783,7 +784,9 @@ async function createSponsoredLinkFlow(
     // both shorten the grace period the creator is promised.
     latestChainSeconds(deps.wallet.node),
     linkToken(deps, { atomic: amount, human }),
-    redeemPendingDeposits(deps.session, deps),
+    // The sponsor read syncs the PXE. Before that sync, `store_deposit` can miss a parked deposit,
+    // and the create then has no funds behind it.
+    sponsorRead.then(() => redeemPendingDeposits(deps.session, deps)),
   ])
   // A locked session would derive random secrets, and the signing ceremony that unlocks it runs
   // too late to help. Fail before any funds move.
