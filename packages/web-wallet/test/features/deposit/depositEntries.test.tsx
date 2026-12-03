@@ -24,18 +24,9 @@ vi.stubGlobal(
   },
 )
 
-// Receive reads the shell's Scan entry point; the shell itself is mobileShell's.
-vi.mock("../../../src/ui/shell/AppShell/AppShell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/ui/shell/AppShell/AppShell")>()),
-  useShellActions: () => ({
-    openReceive: () => {},
-    openScanner: () => {},
-    scannerAvailable: false,
-  }),
-}))
-
 const { openTestSession } = await import("../../support/session")
 const { ReceiveScreen } = await import("../../../src/ui/receive/ReceiveScreen/ReceiveScreen")
+const { ShellActionsContext } = await import("../../../src/ui/shell/AppShell/AppShell")
 const { ContactDetailScreen } = await import(
   "../../../src/ui/activity/ContactDetailScreen/ContactDetailScreen"
 )
@@ -107,7 +98,16 @@ async function opensHomeSheet(press: () => HTMLElement | null | undefined) {
 
 describe("the ways into the deposit, over an unfunded registration", () => {
   it("Receive's not-yet-active code opens Home's deposit sheet", async () => {
-    await render("/receive", "/receive", <ReceiveScreen />)
+    await render(
+      "/receive",
+      "/receive",
+      // Receive reads the shell's Scan entry point; the shell itself is mobileShell's.
+      <ShellActionsContext.Provider
+        value={{ openReceive: () => {}, openScanner: () => {}, scannerAvailable: false }}
+      >
+        <ReceiveScreen />
+      </ShellActionsContext.Provider>,
+    )
     await opensHomeSheet(() => container.querySelector<HTMLElement>(".ww-receive__qr--empty"))
   })
 

@@ -150,12 +150,13 @@ const ACTIVATION_GATED: ReadonlySet<string> = new Set([REQUESTS_PATH])
 const NAV_ACTIONS: Record<string, WalletAction> = { [REQUESTS_PATH]: "requests" }
 
 type ShellAction = (event?: { currentTarget: HTMLElement }) => void
-type ShellActions = {
+export type ShellActions = {
   openReceive: ShellAction
   openScanner: ShellAction
   scannerAvailable: boolean
 }
-const ShellActionsContext = createContext<ShellActions | null>(null)
+/** The shell's Receive and Scan entry points; a screen rendered alone takes them from a test's fake. */
+export const ShellActionsContext = createContext<ShellActions | null>(null)
 
 /** Page headers use the same Receive and Scan entry points as the shell. */
 export function useShellActions(): ShellActions {
