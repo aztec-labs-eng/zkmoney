@@ -20,8 +20,8 @@ import { space } from "./tokens"
  * The sheet on Android: Material's modal bottom sheet, which rises with the keyboard. A sheet
  * without `onClose` takes no swipe, back press or tap outside. Its head's back and close stay at its
  * top while the rest scrolls. A `full` sheet holds content as tall as the screen allows, so the
- * sheet reaches the top of the screen, and Material keeps its drag handle and content below the
- * status bar.
+ * sheet rises to the status bar. It stops a point short of it: Material takes no drag on the content
+ * of a sheet that reaches the top of the screen, only on its drag handle.
  */
 export function Sheet({ children, onClose, full }: SheetProps) {
   const { color } = usePalette()
@@ -54,7 +54,7 @@ export function Sheet({ children, onClose, full }: SheetProps) {
         )}
         <RNHostView matchContents={{ vertical: true }}>
           <Animated.ScrollView
-            style={full ? { height: maxHeight } : { maxHeight }}
+            style={full ? { height: maxHeight - 1 } : { maxHeight }}
             keyboardShouldPersistTaps="handled"
             onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
               useNativeDriver: true,
