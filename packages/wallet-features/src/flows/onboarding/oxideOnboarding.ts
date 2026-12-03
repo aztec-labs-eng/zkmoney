@@ -65,7 +65,6 @@ import {
   registrationSessionDeps,
   restoreRecordedRegistration,
   within,
-  type OxideRegistrationSessionDeps,
 } from "@obsidion/front-core/headless"
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
@@ -632,7 +631,6 @@ export function claimTag(
   ticket: TicketSignupStash | null = null,
   linkDeposit?: LinkDeposit,
   route?: RegistrationRoute,
-  startWith?: OxideRegistrationSessionDeps["startWith"],
 ): Promise<ClaimTagOutcome> {
   const deps: ClaimDeps = {
     rules,
@@ -654,7 +652,7 @@ export function claimTag(
     withdrawalFee: () => activeWithdrawalFee(session.page.chain),
   }
   const request = { handle, keys, onStage, requireEarnedQuote, refundedRecord, replacedRecord }
-  return claimWith(deps, { ...request, ticket, linkDeposit, route, startWith })
+  return claimWith(deps, { ...request, ticket, linkDeposit, route })
 }
 
 /** A claim on a chosen name over the registration still owed its deposit, under the build's asks. */

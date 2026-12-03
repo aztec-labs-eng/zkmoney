@@ -21,8 +21,8 @@ export default {
   // Proposed copy, pending review: the backup row before a backup exists, and its button.
   backupMissing: "Not added",
   addBackup: "Add backup",
-  // Proposed copy, pending review: the backup row once the deposit address was shown, when a
-  // backup waits for the account to be active.
+  // Proposed copy, pending review: the backup row after the claim, when a backup waits for the
+  // account to be active.
   backupLater: "You can add one once your account is active.",
   // Proposed copy, pending review: the backup was made for a tag the account no longer claims, so a
   // new device can't find the wallet by it; before the claim, Add backup makes it again.

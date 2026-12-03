@@ -15,7 +15,6 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import {
   openRegistration,
   registrationTagConfirmed,
-  type OpenRegistration,
   type OpenRegistrationReads,
 } from "./openRegistration"
 import { hasCustody } from "../../registration/admission"
@@ -35,14 +34,6 @@ export type ChosenNameClaim = (
   route: RegistrationRoute,
 ) => ClaimOver
 
-/** The open record a new claim may replace: its deposit is owed, and nothing holds funds there. */
-export function replaceableRecord(
-  open: OpenRegistration | null,
-): PendingRegistrationRecord | undefined {
-  if (!open?.stage || open.record.phase !== "awaiting_deposit") return undefined
-  return depositOwed(open.stage) && !hasCustody(open.record) ? open.record : undefined
-}
-
 /** Replaces the registration still owed its deposit with a claim on `tag`, at a new address. */
 export async function chooseOwnName(
   session: OpenRegistrationReads &
@@ -59,13 +50,20 @@ export async function chooseOwnName(
   const burns = await session.withdrawals.all()
   const open = openRegistration(session, burns)
   const identity = session.identity.get().value
-  const record = replaceableRecord(open)
-  if (!identity || !record) throw new WalletError("registration.nameLocked")
-  if (registrationTagConfirmed(session, record, burns)) {
+  if (
+    !open?.stage ||
+    !identity ||
+    open.record.phase !== "awaiting_deposit" ||
+    !depositOwed(open.stage) ||
+    hasCustody(open.record)
+  ) {
+    throw new WalletError("registration.nameLocked")
+  }
+  if (registrationTagConfirmed(session, open.record, burns)) {
     throw new WalletError("registration.nameConfirmed")
   }
   const keys = await collectOnboardingKeys(session, account)
-  await claim(tag, keys, record)
+  await claim(tag, keys, open.record)
   await session.page.platform.session.saveIdentity(
     session.page,
     { ...identity, handle: tag, pending: true },

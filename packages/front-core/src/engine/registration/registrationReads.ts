@@ -7,7 +7,7 @@
 import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { Address, Hex } from "viem"
 import { matchWireNameHash } from "../../core/services/wireDomain"
-import type { RegistrationClose, StartWith } from "../../oxide/oxideRegistration"
+import type { RegistrationClose } from "../../oxide/oxideRegistration"
 import { stageIdentity, type WalletIdentity } from "../account/identity"
 import { l1PublicClient, type PageChainConfig } from "../page/pageChain"
 import type { Session } from "../session/session"
@@ -100,21 +100,6 @@ export async function closeRegistration(
       stageIdentity(w, namespace.prefix, null)
   })
 }
-
-/**
- * Starts a record whose account moved to another L2 address, and moves the identity there in the
- * same write: the open registration is the record the identity's address names, so neither is
- * ever seen without the other. The caller hears none of the start's changes: the record it replaces
- * already reported its address.
- */
-export const startMovingIdentity =
-  (session: Pick<Session, "namespace" | "database">, identity: WalletIdentity): StartWith =>
-  (start) =>
-    session.database.write(async (w) => {
-      const record = await start(w.scoped(session.namespace.prefix))
-      stageIdentity(w, session.namespace.prefix, { ...identity, address: record.l2Address })
-      return record
-    })
 
 /**
  * The NameClaim cache write for a session that saw confirmation itself — a precheck that found the

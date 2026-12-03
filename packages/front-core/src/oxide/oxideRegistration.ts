@@ -70,7 +70,6 @@ import { signAccountDigest, type AccountPasskey } from "./accountSignature"
 import type { SipaOrigin } from "../engine/deposits/sipaDeposits"
 import { WalletError, bestEffort, toFailure, type Failure } from "../engine/errors"
 import type { Turn } from "../engine/store/turns"
-import type { Write } from "../engine/store/database"
 import { logger } from "../utils/logger"
 import { registrationRecoveryEntries } from "../engine/recovery/accountRecovery"
 
@@ -403,11 +402,6 @@ async function recordHoldsL2Address(
 /** The registrations the session and the tick drive. */
 export type RegistrationRecords = Pick<RegistrationStore, "view" | "get" | "apply" | "start">
 
-/** Runs a record's start, given the write it joins, in a write of the caller's. */
-export type StartWith = (
-  start: (w: Write) => Promise<PendingRegistrationRecord>,
-) => Promise<PendingRegistrationRecord>
-
 /** A close that loses the name, or settles it. */
 export type RegistrationClose = Extract<RegistrationEvent, { type: "closed" | "replaced" }>
 
@@ -501,8 +495,6 @@ export interface OxideRegistrationSessionDeps extends OxideRegistrationDeps {
   refundedEntry?: PendingRegistrationRecord["refundedEntry"]
   /** Written with the record at its checkpoint: the address this session replaces. */
   replaced?: PendingRegistrationRecord["replaced"]
-  /** Runs the record's checkpoint inside the caller's write, so the caller's own writes commit with it. */
-  startWith?: StartWith
   /** The terms the claim states, written with the record. */
   termsOf?: (claim: NameClaimResponse) => RegistrationTerms
   /** How the tag was got, written with the record. */
@@ -716,7 +708,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
   // deposit bookmarks and takes the renewed terms. The account's other open records close as
   // replaced, and stay recoverable. The install signs the record's passkeys, as the rebuild and the
   // sweep do, so a re-entry from another passkey's session cannot sign keys the record doesn't hold.
-  const event: Extract<RegistrationEvent, { type: "started" }> = {
+  const started = await registrations.start({
     type: "started",
     record: {
       account: oxideAccount,
@@ -736,10 +728,7 @@ async function sessionBody(deps: OxideRegistrationSessionDeps): Promise<OxideSes
     },
     ...(deps.termsOf ? { terms: deps.termsOf(claim) } : {}),
     ...(deps.route ? { route: deps.route } : {}),
-  }
-  const started = deps.startWith
-    ? await deps.startWith((w) => registrations.start(event, w))
-    : await registrations.start(event)
+  })
   const pinned = pinnedPasskey(started)
   // Re-derivable, so a failed write does not stop the registration.
   if (deps.persistStealthScalar)

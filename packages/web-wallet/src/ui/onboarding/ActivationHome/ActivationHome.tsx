@@ -54,10 +54,7 @@ import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
-import { selectBackupOverClaim } from "@obsidion/wallet-features/flows/onboarding/backupOverClaim"
-import { onboardingErrors } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
 import { backupPasskeySignupEnabled } from "../../../config/features"
-import { BackupPickStep } from "../steps/SignupBackup/BackupPickStep/BackupPickStep"
 
 /** The chosen-name claim under this build's asks. */
 const claimName = claimChosenName(askRules)
@@ -550,7 +547,6 @@ export function ActivationHome() {
   )
   // The page's overlay holds its loader while the re-sign runs.
   const renewing = useStore(flow.state, (s) => s.renewing)
-  const backupSheet = useStore(flow.state, (s) => s.backup)
   const depositTokens = useDepositTokensRead(session, "registration")
   const device = useStore(session.device)
   // Unknown while the withdrawals load: Home waits rather than ask for a deposit already funded.
@@ -562,8 +558,6 @@ export function ActivationHome() {
     session.page.config.rpId,
     record.tag,
   )
-  const backupOffer =
-    backupPasskeySignupEnabled && !backup ? selectBackupOverClaim(open, confirmed) : undefined
   const pastUser = route === "past_user"
   const verifiedAccount = verified?.tag === record.tag ? verified.account : undefined
   const decimals = tokenDecimalsForNetwork(session.page.config.network)
@@ -598,8 +592,7 @@ export function ActivationHome() {
             backup={backup}
             tag={record.tag}
             staleFor={staleFor}
-            {...(backupOffer === "add" && { onAddBackup: flow.pickBackup })}
-            later={backupOffer === "later"}
+            later={backupPasskeySignupEnabled}
           />
         )
       }
@@ -644,22 +637,6 @@ export function ActivationHome() {
         <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
           <DepositScreen onClose={() => askDeposit(false)} />
         </ModalSteps>
-      )}
-      {backupSheet && root && (
-        <BackupPickStep
-          root={root}
-          tag={record.tag}
-          refused={backupSheet.refused}
-          {...(backupSheet.refusal && { refusal: backupSheet.refusal })}
-          {...(backupSheet.error !== undefined && {
-            error: onboardingErrors(session.page.platform).passkeyErrorMessage(backupSheet.error),
-          })}
-          busy={backupSheet.busy}
-          onAdd={(choice) => void flow.addBackup(choice)}
-          onBack={flow.closeBackup}
-          onChooseAgain={flow.chooseBackupAgain}
-          onClose={flow.closeBackup}
-        />
       )}
       {verifying && (
         <VerifyPastUserModal
