@@ -3,8 +3,8 @@
  *
  * Derivation check: `deriveClaimFpcGasBudgets` carries its own cross-checks and throws on any of:
  * `CLAIM_FPC_OVERHEAD_GAS` disagreeing with the kernel's metering constants or the measured table; a
- * fixed-shape model (authorize_intents, the registration gate, the SIPA notify, the publish_da
- * chunking) not reproducing its measured marginal to the gas; a worst-case spend budget failing to
+ * fixed-shape model (authorize_intents, the registration gate, the SIPA notify, the noticeboard
+ * post, the publish_da chunking) not reproducing its measured marginal to the gas; a worst-case spend budget failing to
  * cover its measured shape. Fails when an aztec bump moves the metering constants, when Noir and TS drift
  * apart, or when the checked-in gas table goes stale — the fix is updating the model / re-measuring
  * (CLAIMFPC_GAS_REPORT=1, sdk fpc suites), never editing numbers. The ladder case pins the modeled
@@ -141,6 +141,17 @@ describe("ClaimFPC gas derivation", () => {
     expect(() => deriveClaimFpcGasBudgets(drifted)).toThrow(/overhead gas drift/)
   })
 
+  it("rejects a noticeboard post row its model does not reproduce", () => {
+    const row = "subscribe[registration,noticeboard.post]"
+    const measured = CLAIM_FPC_GAS_TABLE[row]!
+    try {
+      CLAIM_FPC_GAS_TABLE[row] = { ...measured, daGas: measured.daGas + 32 }
+      expect(() => deriveClaimFpcGasBudgets()).toThrow(/model drift for noticeboard\.post/)
+    } finally {
+      CLAIM_FPC_GAS_TABLE[row] = measured
+    }
+  })
+
   it("mirrors the vendored oxide token's spend ladder", () => {
     const src = readFileSync(OXIDE_TOKEN_MAIN, "utf8")
     const noirGlobal = (name: string): number => {
@@ -161,6 +172,7 @@ describe("ClaimFPC per-call inventory", () => {
     expect(claimFpcCallGas({ name: "authorize_intents" })).toEqual(budgets.mAuth)
     expect(claimFpcCallGas({ name: "notify_sipa_recipient" })).toEqual(budgets.mSipaNotify)
     expect(claimFpcCallGas({ name: "announce" })).toEqual(budgets.mLinkAnnounce)
+    expect(claimFpcCallGas({ name: "post" })).toEqual(budgets.mNoticeboardPost)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_2k" })).toEqual(budgets.mL1Operation)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_4k" })).toEqual(budgets.mL1Operation4k)
     expect(claimFpcCallGas({ name: "broadcast_l1_operation_pair_2k" })).toEqual(
@@ -282,6 +294,20 @@ describe("ClaimFPC flat batch caps", () => {
         inventory.l2Gas,
       )
     }
+  })
+
+  it("covers a registration broadcast that carries a full noticeboard post", () => {
+    const { mNoticeboardPost } = deriveClaimFpcGasBudgets()
+    const broadcast =
+      CLAIM_FPC_GAS_TABLE[
+        "subscribe[nameClaim,oxide_token.notify_sipa_recipient,broadcaster.broadcast_l1_operation_2k]"
+      ]!
+    expect(CLAIM_FPC_BATCH_CAPS.daGas).toBeGreaterThanOrEqual(
+      broadcast.daGas + mNoticeboardPost.daGas,
+    )
+    expect(CLAIM_FPC_BATCH_CAPS.l2Gas).toBeGreaterThanOrEqual(
+      broadcast.l2Gas + mNoticeboardPost.l2Gas,
+    )
   })
 
   it("leaves fee headroom the defaults would spend", () => {

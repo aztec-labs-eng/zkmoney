@@ -11,7 +11,7 @@ import { RelatedOriginPasskeyError, markPasskeyWritten } from "../refusals/passk
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
 import { type UserHandleProvenance, encodeUserHandle } from "./userHandle.js"
 import { isRpDomainSuffix } from "../rules/relyingParty.js"
-import { iosBelowFloor, parseUserAgent } from "../browser/userAgentInfo.js"
+import { currentUserAgentInfoSync, iosBelowFloor } from "../browser/userAgentInfo.js"
 import { authDataFromAttestation, p256FromAuthData, p256FromSpki } from "./attestation.js"
 import {
   type AuthenticatorDataFlags,
@@ -78,8 +78,6 @@ export type PasskeyCreateResult = BackupKeyCreation["created"] & {
   prfSecond?: Uint8Array
   authenticatorAttachment?: PasskeyAttachment
   /** Undefined when the response carried no readable authenticator data. */
-  backupEligible?: boolean
-  /** Undefined when the response carried no readable authenticator data. */
   userVerified?: boolean
   /** The id as attested, all zeros included; undefined without attested data. */
   attestedAaguid?: string
@@ -129,16 +127,33 @@ export interface PasskeyCeremony {
 }
 
 /**
+ * What an answer's PRF extension held: whether the creation says PRF is on, and the length in bytes
+ * of each slot that returned a result. Never the result itself.
+ */
+export type PasskeyPrfShape = {
+  /** Creation only: `prf.enabled` as the browser reported it. */
+  enabled?: boolean
+  first?: number
+  second?: number
+}
+
+/**
  * Coarse facts about an answered credential, read before it is decoded, so a credential that then
  * fails to decode is still described. Never an id, a key, a signature or PRF output.
  */
 export type PasskeyAnswerEvidence = {
   authenticatorAttachment?: PasskeyAttachment
   backupEligible?: boolean
+  /** The authenticator data's flags; absent when it did not parse. */
+  flags?: Omit<AuthenticatorDataFlags, "attestedCredentialData">
+  /** Absent when the extension results could not be read. */
+  prf?: PasskeyPrfShape
   /** Creation only: the AAGUID as attested, all zeros included; absent without attested data. */
   aaguid?: string
   /** Creation only. */
   transports?: readonly string[]
+  /** Creation only: `credProps.rk` as the browser reported it; absent when it reported none. */
+  reportedRk?: boolean
 }
 
 /**
@@ -657,19 +672,57 @@ function tryRead<T>(read: () => T): T | undefined {
   }
 }
 
+/** The flags and PRF shape of an answer, each read once; a read that throws leaves its field out. */
+function answerFacts(
+  credential: PublicKeyCredential,
+  authData: Uint8Array | undefined,
+): Pick<PasskeyAnswerEvidence, "backupEligible" | "flags" | "prf"> {
+  const parsed = tryRead(() => parseAuthenticatorDataFlags(authData!))
+  const flags = parsed && {
+    userPresent: parsed.userPresent,
+    userVerified: parsed.userVerified,
+    backupEligible: parsed.backupEligible,
+    backupState: parsed.backupState,
+  }
+  const prf = tryRead(() => prfShape(credential.getClientExtensionResults()))
+  return {
+    backupEligible: flags?.backupEligible,
+    ...(flags ? { flags } : {}),
+    ...(prf ? { prf } : {}),
+  }
+}
+
+/** Lengths only: the bytes each slot returned are read for their count and dropped. */
+function prfShape(extensions: unknown): PasskeyPrfShape {
+  const prf = (extensions as { prf?: { enabled?: unknown; results?: unknown } } | null)?.prf
+  const results = prf?.results as Record<string, unknown> | undefined
+  const first = bytesOf(results?.first)?.length
+  const second = bytesOf(results?.second)?.length
+  return {
+    ...(typeof prf?.enabled === "boolean" ? { enabled: prf.enabled } : {}),
+    ...(first === undefined ? {} : { first }),
+    ...(second === undefined ? {} : { second }),
+  }
+}
+
 function creationEvidence(credential: PublicKeyCredential): PasskeyAnswerEvidence {
   const response = tryRead(() => credential.response as AuthenticatorAttestationResponse)
   const authData =
     tryRead(() => new Uint8Array(response!.getAuthenticatorData())) ??
     tryRead(() => authDataFromAttestation(new Uint8Array(response!.attestationObject)))
   const transports = tryRead(() => readTransports(response!))
+  const rk = tryRead(
+    () =>
+      (credential.getClientExtensionResults() as { credProps?: { rk?: unknown } }).credProps?.rk,
+  )
   return {
     authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
-    backupEligible: tryRead(() => parseAuthenticatorDataFlags(authData!).backupEligible),
+    ...answerFacts(credential, authData),
     aaguid: tryRead(() => parseAttestedAaguid(authData!)),
     transports: Array.isArray(transports)
       ? transports.filter((t): t is string => typeof t === "string")
       : undefined,
+    ...(typeof rk === "boolean" ? { reportedRk: rk } : {}),
   }
 }
 
@@ -677,8 +730,9 @@ function assertionEvidence(credential: PublicKeyCredential): PasskeyAnswerEviden
   const response = tryRead(() => credential.response as AuthenticatorAssertionResponse)
   return {
     authenticatorAttachment: tryRead(() => toAttachment(credential.authenticatorAttachment)),
-    backupEligible: tryRead(
-      () => parseAuthenticatorDataFlags(new Uint8Array(response!.authenticatorData)).backupEligible,
+    ...answerFacts(
+      credential,
+      tryRead(() => new Uint8Array(response!.authenticatorData)),
     ),
   }
 }
@@ -748,7 +802,7 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
     !isRpDomainSuffix(location.hostname, rpId)
   ) {
     return new RelatedOriginPasskeyError(error, {
-      iosBelowFloor: iosBelowFloor(parseUserAgent({ userAgent: navigator.userAgent })),
+      iosBelowFloor: iosBelowFloor(currentUserAgentInfoSync()),
       bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }

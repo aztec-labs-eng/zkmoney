@@ -1,6 +1,7 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
 import { Fragment, useMemo, useRef, useState } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import type { Address } from "viem"
 import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
 import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
@@ -107,6 +108,7 @@ function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
+  const openDeposit = useOpenDeposit()
   const guard = useScreenFlow(
     {
       state: useActionState(session, session.page.demo.active()),
@@ -576,7 +578,7 @@ function ContactDetail() {
               title={copy.actions.receive}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => navigate("/deposit"))}
+              onClick={() => guard("deposit", () => openDeposit())}
             />
             <PrimaryGradientButton
               title={copy.actions.send}
