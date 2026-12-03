@@ -95,8 +95,8 @@ export const macSafari = (
 })
 /** Firefox's Mac row ships Proton withdrawn: the lock keeps no wrapper there. */
 export const macFirefox = (
-  managers: LocalManager[] = ["apple", "1password"],
-  withdrawn: LocalManager[] = ["proton"],
+  managers: LocalManager[] = ["apple", "1password", "proton"],
+  withdrawn: LocalManager[] = [],
 ): LaptopCreation => ({
   local: true,
   os: "macos",

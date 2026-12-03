@@ -91,22 +91,18 @@ export const WITHDRAWN: Withdrawn = {
   macChrome: [],
   macEdgeBrave: [],
   macSafari: [],
-  // Firefox prints Proton Pass's wrapper as a named native, so the lock keeps none to route to.
-  macFirefox: ["proton"],
+  macFirefox: [],
   windowsChrome: [],
   windowsEdgeBrave: [],
-  // 1Password's Firefox extension (8.12.41) gives up on production's related-origin requests.
-  windowsFirefox: ["1password", "proton"],
+  windowsFirefox: [],
   linuxChrome: [],
   linuxEdgeBrave: [],
-  // 1Password admitted despite 8.12.41: without it, Firefox on Linux can sign up only on a security key.
-  linuxFirefox: ["proton"],
+  linuxFirefox: [],
 }
 
 /**
  * Rows whose 1Password surface is the Mac's passkey window alone: 1Password's Firefox extension
- * (8.12.41) gives up on production's related-origin requests. Lifted with the Windows Firefox entry
- * in `WITHDRAWN`.
+ * (8.12.41) gave up on production's related-origin requests, and 8.12.46 is not yet measured there.
  */
 export const EXTENSION_WITHDRAWN: readonly Row[] = ["macFirefox"]
 

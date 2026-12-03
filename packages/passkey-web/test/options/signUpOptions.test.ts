@@ -176,13 +176,6 @@ const TABLE: Row[] = [
     { options: ["1password", "phone-or-key"], selected: "1password" },
   ),
   ...both(
-    "Windows Firefox as shipped, its extensions withdrawn",
-    UA.windowsFirefox,
-    { options: ["computer", "phone-or-key"], selected: "computer" },
-    { options: ["computer", "phone-or-key"], selected: "computer" },
-    laptopCreationFor(UA.windowsFirefox),
-  ),
-  ...both(
     "Windows Firefox with its extensions admitted",
     UA.windowsFirefox,
     { options: ["computer", "phone-or-key"], selected: "computer" },
@@ -628,7 +621,7 @@ describe("signUpOptionsFor", () => {
         extension: "1password",
         protonKept: true,
       })
-      expect(ids(firefox)).toEqual(["computer", "phone-or-key"])
+      expect(ids(firefox)).toEqual(["1password", "proton", "computer", "phone-or-key"])
       expect(option(firefox, "computer")).toMatchObject({
         supported: [WINDOWS_HELLO],
         advice: [L.extension],
@@ -701,10 +694,10 @@ describe("signUpOptionsFor", () => {
       expect(option(s, "proton").keyWarning).toBeUndefined()
     })
 
-    it("shows on Safari's row, and on no row that withdraws it nor on a phone", () => {
+    it("shows on Safari's and Firefox's rows, and on no row that withdraws it nor on a phone", () => {
       expect(ids(sheet(UA.macSafari, kept))).toEqual(["proton", "computer", "phone-or-key"])
       for (const ua of [UA.macFirefox, UA.windowsFirefox, UA.linuxFirefox]) {
-        expect(ids(sheet(ua, { ...kept, creation: laptopCreationFor(ua) }))).not.toContain("proton")
+        expect(ids(sheet(ua, { ...kept, creation: laptopCreationFor(ua) }))).toContain("proton")
       }
       expect(ids(sheet(UA.chromeOs, kept))).toEqual(["phone", "key"])
       const withdrawn = withoutManager(laptopCreationFor(UA.macChrome), "proton")

@@ -706,7 +706,11 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
   }
   const rows = [
     ["Edge on Windows 11", windows(edge), ["1password", "proton"]],
-    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), []],
+    [
+      "Firefox on Windows",
+      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+      ["1password", "proton"],
+    ],
   ] as const
 
   describe.each(rows)("%s", (_, ua, others) => {
