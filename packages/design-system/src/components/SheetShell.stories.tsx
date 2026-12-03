@@ -95,7 +95,7 @@ export const Keys: Story = {
     primary: { label: "Add a backup passkey", onClick: noop },
     children: (
       <SheetCard label="On this account">
-        <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
+        <KeyStatusRow name="Sign-up passkey" detail="This Mac · Apple Passwords" status="added" />
         <KeyStatusRow name="Backup passkey" detail="Not added" status="missing" />
       </SheetCard>
     ),
@@ -186,7 +186,7 @@ function PlaceChoices() {
         onChange={setPlace}
         label="Your phone"
         badge="Recommended"
-        description="Scan a QR code and save it to iCloud Keychain, Google Password Manager or 1Password."
+        description="Scan a QR code and save it to Apple Passwords, Google Password Manager or 1Password."
       />
       <ChoiceCard
         name="place"
@@ -194,7 +194,7 @@ function PlaceChoices() {
         checked={place === "key"}
         onChange={setPlace}
         label="Security key"
-        description="A YubiKey 5 or newer. Some older keys can't hold a backup."
+        description="A YubiKey 5, Trezor or Ledger you plug in or tap"
       />
       <ChoiceCard
         name="place"
@@ -248,10 +248,10 @@ export const ApproveKey: Story = {
           <KeyStatusRow name="Backup security key" detail="Saved just now" icon="security-key" />
         </SheetCard>
         <SheetCard label="Approve with">
-          <KeyStatusRow name="Sign-up passkey" detail="iCloud Keychain" status="added" />
+          <KeyStatusRow name="Sign-up passkey" detail="Apple Passwords" status="added" />
         </SheetCard>
         <InfoBox>
-          When your browser asks, pick your iCloud Keychain passkey, not the new security key.
+          When your browser asks, pick your Apple Passwords passkey, not the new security key.
         </InfoBox>
       </>
     ),
@@ -341,7 +341,7 @@ export const Done: Story = {
     children: (
       <>
         <SheetCard label="On this account">
-          <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
+          <KeyStatusRow name="Sign-up passkey" detail="This Mac · Apple Passwords" status="added" />
           <KeyStatusRow
             name="Backup passkey"
             detail="Your phone · Google Password Manager"
@@ -381,7 +381,7 @@ export const Protected: Story = {
     children: (
       <>
         <SheetCard label="On this account">
-          <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
+          <KeyStatusRow name="Sign-up passkey" detail="This Mac · Apple Passwords" status="added" />
           <KeyStatusRow
             name="Backup passkey"
             detail="Security key"

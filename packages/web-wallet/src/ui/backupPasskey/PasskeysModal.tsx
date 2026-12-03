@@ -1,22 +1,10 @@
 import { useRef, useState } from "react"
-import {
-  GlassCircleButton,
-  GradientText,
-  Icon,
-  IconCircle,
-  SettingsRow,
-  StatusPill,
-  TextLink,
-} from "@obsidion/web-ds"
 import { UNREAD, type QueryState } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import type { AccountKeys, Row } from "@obsidion/wallet-features/flows/backupPasskey/accountKeys"
-import { AccountProtection } from "./AccountProtection/AccountProtection"
 import { BackupPasskeyHost } from "./BackupPasskeyHost/BackupPasskeyHost"
 import { useAccountKeys } from "@obsidion/wallet-features/flows/backupPasskey/useAccountKeys"
 import type { SheetFrom } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
-import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
 import type { EntryAction } from "@obsidion/wallet-features/backupPasskey/backupPasskeyEntry"
 import { useBackupRotation } from "@obsidion/wallet-features/flows/backupPasskey/useBackupRotations"
 import {
@@ -28,15 +16,10 @@ import {
 import { useRotationDrive } from "@obsidion/wallet-features/flows/backupPasskey/useRotationDrive"
 import { LeaveSheet } from "./screens/LeaveSheet/LeaveSheet"
 import { Modal } from "../parts/Modal"
-import { MAX_PASSKEY_NAME, savePasskeyName } from "./passkeyNames"
 import copy from "./PasskeysModal.copy"
-import { fmt } from "../../lib/fmt"
 import { useSession } from "../../session/session"
 
 type KeysState = QueryState<AccountKeys | "unverified">
-
-/** A key's name from the user, else its manager. */
-const keyName = (row: Row, name?: string) => name || row.provider
 
 const ROLES = { "Sign-up": "sign-up", "Backup": "backup", "Unknown key": "unknown" } as const
 
@@ -47,92 +30,6 @@ const backupKey = (row: Row, name?: string): BackupKey => ({
   ...(name && { name }),
   ...(row.provider && { provider: row.provider }),
 })
-
-/**
- * One installed passkey: named by the user, else by its manager, else by its role, which then
- * sits under the name. The pencil edits the name in place; Enter or the check saves it.
- */
-function KeyRow({
-  row,
-  name,
-  onRename,
-}: {
-  row: Row
-  name?: string
-  onRename: (name: string) => void
-}) {
-  const [draft, setDraft] = useState<string>()
-  const icon = row.label === "Backup" ? "shield-check" : "key"
-  const named = keyName(row, name)
-  const description = named ? row.label : undefined
-  if (draft !== undefined) {
-    const save = () => {
-      onRename(draft)
-      setDraft(undefined)
-    }
-    return (
-      <div
-        className={`zkm-settings-row ww-passkeys__row${
-          description ? " zkm-settings-row--described" : ""
-        }`}
-      >
-        <span className="zkm-settings-row__leading">
-          <IconCircle name={icon} />
-        </span>
-        <input
-          className="zkm-settings-row__label ww-passkeys__name"
-          aria-label="Passkey name"
-          value={draft}
-          maxLength={MAX_PASSKEY_NAME}
-          placeholder={row.provider ?? row.label}
-          autoFocus
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save()
-            if (e.key === "Escape") setDraft(undefined)
-          }}
-          data-testid="passkey-name"
-        />
-        {description ? (
-          <span className="zkm-settings-row__description">{description}</span>
-        ) : (
-          <span className="zkm-row-spacer" />
-        )}
-        <span className="zkm-settings-row__trailing">
-          <GlassCircleButton
-            size={32}
-            ariaLabel="Save name"
-            onClick={save}
-            testId="passkey-name-save"
-          >
-            <Icon name="check" size={14} color="var(--ink)" />
-          </GlassCircleButton>
-        </span>
-      </div>
-    )
-  }
-  return (
-    <SettingsRow
-      className="ww-passkeys__row"
-      leading={<IconCircle name={icon} />}
-      label={named ?? row.label}
-      description={description}
-      trailing={
-        <span className="ww-passkeys__trailing">
-          {row.signsHere && <StatusPill label="Signed in with" icon="check" />}
-          <GlassCircleButton
-            size={32}
-            ariaLabel="Rename"
-            onClick={() => setDraft(name ?? "")}
-            testId="passkey-rename"
-          >
-            <Icon name="pencil" size={14} color="var(--ink)" />
-          </GlassCircleButton>
-        </span>
-      }
-    />
-  )
-}
 
 /** The passkeys installed on the account, read from L1, with the one signing this session marked. */
 export function PasskeysModal({
@@ -147,7 +44,7 @@ export function PasskeysModal({
   onAction?: (action: EntryAction) => void
 }) {
   const session = useSession()
-  const { database, device } = session
+  const { device } = session
   const entry = useAccountKeys(session)
   const state: KeysState = useStore(entry ?? UNREAD)
   const names = useStore(device, (s) => s.passkeyNames)
@@ -181,14 +78,6 @@ export function PasskeysModal({
         }
       : keys
   const record = pendingRecord(read, saved)
-  // With the redesign on, the backup's own sheet lists the keys.
-  const list = (keys === "unverified" || typeof keys === "object") && !backupPasskeySettingsEnabled
-  // The modal's title stays over its own list and its key-read lines. With the flag on, the
-  // backup's own sheet says the keys did not read.
-  const unreadLine = keys === "unreadable" && !backupPasskeySettingsEnabled
-  // With the redesign on, the backup's sheet draws its own head while the keys are read.
-  const loadingLine = keys === undefined && !backupPasskeySettingsEnabled
-  const own = list || loadingLine || unreadLine
   const drive = useRotationDrive(session.backupRotation, record?.owner ?? "")
   const closing = selectSheetClose(record, useStore(session.operations.view), drive)
   const [leaving, setLeaving] = useState(false)
@@ -215,51 +104,8 @@ export function PasskeysModal({
         closeOnBackdrop={closing === "closes" || closing === "finishes"}
         className="ww-feedback"
       >
-        {own && (
-          <div className="ww-passkeys__head">
-            <span className="ww-deposit__connect-icon">
-              <Icon name="passkey" size={24} color="#fff" />
-            </span>
-            <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-              {copy.title}
-            </GradientText>
-          </div>
-        )}
         {/* A sheet of the host's scrolls with the modal, not in a box of its own. */}
-        <div className={own ? "ww-addresses ww-passkeys" : "ww-passkeys__host"}>
-          {loadingLine && <p className="ww-sheet__note">{copy.loading}</p>}
-          {unreadLine && (
-            <p className="ww-sheet__note">
-              {copy.unreadable}{" "}
-              <TextLink onClick={readAgain} testId="keys-retry" inline>
-                {panelCopy.tryAgain}
-              </TextLink>
-            </p>
-          )}
-          {list && (
-            <AccountProtection passkeys={typeof keys === "object" ? keys.authKeyCount : 1} />
-          )}
-          {keys === "unverified" && list && <p className="ww-sheet__note">{copy.unregistered}</p>}
-          {typeof keys === "object" && list && (
-            <section className="ww-contacts__section">
-              <span className="ww-contacts__label">{copy.keysOnAccount}</span>
-              <div className="ww-contacts__group">
-                {keys.rows.map((row) => (
-                  <KeyRow
-                    key={row.pubkeyHex}
-                    row={row}
-                    name={names[row.pubkeyHex]}
-                    onRename={(name) => savePasskeyName(database, row.pubkeyHex, name)}
-                  />
-                ))}
-              </div>
-              {keys.authKeyCount > keys.rows.length && (
-                <p className="ww-sheet__note">
-                  {fmt(copy.moreKeys, { count: keys.authKeyCount, shown: keys.rows.length })}
-                </p>
-              )}
-            </section>
-          )}
+        <div className="ww-passkeys__host">
           <BackupPasskeyHost
             keys={read}
             {...(typeof keys === "object" && { owner: keys.owner })}

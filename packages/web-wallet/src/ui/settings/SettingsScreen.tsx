@@ -18,7 +18,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { savePrefs, saveSetting } from "../../platform/storage/deviceKeys"
 import type { Theme } from "../../platform/storage/theme"
-import { backupPasskeySettingsEnabled } from "../../config/features"
 import { useSession } from "../../session/session"
 import { appVersion } from "../../lib/analytics"
 import { fmt } from "../../lib/fmt"
@@ -191,21 +190,18 @@ export function SettingsScreen() {
 
       <Section title={copy.security}>
         <PasskeysRow onClick={() => setModal("passkeys")} />
-        {/* Only adding a backup passkey makes an entry. */}
-        {(backupPasskeySettingsEnabled || historyRow !== "none") && (
-          <MenuListRow
-            icon="history-clock"
-            title={historyCopy.title}
-            onClick={() => setModal("history")}
-            value={
-              historyRow === "found" ? (
-                <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
-              ) : (
-                historyCopy.row[historyRow]
-              )
-            }
-          />
-        )}
+        <MenuListRow
+          icon="history-clock"
+          title={historyCopy.title}
+          onClick={() => setModal("history")}
+          value={
+            historyRow === "found" ? (
+              <StatusBadge label={historyCopy.row.found} badgeStyle="paid" />
+            ) : (
+              historyCopy.row[historyRow]
+            )
+          }
+        />
       </Section>
 
       <Section title={copy.paymentRequests} badge={copy.newBadge}>

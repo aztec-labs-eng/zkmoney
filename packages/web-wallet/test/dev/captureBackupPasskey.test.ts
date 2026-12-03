@@ -59,7 +59,6 @@ const HOST: Omit<BackupScreenInput, "keys"> = {
   operations: { records: [], loaded: true, failed: false },
   deps: "building",
   passkey: BACKUP_PASSKEY,
-  addable: false,
   laptop: false,
   busy: false,
   cancelled: false,

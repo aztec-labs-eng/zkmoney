@@ -46,7 +46,7 @@ export function ChecklistRow({ done, label, detail, muted, action }: ChecklistRo
 export interface KeyStatusRowProps {
   /** e.g. "Sign-up passkey". */
   name: string
-  /** e.g. "This Mac · iCloud Keychain" or "Not added". */
+  /** e.g. "This Mac · Apple Passwords" or "Not added". */
   detail?: string
   /**
    * No mark when left out, e.g. for a missing key the sheet already warns about. "empty" is a slot

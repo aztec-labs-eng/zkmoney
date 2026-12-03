@@ -22,8 +22,6 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { HoldingWords } from "../../../config/env"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
@@ -233,7 +231,6 @@ function Savings() {
           actions={actions}
         >
           <UpgradeBanner />
-          {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
           <MovedAccountLine />
         </SavingsHero>
         <Section

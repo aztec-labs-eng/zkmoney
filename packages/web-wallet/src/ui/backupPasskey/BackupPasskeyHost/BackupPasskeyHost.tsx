@@ -23,7 +23,6 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 import { currentDevicePosture, type BackupAddChoice } from "@obsidion/passkey-web"
 import type { Address } from "viem"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { reloadPage } from "../../../platform/storage/pageExit"
 import { useSession } from "../../../session/session"
 import { Opened, useScreenFlow } from "../../parts/useScreenFlow"
@@ -279,15 +278,14 @@ export function BackupPasskeyScreens({
   const ops = operationIndex(operations.records)
   // The question goes once the step no longer offers Cancel, as when a funding lands meanwhile.
   if (asking && !(record && cancellable(record, fundingInFlight(record, ops)))) setAsking(undefined)
-  const addable = backupPasskeySettingsEnabled
   const release = useBackupAddRelease(
     session,
-    timeShows({ addable, keys, saved, ...(start && { start }) }),
+    timeShows({ keys, saved, ...(start && { start }) }),
     fundingBlock(funding),
   )
   // The add's figures are for the speed the pay step opens on, so they read the same offer.
   const { offer, loading: offerLoading } = useFasterWithdrawal(session, {
-    active: entryShows({ addable, keys, saved }) && start !== undefined,
+    active: entryShows({ keys, saved }) && start !== undefined,
     answerWithinMs: OFFER_WAIT_MS,
   })
   // A1's Add was tapped and what its reads found is not reported yet: once per tap.
@@ -454,7 +452,6 @@ export function BackupPasskeyScreens({
     ...(offer && { offer }),
     ...(offerLoading && { offerLoading: true }),
     passkey: session.page.platform.passkey,
-    addable,
     laptop,
     ...(start && { start }),
     ...(picked && { picked }),

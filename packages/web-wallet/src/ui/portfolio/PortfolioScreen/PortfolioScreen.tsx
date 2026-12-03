@@ -14,8 +14,6 @@ import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InviteRow } from "../../invite/InviteRow/InviteRow"
-import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { LandingNotices } from "../../onboarding/LandingNotices/LandingNotices"
@@ -103,7 +101,6 @@ function Portfolio() {
             caption={copy.totalCaption}
           >
             <UpgradeBanner />
-            {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
             <MovedAccountLine />
           </BalanceHero>
           <InviteRow />

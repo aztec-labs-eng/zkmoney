@@ -1491,10 +1491,6 @@
   background: rgba(var(--ink-rgb), 0.3);
 }
 /* A banner whose action is its own link, not the whole row. */
-.ww-shell .ww-banner--static {
-  cursor: default;
-}
-
 @media (max-width: 1180px) {
   .ww-content {
     padding-block: 32px 64px;

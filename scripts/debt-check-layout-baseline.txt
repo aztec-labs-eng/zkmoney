@@ -86,7 +86,6 @@ folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/PasskeysModal.tsx no-css  # ZKM-1668
 folder ui/backupPasskey/PasskeysModal.tsx no-folder  # ZKM-1668
-folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/contacts/PayAmountForm.tsx no-folder  # ZKM-1668

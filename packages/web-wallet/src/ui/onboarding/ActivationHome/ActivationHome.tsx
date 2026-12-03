@@ -54,7 +54,6 @@ import { ModalSteps } from "../../parts/Modal"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import flowStyles from "../../parts/flow/flow.module.css"
 import copy from "@obsidion/wallet-features/onboarding/ActivationHome/ActivationHome.copy"
-import { backupPasskeySignupEnabled } from "../../../config/features"
 
 /** The chosen-name claim under this build's asks. */
 const claimName = claimChosenName(askRules)
@@ -294,10 +293,8 @@ function AccountPasskeys(props: {
    */
   tag: string
   staleFor?: string
-  /** Absent where no backup can be added from here. */
+  /** Absent after the claim, where a backup waits for the account to be active. */
   onAddBackup?: () => void
-  /** No backup can be added before activation: the row says one can be added later. */
-  later?: boolean
 }) {
   const staleFor = props.backup && props.staleFor
   const stale = staleFor !== undefined
@@ -333,9 +330,9 @@ function AccountPasskeys(props: {
                     old: staleFor,
                     tag: props.tag,
                   })
-                : props.later
-                ? copy.backupLater
-                : copy.backupMissing}
+                : props.onAddBackup
+                ? copy.backupMissing
+                : copy.backupLater}
             </span>
           </span>
         )}
@@ -410,8 +407,7 @@ export function ActivationDraft(props: {
   onCreate: () => void
   /** The deposit step's button, once the passkey exists: the claim, then the deposit. */
   onActivate: () => void
-  /** Absent where the registration installs no backup. */
-  onAddBackup?: () => void
+  onAddBackup: () => void
   /** The passkey this signup made, and its backup, before the account is saved. */
   madePasskey?: SignupPasskey
   madeBackup?: SignupPasskey
@@ -458,14 +454,11 @@ export function ActivationDraft(props: {
             backup={backup}
             tag={tag}
             staleFor={saved.staleFor}
-            onAddBackup={
-              props.onAddBackup &&
-              (() => {
-                // The backup is made under the tag shown, which a refused pick may not have kept.
-                pick()
-                props.onAddBackup?.()
-              })
-            }
+            onAddBackup={() => {
+              // The backup is made under the tag shown, which a refused pick may not have kept.
+              pick()
+              props.onAddBackup()
+            }}
           />
         )
       }
@@ -586,15 +579,7 @@ export function ActivationHome() {
         deposit: depositPitch(total),
       }}
       passkeys={
-        root && (
-          <AccountPasskeys
-            root={root}
-            backup={backup}
-            tag={record.tag}
-            staleFor={staleFor}
-            later={backupPasskeySignupEnabled}
-          />
-        )
+        root && <AccountPasskeys root={root} backup={backup} tag={record.tag} staleFor={staleFor} />
       }
       verified={pastUser ? { account: verifiedAccount } : undefined}
       below={paidPending && <PastUserBanner />}

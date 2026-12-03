@@ -7,6 +7,7 @@ import {
 } from "@obsidion/wallet-features/flows/identity/movedAccount"
 import copy from "@obsidion/wallet-features/identity/MovedAccountLine/MovedAccountLine.copy"
 import { TextLink } from "@obsidion/web-ds"
+import styles from "./MovedAccountLine.module.css"
 
 /**
  * Home's one-time line after the page reloaded into the account a backup add on another device
@@ -29,11 +30,7 @@ export function MovedAccountLine() {
     identity.address.toLowerCase() === mark.toLowerCase()
   if (!show) return null
   return (
-    <div
-      className="ww-banner ww-banner--static"
-      data-testid="moved-account-line"
-      aria-live="polite"
-    >
+    <div className={`ww-banner ${styles.line}`} data-testid="moved-account-line" aria-live="polite">
       <span className="ww-banner__text">
         <span className="ww-banner__body">{copy.body}</span>
       </span>
