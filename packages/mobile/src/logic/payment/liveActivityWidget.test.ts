@@ -200,3 +200,31 @@ test("activities a previous run left end at once, and a refused start tries agai
     [["Sending to the network…", NOW]],
   )
 })
+
+test("iOS's own card replaces the Live Activity while iOS holds the payment, until it ends", () => {
+  const { state, calls, shown, beat } = phone({ front: true })
+  shown.describe(words("Proving privately…", 0))
+  shown.held(true)
+  shown.describe(words("Sending to the network…", 1))
+  beat()
+  shown.stalled()
+  shown.ended(true)
+  assert.deepEqual(
+    calls.map((call) => call.kind + (call.kind === "end" ? ` ${call.policy}` : "")),
+    ["start", "end immediate"],
+  )
+  assert.equal(state.beats.size, 0)
+  shown.describe(words("Proving privately…", 0))
+  assert.equal(calls.at(-1)!.kind, "start")
+})
+
+test("the Live Activity stays when iOS won't hold the payment", () => {
+  const { calls, shown } = phone({ front: true })
+  shown.describe(words("Proving privately…", 0))
+  shown.held(false)
+  shown.describe(words("Sending to the network…", 1))
+  assert.deepEqual(
+    calls.map((call) => call.kind),
+    ["start", "update"],
+  )
+})
