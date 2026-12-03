@@ -132,4 +132,4 @@ git diff --quiet HEAD^ HEAD -- packages/web-faucet
 
 Build the dependency closure from the repository root with `pnpm --filter '@obsidion/web-faucet...' -r run build`, then run `pnpm --filter @obsidion/web-faucet zip`. The ZIP task requires the system `zip` command and writes `packages/web-faucet/faucet.zip`, exporting `index.handler` for Node.js 24 and HTTP API payload version 2.0.
 
-The AWS entry loads only `/obsidion/prod/web-faucet/` through service-runtime. Set `PUBLIC_BASE_URL` to the mapped HTTPS origin. Drips require `FAUCET_DRIPS_ENABLED=true`; shared Upstash credentials are mandatory for reservations. Vercel and local entry points remain independent.
+The AWS entry loads only `/obsidion/prod/web-faucet/` through service-runtime. Set `PUBLIC_BASE_URL` to the mapped HTTPS origin. Drips require `FAUCET_DRIPS_ENABLED=true`; `FAUCET_COOLDOWN_TABLE` selects the production DynamoDB table: actor and recipient reservations are atomic, `expiresAt` is checked in milliseconds, and the seconds `ttl` is cleanup only. Vercel and local development retain Redis/memory cooldowns.
