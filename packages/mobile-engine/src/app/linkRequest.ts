@@ -19,6 +19,7 @@ import {
 import type { SignedInLanding } from "@obsidion/wallet-features/flows/requests/requestLandingTransition"
 import { requestAmountDisplay } from "@obsidion/wallet-features/flows/requests/requestLink"
 import { resolveShortRequest } from "@obsidion/wallet-features/flows/requests/shortRequest"
+import { shortRequestUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { LinkRequest, RequestProblem } from "../protocol"
 import { lookUpShortLink, type HeldLink } from "./links"
 import type { MobilePage } from "./session"
@@ -54,7 +55,7 @@ export interface RequestRead {
   held: HeldRequest
   /** The request the link carries, once read: a short link's once its lookup found it. */
   packet?: RequestInlinePacket
-  /** The link's address on the wallet, as the page read it: a short link stays short. */
+  /** The link to share, as the page read it: a short link stays short. */
   link?: string
   refused?: "unreadable"
   /** Where the landing flow's checks stand, until they pass. */
@@ -135,9 +136,13 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
     }
     const packet = landingPacket(fragment, held.tag)
     if (!packet) return set({ refused: "unreadable" })
+    const { links } = page.platform
+    const { network } = page.config
     set({
       packet,
-      link: `${page.platform.links.requestOrigin(page.config.network)}/request#${held.fragment}`,
+      link: short
+        ? shortRequestUrl(links, short.seed, network)
+        : `${links.requestOrigin(network)}/request#${held.fragment}`,
     })
     // The web's pay page counts each open of a request that isn't the account's own.
     if (!ownRequest(packet, deps.account.get())) {
