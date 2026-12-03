@@ -79,7 +79,6 @@ function create(
     laptopHints?: readonly PasskeyHint[] | null
     localCreation?: PasskeyCreationOptions["localCreation"]
     extensionAllowed?: true
-    withdrawnManagers?: readonly LocalManager[]
     extraProviders?: readonly string[]
   } = {},
 ) {
@@ -706,7 +705,11 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
   }
   const rows = [
     ["Edge on Windows 11", windows(edge), ["1password", "proton"]],
-    ["Firefox on Windows", parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }), []],
+    [
+      "Firefox on Windows",
+      parseUserAgent({ userAgent: WINDOWS_FIREFOX_UA }),
+      ["1password", "proton"],
+    ],
   ] as const
 
   describe.each(rows)("%s", (_, ua, others) => {
@@ -745,7 +748,6 @@ describe("Windows Hello on the other Windows browsers' rows, as shipped", () => 
 
 describe("Proton Pass at creation", () => {
   const row = { managers: ["gpm", "1password", "proton"] as const }
-  const withdrawn = ["windows_hello", "proton"] as const
   const ua = (userAgent: string) => parseUserAgent({ userAgent })
   const android = ua(
     "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
@@ -827,15 +829,6 @@ describe("Proton Pass at creation", () => {
       await expect(run).rejects.toThrow(refused)
       await expect(run).rejects.toMatchObject({ message: expected.message })
       expect(expected.message).toContain(localManagersClause(["gpm", "1password"]))
-      expect(ceremony.assertRequests).toHaveLength(0)
-    })
-
-    it("refuses it on a build that withdraws it", async () => {
-      const { ceremony, run } = proton(
-        { prfAtCreate: false },
-        { ...picked, withdrawnManagers: withdrawn },
-      )
-      await expect(run).rejects.toThrow(refused)
       expect(ceremony.assertRequests).toHaveLength(0)
     })
 
@@ -938,8 +931,8 @@ describe("Proton Pass at creation", () => {
     const proton = (extra: Parameters<typeof create>[2] = {}, fake: FakeCeremonyOptions = {}) =>
       create("phone", { route: "local", aaguid: PROTON_PASS_AAGUID, ...fake }, extra)
 
-    it("binds on every OS the browser names but iOS", async () => {
-      for (const userAgent of [android, mac]) {
+    it("binds on every OS the browser names", async () => {
+      for (const userAgent of [android, iphone, mac]) {
         const { ceremony, run } = proton({ userAgent })
         const result = await run
         expect(result).toMatchObject({ slot: "second", securityKey: false, backupEligible: true })
@@ -947,34 +940,11 @@ describe("Proton Pass at creation", () => {
       }
     })
 
-    it("is refused on an iPhone, before any follow-up, with copy about its app", async () => {
-      const { ceremony, run } = proton({ userAgent: iphone }, { prfAtCreate: false })
-      const onIphone = (userAgent: UserAgentInfo) =>
-        new UnsupportedProviderError("manager", {
-          providerName: PROTON_PASS,
-          keyOfferable: true,
-          userAgent,
-        })
-      await expect(run).rejects.toThrow(refused)
-      await expect(run).rejects.toMatchObject({ message: onIphone(iphone).message })
-      expect(onIphone(iphone).message).not.toBe(onIphone(android).message)
-      expect(ceremony.assertRequests).toHaveLength(0)
-    })
-
     it("is refused when the browser does not say which OS it runs", async () => {
       await expect(proton().run).rejects.toThrow(refused)
       const unknown = ua("Mozilla/5.0 (compatible)")
       expect(unknown.osFamily).toBe("unknown")
       await expect(proton({ userAgent: unknown }).run).rejects.toThrow(refused)
-    })
-
-    it("is refused on a build that withdraws it, which still admits the measured managers", async () => {
-      const options = { userAgent: android, withdrawnManagers: withdrawn }
-      const { ceremony, run } = proton(options, { prfAtCreate: false })
-      await expect(run).rejects.toThrow(refused)
-      expect(ceremony.assertRequests).toHaveLength(0)
-      const gpm = create("phone", { route: "local", manager: "gpm", aaguid: GPM_AAGUID }, options)
-      expect((await gpm.run).slot).toBe("second")
     })
 
     it("keeps the key-material gate, naming Proton Pass with the phone route's tail", async () => {

@@ -381,7 +381,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
         },
       },
       token: { name: symbol, symbol, decimals: 18 },
-      claimFpc,
     });
     // The bridge as Oxide's bridges file would list it. The local run gives no refund vk hashes.
     const oxide: OxideBridge = {
@@ -404,7 +403,17 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       unprocessedDepositRefundVkSha256: '0'.repeat(64),
       published: {},
     };
-    bridges[key] = await bridgeInputs(environment, id, ids.bridgeFactory, common, oxide, store, jar, document);
+    bridges[key] = await bridgeInputs(
+      environment,
+      id,
+      ids.bridgeFactory,
+      common,
+      oxide,
+      store,
+      jar,
+      document,
+      claimFpc,
+    );
   }
   // A local run publishes nothing, so it may run from a checkout with changes.
   const head = run('git', ['rev-parse', 'HEAD']).stdout.trim();

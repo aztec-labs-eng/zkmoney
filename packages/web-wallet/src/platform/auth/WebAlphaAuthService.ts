@@ -34,7 +34,6 @@ import {
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
   type LaptopCreation,
-  type LocalManager,
   LaptopPasskeyRefusedError,
   type ExistingBackupPasskey,
   type PasskeyAssertResult,
@@ -273,8 +272,6 @@ export type WebAlphaAuthServiceOptions = {
   /** Whether this laptop may create on its own password manager; tests fix it, production reads
    * the browser's claims. */
   laptopCreation?: () => Promise<LaptopCreation>
-  /** Managers this build takes off every laptop row, as a release gate would. */
-  withdrawnManagers?: readonly LocalManager[]
   /**
    * Hears each saved change of the session pointers: a commit, and a rejected cache's removal. A
    * commit returns once what it returns settles.
@@ -324,7 +321,6 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private readonly onSessionSaved: () => Promise<void>
   private readonly probeEnabled: boolean
   private readonly laptopCreation: () => Promise<LaptopCreation>
-  private readonly withdrawnManagers: readonly LocalManager[]
   /** The gate's answer and the sheet's pick, for the next creation only; `createPasskey` consumes both. */
   private heldCreation?: { creation: LaptopCreation; choice?: SignUpChoice }
   /** Apple Passwords gave no key on this page, so a retry stops offering it here. */
@@ -376,7 +372,6 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
     this.laptopCreation = options.laptopCreation ?? (() => currentLaptopCreation(this.posture()))
-    this.withdrawnManagers = options.withdrawnManagers ?? []
     this.onSessionSaved = options.onSessionSaved ?? (async () => {})
   }
 
@@ -738,11 +733,8 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
    * A browser that never answers gets phone creation.
    */
   probeLaptopCreation(): Promise<LaptopCreation> {
-    const gone: readonly LocalManager[] = this.appleRefused
-      ? [...this.withdrawnManagers, "apple"]
-      : this.withdrawnManagers
     const creation = this.laptopCreation().then((c) =>
-      gone.reduce((row, manager) => withoutManager(row, manager), c),
+      this.appleRefused ? withoutManager(c, "apple") : c,
     )
     return answeredInTime(creation, { local: false, chromeTip: false })
   }
@@ -1165,7 +1157,6 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
       ...(localCreation ? { localCreation } : {}),
       // The Proton Pass pick alone calls the wrapper the page-start lock kept aside.
       ...(choice === "proton" ? { extensionAllowed: true as const } : {}),
-      withdrawnManagers: this.withdrawnManagers,
       extraProviders: this.extraProviders,
       misreportsCrossDevice: this.misreportsCrossDevice(),
       attachmentLabelTrusted: this.trustsAttachmentLabel(),

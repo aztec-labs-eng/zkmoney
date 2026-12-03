@@ -6,9 +6,8 @@ import { AztecAddress } from '@aztec-labs/stdlib/aztec-address';
 import { computeContractAddressFromInstance, computeInitializationHash } from '@aztec-labs/stdlib/contract';
 import { PublicKeys } from '@aztec-labs/stdlib/keys';
 
-import { requireValue } from '../lib/commands.js';
 import { unitSalt } from '../lib/unit_salt.js';
-import { readSeedFile } from './parse_bridge_seed.js';
+import { readClaimFpcSeed } from './claim_fpc_seed.js';
 
 // ClaimFPC is deployed by the wallet team; its artifact is not in this repository.
 // Match the constructor ABI used by their counterfactual address calculation.
@@ -70,12 +69,11 @@ export async function deriveClaimFpcAddress(inputs: {
   return address.toString();
 }
 
-// Prints the ClaimFPC address that a bridge's checked-in seed names, for the wallet team to deploy.
+// Prints the ClaimFPC address that a bridge's ClaimFPC seed names, where the L2 deploy places the ClaimFPC.
 export async function deriveClaimFpcAddressCommand(args: string[]): Promise<void> {
   if (args.length !== 2) throw new Error('usage: derive_claim_fpc_address ENVIRONMENT BRIDGE_ID');
   const [environment, bridgeId] = args;
-  const { claimFpc } = readSeedFile(environment, bridgeId);
-  requireValue(claimFpc, `the seed of bridge ${bridgeId} has no ClaimFPC`);
+  const claimFpc = readClaimFpcSeed(environment!, bridgeId!);
   const beneficiary = await deriveClaimFpcAddress(claimFpc);
   console.log(JSON.stringify({ bridgeId, beneficiary, ...claimFpc }));
 }

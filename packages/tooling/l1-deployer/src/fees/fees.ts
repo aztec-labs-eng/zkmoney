@@ -59,7 +59,7 @@ export type FeeConverterSeed = {
   targetUsd: string;
 };
 
-// The ClaimFPC that the funder bridges to, in the shape of a bridge seed's `claimFpc`: its L2 address derives from them.
+// The ClaimFPC that the funder bridges to, as the bridge's `claim-fpcs` seed gives it: its L2 address derives from them.
 export type ClaimFpcSeed = { classId: string; salt: string; passwordHash: string };
 
 // The fees of a deployment: the FeePool, its FPCFunderFeePool and the fee converter, whose jar pays the pool. The fee

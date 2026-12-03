@@ -67,7 +67,7 @@ export type BridgeBody = {
   plainWithdrawalExecutor: string;
   stablecoinWithdrawalExecutor: string;
   stablecoinWithdrawalSubsidy: string;
-  // The FPC funder and the ClaimFPC that it pays. A bridge whose seed has no ClaimFPC has neither.
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
   fpcFunder?: string;
   claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
   gadgetDeployment: {

@@ -340,10 +340,6 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          # Optional; "true" shows the add-a-backup-passkey entry in settings.
-          VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
-          # Optional; "true" offers a backup passkey at sign-up.
-          VITE_BACKUP_PASSKEY_SIGNUP: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SIGNUP }}
           # Optional; "true" mints short links on the network's zk.money apex.
           VITE_ZK_MONEY_LINK_HOST: ${{ vars.WEB_WALLET_ZK_MONEY_LINK_HOST }}
           # What assert_bundle_baked.sh looks for in the built bundle.

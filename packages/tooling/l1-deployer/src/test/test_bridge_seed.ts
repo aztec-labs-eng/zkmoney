@@ -6,6 +6,7 @@ import { test } from 'node:test';
 
 import { readBridge } from '../bridge/bridge_receipt.js';
 import type { OxideBridge } from '../bridge/bridges_file.js';
+import { findClaimFpcSeed, readClaimFpcSeed } from '../bridge/claim_fpc_seed.js';
 import {
   bridgeGadgetFields,
   deploymentSeedBytes,
@@ -38,9 +39,10 @@ const unpriced = {
 test('every v6 bridge seed of Oxide parses to its own values and publishes the deployment bytes that it names', () => {
   for (const environment of ['v6-dev', 'v6-staging', 'v6-prod'])
     for (const file of readdirSync(path.join(seedsDirectory(), environment, 'bridges'))) {
-      const seed = readSeed(environment, file);
-      const parsed = parseSeedFile(seed);
-      // The deployer does not read a deposit policy, and a pricing field that a seed leaves out pays nothing.
+      const { claimFpc: _, ...seed } = readSeed(environment, file);
+      const parsed = parseSeedFile(readSeed(environment, file));
+      // The deployer reads neither a deposit policy nor Oxide's ClaimFPC, and a pricing field that a seed leaves out
+      // pays nothing.
       assert.deepEqual(
         parsed,
         { ...seed, policies: { pricing: { ...unpriced, ...seed.policies.pricing } } },
@@ -57,9 +59,9 @@ test('every v6 bridge seed of Oxide parses to its own values and publishes the d
     }
 });
 
-test("Oxide's WETH bridge seed has no ClaimFPC, no withdrawal executor fields and no subsidy pricing", () => {
+test("the WETH bridge has no ClaimFPC seed, and Oxide's seed of it no withdrawal executor fields and no subsidy pricing", () => {
   const weth = withBridgeFactory(parseSeedFile(readSeed('v6-prod', 'brg-weth-v6.json')), 'bfc-v6');
-  assert.equal(weth.claimFpc, undefined);
+  assert.equal(findClaimFpcSeed('v6-prod', 'brg-weth-v6'), null);
   assert.deepEqual(weth.policies.pricing, unpriced);
   assert.throws(
     () => bridgeGadgetFields(weth.deployment, 'brg-weth-v6'),
@@ -87,7 +89,6 @@ test('a bridge seed carries only the sections, policies, pricing and gadget fiel
 test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executors pay the fees' jar", async t => {
   const seed = readSeed('v6-prod', 'brg-dai-v6.json');
   const document = parseSeedDocument({ ...seed, deployment: { ...seed.deployment, bridgeFactory: 'bfc-v6' } });
-  const { claimFpc: _, ...funderless } = document;
   const deployment = document.deployment;
   // A fake `cast` answers the decimals of the underlying token.
   const directory = mkdtempSync(path.join(os.tmpdir(), 'zkmoney-bridge-inputs-'));
@@ -121,10 +122,10 @@ test("a bridge without a ClaimFPC has no FPC funder, and its withdrawal executor
     l2TokenImmutables: { maxNoteAmount: deployment.txAmountCap },
   } as unknown as OxideBridge;
   const jar = hex('9', 40);
-  const inputs = (from: typeof document) =>
-    bridgeInputs('v6-prod', 'brg-dai-v6', 'bfc-v6', common, oxide, memoryStore('v6-prod'), jar, from);
-  const funded = await inputs(document);
-  const unfunded = await inputs(funderless);
+  const inputs = (claimFpc: ReturnType<typeof findClaimFpcSeed>) =>
+    bridgeInputs('v6-prod', 'brg-dai-v6', 'bfc-v6', common, oxide, memoryStore('v6-prod'), jar, document, claimFpc);
+  const funded = await inputs(readClaimFpcSeed('v6-prod', 'brg-dai-v6'));
+  const unfunded = await inputs(null);
   assert.match(funded.fpcFunder!, /^0x[0-9a-fA-F]{40}$/);
   assert.equal(unfunded.fpcFunder, null);
   assert.equal(unfunded.variables.fpcBeneficiary, null);

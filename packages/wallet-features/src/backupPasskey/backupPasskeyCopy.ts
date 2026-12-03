@@ -108,10 +108,6 @@ export const moveCopy = {
   },
   /** A link too close to its expiry to cancel is reclaimed once it expires. */
   linkExpiring: "A payment link is about to expire. It's reclaimed once it does.",
-  /** Home's line while the move waits for the user. */
-  home: "Your backup passkey is almost ready",
-  homeDetail: "Approve moving your balance to finish.",
-  resume: "Resume in Settings",
 }
 
 export const entryCopy = {
