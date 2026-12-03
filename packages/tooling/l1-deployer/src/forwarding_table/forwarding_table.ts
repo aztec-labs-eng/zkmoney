@@ -34,7 +34,8 @@ export { bridgeRole, rowKeyPattern };
 
 type Json = Record<string, unknown>;
 
-// `beneficiaryRow` names the row whose bridge's FPC funder is the first beneficiary of a new table. Name-core writes
+// `beneficiaryRow` names the row whose bridge's FPC funder is the first beneficiary of a new table. That beneficiary is a
+// constructor argument, so it fixes the table's address, and the row stays the same for the table ID. Name-core writes
 // the rows and their fees. The table then pays the jar of the run's fees.
 export type ForwardingTableSeed = { beneficiaryRow: string };
 
@@ -199,7 +200,6 @@ export function forwardingTableInputs(
   );
   return {
     id,
-    seed,
     variables: {
       mixer: etherplanMixer(environment, 'forwardingTable', id),
       owner,

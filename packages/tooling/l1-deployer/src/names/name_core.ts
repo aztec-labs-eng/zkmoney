@@ -345,9 +345,9 @@ function cast(rpc: string, at: string, signature: string, args: string[] = []): 
 }
 
 // The seed's rows are the rows of the app. Registrations settle in the fee token, so its row lists registration
-// fees, and the registration fee pays their sweep tip. The table's beneficiary row is the fee token's row, because the
-// table's beneficiary also takes the registration fees. Any row can charge a beneficiary fee.
-export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>, beneficiaryRow: string): void {
+// fees, and the registration fee pays their sweep tip. Any row can charge a beneficiary fee: the table pays the jar of
+// the run's fees, which takes every token.
+export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>): void {
   const keys = Object.keys(rows).sort();
   requireValue(
     JSON.stringify(sweepFeeRows(seed.sweepFees)) === JSON.stringify(keys),
@@ -359,10 +359,6 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
   requireValue(
     BigInt(seed.registrationFee) >= BigInt(registration.sweepTip),
     `registration fee is below the registration sweep tip of row ${feeKey}`,
-  );
-  requireValue(
-    beneficiaryRow === feeKey,
-    `the forwarding table pays row ${beneficiaryRow}'s FPC funder, but registration fees are in row ${feeKey}'s token`,
   );
 }
 
@@ -602,7 +598,7 @@ export async function nameCoreInputs(
     new Set(Object.values(rows).map(row => row.token)).size === Object.keys(rows).length,
     'two rows of the name-core have the same token',
   );
-  requireSeedRows(seed, rows, table.seed.beneficiaryRow);
+  requireSeedRows(seed, rows);
   const feeTokenBridge = feeTokenRow(rows, seed.feeTokenAddress);
   // A registration deposits its minimum less the registration fee into the fee token's Portal.
   const feeDeployment = rows[feeTokenBridge]!.document.deployment;
