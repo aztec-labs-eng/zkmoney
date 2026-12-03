@@ -49,11 +49,13 @@ export function deploymentScans(query: QueryFactory, client: () => PublicClient,
     "operatorRecords",
     {
       load: async (chainId, registry, start, signal) => {
-        const store = await saved().ready(signal)
         const id = `${chainId ?? "?"}:${registry.toLowerCase()}:${start}`
-        const scan = await store.get(id)
         const publicClient = client()
-        const head = await publicClient.getBlockNumber({ cacheTime: 0 })
+        const [store, head] = await Promise.all([
+          saved().ready(signal),
+          publicClient.getBlockNumber({ cacheTime: 0 }),
+        ])
+        const scan = await store.get(id)
         const resume = scan ? scan.through + 1n - OPERATOR_SCAN_REORG_MARGIN : start
         const from = resume > start ? resume : start
         if (scan && head < from) return sipaResolverOperatorsOf(scan.events)

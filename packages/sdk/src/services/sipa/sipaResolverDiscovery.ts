@@ -104,8 +104,15 @@ export async function readAccountResolution(
   accountMetadataRegistry: Address,
   account: Address,
 ): Promise<AccountResolution | null> {
-  if (!(await hasUserRecord(publicClient, accountMetadataRegistry, account))) return null
-  const user = await getUserRecord(publicClient, accountMetadataRegistry, account)
+  // The record is read beside the check, in one round trip; its revert matters only with a record.
+  const [has, record] = await Promise.allSettled([
+    hasUserRecord(publicClient, accountMetadataRegistry, account),
+    getUserRecord(publicClient, accountMetadataRegistry, account),
+  ])
+  if (has.status === "rejected") throw has.reason
+  if (!has.value) return null
+  if (record.status === "rejected") throw record.reason
+  const user = record.value
   const entry = await readResolverOperator(
     publicClient,
     accountMetadataRegistry,

@@ -64,7 +64,6 @@ import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_c
 import { computeSIPAAddress } from "../core/services/deposits/sipa/sipaAddress"
 import {
   deploymentSipaRoute,
-  sipaIntentName,
   sipaRecordIntent,
   sipaRecordIntentOf,
   sipaRecordRoute,
@@ -314,10 +313,20 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
   // would ever walk back over them.
+  let registrationRead: Promise<EthAddress> | undefined
+  const registrationImplementation = () =>
+    (registrationRead ??= readRegistrationSIPAImplementation(deps.publicClient, tuple).then(
+      (address) => EthAddress.fromString(address),
+    ))
   const [implementation, read, head] = await Promise.all([
     readDepositSIPAImplementation(deps.publicClient, tuple),
     deps.discover ? readRowEvents(deps) : Promise.resolve([]),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
+    // A signed-up account's registration SIPA plans on this implementation, so it is read in this
+    // round rather than the plan's. A failed read fails only the events that need it.
+    deps.discover && deps.store.list().some((r) => r.intent === "registration")
+      ? Promise.allSettled([registrationImplementation()])
+      : undefined,
   ])
   live()
   const depositImplementation = EthAddress.fromString(implementation)
@@ -367,11 +376,6 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     })
     return pending
   }
-  let registrationRead: Promise<EthAddress> | undefined
-  const registrationImplementation = () =>
-    (registrationRead ??= readRegistrationSIPAImplementation(deps.publicClient, tuple).then(
-      (address) => EthAddress.fromString(address),
-    ))
   // The sweep window's ceiling, a per-portal immutable: one lazy read per row per run.
   const caps = new Map<string, Promise<bigint>>()
   const txAmountCap = (row: SipaRow) => {
@@ -1126,15 +1130,24 @@ async function readRowEvents(deps: PassDeps): Promise<RowEvent[]> {
 
 /**
  * Starts every read a due SIPA's claim tail makes before the first claim: its funding and sweep
- * blocks and each sweep's message readiness. They batch into a few round trips, and the tail then
- * finds them in the pass's caches. A failed read is left to the tail.
+ * blocks and each sweep's message readiness, and an unswept SIPA's row fees and caps. They batch
+ * into a few round trips, and the tail then finds them in the pass's caches. A failed read is left
+ * to the tail.
  */
 async function prefetchSweepReads(deps: PassDeps, due: readonly DueScan[]): Promise<void> {
   await Promise.all(
     due.flatMap((scan) => {
       const claimed = new Set(scan.record?.claimedInboxIndexes ?? [])
       const firstFunding = scan.observed.inflows?.[0]?.blockNumber
+      const stored = deps.store.get(scan.sipaAddress) ?? scan.record
+      const priced = sweepsOf(scan).length === 0 && !stored?.direct
       return [
+        ...(priced
+          ? sipaIntentRows(deps.rows, scan.intent).flatMap((row) => [
+              bestEffort("unknown", scan.run.feeFor(sipaRecordIntent(scan.intent), row, stored)),
+              bestEffort("unknown", scan.run.txAmountCap(row)),
+            ])
+          : []),
         ...(firstFunding === undefined
           ? []
           : [bestEffort("unknown", readBlockTimeMs(deps.publicClient, firstFunding))]),
@@ -1673,9 +1686,7 @@ async function scanOne(due: DueScan): Promise<void> {
     // event its funding and sweep reads, nor price a balance on another row. A table with no row
     // for the intent prices nothing, and the balance is still read.
     const factoryIntent = sipaRecordIntent(intent)
-    const intentRows = deps.rows.filter((row) =>
-      row.intents.includes(sipaIntentName(factoryIntent)),
-    )
+    const intentRows = sipaIntentRows(deps.rows, intent)
     const priceable = intentRows.length > 0
     const rows = priceable ? intentRows : deps.rows
     const terms = priceable

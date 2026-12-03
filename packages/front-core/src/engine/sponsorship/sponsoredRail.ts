@@ -56,12 +56,15 @@ export const railPendingOf = (s: QueryState<RegistrationPending | false>): RailP
 
 const RAIL_RECHECK_MS = 12_000
 
-/** The read runs a ClaimFPC utility, which syncs its notes on the PXE's one queue: the balance first. */
-const RAIL_AFTER: After = { firstBalance: true }
+/**
+ * The read runs a ClaimFPC utility, which syncs its notes on the PXE's one queue: the balance first,
+ * and the deposit replay that settles it, for a bounded while.
+ */
+const RAIL_AFTER: After = { firstBalance: true, depositsReplayed: 10_000 }
 
 /**
  * The one reader of whether the account can ride the sponsored rail: the route gate and the upgrade
- * subscribe to it. It first reads once the first balance is in, or its wait runs out. Asked again
+ * subscribe to it. It first reads once the balance has settled, or its waits run out. Asked again
  * while pending and subscribed, so a held screen opens on its own; a message the rollup has yet to
  * import is waited on through the node, then asked again.
  */

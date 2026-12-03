@@ -33,7 +33,10 @@ function rail(
   const query = queries({ pace, visible: memoryStore(true).readonly, now: () => Date.now() })
   const milestones = createMilestones({ catchUp: createCatchUp(), sinceLoad: () => 0 })
   booted.push(milestones)
-  if (balanced) milestones.mark("firstBalance")
+  if (balanced) {
+    milestones.mark("firstBalance")
+    milestones.mark("depositsReplayed")
+  }
   let imported = () => {}
   let reads = 0
   const entry = sponsoredRail(
@@ -89,13 +92,17 @@ describe("sponsoredRail", () => {
     off()
   })
 
-  it("reads nothing until the first balance is in, so the balance's read goes first", async () => {
+  it("reads nothing until the balance has settled, so the balance's reads go first", async () => {
     const r = rail([false], undefined, { balanced: false })
     const off = r.entry.subscribe(() => {})
     await settle()
     expect(r.reads()).toBe(0)
 
     r.milestones.mark("firstBalance")
+    await settle()
+    expect(r.reads()).toBe(0)
+
+    r.milestones.mark("depositsReplayed")
     await settle()
     expect([r.reads(), r.value()]).toEqual([1, false])
     off()
