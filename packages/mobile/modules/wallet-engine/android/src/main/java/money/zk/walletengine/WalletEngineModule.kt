@@ -29,7 +29,6 @@ class WalletEngineModule : Module() {
      */
     private var host: EngineHost? = null
 
-    private const val PREFERENCES = "money.zk.walletengine"
     /** Where `setWorkPace` keeps the pace the app learned, as iOS's `workPaceKey`. */
     private const val WORK_PACE = "workPace.proving"
 
@@ -231,12 +230,12 @@ class WalletEngineModule : Module() {
 
     /** The pace the app learned of each payment's steps, as the app wrote it in JSON, or null. */
     Function("workPace") {
-      context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(WORK_PACE, null)
+      walletPreferences(context).getString(WORK_PACE, null)
     }
 
     /** Keeps the pace the app learned, for the next launch. */
     Function("setWorkPace") { json: String ->
-      context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().putString(WORK_PACE, json).apply()
+      walletPreferences(context).edit().putString(WORK_PACE, json).apply()
     }
 
     /** The app's version and build number, from its package. */

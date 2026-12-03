@@ -182,7 +182,7 @@ final class BackgroundTask {
     let end = words.waiting ? min(words.bar.waitingEnd, next) : next
     let completed = task.progress.completedUnitCount
     guard completed < end else { return }
-    let share = UIApplication.shared.applicationState == .background ? step.away : step.front
+    let share = appAway ? step.away : step.front
     let gap = Double(max(0, end - words.bar.tail - completed))
     task.progress.completedUnitCount = min(end, completed + max(1, Int64(gap * share)))
   }
