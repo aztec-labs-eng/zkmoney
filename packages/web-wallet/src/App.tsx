@@ -48,9 +48,7 @@ import {
   NON_CONTACT_REQUESTS_PATH,
   REQUESTS_PATH,
 } from "@obsidion/wallet-features/requests/nonContactView"
-import { DepositScreen } from "./ui/deposit/DepositScreen/DepositScreen"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
-import { askRules } from "./app/askRules"
+import { DepositRoute } from "./ui/deposit/DepositRoute/DepositRoute"
 import { ReceiveScreen } from "./ui/receive/ReceiveScreen/ReceiveScreen"
 import { PayWaysScreen } from "./ui/payDetails/PayWaysScreen/PayWaysScreen"
 import { SplitFormScreen } from "./ui/splits/SplitFormScreen/SplitFormScreen"
@@ -564,12 +562,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         </Route>
                                       </Route>
                                       <Route element={<ActionGate action="deposit" />}>
-                                        <Route
-                                          path="deposit"
-                                          element={
-                                            <DepositScreen claimName={claimChosenName(askRules)} />
-                                          }
-                                        />
+                                        <Route path="deposit" element={<DepositRoute />} />
                                         {DevMock && (
                                           <Route
                                             path="dev/mock/deposit/:name?"

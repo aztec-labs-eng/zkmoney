@@ -75,6 +75,7 @@ import {
   rollupMigrationStores,
   type RollupMigrationStores,
 } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -333,6 +334,7 @@ export function openPage(
     current,
   }
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
+  analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
     { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },

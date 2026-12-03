@@ -52,6 +52,7 @@ import {
   registrationIdentity,
   registrationRederive,
   registrationRefunds,
+  registrationSavedFunding,
 } from "./registration/registrationTasks"
 
 /** What a session's registration reads: its broadcasts' stores, the device's keys and the withdrawals. */
@@ -121,6 +122,12 @@ export function registrationWork(
   })
   const recovery = registrationRecovery(askRules, session)
   const refunds = registrationRefunds({ ...session, recovery })
+  const savedFunding = registrationSavedFunding({
+    registrations,
+    sipaDeposits,
+    l1Client: () => page.chain.l1Client(),
+    now: page.now,
+  })
   // A visitor's claim prices its link's split too.
   const pricing = registrationPricing(
     page.query,
@@ -155,7 +162,7 @@ export function registrationWork(
   return {
     executor: (wallet: ObsidionWallet) =>
       registrationExecutor(wallet, front, session, ports.contractService),
-    tasks: [detection, entering, refunds, entry, ...seeding],
+    tasks: [detection, entering, refunds, savedFunding, entry, ...seeding],
     named: {
       registrationDetection: detection,
       registrationIdentity: entering,

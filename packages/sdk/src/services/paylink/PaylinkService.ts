@@ -109,8 +109,8 @@ import {
   paylinkTerms,
   type PaylinkNoteView,
 } from "./escrow/paylinkNoteData.js"
+import { instanceUnderClasses } from "../helpers/contractClasses.js"
 import {
-  escrowInstancesForClasses,
   escrowInstancesForKnownClasses,
   linkEscrow,
   paylinkEscrowInstance,
@@ -917,7 +917,7 @@ export class PaylinkService extends ServiceBase {
         salt: new Fr(0n),
         publicKeys: keys.publicKeys,
       })
-      if (await this.escrowSlotTaken(await escrowInstancesForClasses(instance, classIds))) continue
+      if (await this.escrowSlotTaken(await instanceUnderClasses(instance, classIds))) continue
       return keys
     }
     throw new Error(`no free paylink nonce for day ${day} — daily creation cap reached`)

@@ -8,9 +8,9 @@ import {
   findLinkPayloads,
   MAX_LINK_PAYLOAD_BYTES,
   type LinkKind,
-  type LinkLocatorClasses,
   type LocatedLink,
 } from "./linkLocator.js"
+import type { ContractClasses } from "../../helpers/contractClasses.js"
 
 const VERSION_BYTES = 4
 const PUBLISH_BYTES = 4
@@ -109,7 +109,7 @@ export function latestLinkRecord(
 /** The newest complete record published under `seed`, or undefined while none is. */
 export async function findLinkRecord(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   kind: LinkKind,
   seed: Uint8Array,
 ): Promise<LinkRecord | undefined> {

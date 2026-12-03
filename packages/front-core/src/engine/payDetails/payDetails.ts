@@ -4,7 +4,7 @@
  * Store keeps the newest version this device saved or found.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { findLinkRecord, LinkKind, type LinkLocatorClasses } from "@obsidion/sdk"
+import { findLinkRecord, LinkKind, type ContractClasses } from "@obsidion/sdk"
 import {
   decodePayDetails,
   type PayDetails,
@@ -72,7 +72,7 @@ export interface FoundPayDetails extends PayDetails {
 /** The newest complete version of the record under `seed`, or null while none is published. */
 export async function readPayDetails(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  locator: LinkLocatorClasses,
+  locator: ContractClasses,
   seed: Uint8Array,
 ): Promise<FoundPayDetails | null> {
   const record = await findLinkRecord(node, locator, LinkKind.PayDetails, seed)

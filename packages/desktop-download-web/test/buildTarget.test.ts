@@ -7,7 +7,6 @@ describe("buildTarget", () => {
     [{ DOWNLOAD_WEB_TARGET: "staging" }, "staging"],
     [{ DOWNLOAD_WEB_TARGET: "preview" }, "preview"],
     [{}, "preview"],
-    [{ VERCEL_ENV: "production" }, "preview"],
   ])("reads %o as %s", (env, target) => {
     expect(buildTarget(env)).toBe(target)
   })

@@ -22,9 +22,10 @@ chain.
 **A payment link carries nothing to a web server.** Everything a link holds sits after the `#` in
 the address, which a browser never sends to a server.
 
-**Ethereum is public.** Funds enter from an Ethereum address and leave to an Ethereum address.
-Those amounts and addresses are public. The tie between a deposit address and you is not, because
-that address comes from a shared secret.
+**Ethereum is public.** Funds enter from an address on Ethereum, or on a network
+you bridge from, and leave to an address on Ethereum, or on a network you bridge to. Those amounts
+and addresses are public. The tie between a deposit address and you is not, because that address
+comes from a shared secret.
 
 **The tag-to-address link is public.** Two contracts on Ethereum hold it. The NameRegistry pairs
 your tag with your Ethereum account address, and the AccountMetadataRegistry pairs that account

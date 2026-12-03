@@ -4,7 +4,7 @@
  * keeps the newest version of each that this device saved or found.
  */
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
-import { findLinkRecord, LinkKind, type LinkLocatorClasses } from "@obsidion/sdk"
+import { findLinkRecord, LinkKind, type ContractClasses } from "@obsidion/sdk"
 import { decodeSplit, type Split } from "../../core/split/splitCodec"
 import type { Database, Write } from "../store/database"
 import { persistentStore, type RecordSet } from "../store/persistentStore"
@@ -63,7 +63,7 @@ export interface FoundSplit extends Split {
 /** The newest complete version of the split under `seed`, or null while none is published. */
 export async function readSplit(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  locator: LinkLocatorClasses,
+  locator: ContractClasses,
   seed: Uint8Array,
 ): Promise<FoundSplit | null> {
   const record = await findLinkRecord(node, locator, LinkKind.Split, seed)

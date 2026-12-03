@@ -15,11 +15,11 @@ import {
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
+  type ContractClasses,
   findLinkPayloads,
   linkAnnounceInteractions,
   type LinkKey,
   LinkKind,
-  type LinkLocatorClasses,
   MAX_LINK_PAYLOAD_BYTES,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
@@ -141,7 +141,7 @@ export async function publishCode(
  */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   seed: Uint8Array,
 ): Promise<string | undefined> {
   const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)

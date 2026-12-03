@@ -282,7 +282,7 @@ export async function seedDemo(
   const screens: PageScreens = {}
   const page = openPage(boot, {
     onboardingMock,
-    demoDepositAddress,
+    demoDepositAddress: mock?.demoDepositAddress ?? demoDepositAddress,
     primed,
     pace,
     demo,

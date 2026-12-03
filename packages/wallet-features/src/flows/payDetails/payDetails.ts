@@ -26,7 +26,7 @@ import {
   linkRecordPayloads,
   LinkKind,
   type LinkKey,
-  type LinkLocatorClasses,
+  type ContractClasses,
 } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runOperation } from "../../operations/operations"
@@ -117,7 +117,7 @@ const REBUILD_BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
  */
 export function payDetailsRebuild(deps: {
   wallet: Service<{ node: Pick<AztecNode, "getPrivateLogsByTags"> }>
-  contractService: Service<LinkLocatorClasses>
+  contractService: Service<ContractClasses>
   payDetails: Pick<PayDetailsStore, "apply">
   auth: SecretAuth
 }): Task {

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { useLocation, useNavigate } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import {
   GradientText,
   Icon,
@@ -65,6 +66,7 @@ export function ReceiveScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const left = (location.state as ReceiveLocationState | null)?.form
+  const openDeposit = useOpenDeposit()
   const back = useBack(REQUESTS_PATH)
   const session = useSession()
   // A request names the tag as payee, so until the name is activated the way on is the deposit.
@@ -193,7 +195,7 @@ export function ReceiveScreen() {
       <button
         type="button"
         className="zkm-btn-reset ww-receive__qr ww-receive__qr--empty"
-        onClick={() => navigate("/deposit")}
+        onClick={() => openDeposit()}
       >
         {copy.notActive}
       </button>
