@@ -72,14 +72,18 @@ Done when the count is at most 400 and the writing-well pass changes nothing mor
 
 Push with `git push -u origin HEAD`. Then open the PR as a draft.
 
-- A branch on `main`: `gh pr create --draft --base main --title "<title>" --body-file body.md`.
-- A branch on another open PR's branch: link it into a stack with `gh stack link --base main <lower PRs, bottom first> <branch>`. This creates the PR. Set its title and body with `gh pr edit <branch> --title "<title>" --body-file body.md`. If `gh pr view <branch> --json isDraft` shows `false`, run `gh pr ready --undo <branch>`.
+All open PRs of one Linear umbrella form one `gh stack`, ordered so each PR builds on the one below. Find the umbrella's other open PRs by searching their sub-issue IDs: `gh pr list --state open --search "ZKM-<m> in:title"` for each sibling sub-issue.
+
+- No sibling has an open PR: `gh pr create --draft --base main --title "<title>" --body-file body.md`.
+- Siblings have open PRs: build the branch on the top PR's branch, then link it into their stack with `gh stack link --base main <sibling PRs, bottom first> <branch>`. This creates the PR. Set its title and body with `gh pr edit <branch> --title "<title>" --body-file body.md`. If `gh pr view <branch> --json isDraft` shows `false`, run `gh pr ready --undo <branch>`.
 
 Never pass a feature branch to `gh pr create --base`. Check a stack with `gh stack view`.
 
+Assign the PR to the person who asked for it, so that people can filter PRs by assignee: `gh pr edit <branch> --add-assignee @me`.
+
 Add the label that starts CI on a draft: `gh pr edit <branch> --add-label ci-draft`. Running this skill is the user's consent to that label.
 
-Done when `gh pr view <branch> --json isDraft,labels,url` shows a draft with `ci-draft`. Return the URL.
+Done when `gh pr view <branch> --json isDraft,labels,assignees,url` shows a draft with `ci-draft` and an assignee. Return the URL.
 
 ---
 
