@@ -17,11 +17,10 @@ import { givenName, headWords, personOf, type Person } from "../../logic/contact
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
-import type { Reports } from "../../logic/report/report"
 import { ChatScroll } from "../ChatList/ChatList"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
-import { RenameForm } from "../RenameForm/RenameForm"
+import type { Renamed } from "../RenameSheet/RenameSheet"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
 import { ReportAction } from "../ReportAction/ReportAction"
 import { copy } from "./ContactScreen.copy"
@@ -37,14 +36,13 @@ interface Props {
   onSend(tag: string, request?: PaidRequest): void
   /** Opens the request sheet, which asks them for money. */
   onRequest(tag: string): void
+  /** Opens the rename sheet, which names them in the book. */
+  onRename(renamed: Renamed): void
   /** Opens a transfer's detail sheet. */
   onOpen(item: ActivityItem): void
   /** Opens an open request's sheet, where it is answered. */
   onOpenRequest(request: OpenedRequest): void
 }
-
-/** A draft's problem: the words the page shows, or the page's failure. */
-type Problem = string | EngineFailure
 
 /** An open request's pill is gold, a paid one's green, and a declined or failed one's red. */
 const toneOf = (line: ChatLine) =>
@@ -64,6 +62,7 @@ export function ContactScreen({
   onRemoved,
   onSend,
   onRequest,
+  onRename,
   onOpen,
   onOpenRequest,
 }: Props) {
@@ -76,10 +75,8 @@ export function ContactScreen({
   const items = account.activity?.items ?? []
   const [adding, setAdding] = useState(false)
   const [addProblem, setAddProblem] = useState<{ words: string; failure?: EngineFailure }>()
-  /** The name being typed, while the rename form is open. */
-  const [draft, setDraft] = useState<string>()
-  const [renaming, setRenaming] = useState(false)
-  const [problem, setProblem] = useState<Problem>()
+  /** Why the contact could not be deleted. */
+  const [problem, setProblem] = useState<EngineFailure>()
   // One question at a time: a second tap before the first shows would ask twice.
   const asking = useRef(false)
 
@@ -93,22 +90,8 @@ export function ContactScreen({
     else if (reply.value === "changed") setAddProblem({ words: copy.errors.changed })
   }
 
-  const startRename = () => {
-    setProblem(undefined)
-    setDraft((contact && givenName(contact)) ?? "")
-  }
-
-  const rename = async () => {
-    if (draft === undefined || renaming) return
-    // A 0x… name reads as an address saved before its tag resolved, so it would never show.
-    if (/^0x[0-9a-f]+$/i.test(draft.trim())) return setProblem(copy.errors.aliasIsAddress)
-    setRenaming(true)
-    setProblem(undefined)
-    const reply = await engine.request("renameContact", { tag, name: draft })
-    setRenaming(false)
-    if (reply.ok) return setDraft(undefined)
-    setProblem(reply.failure.code === "contact.nameTaken" ? copy.errors.aliasTaken : reply.failure)
-  }
+  const startRename = () =>
+    onRename({ kind: "contact", tag, name: (contact && givenName(contact)) ?? "" })
 
   const confirmRemove = () => {
     if (asking.current) return
@@ -213,54 +196,26 @@ export function ContactScreen({
           )
         })}
       </ChatScroll>
-      {draft === undefined ? (
-        <>
-          {problem && <ProblemLine problem={problem} reports={engine.reports} />}
-          {address && !account.tag && (
-            <Text variant="caption" tone="secondary">
-              {copy.noTag}
-            </Text>
-          )}
-          <View style={styles.buttons}>
-            <View style={styles.button}>
-              <Button
-                buttonStyle="secondary"
-                title={copy.request}
-                isDisabled={!address || !account.tag}
-                onPress={() => onRequest(tag)}
-              />
-            </View>
-            <View style={styles.button}>
-              <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
-            </View>
-          </View>
-        </>
-      ) : (
-        <RenameForm
-          title={copy.rename}
-          placeholder={copy.renameForm.placeholder}
-          hint={fill(copy.renameForm.blankTag, { tag })}
-          value={draft}
-          onChange={setDraft}
-          saving={renaming}
-          problem={problem}
-          reports={engine.reports}
-          onSave={() => void rename()}
-          onCancel={() => {
-            setProblem(undefined)
-            setDraft(undefined)
-          }}
-        />
+      {problem && <FailureMessage failure={problem} reports={engine.reports} />}
+      {address && !account.tag && (
+        <Text variant="caption" tone="secondary">
+          {copy.noTag}
+        </Text>
       )}
+      <View style={styles.buttons}>
+        <View style={styles.button}>
+          <Button
+            buttonStyle="secondary"
+            title={copy.request}
+            isDisabled={!address || !account.tag}
+            onPress={() => onRequest(tag)}
+          />
+        </View>
+        <View style={styles.button}>
+          <Button title={copy.send} isDisabled={!address} onPress={() => onSend(tag)} />
+        </View>
+      </View>
     </>
-  )
-}
-
-function ProblemLine({ problem, reports }: { problem: Problem; reports: Reports }) {
-  return typeof problem === "string" ? (
-    <Announced tone="bad">{problem}</Announced>
-  ) : (
-    <FailureMessage failure={problem} reports={reports} />
   )
 }
 

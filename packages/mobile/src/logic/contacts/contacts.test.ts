@@ -14,6 +14,7 @@ import {
   filterContacts,
   headWords,
   lookupOf,
+  nameIsAddress,
   nonContactAsks,
   personOf,
   recentOf,
@@ -44,6 +45,14 @@ test("a contact reads as the name the user gave them, else as their tag", () => 
     assert.deepEqual(rowWords(contact), { title, subtitle: row, initial })
     assert.deepEqual(headWords(contact), { title, subtitle: head, initial })
   }
+})
+
+test("a name that reads as an address is refused, and one that only starts like one is not", () => {
+  assert.equal(nameIsAddress("0x12ab"), true)
+  assert.equal(nameIsAddress(" 0XAbC "), true)
+  assert.equal(nameIsAddress("0xford"), false)
+  assert.equal(nameIsAddress("Ada"), false)
+  assert.equal(nameIsAddress(""), false)
 })
 
 test("recent contacts follow the page's order, without anyone the book lost", () => {

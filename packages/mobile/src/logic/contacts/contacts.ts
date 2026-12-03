@@ -30,10 +30,13 @@ export function filterContacts(all: readonly EngineContact[], query: string): En
   return all.filter((c) => c.name.toLowerCase().includes(q) || c.tag.includes(q))
 }
 
+/** A name that reads as an address, as one saved before its tag resolved does: it never shows. */
+export const nameIsAddress = (name: string) => /^0x[0-9a-f]+$/i.test(name.trim())
+
 /** The name the user gave a contact, when it is not their tag. */
 export function givenName({ tag, name }: Pick<EngineContact, "tag" | "name">): string | undefined {
   const label = name.trim()
-  return label && label !== tag && !/^0x[0-9a-f]+$/i.test(label) ? label : undefined
+  return label && label !== tag && !nameIsAddress(label) ? label : undefined
 }
 
 export interface ContactWords {
