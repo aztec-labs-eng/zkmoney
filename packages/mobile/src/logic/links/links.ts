@@ -19,6 +19,8 @@ export interface ClaimRequest {
   openInBrowser?: () => void
   /** Hears the sheet go, once the page has dropped the link: closed, or replaced by a newer one. */
   onClose?: () => void
+  /** Wallet carries the link's claim: the sheet is gone, and the page keeps the link until `close`. */
+  carried?: true
 }
 
 export interface Links {
@@ -32,6 +34,11 @@ export interface Links {
   claim(request: ClaimRequest): void
   /** Closes the sheet on `id`, when it shows: the page drops the link, then `onClose` hears it. */
   close(id: string): void
+  /**
+   * Hands the claim of `id` to Wallet: the sheet goes, and the page keeps the link, since dropping
+   * it would stop the claim. `claim` shows the sheet again, and `close` drops it.
+   */
+  carry(id: string): void
 }
 
 /** The claim sheet's paylink. `closeLink` has the page drop a link the sheet no longer shows. */
@@ -56,6 +63,9 @@ export function createLinks(closeLink: (id: string) => void): Links {
     claim: show,
     close(id) {
       if (shown?.id === id) show(undefined)
+    },
+    carry(id) {
+      if (shown?.id === id && !shown.carried) show({ ...shown, carried: true })
     },
   }
 }

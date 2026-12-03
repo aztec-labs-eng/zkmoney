@@ -340,12 +340,30 @@ test("Wallet's notice goes once the payment is in a block, and stays when the pa
   assert.equal(paymentNotice(GAVE_UP, LISTED, false, NOW), undefined)
 })
 
-test("Wallet's notice leaves a paylink's claim and its cancel to their own sheets", () => {
-  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
-    const ran = { kind, amount: "25", since: NOW - 1_000 }
-    assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined, kind)
-    assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined, kind)
-  }
+test("Wallet's notice leaves a paylink's cancel to its own sheet", () => {
+  const ran = { kind: "cancelPaylink", amount: "25", since: NOW - 1_000 }
+  assert.equal(paymentNotice(at("proving", {}, ran), NOTHING, false, NOW), undefined)
+  assert.equal(paymentNotice(failed("proving", ran), NOTHING, false, NOW), undefined)
+})
+
+test("Wallet's notice carries a paylink's claim until its money is in, then says so for a few seconds", () => {
+  const claim = { kind: "claimPaylink", amount: "25", tag: "leo", since: NOW - 1_000 } as const
+  assert.equal(paymentNotice(at("passkey", {}, claim), NOTHING, false, NOW), undefined)
+  assert.deepEqual(paymentNotice(at("proving", {}, claim), NOTHING, false, NOW), {
+    kind: "running",
+    beat: "proving",
+    paused: false,
+    amount: "$25.00",
+    tag: "leo",
+    claim: true,
+  })
+  // The node holds the claim, but its money is in only once a block has it.
+  const held = at("sent", { txHash: HASH, since: NOW }, claim)
+  assert.equal(paymentNotice(held, NOTHING, false, NOW + SENT_NOTE_MS)?.kind, "running")
+  const landed = at("settled", { txHash: HASH, inBlock: true, since: NOW }, claim)
+  assert.equal(paymentNotice(landed, NOTHING, false, NOW + SENT_NOTE_MS - 1)?.kind, "sent")
+  assert.equal(paymentNotice(landed, NOTHING, false, NOW + SENT_NOTE_MS), undefined)
+  assert.equal(paymentNotice(failed("proving", claim), NOTHING, false, NOW)?.kind, "failed")
 })
 
 test("Wallet's notice says a payment it carried failed", () => {
