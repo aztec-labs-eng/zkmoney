@@ -1,0 +1,4 @@
+/* The line is not a link: the banner it borrows shows a pointer. */
+:global(.ww-shell) :global(.ww-banner).line {
+  cursor: default;
+}

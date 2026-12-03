@@ -64,7 +64,6 @@ folder ui/backupPasskey/BackupPasskeyPanel.tsx no-css  # ZKM-1668
 folder ui/backupPasskey/BackupPasskeyPanel.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/BalanceMovingScreen.tsx no-folder  # ZKM-1668
 folder ui/backupPasskey/LinkWaitsScreen.tsx no-folder  # ZKM-1668
-folder ui/backupPasskey/RotationApprovalLine.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectPendingNotice.tsx no-folder  # ZKM-1668
 folder ui/contacts/ConnectReceiveScreen/ConnectReceiveScreen.tsx no-css  # ZKM-1668
 folder ui/contacts/PayAmountForm.tsx no-folder  # ZKM-1668
@@ -186,17 +185,13 @@ folder ui/withdraw/withdrawScreens.tsx no-folder  # ZKM-1668
 folder main.tsx no-folder  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-css  # ZKM-1668
 folder profiling/ProfilePanel.tsx no-folder  # ZKM-1668
-folder ui/shell/BootErrorScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/BootErrorScreen.tsx no-folder  # ZKM-1668
-folder ui/parts/BrandLockup.tsx no-copy  # ZKM-1668
 folder ui/parts/BrandLockup.tsx no-css  # ZKM-1668
 folder ui/parts/BrandLockup.tsx no-folder  # ZKM-1668
-folder ui/shell/ConfigNotice.tsx no-copy  # ZKM-1668
 folder ui/shell/ConfigNotice.tsx no-css  # ZKM-1668
 folder ui/shell/ConfigNotice.tsx no-folder  # ZKM-1668
 folder ui/settings/ContractAddressesModal.tsx no-css  # ZKM-1668
 folder ui/settings/ContractAddressesModal.tsx no-folder  # ZKM-1668
-folder ui/parts/DepositArt.tsx no-copy  # ZKM-1668
 folder ui/parts/DepositArt.tsx no-css  # ZKM-1668
 folder ui/parts/DepositArt.tsx no-folder  # ZKM-1668
 folder ui/parts/EndpointsModal.tsx no-folder  # ZKM-1668
@@ -210,7 +205,6 @@ folder ui/parts/L1AddressText.tsx no-css  # ZKM-1668
 folder ui/parts/L1AddressText.tsx no-folder  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-css  # ZKM-1668
 folder ui/parts/LogoutBlockedModal.tsx no-folder  # ZKM-1668
-folder ui/parts/LogoutModal.tsx no-copy  # ZKM-1668
 folder ui/parts/LogoutModal.tsx no-folder  # ZKM-1668
 folder ui/parts/Modal.tsx no-css  # ZKM-1668
 folder ui/parts/Modal.tsx no-folder  # ZKM-1668
@@ -222,7 +216,6 @@ folder ui/parts/PayModalChrome.tsx no-css  # ZKM-1668
 folder ui/parts/PayModalChrome.tsx no-folder  # ZKM-1668
 folder ui/parts/PhoneIcon.tsx no-folder  # ZKM-1668
 folder ui/shell/PreBootLayer.tsx no-folder  # ZKM-1668
-folder ui/shell/ResetScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-css  # ZKM-1668
 folder ui/shell/ResetScreen.tsx no-folder  # ZKM-1668
 folder ui/parts/Skeletons.tsx no-css  # ZKM-1668
@@ -233,14 +226,11 @@ folder ui/parts/StyledQr.tsx no-folder  # ZKM-1668
 folder ui/parts/TipRow.tsx no-css  # ZKM-1668
 folder ui/parts/TipRow.tsx no-folder  # ZKM-1668
 folder ui/shell/UnsupportedBrowser.tsx no-folder  # ZKM-1668
-folder ui/parts/Warning.tsx no-copy  # ZKM-1668
 folder ui/parts/Warning.tsx no-css  # ZKM-1668
 folder ui/parts/Warning.tsx no-folder  # ZKM-1668
 folder ui/parts/brand/BrandTile/BrandTile.tsx no-css  # ZKM-1668
-folder ui/parts/detailRows.tsx no-copy  # ZKM-1668
 folder ui/parts/detailRows.tsx no-css  # ZKM-1668
 folder ui/parts/detailRows.tsx no-folder  # ZKM-1668
-folder ui/parts/endpointsEditor.tsx no-copy  # ZKM-1668
 folder ui/parts/endpointsEditor.tsx no-css  # ZKM-1668
 folder ui/parts/endpointsEditor.tsx no-folder  # ZKM-1668
 folder ui/parts/screening.tsx no-folder  # ZKM-1668
@@ -252,9 +242,7 @@ folder ui/parts/DepositStatusValue.tsx no-folder  # ZKM-1668
 folder ui/withdraw/FreshWithdrawalDetailModal.tsx no-folder  # ZKM-1668
 folder ui/home/HomeActions.tsx no-css  # ZKM-1668
 folder ui/home/HomeActions.tsx no-folder  # ZKM-1668
-folder ui/shell/NameRequiredScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/NameRequiredScreen.tsx no-folder  # ZKM-1668
-folder ui/shell/NotFoundScreen.tsx no-copy  # ZKM-1668
 folder ui/shell/NotFoundScreen.tsx no-folder  # ZKM-1668
 folder ui/settings/SettingsScreen.tsx no-css  # ZKM-1668
 folder ui/settings/SettingsScreen.tsx no-folder  # ZKM-1668
@@ -267,6 +255,7 @@ folder walletBoot.tsx no-folder  # ZKM-1668
 outside ActiveTabGate/ActiveTabGate.copy.ts  # ZKM-1668
 outside ActiveTabGate/ActiveTabGate.tsx  # ZKM-1668
 outside App.tsx  # ZKM-1668
+outside BootGate.copy.ts  # ZKM-1668
 outside BootGate.tsx  # ZKM-1668
 outside boot.tsx  # ZKM-1668
 outside bootWarmup.ts  # ZKM-1668
@@ -278,6 +267,7 @@ outside config/oxideTuple.ts  # ZKM-1668
 outside config/profilePolicy.ts  # ZKM-1668
 outside config/profilePrefetch.ts  # ZKM-1668
 outside config/walletFeatures.ts  # ZKM-1668
+outside desktopSettings/DesktopSettingsScreen.copy.ts  # ZKM-1668
 outside desktopSettings/DesktopSettingsScreen.tsx  # ZKM-1668
 outside desktopSettings/index.tsx  # ZKM-1668
 outside desktopSettings/state.ts  # ZKM-1668
@@ -293,6 +283,7 @@ outside lib/passkeyTelemetry.ts  # ZKM-1668
 outside lib/provingDevice.ts  # ZKM-1668
 outside lib/trafficSource.ts  # ZKM-1668
 outside lib/txTimingAnalytics.ts  # ZKM-1668
+outside main.copy.ts  # ZKM-1668
 outside main.tsx  # ZKM-1668
 outside profiling/ProfilePanel.copy.ts  # ZKM-1668
 outside profiling/ProfilePanel.tsx  # ZKM-1668

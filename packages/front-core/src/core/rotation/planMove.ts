@@ -6,6 +6,7 @@
  * so a plan over deposits is an upper bound and each chunk is re-cut from the live shape.
  */
 import { SPEND_LADDER, SPONSORED_SPEND_RECURSIONS, type SpendShape } from "@obsidion/sdk"
+import { WalletError } from "../../engine/errors"
 
 export const MOVE_NOTES_PER_CHUNK =
   SPEND_LADDER.initialNotes + SPONSORED_SPEND_RECURSIONS * SPEND_LADDER.recursiveNotes
@@ -103,8 +104,7 @@ export function withNotes(shape: SpendShape, amounts: readonly bigint[]): SpendS
  * remainder is one unproven attempt of the cap.
  */
 export function planMove(shape: SpendShape, cap: bigint, deposits: MoveDeposits): MovePlan {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (cap <= 0n) throw new Error("planMove: the chunk cap must be positive")
+  if (cap <= 0n) throw new WalletError("invariant", "planMove: the chunk cap must be positive")
   const notes = [...shape.notes].sort(descending)
   const pool = deposits.kind === "exact" ? [...deposits.amounts].sort(ascending) : undefined
   const chunks: MoveChunk[] = []

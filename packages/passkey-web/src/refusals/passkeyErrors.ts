@@ -118,7 +118,7 @@ export class DeviceBoundPasskeyError extends PasskeyPolicyError {
       "This passkey can't be backed up, so it can't protect a wallet. " +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
-          : "Try again with a passkey manager that syncs, such as iCloud Keychain or Google " +
+          : "Try again with a passkey manager that syncs, such as Apple Passwords or Google " +
             "Password Manager."),
     )
     this.name = "DeviceBoundPasskeyError"
@@ -227,10 +227,13 @@ const WINDOWS_HELLO_NO_PRF =
 const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
 
 /** An assertion names no provider, so an iPhone or iPad that returned no key gets this as advice. */
+// Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
+const SIGN_IN_ON_IOS = ` If this passkey is saved in ${PROTON_PASS}, update the app to version 1.23 or later.`
+
+/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
 // Proposed copy, pending review.
-const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone or iPad. Sign in ` +
-  "on the computer or Android phone that made it."
+const PROTON_APP_UPDATE =
+  "Update the Proton Pass app, then try again, or pick a different passkey provider."
 
 function noPrfLead(manager: LocalManager | undefined): string {
   if (manager === "windows_hello") return WINDOWS_HELLO_NO_PRF
@@ -248,6 +251,8 @@ export class NoPrfError extends PasskeyPolicyError {
       noPrfLead(options.manager) +
         (options.localManagers
           ? tryAgainLocally(options.localManagers)
+          : options.manager === "proton"
+          ? PROTON_APP_UPDATE
           : "Try again and pick a different passkey provider in the browser's sheet.") +
         (options.signInOnIos ? SIGN_IN_ON_IOS : ""),
     )
@@ -291,15 +296,7 @@ function unsupportedProviderMessage(
     const lead =
       "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today."
     if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
-    return `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password.`
-  }
-  if (options.providerName === PROTON_PASS && options.userAgent?.osFamily === "ios") {
-    // Proposed copy, pending review.
-    return (
-      `${PROTON_PASS}'s iPhone app can't protect a wallet: it doesn't return the key a wallet ` +
-      `needs. Try again with iCloud Keychain or 1Password. If ${PROTON_PASS} kept a zk.money ` +
-      "passkey from this attempt, delete it in the app."
-    )
+    return `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password.`
   }
   // The row names Proton Pass, but another option was picked: only the sheet's own reaches it.
   if (options.providerName === PROTON_PASS && options.localManagers?.includes("proton")) {
@@ -312,7 +309,7 @@ function unsupportedProviderMessage(
   const lead = `${options.providerName ?? "This passkey manager"} can't protect a wallet yet.`
   if (options.localManagers) return `${lead} ${tryAgainLocally(options.localManagers)}`
   return (
-    `${lead} Try again with iCloud Keychain, Google Password Manager, or 1Password` +
+    `${lead} Try again with Apple Passwords, Google Password Manager, or 1Password` +
     `${options.keyOfferable ? ", or a YubiKey 5, Trezor or Ledger security key" : ""}.`
   )
 }
@@ -407,27 +404,23 @@ function backupRefusalCopy(
   const manager = providerName ?? "This passkey manager"
   switch (kind) {
     case "provider":
-      if (providerName === PROTON_PASS && userAgent?.osFamily === "ios")
-        return {
-          title: "Proton Pass's iPhone app can't make a backup passkey",
-          fix: "It doesn't return the key a backup needs. Try again with iCloud Keychain or 1Password.",
-          cleanup:
-            "If Proton Pass kept a zk.money passkey from this attempt, delete it in the app.",
-        }
       if (overQr)
         return {
           title: `${manager} can't hold a backup passkey from a phone over QR`,
-          fix: "Try again with iCloud Keychain, Google Password Manager, or 1Password on your phone.",
+          fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
         }
       return {
         title: `${manager} can't hold a backup passkey yet`,
-        fix: "Try again with iCloud Keychain, Google Password Manager, 1Password, or a security key.",
+        fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
       }
     case "no-prf":
       if (providerName === WINDOWS_HELLO) return windowsHelloNoPrfCopy(userAgent)
       return {
         title: `${manager} can't make a backup key on this device`,
-        fix: "Try again with a different passkey manager, or a security key.",
+        fix:
+          providerName === PROTON_PASS
+            ? PROTON_APP_UPDATE
+            : "Try again with a different passkey manager, or a security key.",
       }
     case "key-no-prf":
       return {

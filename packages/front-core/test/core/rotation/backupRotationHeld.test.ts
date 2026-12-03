@@ -277,7 +277,7 @@ describe("the watch", () => {
     const parked = (await resumeRotation(deps, rerooted)).record
     expect(parked).toMatchObject({ phase: "attention", suspended: "done" })
     release()
-    await expect(stale).rejects.toMatchObject({ code: "phase" })
+    await expect(stale).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await reopen(storage).get(OWNER)).toEqual(parked)
   })
 
@@ -343,7 +343,7 @@ describe("the watch", () => {
       signedRecord("rerooted", { sweep: { index: "3", blockHash: word(0x60), credited: "1400" } }),
     )
     await expect(watchRotation(deps, (await store.get(OWNER))!)).rejects.toMatchObject({
-      code: "phase",
+      code: "backupPasskey.recordMoved",
     })
     expect((await store.get(OWNER))?.phase).toBe("rerooted")
   })
