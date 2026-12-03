@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
 import { keystoreFields, parseArguments } from '../operations/common.js';
 
 const outRoot = path.join(import.meta.dirname, '../../out');
+mkdirSync(outRoot, { recursive: true });
 const directory = mkdtempSync(path.join(outRoot, 'test-operations-'));
 const config = path.join(directory, 'config.json');
 writeFileSync(config, '{}');
