@@ -8,6 +8,7 @@ import {
   providerSlugFor,
 } from "@obsidion/passkey-web"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { sinceLoad } from "../platform/wallClock"
 
 const PASSKEY_MISMATCH: PasskeyClassification = { outcome: "refused", reason: "passkey_mismatch" }
 const SESSION_LOST: PasskeyClassification = { outcome: "failed", reason: "session_lost" }
@@ -55,6 +56,7 @@ export function createWalletPasskeys(send: PasskeyTelemetryOptions["send"]): Wal
   return {
     tracker: createPasskeyTelemetry({
       send,
+      now: sinceLoad,
       extraNames: {
         PasskeyMismatchError: PASSKEY_MISMATCH,
         StoredAddressMismatchError: PASSKEY_MISMATCH,

@@ -56,6 +56,8 @@ export interface RegistrationSheetProps {
   title?: string
   /** When the name's hold ends, unix ms. */
   reservedUntil?: number
+  /** The Page's wall clock: which day the hold's date reads as today. */
+  now: number
   /** State prose the design has no slot for: expired, wrong chain, queued. */
   note?: ReactNode
   /** What to send. The address half is absent until the claim returns one. */
@@ -119,6 +121,7 @@ export function RegistrationSheet({
   tag,
   title,
   reservedUntil,
+  now,
   note,
   payment,
   settlement,
@@ -143,7 +146,7 @@ export function RegistrationSheet({
             {reservedUntil !== undefined && (
               <span className={styles.reservedUntil}>
                 {fmt(copy.reservedUntil, {
-                  date: formatDateLabel(reservedUntil),
+                  date: formatDateLabel(reservedUntil, now),
                   time: formatTimeLabel(reservedUntil),
                 })}
               </span>

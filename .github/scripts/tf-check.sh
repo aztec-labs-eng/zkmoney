@@ -25,7 +25,7 @@ export TF_CLI_ARGS_init=-lockfile=readonly
 terraform fmt -check -diff -recursive iac/
 
 for root in \
-  iac/zkmoney-app iac/apex iac/static-sites \
+  iac/zkmoney-app iac/websites \
   iac/playground/app iac/playground/shared \
   iac/accounts/dev iac/accounts/staging \
   iac/oxide-periphery; do

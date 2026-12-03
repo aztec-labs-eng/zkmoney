@@ -16,6 +16,7 @@ import {
   SIPA,
   signedRecord,
   storedRotation,
+  unsentFunding,
   word,
 } from "../../__test-helpers__/backupRotation"
 import {
@@ -42,13 +43,13 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("keeps a corrupt record as attention, deletable only without funding evidence", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, landing } = harness()
     ;(deps.verify as ReturnType<typeof vi.fn>).mockResolvedValue(CORRUPT)
     await store.put(signedRecord("published"))
     const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
     world.balance = 1n
-    expect(cancellable(corrupt)).toBe(true)
+    expect(cancellable(corrupt, await landing(corrupt))).toBe(true)
     await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
     expect(await store.get(OWNER)).not.toBeNull()
     world.balance = 0n
@@ -99,16 +100,11 @@ describe("resume: reconciliation before any precondition", () => {
       recipient: SIPA,
     })
     world.receipts.set(word(0x55), receipt(TxStatus.PROVEN))
-    await store.put(
-      signedRecord("published", {
-        fundings: [funding({ txHash: undefined, expiresAtMs: undefined })],
-      }),
-    )
+    const seeded = unsentFunding({ session: "life-1" })
+    await store.put(signedRecord("published", { fundings: [seeded] }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
-    expect(result.record).toMatchObject({
-      phase: "funded",
-      fundings: [{ txHash: word(0x55), outcome: "pending" }],
-    })
+    expect(result.record.phase).toBe("funded")
+    expect(result.record.fundings).toEqual([seeded])
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
@@ -164,12 +160,15 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("returns a stranded attempt to the funding decision once its send died with nothing landed", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, operations, payOp, fundingsNow, landing } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
+    await payOp(funding(), word(30))
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "funded" })
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
+    // The settle Task fails the send, and the chain passes its expiry without it.
+    await operations.resolveSent(deps.node)
     world.finalizedAt = 100
     const restarted = (await resumeRotation(deps, parked)).record
     expect(restarted).toMatchObject({
@@ -177,12 +176,12 @@ describe("resume: reconciliation before any precondition", () => {
       attention: undefined,
       suspended: undefined,
     })
-    expect(restarted.fundings[0]?.outcome).toBe("dead")
-    expect(cancellable(restarted)).toBe(true)
+    expect((await fundingsNow(restarted.fundings))[0]?.state).toBe("dead")
+    expect(cancellable(restarted, await landing(restarted))).toBe(true)
   })
 
   it("strands a funded record whose signed change can no longer run, keeping the salt", async () => {
-    const { deps, store } = harness()
+    const { deps, store, landing } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockRejectedValue(
       new BackupSetConflictError("keys", [], []),
     )
@@ -190,12 +189,12 @@ describe("resume: reconciliation before any precondition", () => {
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "funded" })
     expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
     expect(deps.fund).not.toHaveBeenCalled()
   })
 
   it("marks a published record whose signed change can no longer run a conflict, unless money sits at its deposit address", async () => {
-    const { deps, store } = harness()
+    const { deps, store, landing } = harness()
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockRejectedValue(
       new BackupSetConflictError("keys", [], []),
     )
@@ -204,7 +203,7 @@ describe("resume: reconciliation before any precondition", () => {
     expect(result.wait).toBeUndefined()
     expect(result.record).toMatchObject({ phase: "conflict", attention: undefined })
     expect(await store.get(OWNER)).toEqual(result.record)
-    expect(cancellable(result.record)).toBe(true)
+    expect(cancellable(result.record, await landing(result.record))).toBe(true)
     balances(deps, 5n, 0n)
     await store.put(signedRecord("published"))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
@@ -217,14 +216,14 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("strands a superseded signed change whose deposit address holds money, keeping the salt", async () => {
-    const { deps, store } = harness({ balance: 5n })
+    const { deps, store, landing } = harness({ balance: 5n })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
     await store.put(signedRecord("signed"))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "signed" })
     expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
     expect(await store.get(OWNER)).toEqual(parked)
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
   })
 
   it("keeps the salt when money reaches the deposit address between a stranded release and its re-read", async () => {
@@ -267,13 +266,13 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("keeps a stranded report over a dead route, so the money's salt cannot be cancelled away", async () => {
-    const { deps, store } = harness({ balance: 5n })
+    const { deps, store, landing } = harness({ balance: 5n })
     ;(deps.fundability as ReturnType<typeof vi.fn>).mockResolvedValue("superseded")
     ;(deps.route as ReturnType<typeof vi.fn>).mockResolvedValue("route")
     await store.put(signedRecord("signed"))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "signed" })
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
     await expect(cancelRotation(deps, parked)).rejects.toMatchObject({ code: "not-cancellable" })
     expect((await store.get(OWNER))?.rotation?.sharedSecretSalt).toBe(
       storedRotation().sharedSecretSalt,
@@ -289,11 +288,33 @@ describe("resume: reconciliation before any precondition", () => {
     expect(parked.rotation?.sharedSecretSalt).toBe(storedRotation().sharedSecretSalt)
   })
 
-  it("returns a funded record to published once its funding is dead, and not before", async () => {
-    const { deps, store, world } = harness()
-    await store.put(signedRecord("funded", { fundings: [funding({ expiresAtMs: 5000 })] }))
+  it("keeps a record funded, with no second send, while the settle Task fails its funding before the expiry", async () => {
+    const { deps, store, world, operations, payOp, fundingsNow } = harness()
+    const sent = funding({ expiresAtMs: 5000 })
+    world.receipts.set(word(30), receipt(TxStatus.PENDING))
+    await payOp(sent, word(30))
+    await store.put(signedRecord("funded", { fundings: [sent] }))
+    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
+    // The node no longer holds it, and the settle Task takes that word.
+    world.receipts.delete(word(30))
+    await operations.resolveSent(deps.node)
+    const kept = await resumeRotation(deps, (await store.get(OWNER))!)
+    expect(kept).toMatchObject({ wait: "sweep", record: { phase: "funded" } })
+    expect((await fundingsNow(kept.record.fundings))[0]?.state).toBe("pending")
+    await expect(fundRotation(deps, { ...kept.record, phase: "published" })).rejects.toThrow(
+      "may still land",
+    )
+    expect(deps.fund).not.toHaveBeenCalled()
+  })
+
+  it("returns a funded record to published once the chain passed its funding's expiry without it", async () => {
+    const { deps, store, world, operations, payOp } = harness()
+    const sent = funding({ expiresAtMs: 5000 })
+    await payOp(sent, word(30))
+    await operations.resolveSent(deps.node)
+    await store.put(signedRecord("funded", { fundings: [sent] }))
+    // Past the expiry on the wallet's clock, not yet on the finalized tip.
     world.clock.t = 5001
-    world.finalizedAt = 4999
     expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
     world.finalizedAt = 5001
     const back = (await resumeRotation(deps, (await store.get(OWNER))!)).record
@@ -301,14 +322,29 @@ describe("resume: reconciliation before any precondition", () => {
     expect(back.fundings[0]?.outcome).toBe("dead")
   })
 
+  it("returns a funded record to published once its funding reverted in a finalized block, and not before", async () => {
+    const { deps, store, world, payOp } = harness()
+    const sent = funding({ expiresAtMs: 5000 })
+    // Its flow failed it with its hash.
+    await payOp(sent, word(30), { type: "failed", at: 6 })
+    world.receipts.set(word(30), receipt(TxStatus.PROVEN, true))
+    await store.put(signedRecord("funded", { fundings: [sent] }))
+    expect((await resumeRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("funded")
+    world.receipts.set(word(30), receipt(TxStatus.FINALIZED, true))
+    const back = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(back.phase).toBe("published")
+    expect(back.fundings[0]?.outcome).toBe("reverted")
+  })
+
   it("keeps a record funded while its final funding awaits the sweep: no second send, no restart", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp, landing } = harness()
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
+    await payOp(funding(), word(30))
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const kept = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(kept).toMatchObject({ wait: "sweep", record: { phase: "funded" } })
     expect(kept.record.fundings[0]?.outcome).toBe("mined")
-    expect(cancellable(kept.record)).toBe(false)
+    expect(cancellable(kept.record, await landing(kept.record))).toBe(false)
     await expect(fundRotation(deps, { ...kept.record, phase: "published" })).rejects.toThrow(
       "may still land",
     )
@@ -320,7 +356,7 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("keeps a funding sent while a resume was still reading", async () => {
-    const { deps, store } = harness()
+    const { deps, store, fundingsNow } = harness()
     await store.put(signedRecord("published"))
     const record = (await store.get(OWNER))!
     let release!: () => void
@@ -331,17 +367,19 @@ describe("resume: reconciliation before any precondition", () => {
     })
     const resumed = resumeRotation(deps, record)
     const sent = (await fundRotation(deps, record)).record
-    expect(sent).toMatchObject({ phase: "funded", fundings: [{ txHash: word(0x101) }] })
+    expect(sent.phase).toBe("funded")
+    expect(await fundingsNow(sent.fundings)).toMatchObject([{ txHash: word(0x101) }])
     release()
-    expect((await resumed).record).toMatchObject({
-      phase: "funded",
-      fundings: [{ txHash: word(0x101), outcome: "pending" }],
-    })
+    const after = (await resumed).record
+    expect(after.phase).toBe("funded")
+    expect(await fundingsNow(after.fundings)).toMatchObject([
+      { txHash: word(0x101), state: "pending" },
+    ])
     expect(deps.fund).toHaveBeenCalledTimes(1)
   })
 
   it("waits on a funding seeded while a resume was still reading, and restarts nothing", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, asFund, fundingsNow } = harness()
     await store.put(signedRecord("published"))
     const record = (await store.get(OWNER))!
     ;(deps.fundability as ReturnType<typeof vi.fn>)
@@ -355,11 +393,13 @@ describe("resume: reconciliation before any precondition", () => {
     })
     let releaseSend!: () => void
     const sending = new Promise<void>((r) => (releaseSend = r))
-    ;(deps.fund as ReturnType<typeof vi.fn>).mockImplementationOnce(async (_r, _f, onTxHash) => {
-      await sending
-      world.receipts.set(word(0x201), receipt(TxStatus.PENDING))
-      await onTxHash(word(0x201), { expiresAtMs: 5000 })
-    })
+    ;(deps.fund as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asFund(async (onTxHash) => {
+        await sending
+        world.receipts.set(word(0x201), receipt(TxStatus.PENDING))
+        await onTxHash(word(0x201), { expiresAtMs: 5000 })
+      }),
+    )
     const resumed = resumeRotation(deps, record)
     const funded = fundRotation(deps, record)
     await new Promise((r) => setTimeout(r, 0))
@@ -369,74 +409,102 @@ describe("resume: reconciliation before any precondition", () => {
     expect(paused.record.rotation).toBeDefined()
     releaseSend()
     const sent = (await funded).record
-    expect(sent).toMatchObject({ phase: "funded", fundings: [{ txHash: word(0x201) }] })
+    expect(sent.phase).toBe("funded")
+    expect(await fundingsNow(sent.fundings)).toMatchObject([{ txHash: word(0x201) }])
     expect(sent.rotation).toBeDefined()
   })
 
   it("never promotes a published record on a hash whose send was aborted", async () => {
-    const { deps, store } = harness()
-    await store.put(signedRecord("published", { fundings: [funding({ outcome: "never-sent" })] }))
+    const { deps, store, landing } = harness()
+    await store.put(signedRecord("published", { fundings: [unsentFunding()] }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(result).toMatchObject({ wait: "funding", record: { phase: "published" } })
-    expect(cancellable(result.record)).toBe(true)
+    expect(cancellable(result.record, await landing(result.record))).toBe(true)
   })
 
   it("takes a hash from the tracker's row with no expiry: only a receipt ends that funding", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, landing } = harness()
     world.rows.set("wdraw_backup_attempt-1", {
       phase: "l2_submitted",
       l2TxHash: word(0x55),
       startTime: 1500,
       recipient: SIPA,
     })
-    await store.put(
-      signedRecord("published", {
-        fundings: [funding({ txHash: undefined, expiresAtMs: undefined })],
-      }),
-    )
+    const seeded = unsentFunding({ session: "life-1" })
+    await store.put(signedRecord("published", { fundings: [seeded] }))
     world.finalizedAt = 5 + 2 * 86_400_000
     const adopted = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(adopted.fundings[0]).toMatchObject({ txHash: word(0x55), outcome: "pending" })
-    expect(adopted.fundings[0]?.expiresAtMs).toBeUndefined()
+    expect(adopted.fundings).toEqual([seeded])
     expect(adopted.phase).toBe("funded")
-    expect(cancellable(adopted)).toBe(false)
+    expect(cancellable(adopted, await landing(adopted))).toBe(false)
     world.receipts.set(word(0x55), receipt(TxStatus.FINALIZED))
     expect((await resumeRotation(deps, adopted)).record.fundings[0]?.outcome).toBe("mined")
   })
 
   it("waits on a send this life of the wallet seeded before its row exists", async () => {
-    const { deps, store } = harness()
-    await store.put(
-      signedRecord("published", {
-        fundings: [funding({ txHash: undefined, expiresAtMs: undefined })],
-      }),
-    )
+    const { deps, store, fundingsNow } = harness()
+    await store.put(signedRecord("published", { fundings: [unsentFunding({ session: "life-1" })] }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(result).toMatchObject({ wait: "burn", record: { phase: "published" } })
-    expect(result.record.fundings[0]?.outcome).toBe("pending")
+    expect((await fundingsNow(result.record.fundings))[0]?.state).toBe("pending")
   })
 
   it("ends a send another life of the wallet seeded with no row, whatever the clock says", async () => {
-    const { deps, store } = harness()
-    await store.put(
-      signedRecord("published", {
-        fundings: [
-          funding({ session: "life-0", sentAt: 5000, txHash: undefined, expiresAtMs: undefined }),
-        ],
-      }),
-    )
+    const { deps, store, world, fundingsNow } = harness()
+    world.clock.t = 5000
+    await store.put(signedRecord("published", { fundings: [unsentFunding({ session: "life-0" })] }))
     const result = await resumeRotation(deps, (await store.get(OWNER))!)
     expect(result.wait).not.toBe("burn")
-    expect(result.record.fundings[0]?.outcome).toBe("never-sent")
+    expect((await fundingsNow(result.record.fundings))[0]?.state).toBe("never-sent")
+    expect(result.record.fundings[0]).not.toHaveProperty("session")
+  })
+
+  it("returns to the pay over a send whose expiry was saved but whose hash reached neither its row nor its Operation", async () => {
+    const { deps, store, world, operations, fundingsNow, landing } = harness()
+    // The tab closed between the entry's expiry and the row's stamp, so the node never took the
+    // send, and the next life's boot sweep failed its proven Operation with no hash.
+    const lost = funding({ session: "life-0" })
+    await operations.begin({ operationId: lost.operationId, flow: "withdraw", summary: "" })
+    await operations.apply(lost.operationId, { type: "proving", at: world.clock.t })
+    operations.release(lost.operationId)
+    await operations.sweep(world.clock.t)
+    await store.put(signedRecord("funded", { fundings: [lost] }))
+    expect((await fundingsNow([lost]))[0]?.state).toBe("pending")
+    const result = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(result.phase).toBe("published")
+    expect((await fundingsNow(result.fundings))[0]?.state).toBe("never-sent")
+    expect(cancellable(result, await landing(result))).toBe(true)
+  })
+
+  it("judges a settled pay whose Operation was swept by its row's hash, with no mined saved", async () => {
+    const { deps, store, world, operations, payOp, fundingsNow } = harness()
+    const settled = funding({ session: "life-0" })
+    await payOp(settled, word(0x55), { type: "settled", at: world.clock.t })
+    world.rows.set("wdraw_backup_attempt-1", {
+      phase: "l2_mined",
+      l2TxHash: word(0x55),
+      startTime: 1500,
+      recipient: SIPA,
+    })
+    // Ended past retention: the boot sweep removes it.
+    await operations.sweep(0, world.clock.t + 31 * 86_400_000)
+    await store.put(signedRecord("funded", { fundings: [settled] }))
+    expect((await fundingsNow([settled]))[0]).toMatchObject({ state: "pending" })
+    expect((await fundingsNow([settled]))[0]).not.toHaveProperty("txHash")
+    world.receipts.set(word(0x55), receipt(TxStatus.FINALIZED))
+    const result = (await resumeRotation(deps, (await store.get(OWNER))!)).record
+    expect(result.fundings[0]?.outcome).toBe("mined")
   })
 
   it("keeps the salt and parks a finished record whose late funding is final after the sweep", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp } = harness()
+    const late = funding({ attemptId: "attempt-2", operationId: "withdraw-attempt-2" })
+    await payOp(late, word(30))
     await store.put(
       finish(
         signedRecord("done", {
           sweep: { index: "3", blockHash: word(0x60), credited: "1400" },
-          fundings: [funding({ outcome: "swept" }), funding({ attemptId: "attempt-2" })],
+          fundings: [funding({ outcome: "swept" }), late],
         }),
       ),
     )
@@ -450,23 +518,19 @@ describe("resume: reconciliation before any precondition", () => {
   })
 
   it("waits on a row this tab seeded, and ends one seeded before it became active", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, fundingsNow, landing } = harness()
     const row = (startTime: number): FundingRow => ({
       phase: "submitting",
       startTime,
       recipient: SIPA,
     })
     world.rows.set("wdraw_backup_attempt-1", row(1500))
-    await store.put(
-      signedRecord("published", {
-        fundings: [funding({ session: "life-0", txHash: undefined, expiresAtMs: undefined })],
-      }),
-    )
+    await store.put(signedRecord("published", { fundings: [unsentFunding({ session: "life-0" })] }))
     expect(await resumeRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "burn" })
     world.rows.set("wdraw_backup_attempt-1", row(500))
     const ended = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(ended.fundings[0]?.outcome).toBe("never-sent")
-    expect(cancellable(ended)).toBe(true)
+    expect((await fundingsNow(ended.fundings))[0]?.state).toBe("never-sent")
+    expect(cancellable(ended, await landing(ended))).toBe(true)
   })
 
   it("marks a row whose recipient is not the deposit address corrupt", async () => {

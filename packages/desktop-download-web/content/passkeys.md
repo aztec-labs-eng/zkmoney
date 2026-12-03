@@ -142,6 +142,21 @@ the wallet. Use a password manager that syncs, or a security key.
 Your passkey manager did not give zk.money your secret key. Use another one from
 [Which passkeys work](#which-passkeys-work).
 
+### <span id="use-this-phone"></span>"Use this phone or a security key"
+
+You signed up on a phone, and another phone answered. Sign up again and save the passkey on this
+phone, or use a security key you plug in or tap.
+
+### <span id="same-security-key"></span>"Keep using the same security key"
+
+You picked a security key, and the passkey came from somewhere else. Sign up again with the key you
+started with, and keep it in place until it finishes.
+
+### <span id="browser-couldnt-finish"></span>"This browser couldn't finish"
+
+The browser did not return everything zk.money needs from your new passkey. Try again, update Safari
+or use Chrome, or sign up on your phone.
+
 ### <span id="security-key-no-key"></span>"This device can't use that security key"
 
 The security key gave no secret key on this device. Known causes: an iPhone older than iOS 26.4, a YubiKey

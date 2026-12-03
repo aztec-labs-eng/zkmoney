@@ -69,6 +69,7 @@ import {
   OWNER,
   createdRecord,
   makeFlowDeps,
+  paid,
   receipt,
   sent,
   signedRecord,
@@ -83,7 +84,7 @@ import { rotationWork } from "../../../../wallet-features/test/flows/backupPassk
 const { PasskeysModal } = await import("../../../src/ui/backupPasskey/PasskeysModal")
 
 const ROOT_KEY = { qx: `0x${"10".repeat(32)}`, qy: `0x${"11".repeat(32)}` }
-const FUNDED = () => signedRecord({ phase: "funded", ...sent(1) })
+const FUNDED = () => signedRecord({ phase: "funded", ...sent() })
 let root: Root
 let container: HTMLDivElement
 let flow: ReturnType<typeof makeFlowDeps>
@@ -181,6 +182,7 @@ describe("the Passkeys modal with the backup flag off", () => {
 
   it("shows a funded rotation and keeps driving it, with no new entry", async () => {
     // The session's Task drives it whatever the flag.
+    await paid(flow.operations, 1)
     await rotations.put(FUNDED())
     await render(<PasskeysModal onClose={() => {}} />)
     expect(panel()).not.toBeNull()

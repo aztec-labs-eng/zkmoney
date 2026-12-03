@@ -98,6 +98,7 @@ import {
   makeFlowDeps,
   phaseLine,
   receipt,
+  paid,
   sent,
   signedRecord,
   TWO_KEY,
@@ -171,6 +172,7 @@ type Made = ReturnType<typeof makeFlowDeps>
 /** A poll that never fires within a test, for the cases that drive the recheck by hand. */
 const NO_POLL = 60_000
 
+/** The panel over `record`, with the withdraw Operation of a funding no chain fact holds yet. */
 async function mount(
   record: BackupRotationRecord,
   opts: Parameters<typeof makeFlowDeps>[0] = {},
@@ -178,6 +180,7 @@ async function mount(
   approver?: string,
 ) {
   const made = makeFlowDeps(opts)
+  if (record.fundings.some((f) => !f.outcome)) await paid(made.operations)
   await made.store.put(record)
   return render(made, false, pollMs, approver)
 }
@@ -238,6 +241,7 @@ const released = memoryStore({ status: "ready", value: RELEASE, refreshing: fals
 const openSession = (made: Made, work: ReturnType<typeof rotations>) =>
   openTestSession({
     backupRotation: work.work,
+    operations: made.operations,
     config: { l1ChainId: 31337, features: {} } as never,
     // A built wallet: the Fund step's Speed row quotes once it is.
     wallet: {},
@@ -385,7 +389,8 @@ describe("BackupPasskeyScreens", () => {
       world: { receipts: new Map([[FIRST_HASH, receipt(TxStatus.PENDING)]]) },
     })
     // Sent now, so the add is still within its time.
-    await made.store.put(signedRecord({ phase: "funded", ...sent(Date.now()) }))
+    await paid(made.operations, Date.now())
+    await made.store.put(signedRecord({ phase: "funded", ...sent() }))
     const sweep = made.deps.l1.sweep as ReturnType<typeof vi.fn>
     sweep.mockRejectedValue(new Error("rpc down"))
     await render(made, false, NO_POLL)
@@ -408,7 +413,7 @@ describe("BackupPasskeyScreens", () => {
         phase: "attention",
         attention: "stranded",
         suspended: "funded",
-        ...sent(5, { outcome: "mined" }),
+        ...sent({ outcome: "mined" }),
       }),
       { world: { balance: 1400n } },
     )
@@ -535,10 +540,13 @@ describe("BackupPasskeyScreens", () => {
     const made = makeFlowDeps()
     const first = word(0x1a0)
     made.world.receipts.set(first, receipt(TxStatus.PENDING))
+    await made.operations.begin({ operationId: "op-first", flow: "backup-move", summary: "" })
+    await made.operations.apply("op-first", { type: "sent", txHash: first })
+    made.operations.release("op-first")
     await made.store.put(
       signedRecord({
         phase: "rerooted",
-        ...sent(5, { outcome: "swept" }),
+        ...sent({ outcome: "swept" }),
         move: {
           runs: [
             {
@@ -547,8 +555,8 @@ describe("BackupPasskeyScreens", () => {
               depositBound: false,
               declined: true,
               chunks: [
-                { token: "tok", amount: "1", state: "submitted", txHash: first, expiresAtMs: 5000 },
-                { token: "tok", amount: "1", state: "planned" },
+                { token: "tok", amount: "1", operationId: "op-first", expiresAtMs: 5000 },
+                { token: "tok", amount: "1" },
               ],
             },
           ],
@@ -559,7 +567,7 @@ describe("BackupPasskeyScreens", () => {
     rotation = rotations(made, NO_POLL, false)
     rotation.flow.mockImplementationOnce(() => new Promise((resolve) => (built = resolve)))
     rotation.build()
-    openTestSession({ backupRotation: rotation.work })
+    openTestSession({ backupRotation: rotation.work, operations: made.operations })
     container = document.createElement("div")
     document.body.appendChild(container)
     root = pageRoot(container)
@@ -580,7 +588,7 @@ describe("BackupPasskeyScreens", () => {
   })
 
   it("asks for no passkey after the panel closes mid-approval", async () => {
-    const made = await mount(signedRecord({ phase: "rerooted", ...sent(5, { outcome: "swept" }) }))
+    const made = await mount(signedRecord({ phase: "rerooted", ...sent({ outcome: "swept" }) }))
     await until(() => approveMove() !== null)
     const shape = made.deps.move.shape as ReturnType<typeof vi.fn>
     let read!: () => void
@@ -596,7 +604,9 @@ describe("BackupPasskeyScreens", () => {
     await flush(5)
     expect(made.deps.move.send).not.toHaveBeenCalled()
     expect(rotation.drive(OWNER)?.resume).toEqual({ wait: "approval" })
-    expect((await made.store.get(OWNER))?.move?.runs[0]?.chunks[0]?.state).toBe("planned")
+    expect(
+      (await made.joined((await made.store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).state,
+    ).toBe("planned")
   })
 
   it("shows Checking… and reads nothing until the session's Task runs", async () => {
