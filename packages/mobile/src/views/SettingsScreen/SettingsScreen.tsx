@@ -21,10 +21,6 @@ const X_URL = "https://x.com/zk_money"
 
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
-/** For a phone that can't say: no switch shows then. */
-const NEVER_CHANGES = () => () => {}
-const NOT_SHOWN = () => false
-
 /**
  * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
  * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
@@ -74,10 +70,6 @@ export function SettingsScreen({
   pageBuild?: string
   onBack(): void
 }) {
-  const workShown = useSyncExternalStore(
-    showingWork?.subscribe ?? NEVER_CHANGES,
-    showingWork?.get ?? NOT_SHOWN,
-  )
   const platform = Platform.OS === "ios" ? "ios" : "android"
   return (
     <>
@@ -110,23 +102,7 @@ export function SettingsScreen({
           }))}
         />
       </Section>
-      {showingWork && (
-        <Section label={copy.notifications}>
-          <SettingsGroup
-            rows={[
-              {
-                kind: "switch",
-                label: copy.showingWork[platform],
-                on: workShown,
-                onChange: () => showingWork.change(),
-              },
-            ]}
-          />
-          <Text variant="caption" tone="secondary">
-            {copy.showingWorkNote[platform]}
-          </Text>
-        </Section>
-      )}
+      {showingWork && <ShowingWorkSection showingWork={showingWork} platform={platform} />}
       <Section label={copy.privacy}>
         <SettingsGroup
           rows={[
@@ -168,6 +144,34 @@ export function SettingsScreen({
         />
       </Section>
     </>
+  )
+}
+
+/** Whether the phone shows a payment while the person is away, on a phone that can say. */
+function ShowingWorkSection({
+  showingWork,
+  platform,
+}: {
+  showingWork: ShowingWork
+  platform: "ios" | "android"
+}) {
+  const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
+  return (
+    <Section label={copy.notifications}>
+      <SettingsGroup
+        rows={[
+          {
+            kind: "switch",
+            label: copy.showingWork[platform],
+            on: shown,
+            onChange: () => showingWork.change(),
+          },
+        ]}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.showingWorkNote[platform]}
+      </Text>
+    </Section>
   )
 }
 

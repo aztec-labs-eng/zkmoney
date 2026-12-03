@@ -116,7 +116,7 @@ final class BackgroundTask {
     // second within a step too: a step can last minutes.
     creeping = Task { @MainActor [weak self] in
       while true {
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        try? await Task.sleep(for: .seconds(1))
         guard let self, !Task.isCancelled else { return }
         self.creep()
       }

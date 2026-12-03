@@ -7,7 +7,7 @@ import type {
   PaymentRun,
   RecordsView,
 } from "@obsidion/mobile-engine/protocol"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import { held } from "../engineClient/heldStore.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
 import { rowTime } from "../time/time.ts"
 import { shortAddress } from "../withdraw/withdraw.ts"
@@ -509,23 +509,6 @@ test("a payment that failed before its transaction names the step it failed in",
     failure,
   })
 })
-
-/** A Store the test sets, as the client's are. */
-function held<T>(value: T) {
-  const listeners = new Set<() => void>()
-  const store: EngineStore<T> & { set(next: T): void } = {
-    get: () => value,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    set(next) {
-      value = next
-      for (const listener of listeners) listener()
-    },
-  }
-  return store
-}
 
 test("the payment Store joins the run with its own Operation alone, and moves on with the clock", () => {
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW })

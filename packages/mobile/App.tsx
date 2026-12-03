@@ -53,7 +53,7 @@ const workPace = createWorkPace(WalletEngine)
 const timing = followWorkPace(workPace, AppState)
 if (WalletEngine.describeWork) {
   WalletEngine.addListener("onProvedPart", () => timing.provedPart())
-  followLiveNotificationCopy(engine.payment, (words) => {
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
     const payment = engine.payment.get()
     const step = payment && reached(payment)
     timing.saw(words, payment?.since)
