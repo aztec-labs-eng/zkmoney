@@ -15,7 +15,7 @@ operator in the zk.money system can move your funds without a signature from you
 
 An operator, such as an Oxide enclave, a relayer, or an Aztec node, can decline to take part in
 your transaction, but no operator can spend funds for you. You may also choose to run your own
-[Oxide enclave](/docs/run-an-enclave), [relayer](/docs/run-a-relayer) and/or an Aztec node.
+[Oxide enclave](/docs/run-an-enclave) and/or an Aztec node.
 
 ## Before you start
 
@@ -43,7 +43,7 @@ transaction.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
 the default enclave and resolver, but anyone, including you, can run their own and point the wallet
-at it.
+at their enclave.
 
 **[Aztec Network](/docs/glossary#aztec-network)** is the decentralized and private network on which
 your notes and zk.money balance ultimately live.

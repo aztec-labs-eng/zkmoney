@@ -1,9 +1,13 @@
 /** The saved rotations' Task over a real rotations store, run by a session's runtime. */
 import { createPace, type Pace } from "@obsidion/core/cadence"
 import {
+  createOperations,
+  memoryBackend,
   memoryStore,
+  openDatabase,
   startRuntime,
   type BackupRotations,
+  type Operations,
   type Service,
   type Session,
 } from "@obsidion/front-core/headless"
@@ -16,7 +20,8 @@ import { backupRotationWork } from "../../../src/flows/backupPasskey/backupRotat
  * The work over `rotations` for the account at `address`, its flow over `deps`, as the session's
  * front builds it: its services ready, its runtime started, and the session open. `pace` is the
  * runtime's, so one capped at 0 resumes a polled record as soon as a run ends. `account` is the
- * account's unlock in place of one that is ready once built.
+ * account's unlock in place of one that is ready once built. `operations` are the session's, the
+ * flow's own by default, else an empty store's.
  */
 export function rotationWork(
   rotations: BackupRotations,
@@ -26,7 +31,15 @@ export function rotationWork(
     pace = createPace(),
     built = true,
     account: unlocked,
-  }: { address: string; pace?: Pace; built?: boolean; account?: Service<unknown> },
+    operations = deps.operations ??
+      createOperations({ db: openDatabase(memoryBackend()), now: () => 0 }),
+  }: {
+    address: string
+    pace?: Pace
+    built?: boolean
+    account?: Service<unknown>
+    operations?: Pick<Operations, "view">
+  },
 ) {
   const wallet = later<object>("wallet")
   const contractService = later<object>("contractService")
@@ -41,6 +54,7 @@ export function rotationWork(
   const wake = (task: Parameters<ReturnType<typeof startRuntime>["wake"]>[0]) => runtime!.wake(task)
   const { work, resumeKeys } = backupRotationWork({
     rotations,
+    operations,
     identity,
     wallet: wallet.service,
     contractService: contractService.service,

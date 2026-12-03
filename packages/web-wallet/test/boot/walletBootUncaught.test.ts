@@ -20,6 +20,6 @@ it("takes the page's unhandled rejections from the wallet's start, before a host
     vi.fn(() => new Promise<Response>(() => {})),
   )
   expect(rejectionTaken()).toBe(false)
-  startWalletBoot(captureLanding())
+  startWalletBoot(captureLanding(Date.now()))
   expect(rejectionTaken()).toBe(true)
 })
