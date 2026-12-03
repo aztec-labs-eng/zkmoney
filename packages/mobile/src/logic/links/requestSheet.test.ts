@@ -22,7 +22,11 @@ test("places the request link the page shows at its sheet's step", () => {
     [{ id: "r1", reading: false, refused: "unreadable", signedIn: true }, {}, { kind: "refused" }],
     [{ ...READY, pay: undefined, problem: "expired" }, {}, { kind: "problem", problem: "expired" }],
     [{ ...READY, pay: undefined, failed: true }, {}, { kind: "failed" }],
-    [{ ...READY, own: true }, {}, { kind: "own" }],
+    [
+      { ...READY, own: { link: "https://zk.money/request#f" } },
+      {},
+      { kind: "own", link: "https://zk.money/request#f" },
+    ],
     [
       READY,
       {},

@@ -1,5 +1,6 @@
 import type { RequestProblem } from "@obsidion/mobile-engine/protocol"
 import { useSyncExternalStore } from "react"
+import { Share } from "react-native"
 import { Button, Notice } from "@obsidion/mobile-ds"
 import landing from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
 import { fill } from "../../logic/fill/fill"
@@ -17,6 +18,18 @@ const problems: Record<RequestProblem, string> = { ...landing.problems, ...copy.
 const signedOut = {
   logIn: { ...copy.logIn, button: landing.logIn },
   noAccount: copy.noAccount,
+}
+
+/**
+ * Opens the phone's share sheet on the account's own request link. Android shares the message and
+ * drops a url, so the link is the message, under the pay page's share title.
+ */
+async function shareOwn(link: string, tag: string) {
+  try {
+    await Share.share({ title: fill(landing.shareTitle, { tag }), message: link })
+  } catch {
+    // The sheet could not open: the link is still the one the person opened.
+  }
 }
 
 interface Props extends LinkSheetProps {
@@ -143,7 +156,11 @@ function Body({
       return (
         <>
           <Notice icon="info" title={copy.own.title} body={copy.own.body} />
-          {close}
+          <Button
+            icon="share-forward"
+            title={landing.shareLink}
+            onPress={() => void shareOwn(step.link, tag)}
+          />
         </>
       )
     case "ready":

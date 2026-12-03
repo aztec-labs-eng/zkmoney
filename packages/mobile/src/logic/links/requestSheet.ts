@@ -12,8 +12,8 @@ export type RequestStep =
   /** The checks failed for a reason that isn't the request's: Try again checks it again. */
   | { kind: "failed" }
   | SignedOutStep
-  /** It asks for the signed-in account's own @tag. */
-  | { kind: "own" }
+  /** It asks for the signed-in account's own @tag: Share link hands out `link`. */
+  | { kind: "own"; link: string }
   /** Send opens the pay sheet on `tag`, for `request`, as a contact's request does. */
   | {
       kind: "ready"
@@ -39,7 +39,7 @@ export function requestStep(
   if (view.reading) return { kind: "reading" }
   const signedOut = signedOutStep(view, remembered)
   if (signedOut) return signedOut
-  if (view.own) return { kind: "own" }
+  if (view.own) return { kind: "own", link: view.own.link }
   const { tag, pay } = view
   if (!tag || !pay) return { kind: "reading" }
   const { requestId, requesterPin } = pay

@@ -21,6 +21,7 @@ const ALICE = `0x${"0a".repeat(32)}`
 const REQUEST_ID = `0x${"01".repeat(32)}`
 const NOW = 1_000_000
 const DECIMALS = 18
+const WALLET = "https://wallet.test"
 
 const fragmentOf = (over: { expiresAt?: number; networkId?: string; amount?: bigint } = {}) =>
   encodeRequestInline({
@@ -43,6 +44,7 @@ function booted(network = { down: false }, events: [string, object?][] = []): Re
   const counted = new Set<string>()
   const page = {
     now: () => NOW,
+    config: { network: "sandbox" },
     chain: {
       oxideTuple: {
         read: async () => {
@@ -58,6 +60,7 @@ function booted(network = { down: false }, events: [string, object?][] = []): Re
         event: (name: string, props?: object) => events.push([name, props]),
         firstInPage: (key: string) => !counted.has(key) && !!counted.add(key),
       },
+      links: { requestOrigin: () => WALLET },
     },
     query: queries({
       pace: createPace({ signalled: true }),
@@ -125,9 +128,9 @@ describe("linkRequestView", () => {
     ],
     [
       "the account's own request",
-      { packet, pay: { requestId: REQUEST_ID } },
+      { packet, link: `${WALLET}/request#f`, pay: { requestId: REQUEST_ID } },
       { tag: "Alice" },
-      { reading: false, own: true, pay: { requestId: REQUEST_ID } },
+      { reading: false, own: { link: `${WALLET}/request#f` }, pay: { requestId: REQUEST_ID } },
     ],
   ])("shows %s", (_, read, account, view) => {
     const shown = linkRequestView({ held: held("f"), ...read }, account)
@@ -212,7 +215,11 @@ describe("openLinkRequests", () => {
 
     const mine: [string, object?][] = []
     const own = open(held(fragmentOf()), { tag: "Alice" }, booted(undefined, mine))
-    await expect.poll(() => own.requests.view.get()?.own).toBe(true)
+    await expect
+      .poll(() => own.requests.view.get()?.own)
+      .toEqual({
+        link: `${WALLET}/request#${fragmentOf()}`,
+      })
     expect(mine).toEqual([])
     own.requests.close()
   })

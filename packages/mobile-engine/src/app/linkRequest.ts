@@ -54,6 +54,8 @@ export interface RequestRead {
   held: HeldRequest
   /** The request the link carries, once read: a short link's once its lookup found it. */
   packet?: RequestInlinePacket
+  /** The link's address on the wallet, as the page read it: a short link stays short. */
+  link?: string
   refused?: "unreadable"
   /** Where the landing flow's checks stand, until they pass. */
   landing?: SignedInLanding
@@ -70,9 +72,9 @@ export function linkRequestView(
   read: RequestRead,
   account: { tag?: string } | undefined,
 ): LinkRequest {
-  const { held, packet, refused, landing, pay } = read
+  const { held, packet, link, refused, landing, pay } = read
   const amount = packet && requestAmountDisplay(packet)
-  const own = !!packet && ownRequest(packet, account)
+  const own = !!packet && !!link && ownRequest(packet, account)
   return {
     id: held.id,
     ...(refused && { refused }),
@@ -83,7 +85,7 @@ export function linkRequestView(
     ...(landing?.kind === "problem" && { problem: landing.problem }),
     ...(landing?.kind === "failed" && { failed: true as const }),
     ...(pay && { pay }),
-    ...(own && { own: true as const }),
+    ...(own && link && { own: { link } }),
     signedIn: !!account,
   }
 }
@@ -132,7 +134,10 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
     }
     const packet = landingPacket(fragment, held.tag)
     if (!packet) return set({ refused: "unreadable" })
-    set({ packet })
+    set({
+      packet,
+      link: `${page.platform.links.requestOrigin(page.config.network)}/request#${held.fragment}`,
+    })
     // The web's pay page counts each open of a request that isn't the account's own.
     if (!ownRequest(packet, deps.account.get())) {
       const amount = requestAmountDisplay(packet)

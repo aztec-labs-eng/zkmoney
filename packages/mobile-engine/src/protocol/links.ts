@@ -134,8 +134,11 @@ export interface LinkRequest {
    * link was made for, which the send refuses to pay should the @tag name another by then.
    */
   pay?: { requestId: string; requesterPin?: string }
-  /** It asks for the signed-in account's own @tag: its own request, which it doesn't pay. */
-  own?: true
+  /**
+   * It asks for the signed-in account's own @tag: its own request, which it doesn't pay. `link` is
+   * its address on the wallet, which Share link hands out.
+   */
+  own?: { link: string }
   /** An account is signed in on this page, which a payment pays from. */
   signedIn: boolean
 }
