@@ -11,7 +11,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -181,7 +180,6 @@ class WorkService : Service() {
       val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
         Notification.Builder(context, channel(context))
           .setSmallIcon(R.drawable.wallet_engine_notification)
-          .setLargeIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
           .setColor(color)
           .setContentTitle(words.title)
           .setContentText(text)
@@ -329,14 +327,13 @@ class WorkService : Service() {
 
   /**
    * From Android 16, the payment as a Live Update: in the status bar as a chip that counts up from
-   * when the payment began, and on the lock screen, with the zk mark and iOS's bar on Android's
-   * progress template. Android promotes only its own templates, so the card stays Android's.
+   * when the payment began, and on the lock screen, with a plain bar on Android's progress
+   * template. Android promotes only its own templates, so the card stays Android's.
    */
   @RequiresApi(Build.VERSION_CODES.BAKLAVA)
   private fun liveUpdate(words: Words): Notification =
     Notification.Builder(this, channel(this))
       .setSmallIcon(R.drawable.wallet_engine_notification)
-      .setLargeIcon(Icon.createWithResource(this, R.drawable.wallet_engine_mark))
       .setColor(BLUE)
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
