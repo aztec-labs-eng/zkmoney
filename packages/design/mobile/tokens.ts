@@ -315,7 +315,7 @@ export const motion = {
   glyphShimmer: 1400,
   /** The top bar's search opening over the page, and closing. */
   search: 250,
-  /** A full sheet sliding off once a drag closes it, or back up when the drag falls short. */
+  /** A full sheet sliding off the screen once a pull down closes it. */
   sheetDrag: 200,
   /**
    * The search field's hints: how long its placeholder stays as the search opens, counted from the
