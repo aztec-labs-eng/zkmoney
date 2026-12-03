@@ -172,7 +172,6 @@ const NO_ROUTE = entry({ facts: { ...FACTS, routeLive: false } })
 /** A one-key account that may start an add. */
 const start = (over: Partial<BackupScreenInput> = {}): Partial<BackupScreenInput> => ({
   saved: null,
-  addable: true,
   laptop: true,
   entry: entry(),
   ...over,

@@ -324,8 +324,7 @@ export function localProviderVerdict(
  * Where Proton Pass may make the wallet's first passkey, beside `providerAllowed`, whose id-only
  * check cannot say it. On a laptop, only the sheet's Proton Pass pick (`extensionAllowed`) on a row
  * that names it: the whole row is handed down for every local pick, and the extension answers that
- * pick alone. On a phone, the device's own Proton Pass on every known OS. Never over QR, and never
- * on a build that withdraws it. The backup table admits an unknown OS; a first passkey does not,
+ * pick alone. On a phone, the device's own Proton Pass on every known OS. Never over QR. The backup table admits an unknown OS; a first passkey does not,
  * since nothing downstream can catch a wrong binding before the account exists.
  */
 export function protonPassAdmitted(input: {
@@ -333,10 +332,8 @@ export function protonPassAdmitted(input: {
   osFamily?: OsFamily
   localManagers?: readonly LocalManager[]
   extensionAllowed?: boolean
-  withdrawn?: readonly LocalManager[]
 }): boolean {
-  const { posture, osFamily, localManagers, extensionAllowed, withdrawn } = input
-  if (withdrawn?.includes("proton")) return false
+  const { posture, osFamily, localManagers, extensionAllowed } = input
   if (posture === "laptop") {
     return extensionAllowed === true && (localManagers?.includes("proton") ?? false)
   }

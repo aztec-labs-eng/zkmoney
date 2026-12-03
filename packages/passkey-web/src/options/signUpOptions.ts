@@ -13,7 +13,7 @@ import type { OsFamily, UserAgentInfo } from "../browser/userAgentInfo.js"
 /** Where the user says the passkey will live. */
 export type SignUpChoice = "1password" | "proton" | "computer" | "phone" | "key" | "phone-or-key"
 
-export type KeyWarning = (typeof SIGN_UP_SHEET_COPY)["keyWarning" | "keyWarningNoBackup"]
+export type KeyWarning = typeof SIGN_UP_SHEET_COPY.keyWarning
 
 export type HelloWarning = typeof SIGN_UP_SHEET_COPY.computer.helloWarning
 
@@ -71,8 +71,6 @@ export type SignUpOptionsInput = {
   ignoresHints: boolean
   /** The user agent's, since a phone-only row has none. */
   os: OsFamily
-  /** Whether the front lets the account add a backup passkey once it is in. */
-  backupAddable: boolean
   /** Whether the front can hand the sign-up to the phone by a link, where this computer reaches none. */
   phoneLink: boolean
   /** The option a re-open or an earlier pick asks for. */
@@ -138,7 +136,7 @@ export function signUpOptionsFor(input: SignUpOptionsInput): SignUpOptions {
   const { creation, reach, extension, protonKept, refusedOften, ignoresHints, os } = input
   const { preferred, reopened } = input
   const copy = SIGN_UP_SHEET_COPY
-  const keyWarning = input.backupAddable ? copy.keyWarning : copy.keyWarningNoBackup
+  const keyWarning = copy.keyWarning
   const localCopy = PHONE_STEPS_COPY.local
   const row = creation.local ? creation : undefined
   // The extension-only managers have their own options; This computer saves in the rest.

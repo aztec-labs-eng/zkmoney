@@ -36,11 +36,7 @@ import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
-import {
-  backupPasskeySettingsEnabled,
-  e2ePaylinkGraceSeconds,
-  zkMoneyLinkHostEnabled,
-} from "../config/features"
+import { e2ePaylinkGraceSeconds, zkMoneyLinkHostEnabled } from "../config/features"
 import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
 import { errorMessage } from "../errors/catalog"
 import { reportEnv } from "../errors/errorModal"
@@ -95,12 +91,7 @@ export function browserHost(
       routeForChoice,
       // Only the ticket sheet's pick is re-checked, and a pick never is the phone's link, whose
       // Continue starts nothing: a phone the gate finds out of reach must not pass as one.
-      sheetOptions: (input) =>
-        signUpSheetOptions({
-          ...input,
-          backupAddable: backupPasskeySettingsEnabled,
-          phoneLink: false,
-        }),
+      sheetOptions: (input) => signUpSheetOptions({ ...input, phoneLink: false }),
       isCancelled: (error) => isPasskeyCancelled(error),
       isRefusal: (error): error is Error => isPasskeyPolicyError(error),
       passkeyTelemetry: { begin: (context) => analytics.passkeys.tracker.begin(context) },

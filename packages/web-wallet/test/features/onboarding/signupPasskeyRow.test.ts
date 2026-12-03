@@ -28,7 +28,7 @@ describe("signupPasskeyRow", () => {
     [
       "iCloud Keychain",
       { aaguid: APPLE_ICLOUD_AAGUID, securityKey: false, deviceBound: false },
-      { name: "iCloud Keychain", detail: copy.passkey.apple },
+      { name: "Apple Passwords", detail: copy.passkey.apple },
     ],
     [
       "this device",
