@@ -22,7 +22,8 @@ import { signupPasskeyManager } from "../signupPasskeyRow"
 
 function lead(root: SignupPasskey, manager: string | undefined): string {
   if (root.securityKey) return copy.backup.leadKey
-  if (manager) return fmt(copy.backup.leadManager, { manager })
+  // A device-bound passkey, such as Windows Hello's, is lost with the device.
+  if (manager && !root.deviceBound) return fmt(copy.backup.leadManager, { manager })
   return copy.backup.leadDevice
 }
 
@@ -66,9 +67,9 @@ export function BackupPickStep({
   const place = useMemo(
     () =>
       reach
-        ? backupAddSheetOptions({ reach, ...(manager && { signUpManager: manager }) })
+        ? backupAddSheetOptions({ reach, ...(root.aaguid && { signUpAaguid: root.aaguid }) })
         : undefined,
-    [reach, manager],
+    [reach, root.aaguid],
   )
   const [picked, setPicked] = useState<BackupAddChoice>()
   const selected = picked ?? place?.selected
@@ -136,7 +137,7 @@ export function BackupPickStep({
         )}
         {place && selected && (
           <BackupPlaceChoices
-            options={place.options}
+            place={place}
             selected={selected}
             onPick={setPicked}
             disabled={busy}

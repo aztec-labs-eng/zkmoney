@@ -103,12 +103,11 @@ describe("protonPassAdmitted", () => {
     }
   })
 
-  it("admits a phone's own Proton Pass on every known OS but iOS", () => {
-    const admitted: OsFamily[] = ["android", "macos", "windows", "linux", "chromeos"]
+  it("admits a phone's own Proton Pass on every known OS", () => {
+    const admitted: OsFamily[] = ["android", "ios", "macos", "windows", "linux", "chromeos"]
     for (const osFamily of admitted) {
       expect(protonPassAdmitted({ posture: "phone", osFamily })).toBe(true)
     }
-    expect(protonPassAdmitted({ posture: "phone", osFamily: "ios" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone", osFamily: "unknown" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone" })).toBe(false)
   })

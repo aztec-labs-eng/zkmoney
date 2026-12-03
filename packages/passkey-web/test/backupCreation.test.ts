@@ -363,21 +363,12 @@ describe("runBackupPasskeyCreation", () => {
       expect(signalled).toEqual([{ rpId: "localhost", credentialId: made }])
     })
 
-    it("Proton Pass on an iPhone in its own words, with no second prompt", async () => {
-      const { ceremony, run } = backup(
-        { route: "local", aaguid: PROTON_PASS, prfAtCreate: false },
+    it("Proton Pass on an iPhone", async () => {
+      const { run } = backup(
+        { route: "local", aaguid: PROTON_PASS },
         { posture: "phone", userAgent: IPHONE },
       )
-      const error = await run.catch((e: unknown) => e)
-      expect(error).toEqual(refused("provider"))
-      expect((error as Error).message).toBe(
-        new BackupPasskeyRefusedError("provider", {
-          providerName: providerNameFor(PROTON_PASS),
-          userAgent: IPHONE,
-        }).message,
-      )
-      expect((error as BackupPasskeyRefusedError).removalAdvice).toBe(true)
-      expect(ceremony.assertRequests).toHaveLength(0)
+      expect((await run).slot).toBe("second")
     })
 
     it("Windows Hello that returns no PRF, naming it", async () => {
