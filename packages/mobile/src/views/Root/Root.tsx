@@ -109,14 +109,8 @@ function useTick(on: boolean) {
   }, [on])
 }
 
-/**
- * The page over a tab's page: a contact's, a saved wallet's by its address, or the requests from
- * people outside the contacts.
- */
-type Over =
-  | { kind: "person"; person: Person }
-  | { kind: "l1Wallet"; address: string }
-  | { kind: "nonContact" }
+/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
+type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
@@ -439,7 +433,7 @@ export function Root({
     open("request")
   }
   const openContacts = () => {
-    if (tab !== "contacts") setContactsFrom(tab)
+    if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -699,13 +693,6 @@ export function Root({
                 onSend={(address) => pay({ kind: "address", address })}
                 onOpen={openDetail}
               />
-            ) : over?.kind === "nonContact" && account ? (
-              <NonContactRequestsScreen
-                engine={engine}
-                account={account}
-                onBack={() => setOver(undefined)}
-                onOpenRequest={(request) => openSheet({ kind: "request", request })}
-              />
             ) : (
               person &&
               account && (
@@ -860,7 +847,15 @@ export function Root({
                   account={account}
                   onBack={() => open(contactsFrom)}
                   onOpen={openPerson}
-                  onRequests={() => setOver({ kind: "nonContact" })}
+                  onRequests={() => open("requests")}
+                />
+              )}
+              {holds === "requests" && account && (
+                <NonContactRequestsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("contacts")}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
               )}
             </>

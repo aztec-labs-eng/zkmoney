@@ -51,8 +51,8 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
- * the top bar and the tab bar step aside.
+ * A page with its own head, as Activity, Receive, Send, Contacts, Requests, Settings and Notifications
+ * have, so the top bar and the tab bar step aside.
  */
 const bare = (page: Page) =>
   page === "activity" ||
@@ -62,6 +62,7 @@ const bare = (page: Page) =>
   page === "send" ||
   page === "withdraw" ||
   page === "contacts" ||
+  page === "requests" ||
   page === "settings"
 
 const NONE: readonly never[] = []
