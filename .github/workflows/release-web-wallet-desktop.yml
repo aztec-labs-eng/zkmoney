@@ -13,7 +13,7 @@ name: Release Web Wallet Desktop
 # installers step); Windows signing is pending a cloud-signing service.
 #
 # ── DISABLED BY DEFAULT ──
-# Every job hangs off the `gate` job, which only passes when the repo variable
+# The bundle job only runs when the repo variable
 # WEB_WALLET_DESKTOP_RELEASE_ENABLED is set to 'true' (Settings → Secrets and
 # variables → Actions → Variables). Until then, tag pushes show the workflow
 # as skipped. Delete the variable to disable again.
@@ -53,14 +53,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
-    # Kill switch + config presence check (mirrors deploy-new-version.yml).
+  bundle:
+    # Check configuration and build the platform-independent wallet bundle on one runner.
     if: vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true'
-    runs-on: ubuntu-latest
+    environment: ${{ inputs.target == 'prod' && 'production' || 'staging' }}
     outputs:
       environment: ${{ steps.target.outputs.environment }}
-      # Both callers and manual runs select the tier explicitly.
-      target: ${{ steps.target.outputs.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - name: Select deployment environment
         id: target
@@ -75,11 +75,6 @@ jobs:
           echo "environment=$tier" >> "$GITHUB_OUTPUT"
           echo "target=$TARGET" >> "$GITHUB_OUTPUT"
 
-  config:
-    needs: gate
-    environment: ${{ needs.gate.outputs.environment }}
-    runs-on: ubuntu-latest
-    steps:
       - name: Check deploy config presence
         env:
           PRESENT: |
@@ -92,13 +87,6 @@ jobs:
             exit 1
           fi
 
-  bundle:
-    # Build the platform-independent wallet bundle (web/) once.
-    needs: [gate, config]
-    environment: ${{ needs.gate.outputs.environment }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Init oxide submodule
@@ -111,11 +99,12 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - uses: ./.github/actions/setup-pnpm
-
-      - uses: ./.github/actions/setup-aztec
-        with:
-          version: ${{ env.AZTEC_VERSION }}
+      # Neither setup depends on the other; wait for both before compiling.
+      - parallel:
+          - uses: ./.github/actions/setup-pnpm
+          - uses: ./.github/actions/setup-aztec
+            with:
+              version: ${{ env.AZTEC_VERSION }}
 
       - name: Install Noir compile guard
         run: .github/scripts/install-noir-compile-guard.sh
@@ -168,7 +157,7 @@ jobs:
         env:
           SKIP_MONOREPO_BUILD: "1"
           REQUIRE_SOURCE_GENERATIONS: "true"
-          TARGET: ${{ needs.gate.outputs.target }}
+          TARGET: ${{ steps.target.outputs.target }}
           VITE_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           # `x-api-key` for a gateway-fronted node; unset targets an open node.
           VITE_NODE_API_KEY: ${{ secrets.WEB_WALLET_NODE_API_KEY }}
@@ -176,7 +165,7 @@ jobs:
           VITE_V5_ARCHIVE_NODE_URL: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_URL }}
           VITE_V5_ARCHIVE_NODE_API_KEY: ${{ secrets.WEB_WALLET_V5_ARCHIVE_NODE_API_KEY }}
           VITE_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
-          VITE_PASSKEY_ENVIRONMENT: ${{ needs.gate.outputs.environment }}
+          VITE_PASSKEY_ENVIRONMENT: ${{ steps.target.outputs.environment }}
           VITE_PREDICATE_VERIFICATION_HASH: ${{ vars.WEB_WALLET_PREDICATE_VERIFICATION_HASH }}
           VITE_PREDICATE_CHAIN: ${{ vars.WEB_WALLET_PREDICATE_CHAIN }}
           VITE_PREDICATE_DISABLED: ${{ vars.WEB_WALLET_PREDICATE_DISABLED }}
@@ -203,8 +192,8 @@ jobs:
           if-no-files-found: error
 
   installers:
-    needs: [gate, bundle]
-    environment: ${{ needs.gate.outputs.environment }}
+    needs: bundle
+    environment: ${{ needs.bundle.outputs.environment }}
     # Architectures are passed explicitly: electron-builder otherwise targets the runner's own
     # arch, which would make the published asset names (mac/linux artifactName carry ${arch}) a
     # function of whichever image the `*-latest` label points at, and the download page's
