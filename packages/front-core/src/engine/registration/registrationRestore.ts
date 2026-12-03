@@ -6,7 +6,8 @@
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { bytesToHex, type Address, type Hex } from "viem"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
-import { backupKeyEntry, type AccountRecord } from "@obsidion/sdk"
+import { WalletError } from "@obsidion/core/errors"
+import { backupKeyEntry, type AccountRecord, type ObsidionWallet } from "@obsidion/sdk"
 import { composeWireNameHash } from "../../core/services/wireDomain"
 import { deriveBootstrapKey } from "../../oxide/oxideAccountKeys"
 import { deriveRegistrationAddress } from "../../oxide/oxideRegistration"
@@ -23,11 +24,14 @@ import type { SipaDeposits } from "../deposits/sipaDeposits"
 import type { Page } from "../page/page"
 import type { RegistrationPage } from "./registrationFacts"
 import { makeRegistrationDepositSeeder } from "./registrationDepositSeed"
+import { sipaEventSeen } from "./registrationResume"
 import type { RegistrationStore } from "./registrations"
 
-/** What restoring derives with: the deployment and its L1, and the account's stores. */
+/** What restoring derives with: the deployment and its L1, the account's stores, and the wallet
+ *  whose PXE holds the account's `SIPA` events. */
 export interface RegistrationRestoreDeps {
   page: Pick<RegistrationPage, "chain"> & Pick<Page, "now">
+  wallet: Pick<ObsidionWallet, "getPrivateEvents">
   networkId: string
   masterSecret: Fr
   l2Address: Hex
@@ -59,7 +63,8 @@ function recordedBackup(
  * schedule at the recorded fee, and the link that funds it, each only where the record kept it, and
  * none for a record written before terms. A record a rotation wrote names no address, and one whose
  * keys this wallet would not install the same way restores nothing; nor does a browser that holds the
- * account's open registration already, which its sign-in resumes the way it always has.
+ * account's open registration already, which its sign-in resumes the way it always has. It throws
+ * when the account holds no `SIPA` event of the record's broadcast for the derived address.
  */
 export async function restoreRecordedRegistration(
   deps: RegistrationRestoreDeps,
@@ -91,6 +96,18 @@ export async function restoreRecordedRegistration(
     record.fee,
     record.salt,
   )
+  // The record keeps the fee and the salt, but the address also commits to what the deployment
+  // gives today: the resolver operator it selects, the rollup and the name's domain. Only the
+  // `SIPA` event the record's broadcast sent the account shows it published this address.
+  const published = await sipaEventSeen(deps.wallet, tuple, deps.l2Address, {
+    salt: record.salt,
+    intentHash: derivation.registration,
+  })
+  if (!published)
+    throw new WalletError(
+      "recovery.restoreUnread",
+      `no broadcast of the record published ${derivation.sipaAddress}`,
+    )
   await makeRegistrationDepositSeeder(deps.sipaDeposits, {
     feeToken: env.feeToken,
     l1ChainId: env.l1ChainId,
