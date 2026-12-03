@@ -4,6 +4,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { computeSecretHash } from "@aztec-labs/stdlib/hash"
 import { GasFees } from "@aztec-labs/stdlib/gas"
+import { FEE_MULTIPLIER } from "@obsidion/core/constants"
 import { claimFpcRefuelMaxFee } from "@obsidion/sdk"
 import type { FpcRefuelCursor } from "../../../src/engine/fees/fpcRefuelCursors"
 import { FpcRefuelDeposits, SCAN_BLOCKS } from "../../../src/engine/fees/fpcRefuelDeposits"
@@ -13,8 +14,13 @@ const SECRET = new Fr(7n)
 const SECRET_HASH = (await computeSecretHash(SECRET)).toString()
 /** The fee-per-gas the FPC's config sponsors at. */
 const FEES = new GasFees(10n ** 15n, 10n ** 15n)
-/** The least a deposit holds for `refuel` to claim it, at the FPC's own fee-per-gas. */
+/** The least a deposit holds to pay for its claim at the FPC's own fee-per-gas. */
 const MIN_AMOUNT = claimFpcRefuelMaxFee(FEES)
+/** The L2 base fee, and the fee an unsponsored tx declares at it. */
+const BASE_FEE = 10n ** 12n
+const MARKET_FEE = BASE_FEE * BigInt(FEE_MULTIPLIER)
+/** The least a deposit holds to pay for its claim at the market fee. */
+const WORTH_AMOUNT = claimFpcRefuelMaxFee(new GasFees(MARKET_FEE, MARKET_FEE))
 const HEAD = 200_000n
 const OLD_BLOCK = HEAD - SCAN_BLOCKS - 1_000n
 
@@ -78,13 +84,27 @@ describe("FpcRefuelDeposits", () => {
 
   it.each([
     ["isn't a skim deposit", { secretHash: new Fr(8n).toString() }],
-    ["can't pay for its own claim", { amount: MIN_AMOUNT - 1n }],
+    ["can't pay for its claim at the market fee", { amount: WORTH_AMOUNT - 1n }],
   ])("passes over a deposit that %s, so it never holds the scans", async (_, deposit) => {
     const fixture = chain([
       { block: OLD_BLOCK, index: 0n, ...deposit },
       { block: OLD_BLOCK + SCAN_BLOCKS, index: 1n },
     ])
     expect(await firstLeaf(scanner(fixture, async () => 1n))).toBe(1n)
+  })
+
+  it("claims a deposit that pays the market fee but not the FPC's, at no more than it holds", async () => {
+    const fixture = chain([{ block: OLD_BLOCK, index: 0n, amount: WORTH_AMOUNT }])
+    const deposit = await firstDeposit(scanner(fixture, async () => 1n))
+    expect(deposit?.maxFeesPerGas.feePerL2Gas).toBeGreaterThanOrEqual(MARKET_FEE)
+    expect(claimFpcRefuelMaxFee(deposit!.maxFeesPerGas)).toBeLessThanOrEqual(WORTH_AMOUNT)
+  })
+
+  it("claims a deposit that pays the FPC's fee-per-gas at that fee, whatever the base fee", async () => {
+    const fixture = chain([{ block: OLD_BLOCK, index: 0n }])
+    fixture.state.baseFee = FEES.feePerL2Gas * 10n
+    const deposit = await firstDeposit(scanner(fixture, async () => 1n))
+    expect(deposit?.maxFeesPerGas).toEqual(FEES)
   })
 
   it("starts a later scan at the oldest open deposit", async () => {
@@ -146,7 +166,7 @@ type Deposit = {
   index: bigint
   /** The oldest L2 tip that holds its claim: "finalized" means finalized and latest. */
   consumed?: "finalized" | "latest"
-  /** By default, enough to pay for its claim. */
+  /** By default, enough to pay for its claim at the FPC's fee-per-gas. */
   amount?: bigint
   /** By default, the FPC's claim secret's: a skim deposit. */
   secretHash?: string
@@ -168,6 +188,8 @@ function chain(deposits: Deposit[]) {
     portal: `0x${"aa".repeat(20)}`,
     /** The blocks the log reads covered. */
     read: 0n,
+    /** The L2 base fee; the DA one is zero. */
+    baseFee: BASE_FEE,
   }
   const keyOf = (deposit: Deposit) => new Fr(deposit.index + 1n)
   const l1 = {
@@ -203,8 +225,12 @@ function chain(deposits: Deposit[]) {
       }),
     getL1ToL2MessageIndex: async (hash: Fr) => hash.toBigInt() - 1n,
     getBlockData: async () => ({
-      header: { state: { l1ToL2MessageTree: { nextAvailableLeafIndex: state.inserted } } },
+      header: {
+        state: { l1ToL2MessageTree: { nextAvailableLeafIndex: state.inserted } },
+        globalVariables: { gasFees: new GasFees(0n, state.baseFee) },
+      },
     }),
+    getCurrentMinFees: async () => new GasFees(0n, state.baseFee),
   }
   const claims = {
     refuelConfig: async () => ({ claimSecret: SECRET, maxFeesPerGas: FEES }),
@@ -234,10 +260,14 @@ async function leafOf(scan: () => Promise<{ leafIndex: bigint } | undefined>) {
 }
 
 /** The first deposit the scans find while they walk from the floor to the head. */
-async function firstLeaf(scan: () => Promise<{ leafIndex: bigint } | undefined>) {
+async function firstDeposit<T>(scan: () => Promise<T | undefined>) {
   for (let walked = 0n; walked <= HEAD; walked += SCAN_BLOCKS) {
-    const leaf = await leafOf(scan)
-    if (leaf !== undefined) return leaf
+    const deposit = await scan()
+    if (deposit !== undefined) return deposit
   }
   return undefined
+}
+
+async function firstLeaf(scan: () => Promise<{ leafIndex: bigint } | undefined>) {
+  return (await firstDeposit(scan))?.leafIndex
 }

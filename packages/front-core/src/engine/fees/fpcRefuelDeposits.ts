@@ -10,7 +10,8 @@ import { FeeJuicePortalAbi } from "@aztec-foundation/l1-artifacts/FeeJuicePortal
 import { chunk } from "@aztec-labs/foundation/collection"
 import {
   chunkedContractEvents,
-  claimFpcRefuelMaxFee,
+  claimFpcRefuelFees,
+  getBlockBaseMaxFees,
   type FpcRefuelService,
   type FpcRefuelTarget,
   type RefuelDeposit,
@@ -23,18 +24,22 @@ import type { FpcRefuelCursor } from "./fpcRefuelCursors"
 export const SCAN_BLOCKS = 50_000n
 
 /**
- * Finds the oldest claimable skim deposit to an FPC. A deposit stays claimable however old it is,
- * so a scan without a cursor starts at the scan floor. The cursor a scan returns is the oldest
- * deposit it read that is not consumed at the finalized L2 block, or else the block after the last
- * one it read. It never passes the finalized L1 block, so a reorg on either chain can't hide a
- * deposit behind it.
+ * Finds the oldest skim deposit to an FPC that is worth claiming now. A deposit stays claimable
+ * however old it is, so a scan without a cursor starts at the scan floor. The cursor a scan returns
+ * is the oldest such deposit it read that is not consumed at the finalized L2 block, or else the
+ * block after the last one it read. It never passes the finalized L1 block, so a reorg on either
+ * chain can't hide a deposit behind it.
  */
 export class FpcRefuelDeposits {
   constructor(
     private readonly l1: Pick<PublicClient, "getBlockNumber" | "getBlock" | "getContractEvents">,
     private readonly node: Pick<
       AztecNode,
-      "getNodeInfo" | "findLeavesIndexes" | "getL1ToL2MessageIndex" | "getBlockData"
+      | "getNodeInfo"
+      | "findLeavesIndexes"
+      | "getL1ToL2MessageIndex"
+      | "getBlockData"
+      | "getCurrentMinFees"
     >,
     /** The FPC's refuel config and the nullifiers its claims leave. */
     private readonly claims: Pick<FpcRefuelService, "refuelConfig" | "claimNullifiers">,
@@ -46,8 +51,8 @@ export class FpcRefuelDeposits {
 
   /**
    * Scans up to `SCAN_BLOCKS` blocks from `cursor`, which a new portal's scan ignores. The scan
-   * returns no cursor when it started at neither a cursor nor the floor. The FPC's claim secret is
-   * read only when the scan finds a deposit to it.
+   * returns no cursor when it started at neither a cursor nor the floor. The FPC's config and the
+   * base fee are read only when the scan finds a deposit to it.
    */
   async scan(
     fpc: FpcRefuelTarget,
@@ -118,25 +123,32 @@ export class FpcRefuelDeposits {
   }
 
   /**
-   * The deposits `refuel` can claim. Only skim deposits carry the hash of the FPC's claim secret,
-   * and `refuel` caps its fee at the deposit it claims, so a deposit below the most a `refuel`
-   * send can pay can never pay for its own claim. No other deposit holds the cursor.
+   * The deposits worth claiming now, each with the fee-per-gas its `refuel` declares. Only skim
+   * deposits carry the hash of the FPC's claim secret, and `refuel` caps its fee at the deposit it
+   * claims, so a deposit is worth claiming when it can pay for its claim at the market fee, or at
+   * the FPC's fee-per-gas (`claimFpcRefuelFees`). No other deposit holds the cursor: a scan that
+   * passes a deposit while the base fee is too high for it leaves it to a wallet that scans later.
    */
   private async refuelable(fpc: FpcRefuelTarget, logs: DepositLog[]) {
-    const { claimSecret: secret, maxFeesPerGas } = await this.claims.refuelConfig(fpc)
-    const minAmount = claimFpcRefuelMaxFee(maxFeesPerGas)
+    const [{ claimSecret: secret, maxFeesPerGas: fpcFees }, baseFees] = await Promise.all([
+      this.claims.refuelConfig(fpc),
+      getBlockBaseMaxFees(this.node),
+    ])
     const skimSecretHash = (await computeSecretHash(secret)).toString().toLowerCase()
-    const claimable = logs.filter(
+    const skims = logs.filter(
       (entry): entry is SkimLog =>
         entry.args.amount !== undefined &&
-        entry.args.amount >= minAmount &&
         entry.args.key !== undefined &&
         entry.args.index !== undefined &&
         entry.args.secretHash?.toLowerCase() === skimSecretHash,
     )
+    const claimable = skims.flatMap(({ blockNumber, args }) => {
+      const maxFeesPerGas = claimFpcRefuelFees(args.amount, fpcFees, baseFees)
+      return maxFeesPerGas ? [{ blockNumber, args, maxFeesPerGas }] : []
+    })
     const messageHashes = claimable.map(({ args }) => Fr.fromHexString(args.key))
     const nullifiers = await this.claims.claimNullifiers(secret, messageHashes)
-    return claimable.map(({ blockNumber, args }, i) => ({
+    return claimable.map(({ blockNumber, args, maxFeesPerGas }, i) => ({
       blockNumber,
       amount: args.amount,
       leafIndex: args.index,

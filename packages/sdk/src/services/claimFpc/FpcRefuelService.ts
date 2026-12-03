@@ -39,7 +39,8 @@ export interface FpcRefuelTarget {
 export interface RefuelDeposit {
   amount: bigint
   leafIndex: bigint
-  /** The FPC's fee-per-gas, read with its claim secret: what the claim's `refuel` send declares. */
+  /** What the claim's `refuel` send declares: the FPC's fee-per-gas, or the most the deposit can pay
+   * when that is less (`claimFpcRefuelFees`). */
   maxFeesPerGas: GasFees
 }
 
@@ -63,7 +64,7 @@ export class FpcRefuelService {
 
   /**
    * What `refuel` needs from the FPC's config: the public secret its skim deposits hash to, and the
-   * fee-per-gas it sponsors at, which a refuel send declares and its claimed deposit has to cover.
+   * fee-per-gas it sponsors at, the most a refuel send declares.
    */
   async refuelConfig(fpc: FpcRefuelTarget): Promise<{ claimSecret: Fr; maxFeesPerGas: GasFees }> {
     const contract = Contract.at(fpc.address, fpc.artifact, this.wallet)
