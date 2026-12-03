@@ -1,5 +1,5 @@
 ---
-name: plan
+name: plan-task
 description: Agree a plan with the engineer without changing anything, then, on an explicit go, write it to Linear as an umbrella issue with one sub-issue per PR.
 disable-model-invocation: true
 disallowed-tools: [Edit, Write, NotebookEdit]
