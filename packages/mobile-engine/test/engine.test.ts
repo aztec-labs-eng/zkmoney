@@ -1890,6 +1890,7 @@ describe("engine requests", () => {
 
 describe("engine links", () => {
   const LINK = JSON.stringify({ url: "https://zk.money/link#garbage" })
+  const REQUEST = JSON.stringify({ url: "https://zk.money/request#garbage" })
 
   it("holds a paylink under an id and shows its read before any sign-in, until it closes", async () => {
     const page = (open = running(() => Promise.resolve(booted())))
@@ -1925,6 +1926,37 @@ describe("engine links", () => {
     const id = JSON.stringify({ id: scanned.value.id })
     expect(await page.request("claimPaylink", id)).toMatchObject(refused)
     expect(await page.request("readLinkAgain", id)).toMatchObject(refused)
+  })
+
+  it("holds a request link under an id and shows its read before any sign-in, and its send carries the requester's pin", async () => {
+    const held = account({
+      readScan: () => Promise.resolve({ kind: "request", fragment: "garbage" }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    expect(await page.subscribe("r", "linkRequest")).toEqual({ ok: true, value: null })
+    const opened = (await page.request("openLink", REQUEST)) as { value: { id: string } }
+    expect(opened).toEqual({ ok: true, value: { kind: "request", id: expect.any(String) } })
+    const id = JSON.stringify({ id: opened.value.id })
+    await vi.waitFor(() =>
+      expect(page.posted("r")?.r).toMatchObject({
+        id: opened.value.id,
+        refused: "unreadable",
+        signedIn: false,
+      }),
+    )
+    // Try again reads the request link again, where a paylink's would refuse a link it can't read.
+    expect(await page.request("readLinkAgain", id)).toEqual({ ok: true, value: null })
+    expect(await page.request("closeLink", id)).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(page.posted("r")?.r).toBeNull())
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("readScan", JSON.stringify({ text: "garbage" }))).toEqual({
+      ok: true,
+      value: { kind: "request", id: expect.any(String) },
+    })
+    const pays = { amount: "5", tag: "bob", requestId: "r1", requesterPin: ADDRESS }
+    expect(await page.request("send", JSON.stringify(pays))).toEqual({ ok: true, value: SENT })
+    expect(page.payment.run.get()).toMatchObject(pays)
   })
 })
 
