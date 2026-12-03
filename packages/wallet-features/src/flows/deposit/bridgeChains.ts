@@ -73,9 +73,6 @@ export interface BridgeRoute<C extends BridgeChain = BridgeChain> {
   tokens: OriginToken[]
 }
 
-/** What a bridge token is shown as: its label, else its symbol. */
-export const tokenLabel = (token: { symbol: string; label?: string }) => token.label ?? token.symbol
-
 type LabeledToken = { symbol: string; label?: string }
 
 /** What the profile shows `symbol` as on bridge chain `chainId`, bridged `in` or `out`. */

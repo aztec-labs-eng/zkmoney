@@ -37,7 +37,7 @@ import {
   type WithdrawalReceiveAsset,
 } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
-import { tokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
+import { tokenLabel } from "@obsidion/wallet-features/format"
 import type { WithdrawStage } from "@obsidion/wallet-features/flows/withdraw/withdrawGateway"
 import { useSwapSimulation, WithdrawalEstimate } from "../withdraw/withdrawQuote"
 import quoteCopy from "@obsidion/wallet-features/withdraw/withdrawQuote.copy"

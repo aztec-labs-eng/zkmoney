@@ -18,10 +18,10 @@ import {
 } from "../../../platform/storage/lastDepositNetwork"
 import { useSession } from "../../../session/session"
 import { tokenName } from "@obsidion/wallet-features/token/tokenName"
+import { tokenLabel } from "@obsidion/wallet-features/format"
 import {
   firstDepositNetwork,
   tokenAddress,
-  tokenLabel,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { BridgeRoute } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { AcrossChain } from "@obsidion/config-client"

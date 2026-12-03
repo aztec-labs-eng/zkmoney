@@ -17,7 +17,7 @@ import { PickerList } from "../../parts/PickerList/PickerList"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
+import { coinFigure, displayDecimals, tokenLabel } from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
@@ -41,7 +41,6 @@ import {
   bridgeValuation,
   isNativeToken,
   tokenAddress,
-  tokenLabel,
 } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import type { useL1Wallet } from "../../../session/useL1Wallet"
 import type { CarriedAmount } from "@obsidion/wallet-features/flows/deposit/depositScreenTransition"

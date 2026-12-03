@@ -68,6 +68,9 @@ export function displayDecimals(symbol: string): number {
   return FINE.has(symbol.toUpperCase()) ? 5 : 2
 }
 
+/** What a bridge token is shown as: its label, else its symbol. */
+export const tokenLabel = (token: { symbol: string; label?: string }) => token.label ?? token.symbol
+
 /**
  * `23.94 USDC` / `0.01234 ETH`: an amount rounded half up to its coin's display decimals, grouped.
  * Stablecoins keep both cents unless whole; fine coins drop trailing zeros. Dust never reads as zero.
