@@ -9,7 +9,12 @@ export default {
   tagPitchOne: "Complete this step to use private payments.",
   passkeyPitch: "No password, syncs across your devices.",
   depositPitch: "Activate your account with a {amount} deposit.",
-  back: "Back",
+  logOut: "Log out",
+  /** The theme control names the theme it switches to. */
+  theme: {
+    light: "Switch to light theme",
+    dark: "Switch to dark theme",
+  },
   welcome: "Hi, you’re",
   tag: "@{tag}",
   stepOf: "Step {step} of {count}",

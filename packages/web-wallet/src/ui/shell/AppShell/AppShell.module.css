@@ -10,3 +10,8 @@
 .noticeHost {
   display: contents;
 }
+
+/* Hosts a screen's own top-bar controls, as the signup's theme switch and Log out. */
+.headerHost {
+  display: contents;
+}

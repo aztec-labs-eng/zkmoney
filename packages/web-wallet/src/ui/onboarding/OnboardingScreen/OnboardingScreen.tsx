@@ -1255,7 +1255,7 @@ export function OnboardingScreen({
           madePasskey={s.rootPasskey}
           madeBackup={s.backupPasskey}
           onReroll={flow.rerollDrawnTag}
-          onBack={flow.dropDraft}
+          onLogOut={flow.dropDraft}
         />
       ) : freshStart ? (
         <CreateWalletStep

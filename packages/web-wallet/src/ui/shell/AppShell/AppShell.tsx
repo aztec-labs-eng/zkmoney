@@ -74,6 +74,7 @@ import { fmt } from "../../../lib/fmt"
 import { useDomEffect, useDomLayoutEffect } from "../../parts/useDomEffect"
 import { activePath } from "./activePath"
 import { NoticeSlot } from "./noticeSlot"
+import { HeaderSlot } from "./headerSlot"
 
 /**
  * Root frame: dark canvas at full viewport width. Layout comes from the nested layouts below.
@@ -218,6 +219,8 @@ export function SidebarLayout({
     phone && unlocked && mobilePageHeaderPaths.some((path) => matchPath(path, location.pathname))
   const setNoticeSlot = useContext(NoticeSlot)
   const noticeHost = <div ref={setNoticeSlot} className={styles.noticeHost} />
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null)
+  const headerHost = <div ref={setHeaderSlot} className={styles.headerHost} />
   const scannerAvailable =
     enablePhoneScan &&
     phone &&
@@ -519,67 +522,73 @@ export function SidebarLayout({
 
   return (
     <ShellActionsContext.Provider value={shellActions}>
-      <div className={["ww-shell", tabBar ? "ww-shell--tabbar" : ""].filter(Boolean).join(" ")}>
-        <div className="ww-shell__glow" aria-hidden />
-        {!phone && navigation}
-        <main ref={main} className="ww-main" tabIndex={-1}>
-          <div className="ww-content">
-            {!pageHeader && (
-              <div ref={header} className="ww-shell-header">
-                {phone ? (
-                  <div className="ww-topbar">
-                    {account}
-                    {unlocked ? (
-                      <TagSearchBar field placeholder={copy.searchNav} />
-                    ) : (
-                      <BrandLockup />
-                    )}
-                    <div className={styles.topbarActions}>
-                      {receiveButton}
-                      {unlocked && <NotificationsBell />}
+      <HeaderSlot.Provider value={headerSlot}>
+        <div className={["ww-shell", tabBar ? "ww-shell--tabbar" : ""].filter(Boolean).join(" ")}>
+          <div className="ww-shell__glow" aria-hidden />
+          {!phone && navigation}
+          <main ref={main} className="ww-main" tabIndex={-1}>
+            <div className="ww-content">
+              {!pageHeader && (
+                <div ref={header} className="ww-shell-header">
+                  {phone ? (
+                    <div className="ww-topbar">
+                      {account}
+                      {unlocked ? (
+                        <TagSearchBar field placeholder={copy.searchNav} />
+                      ) : (
+                        <BrandLockup />
+                      )}
+                      <div className={styles.topbarActions}>
+                        {receiveButton}
+                        {unlocked && <NotificationsBell />}
+                        {headerHost}
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <TopBar banner={noticeHost}>
-                    {unlocked && <NotificationsBell />}
-                    {receiveButton}
-                    {account}
-                  </TopBar>
-                )}
-                {phone && noticeHost}
-              </div>
-            )}
-            {pageHeader && noticeHost}
-            <Outlet />
-          </div>
-        </main>
-        {tabBar}
-        {unlocked && <AnalyticsConsentPrompt />}
-        {logoutPrompt && <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />}
-        {feedbackOpen && (
-          <FeedbackModal
-            analyticsConsent={analyticsConsent}
-            onAnalyticsConsent={(granted) =>
-              void saveSetting(session.database, "analyticsConsent", granted)
-            }
-            onClose={() => setFeedbackOpen(false)}
-          />
-        )}
-        {scanShare.session && (
-          <ScannerModal
-            key={scanShare.session.id}
-            onClose={() => scanShare.close(scanShare.session!.id)}
-            onShare={() => {
-              scanShare.close(scanShare.session!.id)
-              openReceive()
-            }}
-            resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
-            onDestination={(destination) =>
-              scanShare.destination(scanShare.session!.id, destination)
-            }
-          />
-        )}
-      </div>
+                  ) : (
+                    <TopBar banner={noticeHost}>
+                      {unlocked && <NotificationsBell />}
+                      {receiveButton}
+                      {account}
+                      {headerHost}
+                    </TopBar>
+                  )}
+                  {phone && noticeHost}
+                </div>
+              )}
+              {pageHeader && noticeHost}
+              <Outlet />
+            </div>
+          </main>
+          {tabBar}
+          {unlocked && <AnalyticsConsentPrompt />}
+          {logoutPrompt && (
+            <LogoutPrompt kind={logoutPrompt} onClose={() => setLogoutPrompt(null)} />
+          )}
+          {feedbackOpen && (
+            <FeedbackModal
+              analyticsConsent={analyticsConsent}
+              onAnalyticsConsent={(granted) =>
+                void saveSetting(session.database, "analyticsConsent", granted)
+              }
+              onClose={() => setFeedbackOpen(false)}
+            />
+          )}
+          {scanShare.session && (
+            <ScannerModal
+              key={scanShare.session.id}
+              onClose={() => scanShare.close(scanShare.session!.id)}
+              onShare={() => {
+                scanShare.close(scanShare.session!.id)
+                openReceive()
+              }}
+              resolvePayload={(payload) => scanShare.resolve(scanShare.session!.id, payload)}
+              onDestination={(destination) =>
+                scanShare.destination(scanShare.session!.id, destination)
+              }
+            />
+          )}
+        </div>
+      </HeaderSlot.Provider>
     </ShellActionsContext.Provider>
   )
 }

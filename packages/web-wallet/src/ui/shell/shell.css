@@ -710,11 +710,6 @@
     transform: translateY(8px);
   }
 }
-.ww-activation__back {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-}
 .ww-activation__head {
   display: flex;
   flex-direction: column;
