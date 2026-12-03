@@ -155,7 +155,13 @@ export function PaySheet({
   const { outcome, failure } = went?.result ?? {}
   const asked = to.kind === "tag" ? to.request : undefined
   const fixed = fixedAmount(to)
-  const opening = openingForm(to)
+  // A sheet the claim sheet showed in place of returns with the form its payment was confirmed from.
+  const opening = sent
+    ? {
+        amount: sent.request.params.amount,
+        note: ("note" in sent.request.params && sent.request.params.note) || "",
+      }
+    : openingForm(to)
   const [amount, setAmount] = useState(opening.amount)
   const [note, setNote] = useState(opening.note)
   /** The link this ask showed, kept should iOS end the page, which empties its Stores. */
