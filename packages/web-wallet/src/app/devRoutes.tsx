@@ -222,8 +222,10 @@ const PAY_MOCKS = {
 } satisfies Record<string, MockListing>
 
 const LOADING = "Banners with a loader"
+const OWED = "Before activation"
 
 const HOME_MOCKS = {
+  "deposit-owed": { group: OWED, about: "The name waits for its activation deposit" },
   "ticket-sent": { group: LOADING, about: "A paylink's ticket is on its way to the address" },
   "deposit-detected": { group: LOADING, about: "The deposit reached the address" },
   "claiming": { group: LOADING, about: "Funds are in, the name is being claimed" },

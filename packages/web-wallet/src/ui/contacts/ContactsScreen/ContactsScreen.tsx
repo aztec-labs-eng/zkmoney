@@ -33,6 +33,7 @@ import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
 import { AddContactSheet } from "../AddContactSheet/AddContactSheet"
+import { useActivationFirst } from "../../deposit/useOpenDeposit"
 import styles from "./ContactsScreen.module.css"
 import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScreen.copy"
 
@@ -88,9 +89,10 @@ function ContactList({
 }
 
 /** Every contact, filtered by kind, each with its privacy rating where every answer is known. Add
- *  contact opens the add-contact sheet. */
+ *  contact opens the add-contact sheet, or the deposit before the account is activated. */
 export function ContactsScreen() {
   const [adding, setAdding] = useState(false)
+  const activationFirst = useActivationFirst()
   const { contacts } = useContactDirectory()
   const session = useSession()
   const [filter, setFilter] = useState<ContactFilter>("all")
@@ -111,7 +113,7 @@ export function ContactsScreen() {
               label={copy.add}
               trailingIcon="add-large-line"
               size="md"
-              onClick={() => setAdding(true)}
+              onClick={() => activationFirst(() => setAdding(true))}
             />
           </span>
         }

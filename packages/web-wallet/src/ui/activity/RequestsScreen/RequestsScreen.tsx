@@ -19,6 +19,7 @@ import {
   NonContactRequestsEntry,
   useNonContactInbox,
 } from "../../requests/NonContactRequestsScreen"
+import { useActivationFirst } from "../../deposit/useOpenDeposit"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import copy from "@obsidion/wallet-features/activity/RequestsScreen/RequestsScreen.copy"
 import styles from "./RequestsScreen.module.css"
@@ -39,6 +40,7 @@ export function RequestsScreen() {
 
 function Requests() {
   const navigate = useNavigate()
+  const activationFirst = useActivationFirst()
   const { feed } = useActivityHost()
   const others = useNonContactInbox().requests.length
   const { sent, received, receivedCount } = selectRequests(feed, others)
@@ -55,7 +57,7 @@ function Requests() {
             label={copy.newRequest}
             trailingIcon="add-large-line"
             size="md"
-            onClick={() => navigate("/receive")}
+            onClick={() => activationFirst(() => navigate("/receive"))}
           />
         }
       />

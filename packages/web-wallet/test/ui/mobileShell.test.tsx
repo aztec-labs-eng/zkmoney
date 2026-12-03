@@ -185,11 +185,10 @@ function Location() {
   state.sheets = useMigrationDialogRequest()
   return null
 }
-let session: ReturnType<typeof openTestSession>
 const render = () =>
   act(() => {
     // The session's account: unlocked, or its own, which stays locked.
-    session = openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
+    openTestSession({ auth: fakeAuth(), account: state.unlocked ? {} : undefined })
     root.render(
       <MemoryRouter>
         <Routes>
@@ -351,11 +350,11 @@ describe("tab bar", () => {
     expect(state.asked).toEqual(["requests"])
   })
 
-  it("counts the activation gate's redirect to Deposit only when it leaves another tab", () => {
+  it("opens Requests while the account waits for its activation deposit", () => {
     state.owed = true
     render()
-    expect(change("/requests")).toBe(true)
-    expect(change("/requests")).toBe(false)
+    expect(change(REQUESTS_PATH)).toBe(true)
+    expect(state.path).toBe(REQUESTS_PATH)
   })
 
   it("leaves one history entry per drag, through the guard and a plain navigation", () => {
@@ -380,33 +379,7 @@ describe("tab bar", () => {
     expect(state.sheets).toBe(before + 1)
   })
 
-  it("opens Home's deposit sheet for an owed registration that needs no check", async () => {
-    state.owed = true
-    const record = pendingRecord({ terms: { deadline: 9_999_999_999, proverTip: "0" } })
-    await setIdentity({
-      handle: record.tag,
-      address: record.l2Address,
-      claimedAt: 1,
-      pending: true,
-    })
-    await seedRegistration(record)
-    render()
-    await act(() => session.withdrawals.all())
-    await vi.waitFor(() => expect(session.owedRegistration.get()?.needsCheck).toBe(false))
-    change(REQUESTS_PATH)
-    expect(state.path).toBe("/")
-    expect(session.page.depositSheet.get()).toBe(true)
-  })
 
-  it("leaves one history entry per drag that the activation gate redirects", () => {
-    state.owed = true
-    render()
-    change("/wallet")
-    change("/requests", true)
-    expect(state.path).toBe("/deposit")
-    back()
-    expect(state.path).toBe("/")
-  })
 })
 
 describe("page scroll", () => {

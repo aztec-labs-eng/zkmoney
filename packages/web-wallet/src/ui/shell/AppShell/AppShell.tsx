@@ -51,7 +51,6 @@ import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
-import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
 import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
@@ -142,8 +141,6 @@ const NAV_TABS: NavItem[] = [NAV.portfolio, NAV.wallet, NAV.savings, NAV.invest,
 const WALLET_PAGES: readonly string[] = [WALLET_PATH, PAYMENTS_PATH, REQUESTS_PATH]
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
-/** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
-const ACTIVATION_GATED: ReadonlySet<string> = new Set([REQUESTS_PATH])
 /**
  * Nav items that start an action. A press on one never waits in the upgrade sheet: its route, or each
  * way out of the Send picker, waits for the check.
@@ -187,8 +184,6 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  // A route that moves money leads, while the name waits for its deposit, where the deposit does.
-  const depositRoute = useStore(session.owedRegistration, selectDepositRoute)
   const openDeposit = useOpenDeposit()
   const guard = useScreenFlow(
     {
@@ -354,10 +349,6 @@ export function SidebarLayout({
 
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
-    if (awaitingActivation && ACTIVATION_GATED.has(path)) {
-      openDeposit({ replace })
-      return active !== activePath(depositRoute)
-    }
     const action = NAV_ACTIONS[path]
     if (!action || !unlocked) {
       navigate(path, { replace })

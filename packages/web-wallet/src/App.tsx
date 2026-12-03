@@ -250,7 +250,7 @@ function WalletGate() {
   )
 }
 
-/** Until the tag is claimed on L1 these routes go to Home, which shows the activation progress. */
+/** Until the tag is claimed on L1 a connect goes to Home, which shows the activation progress. */
 function ClaimPendingGate() {
   const session = useSession()
   if (useNameClaimPending(session)) return <Navigate to="/" replace />
@@ -557,33 +557,30 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                         <Route element={<ActionGate action="receive" />}>
                                           <Route path="receive" element={<ReceiveScreen />} />
                                         </Route>
+                                        {/* A picker: each way out is gated on its own. */}
+                                        <Route path="send" element={<SendScreen />} />
+                                        <Route path="contacts" element={<ContactsScreen />} />
+                                        <Route element={<ActionGate action="requests" />}>
+                                          <Route
+                                            path={REQUESTS_PATH}
+                                            element={<RequestsScreen />}
+                                          />
+                                          <Route
+                                            path={NON_CONTACT_REQUESTS_PATH}
+                                            element={<NonContactRequestsScreen />}
+                                          />
+                                        </Route>
                                         <Route element={<ClaimPendingGate />}>
-                                          {/* A picker: each way out is gated on its own. */}
-                                          <Route path="send" element={<SendScreen />} />
-                                          <Route path="contacts" element={<ContactsScreen />} />
-                                          <Route element={<ActionGate action="requests" />}>
-                                            <Route
-                                              path={REQUESTS_PATH}
-                                              element={<RequestsScreen />}
-                                            />
-                                            <Route
-                                              path={NON_CONTACT_REQUESTS_PATH}
-                                              element={<NonContactRequestsScreen />}
-                                            />
-                                          </Route>
                                           <Route
                                             path="connect"
                                             element={<ConnectReceiveScreen />}
                                           />
+                                        </Route>
+                                        <Route path="contacts/:idOrTag" element={<ContactRoute />}>
                                           <Route
-                                            path="contacts/:idOrTag"
-                                            element={<ContactRoute />}
-                                          >
-                                            <Route
-                                              path="send"
-                                              element={<ContactPayScreen mode="send" />}
-                                            />
-                                          </Route>
+                                            path="send"
+                                            element={<ContactPayScreen mode="send" />}
+                                          />
                                         </Route>
                                         <Route element={<ActionGate action="deposit" />}>
                                           <Route path="deposit" element={<DepositRoute />} />
