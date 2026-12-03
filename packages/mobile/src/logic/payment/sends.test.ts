@@ -30,7 +30,7 @@ const send = (step: "passkey" | "proving", since = Date.now()): EnginePayment =>
 test("Wallet carries the pay sheet's send once its passkey answered", () => {
   const payment = store<EnginePayment>()
   const sends = followSends(payment)
-  sends.ask({ carries: true })
+  sends.ask("send")
   payment.set(send("passkey"))
   assert.equal(sends.get()?.carried, undefined)
   payment.set(send("proving"))
@@ -39,24 +39,28 @@ test("Wallet carries the pay sheet's send once its passkey answered", () => {
 
 test("Wallet carries a send the page replied it sent, whatever its steps showed", () => {
   const sends = followSends(store<EnginePayment>())
-  sends.ask({ carries: true })
+  sends.ask("send")
   sends.carry()
   assert.equal(sends.get()?.carried, true)
 })
 
-test("carries nothing for an earlier payment, a paylink's ask, or an ask the sheet dropped", () => {
+test("carries nothing for an earlier payment, or an ask the sheet dropped", () => {
   const payment = store<EnginePayment>()
   const sends = followSends(payment)
   payment.set(send("proving", Date.now() - 60_000))
-  sends.ask({ carries: true })
+  sends.ask("send")
   payment.set(send("proving", Date.now() - 60_000))
-  assert.equal(sends.get()?.carried, undefined)
-
-  sends.ask({ carries: false })
-  payment.set(send("proving"))
   assert.equal(sends.get()?.carried, undefined)
 
   sends.clear()
   payment.set(send("proving"))
   assert.equal(sends.get(), undefined)
+})
+
+test("carries no payment of another kind, such as a paylink's cancel after the sheet closed", () => {
+  const payment = store<EnginePayment>()
+  const sends = followSends(payment)
+  sends.ask("send")
+  payment.set({ kind: "cancelPaylink", amount: "5", since: Date.now(), step: "proving" })
+  assert.equal(sends.get()?.carried, undefined)
 })

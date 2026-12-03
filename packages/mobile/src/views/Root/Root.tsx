@@ -84,7 +84,7 @@ interface Props {
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
-  /** The pay sheet's ask, which Wallet carries once its passkey answered. */
+  /** The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
   sends: Sends
   /** The look Settings picked. */
   appearance: Appearance
@@ -425,7 +425,7 @@ export function Root({
   // src/logic/payment/sends.ts), and a send's sheet closes on it.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
   useWhenTrue(!!sent?.carried, () => {
-    if (paying) changeSheet({ close: paying })
+    closePay()
     open("wallet")
   })
   const openSend = (query = "") => {

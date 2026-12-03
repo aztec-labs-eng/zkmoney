@@ -29,7 +29,7 @@ const openedLinks = followOpenedLinks(engine, links, WalletLinks)
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
-// The pay sheet's ask, which Wallet carries once its passkey answered (src/logic/payment/sends.ts).
+// The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts).
 const sends = followSends(engine.payment)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the

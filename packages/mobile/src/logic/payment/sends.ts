@@ -1,12 +1,12 @@
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { onWallet, paymentSince, type EnginePayment } from "./payment.ts"
 
-/** The pay sheet's ask for a payment. */
+/** The pay sheet's ask for a send or a withdrawal. */
 export interface Send {
   /** When the sheet asked the page for it. */
   at: number
-  /** Wallet carries it once its passkey answered. A paylink's sheet follows its own payment. */
-  carries: boolean
+  /** The payment's kind. A paylink's sheet asks for none, since it follows its own payment. */
+  kind: "send" | "withdraw"
   /** Wallet carries it: the pay sheet goes. */
   carried?: true
 }
@@ -14,17 +14,18 @@ export interface Send {
 export interface Sends {
   get(): Send | undefined
   subscribe(listener: () => void): () => void
-  /** The pay sheet asked the page for a payment, now. */
-  ask(send: { carries: boolean }): void
+  /** The pay sheet asked the page for a payment, now. Returns when, so the sheet keeps its own. */
+  ask(kind: Send["kind"]): number
   /** The page replied that it sent the payment: Wallet carries it, whatever its steps showed. */
   carry(): void
-  /** The pay sheet opened afresh, or went back to its form: it asks for nothing. */
+  /** A pay sheet opened, or confirmed a new payment: no earlier ask counts. */
   clear(): void
 }
 
 /**
  * The pay sheet's ask, which Wallet carries once its passkey answered (docs/mobile/README.md). Only
- * a payment that began since the ask counts: an earlier one can still be the page's last.
+ * a payment of the ask's kind that began since the ask counts: an earlier one can still be the
+ * page's last, and an ask outlives its sheet until the next one opens.
  */
 export function followSends(payment: EngineStore<EnginePayment>): Sends {
   let current: Send | undefined
@@ -34,9 +35,9 @@ export function followSends(payment: EngineStore<EnginePayment>): Sends {
     for (const listener of listeners) listener()
   }
   const follow = () => {
-    if (!current?.carries || current.carried) return
+    if (!current || current.carried) return
     const ours = paymentSince(payment.get(), current.at)
-    if (ours && onWallet(ours)) set({ ...current, carried: true })
+    if (ours?.kind === current.kind && onWallet(ours)) set({ ...current, carried: true })
   }
   payment.subscribe(follow)
   return {
@@ -45,9 +46,10 @@ export function followSends(payment: EngineStore<EnginePayment>): Sends {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    ask({ carries }) {
-      set({ at: Date.now(), carries })
-      follow()
+    ask(kind) {
+      const at = Date.now()
+      set({ at, kind })
+      return at
     },
     carry() {
       if (current && !current.carried) set({ ...current, carried: true })

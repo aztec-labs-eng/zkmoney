@@ -96,10 +96,7 @@ interface Props {
   /** The phone ended the app's background time while the payment ran. */
   paused: boolean
   onClose(): void
-  /**
-   * The sheet's ask, which Wallet carries from the passkey's answer on, so the sheet closes. Its
-   * request goes on without the sheet.
-   */
+  /** The sheet's send, which Wallet carries (src/logic/payment/sends.ts). */
   sends: Sends
 }
 
@@ -164,8 +161,11 @@ export function PaySheet({
   const kept = useRef(false)
   /** The last payment failed while this one waited, so it goes only if the person says so. */
   const [held, setHeld] = useState(false)
-  /** When the sheet asked the page for the payment, while the page pays. */
-  const askedAt = useSyncExternalStore(sends.subscribe, sends.get)?.at
+  /**
+   * When the sheet asked the page for the payment, while the page pays. The sheet keeps its own: a
+   * sheet that mounts again, after the claim sheet showed in its place, asks for nothing yet.
+   */
+  const [askedAt, setAskedAt] = useState<number>()
   /** The page replied, so the sheet waits no longer: it follows the payment, or shows the form. */
   const [replied, setReplied] = useState(false)
   const working = askedAt !== undefined && !replied
@@ -246,7 +246,11 @@ export function PaySheet({
     setWaitingSince(undefined)
     setReplied(false)
     setShown(undefined)
-    sends.ask({ carries: to.kind !== "link" })
+    setAskedAt(
+      confirmed.method === "send" || confirmed.method === "withdraw"
+        ? sends.ask(confirmed.method)
+        : Date.now(),
+    )
     // Only a payment may ask the passkey, and only one the person confirmed.
     const reply =
       confirmed.method === "createRequestLink"
@@ -266,12 +270,14 @@ export function PaySheet({
     setOutcome(undefined)
     setFailure(undefined)
     setShown(undefined)
-    sends.clear()
+    setAskedAt(undefined)
     setReplied(false)
   }
   // The page takes no payment until the last one has landed, so the sheet asks for this one then.
   const onConfirm = () => {
     if (!request) return
+    // Once a sheet that mounted again confirms, the earlier sheet's send no longer closes it.
+    sends.clear()
     setFailure(undefined)
     setHeld(false)
     setWaitingSince(Date.now())
