@@ -243,6 +243,7 @@ export function mobilePage(
       query,
       { network: config.network, publicClient: page.chain.l1Client },
       wallet,
+      page.contractService,
     ),
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
