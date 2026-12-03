@@ -128,7 +128,9 @@ async function boot(
       ...provingDevice(),
     })
     clearDownloadReloads()
-    return isActiveTab(tab) ? wallet : reloading()
+    if (!isActiveTab(tab)) return reloading()
+    wallet.syncAhead()
+    return wallet
   } catch (e) {
     if (!isActiveTab(tab)) return reloading()
     const error = isNodeFetchFailure(e) ? nodeUnreachable(e) : e

@@ -1,6 +1,7 @@
 import { createAztecNodeClient, type AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { makeFetch } from "@aztec-labs/foundation/json-rpc/client"
+import { blockParameterHash } from "@aztec-labs/stdlib/block"
 import { AZTEC_API_KEY_HEADER } from "@obsidion/core/constants"
 
 /**
@@ -19,12 +20,20 @@ export const NODE_INFO_TTL_MS = 5 * 60_000
  * Over twenty call sites reach for node info — account construction, gas settings, registration,
  * the paylink sweep — and each one was a round-trip carrying the whole node descriptor. The genesis
  * block never changes; PXE creation reads it, so a boot can fetch it early and PXE gets it free.
+ * A contract read at a block named by its hash can never answer differently either: the PXE checks
+ * each contract's current class that way at its anchor, so a boot that knows the anchor reads them
+ * early and PXE gets them free. Only one block's reads are held, as PXE reads at one anchor at a time.
+ *
  * The promise is what gets held, so concurrent callers share a single in-flight request; a rejected
  * read is dropped so the next caller retries rather than inheriting the failure.
  */
 function withNodeMemo(node: AztecNode): AztecNode {
   let cached: { at: number; info: Promise<unknown> } | null = null
   let genesis: Promise<unknown> | null = null
+  let pinned: {
+    hash: string
+    contracts: Map<string, ReturnType<AztecNode["getContract"]>>
+  } | null = null
 
   const getNodeInfo = () => {
     if (cached && Date.now() - cached.at < NODE_INFO_TTL_MS) return cached.info
@@ -48,10 +57,27 @@ function withNodeMemo(node: AztecNode): AztecNode {
     return block
   }
 
+  const getContract = (...args: Parameters<AztecNode["getContract"]>) => {
+    const hash = args[1] === undefined ? undefined : blockParameterHash(args[1])?.toString()
+    if (hash === undefined) return node.getContract(...args)
+    if (pinned?.hash !== hash) pinned = { hash, contracts: new Map() }
+    const { contracts } = pinned
+    const key = args[0].toString()
+    const held = contracts.get(key)
+    if (held) return held
+    const read = node.getContract(...args)
+    contracts.set(key, read)
+    read.catch(() => {
+      if (contracts.get(key) === read) contracts.delete(key)
+    })
+    return read
+  }
+
   return new Proxy(node, {
     get(target, property) {
       if (property === "getNodeInfo") return getNodeInfo
       if (property === "getBlock") return getBlock
+      if (property === "getContract") return getContract
       const value = Reflect.get(target, property)
       // Bind to the target, never the proxy: the client underneath is itself a proxy that
       // synthesizes methods per read, and handing it a different receiver re-enters this trap.

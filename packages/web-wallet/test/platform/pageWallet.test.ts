@@ -24,7 +24,7 @@ const TARGET: PxeTarget = {
 }
 
 const DOWNLOAD = () => new TypeError("Failed to fetch dynamically imported module: /pxe.js")
-const BOOTED = () => Promise.resolve({ node: {} } as never)
+const BOOTED = () => Promise.resolve({ node: {}, syncAhead: () => {} } as never)
 
 // Each page re-evaluates the wallet's module graph, which is slow under coverage.
 vi.setConfig({ testTimeout: 30_000 })

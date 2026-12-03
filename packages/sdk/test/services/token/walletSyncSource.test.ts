@@ -8,7 +8,13 @@ describe("createWalletSyncSource", () => {
     const calls: string[] = []
     const wallet = {
       getPrivateEventsSnapshot: vi.fn(
-        async (_def, _filter, readProjection: () => Promise<unknown>) => {
+        async (
+          _def,
+          _filter,
+          readProjection: () => Promise<unknown>,
+          opts?: { prepare?: () => Promise<void> },
+        ) => {
+          await opts?.prepare?.()
           calls.push("events")
           return { events: [], projection: await readProjection(), anchorBlock: 7 }
         },
@@ -34,7 +40,15 @@ describe("createWalletSyncSource", () => {
   })
 
   it("reads nothing when the token cannot be prepared", async () => {
-    const wallet = { getPrivateEventsSnapshot: vi.fn() } as unknown as ObsidionWallet
+    const read = vi.fn()
+    const wallet = {
+      getPrivateEventsSnapshot: vi.fn(
+        async (_def, _filter, _read, opts?: { prepare?: () => Promise<void> }) => {
+          await opts?.prepare?.()
+          return read()
+        },
+      ),
+    } as unknown as ObsidionWallet
     const source = createWalletSyncSource({
       wallet,
       tokenAddress: (await AztecAddress.random()).toString(),
@@ -44,6 +58,6 @@ describe("createWalletSyncSource", () => {
     })
 
     await expect(source.readSnapshot(1, 8)).rejects.toThrow("portal unreachable")
-    expect(wallet.getPrivateEventsSnapshot).not.toHaveBeenCalled()
+    expect(read).not.toHaveBeenCalled()
   })
 })

@@ -4,11 +4,12 @@
  */
 import { reloadPage } from "../platform/storage/pageExit"
 import { useState, type ReactNode } from "react"
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { BlockNumber } from "@aztec-labs/foundation/branded-types"
 import { NoRetryError, makeBackoff, retry } from "@aztec-labs/foundation/retry"
 import type { AztecSQLiteOPFSStore } from "@aztec-labs/kv-store/sqlite-opfs"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import type { ChainIdentity } from "@obsidion/core/types"
 import { WalletError, stageIdentity } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
@@ -96,6 +97,28 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
     void node.getBlock(BlockNumber.ZERO)
     void warmSyncBackend()
   }
+  // A signed-in session's first balance waits on its token's immutables, two rounds of L1 reads
+  // that need no wallet, and on the PXE storing them, which starts once the wallet is built instead
+  // of once the session's account is.
+  const warmToken = () =>
+    void bestEffort(
+      "unknown",
+      page.chain.oxideTuple
+        .read()
+        .then(({ l2Token }) =>
+          Promise.all([
+            page.chain.tokenImmutablesOf(l2Token).read(),
+            page.wallet
+              .ready()
+              .then((wallet) =>
+                wallet.ensureTokenImmutablesStored(
+                  wallet.contractService,
+                  AztecAddress.fromStringUnsafe(l2Token),
+                ),
+              ),
+          ]),
+        ),
+    )
   return {
     locks: (navigator as Navigator & { locks?: LockManager }).locks,
     clock: page,
@@ -115,6 +138,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
         // `localStorage` copies only into keys still absent.
         await carryRetiredConfig(page.database)
         await page.device.load()
+        if (activeNamespace(page.device).id !== null) warmToken()
         // A boot failure reports under the saved consent, which the wallet database holds.
         bindSavedConsent(page.analytics, page.device)
         // Checked once per page, after consent is bound so the check's events are sent. The wallet

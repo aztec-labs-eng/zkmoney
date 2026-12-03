@@ -130,6 +130,8 @@ import {
   type PendingTxRecord,
 } from "./pending/index.js"
 import { registerOxideTokenWithArtifact } from "@oxide/oxide-client/token_registration.js"
+import { STANDARD_HANDSHAKE_REGISTRY_ADDRESS } from "@aztec-labs/standard-contracts/handshake-registry/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import type { OxideTokenImmutablesSource } from "../oxide/token/tokenRegistration.js"
 
 export type CreateObsidionAccountWalletOptions = {
@@ -173,24 +175,24 @@ export interface ObsidionWalletOptions {
 
 /** `sendTx`'s options beside upstream's. */
 export type SendTxOptions<W extends InteractionWaitOptions> = SendOptions<W> & {
-    operationId?: string
-    /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
-    kind?: OriginalFlowKind
-    /**
-     * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
-     * finalizer's payload is what gets proven and persisted. Gas limits become
-     * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
-     * `buildTeeOperation`.
-     */
-    finalize?: PayloadFinalizer
-    /**
-     * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
-     * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
-     * blocks on it. Reject with an AbortError to abort before signing.
-     */
-    confirmGate?: Promise<unknown>
-    onTxHash?: TxHashCallback
-  }
+  operationId?: string
+  /** Flow that originated the tx; threaded to op-id minting, scope and pending record. Defaults to `"send"`. */
+  kind?: OriginalFlowKind
+  /**
+   * Staged execution (`stagedExecution.ts`): the given payload is only simulated; the
+   * finalizer's payload is what gets proven and persisted. Gas limits become
+   * `estimate(pre-sim) + gasDelta`, checked against the proven tx before submit. Producer:
+   * `buildTeeOperation`.
+   */
+  finalize?: PayloadFinalizer
+  /**
+   * Lazy-start gate. Sync, pre-simulation, finalize, estimation and zero-witness authwit
+   * capture run before it (node + TEE, no passkey, no scope, no submit); everything after
+   * blocks on it. Reject with an AbortError to abort before signing.
+   */
+  confirmGate?: Promise<unknown>
+  onTxHash?: TxHashCallback
+}
 
 /** A wallet's contract service, over the wallet's node and PXE. */
 export type ContractServiceFactory = (node: AztecNode, pxe: PXE) => ContractService
@@ -258,6 +260,8 @@ export async function readNetworkId(
 
 /** Reads of one snapshot before it gives up on an anchor that keeps moving. */
 const SNAPSHOT_READ_ATTEMPTS = 3
+/** How long an early sync's anchor serves reads: the transfer scan's own cadence. */
+const EARLY_SYNC_FRESH_MS = 5_000
 
 /** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
 const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
@@ -316,12 +320,14 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
-   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   * Stores `token`'s immutables in this PXE, once per token, from `artifact`, else the artifact
+   * `contractService` finds on this wallet's rollup. A failed store is not kept. Without a source,
+   * nothing is stored.
    */
   async ensureTokenImmutablesStored(
     contractService: ContractService,
     token: AztecAddress,
+    artifact?: ContractArtifact,
   ): Promise<void> {
     const source = this.tokenImmutables
     if (!source) return
@@ -329,12 +335,10 @@ export class ObsidionWallet extends BaseWallet {
     let stored = this.storedTokenImmutables.get(key)
     if (!stored) {
       const pending = (async () => {
-        const artifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          token,
-          this,
-        )
-        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+        const tokenArtifact =
+          artifact ??
+          (await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken, token, this))
+        await registerOxideTokenWithArtifact(this, tokenArtifact, await source(token), token)
       })()
       this.storedTokenImmutables.set(key, pending)
       pending.catch(() => {
@@ -742,7 +746,8 @@ export class ObsidionWallet extends BaseWallet {
   //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
-  // No boot-time sync.
+  //   - boot: one early sync (`syncAhead`), whose anchor the boot's reads run at while it is
+  //     fresh, so the block sync runs while the rest of the boot does.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
@@ -757,12 +762,42 @@ export class ObsidionWallet extends BaseWallet {
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
   private snapshots: Promise<unknown> = Promise.resolve()
+  /** When the early sync landed, or undefined if it failed. */
+  private earlySync?: Promise<number | undefined>
+
+  /**
+   * Starts a PXE sync now. Until {@link EARLY_SYNC_FRESH_MS} after it lands, reads run at its anchor
+   * instead of syncing again; a failed one leaves each read its own sync. Once it lands, it reads the
+   * handshake registry's instance at its anchor: every contract's sync calls the registry, and PXE
+   * checks the registry's class there first, so the first read finds that answer already in.
+   */
+  syncAhead(): void {
+    this.earlySync = this.pxe.sync().then(
+      () => Date.now(),
+      () => undefined,
+    )
+    void bestEffort(
+      "unknown",
+      this.earlySync.then(async (landedAt) => {
+        if (landedAt === undefined) return
+        const anchor = await (await this.pxe.getSyncedBlockHeader()).toBlockParameter()
+        await this.node.getContract(STANDARD_HANDSHAKE_REGISTRY_ADDRESS, anchor)
+      }),
+    )
+  }
+
+  /** A read's entry sync: none while the early sync runs or is fresh. */
+  private async syncForRead(): Promise<void> {
+    const landedAt = await this.earlySync
+    if (landedAt !== undefined && Date.now() - landedAt <= EARLY_SYNC_FRESH_MS) return
+    await this.pxe.sync()
+  }
 
   private async syncPXEUnlessPinned(): Promise<void> {
     if (this.anchorPinDepth > 0 || this.snapshotHeld) {
       return
     }
-    await this.pxe.sync()
+    await this.syncForRead()
   }
 
   override async executeUtility(
@@ -785,14 +820,16 @@ export class ObsidionWallet extends BaseWallet {
    * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
    * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
+   * `prepare` runs first, at the same anchor, so the PXE work it does syncs nothing of its own.
    */
   async getPrivateEventsSnapshot<T, P>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
     readProjection: () => Promise<P>,
-    opts: { assumeSynced?: boolean } = {},
+    opts: { assumeSynced?: boolean; prepare?: () => Promise<void> } = {},
   ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
     const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
+      await opts.prepare?.()
       const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
       return { events, projection: await readProjection() }
     }, opts)
@@ -831,7 +868,7 @@ export class ObsidionWallet extends BaseWallet {
     // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
     this.snapshotHeld = true
     try {
-      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
+      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.syncForRead()
       // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
       for (let attempt = 1; ; attempt++) {
         const before = await this.pxe.getSyncedBlockHeader()
@@ -1159,127 +1196,127 @@ export class ObsidionWallet extends BaseWallet {
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
       const scopeResult = await (async () => {
-          const provenTx = await proveTxWithProgress(
-            this.pxe,
-            txRequest,
-            {
-              scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
-              senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-            },
-            { perfLog: proveTxPerfLogs, logger: this.log, progress, operationId: opId },
-          )
-          const proveTimings = proveTxPerfLogs ? provenTx.stats?.timings : undefined
-          // Prove-side benchmark scalars, read+cached in-process BEFORE
-          // `toTx()` so a benchmarked sample never depends on post-prove
-          // transforms; contributed to the registry after a successful submit.
-          // Defensive: extraction must never throw into the send path — a
-          // malformed/unexpected stats shape degrades to `null` (incomplete).
-          let benchProveScalars: ReturnType<typeof extractProveTimings> = null
-          if (timingBench) {
-            try {
-              benchProveScalars = extractProveTimings(provenTx.stats?.timings)
-            } catch {
-              benchProveScalars = null
-            }
+        const provenTx = await proveTxWithProgress(
+          this.pxe,
+          txRequest,
+          {
+            scopes: this.scopesFrom(opts.from, opts.additionalScopes ?? [], opts.sendMessagesAs),
+            senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+          },
+          { perfLog: proveTxPerfLogs, logger: this.log, progress, operationId: opId },
+        )
+        const proveTimings = proveTxPerfLogs ? provenTx.stats?.timings : undefined
+        // Prove-side benchmark scalars, read+cached in-process BEFORE
+        // `toTx()` so a benchmarked sample never depends on post-prove
+        // transforms; contributed to the registry after a successful submit.
+        // Defensive: extraction must never throw into the send path — a
+        // malformed/unexpected stats shape degrades to `null` (incomplete).
+        let benchProveScalars: ReturnType<typeof extractProveTimings> = null
+        if (timingBench) {
+          try {
+            benchProveScalars = extractProveTimings(provenTx.stats?.timings)
+          } catch {
+            benchProveScalars = null
           }
+        }
 
-          await verifyProven?.(provenTx)
-          // The sequencer would reject an over-limit tx anyway; failing here is free and the
-          // message says whether to suspect the finalizer or estimation drift.
-          assertProvenGasWithinLimits(
-            provenTx.publicInputs.gasUsed,
-            feeOptions.gasSettings.gasLimits,
-            opts.finalize
-              ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
-              : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+        await verifyProven?.(provenTx)
+        // The sequencer would reject an over-limit tx anyway; failing here is free and the
+        // message says whether to suspect the finalizer or estimation drift.
+        assertProvenGasWithinLimits(
+          provenTx.publicInputs.gasUsed,
+          feeOptions.gasSettings.gasLimits,
+          opts.finalize
+            ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
+            : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+        )
+
+        if (timingBench) {
+          // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
+          // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
+          // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
+          // matching spent-note nullifiers across runs mean same-note re-selection.
+          let chainTip = "?"
+          try {
+            chainTip = (await this.aztecNode.getBlockNumber()).toString()
+          } catch {
+            /* bench-only; ignore */
+          }
+          this.log.info(
+            `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
           )
 
-          if (timingBench) {
-            // Bench-only probes. Anchor: with autoSync off the proven anchor always equals the sim
-            // anchor, so chainTip (a plain RPC read) is the witness that a block crossed the window
-            // and the pin held. Nullifiers: index 0 is poseidon2([tx_nonce]) and always differs;
-            // matching spent-note nullifiers across runs mean same-note re-selection.
-            let chainTip = "?"
-            try {
-              chainTip = (await this.aztecNode.getBlockNumber()).toString()
-            } catch {
-              /* bench-only; ignore */
-            }
+          try {
+            const nullifiers = provenTx.publicInputs
+              .getNonEmptyNullifiers()
+              .map((n) => n.toString())
             this.log.info(
-              `[LazySim] proven anchor op=${opId} provenAnchorBlock=${provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.blockNumber.toString()} chainTip=${chainTip}`,
+              `[LazySim] proven nullifiers op=${opId} count=${nullifiers.length} [${nullifiers.join(
+                ", ",
+              )}]`,
             )
-
-            try {
-              const nullifiers = provenTx.publicInputs
-                .getNonEmptyNullifiers()
-                .map((n) => n.toString())
-              this.log.info(
-                `[LazySim] proven nullifiers op=${opId} count=${
-                  nullifiers.length
-                } [${nullifiers.join(", ")}]`,
-              )
-            } catch {
-              /* bench-only; ignore */
-            }
+          } catch {
+            /* bench-only; ignore */
           }
+        }
 
-          const offchainOutput = extractOffchainOutput(
-            provenTx.getOffchainEffects(),
-            provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
-          )
-          const tx = await provenTx.toTx()
-          const txHash = tx.getTxHash()
-          if (await this.aztecNode.getTxEffect(txHash)) {
-            throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-          }
-          const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
-          await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
+        const offchainOutput = extractOffchainOutput(
+          provenTx.getOffchainEffects(),
+          provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+        )
+        const tx = await provenTx.toTx()
+        const txHash = tx.getTxHash()
+        if (await this.aztecNode.getTxEffect(txHash)) {
+          throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+        }
+        const expiresAtMs = txExpiresAtMs(provenTx.publicInputs.expirationTimestamp)
+        await opts.onTxHash?.(txHash.toString(), { expiresAtMs, finalizationRequests })
 
-          // The op id and the client-side txHash let the caller stamp the real hash on its row
-          // before submit (`trackSubmission`), without waiting for the post-mining patch.
-          progress.stage(ProvingStage.Mining, opId, txHash.toString())
-          this.log.debug(`Sending transaction ${txHash}`)
+        // The op id and the client-side txHash let the caller stamp the real hash on its row
+        // before submit (`trackSubmission`), without waiting for the post-mining patch.
+        progress.stage(ProvingStage.Mining, opId, txHash.toString())
+        this.log.debug(`Sending transaction ${txHash}`)
 
-          await this.aztecNode.sendTx(tx).catch((err) => {
-            throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw nodeRefusal(err, txHash.toString()) ?? this.contextualizeError(err, inspect(tx))
+        })
+        this.submitted = { txHash, expiresAtMs }
+        this.log.info(`Sent transaction ${txHash}`)
+
+        // Only after a successful submit (a persist-error tx is still on-chain, so before the
+        // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
+        // `contributeTee`: anything else would mint a never-finalizable orphan.
+        if (timingBench && opts.finalize && opts.operationId) {
+          benchmarkRegistry.contributeProve(opId, {
+            flow: flowKind,
+            sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
+            simulation: simulationMs,
+            userWitgen: benchProveScalars?.userWitgen ?? 0,
+            kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
+            proving: benchProveScalars?.proving ?? 0,
+            unaccounted: benchProveScalars?.unaccounted ?? 0,
+            incomplete: benchProveScalars === null,
+            simFunctions,
           })
-          this.submitted = { txHash, expiresAtMs }
-          this.log.info(`Sent transaction ${txHash}`)
+        }
 
-          // Only after a successful submit (a persist-error tx is still on-chain, so before the
-          // persist). Gated on staged sends with a caller id, symmetric with the finalizer's
-          // `contributeTee`: anything else would mint a never-finalizable orphan.
-          if (timingBench && opts.finalize && opts.operationId) {
-            benchmarkRegistry.contributeProve(opId, {
-              flow: flowKind,
-              sync: entrySyncMs + (benchProveScalars?.sync ?? 0),
-              simulation: simulationMs,
-              userWitgen: benchProveScalars?.userWitgen ?? 0,
-              kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
-              proving: benchProveScalars?.proving ?? 0,
-              unaccounted: benchProveScalars?.unaccounted ?? 0,
-              incomplete: benchProveScalars === null,
-              simFunctions,
-            })
+        // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
+        // (sponsored batches, signerless deploys) has no activity row to flip.
+        if (opts.from !== NO_FROM) {
+          try {
+            await this.persistPendingRecord(
+              txHash.toString(),
+              provenTx.publicInputs.expirationTimestamp,
+            )
+          } catch (persistErr) {
+            throw new SubmittedPendingRecordPersistError(
+              txHash.toString(),
+              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+            )
           }
+        }
 
-          // The record is what lets the lifecycle flip the activity row to mined or dropped. NO_FROM
-          // (sponsored batches, signerless deploys) has no activity row to flip.
-          if (opts.from !== NO_FROM) {
-            try {
-              await this.persistPendingRecord(
-                txHash.toString(),
-                provenTx.publicInputs.expirationTimestamp,
-              )
-            } catch (persistErr) {
-              throw new SubmittedPendingRecordPersistError(
-                txHash.toString(),
-                persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-              )
-            }
-          }
-
-          return { txHash, offchainOutput, proveTimings }
+        return { txHash, offchainOutput, proveTimings }
       })()
 
       const { txHash, offchainOutput, proveTimings } = scopeResult
