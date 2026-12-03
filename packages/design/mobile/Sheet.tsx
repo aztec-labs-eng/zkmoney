@@ -19,14 +19,15 @@ import {
   type ReactNode,
 } from "react"
 import {
+  Animated,
   Keyboard,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   type ScrollViewInstance,
 } from "react-native"
 import { useSheetContentHeight } from "./sheetHeight"
 import { NO_SHEET, settle, view, type PresenceState } from "./sheetPresence"
+import { SheetScroll } from "./sheetScroll"
 import { usePalette } from "./theme"
 import { space } from "./tokens"
 
@@ -51,8 +52,8 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  * A modal sheet over the screen: the web wallet's `Modal`, at the foot of a phone. It is the
  * system's own sheet, which keeps what it holds above the keyboard. Where the keyboard leaves too
  * little room for all of it, as on iPhone Duo's folded display, it scrolls to its end, where its main
- * button is, as the keyboard comes up. Show it inside `Sheet.Presence`, which keeps it on screen
- * until iOS has dismissed it.
+ * button is, as the keyboard comes up, and its head's back and close stay at its top. Show it inside
+ * `Sheet.Presence`, which keeps it on screen until iOS has dismissed it.
  */
 export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
@@ -61,6 +62,7 @@ export function Sheet({ children, onClose }: SheetProps) {
   // comes back lays its words out on one line until then. An iPhone sheet spans the window.
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollViewInstance>(null)
+  const scrolled = useRef(new Animated.Value(0)).current
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
     return () => shown.remove()
@@ -92,15 +94,19 @@ export function Sheet({ children, onClose }: SheetProps) {
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
-            <ScrollView
+            <Animated.ScrollView
               ref={scroll}
               style={{ maxHeight, width }}
               bounces={false}
               keyboardShouldPersistTaps="handled"
+              onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
+                useNativeDriver: true,
+              })}
+              scrollEventThrottle={16}
               contentContainerStyle={styles.body}
             >
-              {children}
-            </ScrollView>
+              <SheetScroll.Provider value={scrolled}>{children}</SheetScroll.Provider>
+            </Animated.ScrollView>
           </RNHostView>
         </Group>
       </BottomSheet>

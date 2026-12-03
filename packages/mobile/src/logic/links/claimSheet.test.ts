@@ -40,7 +40,11 @@ test("places the paylink the page shows at the claim sheet's step", () => {
       { payment: PROVING },
       { kind: "claiming", beat: "proving" },
     ],
-    [{ ...OPEN, claim: { state: "claimed", txHash: "0x1" } }, {}, { kind: "received" }],
+    [
+      { ...OPEN, claim: { state: "claimed", txHash: "0x1" } },
+      {},
+      { kind: "claiming", beat: "sending" },
+    ],
     [
       { ...OPEN, claim: { state: "failed", failure: FAILURE } },
       {},
@@ -68,7 +72,7 @@ test("keeps Claim off until the chain's time opens the window, past the countdow
   })
 })
 
-test("follows a claim the node may hold to how its Operation ends, whatever the page replied", () => {
+test("shows a claim the node may hold as sending, until its Operation fails", () => {
   const sent: LinkClaim = { ...OPEN, claim: { state: "sent" } }
   const DROPPED = { code: "tx.dropped" } as const
   const at = (payment: EnginePayment | undefined) =>
@@ -83,7 +87,10 @@ test("follows a claim the node may hold to how its Operation ends, whatever the 
       { ...PROVING, step: "settled", txHash: "0x1", inBlock: false },
       { kind: "claiming", beat: "sending" },
     ],
-    [{ ...PROVING, step: "settled", txHash: "0x1", inBlock: true }, { kind: "received" }],
+    [
+      { ...PROVING, step: "settled", txHash: "0x1", inBlock: true },
+      { kind: "claiming", beat: "sending" },
+    ],
     [
       { ...PROVING, step: "failed", during: "sent", failure: DROPPED, txHash: "0x1" },
       { kind: "failed", failure: DROPPED },
