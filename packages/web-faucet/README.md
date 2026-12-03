@@ -9,7 +9,7 @@ The purpose of the mainnet faucet is to let team members grab BOLD for testing z
 
 ## How it works
 
-- **Frontend** (`src/`): single-page Vite + React app styled to match `packages/payment-page-web` (dark glass panels, Sen type, purple glow). Network selector, recipient input (address or ENS), Google sign-in state, one action button.
+- **Frontend** (`src/`): single-page Vite + React app styled with dark glass panels, Sen type and a purple glow. Network selector, recipient input (address or ENS), Google sign-in state, one action button.
 - **Serverless** (`api/`): Vercel Node functions.
   - `GET /api/config`: public per-network config (symbol, amount, mode, auth requirement) + allowed domains.
   - `GET /api/auth/login` → `GET /auth/google/callback` (rewritten to `api/auth/callback.ts` in `vercel.json`): Google OAuth 2.0 authorization-code flow with `state` (CSRF) and `nonce` (token binding). The callback stores the Google **ID token** in an `HttpOnly; Secure; SameSite=Lax` cookie; nothing token-shaped is ever exposed to JS.

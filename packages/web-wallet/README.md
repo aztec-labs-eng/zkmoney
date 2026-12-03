@@ -4,8 +4,7 @@ title: web-wallet — zk.money browser wallet
 
 # web-wallet — zk.money browser wallet
 
-The zk.money **web wallet**: users claim their X handle as their username,
-see their private L2 balances, and generate payment links. The package holds the running app —
+The zk.money **web wallet**: users see their private L2 balances and generate payment links. The package holds the running app —
 onboarding (passkey → gasless L1 claim → ClaimFPC sponsored setup), the paylink and SIPA-deposit
 rails, the browser platform seams, and the Playwright e2e.
 
@@ -371,9 +370,6 @@ without the flag carries none of it. Caveats and how to read a report:
 
 ## Product shape
 
-- **Claim X tag** → a name on oxide's L1 `Registry`, gasless via account-service; the X OAuth
-  session gates the existing domain-owner `NameClaim` signature, and the claimed tag is the
-  session's server-verified X handle.
 - **Account** → `ObsidionAccountAlpha` accounts; the MSK derives from the passkey's WebAuthn PRF, so
   every browser produces the same address from the same synced passkey.
 - **Balances / sends / receives** → full PXE in the browser (WASM proving), oxide token + TEE
@@ -383,8 +379,6 @@ without the flag carries none of it. Caveats and how to read a report:
 
 ## Decisions (settled)
 
-1. **X handle proof:** server verifies the X OAuth token and gates the existing domain-owner
-   `NameClaim` signature — the only authority-signed artifact; its semantics stay identity-only.
 2. **Sponsorship:** `ClaimFPC` as tx entrypoint (callstack control = the griefing defense; a nested
    fee entrypoint was rejected — it can't constrain what it pays for). Eligibility = NameClaim +
    user bootstrap-key L2 binding; zero backend changes; migration-recoverable from the master
@@ -395,11 +389,6 @@ without the flag carries none of it. Caveats and how to read a report:
    source, OPFS-sqlite storage, the MSK cached in the clear as a device key in the wallet
    **Database** (`webwallet.msk`) beside the session pointers (an accepted risk; see
    `docs/account/secret-key.md`).
-
-## External dependencies (tracked in roadmap §3)
-
-oxide: Registry `NameClaimConsumed` event (U6). (The exit-path authwit check (U5) landed —
-withdrawals are live under ClaimFPC sponsorship.) Ops: publish and verify the related-origins document at `auth.zk.money` (U9).
 
 ## Passkey RP policy
 
