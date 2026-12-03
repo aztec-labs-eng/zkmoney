@@ -246,9 +246,10 @@ public final class WalletEngineModule: Module {
     }
   }
 
+  /// Where `setWorkPace` keeps the pace the app learned. `.proving` drops the times learned before
+  /// proving was timed from Proving privately, which held the passkey's wait.
+  private static let workPaceKey = "zkm.workPace.proving"
   /// The page's requests that create a passkey (`CreatingMethod` in its protocol).
-  /// Where `setWorkPace` keeps the pace the app learned.
-  private static let workPaceKey = "zkm.workPace"
   private static let creating: Set<String> = ["createPasskey", "signUp"]
   /// The passkey a sign-up created whose account the page has not opened yet.
   @MainActor private static var signUpPasskey: Data?
