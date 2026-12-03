@@ -17,6 +17,9 @@ const LARGE_PR_LABEL = "large-pr"
 
 const TITLE = /^[a-z]+(\([^()]+\))?!?: \S/
 const TITLE_ISSUE = /\((ZKM-\d+)\)$/
+/** Branches that live beside main. A PR into one is not a PR into main, nor a stack. */
+const LONG_LIVED = [/^next$/, /^v6$/, /^claude\/mobile-app-revival-/]
+const isLongLived = (branch) => LONG_LIVED.some((pattern) => pattern.test(branch))
 
 /** A rule's verdict: ok is true (pass), false (fail) or null (skipped). */
 const verdict = (rule, ok, reason) => ({ rule, ok, reason })
@@ -142,6 +145,8 @@ const words = (text) => text.split(/\s+/).filter(Boolean).length
 /** The verdicts for a PR, given everything read about it. */
 export function evaluate(facts) {
   const { pr, files, tree, markdown, claudeMd, parent, duplicates, reachesMain } = facts
+  if (isLongLived(pr.base.ref))
+    return [verdict("scope", null, `skipped: long-lived base \`${pr.base.ref}\``)]
   if (!reachesMain)
     return [verdict("scope", null, `skipped: the base \`${pr.base.ref}\` does not lead to main`)]
   const rows = []
@@ -304,11 +309,12 @@ function duplicatePrs(repo, number, issue) {
 
 /**
  * Whether a base leads to main: it is main, or the head of an open PR whose base leads to main.
- * basesOf(branch) gives the bases of the open PRs with that head.
+ * A long-lived branch leads nowhere, whatever PR tracks it. basesOf(branch) gives the bases of the
+ * open PRs with that head.
  */
 export function reachesMain(base, basesOf, seen = new Set()) {
   if (base === "main") return true
-  if (seen.has(base)) return false
+  if (isLongLived(base) || seen.has(base)) return false
   seen.add(base)
   return basesOf(base).some((next) => reachesMain(next, basesOf, seen))
 }
@@ -322,7 +328,10 @@ export async function gather(repo, number, env) {
       (p) => p.base.ref,
     )
   // A gh stack keeps its base when the PR below it merges and its branch stays.
-  if (pr.stack?.base?.ref !== "main" && !reachesMain(pr.base.ref, basesOf))
+  if (
+    isLongLived(pr.base.ref) ||
+    (pr.stack?.base?.ref !== "main" && !reachesMain(pr.base.ref, basesOf))
+  )
     return { pr, reachesMain: false }
   const sha = pr.head.sha
   let files = null
