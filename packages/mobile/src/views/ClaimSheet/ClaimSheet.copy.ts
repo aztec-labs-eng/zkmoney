@@ -1,3 +1,5 @@
+import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
+
 /** `{amount}` is dollars, `{tag}` a tag without its @, `{time}` a wait as `4:05`, and `{note}` the sender's note. */
 export const copy = {
   /** The head's title until the amount is known. */
@@ -31,13 +33,7 @@ export const copy = {
     button: "Open in browser",
   },
   /** While the claim runs, as the pay sheet says it. */
-  beat: {
-    landing: "Waiting for your last payment to land…",
-    preparing: "Preparing transaction…",
-    passkey: "Confirm with your passkey",
-    proving: "Proving privately…",
-    sending: "Sending to the network…",
-  },
+  beat: paymentCopy.beat,
   received: {
     title: "Money received",
     body: "Received {amount} from @{tag}.",
