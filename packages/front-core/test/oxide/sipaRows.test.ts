@@ -71,6 +71,7 @@ describe("sipaRows", () => {
     const read = await sipaRows(rows, 31337, metadata)
     expect(read).toEqual([
       {
+        table: rows.deployment.forwardingTable,
         portal: rows.rows[0]!.bridge.portal,
         l2Token: rows.rows[0]!.bridge.l2Token,
         token: { address: TEST, symbol: "TEST", decimals: 18 },
@@ -78,6 +79,7 @@ describe("sipaRows", () => {
         intents: ["deposit", "registration", "add-passkey"],
       },
       {
+        table: rows.deployment.forwardingTable,
         portal: rows.rows[1]!.bridge.portal,
         l2Token: rows.rows[1]!.bridge.l2Token,
         token: { address: SECOND, symbol: "SECOND", decimals: 18 },

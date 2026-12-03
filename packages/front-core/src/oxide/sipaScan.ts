@@ -68,6 +68,7 @@ import {
   sipaRecordIntent,
   sipaRecordIntentOf,
   sipaRecordRoute,
+  sipaRecordTable,
 } from "./sipaRoute"
 import {
   sipaDefaultRow,
@@ -76,6 +77,7 @@ import {
   sipaRowByL2Token,
   sipaRowCredit,
   sipaRowFundingTokens,
+  sipaSetTuple,
   sipaSweepRow,
   type SipaRow,
 } from "./sipaRows"
@@ -304,7 +306,9 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     republished: 0,
   }
 
-  // A received deposit is the deposit intent, so its clone delegates to the factory's deposit
+  // The tuples of the SIPA sets an address can be of, the pinned deployment's first.
+  const sets: [OxideEnvTuple] = [tuple]
+  // A received deposit is the deposit intent, so its clone delegates to its set factory's deposit
   // implementation; the offline address derivation needs it. The factory's pointer is read rather
   // than the tuple's `depositSIPAImplementation` on purpose: the pointer is what the deposit-address
   // side sent the payer to. Retired generations are the historic probe's job, and it must not read
@@ -314,19 +318,25 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
   // `cacheTime: 0`, since viem's default caches it for a polling interval. A lagging head both hides
   // the newest sweeps and gets persisted as the cursor, and the reorg overlap is the only thing that
   // would ever walk back over them.
-  const [implementation, read, head] = await Promise.all([
-    readDepositSIPAImplementation(deps.publicClient, tuple),
+  const [implementations, read, head] = await Promise.all([
+    Promise.all(sets.map((set) => readDepositSIPAImplementation(deps.publicClient, set))),
     deps.discover ? readRowEvents(deps) : Promise.resolve([]),
     deps.publicClient.getBlockNumber({ cacheTime: 0 }),
   ])
   live()
-  const depositImplementation = EthAddress.fromString(implementation)
+  const implementation = implementations[0]!
+  const depositImplementations = implementations.map((address) => EthAddress.fromString(address))
+  /** The set `table` names, with its factory's deposit implementation. */
+  const setOf = (table: string | undefined): SipaSet => {
+    const set = sipaSetTuple(sets, table)
+    return { tuple: set, depositImplementation: depositImplementations[sets.indexOf(set)]! }
+  }
   // A direct deposit's announcement names no SIPA: it only gives its record, before any derivation.
   const events = await recordDirectAnnouncements(deps, read)
 
   const seen = new Set<string>()
-  const kinds = await Promise.all(events.map((event) => eventKind(event, deps.recipient)))
-  const eventKey = (i: number) => pinKey(events[i]!.sharedSecretSalt.toString(), kinds[i]!)
+  const kinds = await Promise.all(events.map(({ event }) => eventKind(event, deps.recipient)))
+  const eventKey = (i: number) => pinKey(events[i]!.event.sharedSecretSalt.toString(), kinds[i]!)
   const recipientKey = recipient.toLowerCase()
 
   // A self-initiated SIPA's record was written at derivation, before its event existed. Index those
@@ -478,14 +488,14 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     const planned: PlannedEvent[] = []
     // Records whose plan failed: they keep the window this pass would have read.
     const unplanned: Address[] = []
-    for (const [i, event] of events.entries()) {
+    for (const [i, { event, l2Token }] of events.entries()) {
       const key = eventKey(i)
       if (seen.has(key)) continue
       seen.add(key)
+      // The event is of the set its emitting token's row names.
+      const set = setOf(sipaRowByL2Token(deps.rows, l2Token)?.table)
       for (const pin of localByKey.get(key) ?? [undefined]) {
-        const plan = await attempt("event", () =>
-          planEvent(deps, event, depositImplementation, run, pin),
-        )
+        const plan = await attempt("event", () => planEvent(deps, event, set, run, pin))
         if (plan) planned.push(plan)
         else if (pin) unplanned.push(pin)
       }
@@ -497,7 +507,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
           resweepable: false,
           intentHash: NO_EVENT_INTENT,
         }
-        return planEvent(deps, pseudo, depositImplementation, run, r.sipaAddress)
+        return planEvent(deps, pseudo, setOf(sipaRecordTable(r)), run, r.sipaAddress)
       })
       if (plan) planned.push(plan)
       else unplanned.push(r.sipaAddress)
@@ -555,7 +565,7 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
     }
     // A slot shown and never published has no event; only its own derivation finds it.
     const self = selfDeployment(tuple, implementation, deps.recoveryAccount, fundingTokens)
-    const salts = new Set(events.map((event) => event.sharedSecretSalt.toString()))
+    const salts = new Set(events.map(({ event }) => event.sharedSecretSalt.toString()))
     const own =
       deps.discover && self && deps.selfCandidates
         ? await deps.selfCandidates(self, deps.store.list(), salts)
@@ -674,18 +684,19 @@ export async function scanSipaDeposits(callerDeps: SipaScanDeps): Promise<SipaSc
 /**
  * Writes the deposit record of each event that announces a direct deposit (a migration executor's
  * deposit straight into the portal, with no SIPA), unless it exists, and returns the other events
- * and whether a write did not land. The record has no read window yet, so the pass reads its
- * commitment from the deployment's start.
+ * with their tokens. The record has no read window yet, so the pass reads its commitment from the
+ * deployment's start.
  */
 async function recordDirectAnnouncements(
   deps: PassDeps,
   events: readonly RowEvent[],
-): Promise<SipaEvent[]> {
-  const rest: SipaEvent[] = []
-  for (const { event, l2Token } of events) {
+): Promise<RowEvent[]> {
+  const rest: RowEvent[] = []
+  for (const rowEvent of events) {
+    const { event, l2Token } = rowEvent
     const commitment = await directAnnouncementOf(event, deps.recipient)
     if (!commitment) {
-      rest.push(event)
+      rest.push(rowEvent)
       continue
     }
     const key = directDepositKey(commitment)
@@ -1185,18 +1196,24 @@ function sweepsOf(scan: DueScan): PassSweep[] {
   )
 }
 
+/** A SIPA set's tuple, and the deposit implementation its factory points to. */
+interface SipaSet {
+  tuple: OxideEnvTuple
+  depositImplementation: EthAddress
+}
+
 /**
- * What one event, or one record with no event, needs observed. `local` is the recorded address of
- * a self-initiated SIPA; it overrides the event's derivation. Reads nothing from L1.
+ * What one event, or one record with no event, needs observed, derived under `set`. `local` is the
+ * recorded address of a self-initiated SIPA; it overrides the event's derivation. Reads nothing
+ * from L1.
  */
 async function planEvent(
   deps: PassDeps,
   sipaEvent: SipaEvent,
-  depositImplementation: EthAddress,
+  { tuple, depositImplementation }: SipaSet,
   run: SyncRunContext,
   local?: Address,
 ) {
-  const { tuple } = deps
   const sharedSecretSalt = sipaEvent.sharedSecretSalt
   const recipientCommitment = await computeStealthRecipientHash(sharedSecretSalt, deps.recipient)
   const recoveryAddress = deriveRecoveryAddress(deps.stealthPublicKey, sharedSecretSalt)
