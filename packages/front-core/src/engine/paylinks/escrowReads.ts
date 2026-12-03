@@ -1,8 +1,20 @@
 import type { EscrowRead } from "@obsidion/sdk"
-import type { Query, QueryFactory } from "../runtime/query"
+import { keccak256, toBytes } from "viem"
+import type { Query, QueryEntry, QueryFactory } from "../runtime/query"
 
-/** Each link's escrow note and funding meta, keyed by the link's fragment: the **Page**'s `escrowRead`. */
-export type EscrowReads = Query<[fragment: string], EscrowRead>
+/** Each link's escrow note and funding meta, by the link's fragment: the **Page**'s `escrowRead`. */
+export type EscrowReads = (fragment: string) => QueryEntry<EscrowRead>
+
+/**
+ * A fragment keyed by its hash. A failed load logs its entry's name, which holds the key, and the
+ * fragment holds the link's claim secret.
+ */
+class LinkKey {
+  constructor(readonly fragment: string) {}
+  toString(): string {
+    return keccak256(toBytes(this.fragment))
+  }
+}
 
 /**
  * Each link's escrow note and funding meta, read through `read` with what the last read found.
@@ -17,12 +29,12 @@ export function escrowReads(
     signal: AbortSignal,
   ) => Promise<EscrowRead>,
 ): EscrowReads {
-  const reads: EscrowReads = query("escrowRead", {
-    load(fragment, signal) {
-      const held = reads(fragment).get()
-      return read(fragment, held.status === "ready" ? held.value : undefined, signal)
+  const reads: Query<[LinkKey], EscrowRead> = query("escrowRead", {
+    load(link: LinkKey, signal) {
+      const held = reads(link).get()
+      return read(link.fragment, held.status === "ready" ? held.value : undefined, signal)
     },
     stale: 0,
   })
-  return reads
+  return (fragment) => reads(new LinkKey(fragment))
 }

@@ -1,5 +1,6 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { TxHash } from "@aztec-labs/stdlib/tx"
 import { describe, expect, it, vi } from "vitest"
 import { DEFAULT_CONTRACTS } from "../../../src/index.js"
 import { PaylinkService, type DepositMeta } from "../../../src/services/paylink/PaylinkService.js"
@@ -63,6 +64,18 @@ describe("a read already made of a link's escrow", () => {
       deposit: DEPOSIT,
     })
     expect(resolved).toMatchObject({ memo: "lunch", from: "0xcreator", note: { amount: 5n } })
+  })
+
+  it("hands its funding tx on, so the escrow's funding is not checked again", async () => {
+    const { service, params } = await busyService()
+    const fundingTx = TxHash.fromBigInt(9n).toString()
+    await service.resolveLink(params as never, undefined, {
+      note: NOTE,
+      deposit: DEPOSIT,
+      fundingTx,
+    })
+    const [, funding] = vi.mocked(service.reconstructPaylinkContract).mock.calls[0]!
+    expect(funding?.toString()).toBe(fundingTx)
   })
 
   it("gives a claim its terms and its payout memo", async () => {

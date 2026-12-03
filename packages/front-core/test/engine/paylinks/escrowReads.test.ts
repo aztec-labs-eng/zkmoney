@@ -41,7 +41,7 @@ function escrow() {
       return { note: NOTE, deposit: DEPOSIT, fundingTx: "0xfund" }
     },
   )
-  return { sees, handed, entry: reads("frag") }
+  return { sees, handed, reads, entry: reads("frag") }
 }
 
 describe("escrowReads", () => {
@@ -60,5 +60,13 @@ describe("escrowReads", () => {
     sees.note = true
     expect(await entry.read()).toEqual(viewed)
     expect(handed).toEqual([undefined, viewed, viewed])
+  })
+
+  it("keeps the fragment, which holds the link's secret, out of the entry's name", () => {
+    const { reads, entry } = escrow()
+    const fragment = "secret-bearing-fragment"
+    expect(reads(fragment).name).not.toContain(fragment)
+    expect(reads(fragment)).toBe(reads(fragment))
+    expect(reads(fragment)).not.toBe(entry)
   })
 })

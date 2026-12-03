@@ -56,7 +56,7 @@ import {
   type ContractBase,
   type ContractFunctionInteraction,
 } from "@aztec-labs/aztec.js/contracts"
-import type { TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
+import { type TxEffect, TxHash } from "@aztec-labs/stdlib/tx"
 import assert from "assert"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { computeSiloedPrivateInitializationNullifier, siloNullifier } from "@aztec-labs/stdlib/hash"
@@ -286,6 +286,11 @@ export type RecoveredPaylink = CreatedPaylinkParams & {
   address: AztecAddress
   txHash: string
   claimed: boolean
+}
+
+/** The funding tx a read was made under, which that read already checked is still mined. */
+function fundingOf(read: EscrowRead | undefined): TxHash | undefined {
+  return read?.fundingTx ? TxHash.fromString(read.fundingTx) : undefined
 }
 
 export class PaylinkService extends ServiceBase {
@@ -635,9 +640,13 @@ export class PaylinkService extends ServiceBase {
   /**
    * The link's escrow in this PXE: keys derived from the secret, the instance they address under
    * the link's class, its tag source and its funding tx. Refuses a class this deployment never
-   * reviewed, or another chain. Idempotent.
+   * reviewed, or another chain. Idempotent. A `funding` tx a fresh read already checked is used as
+   * is, so its receipt is not checked again.
    */
-  public async reconstructPaylinkContract(params: PaylinkParams): Promise<{
+  public async reconstructPaylinkContract(
+    params: PaylinkParams,
+    funding?: TxHash,
+  ): Promise<{
     contract: ContractBase
     instance: ContractInstanceWithAddress
     keys: PaylinkKeyMaterial
@@ -649,10 +658,10 @@ export class PaylinkService extends ServiceBase {
       params,
     )
     const contract = Contract.at(instance.address, artifact, this.wallet)
-    const deposit = await escrowDepositTx(this.wallet, instance)
+    const depositTxHash = funding ?? (await escrowDepositTx(this.wallet, instance))?.txHash
     // The deposit may be newer than this wallet's anchor, and every read of the escrow needs it.
-    if (deposit) await this.wallet.syncPastTx(deposit.txHash)
-    return { contract, instance, keys, depositTxHash: deposit?.txHash }
+    if (depositTxHash) await this.wallet.syncPastTx(depositTxHash)
+    return { contract, instance, keys, depositTxHash }
   }
 
   /**
@@ -1160,7 +1169,10 @@ export class PaylinkService extends ServiceBase {
     account: Account = this.sender,
     read?: EscrowRead,
   ): Promise<ResolvedPaylink> {
-    const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(params)
+    const { contract, instance, depositTxHash } = await this.reconstructPaylinkContract(
+      params,
+      fundingOf(read),
+    )
     const note = await this.noteView(contract, params, account, read?.note)
     const deposit = read
       ? read.deposit
@@ -1655,7 +1667,10 @@ export class PaylinkService extends ServiceBase {
     const account = this.asObsidionAccount()
     const user = account.getAddress()
     const paylinkType = claimParams.paylinkType as ContractName
-    const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(claimParams)
+    const { instance, keys, depositTxHash } = await this.reconstructPaylinkContract(
+      claimParams,
+      fundingOf(read),
+    )
     const artifact = await this.contractService.getArtifactForContract(
       paylinkType,
       instance.address,
