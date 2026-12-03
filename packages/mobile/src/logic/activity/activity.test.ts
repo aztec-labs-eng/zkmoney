@@ -282,7 +282,15 @@ test("money received counts only settled transfers in, which nothing the person 
       state: "success",
       created: false,
     },
-    { ...at, id: "deposit", ts: NOW, direction: "in", amount: "+$5.00", kind: "deposit" },
+    {
+      ...at,
+      id: "deposit",
+      ts: NOW,
+      direction: "in",
+      amount: "+$5.00",
+      kind: "deposit",
+      deposit: { address: "0xs", stage: "arriving" },
+    },
     {
       ...at,
       id: "request",
