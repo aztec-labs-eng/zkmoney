@@ -110,6 +110,7 @@ import copy from "../../parts/ActivityRow.copy"
 import { exitTitle } from "../ActivityRow/ActivityRow"
 import { useFeed } from "../useFeed"
 import { useSession } from "../../../session/session"
+import { bridgeTokenLabel } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
 import { useDepositTokens } from "@obsidion/wallet-features/flows/sipa/useDepositTokens"
 import {
   routedDetail,
@@ -579,6 +580,12 @@ export function ActivityDetailHost({
                 chainName: acrossBridge(session.page.config)?.chains.find(
                   (c) => c.chainId === bridgeIn.originChainId,
                 )?.name,
+                label: bridgeTokenLabel(
+                  session.page.config,
+                  "in",
+                  bridgeIn.originChainId,
+                  bridgeIn.symbol,
+                ),
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}

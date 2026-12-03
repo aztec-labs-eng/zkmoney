@@ -9,6 +9,7 @@ import type { TabState } from "../../src/platform/storage/activeTab"
 import type { CreateWallet, PxeTarget } from "../../src/platform/wallet"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { testWalletDbs } from "../support/fakeWalletDb"
+import { IPHONE_BB_SETTINGS, onMacUserAgent } from "../support/macUserAgent"
 
 const TARGET: PxeTarget = {
   kind: "pxe",
@@ -162,5 +163,26 @@ describe("the page wallet's boot", () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
     expect(built.get().status).toBe("pending")
     expect(reload).not.toHaveBeenCalled()
+  })
+})
+
+describe("the page wallet's bb.js start", () => {
+  /** The bb.js options the boot hands the wallet, which its PXE's prover starts on. */
+  async function bootOptions() {
+    const create = vi.fn<CreateWallet>(BOOTED)
+    await boot(create)
+    return create.mock.calls[0]![2]
+  }
+
+  it("gives a desktop-mode iPad the iPhone settings", async () => {
+    onMacUserAgent(5)
+    expect(await bootOptions()).toMatchObject(IPHONE_BB_SETTINGS)
+  })
+
+  it("gives a Mac none of them", async () => {
+    onMacUserAgent(0)
+    const options = await bootOptions()
+    expect(options).not.toHaveProperty("memory")
+    expect(options).not.toHaveProperty("srsSize")
   })
 })

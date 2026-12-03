@@ -87,6 +87,7 @@ import { sessionLock, type SessionLock } from "../../src/platform/storage/active
 import { tabStash } from "../../src/platform/storage/tabStash"
 import { TEST_CONFIG } from "./seedBootConfig"
 import { testPageChain } from "./pageChain"
+import { recoveryLogsHolding } from "./recoveryLogs"
 import { deviceState, writeDeviceKeys, type Device } from "../../src/platform/storage/deviceKeys"
 import { opfsBackend } from "../../src/platform/storage/walletStorage"
 import { rollupMigrationStores } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
@@ -257,6 +258,7 @@ export function testPage(
   // Suites run as the active tab; takeover suites revoke it.
   const tabState = memoryStore<TabState>("active")
   const wallet = createPageWallet({ contractService: {} as never })
+  const contractService = never("contractService")
   const pace = createPace()
   const visible = memoryStore(true).readonly
   const now = () => Date.now()
@@ -321,6 +323,7 @@ export function testPage(
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryLogs: recoveryLogsHolding(),
     landingRate: query<[], { rate: undefined }>("landingRate", {
       load: async () => ({ rate: undefined }),
     })(),
@@ -355,7 +358,7 @@ export function testPage(
     wagmi: testWagmi,
     l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,
-    contractService: never("contractService"),
+    contractService,
     manifestGate: never("manifestGate"),
     capacity: depositCapacityRegistry(
       {
@@ -385,6 +388,7 @@ export function testPage(
       query,
       { network: config.network, publicClient: () => l1PublicClient(config) },
       wallet.wallet,
+      contractService,
     ),
     // A suite's page reads no L1 balance.
     l1Balance: l1Balances(query, () => new Promise<never>(() => {})),

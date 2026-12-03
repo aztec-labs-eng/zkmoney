@@ -6,13 +6,10 @@ run-name: Deploy websites (${{ inputs.target || 'staging' }}) @ ${{ github.sha }
 # dispatch from main through `sites-production`, whose one approval gates the whole job. Every
 # site is built before the job requests AWS credentials.
 #
-# Download and docs also still deploy to Vercel (deploy-desktop-download-web.yml) until their DNS
-# moves to iac/websites.
-#
-# One-time setup, by hand, before merging:
-# - Add secret WEB_WALLET_L1_RPC_URL to `sites-staging` and `sites-production`.
-# - Apply iac/websites on both tiers, so the download and docs hosting facts exist.
-# - Apply iac/accounts/staging and iac/accounts/prod, so the publisher roles reach every site.
+# Setup, by hand:
+# - Secret WEB_WALLET_L1_RPC_URL in `sites-staging` and `sites-production`.
+# - Each site's hosting facts from iac/websites; its README gives the apply order.
+# - The publisher roles from iac/accounts/staging and iac/accounts/prod.
 
 on:
   push:

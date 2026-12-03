@@ -22,7 +22,7 @@ Android fetches it over public HTTPS and needs HTTP 200 and `Content-Type: appli
 
 `iac/websites` owns the production bucket, distribution, publication facts, and the `auth` CNAME. TLS uses the existing production wildcard certificate, whose renewal records remain owned by the app tier. Releases publish through the prod dispatch of `Deploy Websites` (`.github/workflows/deploy-websites.yml`). Neither changes the RP ID or approved origins.
 
-Verify HTTP 200, JSON content type, the exact approved origins, and no redirects or authentication. Missing paths must remain errors. Physical-device passkey checks follow `docs/account/web-passkey-rps.md`. Restore a previous S3 object version for content rollback; retain the previous hosting deployment and recorded DNS target through cutover acceptance.
+Verify HTTP 200, JSON content type, the exact approved origins, and no redirects or authentication. Missing paths must remain errors. Physical-device passkey checks follow `docs/account/web-passkey-rps.md`. Restore a previous S3 object version for content rollback.
 
 ## Develop
 

@@ -75,6 +75,11 @@ variable "fpcBeneficiary" {
   type = bytes32
 }
 
+variable "withdrawalFeeBeneficiary" {
+  type = address
+  description = "The jar of the deployment's fees, which receives the withdrawal fees."
+}
+
 variable "fpcInputToken" {
   type = address
   default = null

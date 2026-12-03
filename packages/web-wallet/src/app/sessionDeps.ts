@@ -50,7 +50,6 @@ import type { SipaIntentName } from "@obsidion/core/oxide"
 import type { PhoneReach, UserAgentInfo } from "@obsidion/passkey-web"
 import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
-import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
@@ -75,6 +74,7 @@ import {
   rollupMigrationStores,
   type RollupMigrationStores,
 } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -316,8 +316,9 @@ export function openPage(
     current,
   }
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
+  analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
-    { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
+    config,
     { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
     () => followSavedSession(core.device, sessions),
   )
@@ -407,6 +408,7 @@ export function openPage(
       query,
       { network: config.network, publicClient: () => l1PublicClient(config) },
       wallet,
+      contractService,
     ),
     l1Balance: l1Balances(query, (account, token) =>
       readL1DepositTokenBalance(account, token, { config, chain }),

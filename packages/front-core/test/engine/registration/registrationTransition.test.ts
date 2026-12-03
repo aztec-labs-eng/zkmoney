@@ -67,12 +67,16 @@ const entry = { sipaAddress: SIPA, recoveryTxHash: TX, amount: "10" }
 
 const events: Record<string, RegistrationEvent> = {
   "started": { type: "started", record: START, terms: { deadline: 2 }, route: "invite" },
+  "restored": { type: "restored", record: START },
   "replaced": { type: "replaced" },
   "funded": { type: "funded", fundingTxHash: TX },
   "swept": { type: "swept", txHash: TX },
   "fundingSubmitted": { type: "fundingSubmitted", tx: { txHash: TX, at: NOW } },
   "sweepSubmitted": { type: "sweepSubmitted", tx: { txHash: TX, at: NOW } },
   "submissionFailed": { type: "submissionFailed", txHash: TX },
+  "fundingLanded": { type: "fundingLanded", txHash: TX },
+  // Only the saved transfer's own hash settles it, never the sweep's.
+  "fundingLandedOther": { type: "fundingLanded", txHash: OTHER_TX },
   "refunded": { type: "refunded", txHash: TX, amount: "10", entry },
   "broadcastSent": { type: "broadcastSent" },
   "predecessorBroadcast": { type: "predecessorBroadcast", sipaAddress: OLD_SIPA },
@@ -96,12 +100,16 @@ const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
 /** Every event on an open record before custody. */
 const OPEN: Record<string, string> = {
   "started": "awaiting_deposit terms",
+  // A restore never replaces a record this browser holds.
+  "restored": "-",
   "replaced": "replaced endTime",
   "funded": "funded firstFundedAt,fundedAt,fundingTxHash",
   "swept": "funded firstFundedAt,fundedAt,sweepTxHash,sweptAt",
   "fundingSubmitted": "awaiting_deposit submittedFunding",
   "sweepSubmitted": "awaiting_deposit submittedSweep",
   "submissionFailed": "-",
+  "fundingLanded": "-",
+  "fundingLandedOther": "-",
   "refunded": "awaiting_deposit refundedEntry,refunds",
   "broadcastSent": "awaiting_deposit broadcast",
   "predecessorBroadcast": "awaiting_deposit replaced",
@@ -150,7 +158,7 @@ const closed = (phase: string, ack: string, notice = ""): Record<string, string>
 
 // `phase changed-fields`, or "-" when the record is left as it is.
 const table: Record<string, Record<string, string>> = {
-  absent: { ...NONE, started: "new" },
+  absent: { ...NONE, started: "new", restored: "new" },
   awaiting: OPEN,
   published: { ...OPEN, broadcastSent: "-", broadcastReset: "awaiting_deposit broadcast" },
   funded: FUNDED,
@@ -167,6 +175,7 @@ const table: Record<string, Record<string, string>> = {
     // The same hash again rewrites the record as it is.
     fundingSubmitted: "funded ",
     submissionFailed: "funded submittedFunding",
+    fundingLanded: "funded submittedFunding",
     refunded: "awaiting_deposit fundedAt,fundingTxHash,refundedEntry,refunds,submittedFunding",
   },
   confirmed: closed("confirmed", "-"),
@@ -216,6 +225,18 @@ describe("registrationTransition", () => {
       startTime: NOW,
     })
     expect(change?.first).toContain("startTime")
+  })
+
+  it("restores a record its broadcast already published, for a tag already settled", () => {
+    const change = registrationTransition(undefined, events.restored, NOW)
+    expect(change?.record).toEqual({
+      ...START,
+      phase: "awaiting_deposit",
+      broadcast: true,
+      tagConfirmed: true,
+      retries: 0,
+      startTime: NOW,
+    })
   })
 
   it("reopens a closed address with the refunds and confirmation it had, and nothing else", () => {

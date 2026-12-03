@@ -35,6 +35,9 @@ export const DEFAULT_CONTRACTS = {
   passwordFPC: "passwordFPC",
   // Short links' announcements. Never deployed: its address follows from its class.
   linkLocator: "linkLocator",
+  // Encrypted posts under tags their holders compute. Never deployed: its address follows from
+  // its class.
+  noticeboard: "noticeboard",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -48,6 +51,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkDirect,
   DEFAULT_CONTRACTS.passwordFPC,
   DEFAULT_CONTRACTS.linkLocator,
+  DEFAULT_CONTRACTS.noticeboard,
 ] as const
 
 // ── Auth ─────────────────────────────────────────────────────────────
@@ -99,6 +103,13 @@ export const WEB_PASSKEY_PRODUCTION_ORIGINS = [
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 /** Apple iCloud Keychain, when a non-zero AAGUID is surfaced. */
 export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
+/** The same iCloud Keychain under the id iOS 27.3 reports (report 334E-KY3H). */
+export const APPLE_ICLOUD_IOS27_AAGUID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+/** Every non-zero id iCloud Keychain reports; an older and a newer iOS each send one. */
+export const APPLE_ICLOUD_AAGUIDS: readonly string[] = [
+  APPLE_ICLOUD_AAGUID,
+  APPLE_ICLOUD_IOS27_AAGUID,
+]
 export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
 export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 
@@ -390,14 +401,34 @@ export const emptyTransferMeta = (): number[] => new Array<number>(TRANSFER_META
 export const MAX_TX_LIFETIME_MS = 86_400 * 1000
 export const CLOCK_SKEW_MARGIN_MS = 30_000
 
-/** ClaimFPC fee juice per network (wei). The deploy bridges `initial` into a ClaimFPC below
- * `refuelBelow`; after that, wallets top it up with a skim `refuel` tx whenever it is below
- * `refuelBelow`. Testnet's is small so the refuel race runs on staging; sandbox has no skim pool, so
- * its e2e suites spend the initial balance. */
-export const CLAIM_FPC_FUNDING: Record<Network, { initial: bigint; refuelBelow: bigint }> = {
-  [Network.SANDBOX]: { initial: 1000n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
-  [Network.TESTNET]: { initial: 100n * 10n ** 18n, refuelBelow: 100n * 10n ** 18n },
-  [Network.MAINNET]: { initial: 5000n * 10n ** 18n, refuelBelow: 1500n * 10n ** 18n },
+/** ClaimFPC fee juice per network (wei). The deploy bridges `initial` into a ClaimFPC that holds
+ * less than `bridgeBelow`. After that, a wallet tops it up with a skim `refuel` tx whenever it holds
+ * less than `refuelBelow`.
+ *
+ * Testnet's `initial` and `refuelBelow` are sized for a ClaimFPC that sponsors at a fee-per-gas of
+ * 1e15. The node holds about 2,466 FJ of such an FPC's balance for each pending sponsored tx, so
+ * 10,000 FJ covers four. The testnet deploy bridges the whole `initial` only when its L1 key holds
+ * that much. With less, it mints from the faucet and bridges the faucet's fixed amount. Sandbox has
+ * no skim pool, so its e2e suites spend the initial balance. */
+export const CLAIM_FPC_FUNDING: Record<
+  Network,
+  { initial: bigint; bridgeBelow: bigint; refuelBelow: bigint }
+> = {
+  [Network.SANDBOX]: {
+    initial: 1000n * 10n ** 18n,
+    bridgeBelow: 100n * 10n ** 18n,
+    refuelBelow: 100n * 10n ** 18n,
+  },
+  [Network.TESTNET]: {
+    initial: 10_000n * 10n ** 18n,
+    bridgeBelow: 100n * 10n ** 18n,
+    refuelBelow: 10_000n * 10n ** 18n,
+  },
+  [Network.MAINNET]: {
+    initial: 5000n * 10n ** 18n,
+    bridgeBelow: 1500n * 10n ** 18n,
+    refuelBelow: 1500n * 10n ** 18n,
+  },
 }
 
 /** Fixed sandbox configure-password (sandbox chains are disposable). Other tiers hold theirs in
@@ -425,8 +456,8 @@ export const SANDBOX_FPC_PASSWORD = "sandbox-password-fpc-pw"
  */
 export const CLAIM_FPC_MAX_BATCH_DA_GAS = 16_000
 export const CLAIM_FPC_MAX_BATCH_L2_GAS = 2_450_000
-/** The fee-per-gas the deployed ClaimFPC sponsors at, in both dimensions. Above it every sponsored tx
- * fails the FPC's fee cap. */
+/** The fee-per-gas a ClaimFPC sponsors at, in both dimensions, when its deploy target sets no
+ * `claimFpcMaxFeePerGas`. Above an FPC's fee-per-gas every sponsored tx fails its fee cap. */
 export const CLAIM_FPC_MAX_FEE_PER_GAS = 10n ** 13n
 
 // Every network runs an 18-dec stablecoin (a mintable mock on sandbox/testnet, DAI on

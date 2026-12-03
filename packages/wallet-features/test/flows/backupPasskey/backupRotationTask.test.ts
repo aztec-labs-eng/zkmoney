@@ -6,7 +6,7 @@
  * from its own run.
  */
 import { WalletError } from "@obsidion/core/errors"
-import type { BackupRotationRecord } from "@obsidion/front-core/headless"
+import { recordMoved, type BackupRotationRecord } from "@obsidion/front-core/headless"
 import { afterEach, expect, it, vi } from "vitest"
 import { fakeClock, flush } from "../../../../front-core/test/engine/taskTable"
 import {
@@ -127,6 +127,14 @@ it("runs at once for a write from elsewhere while it waits on its cadence", asyn
   expect(r.resumes()).toBeGreaterThan(1)
   expect((await r.store.get(OWNER))?.phase).toBe("funded")
   expect(r.at()?.resume).toEqual({ wait: "sweep" })
+})
+
+it("refuses a tap over a record that is gone as a record that moved, which the store already shows", async () => {
+  const r = await under([])
+  const refused: unknown = await r.work
+    .approve(OWNER, new AbortController().signal)
+    .catch((err: unknown) => err)
+  expect(recordMoved(refused)).toBe(true)
 })
 
 it("hides the answer of a run that moved its record on, and the next run answers the record as it stands", async () => {

@@ -63,7 +63,14 @@ function listener() {
 }
 
 /** Evidence may name only these; never an id, a key, a signature or PRF output. */
-const EVIDENCE_KEYS = ["aaguid", "authenticatorAttachment", "backupEligible", "transports"]
+const EVIDENCE_KEYS = [
+  "aaguid",
+  "authenticatorAttachment",
+  "backupEligible",
+  "transports",
+  "flags",
+  "prf",
+]
 
 function fakeAssertionCredential(id = "cred-1") {
   return {
@@ -671,6 +678,13 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: false,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: false,
+          backupState: false,
+        },
+        prf: {},
       })
     })
 
@@ -740,6 +754,7 @@ describe("BrowserPasskeyCeremony tab slot", () => {
       expect(answered.evidence).toEqual({
         authenticatorAttachment: "platform",
         backupEligible: undefined,
+        prf: {},
       })
     })
 
@@ -1406,6 +1421,13 @@ describe("BrowserPasskeyCeremony create", () => {
       expect(evidence).toEqual({
         authenticatorAttachment: "cross-platform",
         backupEligible: true,
+        flags: {
+          userPresent: false,
+          userVerified: false,
+          backupEligible: true,
+          backupState: false,
+        },
+        prf: {},
         aaguid: APPLE_ICLOUD_AAGUID,
         transports: ["usb", "nfc"],
       })
@@ -1718,7 +1740,7 @@ describe("extension refusals", () => {
         IOS_FLOOR_COPY,
       ],
       [
-        "an iPad asking for the desktop site",
+        "a Mac user agent with no touch points",
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
           "Version/16.6 Safari/605.1.15",
         extensionCopy,
@@ -1734,6 +1756,21 @@ describe("extension refusals", () => {
       const browserError = new DOMException("RP not authorized", "SecurityError")
       const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
       expect(error.message).toBe(copy)
+    })
+
+    it("says an iPad asking for the desktop site on iOS 16 needs a newer iOS, as an iPhone", async () => {
+      claim(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+          "Version/16.6 Safari/605.1.15",
+      )
+      Object.defineProperty(navigator, "maxTouchPoints", { value: 5, configurable: true })
+      try {
+        const browserError = new DOMException("RP not authorized", "SecurityError")
+        const error = (await rejection("assert", "auth.zk.money", browserError)) as Error
+        expect(error.message).toBe(IOS_FLOOR_COPY)
+      } finally {
+        Reflect.deleteProperty(navigator, "maxTouchPoints")
+      }
     })
 
     it("keeps a SecurityError on the same RP", async () => {

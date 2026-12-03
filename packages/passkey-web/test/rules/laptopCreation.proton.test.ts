@@ -70,7 +70,7 @@ describe("laptopCreationFor", () => {
       ).toEqual(macEdgeBrave(["1password"], ["proton"], "gpm"))
     })
 
-    it("ships with Proton Pass withdrawn from Firefox on a Mac alone, where the lock keeps no wrapper", () => {
+    it("ships with Proton Pass on every laptop row", () => {
       expect(laptopCreationFor(firefox("155.0"))).toEqual(macFirefox())
       expect(laptopCreationFor(safari())).toEqual(macSafari())
       for (const ua of [mac("26.4.1"), mac("26.4.1", edge), windows(), windows(edge), linux()]) {
