@@ -154,8 +154,28 @@ describe("openLinkRequests", () => {
       signedIn: false,
     })
     signedIn.set({ tag: "bob" })
+    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
     expect(requests.view.get()).toMatchObject({ signedIn: true, pay: { requestId: REQUEST_ID } })
     expect(requests.view.get()).not.toHaveProperty("own")
+    requests.close()
+  })
+
+  it("checks the request again once an account signs in, as the web's pay page does after Log in", async () => {
+    const network = { down: true }
+    const { requests, signedIn } = open(held(fragmentOf()), undefined, booted(network))
+    await expect.poll(() => requests.view.get()?.failed).toBe(true)
+    network.down = false
+    signedIn.set({ tag: "bob" })
+    expect(requests.view.get()).toEqual({
+      id: "request-1",
+      reading: true,
+      tag: "alice",
+      amount: "25",
+      note: "Lunch",
+      signedIn: true,
+    })
+    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
+    expect(requests.view.get()).not.toHaveProperty("failed")
     requests.close()
   })
 

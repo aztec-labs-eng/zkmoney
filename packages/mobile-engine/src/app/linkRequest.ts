@@ -100,7 +100,8 @@ export function linkRequestView(
  * Reads the request link the app opened last, on the page's own wallet: a short link's lookup, then
  * wallet-features' `openSignedInRequestFlow`, which checks the request as the web's pay page does
  * before it hands the request to the send screen. Its checks read no account, so the page runs them
- * whether or not one is signed in, and a sign-in reads nothing again.
+ * whether or not one is signed in. A sign-in runs them again, as the web's pay page does when Log in
+ * brings the person back to it, since the request may have expired meanwhile.
  */
 export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
   const read = memoryStore<RequestRead | undefined>(undefined)
@@ -211,7 +212,13 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
       read.set(undefined)
       return
     }
-    read.set({ held })
+    const r = read.get()
+    // A link checked again keeps what it read, so the sheet keeps the amount while the checks run.
+    read.set(
+      again && r?.held.id === held.id && r.packet
+        ? { held, packet: r.packet, ...(r.link && { link: r.link }) }
+        : { held },
+    )
     if (!booted) return
     const controller = new AbortController()
     stop = () => controller.abort()
@@ -221,7 +228,15 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
       update(held.id, { landing: { kind: "failed" } })
     })
   }
-  const stops = [deps.shown, deps.booted].map((store) => store.subscribe(() => restart()))
+  let signedIn = !!deps.account.get()
+  const stops = [
+    ...[deps.shown, deps.booted].map((store) => store.subscribe(() => restart())),
+    deps.account.subscribe(() => {
+      const was = signedIn
+      signedIn = !!deps.account.get()
+      if (signedIn && !was && reading?.booted) restart(true)
+    }),
+  ]
   restart()
 
   return {
