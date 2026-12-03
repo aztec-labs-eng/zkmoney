@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
 import { WalletError } from "@obsidion/front-core"
 import { savedIdentity } from "../../support/identity"
+import { pendingRecord } from "../../support/registrationFixtures"
+import { testWalletDbs } from "../../support/fakeWalletDb"
 import { seedDeviceKeys } from "../../support/page"
 import { confirmResult, flush, L2, nameless } from "../../support/signIn"
 import { deferred, signInSuite } from "../../support/signInFlow"
@@ -14,15 +16,21 @@ const BOOTSTRAP = "0xE0A0000000000000000000000000000000000001"
 
 beforeEach(() => seedDeviceKeys({ storageId: "storage-a" }))
 
-/** The arrival probe recovers a nameless account whose claims hash to `held`. */
+/**
+ * The arrival probe recovers a nameless account whose claims hash to `held`; `extra` adds to its
+ * result, and `beforeStart` sees the flow before it starts.
+ */
 async function arrive(
   search = "",
   held: Promise<string[]> | string[] = hashes("cris"),
   accountServiceTestMode = false,
+  extra: object = {},
+  beforeStart?: (opened: Awaited<ReturnType<typeof open>>) => void,
 ) {
   const opened = await open(search, { start: false, accountServiceTestMode })
+  beforeStart?.(opened)
   const { io, session } = opened
-  io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
+  io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
   if (held instanceof Promise) io.reservedNameHashes.mockReturnValueOnce(held)
   else io.reservedNameHashes.mockResolvedValueOnce(held)
   // The claim cannot be replayed here, so a matched tag ends on the card that resumes its signup.
@@ -82,6 +90,93 @@ describe("the reservation step", () => {
     const { flow, io } = await arrive("", Promise.reject(new Error("unreachable")), true)
     expect(io.reservedNameHashes).toHaveBeenCalledTimes(1)
     expect(flow.state.get().refusal?.name).toBe("GrantedRegistrationError")
+  })
+})
+
+describe("the tag the account record names", () => {
+  it("names a held claim over the confirm step", async () => {
+    const { flow, io } = await arrive("", hashes("cris", "dana"), false, { recordTag: "dana" })
+    expect(flow.state.get().confirming).toBe(false)
+    expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
+  })
+
+  it("is claimed again once account-service's claim records hold nothing for the key", async () => {
+    const { flow, io } = await arrive("", [], false, { recordTag: "dana" })
+    expect(io.claimTag.mock.calls[0]![2]).toBe("dana")
+    expect(flow.state.get().refusal?.resumeTag).toBe("dana")
+  })
+
+  it("yields to the confirm step when account-service's claim records hold other claims", async () => {
+    const { flow, io } = await arrive("", hashes("cris"), false, { recordTag: "dana" })
+    expect(flow.state.get()).toMatchObject({ confirming: true })
+    expect(io.claimTag).not.toHaveBeenCalled()
+  })
+})
+
+describe("a registration the sign-in restored from the account record", () => {
+  it("enters the wallet as its signup does, on Home's deposit, and claims nothing", async () => {
+    const { flow, io, navigate, session } = await arrive("", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana" }),
+    })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", address: L2, pending: true })
+    expect(session.page.depositSheet.get()).toBe(true)
+    expect(navigate.mock.calls).toEqual([["/", { replace: true }]])
+    expect(io.reservedNameHashes).not.toHaveBeenCalled()
+    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(flow.state.get()).toMatchObject({ confirming: false, refusal: undefined })
+  })
+
+  /** The identity write's sheet, as the save lands; `refuse` fails that save. */
+  const atIdentitySave = (opened: Awaited<ReturnType<typeof open>>, refuse = false) => {
+    const seen: boolean[] = []
+    testWalletDbs().onApply = (_version, ops) => {
+      if (!ops.some(([, value]) => value?.includes('"handle":"dana"'))) return
+      seen.push(opened.session.page.depositSheet.get())
+      if (refuse) throw new Error("disk full")
+    }
+    return seen
+  }
+
+  it("asks for Home's deposit before the identity swaps Home in", async () => {
+    let seen: boolean[] = []
+    const extra = { recordTag: "dana", restored: pendingRecord({ tag: "dana" }) }
+    await arrive("", hashes("dana"), false, extra, (opened) => (seen = atIdentitySave(opened)))
+    expect(seen).toEqual([true])
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", pending: true })
+  })
+
+  it("drops the deposit it asked for when the identity's save fails", async () => {
+    let seen: boolean[] = []
+    const extra = { recordTag: "dana", restored: pendingRecord({ tag: "dana" }) }
+    const { navigate, session } = await arrive("", hashes("dana"), false, extra, (opened) => {
+      seen = atIdentitySave(opened, true)
+    })
+    expect(seen).toEqual([true])
+    expect(await savedIdentity()).toBeNull()
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("to another destination, enters there and asks for no deposit sheet", async () => {
+    const { navigate, session } = await arrive("next=%2Fsettings", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana" }),
+    })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", pending: true })
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate).toHaveBeenCalledWith("/settings", { replace: true })
+  })
+
+  it("a ticket signup enters Home as its signup does, with no deposit sheet: its link pays", async () => {
+    const ticket = { deadline: 1, paylinkFunded: true, paylinkId: "link-1" }
+    const { navigate, session } = await arrive("", hashes("dana"), false, {
+      recordTag: "dana",
+      restored: pendingRecord({ tag: "dana", terms: ticket }),
+    })
+    expect(await savedIdentity()).toMatchObject({ handle: "dana", address: L2, pending: true })
+    expect(session.page.depositSheet.get()).toBe(false)
+    expect(navigate.mock.calls).toEqual([["/", { replace: true }]])
   })
 })
 

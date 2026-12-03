@@ -67,6 +67,7 @@ const entry = { sipaAddress: SIPA, recoveryTxHash: TX, amount: "10" }
 
 const events: Record<string, RegistrationEvent> = {
   "started": { type: "started", record: START, terms: { deadline: 2 }, route: "invite" },
+  "restored": { type: "restored", record: START },
   "replaced": { type: "replaced" },
   "funded": { type: "funded", fundingTxHash: TX },
   "swept": { type: "swept", txHash: TX },
@@ -96,6 +97,8 @@ const NONE = Object.fromEntries(Object.keys(events).map((e) => [e, "-"]))
 /** Every event on an open record before custody. */
 const OPEN: Record<string, string> = {
   "started": "awaiting_deposit terms",
+  // A restore never replaces a record this browser holds.
+  "restored": "-",
   "replaced": "replaced endTime",
   "funded": "funded firstFundedAt,fundedAt,fundingTxHash",
   "swept": "funded firstFundedAt,fundedAt,sweepTxHash,sweptAt",
@@ -150,7 +153,7 @@ const closed = (phase: string, ack: string, notice = ""): Record<string, string>
 
 // `phase changed-fields`, or "-" when the record is left as it is.
 const table: Record<string, Record<string, string>> = {
-  absent: { ...NONE, started: "new" },
+  absent: { ...NONE, started: "new", restored: "new" },
   awaiting: OPEN,
   published: { ...OPEN, broadcastSent: "-", broadcastReset: "awaiting_deposit broadcast" },
   funded: FUNDED,
@@ -216,6 +219,18 @@ describe("registrationTransition", () => {
       startTime: NOW,
     })
     expect(change?.first).toContain("startTime")
+  })
+
+  it("restores a record its broadcast already published, for a tag already settled", () => {
+    const change = registrationTransition(undefined, events.restored, NOW)
+    expect(change?.record).toEqual({
+      ...START,
+      phase: "awaiting_deposit",
+      broadcast: true,
+      tagConfirmed: true,
+      retries: 0,
+      startTime: NOW,
+    })
   })
 
   it("reopens a closed address with the refunds and confirmation it had, and nothing else", () => {

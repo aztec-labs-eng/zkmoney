@@ -156,6 +156,22 @@ export function accountBackupFor(
   }
 }
 
+/** Sync probe: the credential of the sign-up passkey this device keeps for `l2Address` under `rpId`. */
+export function accountRootFor(
+  map: string | null,
+  rpId: string,
+  l2Address: string,
+): string | undefined {
+  const wanted = l2Address.toLowerCase()
+  return Object.values(entriesOf(map)).find(
+    (e) =>
+      e?.rpId === rpId &&
+      e.isMskRoot &&
+      e.backup === undefined &&
+      e.l2Address?.toLowerCase() === wanted,
+  )?.credentialId
+}
+
 /** Sync probe: does this device hold a record with an address for `credentialId` under `rpId`? */
 export const hasRecordFor = (map: string | null, rpId: string, credentialId: string): boolean =>
   recordAddress(map, rpId, credentialId) !== undefined

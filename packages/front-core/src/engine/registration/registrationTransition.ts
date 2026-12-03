@@ -40,6 +40,12 @@ export type RegistrationEvent =
       terms?: RegistrationTerms
       route?: RegistrationRoute
     }
+  /**
+   * The registration an account record names, on a browser that never held it, with the terms the
+   * record kept. The broadcast that wrote the record published this address for a settled tag, so
+   * nothing is owed and nothing broadcasts again.
+   */
+  | { type: "restored"; record: RegistrationStart; terms?: RegistrationTerms }
   /** An earned-quote replacement or a moved derivation closed the address. */
   | { type: "replaced" }
   | { type: "funded"; fundingTxHash?: Hex }
@@ -166,6 +172,11 @@ function next(
       ...(refunds ? { refunds } : {}),
       ...(tagConfirmed ? { tagConfirmed } : {}),
     }
+  }
+  if (event.type === "restored") {
+    if (record) return undefined
+    const restored = opened({ type: "started", record: event.record, terms: event.terms }, now)
+    return { ...restored, broadcast: true, tagConfirmed: true }
   }
   if (!record) return undefined
   if (isTerminalRegistrationPhase(record.phase) && !TERMINAL_EVENTS.has(event.type))

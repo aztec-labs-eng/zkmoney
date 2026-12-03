@@ -5,6 +5,7 @@ import {
   composeWireNameHash,
   DIFFERENT_PASSKEY,
   GRANTED_REGISTRATION,
+  isTicketSignup,
   isTicketSignupCreating,
   latestRegistration,
   loadedRegistrations,
@@ -18,10 +19,12 @@ import {
   PASSKEY_NOT_ON_DEVICE,
   type PasskeyAttempt,
   peekClaimStash,
+  type PendingRegistrationRecord,
   probeNameAvailability,
   type RememberedAccount,
   reservedNameHashes,
   type SignInKey,
+  type Store,
   valueOf,
   type WalletKey,
   type WalletPlatform,
@@ -36,6 +39,7 @@ import copy from "../../onboarding/EnterAppScreen/EnterAppScreen.copy"
 import type { AskRules } from "../../registration/registrationAsk"
 import { resolveSignInTag } from "../contacts/registryResolution"
 import { type AttemptGate, isGateCancelled } from "../identity/ceremonyGate"
+import { pageReloads } from "../identity/passkeyAccount"
 import { linkIdentity } from "../paylink/linkIdentity"
 import { BY_TAG_FAILURE_CODES, diagnoseMiss, lookupPasskeyByTag } from "./findPasskeyByTag"
 import {
@@ -131,8 +135,9 @@ type TagRead =
   | { kind: "read"; found: Awaited<ReturnType<SignInIo["lookup"]>>; reserved: boolean }
 
 export interface SignInDeps {
-  /** The session the screen opened under: its auth is the front's sign-in auth service. */
-  session: SignInSession
+  /** The session the screen opened under: its auth is the front's sign-in auth service. Its page
+   *  holds Home's deposit sheet, which a restored registration's entry asks for. */
+  session: SignInSession & { page: { depositSheet: Store<boolean> } }
   /** What a passkey sign-in takes of that session: its commit and hand-off. */
   signIn: PasskeySignIn
   /** The page's origin: a destination outside it is dropped. */
@@ -340,10 +345,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   // The account changed while this screen was open, the page served another account before it, or
   // a commit on this page (e.g. a signed-out page entering an account this browser holds) left the
   // stores stale.
-  const storesStale = () =>
-    auth.recordsStale() ||
-    platform.session.servesAnotherAccount(device) ||
-    (session.namespace.id !== null && !platform.session.stillCommitted(session))
+  const storesStale = () => pageReloads(session)
 
   /**
    * This screen again, for the account recovery just committed. The selected tag and the
@@ -447,6 +449,45 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
   }
 
   /**
+   * The registration the account record restored, entered the way its signup ends: into the wallet,
+   * with Home's deposit asked for at the address the record's broadcast published. Nothing is
+   * claimed or broadcast again. A ticket signup's link pays its deposit, so Home asks for none, as
+   * its signup's entry does not; a stashed link claims on Home instead, and only Home shows the sheet.
+   */
+  const enterRestored = async (
+    result: Unclaimed,
+    record: PendingRegistrationRecord,
+    entry: Entry,
+  ) => {
+    const ours = () => !entry.op.signal.aborted && result.held()
+    const address = result.account.getAddress().toString()
+    // Asked for before the identity swaps Home in, so the overlay never drops between the two, and
+    // dropped again when the identity is not saved.
+    const funding =
+      !isTicketSignup(record.terms) &&
+      !peekClaimStash(platform.storage.tabStash) &&
+      (route().next ?? "/") === "/"
+    if (funding) session.page.depositSheet.set(true)
+    try {
+      await platform.session.saveIdentity(
+        platform.session.handOff(result.session, result.account).page,
+        { handle: record.tag, address, claimedAt: session.page.now(), pending: true },
+        STAGE_NOTHING,
+        ours,
+      )
+    } catch (e) {
+      if (funding) session.page.depositSheet.set(false)
+      throw e
+    }
+    if (!ours()) {
+      if (funding) session.page.depositSheet.set(false)
+      return
+    }
+    io.fireOnboarding("login_succeeded", { method: LOGIN_METHODS[entry.action] })
+    intoWallet()
+  }
+
+  /**
    * Account-service's claims for a nameless account: any claim continues that signup under the tag
    * naming it — the attempt's own, the name the passkey carries, or the one the user confirms.
    * False when it holds none, for the caller's usual outcome.
@@ -468,15 +509,20 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       throw e
     }
     if (!ours()) return true
-    if (nameHashes.length === 0) return false
+    // The tag the account record names was this key's registration: once account-service's claim
+    // records hold nothing for the key, that tag is claimed again.
+    const { recordTag } = result
+    if (nameHashes.length === 0 && !recordTag) return false
     // The attempt's own tag, the tag this browser remembers, then the name the passkey carries: each
     // names the reservation only where it hashes to one the ledger holds, so a tag that hashes to
     // none still yields to the next rather than burying it.
     const carried = result.userHandle ?? route().named
     const matched =
+      (recordTag && reservedTagMatch(nameHashes, result.ensDomain, recordTag)) ||
       (entry.tag && reservedTagMatch(nameHashes, result.ensDomain, entry.tag)) ||
       (result.usertag && reservedTagMatch(nameHashes, result.ensDomain, result.usertag)) ||
       (carried && reservedTagMatch(nameHashes, result.ensDomain, carried)) ||
+      (nameHashes.length === 0 ? recordTag : undefined) ||
       null
     if (matched) {
       await resumeClaim(result, matched, entry)
@@ -596,6 +642,7 @@ export function openSignInFlow(deps: SignInDeps, latest: () => SignInInputs) {
       return dispatch({ type: "confirm" })
     }
     if (result.reason !== "unclaimed") return
+    if (result.restored) return enterRestored(result, result.restored, entry)
     // A bound grant resumes only with the passkey that first used it.
     const { grantToken } = route()
     if (grantToken && !config.accountServiceTestMode) {

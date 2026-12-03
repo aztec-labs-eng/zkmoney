@@ -59,6 +59,7 @@ import type { BoundedAuthKeys } from "../../oxide/oxideRegistration"
 import { createOxideL1Reader } from "../../oxide/oxideRegistrationDeps"
 import { MAX_PASSKEY_CANDIDATES } from "../../oxide/passkeyCredentialByTag"
 import { readInstalledPasskeyKey, type InstalledKeyOutcome } from "../../oxide/installedPasskeyKey"
+import { recoveryLogs, type RecoveryLogs } from "../recovery/recoveryLogs"
 import type { FieldLike } from "../../oxide/oxideAccountKeys"
 import { pageSponsors, type PageSponsors } from "../sponsorship/sponsorAccounts"
 import {
@@ -930,6 +931,8 @@ export interface Page extends PageWallet {
     pubkeyCandidates: readonly string[],
     deps: Omit<Parameters<typeof readInstalledPasskeyKey>[2], "reader">,
   ): Promise<InstalledKeyOutcome>
+  /** The sealed recovery entries under each entry's tag, which a sign-in reads before the sweep. */
+  recoveryLogs: RecoveryLogs
 }
 
 /**
@@ -997,5 +1000,6 @@ export function openPage(platform: WalletPlatform, config: PageConfig, primed?: 
         ...deps,
         reader: createOxideL1Reader(chain.l1Client()),
       }),
+    recoveryLogs: recoveryLogs(query, wallet.wallet, contractService),
   }
 }
