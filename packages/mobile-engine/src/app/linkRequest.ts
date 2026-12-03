@@ -6,10 +6,12 @@ import {
   derived,
   memoryStore,
   normalizeTag,
+  requestAmountBucket,
   type ReadonlyStore,
   type RequestInlinePacket,
 } from "@obsidion/front-core/headless"
 import { decodeLinkFragment, LinkKind } from "@obsidion/sdk"
+import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
 import {
   landingPacket,
   openSignedInRequestFlow,
@@ -59,6 +61,10 @@ export interface RequestRead {
   pay?: NonNullable<LinkRequest["pay"]>
 }
 
+/** The request asks for the account's own @tag. */
+const ownRequest = (packet: RequestInlinePacket, account: { tag?: string } | undefined) =>
+  !!account?.tag && normalizeTag(account.tag) === packet.requesterTag
+
 /** The request sheet's view of `read`, for the account signed in, if any. */
 export function linkRequestView(
   read: RequestRead,
@@ -66,7 +72,7 @@ export function linkRequestView(
 ): LinkRequest {
   const { held, packet, refused, landing, pay } = read
   const amount = packet && requestAmountDisplay(packet)
-  const own = !!packet && !!account?.tag && normalizeTag(account.tag) === packet.requesterTag
+  const own = !!packet && ownRequest(packet, account)
   return {
     id: held.id,
     ...(refused && { refused }),
@@ -127,6 +133,17 @@ export function openLinkRequests(deps: LinkRequestDeps): LinkRequests {
     const packet = landingPacket(fragment, held.tag)
     if (!packet) return set({ refused: "unreadable" })
     set({ packet })
+    // The web's pay page counts each open of a request that isn't the account's own.
+    if (!ownRequest(packet, deps.account.get())) {
+      const amount = requestAmountDisplay(packet)
+      fireRequestOpened(
+        page.platform.telemetry,
+        "link",
+        packet.requestId,
+        requestAmountBucket(amount ? Number(amount) : 0),
+        packet.requesterTag,
+      )
+    }
     const flow = openSignedInRequestFlow(
       // A request link always carries its request: a bare `/pay/<tag>` opens Send instead.
       { page, packet, standing: false, rollupAddress: async () => rollupAddress },

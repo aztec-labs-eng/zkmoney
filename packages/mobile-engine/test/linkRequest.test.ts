@@ -1,5 +1,10 @@
 import { createPace } from "@obsidion/core/cadence"
-import { encodeRequestInline, memoryStore, queries } from "@obsidion/front-core/headless"
+import {
+  encodeRequestInline,
+  memoryStore,
+  queries,
+  requestAmountBucket,
+} from "@obsidion/front-core/headless"
 import { encodeLinkFragment, LinkKind } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
@@ -30,8 +35,12 @@ const fragmentOf = (over: { expiresAt?: number; networkId?: string; amount?: big
     ...(over.expiresAt !== undefined && { expiresAt: over.expiresAt }),
   })
 
-/** A booted page whose L1 read of the rollup's token fails while `down` says so. */
-function booted(network = { down: false }): RequestPage {
+/**
+ * A booted page whose L1 read of the rollup's token fails while `down` says so. Its usage events
+ * land in `events`.
+ */
+function booted(network = { down: false }, events: [string, object?][] = []): RequestPage {
+  const counted = new Set<string>()
   const page = {
     now: () => NOW,
     chain: {
@@ -43,7 +52,13 @@ function booted(network = { down: false }): RequestPage {
       },
       resolveTag: async () => ({ status: "resolved", l2Address: ALICE }),
     },
-    platform: { errors: { report: () => {} } },
+    platform: {
+      errors: { report: () => {} },
+      telemetry: {
+        event: (name: string, props?: object) => events.push([name, props]),
+        firstInPage: (key: string) => !counted.has(key) && !!counted.add(key),
+      },
+    },
     query: queries({
       pace: createPace({ signalled: true }),
       visible: memoryStore(true).readonly,
@@ -182,6 +197,24 @@ describe("openLinkRequests", () => {
     expect(requests.view.get()).not.toHaveProperty("failed")
     expect(() => requests.readAgain("another")).toThrow()
     requests.close()
+  })
+
+  it("counts each request link's open once, as the web's pay page does, but not the account's own", async () => {
+    const events: [string, object?][] = []
+    const { requests } = open(held(fragmentOf()), undefined, booted(undefined, events))
+    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
+    requests.readAgain("request-1")
+    await expect.poll(() => requests.view.get()?.pay).toBeDefined()
+    expect(events).toEqual([
+      ["request_opened", { source: "link", amount_bucket: requestAmountBucket(25) }],
+    ])
+    requests.close()
+
+    const mine: [string, object?][] = []
+    const own = open(held(fragmentOf()), { tag: "Alice" }, booted(undefined, mine))
+    await expect.poll(() => own.requests.view.get()?.own).toBe(true)
+    expect(mine).toEqual([])
+    own.requests.close()
   })
 
   it("forgets the request once the app closes its link", async () => {
