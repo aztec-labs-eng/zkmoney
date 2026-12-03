@@ -47,6 +47,7 @@ async function rotation(over: {
   createdAt?: number
   backupEligible?: boolean
   prfAaguid?: string
+  securityKey?: boolean
   expectedKeys?: AuthKeyEntry[]
   facts?: (key: AuthKeyEntry["key"]) => PasskeyFacts | undefined
 }) {
@@ -68,8 +69,10 @@ async function rotation(over: {
         pubkeyHex: "00",
         userHandle: "aGFuZGxl",
         prfSlot: 0 as never,
-        prfAaguid: over.prfAaguid ?? LEDGER_NANO_X_AAGUID,
-        securityKey: true,
+        ...(("prfAaguid" in over ? over.prfAaguid : LEDGER_NANO_X_AAGUID) && {
+          prfAaguid: "prfAaguid" in over ? over.prfAaguid : LEDGER_NANO_X_AAGUID,
+        }),
+        securityKey: over.securityKey ?? true,
         ...(over.backupEligible !== undefined && { backupEligible: over.backupEligible }),
         ...(pointer && { pointer }),
         ...(over.nonDiscoverable && { nonDiscoverable: true }),
@@ -167,6 +170,32 @@ describe("rotationRecoveryEntries", () => {
     const nameHash = composeWireNameHash("alice", ENV.ensDomain)
     const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
     expect(decodeCredentialList(listed!)).toEqual([BACKUP.credentialId])
+  })
+
+  it.each([
+    ["a security key", { securityKey: true }],
+    ["a passkey that can't sync", { securityKey: false, backupEligible: false }],
+  ])(
+    "lists the credential id of %s an older build saved with no provider id and no flag",
+    async (_, over) => {
+      const entries = await rotation({ tag: "alice", prfAaguid: undefined, ...over })
+      const nameHash = composeWireNameHash("alice", ENV.ensDomain)
+      const [listed] = await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))
+      expect(decodeCredentialList(listed!)).toEqual([BACKUP.credentialId])
+    },
+  )
+
+  it("lists no credential id for a synced passkey that withheld its provider id", async () => {
+    const entries = await rotation({
+      tag: "alice",
+      prfAaguid: undefined,
+      securityKey: false,
+      backupEligible: true,
+    })
+    const nameHash = composeWireNameHash("alice", ENV.ensDomain)
+    expect(await opened(entries, RecoveryEntryKind.CredentialList, hexToBytes(nameHash))).toEqual(
+      [],
+    )
   })
 
   it("lists no credential id when the backup's authenticator stores it", async () => {

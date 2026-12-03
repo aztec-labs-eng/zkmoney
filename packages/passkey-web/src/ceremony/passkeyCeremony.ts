@@ -382,7 +382,14 @@ export const DEFAULT_CEREMONY_TIMING: CeremonyTiming = {
   requestTimeoutMs: 60_000,
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+/**
+ * The clock a ceremony's waits read, from its caller: `wait` settles true once `ms` have passed, and
+ * false if `signal` aborts first.
+ */
+export type CeremonyClock = {
+  now: () => number
+  wait: (ms: number, signal: AbortSignal) => Promise<boolean>
+}
 
 /** Rejects with `signal`'s reason the moment it aborts; `detach` drops the listener once the race is over. */
 function untilAborted(signal: AbortSignal): { aborted: Promise<never>; detach: () => void } {
@@ -405,19 +412,18 @@ async function awaitWithDeadline(
   onDeadline: () => void,
   graceMs: number,
   signal: AbortSignal,
+  wait: CeremonyClock["wait"],
 ): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const reached = new Promise<"deadline">((resolve) => {
-    timer = setTimeout(() => resolve("deadline"), ms)
-  })
+  const done = new AbortController()
+  const reached = wait(ms, done.signal).then(() => "deadline" as const)
   const { aborted, detach } = untilAborted(signal)
   try {
     const winner = await Promise.race([settled.then(() => "settled" as const), reached, aborted])
     if (winner === "settled") return
     onDeadline()
-    await Promise.race([settled, sleep(graceMs), aborted])
+    await Promise.race([settled, wait(graceMs, done.signal), aborted])
   } finally {
-    clearTimeout(timer)
+    done.abort()
     detach()
   }
 }
@@ -427,13 +433,18 @@ async function awaitWithDeadline(
  * back, occupying the tab slot the whole time — so a ceremony started behind the user's back (a
  * background publish, a poll) waits for the page instead of parking a request nobody can answer.
  */
-async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<void> {
+async function awaitDocumentReady(
+  waitMs: number,
+  signal: AbortSignal,
+  wait: CeremonyClock["wait"],
+): Promise<void> {
   if (typeof document === "undefined" || typeof window === "undefined") return
   const ready = () => document.visibilityState !== "hidden" && document.hasFocus()
   if (ready()) return
+  const capped = new AbortController()
   await new Promise<void>((resolve, reject) => {
     function stop() {
-      clearTimeout(timer)
+      capped.abort()
       document.removeEventListener("visibilitychange", done)
       window.removeEventListener("focus", done)
       signal.removeEventListener("abort", abort)
@@ -447,10 +458,11 @@ async function awaitDocumentReady(waitMs: number, signal: AbortSignal): Promise<
       stop()
       reject(signal.reason)
     }
-    const timer = setTimeout(() => {
+    void wait(waitMs, capped.signal).then((passed) => {
+      if (!passed) return
       stop()
       resolve()
-    }, waitMs)
+    })
     document.addEventListener("visibilitychange", done)
     window.addEventListener("focus", done)
     signal.addEventListener("abort", abort, { once: true })
@@ -461,6 +473,7 @@ async function issueWithRetries<T>(
   request: (signal: AbortSignal) => Promise<T>,
   signal: AbortSignal,
   delaysMs: readonly number[],
+  wait: CeremonyClock["wait"],
 ): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -471,7 +484,7 @@ async function issueWithRetries<T>(
         throw err
       if (attempt >= delaysMs.length)
         throw new WalletError("passkey.tabWedged", undefined, { cause: err })
-      await sleep(delaysMs[attempt]!)
+      await wait(delaysMs[attempt]!, signal)
       signal.throwIfAborted()
     }
   }
@@ -480,6 +493,7 @@ async function issueWithRetries<T>(
 async function withTabSlot<T>(
   request: (signal: AbortSignal) => Promise<T>,
   timing: CeremonyTiming,
+  wait: CeremonyClock["wait"],
   signal: AbortSignal | undefined,
   kept: boolean,
 ): Promise<T> {
@@ -509,12 +523,13 @@ async function withTabSlot<T>(
         ),
       timing.teardownWaitMs,
       controller.signal,
+      wait,
     )
-    await awaitDocumentReady(timing.focusWaitMs, controller.signal)
+    await awaitDocumentReady(timing.focusWaitMs, controller.signal, wait)
     slot.active = { controller }
     held = true
     announce(slot, true, kept)
-    return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs)
+    return await issueWithRetries(request, controller.signal, timing.pendingRetryDelaysMs, wait)
   } finally {
     signal?.removeEventListener("abort", forward)
     if (held) {
@@ -716,13 +731,17 @@ export function isBlockedPromptError(error: unknown): boolean {
   return held !== undefined && held < BLOCKED_PROMPT_MS
 }
 
-async function withRpError<T>(rpId: string, request: () => Promise<T>): Promise<T> {
-  const issuedAt = Date.now()
+async function withRpError<T>(
+  rpId: string,
+  request: () => Promise<T>,
+  now: () => number,
+): Promise<T> {
+  const issuedAt = now()
   try {
     return await request()
   } catch (error) {
     const thrown = rpErrorFor(rpId, error)
-    recordRequestHeld(thrown, Date.now() - issuedAt)
+    recordRequestHeld(thrown, now() - issuedAt)
     throw thrown
   }
 }
@@ -776,6 +795,7 @@ async function issueCredentialCall(
 
 export class BrowserPasskeyCeremony implements PasskeyCeremony {
   constructor(
+    private readonly clock: CeremonyClock,
     private readonly timing: CeremonyTiming = DEFAULT_CEREMONY_TIMING,
     private readonly onRequest?: PasskeyRequestHook,
   ) {}
@@ -816,11 +836,14 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "create", request }))
-        return withRpError(request.rpId, () =>
-          issueCredentialCall("create", kept, { signal, publicKey }),
+        return withRpError(
+          request.rpId,
+          () => issueCredentialCall("create", kept, { signal, publicKey }),
+          this.clock.now,
         )
       },
       this.timing,
+      this.clock.wait,
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null
@@ -911,11 +934,14 @@ export class BrowserPasskeyCeremony implements PasskeyCeremony {
     const credential = (await withTabSlot(
       (signal) => {
         notify(this.onRequest, () => ({ phase: "issued", kind: "assert", request }))
-        return withRpError(request.rpId, () =>
-          issueCredentialCall("get", kept, { signal, publicKey }),
+        return withRpError(
+          request.rpId,
+          () => issueCredentialCall("get", kept, { signal, publicKey }),
+          this.clock.now,
         )
       },
       this.timing,
+      this.clock.wait,
       request.signal,
       kept !== undefined,
     )) as PublicKeyCredential | null

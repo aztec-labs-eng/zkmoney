@@ -3,13 +3,16 @@
  * events path, kept apart from the wallet's passkey tracker.
  */
 import { APPLE_ICLOUD_AAGUID, YUBIKEY_5_USB_A_AAGUID } from "@obsidion/core/constants"
-import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES } from "@obsidion/front-core"
+import { BACKUP_FUNDING_OUTCOMES, BACKUP_ROTATION_PHASES, createClock } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import { testDemo } from "../support/demo"
 import { FORWARDED_PROPS } from "../../../backend/zkmoney-api/src/routes/events"
 import type { BackupAddChoice } from "@obsidion/passkey-web"
 import type { BackupAddContext } from "../../src/lib/backupPasskeyTelemetry"
 import { FakePasskeyCeremony, type FakeCeremonyOptions } from "../support/fakePasskeyCeremony"
+import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
+
+const clock = ceremonyClock({ now: () => Date.now(), seconds: createClock(1000, () => Date.now()) })
 
 vi.setConfig({ testTimeout: 30_000 })
 
@@ -38,7 +41,7 @@ afterEach(() => {
 async function load(consent = true) {
   const { createAnalytics } = await import("../../src/lib/analytics")
   const { captureLanding } = await import("../../src/lib/trafficSource")
-  const analytics = createAnalytics(captureLanding(), testDemo())
+  const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
   analytics.bindConsent(() => consent)
   return {
     analytics,
@@ -81,6 +84,7 @@ function add(
   const ceremony = fake instanceof FakePasskeyCeremony ? fake : new FakePasskeyCeremony(fake)
   return loaded.telemetry.trackBackupPasskeyAdd(
     loaded.analytics,
+    clock,
     async (_browser, observe) => {
       const made = await loaded.policy.runBackupPasskeyCreation(ceremony, {
         posture: "laptop",
@@ -172,7 +176,7 @@ describe("trackBackupPasskeyAdd", () => {
       },
     }
     const error = await telemetry
-      .trackBackupPasskeyAdd(analytics, () => Promise.reject(hostile))
+      .trackBackupPasskeyAdd(analytics, clock, () => Promise.reject(hostile))
       .catch((e: unknown) => e)
     expect(error).toBe(hostile)
     expect(rows("backup_passkey_add")).toEqual([{ outcome: "failed", provider: "unknown" }])
@@ -312,7 +316,7 @@ describe("the backup ceremony", () => {
 
     const addOn = (ceremony?: import("@obsidion/passkey-web").PasskeyCeremony) =>
       loaded.tracker.track({ ceremony: "create", flow: "onboarding" }, () =>
-        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (own, observe) =>
+        loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, (own, observe) =>
           loaded.policy.runBackupPasskeyCreation(ceremony ?? own, {
             posture: "laptop",
             rpId: "localhost",
@@ -338,7 +342,7 @@ describe("the backup ceremony", () => {
     const { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } = loaded.policy
     await addOn(
       loaded.tracker.wrap(
-        new BrowserPasskeyCeremony(DEFAULT_CEREMONY_TIMING, loaded.tracker.requestHook),
+        new BrowserPasskeyCeremony(clock, DEFAULT_CEREMONY_TIMING, loaded.tracker.requestHook),
       ),
     )
     expect(posted("passkey_ceremony").map(({ body }) => body)).toEqual([
@@ -372,7 +376,7 @@ describe("the backup ceremony", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true)
 
     await expect(
-      loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, (ceremony, observe) =>
+      loaded.telemetry.trackBackupPasskeyAdd(loaded.analytics, clock, (ceremony, observe) =>
         loaded.policy.runBackupPasskeyCreation(ceremony, {
           posture: "laptop",
           rpId: "localhost",

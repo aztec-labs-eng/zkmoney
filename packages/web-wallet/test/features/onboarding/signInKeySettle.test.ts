@@ -56,6 +56,7 @@ const fakeAuth = () => ({
   sessionHeld: () => true,
   sessionAddress: async () => undefined,
   markRecordsStale: () => {},
+  recordsStale: () => false,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
 })
 const FACTORY = `0x${"11".repeat(20)}` as const

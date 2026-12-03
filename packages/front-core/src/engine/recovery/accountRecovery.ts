@@ -14,7 +14,7 @@ import {
   type PersistedRotation,
   type RecoveryEntry,
 } from "@obsidion/sdk"
-import { LEDGER_AAGUIDS } from "@obsidion/core/constants"
+import { LEDGER_AAGUIDS, ZERO_AAGUID } from "@obsidion/core/constants"
 import type { AuthKeyEntry } from "@obsidion/l1-contracts/account.js"
 import { type Address, type Hex, hexToBytes, pad } from "viem"
 import { composeWireNameHash } from "../../core/services/wireDomain"
@@ -194,10 +194,19 @@ export async function rotationRecoveryEntries(input: {
 }
 
 /**
- * Whether the backup's authenticator stores nothing. A record an older build saved carries no flag,
- * and then only a Ledger stored nothing, as the identity map's migration reads it. Remove the
- * fallback with that migration.
+ * Whether the backup's authenticator may store nothing. A record an older build saved carries no
+ * flag, and then, as the identity map's migration reads it, a Ledger may, and so may a security key
+ * or a passkey that can't sync whose browser withheld the provider id. Remove the fallback with
+ * that migration.
  */
-const storesNothing = ({ nonDiscoverable, prfAaguid }: BackupRotationRecord["backup"]): boolean =>
-  nonDiscoverable === true ||
-  (prfAaguid !== undefined && LEDGER_AAGUIDS.includes(prfAaguid.toLowerCase()))
+const storesNothing = ({
+  nonDiscoverable,
+  prfAaguid,
+  securityKey,
+  backupEligible,
+}: BackupRotationRecord["backup"]): boolean => {
+  if (nonDiscoverable === true) return true
+  if (prfAaguid === undefined || prfAaguid === ZERO_AAGUID)
+    return securityKey || backupEligible === false
+  return LEDGER_AAGUIDS.includes(prfAaguid.toLowerCase())
+}
