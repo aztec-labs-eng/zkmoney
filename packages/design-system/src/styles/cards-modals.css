@@ -2615,9 +2615,12 @@
 /* ---- MenuList density="compact": the settings list ---- */
 .zkm-menu-list--compact .zkm-menu-row {
   min-height: 64px;
+}
+/* A row stays on one line and its value ends in an ellipsis; only a control, such as the
+   appearance switch, drops under the title, to the right, once the title keeps its longest word. */
+.zkm-menu-list--compact .zkm-menu-row:has(> .zkm-menu-row__control) {
   flex-wrap: wrap;
 }
-/* A title keeps its longest word whole: past that, the control drops under it to the right. */
 .zkm-menu-list--compact .zkm-menu-row__labels {
   min-width: min-content;
 }
