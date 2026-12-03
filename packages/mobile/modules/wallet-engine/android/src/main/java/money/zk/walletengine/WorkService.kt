@@ -185,7 +185,7 @@ class WorkService : Service() {
           .setColor(color)
           .setContentTitle(words.title)
           .setContentText(text)
-          .setStyle(style(context, bar, color))
+          .setStyle(style(bar, color))
           .setAutoCancel(true)
           .setContentIntent(opening(context))
           .apply { shownMs?.let { setTimeoutAfter(it) } }
@@ -232,19 +232,14 @@ class WorkService : Service() {
     }
 
     /**
-     * iOS's bar on Android 16's progress template: a segment for each of the payment's steps, as long
-     * as it usually takes, and a point between them, in `color`, with the zk mark where `bar` stands.
-     * Android dims what lies past it.
+     * The bar on Android 16's progress template: one plain segment in `color`, filled to where `bar`
+     * stands, with no points between steps and no mark on it.
      */
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
-    private fun style(context: Context, bar: WorkBar, color: Int): Notification.ProgressStyle {
-      val steps = bar.marks.zipWithNext { from, to -> to - from }.ifEmpty { listOf(1) }
-      return Notification.ProgressStyle()
-        .setProgressSegments(steps.map { Notification.ProgressStyle.Segment(it).setColor(color) })
-        .setProgressPoints(bar.marks.drop(1).dropLast(1).map { Notification.ProgressStyle.Point(it).setColor(color) })
+    private fun style(bar: WorkBar, color: Int): Notification.ProgressStyle =
+      Notification.ProgressStyle()
+        .setProgressSegments(listOf(Notification.ProgressStyle.Segment(bar.length.coerceAtLeast(1)).setColor(color)))
         .setProgress(bar.progress)
-        .setProgressTrackerIcon(Icon.createWithResource(context, R.drawable.wallet_engine_mark))
-    }
 
     /** The payment's bar, or one at the start of the step `words` names when none runs. */
     private fun barOf(words: Words) = bar ?: WorkBar(words.total, words.pace).apply { show(words.done) }
@@ -345,7 +340,7 @@ class WorkService : Service() {
       .setColor(BLUE)
       .setContentTitle(words.title)
       .setContentText(words.subtitle)
-      .setStyle(style(this, barOf(words), BLUE))
+      .setStyle(style(barOf(words), BLUE))
       .setWhen(since)
       .setShowWhen(true)
       .setUsesChronometer(true)
