@@ -320,11 +320,13 @@ export function OnboardingScreen({
   const stage = useRegistrationStage(rendered, record)
   // An owed record that needs no check goes to Home's deposit sheet: the step holds a loader until
   // it does, and while the record's stage loads. Deposits that can't be read leave the stage
-  // unknown for good, so the step shows instead, with its actions.
+  // unknown for good, and an entry that failed stops the hand-off, so the step shows instead, with
+  // its actions.
   const entered = identityView.value !== null
   const toDeposit =
     useStore(rendered.owedRegistration, (owed) => selectDepositEntry(owed, record, entered)) &&
-    !fromPaylink
+    !fromPaylink &&
+    !s.entryFailed
   const depositsFailed = useStore(rendered.sipaDeposits.view, (view) => view.failed)
   const pendingHeld =
     !mock && record !== null && ((stage === undefined && !depositsFailed) || toDeposit)
