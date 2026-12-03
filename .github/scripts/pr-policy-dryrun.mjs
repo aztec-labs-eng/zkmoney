@@ -44,6 +44,8 @@ const RULES = [
   "body",
   "size",
   "stack",
+  "siblings",
+  "assignee",
   "docs",
   "CLAUDE.md size",
 ]

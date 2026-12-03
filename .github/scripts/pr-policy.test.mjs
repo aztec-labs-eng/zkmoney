@@ -16,7 +16,8 @@ const facts = ({ pr, ...over } = {}) => ({
     body: BODY,
     labels: [],
     base: { ref: "main" },
-    stack: null,
+    stack: { id: 1, number: 9 },
+    assignees: [{ login: "engineer", type: "User" }],
     ...pr,
   },
   files: [{ filename: "docs/a.md", status: "added", additions: 10, deletions: 0 }],
@@ -31,6 +32,7 @@ const facts = ({ pr, ...over } = {}) => ({
   claudeMd: "word ".repeat(1200),
   parent: "ZKM-2411",
   duplicates: [],
+  siblings: [{ number: 8, stackId: 1 }],
   reachesMain: true,
   ...over,
 })
@@ -40,7 +42,7 @@ const failing = (rows) => rows.filter((r) => r.ok === false).map((r) => r.rule)
 test("a PR that follows every rule passes each one", () => {
   const rows = evaluate(facts())
   assert.deepEqual(failing(rows), [])
-  assert.equal(rows.length, 8)
+  assert.equal(rows.length, 10)
 })
 
 test("each broken rule fails only its own line", () => {
@@ -61,7 +63,15 @@ test("each broken rule fails only its own line", () => {
       { files: [{ ...big, status: "modified", additions: 0, deletions: 801 }] },
       ["size"],
     ],
-    ["stacked by hand", { pr: { base: { ref: "feat" } } }, ["stack"]],
+    ["stacked by hand", { pr: { base: { ref: "feat" }, stack: null }, siblings: [] }, ["stack"]],
+    ["unstacked PR into main with a sibling", { pr: { stack: null } }, ["stack", "siblings"]],
+    ["sibling in another stack", { siblings: [{ number: 8, stackId: 2 }] }, ["siblings"]],
+    ["no assignee", { pr: { assignees: [] } }, ["assignee"]],
+    [
+      "bot assignee",
+      { pr: { assignees: [{ login: "engineer" }, { login: "capy-ai[bot]", type: "Bot" }] } },
+      ["assignee"],
+    ],
     [
       "Markdown outside docs",
       { files: [{ filename: "src/NOTES.md", status: "added", additions: 1, deletions: 0 }] },
@@ -94,7 +104,8 @@ test("each allowed shape passes", () => {
         ].map((filename) => ({ filename, status: "modified", additions: 900, deletions: 900 })),
       },
     ],
-    ["stack member", { pr: { base: { ref: "feat" }, stack: { base: { ref: "main" } } } }],
+    ["stack member", { pr: { base: { ref: "feat" } } }],
+    ["lone PR into main", { pr: { stack: null }, siblings: [] }],
     [
       "deleted files",
       { files: [{ filename: "a.ts", status: "removed", additions: 0, deletions: 18000 }] },
@@ -162,10 +173,12 @@ test("a base leads to main only through a chain of open PRs that ends at main", 
 })
 
 test("outages skip the rules they block instead of failing them", () => {
-  const rows = evaluate(facts({ parent: undefined, duplicates: undefined, files: null }))
+  const rows = evaluate(
+    facts({ parent: undefined, duplicates: undefined, siblings: undefined, files: null }),
+  )
   assert.deepEqual(
     rows.filter((r) => r.ok === null).map((r) => r.rule),
-    ["linear parent", "unique issue", "docs"],
+    ["linear parent", "unique issue", "siblings", "docs"],
   )
 })
 
