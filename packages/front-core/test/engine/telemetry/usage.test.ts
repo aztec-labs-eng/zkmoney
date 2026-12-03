@@ -1,7 +1,11 @@
 import { ERROR_REPORT_MAX_FRAMES } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { createUsage } from "../../../src/engine/telemetry/usage"
+import {
+  createUsage,
+  reportedErrorLines,
+  scrubReportText,
+} from "../../../src/engine/telemetry/usage"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -126,5 +130,88 @@ describe("createUsage", () => {
     expect(sentFunctions.length).toBeLessThanOrEqual(ERROR_REPORT_MAX_FRAMES)
     expect(sentFunctions).toContain("wrapper0")
     expect(sentFunctions).toContain("cause0")
+  })
+})
+
+describe("a report's error text", () => {
+  /** `depth` errors, each the cause of the one before, named and worded by their depth. */
+  const chain = (depth: number, words = (i: number) => `failure ${i}`) => {
+    let error: Error | undefined
+    for (let i = depth - 1; i >= 0; i--) {
+      error = Object.assign(new Error(words(i), { cause: error }), {
+        name: `Error${"ABCDEFGHIJ"[i]}`,
+      })
+    }
+    return error!
+  }
+
+  async function sentMessage(error: Error): Promise<string> {
+    const sent = posts()
+    await consentedUsage().report({
+      title: "t",
+      message: "m",
+      error,
+      origin: "https://wallet.example",
+    })
+    return JSON.parse(sent[0]!.init.body as string).message
+  }
+
+  it("sends the name and message of each error its error wraps, five deep, as lines of its message", async () => {
+    const fiveDeep = [
+      "failure 0",
+      ...[1, 2, 3, 4, 5].map((i) => `Caused by: Error${"ABCDEFGHIJ"[i]}: failure ${i}`),
+    ]
+    expect((await sentMessage(chain(8))).split("\n")).toEqual(fiveDeep)
+  })
+
+  it("cuts each line to 512 characters and every line together to 2048", async () => {
+    const lines = (await sentMessage(chain(6, () => "word ".repeat(200)))).split("\n")
+    expect(Math.max(...lines.map((line) => line.length))).toBe(512)
+    expect(lines.join("\n").length).toBeLessThanOrEqual(2_048)
+    expect(
+      reportedErrorLines(chain(6, () => "word ".repeat(200))).join("\n").length,
+    ).toBeLessThanOrEqual(2_048)
+  })
+
+  it.each<[string, () => Error, string[]]>([
+    [
+      "an error and the one it wraps",
+      () => chain(2),
+      ["ErrorA: failure 0", "Caused by: ErrorB: failure 1"],
+    ],
+    [
+      "a WalletError, by its code and detail",
+      () => new WalletError("operation.running", "operation 7"),
+      ["WalletError: operation.running: operation 7"],
+    ],
+  ])("names %s, the error first", (_case, error, lines) => {
+    expect(reportedErrorLines(error())).toEqual(lines)
+  })
+
+  const bytes = Buffer.from(Uint8Array.from({ length: 32 }, (_, i) => (i * 37 + 11) & 0xff))
+  it.each<[string, string, string]>([
+    ...(["hex", "base64", "base64url"] as const).map((form): [string, string, string] => [
+      `a key in ${form}`,
+      `key ${bytes.toString(form)} refused`,
+      "key [token] refused",
+    ]),
+    [
+      "an id the analytics scrub keeps",
+      "operation 12345678-d584-4270-9aa2-123456789abc is running",
+      "operation [token] is running",
+    ],
+    [
+      "an address and a URL, under their own labels",
+      `sent to 0x${"ab12".repeat(10)} at https://rpc.example/v2/KEY`,
+      "sent to [hex] at [url]",
+    ],
+    ...[
+      "Unknown failure",
+      "ContractFunctionExecutionError: the contract function reverted",
+      "Request failed with status 503 after 30s",
+      "reverted with selector 0x12345678",
+    ].map((kept): [string, string, string] => [`words that name the failure: ${kept}`, kept, kept]),
+  ])("scrubs %s for a report", (_case, text, scrubbed) => {
+    expect(scrubReportText(text)).toBe(scrubbed)
   })
 })

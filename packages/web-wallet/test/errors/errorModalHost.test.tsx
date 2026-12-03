@@ -203,6 +203,39 @@ describe("the device a report says it came from", () => {
       expectClean(JSON.stringify(body), credentialId, "sent report")
     })
 
+    it("copies and sends a failure's name and words with any key or id in them redacted", async () => {
+      await load()
+      const leaked = {
+        "a PRF output": secret(8),
+        "a key": secret(9),
+        "a credential id": secret(10).slice(0, 16),
+        "a user handle": secret(11).slice(0, 24),
+        "a signature": Uint8Array.from({ length: 70 }, (_, i) => (i * 13 + 5) & 0xff),
+      }
+      const encodings = (bytes: Uint8Array) =>
+        (["hex", "base64", "base64url"] as const).map((form) => Buffer.from(bytes).toString(form))
+      const message = `Unknown failure: ${Object.values(leaked).flatMap(encodings).join(", ")}`
+      const thrown = Object.assign(new Error(message), { name: "OperationError" })
+      thrown.stack = `OperationError: ${message}\n    at resolve (${location.origin}/assets/sqlite-opfs.js:6:3701)`
+      act(() => report(thrown, "pxe:boot", { title: "zk.money failed to start" }))
+      await act(async () => button("Copy")!.click())
+      const sent = JSON.stringify(await reported())
+
+      for (const [where, text] of [
+        ["copied text", copied[0]!],
+        ["sent report", sent],
+      ] as const) {
+        expect(text, where).toContain("OperationError")
+        expect(text, where).toContain("Unknown failure")
+        for (const [name, bytes] of Object.entries(leaked)) {
+          for (const encoded of encodings(bytes)) {
+            for (let at = 0; at + 16 <= encoded.length; at++)
+              expect(text, `${where}: ${name}`).not.toContain(encoded.slice(at, at + 16))
+          }
+        }
+      }
+    })
+
     it("leaves a report without one as it was: no snapshot sent, copied or shown", async () => {
       await load()
       raise("Plain")
