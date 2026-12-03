@@ -29,6 +29,7 @@ import {
   type MenuAction,
   PageStack,
   Pill,
+  PinnedHead,
   RoundButton,
   Sheet,
   size,
@@ -37,6 +38,7 @@ import {
   type TabBarItem,
   themedStyles,
   TopBar,
+  useHeadInset,
   usePageSides,
 } from "@obsidion/mobile-ds"
 import type { Person } from "../../logic/contacts/contacts"
@@ -51,10 +53,12 @@ import { UniversalSearch } from "../UniversalSearch/UniversalSearch"
 import { copy } from "./Shell.copy"
 
 /**
- * A page with its own head, as Activity, Receive, Send, Contacts, Settings and Notifications have, so
- * the top bar and the tab bar step aside.
+ * A page with its own head, as someone's page, Activity, Receive, Send, Contacts, Settings and
+ * Notifications have, so the top bar and the tab bar step aside. From iOS 26 the head of a page that
+ * scrolls is pinned over the page.
  */
 const bare = (page: Page) =>
+  page === "person" ||
   page === "activity" ||
   page === "notifications" ||
   page === "request" ||
@@ -85,6 +89,8 @@ interface Props {
   onOpen(person: Person): void
   /** Opens Send with a tag in its search, for a pasted pay link. */
   onSend(tag: string): void
+  /** Opens the claim sheet on a paylink pasted into the search, which the page holds as `id`. */
+  onPaylink(id: string): void
   /** Opens the pay sheet for a send typed into the search. */
   onPay(to: PayTo): void
   /** Opens Receive for a request typed into the search. */
@@ -135,6 +141,7 @@ export function Shell({
   onTab,
   onOpen,
   onSend,
+  onPaylink,
   onPay,
   onRequest,
   onDetail,
@@ -213,8 +220,8 @@ export function Shell({
           onPress: confirmSignOut,
         },
   ]
-  const topBar = (scroll: Animated.Value) => (
-    <TopBar scroll={scroll}>
+  const topBar = (scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>) => (
+    <TopBar scroll={scroll} scrollView={scrollView}>
       {!account ? (
         face ? (
           <Avatar name={face} size={size.iconButton} />
@@ -255,6 +262,7 @@ export function Shell({
         ownTag={account?.tag}
         onOpen={onOpen}
         onSend={onSend}
+        onPaylink={onPaylink}
         onPay={onPay}
         onRequest={onRequest}
         onDetail={onDetail}
@@ -345,11 +353,13 @@ export function Shell({
 }
 
 /**
- * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the tab bar, at the
+ * A page in a tab's stack, scrolling under its top bar and the tab bar, whose safe area counts the shown tab bar, at the
  * bottom or in iPhone Duo's side rail. Its content stands at the page's sides, in a centered column on a wide window.
- * The top bar is the page's own, so it leaves with the page. A fixed page fills the screen, so a chat's head and Send
- * stay put while its own list scrolls. It scrolls itself only when its head and foot outgrow the screen, such as a
- * rename form over a small phone's keyboard. It opens on its head, and keeps its foot in view while the keyboard is up.
+ * The top bar is the page's own, so it leaves with the page. A bare page has no top bar, and from iOS 26 it scrolls
+ * under its own head instead, which `PinnedHead` pins over it. A fixed page fills the screen, so a chat's head and Send
+ * stay put while its own list scrolls, and its head stays in its flow, as a bare page's does before iOS 26. It scrolls
+ * itself only when its head and foot outgrow the screen, such as a rename form over a small phone's keyboard. It opens on
+ * its head, and keeps its foot in view while the keyboard is up.
  */
 function Page({
   bare,
@@ -364,7 +374,7 @@ function Page({
   /** The demo runs: the page opens with its pill. */
   demo: boolean
   onEnd?(): void
-  topBar?(scroll: Animated.Value): ReactNode
+  topBar?(scroll: Animated.Value, scrollView: RefObject<ScrollViewInstance | null>): ReactNode
   children: ReactNode
 }) {
   const styles = useStyles()
@@ -373,12 +383,13 @@ function Page({
   const keyboard = useAndroidKeyboardOverlap()
   const scroll = useRef(new Animated.Value(0)).current
   const endedAt = useRef(0)
-  const fixedScroll = useRef<ScrollViewInstance>(null)
-  const toEnd = useFootInView(fixed, fixedScroll)
+  const scrollView = useRef<ScrollViewInstance>(null)
+  const toEnd = useFootInView(fixed, scrollView)
+  const [headInset, onHeadInset] = useHeadInset()
   const body = [
     styles.pageBody,
     {
-      paddingTop: insets.top + (bare ? space[16] : layout.pageInset),
+      paddingTop: insets.top + (bare ? (fixed ? space[16] : headInset) : layout.pageInset),
       paddingBottom: insets.bottom + space[24],
       paddingLeft: sides.left,
       paddingRight: sides.right,
@@ -405,7 +416,7 @@ function Page({
           style={[styles.page, { marginBottom: keyboard }]}
         >
           <ScrollView
-            ref={fixedScroll}
+            ref={scrollView}
             style={styles.page}
             contentContainerStyle={body}
             alwaysBounceVertical={false}
@@ -417,34 +428,37 @@ function Page({
           </ScrollView>
         </KeyboardAvoidingView>
       ) : (
-        <Animated.ScrollView
-          style={[styles.page, { marginBottom: keyboard }]}
-          automaticallyAdjustKeyboardInsets
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          scrollEventThrottle={16}
-          onContentSizeChange={(_, height) => {
-            // A shorter page, such as another page or filter, starts the paging over.
-            if (height < endedAt.current) endedAt.current = 0
-          }}
-          // The top bar's fill follows the offset on the UI thread.
-          onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
-            useNativeDriver: true,
-            listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-              const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-              // Within a screen of the end, once per length: the rows it adds move the end away.
-              const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
-              if (!onEnd || !near || endedAt.current === contentSize.height) return
-              endedAt.current = contentSize.height
-              onEnd()
-            },
-          })}
-          contentContainerStyle={body}
-        >
-          {content}
-        </Animated.ScrollView>
+        <PinnedHead scrollView={scrollView} onInset={onHeadInset}>
+          <Animated.ScrollView
+            ref={scrollView}
+            style={[styles.page, { marginBottom: keyboard }]}
+            automaticallyAdjustKeyboardInsets
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            scrollEventThrottle={16}
+            onContentSizeChange={(_, height) => {
+              // A shorter page, such as another page or filter, starts the paging over.
+              if (height < endedAt.current) endedAt.current = 0
+            }}
+            // The top bar's fill follows the offset on the UI thread.
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], {
+              useNativeDriver: true,
+              listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+                const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+                // Within a screen of the end, once per length: the rows it adds move the end away.
+                const near = contentOffset.y + 2 * layoutMeasurement.height >= contentSize.height
+                if (!onEnd || !near || endedAt.current === contentSize.height) return
+                endedAt.current = contentSize.height
+                onEnd()
+              },
+            })}
+            contentContainerStyle={body}
+          >
+            {content}
+          </Animated.ScrollView>
+        </PinnedHead>
       )}
-      {topBar?.(scroll)}
+      {topBar?.(scroll, scrollView)}
     </>
   )
 }

@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard"
 import { useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
-import { Icon, opacity, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
+import { haptic, Icon, opacity, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
 import { copy } from "./ShareTag.copy"
 
 /** The account's tag on a chip that copies `<tag>.zk.money`. */
@@ -10,6 +10,7 @@ export function ShareTag({ tag }: { tag: string }) {
   const { color } = usePalette()
   const onCopy = async () => {
     await Clipboard.setStringAsync(`${tag}${copy.tagDomain}`)
+    haptic("success")
     setCopied(true)
   }
   return (

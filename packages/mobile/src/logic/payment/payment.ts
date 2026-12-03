@@ -225,7 +225,7 @@ export const shownLink = (payment: EnginePayment | undefined) =>
 export const holdsNext = (payment: EnginePayment | undefined) =>
   !!payment && payment.step !== "failed" && !(payment.step === "settled" && payment.inBlock)
 
-/** A paylink's claim and its cancel bring money in, and their own sheets follow them. */
+/** A paylink's claim and its cancel bring money in. */
 const bringsIn = (payment: EnginePayment) =>
   payment.kind === "claimPaylink" || payment.kind === "cancelPaylink"
 
@@ -330,6 +330,8 @@ export interface PaymentAbout {
   tag?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
+  /** A paylink's claim, which brings money in from `tag`, its sender. */
+  claim?: true
 }
 
 type Payee = Pick<EnginePayment, "amount" | "tag" | "address">
@@ -343,10 +345,11 @@ export const payeeOf = (
   l1Wallets?: readonly EngineL1Wallet[],
 ) => (tag ? `@${tag}` : address && (l1WalletAt(l1Wallets, address)?.name ?? shortAddress(address)))
 
-const aboutOf = (payment: Payee): PaymentAbout => ({
+const aboutOf = (payment: Payee & Pick<EnginePayment, "kind">): PaymentAbout => ({
   amount: shownAmount(payment.amount),
   ...(payment.tag && { tag: payment.tag }),
   ...(payment.address && { address: payment.address }),
+  ...(payment.kind === "claimPaylink" && { claim: true }),
 })
 
 /** What Wallet's notice says of the payment it carries, under Receive and Send. */
@@ -364,9 +367,11 @@ export type PaymentNotice = PaymentAbout &
   )
 
 /**
- * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's claim or cancel,
- * which its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the node has it, and none once it is in a block. `paused` is the page's word that the phone ended the app's
- * background time while the payment ran.
+ * Wallet's notice on the payment it carries, at `now`, or none: none for a paylink's cancel, which
+ * its own sheet follows, none before the payment reaches Wallet, none from a few seconds after the
+ * node has it, and none once it is in a block. A claim's money is in only once a block has it, so its
+ * notice runs until then and says so for a few seconds after. `paused` is the page's word that the
+ * phone ended the app's background time while the payment ran.
  */
 export function paymentNotice(
   payment: EnginePayment | undefined,
@@ -374,18 +379,22 @@ export function paymentNotice(
   paused: boolean,
   now: number,
 ): PaymentNotice | undefined {
-  if (!payment || bringsIn(payment) || !onWallet(payment)) return undefined
+  if (!payment || payment.kind === "cancelPaylink" || !onWallet(payment)) return undefined
   const about = aboutOf(payment)
+  const claim = payment.kind === "claimPaylink"
   switch (payment.step) {
     case "proving":
     case "sending":
       return { ...about, kind: "running", beat: payment.step, paused }
     case "sent":
+      if (claim) return { ...about, kind: "running", beat: "sending", paused }
       // A paylink's sheet said it was ready.
       return payment.kind !== "createPaylink" && now - payment.since < SENT_NOTE_MS
         ? { ...about, kind: "sent" }
         : undefined
     case "settled":
+      if (claim && payment.inBlock)
+        return now - payment.since < SENT_NOTE_MS ? { ...about, kind: "sent" } : undefined
       return payment.inBlock || listed(payment, activity)
         ? undefined
         : { ...about, kind: "unconfirmed" }
@@ -393,6 +402,21 @@ export function paymentNotice(
       return { ...about, kind: "failed" }
     default:
       return undefined
+  }
+}
+
+/**
+ * The haptic Wallet's notice plays as it turns to a payment's outcome: success once the node has it,
+ * failure once it failed. Its key names the outcome and the payment, so each plays once.
+ */
+export function noticeHaptic(
+  payment: EnginePayment | undefined,
+  notice: PaymentNotice | undefined,
+): { key: string; haptic: "success" | "failure" } | undefined {
+  if (!payment || (notice?.kind !== "sent" && notice?.kind !== "failed")) return undefined
+  return {
+    key: `${notice.kind}:${payment.operationId ?? `${payment.kind}@${payment.since}`}`,
+    haptic: notice.kind === "sent" ? "success" : "failure",
   }
 }
 

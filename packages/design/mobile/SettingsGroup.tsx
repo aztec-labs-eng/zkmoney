@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Switch, View } from "react-native"
 import { GroupLabel } from "./GroupLabel"
+import { haptic } from "./haptics"
 import { Icon } from "./Icon"
 import { pressable } from "./pressable"
 import { Text } from "./Text"
@@ -84,7 +85,11 @@ function SettingsRow(row: SettingsRowProps) {
             accessibilityLabel={row.label}
             value={row.on}
             disabled={row.disabled}
-            onValueChange={row.onChange}
+            onValueChange={(on) => {
+              // iOS's switch plays its own haptic, and Android's none.
+              haptic(on ? "toggleOn" : "toggleOff")
+              row.onChange(on)
+            }}
             trackColor={{ false: color.control, true: color.action }}
             ios_backgroundColor={color.control}
             thumbColor={row.on ? color.white : color.textLead}

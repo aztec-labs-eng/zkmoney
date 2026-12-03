@@ -57,8 +57,9 @@ export function followOpenedLinks(
     const mine = ++turn
     const last = () => mine === turn
     // The phone holds only the newest link, so it replaces the claim sheet, as a newer paylink does.
+    // A claim Wallet carries runs on, since dropping its link would stop it.
     const shown = links.get()
-    if (shown && link.kind !== "paylink") links.close(shown.id)
+    if (shown && !shown.carried && link.kind !== "paylink") links.close(shown.id)
     switch (link.kind) {
       case "paylink":
         show(undefined)
