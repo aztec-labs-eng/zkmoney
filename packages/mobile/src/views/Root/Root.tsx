@@ -52,6 +52,7 @@ import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
@@ -108,8 +109,14 @@ function useTick(on: boolean) {
   }, [on])
 }
 
-/** The page over a tab's page: a contact's, or a saved wallet's by its address. */
-type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
+/**
+ * The page over a tab's page: a contact's, a saved wallet's by its address, or the requests from
+ * people outside the contacts.
+ */
+type Over =
+  | { kind: "person"; person: Person }
+  | { kind: "l1Wallet"; address: string }
+  | { kind: "nonContact" }
 
 /**
  * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
@@ -692,6 +699,13 @@ export function Root({
                 onSend={(address) => pay({ kind: "address", address })}
                 onOpen={openDetail}
               />
+            ) : over?.kind === "nonContact" && account ? (
+              <NonContactRequestsScreen
+                engine={engine}
+                account={account}
+                onBack={() => setOver(undefined)}
+                onOpenRequest={(request) => openSheet({ kind: "request", request })}
+              />
             ) : (
               person &&
               account && (
@@ -846,6 +860,7 @@ export function Root({
                   account={account}
                   onBack={() => open(contactsFrom)}
                   onOpen={openPerson}
+                  onRequests={() => setOver({ kind: "nonContact" })}
                 />
               )}
             </>

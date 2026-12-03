@@ -502,4 +502,55 @@ describe("openActivity", () => {
     expect(activity.madeLink(made.id)).toBe(made)
     expect(activity.madeLink("0xother")).toBeUndefined()
   })
+
+  it("lists the open requests from people outside the contact book, newest first, once it has read the book", async () => {
+    const asked = (
+      id: string,
+      contactTag: string,
+      ago: number,
+      over: Partial<PaymentRequest> = {},
+    ) =>
+      ({
+        id,
+        contactTag,
+        amount: 10,
+        asset: "DAI",
+        direction: "incoming",
+        status: "pending",
+        createdAt: (nowSec - ago) * 1000,
+        kind: "contact",
+        ...over,
+      } as PaymentRequest)
+    const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
+    const activity = openActivity({
+      feed: memoryStore({
+        ...sources([]),
+        requests: [
+          asked("from-ada", "ada", 60),
+          asked("from-bob", "bob", 120),
+          asked("from-cleo", "cleo", 30),
+          asked("declined-by-me", "cleo", 10, { status: "declined" }),
+          asked("to-dan", "dan", 10, { direction: "outgoing" }),
+        ],
+      } as FeedSources).readonly,
+      wallet: { networkId: "net" } as never,
+      account: { getAddress: () => ({ toString: () => ME }) } as never,
+      network: "testnet" as never,
+      nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
+      contacts,
+      chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
+      clock: memoryStore(nowSec * 1000).readonly,
+    })
+    const off = activity.chats.subscribe(() => {})
+    expect(activity.chats.get().nonContact).toEqual([])
+
+    await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
+    await contacts.addEntry({ name: "bob", tag: "bob", address: ZERO, autoAdded: true })
+    expect(activity.chats.get().nonContact).toEqual([
+      { id: "from-cleo", tag: "cleo" },
+      { id: "from-bob", tag: "bob" },
+    ])
+    off()
+  })
 })

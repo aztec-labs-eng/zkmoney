@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  ChatLine,
+  EngineChats,
+  EngineContact,
+} from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { copy } from "./contacts.copy.ts"
@@ -9,8 +14,10 @@ import {
   filterContacts,
   headWords,
   lookupOf,
+  nonContactAsks,
   personOf,
   recentOf,
+  requestersLine,
   rowWords,
   type Person,
 } from "./contacts.ts"
@@ -138,4 +145,65 @@ test("a transfer leads to whoever it moved funds with, when the chain verified t
     ],
   ]
   for (const [item, person] of cases) assert.deepEqual(counterpartyOf(item), person, item.id)
+})
+
+const bubble = (id: string, request?: ChatLine["request"]): ChatLine => ({
+  id,
+  day: "Today",
+  time: "13:05",
+  amount: "$12.00",
+  side: "left",
+  label: "You owe",
+  icon: "reply",
+  error: false,
+  struck: false,
+  tick: "none",
+  settled: false,
+  ...(request && { request }),
+})
+const asked = (id: string): ChatLine["request"] => ({
+  id,
+  incoming: true,
+  amount: "12",
+  reminded: false,
+})
+
+test("a stranger's request lists from their chat, in the page's order, once their chat shows it", () => {
+  const chats: EngineChats = {
+    byTag: {
+      cleo: [bubble("paid"), bubble("line-1", asked("req-1"))],
+      dan: [bubble("line-2", asked("req-2"))],
+    },
+    nonContact: [
+      { id: "req-2", tag: "Dan" },
+      { id: "req-1", tag: "cleo" },
+      { id: "req-3", tag: "cleo" },
+      { id: "req-4", tag: "eve" },
+    ],
+    complete: true,
+  }
+  assert.deepEqual(
+    nonContactAsks(chats).map(({ tag, line, request }) => [tag, line.id, request.id]),
+    [
+      ["Dan", "line-2", "req-2"],
+      ["cleo", "line-1", "req-1"],
+    ],
+  )
+  assert.deepEqual(nonContactAsks(undefined), [])
+})
+
+test("the requesters' line names two senders once each, then counts the rest", () => {
+  const handle = (tag: string) => fill(copy.handle, { tag })
+  assert.equal(
+    requestersLine([{ tag: "cleo" }, { tag: "cleo" }]),
+    fill(copy.requesters.one, { first: handle("cleo") }),
+  )
+  assert.equal(
+    requestersLine([{ tag: "cleo" }, { tag: "dan" }, { tag: "cleo" }]),
+    fill(copy.requesters.two, { first: handle("cleo"), second: handle("dan") }),
+  )
+  assert.equal(
+    requestersLine([{ tag: "cleo" }, { tag: "dan" }, { tag: "eve" }, { tag: "finn" }]),
+    fill(copy.requesters.more, { first: handle("cleo"), second: handle("dan"), more: "2" }),
+  )
 })
