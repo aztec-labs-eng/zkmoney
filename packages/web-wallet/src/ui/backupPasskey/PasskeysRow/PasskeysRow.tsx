@@ -22,18 +22,18 @@ export function PasskeysRow({ onClick }: { onClick: () => void }) {
     <MenuListRow
       icon="passkey"
       title={copy.label}
-      subtitle={synced}
+      subtitle={
+        synced ??
+        (!addBadge && protection?.row === "level" ? (
+          <ProtectionLevelText level={protection.level}>
+            {fmt(copy.passkeysProtection, { level: levels[protection.level] })}
+          </ProtectionLevelText>
+        ) : undefined)
+      }
+      wrap
       onClick={onClick}
       value={
-        addBadge ? (
-          <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" />
-        ) : (
-          protection?.row === "level" && (
-            <ProtectionLevelText level={protection.level}>
-              {fmt(copy.passkeysProtection, { level: levels[protection.level] })}
-            </ProtectionLevelText>
-          )
-        )
+        addBadge ? <StatusBadge label={copy.addBadge[addBadge]} badgeStyle="pending" /> : undefined
       }
     />
   )
