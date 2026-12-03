@@ -10,7 +10,7 @@ public final class WalletEngineModule: Module {
   public func definition() -> ModuleDefinition {
     Name("WalletEngine")
 
-    Events("onState", "onStores", "onWorkStalled", "onWorkEnded", "onProvedPart")
+    Events("onState", "onStores", "onWorkStalled", "onWorkEnded", "onProvedPart", "onWorkHeld")
 
     /// Starts the page if it is not running. Resolves with the page's last state, as JSON, or nil.
     AsyncFunction("start") { @MainActor [weak self] () async throws -> String? in
@@ -22,6 +22,7 @@ public final class WalletEngineModule: Module {
       host.lifecycle.onStalled = { [weak self] in self?.sendEvent("onWorkStalled") }
       host.lifecycle.onEnded = { [weak self] sent in self?.sendEvent("onWorkEnded", ["sent": sent]) }
       host.lifecycle.onProvedPart = { [weak self] in self?.sendEvent("onProvedPart") }
+      host.lifecycle.onHeld = { [weak self] held in self?.sendEvent("onWorkHeld", ["held": held]) }
       return host.state
     }
 

@@ -46,6 +46,7 @@ const liveActivityWidget =
 if (liveActivityWidget) {
   WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
   WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
+  WalletEngine.addListener("onWorkHeld", ({ held }) => liveActivityWidget.held(held))
 }
 // How long each step of each kind of payment takes on this phone, learned from the payments it
 // makes, which the bar of iOS's Live Activity and Android's notification is sized and paced by

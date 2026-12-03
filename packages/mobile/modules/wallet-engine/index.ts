@@ -16,6 +16,12 @@ type Events = {
   onWorkEnded(event: { sent: boolean }): void
   /** The native prover took one of a proof's streamed steps (`AppLifecycle.provedPart`). */
   onProvedPart(event: Record<string, never>): void
+  /**
+   * On iOS, whether iOS holds the work the app described as a continued processing task, which it
+   * shows in a Live Activity of its own. False before iOS 26, and when iOS refused the task
+   * (`AppLifecycle.startBackgroundTask`).
+   */
+  onWorkHeld(event: { held: boolean }): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */
