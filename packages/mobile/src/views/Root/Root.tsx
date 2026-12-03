@@ -411,6 +411,11 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
+  useEffect(() => {
+    if (!paying) return
+    // A link that came while this pay sheet held a payment waits for it to close, however it closes.
+    return () => links.hold(false)
+  }, [paying, links])
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
@@ -565,6 +570,7 @@ export function Root({
         paused={paused}
         onClose={closePay}
         onWallet={payOnWallet}
+        onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet

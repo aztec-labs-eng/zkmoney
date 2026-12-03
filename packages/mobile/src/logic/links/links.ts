@@ -23,7 +23,7 @@ export interface ShownLink {
 }
 
 export interface Links {
-  /** The link whose sheet shows. */
+  /** The link whose sheet shows: none while held. */
   get(): ShownLink | undefined
   subscribe(listener: () => void): () => void
   /**
@@ -33,6 +33,12 @@ export interface Links {
   show(link: ShownLink): void
   /** Closes the sheet on `id`, when it shows: the page drops the link, then `onClose` hears it. */
   close(id: string): void
+  /**
+   * While held, as while the pay sheet holds a payment the person confirmed, the newest link waits
+   * unshown, and its sheet shows once released. A link's sheet over the pay sheet would close it,
+   * and closing it drops a payment still queued.
+   */
+  hold(held: boolean): void
 }
 
 /**
@@ -44,7 +50,11 @@ export function createLinks(
   showLink: (id: string) => void,
 ): Links {
   let shown: ShownLink | undefined
+  let held = false
   const listeners = new Set<() => void>()
+  const heard = () => {
+    for (const listener of listeners) listener()
+  }
   const show = (next: ShownLink | undefined) => {
     const gone = shown
     shown = next
@@ -52,11 +62,11 @@ export function createLinks(
       closeLink(gone.id)
       gone.onClose?.()
     }
-    if (next && next.id !== gone?.id) showLink(next.id)
-    for (const listener of listeners) listener()
+    if (!held && next && next.id !== gone?.id) showLink(next.id)
+    heard()
   }
   return {
-    get: () => shown,
+    get: () => (held ? undefined : shown),
     subscribe(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
@@ -64,6 +74,12 @@ export function createLinks(
     show,
     close(id) {
       if (shown?.id === id) show(undefined)
+    },
+    hold(on) {
+      if (held === on) return
+      held = on
+      if (!on && shown) showLink(shown.id)
+      heard()
     },
   }
 }

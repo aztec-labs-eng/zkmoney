@@ -102,6 +102,8 @@ interface Props {
    * without the sheet.
    */
   onWallet(): void
+  /** The person confirmed the payment, which the sheet holds until it closes. */
+  onConfirmed?(): void
 }
 
 const IDLE: TagCheck = { status: "idle" }
@@ -160,6 +162,7 @@ export function PaySheet({
   paused,
   onClose,
   onWallet: toWallet,
+  onConfirmed,
 }: Props) {
   const styles = useStyles()
   const demo = !!engine.demo
@@ -287,6 +290,7 @@ export function PaySheet({
     setFailure(undefined)
     setHeld(false)
     setWaitingSince(Date.now())
+    onConfirmed?.()
     queue.current = queuePayment(() => void send(request))
     queue.current.hear(payment, inFront)
     if (!holdsNext(payment) || request.method === "createRequestLink") return

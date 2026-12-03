@@ -49,3 +49,26 @@ test("the same paylink again keeps it open with the new callbacks", () => {
   assert.deepEqual(dropped, [])
   assert.deepEqual(read, ["a"])
 })
+
+test("a link that comes while the pay sheet holds a payment waits, then shows once it closes", () => {
+  const dropped: string[] = []
+  const read: string[] = []
+  const links = createLinks(
+    (id) => dropped.push(id),
+    (id) => read.push(id),
+  )
+  let heard = 0
+  links.subscribe(() => heard++)
+  links.hold(true)
+  links.show({ kind: "request", id: "a" })
+  assert.equal(links.get(), undefined)
+  // A newer link replaces the one that waits, as it would one that shows.
+  links.show({ kind: "paylink", id: "b" })
+  assert.equal(links.get(), undefined)
+  assert.deepEqual(dropped, ["a"])
+  assert.deepEqual(read, [])
+  links.hold(false)
+  assert.equal(links.get()?.id, "b")
+  assert.deepEqual(read, ["b"])
+  assert.equal(heard, 4)
+})
