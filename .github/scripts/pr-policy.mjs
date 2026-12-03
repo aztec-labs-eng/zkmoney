@@ -1,0 +1,375 @@
+#!/usr/bin/env node
+/**
+ * Checks a PR's title, body, size, stack, docs and the root CLAUDE.md against the team's PR rules,
+ * and writes one line per rule to the job summary. It fails the job only when ENFORCE is "true".
+ */
+
+import { execFileSync } from "node:child_process"
+import { appendFileSync } from "node:fs"
+import { posix } from "node:path"
+import { pathToFileURL } from "node:url"
+import { linear } from "./ci-linear.mjs"
+
+const MAX_BODY_WORDS = 400
+const MAX_CHANGED_LINES = 800
+const MAX_CLAUDE_MD_WORDS = 1200
+const LARGE_PR_LABEL = "large-pr"
+
+const TITLE = /^[a-z]+(\([^()]+\))?!?: \S/
+const TITLE_ISSUE = /\((ZKM-\d+)\)$/
+
+/** A rule's verdict: ok is true (pass), false (fail) or null (skipped). */
+const verdict = (rule, ok, reason) => ({ rule, ok, reason })
+
+/** Body text without fenced code, comments, inline code, images, tags and URLs. */
+function prose(markdown) {
+  return (markdown ?? "")
+    .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/<picture>[\s\S]*?<\/picture>/gi, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\]\([^)]*\)/g, "]")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\bhttps?:\/\/\S+/g, " ")
+}
+
+/** Words of prose: whitespace-separated tokens holding a letter or digit. */
+export const proseWords = (markdown) =>
+  prose(markdown)
+    .split(/\s+/)
+    .filter((token) => /[\p{L}\p{N}]/u.test(token)).length
+
+/** Whether text shows an image other than a badge. */
+function hasImage(markdown) {
+  const text = (markdown ?? "").replace(/<!--[\s\S]*?-->/g, "")
+  const sources = [
+    ...[...text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)].map((m) => m[1]),
+    ...[...text.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)]
+      .filter((m) => !/\balt="Open in /i.test(m[0]))
+      .map((m) => m[1]),
+  ]
+  return sources.some((src) => !/img\.shields\.io|\/badges?\//.test(src))
+}
+
+/** The issue a conventional title ends with, or the reasons the title breaks the rule. */
+function titleRule(title) {
+  const problems = []
+  if (!TITLE.test(title)) problems.push("is not `type(scope): subject`")
+  const issue = title.trim().match(TITLE_ISSUE)?.[1]
+  if (!issue) problems.push("does not end with `(ZKM-n)`")
+  return { issue, problems }
+}
+
+/** Reasons the body breaks the rule. */
+function bodyRule(body) {
+  const text = body ?? ""
+  const problems = []
+  const missing = ["Motivation", "Approach", "Changes"].filter(
+    (h) => !new RegExp(`^##[ \\t]+${h}[ \\t]*$`, "im").test(text),
+  )
+  if (missing.length) problems.push(`lacks ${missing.map((h) => `## ${h}`).join(", ")}`)
+  if (!hasImage(text)) problems.push("has no image")
+  const words = proseWords(text)
+  if (words > MAX_BODY_WORDS) problems.push(`has ${words} words of prose (max ${MAX_BODY_WORDS})`)
+  if (/^#+[ \t]*Required before merging/im.test(text))
+    problems.push("has a Required before merging section")
+  if (/\bGenerated with \[|alt="Open in |!\[Open in /i.test(text))
+    problems.push("has a tool footer")
+  return problems
+}
+
+/** Whether a changed file is a lockfile or generated output, which the size rule does not count. */
+const isGenerated = (path) =>
+  /(^|\/)(pnpm-lock\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?|[^/]+\.lock)$/.test(path) ||
+  /^packages\/contracts\/(src\/artifacts|pinned)\//.test(path) ||
+  /(^|\/)__snapshots__\/|\.snap$/.test(path) ||
+  /(^|\/)dist\//.test(path) ||
+  path.startsWith("vendor/")
+
+/** Changed lines, not counting generated files. */
+const changedLines = (files) =>
+  files
+    .filter((f) => !isGenerated(f.filename))
+    .reduce((sum, f) => sum + f.additions + f.deletions, 0)
+
+const ALLOWED_MD = /^(docs|\.claude\/skills|\.labsbox|\.design-sync)\//
+
+/** The Markdown files a PR adds outside the places docs belong. */
+const misplacedDocs = (files, tree) =>
+  files
+    .filter((f) => ["added", "renamed", "copied"].includes(f.status) && f.filename.endsWith(".md"))
+    .map((f) => f.filename)
+    .filter(
+      (p) =>
+        !ALLOWED_MD.test(p) &&
+        !(
+          posix.basename(p) === "README.md" &&
+          tree.has(posix.join(posix.dirname(p), "package.json"))
+        ),
+    )
+
+const outsideFences = (markdown) => markdown.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "")
+
+/** Relative link targets in Markdown, without anchors or queries. */
+function relativeLinks(markdown) {
+  const text = outsideFences(markdown)
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/`[^`\n]*`/g, "")
+  const targets = [
+    ...[...text.matchAll(/\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)].map((m) => m[1]),
+    ...[...text.matchAll(/^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/gm)].map((m) => m[1]),
+  ]
+  // A root-absolute target can be a site route, as in desktop-download-web's content.
+  return targets
+    .filter((t) => !/^([a-z][a-z0-9+.-]*:|#|\/)/i.test(t))
+    .map((t) => t.replace(/[#?].*$/, ""))
+    .filter(Boolean)
+}
+
+/** Whether a link target, relative to the file at `from`, names something in tree. */
+function resolves(tree, from, target) {
+  let decoded = target
+  try {
+    decoded = decodeURIComponent(target)
+  } catch {}
+  const path = posix.normalize(posix.join(posix.dirname(from), decoded)).replace(/\/$/, "")
+  return path === "." || (!path.startsWith("..") && tree.has(path))
+}
+
+/** `file: target` for each relative link in a Markdown file that names nothing in tree. */
+const brokenLinks = (file, markdown, tree) =>
+  [...new Set(relativeLinks(markdown))]
+    .filter((t) => !resolves(tree, file, t))
+    .map((t) => `${file}: ${t}`)
+
+/** Reasons the base breaks the stack rule. */
+function stackRule({ base, stack, baseHasOpenPr }) {
+  if (base === "main") return []
+  const problems = []
+  if (!baseHasOpenPr) problems.push(`no open PR has the base \`${base}\` as its head`)
+  if (!stack) problems.push("the PR is not part of a `gh stack`")
+  return problems
+}
+
+/** Whitespace-separated words, as `wc -w` counts them. */
+const words = (text) => text.split(/\s+/).filter(Boolean).length
+
+/** The verdicts for a PR, given everything read about it. */
+export function evaluate(facts) {
+  const { pr, files, tree, markdown, claudeMd, parent, duplicates, baseHasOpenPr } = facts
+  const rows = []
+
+  const { issue, problems: titleProblems } = titleRule(pr.title)
+  rows.push(verdict("title", !titleProblems.length, titleProblems.join("; ") || pr.title))
+  if (!issue)
+    rows.push(
+      verdict("linear parent", null, "no issue in the title"),
+      verdict("unique issue", null, "no issue in the title"),
+    )
+  else {
+    if (parent === undefined)
+      rows.push(verdict("linear parent", null, "Linear secrets absent or Linear unreachable"))
+    else if (parent === null)
+      rows.push(verdict("linear parent", false, `${issue} has no parent issue in Linear`))
+    else rows.push(verdict("linear parent", true, `${issue} is under ${parent}`))
+    if (duplicates === undefined) rows.push(verdict("unique issue", null, "search failed"))
+    else
+      rows.push(
+        verdict(
+          "unique issue",
+          !duplicates.length,
+          duplicates.length
+            ? `${issue} is also in ${duplicates.map((n) => `#${n}`).join(", ")}`
+            : `no other PR names ${issue}`,
+        ),
+      )
+  }
+
+  const bodyProblems = bodyRule(pr.body)
+  rows.push(
+    verdict(
+      "body",
+      !bodyProblems.length,
+      bodyProblems.join("; ") || `${proseWords(pr.body)} words`,
+    ),
+  )
+
+  // GitHub refuses the file list of a very large diff, so the size then counts every line.
+  const lines = files ? changedLines(files) : pr.additions + pr.deletions
+  const large = pr.labels.some((l) => l.name === LARGE_PR_LABEL)
+  rows.push(
+    verdict(
+      "size",
+      lines <= MAX_CHANGED_LINES || large,
+      `${lines} changed lines ${files ? "without generated files" : "in all files"}` +
+        (lines > MAX_CHANGED_LINES
+          ? large
+            ? `, \`${LARGE_PR_LABEL}\` label`
+            : ` (max ${MAX_CHANGED_LINES})`
+          : ""),
+    ),
+  )
+
+  const stackProblems = stackRule({ base: pr.base.ref, stack: pr.stack, baseHasOpenPr })
+  rows.push(
+    verdict("stack", !stackProblems.length, stackProblems.join("; ") || `base ${pr.base.ref}`),
+  )
+
+  if (!files) rows.push(verdict("docs", null, "GitHub did not list the changed files"))
+  else {
+    const misplaced = misplacedDocs(files, tree)
+    const broken = Object.entries(markdown).flatMap(([file, text]) => brokenLinks(file, text, tree))
+    const docProblems = [
+      ...misplaced.map((p) => `${p} is outside docs/ and package READMEs`),
+      ...broken.map((b) => `${b} does not resolve`),
+    ]
+    rows.push(
+      verdict(
+        "docs",
+        !docProblems.length,
+        docProblems.join("; ") || `${Object.keys(markdown).length} changed Markdown files`,
+      ),
+    )
+  }
+
+  const claudeWords = words(claudeMd)
+  rows.push(
+    verdict(
+      "CLAUDE.md size",
+      claudeWords <= MAX_CLAUDE_MD_WORDS,
+      `${claudeWords} words (max ${MAX_CLAUDE_MD_WORDS})`,
+    ),
+  )
+  return rows
+}
+
+const gh = (...args) =>
+  execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 256 << 20 })
+const ghJson = (...args) => JSON.parse(gh(...args))
+const ghLines = (...args) =>
+  gh("--paginate", ...args)
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+
+/** The text of a file at a commit, or undefined when it is absent. */
+function fileAt(repo, sha, path) {
+  try {
+    return gh(
+      "-H",
+      "Accept: application/vnd.github.raw",
+      `repos/${repo}/contents/${encodeURI(path)}?ref=${sha}`,
+    )
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The Linear parent of an issue: its identifier, null when the issue has none or does not exist,
+ * undefined when Linear cannot be read.
+ */
+async function linearParent(env, issue) {
+  if (!env.LINEAR_CLIENT_ID || !env.LINEAR_CLIENT_SECRET) return undefined
+  try {
+    const data = await linear(env)(
+      "query($id: String!) { issue(id: $id) { parent { identifier } } }",
+      { id: issue },
+    )
+    return data.issue?.parent?.identifier ?? null
+  } catch (error) {
+    if (/not found/i.test(error.message)) return null
+    console.error(`pr-policy: Linear read failed: ${error}`)
+    return undefined
+  }
+}
+
+/** Other open or merged PRs whose title names issue. */
+function duplicatePrs(repo, number, issue) {
+  try {
+    const items = ghJson(
+      "-X",
+      "GET",
+      "search/issues",
+      "-f",
+      `q=repo:${repo} is:pr in:title "${issue}"`,
+      "-f",
+      "per_page=100",
+    ).items
+    return items
+      .filter(
+        (i) =>
+          i.number !== number &&
+          new RegExp(`\\b${issue}\\b(?!\\d)`).test(i.title) &&
+          (i.state === "open" || i.pull_request?.merged_at),
+      )
+      .map((i) => i.number)
+  } catch (error) {
+    console.error(`pr-policy: duplicate search failed: ${error.stderr ?? error}`)
+    return undefined
+  }
+}
+
+/** Reads what the rules need about a PR from GitHub and Linear. */
+export async function gather(repo, number, env) {
+  const pr = ghJson(`repos/${repo}/pulls/${number}`)
+  const sha = pr.head.sha
+  let files = null
+  try {
+    files = ghLines(
+      "--jq",
+      ".[] | {filename, status, additions, deletions}",
+      `repos/${repo}/pulls/${number}/files?per_page=100`,
+    )
+  } catch (error) {
+    console.error(`pr-policy: no file list: ${error.stderr ?? error}`)
+  }
+  const tree = new Set(
+    ghJson(`repos/${repo}/git/trees/${sha}?recursive=1`).tree.map((entry) => entry.path),
+  )
+  const markdown = Object.fromEntries(
+    (files ?? [])
+      .filter((f) => f.status !== "removed" && f.filename.endsWith(".md"))
+      .map((f) => [f.filename, fileAt(repo, sha, f.filename) ?? ""]),
+  )
+  const issue = titleRule(pr.title).issue
+  const owner = repo.split("/")[0]
+  return {
+    pr,
+    files,
+    tree,
+    markdown,
+    claudeMd: fileAt(repo, sha, "CLAUDE.md") ?? "",
+    parent: issue ? await linearParent(env, issue) : undefined,
+    duplicates: issue ? duplicatePrs(repo, pr.number, issue) : undefined,
+    baseHasOpenPr:
+      pr.base.ref === "main" ||
+      ghJson(`repos/${repo}/pulls?state=open&head=${owner}:${encodeURIComponent(pr.base.ref)}`)
+        .length > 0,
+  }
+}
+
+const MARK = { true: "pass", false: "FAIL", null: "skip" }
+
+/** The job summary: one table row per rule. */
+const summary = (number, rows, enforce) =>
+  [
+    `### pr-policy for #${number}${enforce ? "" : " (report-only)"}`,
+    "",
+    "| Rule | Verdict | Reason |",
+    "| --- | --- | --- |",
+    ...rows.map((r) => `| ${r.rule} | ${MARK[r.ok]} | ${r.reason.replaceAll("|", "\\|")} |`),
+    "",
+  ].join("\n")
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env
+  const enforce = env.ENFORCE === "true"
+  const number = Number(env.PR_NUMBER)
+  const rows = evaluate(await gather(env.GITHUB_REPOSITORY, number, env))
+  const text = summary(number, rows, enforce)
+  console.log(text)
+  if (env.GITHUB_STEP_SUMMARY) appendFileSync(env.GITHUB_STEP_SUMMARY, text)
+  if (enforce && rows.some((r) => r.ok === false)) process.exit(1)
+}
