@@ -667,11 +667,11 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({}), undefined)
 })
 
-test("a payment waiting on a paylink's claim or cancel goes once that fails, which took nothing", () => {
+test("a payment waiting on a paylink's claim or cancel holds when it fails, so Wallet keeps that failure", () => {
   for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
     const { queue, asked } = confirmed()
     queue.hear({ ...at("proving"), kind }, true)
-    assert.equal(queue.hear({ ...failed("proving"), kind }, true), false, kind)
-    assert.equal(asked(), 1, kind)
+    assert.equal(queue.hear({ ...failed("proving"), kind }, true), true, kind)
+    assert.equal(asked(), 0, kind)
   }
 })
