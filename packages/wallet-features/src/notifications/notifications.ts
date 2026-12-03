@@ -93,6 +93,7 @@ export function bellRows(
   }
   return {
     get: shown.get,
+    // eslint-disable-next-line local/listener-set -- ZKM-2317
     subscribe(listener) {
       const off = shown.subscribe(listener)
       if (watchers++ === 0) {

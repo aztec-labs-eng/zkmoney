@@ -225,6 +225,7 @@ type PasskeyRequestListener = (active: boolean, kept: boolean) => void
  * it settles. Called synchronously, so a listener can change the page before the request is seen.
  */
 export function onPasskeyRequest(listener: PasskeyRequestListener): () => void {
+  // eslint-disable-next-line local/listener-set -- ZKM-2317
   const listeners = (tabSlot().listeners ??= new Set())
   listeners.add(listener)
   return () => listeners.delete(listener)
