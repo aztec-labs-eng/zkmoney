@@ -9,7 +9,9 @@ import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
+import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
+import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
 import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
@@ -50,6 +52,12 @@ if (WalletEngine.describeWork)
 // only the phone's settings change (src/logic/payment/showingWork.ts).
 const showingWork = followShowingWork(WalletEngine, AppState)
 
+// Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
+followClaims(engine.store("linkClaim"), engine.payment, links)
+
+// The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts).
+const sends = followSends(engine.payment)
+
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
 // Storybook keeps the flat page that its story backgrounds are drawn for.
@@ -80,6 +88,7 @@ function App() {
         engine={demo?.engine ?? engine}
         links={links}
         openedLinks={openedLinks}
+        sends={demo?.sends ?? sends}
         appearance={demo?.appearance ?? appearance}
         app={app}
         testPasskey={testPasskey}
