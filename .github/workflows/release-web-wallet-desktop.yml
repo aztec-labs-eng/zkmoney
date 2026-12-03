@@ -267,16 +267,20 @@ jobs:
         shell: bash
         working-directory: packages/web-wallet-desktop
     steps:
+      # Package the standalone npm launcher without the root pnpm workspace manifests.
+      # Otherwise electron-builder re-detects pnpm at the workspace root and ignores its npm install.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /packages/web-wallet-desktop/
+            /.nvmrc
+          sparse-checkout-cone-mode: false
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
 
-      # --workspaces=false: the repo root declares npm workspaces over
-      # packages/*, and npm would otherwise climb to it and choke on
-      # workspace:* deps (see the package README).
       - name: Install launcher dependencies
         run: npm ci --workspaces=false
 
