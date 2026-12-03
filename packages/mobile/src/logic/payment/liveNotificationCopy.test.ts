@@ -1,6 +1,7 @@
+import type { EngineContacts } from "@obsidion/mobile-engine/protocol"
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { EngineStore } from "../engineClient/engineClient.ts"
+import { held } from "../engineClient/heldStore.ts"
 import { followLiveNotificationCopy, liveNotificationCopy } from "./liveNotificationCopy.ts"
 import type { EnginePayment } from "./payment.ts"
 
@@ -21,23 +22,6 @@ const MINED = at("settled", { txHash: HASH, inBlock: true })
 const GAVE_UP = at("settled", { txHash: HASH, inBlock: false })
 const failed = (during: string, about: object = SEND) =>
   at("failed", { during, failure: { code: "tx.failed" } }, about)
-
-/** A Store the test sets, as the client's are. */
-function held<T>(value: T) {
-  const listeners = new Set<() => void>()
-  const store: EngineStore<T> & { set(next: T): void } = {
-    get: () => value,
-    subscribe(listener) {
-      listeners.add(listener)
-      return () => void listeners.delete(listener)
-    },
-    set(next) {
-      value = next
-      for (const listener of listeners) listener()
-    },
-  }
-  return store
-}
 
 test("the Live Activity names a send's or a withdrawal's amount and payee, other work alone, and the step", () => {
   const cases: [EnginePayment, string, string, number][] = [
@@ -85,6 +69,14 @@ test("the Live Activity names a send's or a withdrawal's amount and payee, other
     )
 })
 
+test("the Live Activity names a withdrawal's saved wallet, as Wallet's card does", () => {
+  const savings = [{ address: WITHDRAW.address.toUpperCase().replace("0X", "0x"), name: "Savings" }]
+  assert.equal(
+    liveNotificationCopy(at("proving", {}, WITHDRAW), savings)?.title,
+    "Withdrawing $25.00 to Savings",
+  )
+})
+
 test("the Live Activity hears the payment sent once the node has it, or failed where it failed", () => {
   assert.equal(liveNotificationCopy(undefined), undefined)
   for (const payment of [SENT, MINED, GAVE_UP])
@@ -114,7 +106,8 @@ test("the Live Activity hears the payment sent once the node has it, or failed w
 test("the Live Activity hears each new step once, the outcome once, and null once the payment goes", () => {
   const payment = held<EnginePayment | undefined>(undefined)
   const told: unknown[] = []
-  const stop = followLiveNotificationCopy(payment, (words) =>
+  const contacts = held<EngineContacts | undefined>(undefined)
+  const stop = followLiveNotificationCopy(payment, contacts, (words) =>
     told.push(words ? words.outcome ?? words.subtitle : null),
   )
   assert.deepEqual(told, [])

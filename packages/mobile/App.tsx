@@ -39,7 +39,7 @@ if (paymentActivity) {
   WalletEngine.addListener("onWorkEnded", ({ sent }) => paymentActivity.ended(sent))
 }
 if (WalletEngine.describeWork)
-  followLiveNotificationCopy(engine.payment, (words) => {
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
     WalletEngine.describeWork?.(words)
     paymentActivity?.describe(words)
   })
