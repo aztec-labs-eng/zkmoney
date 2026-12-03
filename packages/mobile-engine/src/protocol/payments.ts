@@ -73,7 +73,10 @@ export interface PaymentRun {
   tag?: string
   /** The contact's request a send pays, so Try again pays that request again. */
   requestId?: string
-  /** The account the request link a send pays was made for, so Try again checks it again. */
+  /**
+   * The account the request link a send pays was made for, so Try again checks it again. A send
+   * that paid a request, rebuilt from an earlier page's Operation, carries the address it paid.
+   */
   requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string

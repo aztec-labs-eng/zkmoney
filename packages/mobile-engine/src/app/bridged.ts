@@ -116,22 +116,25 @@ const WORK: Record<string, BusyWork> = {
 
 /**
  * What an Operation the page's payments recorded pays: a send's transfer and a claim's or a cancel's
- * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it.
+ * payout name it, a paylink's link record holds its amount, and a withdrawal's record holds it. A
+ * send that paid a request pins the account it paid, so Try again pays that account or nothing.
  */
 async function paidBy(
   session: Pick<CreateLinkSession, "paylinks"> & Pick<WithdrawSession, "withdrawals">,
   op: OperationRecord,
-): Promise<Pick<PaymentRun, "amount" | "tag" | "requestId" | "url" | "address"> | undefined> {
+): Promise<
+  Pick<PaymentRun, "amount" | "tag" | "requestId" | "requesterPin" | "url" | "address"> | undefined
+> {
   if (op.flow === "withdraw") {
     const record = (await session.withdrawals.all()).find((r) => r.operationId === op.operationId)
     return record && { amount: record.amount, address: record.recipient }
   }
   if (op.kind === "send") {
-    const { amountAtomic, token, toTag, requestId } = op.payload
+    const { amountAtomic, token, to, toTag, requestId } = op.payload
     return {
       amount: formatUnits(BigInt(amountAtomic), token.decimals),
       ...(toTag && { tag: toTag }),
-      ...(requestId && { requestId }),
+      ...(requestId && { requestId, requesterPin: to }),
     }
   }
   if (op.kind === "paylink-claim" || op.kind === "paylink-refund") {
