@@ -2,8 +2,6 @@
 export const copy = {
   title: "Request from @{tag}",
   submit: "Request",
-  /** Proposed, as Send's "Send {amount}". */
   submitAmount: "Request {amount}",
-  /** Proposed: under the wait's "Sending request…", as Send's "Sending {amount} to @tag". */
   requesting: "Requesting {amount} from @{tag}",
 }

@@ -45,7 +45,6 @@ export const copy = {
       passkey: "Confirm with your passkey",
       proving: "Proving privately…",
       sending: "Sending to the network…",
-      /** Proposed, the web wallet's words: while a request to a contact goes. */
       requesting: "Sending request…",
     },
     /** After 20 s of Preparing, `{time}` as `0:23`, as it shows and as VoiceOver reads it. */
