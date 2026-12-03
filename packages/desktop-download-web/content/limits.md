@@ -22,7 +22,7 @@ transactions. zk.money checks deposits, payments and withdrawals against the lim
 an amount over it before anything is signed.
 
 Withdrawals and refunds from the previous zk.money version, on Aztec v5, keep that version's cap
-of **$2,500** per transaction. Its portal contract fixes that cap.
+of about **$2,500** per transaction. The limit is hardcoded into the portal contracts. (The exact limit is 2,583 DAI or sUSDS.)
 
 Deposits also share one limit of **$100,000 per day, across all users**. Every deposit
 draws from the same bucket, and it fills again as time passes. There is no daily reset, and no
@@ -36,10 +36,10 @@ The caps exist for two reasons. They hold down the loss in the failure described
 
 ## What it costs
 
-**The tag.** Claiming a tag costs $5, and you'll pay $0.60 in fees to cover registration. The
-total of $5.60 comes out of your first deposit. You can waive the $5 tag fee in the sign-up flow if
-you're eligible; see [Get started](/docs/get-started). If your tag claim fee is waived, you'll pay
-$0.60 in fees in your first deposit.
+**The tag.** Claiming a tag you choose costs $3.75, and you'll pay $0.50 in fees to cover
+registration. The total of $4.25 comes out of your first deposit. You can waive the $3.75 tag fee
+in the sign-up flow if you're eligible; see [Get started](/docs/get-started). If your tag claim fee
+is waived, you'll pay $0.50 in fees in your first deposit.
 
 **Deposits.** A deposit costs $0.40. Of that, $0.25 goes to the relayers who move your deposit into
 zk.money, to cover their Ethereum network fee, and $0.15 tops up the fee-paying contract.
