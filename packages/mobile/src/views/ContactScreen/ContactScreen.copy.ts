@@ -1,4 +1,4 @@
-/** `{name}` is how the page names the contact, `{tag}` their tag, and `{amount}` dollars. */
+/** `{name}` is how the page names the contact, and `{tag}` their tag. */
 export const copy = {
   back: "Back",
   /** The ⋯ that opens Rename contact and Delete contact, as VoiceOver and TalkBack name it. */
@@ -15,18 +15,8 @@ export const copy = {
     aliasTaken: "Another contact already has this name.",
   },
   empty: { title: "No transactions yet", body: "Send or request money" },
-  requestForm: {
-    title: "Request from @{tag}",
-    amount: "Amount",
-    note: "Message",
-    notePlaceholder: "Add a message (optional)",
-    currency: "USD",
-    cancel: "Cancel",
-    sending: "Sending…",
-    amountProblem: { number: "Enter a number", places: "Use up to 2 decimal places" },
-    /** Under a disabled Request, as Receive says it. */
-    noTag: "Requests need a @tag, and this passkey carries none.",
-  },
+  /** Under a disabled Request, as Receive says it. */
+  noTag: "Requests need a @tag, and this passkey carries none.",
   renameForm: {
     placeholder: "Contact name",
     blankTag: "Leave blank to show @{tag} instead.",
