@@ -4,8 +4,8 @@ import type {
   EngineFailure,
   EngineL1Wallet,
 } from "@obsidion/mobile-engine/protocol"
-import { useEffect, useReducer } from "react"
-import { AccessibilityInfo } from "react-native"
+import { useEffect, useReducer, useState } from "react"
+import { AccessibilityInfo, AppState } from "react-native"
 import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
@@ -58,7 +58,9 @@ export function PaymentNotice({
   onRetry,
   workPace,
 }: Props) {
-  const filling = workPace && payment?.step === "proving" && !paused
+  const proving = payment?.step === "proving" ? payment.since : undefined
+  const left = useLeftDuring(proving)
+  const filling = workPace && payment?.step === "proving" && !paused && !left
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined, !!filling)
   return (
     <>
@@ -165,6 +167,22 @@ function wordsOf(
     case "dropped":
       return { title: fill(link ? copy.droppedLink : copy.dropped, values), body: copy.droppedBody }
   }
+}
+
+/**
+ * Whether the app went to the background during the step that began at `since`: the ring's times
+ * are the phone's in front, so it no longer says how far the step has come.
+ */
+function useLeftDuring(since: number | undefined) {
+  const [left, setLeft] = useState<number>()
+  useEffect(() => {
+    if (since === undefined) return
+    const { remove } = AppState.addEventListener("change", (state) => {
+      if (state === "background") setLeft(since)
+    })
+    return remove
+  }, [since])
+  return since !== undefined && left === since
 }
 
 /** The time, drawn again at `until`, when what shows depends on it, and each second while `ticking`. */

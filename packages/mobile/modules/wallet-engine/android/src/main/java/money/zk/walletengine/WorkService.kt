@@ -303,7 +303,6 @@ class WorkService : Service() {
     Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
     // Nothing updates the payment's words once the service goes, so they say to open the app.
     words?.let { left -> left.stalled?.let { aside(this, left, it, AMBER, barOf(left), null) } }
-    forget()
     stopSelf()
     timedOut()
   }

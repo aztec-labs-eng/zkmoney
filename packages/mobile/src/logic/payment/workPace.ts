@@ -49,13 +49,18 @@ export const LONGEST_S = 300
  */
 export const PROGRESS = process.env.EXPO_PUBLIC_PAYMENT_PROGRESS === "true"
 
+/** Where the ring stops while the payment runs, so it never reads as done before it is. */
+const MOST = 0.95
+
 /**
  * How far a payment whose steps began at `since` has come at `now`, from 0 to 1, from their times
- * in front: 90% by then, as iOS's bar creeps (`BackgroundTask.swift`), and ever slower after, so
- * it never shows full while the payment runs.
+ * in front: 90% by then, as iOS's bar creeps (`BackgroundTask.swift`), then ever slower, up to 95%.
  */
 export const progressOf = (pace: readonly StepPace[], since: number, now: number) =>
-  1 - 0.1 ** ((now - since) / 1000 / pace.reduce((sum, step) => sum + step.front, 0))
+  Math.min(
+    MOST,
+    1 - 0.1 ** ((now - since) / 1000 / pace.reduce((sum, step) => sum + step.front, 0)),
+  )
 
 /**
  * A step's time before this phone has one: about twice what an iPhone 17 Pro took on 2026-12-03 in
@@ -116,8 +121,8 @@ export interface WorkTiming {
 
 /**
  * Times each step of the payment the Live Activity describes, from its words, and records it in
- * `pace` once the next step starts, or once the payment was sent. A failed payment's step teaches
- * nothing.
+ * `pace` once the next step starts, or once the payment was sent. A step that fails teaches nothing;
+ * a step that finished before it keeps what it taught, since its time was the phone's all the same.
  */
 export function followWorkPace(pace: WorkPace, front: AppFront, now = Date.now): WorkTiming {
   let away = false

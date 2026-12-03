@@ -105,7 +105,7 @@ test("the payment's steps are timed from its words, where the app was, and its p
   assert.deepEqual(sending, fresh[1], "sending moved from front to away, so it teaches no time")
 })
 
-test("a failed payment teaches nothing", () => {
+test("a payment that fails while proving teaches nothing", () => {
   let now = 0
   const pace = createWorkPace(native())
   const timing = followWorkPace(pace, front(), () => now)
@@ -123,7 +123,11 @@ test("the progress is 90% by the steps' times in front and never full while the 
   assert.equal(progressOf(pace, 0, 0), 0)
   assert.ok(Math.abs(progressOf(pace, 0, 12_000) - 0.9) < 1e-9)
   assert.ok(progressOf(pace, 0, 6_000) < progressOf(pace, 0, 12_000))
-  assert.ok(progressOf(pace, 0, 60_000) < 1)
+  assert.ok(
+    Math.round(progressOf(pace, 0, 60_000) * 100) < 100,
+    "it never reads as done, even rounded",
+  )
+  assert.ok(progressOf(pace, 0, 600_000) < 1)
 })
 
 test("steps are timed by the payment's clock, from each step's last beat, so the passkey teaches nothing", () => {
@@ -137,4 +141,16 @@ test("steps are timed by the payment's clock, from each step's last beat, so the
   const usual = createWorkPace(native()).estimate("send", 2)
   assert.equal(proving.front, usual[0].front + (6 - usual[0].front) * 0.3)
   assert.equal(sending.front, usual[1].front + (0.5 - usual[1].front) * 0.3)
+})
+
+test("a payment that fails while sending keeps what its proving taught", () => {
+  const pace = createWorkPace(native())
+  const timing = followWorkPace(pace, front(), () => 0)
+  timing.saw(words(0), 0)
+  timing.saw(words(1), 6_000)
+  timing.saw(words(1, { outcome: "failed", subtitle: "Failed" }), 7_000)
+  const [proving, sending] = pace.estimate("send", 2)
+  const usual = createWorkPace(native()).estimate("send", 2)
+  assert.equal(proving.front, usual[0].front + (6 - usual[0].front) * 0.3)
+  assert.deepEqual(sending, usual[1])
 })
