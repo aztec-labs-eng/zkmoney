@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest"
 import {
   deriveNotifications,
   memoryStore,
+  type ContactDirectory,
+  type ContactRow,
   type FeedBase,
   type Milestones,
   type OperationRecord,
@@ -28,6 +30,7 @@ async function sourcesOf(
   rotationsFailed = false,
   ops: OperationRecord[] = [],
   requestsLoaded = true,
+  contacts: ContactDirectory = { contacts: [], hydrated: true, failed: false },
 ) {
   const feed = {
     oldVersionWithdrawals: [],
@@ -59,6 +62,7 @@ async function sourcesOf(
     memoryStore<string | undefined>(undefined).readonly,
     memoryStore<PreviousMove | undefined | "unread">(previousMove).readonly,
     { view: memoryStore([]).readonly, loaded: memoryStore(requestsLoaded).readonly },
+    memoryStore(contacts).readonly,
   )
   sources.subscribe(() => {})
   await Promise.resolve()
@@ -86,6 +90,26 @@ describe("the bell's sources", () => {
 
   it("are not loaded while the requests are unread, so a share already owed never rings as new", async () => {
     expect((await sourcesOf([], MOVING, false, [], false)).loaded).toBe(false)
+  })
+
+  it("name the contacts the user added once they are read, and none before or after a failed read", async () => {
+    const row = (tag: string, autoAdded?: true): ContactRow => ({
+      id: tag,
+      tag,
+      name: tag,
+      address: "0x01",
+      addressKind: "aztec-l2",
+      ...(autoAdded && { autoAdded }),
+    })
+    const read = (hydrated: boolean, failed: boolean) =>
+      sourcesOf([], MOVING, false, [], true, {
+        contacts: [row("Honk"), row("passerby", true)],
+        hydrated,
+        failed,
+      })
+    expect(await read(true, false)).toMatchObject({ loaded: true, contactTags: new Set(["honk"]) })
+    expect(await read(false, false)).toMatchObject({ loaded: false, contactTags: new Set() })
+    expect(await read(true, true)).toMatchObject({ loaded: true, contactTags: new Set() })
   })
 
   it("are loaded when a saved backup add cannot be read, and list no backup add", async () => {

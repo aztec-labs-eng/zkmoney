@@ -113,6 +113,7 @@ const sources = (over: Partial<NotificationSources> = {}): NotificationSources =
   processing: new Map(),
   registrations: [],
   requests: [],
+  contactTags: new Set(),
   operations: { ended: [], running: [], records: [] },
   loaded: true,
   ...over,
@@ -424,8 +425,9 @@ describe("split share entries", () => {
     share({ id: "0xC2", direction: "outgoing" }),
     share({ id: "0xC3", status: "declined" }),
   ]
+  const contactTags = new Set(["honk"])
   const listed = (request: PaymentRequest) =>
-    deriveNotifications(sources({ requests: [request, ...others] }), new Map(), NOW)
+    deriveNotifications(sources({ requests: [request, ...others], contactTags }), new Map(), NOW)
 
   it("lists a share it was tagged in while owed and once paid under one id, and no other request", () => {
     const owed = listed(share())
@@ -436,10 +438,15 @@ describe("split share entries", () => {
     expect(paid[0]!.about).toEqual({ kind: "splitShare", request: share({ status: "fulfilled" }) })
   })
 
+  it("lists a contact's share, whatever its tag's case, and none from anyone else", () => {
+    expect(listed(share({ contactTag: "Honk" }))).toHaveLength(1)
+    expect(listed(share({ contactTag: "stranger" }))).toEqual([])
+  })
+
   it("never waits on a share first listed paid after the window, and waits on an owed one", () => {
     const createdAt = NOW - NOTIFICATION_WINDOW_MS - HOUR
     const stamped = (request: PaymentRequest) =>
-      notificationsStamped(sources({ requests: [request] }), new Map(), new Map(), NOW)
+      notificationsStamped(sources({ requests: [request], contactTags }), new Map(), new Map(), NOW)
     expect(stamped(share({ status: "fulfilled", createdAt }))).toBe(true)
     expect(stamped(share({ createdAt }))).toBe(false)
   })

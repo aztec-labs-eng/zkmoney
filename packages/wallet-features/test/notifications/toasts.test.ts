@@ -170,6 +170,7 @@ describe("the bell's starting list beside an upgrade waiting on its price", () =
     processing: new Map(),
     registrations: [],
     requests: [],
+    contactTags: new Set(),
     operations: { ended: [], running: [], records: [] },
     loaded: true,
   })

@@ -28,6 +28,7 @@ const SOURCES: NotificationSources = {
   processing: new Map(),
   registrations: [],
   requests: [],
+  contactTags: new Set(),
   operations: { ended: [], running: [], records: [] },
   loaded: true,
 }

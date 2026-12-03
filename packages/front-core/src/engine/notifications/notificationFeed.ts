@@ -46,6 +46,7 @@ import {
   type Stampable,
 } from "./notifications"
 import { isMoveFromPrevious, isReceiveAtPrevious } from "../feed/feedRules"
+import { isFromNonContact } from "../feed/activityFeed"
 import { task, type Task } from "../runtime/runtime"
 import { derived, type ReadonlyStore } from "../store/store"
 
@@ -137,6 +138,11 @@ export interface NotificationSources extends BridgeSources {
   bridgeIns: Loaded<BridgeInRecord>
   /** The account's requests: the bell lists the split shares it was tagged in. */
   requests: readonly PaymentRequest[]
+  /**
+   * Lowercased tags of the contacts the user added: the bell lists only the shares they sent, and a
+   * share from anyone else waits in the inbox for requests from people outside the contacts.
+   */
+  contactTags: ReadonlySet<string>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
   /**
@@ -381,13 +387,14 @@ function bridgeInEntries(sources: NotificationSources): DerivedNotification[] {
 }
 
 /**
- * One entry per share of someone's split this account was tagged in, under one id while it is owed
- * and once it is paid. A share first listed paid after the window, as a restored device reads one,
- * never rings.
+ * One entry per share of a contact's split this account was tagged in, under one id while it is
+ * owed and once it is paid. A share first listed paid after the window, as a restored device reads
+ * one, never rings.
  */
 function splitShareEntries(sources: NotificationSources): DerivedNotification[] {
   return sources.requests.flatMap((request): DerivedNotification[] => {
     if (request.direction !== "incoming" || !request.splitShare) return []
+    if (isFromNonContact(request, sources.contactTags)) return []
     if (request.status !== "pending" && request.status !== "fulfilled") return []
     const paid = request.status === "fulfilled"
     return [

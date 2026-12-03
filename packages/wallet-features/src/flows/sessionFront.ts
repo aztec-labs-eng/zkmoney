@@ -14,6 +14,7 @@ import {
   bridgeInTracker,
   createCatchUp,
   createRequests,
+  selectContactDirectory,
   createTagForwardResolver,
   createXmtpCatchUp,
   backupAddEndingReports,
@@ -52,6 +53,7 @@ import {
   savingsLookup,
   sipaBroadcasts,
   type BalanceStore,
+  type ContactDirectory,
   type Contacts,
   type Loaded,
   type MoveRail,
@@ -203,6 +205,12 @@ const NO_HISTORY: ReadonlyStore<AccountHistory> = memoryStore<AccountHistory>({
   kind: "none",
 }).readonly
 
+const NO_CONTACTS: ReadonlyStore<ContactDirectory> = memoryStore<ContactDirectory>({
+  contacts: [],
+  hydrated: true,
+  failed: false,
+}).readonly
+
 const NO_RAILS: ReadonlyStore<ReadonlySet<MoveRail>> = memoryStore<ReadonlySet<MoveRail>>(
   new Set(),
 ).readonly
@@ -291,6 +299,7 @@ function views(
     session.savedPreviousAccount.address,
     derived([history], previousMoveOf),
     requests,
+    session.contacts ? derived([session.contacts.view], selectContactDirectory) : NO_CONTACTS,
   )
   // Home: the window, with every pending row and request payment.
   const homeRows = mergedRows([transfers.view, reads.pending, reads.paying, reads.transfers])
