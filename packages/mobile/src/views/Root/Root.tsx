@@ -16,6 +16,7 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
+import type { WorkPace } from "../../logic/payment/workPace"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
@@ -94,6 +95,8 @@ interface Props {
   demo: { open(): void; leave(): void }
   /** Whether the phone shows a payment while the person is away, for Settings' switch. */
   showingWork?: ShowingWork
+  /** What this phone took before, for Wallet's notice to count down proving with. */
+  workPace?: WorkPace
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
    * then waits for a tap.
@@ -142,6 +145,7 @@ export function Root({
   demo,
   askEarly,
   showingWork,
+  workPace,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -744,6 +748,7 @@ export function Root({
                           paused={paused}
                           reports={engine.reports}
                           onRetry={pay}
+                          workPace={workPace}
                         />
                       </>
                     )

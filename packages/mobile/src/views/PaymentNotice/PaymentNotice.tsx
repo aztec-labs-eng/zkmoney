@@ -18,6 +18,8 @@ import {
   type PaymentNotice as Said,
 } from "../../logic/payment/payment"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { AWAY } from "../../logic/payment/liveNotificationCopy"
+import { secondsLeft, type WorkPace } from "../../logic/payment/workPace"
 import type { Reports } from "../../logic/report/report"
 import type { PayTo } from "../PaySheet/PaySheet"
 import { ReportAction } from "../ReportAction/ReportAction"
@@ -37,6 +39,8 @@ interface Props {
   reports: Reports
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
+  /** What this phone took before, to count down proving with. None, no countdown. */
+  workPace?: WorkPace
 }
 
 /**
@@ -52,12 +56,19 @@ export function PaymentNotice({
   paused,
   reports,
   onRetry,
+  workPace,
 }: Props) {
-  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
+  const counting = workPace && payment?.step === "proving" && !paused
+  const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined, !!counting)
   return (
     <>
       <Tile
         notice={paymentNotice(payment, activity, paused, now)}
+        left={
+          counting
+            ? secondsLeft(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
+            : undefined
+        }
         retry={payment && retryOf(payment)}
         l1Wallets={l1Wallets}
         report={payment?.step === "failed" ? { failure: payment.failure, reports } : undefined}
@@ -78,13 +89,15 @@ interface TileProps {
   /** Where Try again opens the pay sheet, for the payment the notice is on. */
   retry: PayTo | undefined
   l1Wallets: readonly EngineL1Wallet[] | undefined
+  /** Seconds the running payment likely has left. */
+  left?: number
   /** The failure Report sends, for a payment that failed in the page. */
   report?: { failure: EngineFailure; reports: Reports }
   onRetry(to: PayTo): void
 }
 
-function Tile({ notice, retry, l1Wallets, report, onRetry }: TileProps) {
-  const words = notice && wordsOf(notice, l1Wallets)
+function Tile({ notice, retry, l1Wallets, left, report, onRetry }: TileProps) {
+  const words = notice && wordsOf(notice, l1Wallets, left)
   // VoiceOver's focus is elsewhere on Wallet: it hears the result and a failure as they come.
   const heard =
     words && (notice.kind === "sent" || notice.kind === "failed" || notice.kind === "dropped")
@@ -121,6 +134,7 @@ function Tile({ notice, retry, l1Wallets, report, onRetry }: TileProps) {
 function wordsOf(
   notice: Said,
   l1Wallets: readonly EngineL1Wallet[] | undefined,
+  left: number | undefined,
 ): { title: string; body?: string } {
   const payee = payeeOf(notice, l1Wallets)
   const values = { amount: notice.amount, tag: payee ?? "" }
@@ -129,7 +143,11 @@ function wordsOf(
     case "running":
       return {
         title: fill(link ? paymentCopy.creating : paymentCopy.sending, values),
-        body: [copy.beat[notice.beat], notice.paused && paymentCopy.paused]
+        body: [
+          copy.beat[notice.beat],
+          left !== undefined && fill(copy.left, { seconds: String(left) }),
+          notice.paused && paymentCopy.paused,
+        ]
           .filter(Boolean)
           .join(" "),
       }
@@ -144,8 +162,8 @@ function wordsOf(
   }
 }
 
-/** The time, drawn again at `until`, when what shows depends on it. */
-function useNow(until: number | undefined) {
+/** The time, drawn again at `until`, when what shows depends on it, and each second while `ticking`. */
+function useNow(until: number | undefined, ticking: boolean) {
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   useEffect(() => {
     if (until === undefined) return
@@ -154,5 +172,10 @@ function useNow(until: number | undefined) {
     const timer = setTimeout(redraw, wait)
     return () => clearTimeout(timer)
   }, [until])
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(redraw, 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
   return Date.now()
 }

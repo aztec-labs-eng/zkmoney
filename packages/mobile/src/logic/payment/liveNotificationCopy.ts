@@ -30,7 +30,7 @@ const RUNNING: readonly PaymentRunningStep[] = ["preparing", "passkey", "proving
  * The steps the bar counts while the person is away. Preparing and the passkey run with the app in
  * front, so they count as the start of proving (Niall, 2026-12-02).
  */
-const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
+export const AWAY: readonly PaymentRunningStep[] = ["proving", "sending"]
 
 /**
  * The Live Activity's words for the payment, with its outcome once the node has it or it failed:

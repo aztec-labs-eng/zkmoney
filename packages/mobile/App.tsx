@@ -14,7 +14,7 @@ import { recordedPasskey } from "./src/logic/passkey/passkey"
 import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
 import { showPaymentActivity } from "./src/logic/payment/paymentActivity"
 import { followShowingWork } from "./src/logic/payment/showingWork"
-import { createWorkPace, followWorkPace } from "./src/logic/payment/workPace"
+import { COUNTDOWN, createWorkPace, followWorkPace } from "./src/logic/payment/workPace"
 import PaymentActivity from "./src/views/PaymentActivity/PaymentActivity"
 import { Root } from "./src/views/Root/Root"
 
@@ -93,6 +93,7 @@ function App() {
         testPasskey={testPasskey}
         askEarly={!left}
         showingWork={showingWork}
+        workPace={COUNTDOWN ? workPace : undefined}
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { LiveNotificationCopy } from "./liveNotificationCopy.ts"
-import { createWorkPace, followWorkPace, LONGEST_S, seed, type WorkPaceNative } from "./workPace.ts"
+import {
+  createWorkPace,
+  followWorkPace,
+  LONGEST_S,
+  secondsLeft,
+  seed,
+  type WorkPaceNative,
+} from "./workPace.ts"
 
 function native(): WorkPaceNative & { kept: string | null } {
   const store = {
@@ -106,4 +113,15 @@ test("a failed payment teaches nothing", () => {
   now = 9_000
   timing.saw(words(0, { outcome: "failed", subtitle: "Failed" }))
   assert.deepEqual(pace.estimate("send", 2), createWorkPace(native()).estimate("send", 2))
+})
+
+test("the countdown runs from the steps' times in front and stops once the payment runs past them", () => {
+  const pace = [
+    { front: 10, away: 30 },
+    { front: 2, away: 4 },
+  ]
+  assert.equal(secondsLeft(pace, 0, 0), 12)
+  assert.equal(secondsLeft(pace, 0, 4_500), 8, "a part second rounds up")
+  assert.equal(secondsLeft(pace, 0, 12_000), undefined)
+  assert.equal(secondsLeft(pace, 0, 20_000), undefined)
 })

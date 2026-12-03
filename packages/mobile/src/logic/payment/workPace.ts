@@ -44,6 +44,21 @@ export const NEWEST = 0.3
 export const LONGEST_S = 300
 
 /**
+ * Wallet's notice counts down a payment's proving. Off unless `EXPO_PUBLIC_PAYMENT_COUNTDOWN=true`
+ * at build time.
+ */
+export const COUNTDOWN = process.env.EXPO_PUBLIC_PAYMENT_COUNTDOWN === "true"
+
+/**
+ * Whole seconds left at `now` for a payment whose steps began at `since`, from their times in
+ * front, or undefined once it runs past them.
+ */
+export function secondsLeft(pace: readonly StepPace[], since: number, now: number) {
+  const left = Math.ceil(pace.reduce((sum, step) => sum + step.front, 0) - (now - since) / 1000)
+  return left > 0 ? left : undefined
+}
+
+/**
  * A step's time before this phone has one: twice what an iPhone 17 Pro took on 2026-12-03 in front,
  * and 35 seconds for proving away, where the native prover ran 5 to 10 times slower (Niall,
  * 2026-12-03). The last step is sending, which took 0.1 seconds.

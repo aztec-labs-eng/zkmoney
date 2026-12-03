@@ -1,6 +1,8 @@
 /** `{amount}` is dollars and `{tag}` a tag with its @, or a withdrawal's short address. */
 export const copy = {
   beat: { proving: "Proving privately…", sending: "Sending…" },
+  /** `{seconds}` is a whole number, from what this phone took before. */
+  left: "About {seconds} s left.",
   sent: "Sent to {tag}",
   sentBody: "On its way.",
   /** Five minutes passed with no block and no drop, and the page still watches the payment. */
