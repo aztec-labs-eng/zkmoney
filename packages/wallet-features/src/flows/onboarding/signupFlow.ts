@@ -62,7 +62,7 @@ import {
   lapTimer,
 } from "@obsidion/front-core/headless"
 import { retrySignDeps } from "../registration/retrySignDeps"
-import { failureCode } from "../../failureCode"
+import { actionFailed, failureCode } from "../../failureCode"
 import { bestEffort, bestEffortSync } from "@obsidion/core/errors"
 import { Network } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
@@ -631,7 +631,7 @@ export function openSignupFlow<P extends CreateTypes>(
       await fn()
     } catch (e) {
       io.report(e, context)
-      io.fire("action_failed", { action, code: failureCode(e) })
+      actionFailed(io.fire, action, e)
     } finally {
       dispatch({ type: "busy", delta: -1 })
     }
@@ -686,10 +686,7 @@ export function openSignupFlow<P extends CreateTypes>(
         void continueSignup()
     } catch (err) {
       if (signal.aborted) return
-      io.fire("action_failed", {
-        action: "unlock_access",
-        code: failureCode(err),
-      })
+      actionFailed(io.fire, "unlock_access", err)
       dispatch({ type: "inviteFailed", note: { kind: "unverified", error: err } })
     }
   }
@@ -741,8 +738,10 @@ export function openSignupFlow<P extends CreateTypes>(
     } catch (err) {
       if (signal.aborted) return
       const code = failureCode(err)
-      io.fire("action_failed", { action: "draw_tag", code })
-      io.fireOnboarding("onboarding_failed", { step: "draw", code })
+      if (code) {
+        io.fire("action_failed", { action: "draw_tag", code })
+        io.fireOnboarding("onboarding_failed", { step: "draw", code })
+      }
       return dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
     } finally {
       if (!signal.aborted) dispatch({ type: "inviteSettled" })
@@ -784,7 +783,7 @@ export function openSignupFlow<P extends CreateTypes>(
       dispatch({ type: "settled", route: s().route, handle: s().handle })
       await dropAccount()
     } catch (err) {
-      io.fire("action_failed", { action: "draw_tag", code: failureCode(err) })
+      actionFailed(io.fire, "draw_tag", err)
       if (!signal.aborted) dispatch({ type: "inviteFailed", note: { kind: "drawFailed" } })
     }
   }
@@ -994,11 +993,13 @@ export function openSignupFlow<P extends CreateTypes>(
           () => dispatch({ type: "ticketAttempt", attempt: readTicketAttempt() }),
           undefined,
         )
-      const code = failureCode(err)
       if (s().keys) return claimFailed(err)
-      io.fire("action_failed", { action: "create_account", code })
-      if (!PASSKEY_STEP_CODE.test(code))
-        io.fireOnboarding("onboarding_failed", { step: "account", code })
+      const code = failureCode(err)
+      if (code) {
+        io.fire("action_failed", { action: "create_account", code })
+        if (!PASSKEY_STEP_CODE.test(code))
+          io.fireOnboarding("onboarding_failed", { step: "account", code })
+      }
       const creating = lastAttempt === CREATE_PASSKEY
       // Only a fresh create can start again in another browser: a reuse, or any attempt in a
       // browser that holds an account, needs an account that browser doesn't have.
@@ -1086,10 +1087,7 @@ export function openSignupFlow<P extends CreateTypes>(
       // Any other refused backup shows the card a refused sign-up passkey shows.
       const refusal = backup.refusal(err)
       if (refusal) return dispatch({ type: "backupRefusal", refusal })
-      io.fire("action_failed", {
-        action: "add_backup_passkey",
-        code: failureCode(err),
-      })
+      actionFailed(io.fire, "add_backup_passkey", err)
       if (err instanceof BackupCredentialIdLengthError)
         return dispatch({ type: "backupRefused", refusal: "credential-too-long" })
       dispatch({ type: "backupFailed", error: err })
@@ -1140,8 +1138,10 @@ export function openSignupFlow<P extends CreateTypes>(
   /** A claim that failed after the keys: a refused name steers back, anything else can retry. */
   const claimFailed = (err: unknown, current = true) => {
     const code = failureCode(err)
-    io.fire("action_failed", { action: "claim_tag", code })
-    io.fireOnboarding("onboarding_failed", { step: "claim", code })
+    if (code) {
+      io.fire("action_failed", { action: "claim_tag", code })
+      io.fireOnboarding("onboarding_failed", { step: "claim", code })
+    }
     if (current && !steerAfterNameRefusal(err)) dispatch({ type: "claimFailed", error: err })
   }
 
@@ -1651,10 +1651,7 @@ export function openSignupFlow<P extends CreateTypes>(
               if (platform.passkey.isCancelled(err) || platform.passkey.noCredential(err))
                 return dispatch({ type: "note", note: { kind: "notOffered" } })
               if (!platform.passkey.isRefusal(err)) throw err
-              io.fire("action_failed", {
-                action: "pending_retry",
-                code: failureCode(err),
-              })
+              actionFailed(io.fire, "pending_retry", err)
               return dispatch({
                 type: "pendingRefusal",
                 refusal: { name: err.name, message: platform.errors.message(err) },

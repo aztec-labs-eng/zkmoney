@@ -1,4 +1,5 @@
-import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCatalog } from "./errorCatalog"
 
 /**
  * Closed set of failure labels. Error text never reaches the backend: onboarding messages
@@ -55,16 +56,6 @@ const WALLET_FAILURE_CODES: Record<string, FailureCode> = {
   PasskeyEnvelopeError: "backup_envelope_failed",
 }
 
-/** The coded failures the funnel names, by their `WalletError` codes. */
-const ERROR_CODE_FAILURES: Partial<Record<ErrorCode, FailureCode>> = {
-  "account.locked": "wallet_locked",
-  "onboarding.tagMismatch": "tag_mismatch",
-  "name.registered": "tag_taken",
-  "name.reserved": "tag_taken",
-  "name.blocked": "tag_taken",
-  "contact.unregistered": "user_not_registered",
-}
-
 /** The passkey policy's refusals, by their stable error names. */
 const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PhoneRequiredError: "passkey_wrong_device",
@@ -84,30 +75,35 @@ const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
   PasskeyMismatchError: "passkey_no_wallet",
 }
 
+/** Outside text the wallet has no code for yet: a contract that is not deployed or registered. */
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
-  [/wallet not ready/, "wallet_not_ready"],
-  [/returned no key material/, "passkey_no_key_material"],
-  [/state lost|without claim artifacts/, "state_lost"],
-  [/not included within/, "userop_timeout"],
-  [/reverted on-chain/, "userop_reverted"],
-  [/Registry resolves/, "registry_mismatch"],
-  [/no r1 key was installed/, "key_not_installed"],
   [/not found on-chain|not registered in PXE/, "contract_missing"],
-  [/reservation (has )?(expired|lapsed)/i, "reservation_lapsed"],
-  [/below the (registration )?minimum|minimum deposit/i, "deposit_below_minimum"],
-  [/admission (check |verify )?(unreachable|failed)/i, "admission_unreachable"],
 ]
 
-export function failureCode(error: unknown): FailureCode {
+/**
+ * The label an error is counted under: a passkey refusal's by its name, a `WalletError`'s from its
+ * catalog entry, and other text by pattern. null when nothing failed, so nothing is counted.
+ */
+export function failureCode(error: unknown): FailureCode | null {
   if (error instanceof Error && POLICY_REFUSAL_CODES[error.name]) {
     return POLICY_REFUSAL_CODES[error.name]!
   }
   if (error instanceof Error && WALLET_FAILURE_CODES[error.name]) {
     return WALLET_FAILURE_CODES[error.name]!
   }
-  const coded = error instanceof WalletError ? ERROR_CODE_FAILURES[error.code] : undefined
-  if (coded) return coded
+  const report = error instanceof WalletError ? errorCatalog[error.code].report : "unknown"
+  if (report !== "unknown") return report
   const message = error instanceof Error ? error.message : String(error)
   for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
   return "unknown"
+}
+
+/** Sends `action_failed` for `action` under the error's label, and nothing when the label is null. */
+export function actionFailed(
+  send: (event: "action_failed", props: { action: string; code: FailureCode }) => void,
+  action: string,
+  error: unknown,
+): void {
+  const code = failureCode(error)
+  if (code) send("action_failed", { action, code })
 }

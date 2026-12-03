@@ -177,7 +177,7 @@ function walletDeps(page: Page): ActiveTabDeps<OpenedWallet> {
       await sessionLoaded(session)
       const path = location.pathname
       if (isPayPath(path) && !bootWaitsForStart(session.identity.get(), path)) warmPxe()
-      page.activeSince.set(Date.now())
+      page.activeSince.set(page.now())
     },
     activate: () => activateTab(page.tabState),
     revoke: () => revokeTab(page.tabState),
@@ -317,7 +317,7 @@ function BootFailure({ error, page }: { error: unknown; page: Page }) {
         config={config}
         session={null}
       />
-      <ErrorModalHost network={config.network} />
+      <ErrorModalHost network={config.network} now={now} />
       <Opened
         fire={() =>
           reportBootFailure(analytics, error, config, activeTab, now, platform.errors.report)

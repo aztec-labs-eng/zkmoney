@@ -1,7 +1,9 @@
 import type { FlowResult, FlowWait } from "../../core/rotation/backupRotationFlow"
 import { WalletError } from "../errors"
+import type { OperationIndex } from "../operations/operations"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import type { BackupRotationRecord, BackupRotations } from "./backupRotations"
+import { fundingState } from "./rotationTransition"
 
 /** How long a resume waits before asking the chain again while a step is pending on it. */
 export const RESUME_POLL_MS = 15_000
@@ -126,8 +128,11 @@ export function rotationRuns(): RotationRuns {
   }
 }
 
-/** What a resume reads off the record: a record whose key changed is resumed again. */
-export const resumeKey = (record: BackupRotationRecord) =>
+/**
+ * What a resume reads off the record, its fundings joined to `ops`: a record whose key changed is
+ * resumed again, as is one whose funding's Operation moved it to another state.
+ */
+export const resumeKey = (record: BackupRotationRecord, ops: OperationIndex) =>
   [
     record.attemptId,
     record.phase,
@@ -135,7 +140,7 @@ export const resumeKey = (record: BackupRotationRecord) =>
     record.suspended,
     record.publish?.count,
     record.recovery?.txHash,
-    ...record.fundings.map((funding) => `${funding.localId}:${funding.outcome}`),
+    ...record.fundings.map((funding) => `${funding.localId}:${fundingState(funding, ops)}`),
   ].join("|")
 
 /** A park the chain alone can lift. */
@@ -220,9 +225,13 @@ export function ownedRotations(
 }
 
 /** The record with its run: an answer shows while it is for the record as it stands. */
-function driveOf(record: BackupRotationRecord, run: RotationRun | undefined): RotationDrive {
+function driveOf(
+  record: BackupRotationRecord,
+  run: RotationRun | undefined,
+  ops: OperationIndex,
+): RotationDrive {
   const attempt = run?.attemptId === record.attemptId
-  const current = attempt && run?.key === resumeKey(record)
+  const current = attempt && run?.key === resumeKey(record, ops)
   return {
     record,
     approving: run?.approving ?? false,
@@ -233,18 +242,19 @@ function driveOf(record: BackupRotationRecord, run: RotationRun | undefined): Ro
   }
 }
 
-/** Each owned record's drive, by lowercased owner. */
+/** Each owned record's drive, by lowercased owner, its fundings joined to `ops`. */
 export function rotationDrives(
   owned: ReadonlyStore<readonly BackupRotationRecord[]>,
   runs: ReadonlyStore<ReadonlyMap<string, RotationRun>>,
+  ops: ReadonlyStore<OperationIndex>,
 ): ReadonlyStore<ReadonlyMap<string, RotationDrive>> {
   return derived(
-    [owned, runs],
-    (records, byOwner) =>
+    [owned, runs, ops],
+    (records, byOwner, index) =>
       new Map(
         records.map((record) => {
           const owner = record.owner.toLowerCase()
-          return [owner, driveOf(record, byOwner.get(owner))]
+          return [owner, driveOf(record, byOwner.get(owner), index)]
         }),
       ),
   )

@@ -10,6 +10,7 @@ import {
   type PasskeyAnswerEvidence,
 } from "../../src/ceremony/passkeyCeremony.js"
 import type { DevicePosture } from "../../src/browser/devicePosture.js"
+import { timerClock } from "../support/clock.js"
 import * as policyErrors from "../../src/refusals/passkeyErrors.js"
 import {
   type PasskeyClassification,
@@ -193,7 +194,7 @@ async function ceremonyErrors() {
   const create = vi.fn()
   Object.defineProperty(navigator, "credentials", { value: { get, create }, configurable: true })
   vi.spyOn(document, "hasFocus").mockReturnValue(true)
-  const ceremony = new BrowserPasskeyCeremony(timing)
+  const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
   const request = { rpId: "localhost", challenge: new Uint8Array(32) }
   const caught = (p: Promise<unknown>) =>
     p.then(

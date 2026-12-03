@@ -30,7 +30,6 @@ import {
 } from "@obsidion/front-core"
 import {
   type BackupAddChoice,
-  BrowserPasskeyCeremony,
   type CeremonyObserver,
   type DevicePosture,
   LAPTOP_LOCAL_HINTS,
@@ -57,7 +56,6 @@ import {
   currentMisreportsCrossDevice,
   currentTrustsAttachmentLabel,
   currentPhoneReach,
-  currentUserAgentInfoSoon,
   impliedKeyTransports,
   isPasskeyCancelled,
   isPasskeyPolicyError,
@@ -102,6 +100,7 @@ import {
   WebAuthnAlphaAuthProvider,
   deriveMskFromPrfOutput,
 } from "@obsidion/sdk"
+import { userAgentInfoSoon } from "../userAgent"
 import { countingLocalRefusals } from "./localRefusals"
 import { type RetiredSession, findRetiredSession } from "./retiredSession"
 import { scopeOfStatus } from "./passkeyAttemptScope"
@@ -255,7 +254,7 @@ export type WebAlphaAuthServiceOptions = {
   /** The page's clock, which stamps when a passkey was saved and last used. */
   now: () => number
   rpName?: string
-  ceremony?: PasskeyCeremony
+  ceremony: PasskeyCeremony
   /** Hears each transaction signature, which a proof waits for: the page's prover. */
   signing?: SigningReport
   posture?: () => DevicePosture
@@ -356,7 +355,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
   private signingWindow?: AbortController
 
   constructor(options: WebAlphaAuthServiceOptions) {
-    this.ceremony = options.ceremony ?? new BrowserPasskeyCeremony()
+    this.ceremony = options.ceremony
     this.analytics = options.analytics
     this.signing = options.signing
     this.database = options.database
@@ -372,7 +371,7 @@ export class WebAlphaAuthService implements SignInAuth, SignupAuth {
     this.posture = options.posture ?? currentDevicePosture
     this.misreportsCrossDevice = options.misreportsCrossDevice ?? currentMisreportsCrossDevice
     this.trustsAttachmentLabel = options.trustsAttachmentLabel ?? currentTrustsAttachmentLabel
-    this.userAgent = options.userAgent ?? currentUserAgentInfoSoon
+    this.userAgent = options.userAgent ?? userAgentInfoSoon
     this.laptopHints = options.laptopHints
     this.extraProviders = options.extraProviders
     this.probeEnabled = options.laptopHints !== null
