@@ -6,7 +6,7 @@
  */
 import { useState } from "react"
 import type { Pace } from "@obsidion/core/cadence"
-import type { QueryEntry } from "@obsidion/front-core"
+import type { QueryEntry, ReadonlyStore } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
 import { BootGate } from "../BootGate"
 import { useAnalytics } from "../lib/analytics"
@@ -27,22 +27,25 @@ export function DemoBoot({
 }: {
   scenario: DemoScenario
   /** The page's boot read over `load`, once `after` settles. */
-  read: (load: (pace: Pace) => Promise<PageBoot>, after?: Promise<void>) => QueryEntry<PageBoot>
+  read: (
+    load: (pace: Pace, visible: ReadonlyStore<boolean>) => Promise<PageBoot>,
+    after?: Promise<void>,
+  ) => QueryEntry<PageBoot>
   /** The config editor's draft over a boot input, where it is on. */
   preview: (input: ResolveBootConfigInput) => Promise<ResolveBootConfigInput>
   /** The real app's boot, for an origin the seed refuses. */
-  real: (pace: Pace) => Promise<PageBoot>
+  real: (pace: Pace, visible: ReadonlyStore<boolean>) => Promise<PageBoot>
 }) {
   const analytics = useAnalytics()
   const errors = useErrorModal()
   const demo = useDemoMode()
   const [boots] = useState(() => {
-    const load = async (pace: Pace): Promise<PageBoot> => {
+    const load = async (pace: Pace, visible: ReadonlyStore<boolean>): Promise<PageBoot> => {
       // Profile first, fixtures last: the seed builds its page over the resolved config.
       const resolved = await resolveBootConfig(await preview(demoBootInput()))
-      const seeded = await seedDemo(scenario, resolved, demo, errors, { pace, analytics })
+      const seeded = await seedDemo(scenario, resolved, demo, errors, { pace, visible, analytics })
       // A refusal (this origin holds a real wallet) boots the real app from the real profile.
-      return seeded ? { ...resolved, page: seeded } : real(pace)
+      return seeded ? { ...resolved, page: seeded } : real(pace, visible)
     }
     return mockBoots(read(load), (after) => read(load, after))
   })

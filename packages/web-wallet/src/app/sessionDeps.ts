@@ -104,6 +104,7 @@ import {
 import {
   browserPlatform,
   browserProvers,
+  documentVisibility,
   type BrowserPasskey,
   type BrowserPlatform,
 } from "../platform/browserPlatform"
@@ -262,6 +263,7 @@ export function openPage(
   {
     primed,
     pace = pagePace(),
+    visible = documentVisibility(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(wallNow()), demo),
@@ -275,6 +277,8 @@ export function openPage(
     primed?: PrimedReads
     /** The boot's, so the configuration read and the page's polls wait on one pace. */
     pace?: Pace
+    /** The boot's: whether the tab is shown, which the page's polls pause on. */
+    visible?: ReadonlyStore<boolean>
     /** The wallet entry's, which the boot started checking before this page existed. */
     freshOrigin?: FreshOrigin
     /** The wallet entry's, which the views before this page already read. */
@@ -298,7 +302,7 @@ export function openPage(
   const current = currentSession()
   const host = browserHost(current, analytics, errors.report)
   const platform = {
-    ...browserPlatform(config.network, pace, {
+    ...browserPlatform(config.network, pace, visible, {
       ...host,
       provers: browserProvers(noirWasm, host.telemetry, () => engine),
       l1Wallet: browserL1Wallet(wagmi),
