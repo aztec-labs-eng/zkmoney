@@ -53,7 +53,6 @@ The copy of a document in this repository is authoritative. Some documents also 
 
 - [`named-deployments.md`](named-deployments.md): the playground environment with several v6 wallet deployments.
 - [`reorg-verification.md`](reorg-verification.md): forcing reorgs and checking how the wallet recovers.
-- [`triage-runbook.md`](triage-runbook.md): what a bug report needs before the local stack can reproduce it.
 - [`ci-metrics.md`](ci-metrics.md): the CI records sent to the shared Loki.
 - [`analytics/dashboards.md`](analytics/dashboards.md): the usage-metrics dashboards, views and error reports.
 - [`cloud-console-read-contract.md`](cloud-console-read-contract.md): the error-report read view and its contract.

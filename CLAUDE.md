@@ -6,9 +6,9 @@ The wallet trusts what [trust assumptions](./docs/conventions/trust-assumptions.
 
 ## Workflow
 
-Plan with the `plan` skill, open a PR with `create-pr`, and take it to merge with `finish-pr`. Write prose with `writing-well`, and draw diagrams with `excalidraw-skill`.
+Plan with the `plan-task` skill, open a PR with `create-pr`, and take it to merge with `finish-pr`. Write prose with `writing-well`, and draw diagrams with `excalidraw-skill`.
 
-Open every PR as a draft (`gh pr create --draft`). To run CI on a draft, ask the user, then add the `ci-draft` label (`gh pr edit --add-label ci-draft`).
+Open every PR as a draft. `create-pr` opens the draft and adds the `ci-draft` label, and the engineer's request to open the PR covers both.
 
 Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md).
 
