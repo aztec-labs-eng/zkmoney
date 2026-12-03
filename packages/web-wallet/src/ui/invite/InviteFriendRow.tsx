@@ -1,4 +1,5 @@
 import { Icon, PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { useSession } from "../../session/session"
 import { useCopy } from "../parts/hooks"
 import type { Invite } from "@obsidion/wallet-features/flows/invite/loadInvite"
 import { inviteLink } from "@obsidion/wallet-features/invite/inviteLink"
@@ -9,7 +10,7 @@ export function InviteFriendRow(props: {
   selected: boolean
   onSelect: () => void
 }) {
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(useSession().page)
   const { code, credited } = props.invite
   // A div, so the copy button can sit inside the card.
   return (
@@ -64,7 +65,7 @@ export function InviteFriendActions(props: {
   onClaim: () => void
   onDeposit: () => void
 }) {
-  const { copied, copy } = useCopy()
+  const { copied, copy } = useCopy(useSession().page)
   const { code, credited } = props.invite
   return (
     <>

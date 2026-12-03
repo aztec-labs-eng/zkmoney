@@ -25,6 +25,7 @@ import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { closeSession } from "../../src/session/currentSession"
 import { testWalletDbs } from "../support/fakeWalletDb"
 import { closeTestSession } from "../support/page"
+import { testErrors } from "../support/errors"
 const pace = createPace()
 
 // Every test, and the hook closing its session, re-imports the aztec + front-core graph; the first
@@ -83,10 +84,11 @@ async function bootConfig() {
   return boot
 }
 
-async function seed(scenario: string): Promise<boolean> {
+/** Seeds `scenario` on a page over `now`, a test's clock, or the browser's. */
+async function seed(scenario: string, now?: () => number): Promise<boolean> {
   const boot = await bootConfig()
   const { seedDemo } = await import("../../src/dev/seedDemo")
-  const page = await seedDemo(scenario as never, boot, demo)
+  const page = await seedDemo(scenario as never, boot, demo, testErrors(), { now })
   if (page) pages.push((seeded = page))
   return page !== null
 }
@@ -354,7 +356,9 @@ describe("existing wallet guard", () => {
     const { opfsBackend } = await import("../../src/platform/storage/walletStorage")
     // Half-onboarded: the passkey exists and holds the account key, the handle never landed. The
     // identity record alone would read this origin as empty and seed over a real wallet's key.
-    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId).upsert({
+    await new WebPasskeyIdentityMap(openDatabase(opfsBackend), config.rpId, () =>
+      Date.now(),
+    ).upsert({
       credentialId: "alice-credential",
       l2Address: `0x${"a1".repeat(32)}`,
       pubkey: "ff".repeat(64),
@@ -679,7 +683,8 @@ describe("activity scenario", () => {
     const records = (await withdrawalStore()).list.get().records
 
     // wdraw_demo_7 alone: proven on L2, past the delay threshold, nothing submitted for it.
-    expect(records.filter((r) => canSelfFinalizeWithdrawal(r)).map((r) => r.localId)).toEqual([
+    const now = Date.now()
+    expect(records.filter((r) => canSelfFinalizeWithdrawal(r, now)).map((r) => r.localId)).toEqual([
       "wdraw_demo_7",
     ])
     // Check-again-only carriers: wdraw_demo_3's L2 leg is still unfinished, wdraw_demo_8 already
@@ -687,10 +692,22 @@ describe("activity scenario", () => {
     expect(
       new Set(
         records
-          .filter((r) => isWithdrawalDelayed(r) && !canSelfFinalizeWithdrawal(r))
+          .filter((r) => isWithdrawalDelayed(r, now) && !canSelfFinalizeWithdrawal(r, now))
           .map((r) => r.localId),
       ),
     ).toEqual(new Set(["wdraw_demo_3", "wdraw_demo_8"]))
+  })
+
+  it("stamps the identity and the records on the page's clock, whatever the system's reads", async () => {
+    const pageNow = () => Date.now() - 30 * 86_400_000
+    await seed("activity", pageNow)
+    const { identity } = seededSession()
+    await identity.ready
+    expect(identity.get().value?.claimedAt).toBeLessThanOrEqual(pageNow())
+    const { WITHDRAWAL_SUBMIT_TIMEOUT_MS } = await import("@obsidion/front-core")
+    const store = await withdrawalStore()
+    const failed = await store.failInterrupted(pageNow(), WITHDRAWAL_SUBMIT_TIMEOUT_MS)
+    expect(failed.map((r) => r.localId)).toEqual(["wdraw_demo_9"])
   })
 
   it("fails the interrupted submission on hydration and leaves the live one proving", async () => {
@@ -1088,7 +1105,7 @@ describe("withdrawal self-finalize", () => {
     expect(patched.phase).toBe("finalizing_l1")
     // The affordance withdraws the moment the finalization is in flight.
     const { canSelfFinalizeWithdrawal } = await import("@obsidion/front-core")
-    expect(canSelfFinalizeWithdrawal(patched)).toBe(false)
+    expect(canSelfFinalizeWithdrawal(patched, Date.now())).toBe(false)
   })
 })
 
@@ -1110,7 +1127,7 @@ describe("mock switch", () => {
     await seed("fresh")
     const first = seeded
     // The boot marks the page it leaves and stops its session.
-    first.leaving.set(true)
+    first.leaving.set("leaving")
     stopSession(first.current)
     window.history.replaceState({}, "", "/dev/mock/withdraw/landing")
     await seed("fresh")

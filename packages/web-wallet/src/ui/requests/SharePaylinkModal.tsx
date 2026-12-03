@@ -17,6 +17,7 @@ import {
 } from "@obsidion/wallet-features/requests/shareView"
 import { usePhoneLayout } from "../parts/usePhoneLayout"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useShortRequestLink } from "@obsidion/wallet-features/flows/requests/useShortRequestLink"
 import { fmt } from "../../lib/fmt"
@@ -58,7 +59,12 @@ export function SharePaylinkModal({
   )
   const short = useShortRequestLink(session, unpublished)
   const url = request.shortLink ?? short.url
-  const sharing = useLinkSharing(url, paylinkCopy.shareTitle, requestShareText(request.amount))
+  const sharing = useLinkSharing(
+    session.page,
+    url,
+    paylinkCopy.shareTitle,
+    requestShareText(request.amount),
+  )
   const { copied } = sharing
   const copy = () => {
     short.publish()
@@ -69,8 +75,9 @@ export function SharePaylinkModal({
     return sharing.share()
   }
   const phone = usePhoneLayout()
-  const status = requestShareStatus(request, Date.now())
-  const expiry = linkExpiryLabel(request.expiresAt, Date.now())
+  const now = useStore(session.page.wallClock)
+  const status = requestShareStatus(request, now)
+  const expiry = linkExpiryLabel(request.expiresAt, now)
   const amountLabel = requestAmountLabel(request.amount)
   const heading = justCreated ? paylinkCopy.ready : paylinkCopy.title
   const nextStep =
@@ -92,7 +99,7 @@ export function SharePaylinkModal({
             </GradientText>
             {status.active && <span className="ww-share-modal__caption">{nextStep}</span>}
             <div className="ww-share-modal__meta">
-              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt)}</span>
+              <span className="ww-share-modal__date">{rowTimestamp(request.createdAt, now)}</span>
             </div>
           </div>
         </div>

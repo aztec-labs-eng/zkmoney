@@ -1,6 +1,5 @@
 // Wallet-side profile boot: obtain the document (live; the build's baked snapshot when the server
-// is unreachable or the consumer forces it), verify identity, resolve the version `current` names,
-// compare the bundled zkJWT vkey hash.
+// is unreachable or the consumer forces it), verify identity, resolve the version `current` names.
 
 import type { ContractServiceConfig, SourceArtifactManifest } from "@obsidion/core/types"
 import {
@@ -46,7 +45,6 @@ export interface ResolveWalletProfileInput {
   expectedProfileId: string | undefined
   /** The build's active network. `ProfileNetwork` values and the `Network` enum's values coincide. */
   network: string
-  expectedZkJwtVkeyHash?: string
   expectedRollupVersion?: string
   /**
    * The document this build baked in. Consulted only when the live fetch fails as `UNREACHABLE`;
@@ -74,7 +72,6 @@ export interface WalletProfileBoot {
   sourceRollups: readonly WalletSourceRollup[]
   /** Historical references that could not supply a migration source. */
   sourceRollupIssues: readonly WalletSourceRollupIssue[]
-  zkJwtVkeySkew: boolean
   /** `bakedProfile` booted the wallet: the live fetch was unreachable, or `forceBakedProfile` asked. */
   bootedFromBakedProfile: boolean
   /** The live failure a snapshot boot stood in for. Absent when the active fetch was skipped. */
@@ -100,7 +97,6 @@ export interface WalletProfileExpectations {
   source: string
   expectedProfileId: string
   network: string
-  expectedZkJwtVkeyHash?: string
   expectedRollupVersion?: string
 }
 
@@ -158,7 +154,6 @@ export function resolveWalletProfileDocument(
       contracts: toContractServiceConfig(profile, source.versionId),
     })),
     sourceRollupIssues: [],
-    zkJwtVkeySkew: hasVkeySkew(version, expect.expectedZkJwtVkeyHash),
   }
 }
 
@@ -289,7 +284,6 @@ export async function resolveWalletProfile(
     source: `profile at ${profileUrl}`,
     expectedProfileId,
     network: input.network,
-    expectedZkJwtVkeyHash: input.expectedZkJwtVkeyHash,
     expectedRollupVersion: input.expectedRollupVersion,
   }
 
@@ -360,10 +354,4 @@ function withLiveFailure(snapshotError: unknown, live: ConfigProfileError): unkn
   })
   Object.defineProperty(snapshotError, "cause", { value: live, configurable: true, writable: true })
   return snapshotError
-}
-
-function hasVkeySkew(version: ConfigVersion, expected: string | undefined): boolean {
-  const served = version.vkeys?.zkJwtVkeyHash
-  if (!served || !expected) return false
-  return served.toLowerCase() !== expected.toLowerCase()
 }

@@ -4,6 +4,7 @@
  * client. Delivery never blocks or invalidates the local row — the store is authoritative.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import { bestEffort } from "@obsidion/core/errors"
 import {
   isSafeAmountNumber,
   validateAmount,
@@ -60,31 +61,33 @@ export async function announceOutgoingRequest(
   request: StoredRequest,
   deps: AnnounceDeps,
 ): Promise<boolean> {
-  try {
-    const xmtpAddress = await deps.resolveXmtpAddress(request.contactTag)
-    if (!xmtpAddress) return false
-    const status = await deps.broadcaster.announce({
-      recipientXmtpAddress: xmtpAddress,
-      requestId: request.id,
-      requesterTag: deps.requesterTag,
-      amountAtomic:
-        request.amountAtomic ??
-        BigInt(Math.round(request.amount * 10 ** deps.token.decimals)).toString(),
-      token: deps.token,
-      networkId: deps.networkId,
-      note: request.note,
-      expiresAt: request.expiresAt,
-    })
-    return status.status === "sent"
-  } catch (err) {
-    console.warn("[requestFlow] announce failed", err)
-    return false
-  }
+  return (
+    (await bestEffort(
+      "request.undelivered",
+      (async () => {
+        const xmtpAddress = await deps.resolveXmtpAddress(request.contactTag)
+        if (!xmtpAddress) return false
+        const status = await deps.broadcaster.announce({
+          recipientXmtpAddress: xmtpAddress,
+          requestId: request.id,
+          requesterTag: deps.requesterTag,
+          amountAtomic:
+            request.amountAtomic ??
+            BigInt(Math.round(request.amount * 10 ** deps.token.decimals)).toString(),
+          token: deps.token,
+          networkId: deps.networkId,
+          note: request.note,
+          expiresAt: request.expiresAt,
+        })
+        return status.status === "sent"
+      })(),
+    )) ?? false
+  )
 }
 
 export interface DeclineDeps {
   store: Pick<Requests, "get" | "decline">
-  /** Null when no leader XMTP client exists — the local flip still applies. */
+  /** Null in a session that runs no messaging: the local flip still applies. */
   broadcaster: Pick<RequestBroadcaster, "signalDeclined"> | null
   resolveXmtpAddress(tag: string): Promise<string | null>
   networkId: string
@@ -99,16 +102,18 @@ export async function declineIncomingRequest(id: string, deps: DeclineDeps): Pro
   const { applied } = await deps.store.decline(id)
   if (!applied) return false
   if (!deps.broadcaster || !target?.contactTag) return true
-  try {
-    const xmtpAddress = await deps.resolveXmtpAddress(target.contactTag)
-    if (!xmtpAddress) return true
-    await deps.broadcaster.signalDeclined({
+  const xmtpAddress = await bestEffort(
+    "messaging.failed",
+    deps.resolveXmtpAddress(target.contactTag),
+  )
+  if (!xmtpAddress) return true
+  await bestEffort(
+    "messaging.failed",
+    deps.broadcaster.signalDeclined({
       recipientXmtpAddress: xmtpAddress,
       requestId: id,
       networkId: target.networkId ?? deps.networkId,
-    })
-  } catch (err) {
-    console.warn("[requestFlow] declined signal failed", err)
-  }
+    }),
+  )
   return true
 }

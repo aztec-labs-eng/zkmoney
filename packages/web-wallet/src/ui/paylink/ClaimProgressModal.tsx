@@ -15,13 +15,10 @@ import { DepositStatusValue } from "../parts/DepositStatusValue"
 import { withdrawalStatus } from "../withdraw/WithdrawalDetailModal"
 import { withdrawalReceiveAsset } from "@obsidion/wallet-features/withdraw/withdrawAssets"
 import { receiveAssetIcon } from "../withdraw/withdrawAssetIcons/withdrawAssetIcons"
+import chainsCopy from "@obsidion/wallet-features/chains.copy"
+import copy from "@obsidion/wallet-features/paylink/ClaimProgressModal/ClaimProgressModal.copy"
 
-const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = {
-  done: "Payment claimed",
-  recovered: "Claim recovered",
-  recoverable: "Claim needs recovery",
-  failed: "Claim failed",
-}
+const SETTLED_TITLE: Partial<Record<WithdrawalRecord["phase"], string>> = copy.title
 
 /** The cash-out has ended, so there is a receipt to open. */
 export function hasClaimReceipt(record: Pick<WithdrawalRecord, "phase">): boolean {
@@ -35,9 +32,12 @@ export function hasClaimReceipt(record: Pick<WithdrawalRecord, "phase">): boolea
 export function ClaimProgressModal({
   record,
   memo,
+  now,
   onClose,
 }: {
   record: WithdrawalRecord
+  /** Which day reads as today. */
+  now: number
   /** The creator's note, off the link — the record does not carry it. */
   memo?: string
   onClose: () => void
@@ -76,12 +76,12 @@ export function ClaimProgressModal({
   return (
     <Modal
       variant="bare"
-      label="Claim receipt"
+      label={copy.label}
       className="ww-deposit-warning ww-fund"
       onClose={onClose}
     >
       <div className="ww-deposit-warning__close">
-        <TopNavIconButton icon="x" ariaLabel="Close" onClick={onClose} />
+        <TopNavIconButton icon="x" ariaLabel={copy.close} onClick={onClose} />
       </div>
       <div className="ww-claim-progress__head">
         <Icon
@@ -96,43 +96,43 @@ export function ClaimProgressModal({
       <div className="ww-fund__fields">
         <div className="ww-deposit__facts">
           <div className="ww-deposit__fact">
-            <span>{delivered ? "You received" : recovered ? "Recovered" : "Amount"}</span>
+            <span>{delivered ? copy.youReceived : recovered ? copy.recovered : copy.amount}</span>
             <b>{received}</b>
           </div>
           {memo && (
             <div className="ww-deposit__fact">
-              <span>Note</span>
+              <span>{copy.note}</span>
               <b>{memo}</b>
             </div>
           )}
           <div className="ww-deposit__fact">
-            <span>{recovered ? "Recovered to" : "To"}</span>
+            <span>{recovered ? copy.recoveredTo : copy.to}</span>
             <b>{shortL1Addr(destination)}</b>
           </div>
           <div className="ww-deposit__fact">
-            <span>Token</span>
+            <span>{copy.token}</span>
             <b>
               <img src={receiveAssetIcon(asset.id)} alt="" width={16} height={16} />
               {asset.symbol}
             </b>
           </div>
           <div className="ww-deposit__fact">
-            <span>Network</span>
+            <span>{copy.network}</span>
             <b>
               <img src={ethIcon} alt="" width={16} height={16} />
-              Ethereum
+              {chainsCopy.ethereum}
             </b>
           </div>
           <div className="ww-deposit__fact">
-            <span>Date</span>
-            <b>{whenLabel(record.endTime ?? record.startTime)}</b>
+            <span>{copy.date}</span>
+            <b>{whenLabel(record.endTime ?? record.startTime, now)}</b>
           </div>
           <div className="ww-deposit__fact">
-            <span>Payment ID</span>
+            <span>{copy.txHash}</span>
             {l1Hash && l1Url ? (
               <b>
                 <a href={l1Url} target="_blank" rel="noreferrer">
-                  View on Etherscan <Icon name="share-box" size={16} />
+                  {copy.viewOnEtherscan} <Icon name="share-box" size={16} />
                 </a>
               </b>
             ) : (
@@ -141,7 +141,7 @@ export function ClaimProgressModal({
           </div>
           <hr className="ww-divider" />
           <div className="ww-deposit__fact">
-            <span>Status</span>
+            <span>{copy.status}</span>
             <DepositStatusValue {...status} />
           </div>
         </div>

@@ -10,11 +10,6 @@ for a step that opens on its title alone. `titleInset` sets the title at 24px an
 the host's back and close buttons when it shares their row. `primary.style: "plain"` gives the gray
 capsule for a sheet whose only way on is to close it.
 
-The shell is transparent and draws no dialog or close button. In the web wallet it sits inside
-`Modal variant="create"`, which gives the 500px card, the close button and, on phones, the bottom
-sheet. Stack boxes as `children` (12px apart): `StepTracker`, `FactBox`, `InfoBox`, `ChoiceCard`s, a
-`SheetCard` of `ChecklistRow`s or `KeyStatusRow`s, `NextSteps`, `TextLink`.
-
-The actions stick to the bottom of the scrolling card, so a long sheet scrolls under them. The host
-sets `--sheet-actions-inset` to its bottom padding, which the actions cover; without it they rest
-above that padding. `note` is a line above the primary that stays in view with it.
+The actions follow the boxes and scroll with them; the shell pins nothing. A host that keeps the
+primary in reach on a phone does it in its own styles, as the web wallet's `.ww-sheet__actions`
+does. `note` is a line above the primary, kept with it.

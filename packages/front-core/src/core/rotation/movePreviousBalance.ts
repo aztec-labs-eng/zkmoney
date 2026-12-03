@@ -1,21 +1,27 @@
 /**
  * Forwards what reached the previous account to the session's account, one chunk in flight at a
- * time. The chunk is saved before its transfer leaves and is resolved by its hash before anything
- * else, so a reload or a second run never sends twice for one chunk.
+ * time. The chunk is saved before its transfer leaves and is resolved by its Operation's hash before
+ * anything else, so a reload or a second run never sends twice for one chunk.
  */
 import { MAX_TX_LIFETIME_MS } from "@obsidion/core/constants"
-import { isSpendEnvelopeRefusal, type SpendShape, type TxHashCallback } from "@obsidion/sdk"
+import {
+  isSpendEnvelopeRefusal,
+  nextOperationId,
+  type SpendShape,
+  type TxHashCallback,
+} from "@obsidion/sdk"
 import { WalletError } from "../../engine/errors"
 import type { SavedPreviousAccount } from "../../engine/account/savedPreviousAccount"
+import { operationIndex, withOperation, type Operations } from "../../engine/operations/operations"
+import { loadRecords } from "../../engine/store/persistentStore"
 import type { TxOutcome } from "./backupRotationFlow"
 import { planMove, unreadDeposits } from "./planMove"
 import { isDust } from "./previousAccount"
 
-/** How long a run waits before reading the chunk in flight again. */
-export const PREVIOUS_MOVE_POLL_MS = 15_000
-
 export interface PreviousMoveDeps {
   saved: Pick<SavedPreviousAccount, "move" | "saveMove" | "clearMove">
+  /** The session's Operations, which hold each chunk's hash. */
+  operations: Pick<Operations, "view">
   /** The previous account, which the move sends from. */
   address: string
   /** The session's account. */
@@ -26,15 +32,20 @@ export interface PreviousMoveDeps {
   /** The smallest balance worth a transfer. */
   dust: bigint
   /**
-   * One sponsored transfer of `amount` to the destination. `onTxHash` is awaited before it leaves;
-   * an abort seen before the signing call throws with nothing sent.
+   * One sponsored transfer of `amount` to the destination, as Operation `operationId`, which holds
+   * its hash before `onTxHash` runs. `onTxHash` is awaited before it leaves; an abort seen before
+   * the signing call throws with nothing sent.
    */
-  send(amount: bigint, onTxHash: TxHashCallback, signal: AbortSignal): Promise<void>
-  /** `txOutcome` over the node and the wallet's clock. */
-  outcome(txHash: string, expiresAtMs: number): Promise<TxOutcome>
+  send(
+    amount: bigint,
+    operationId: string,
+    onTxHash: TxHashCallback,
+    signal: AbortSignal,
+  ): Promise<void>
+  /** The chunk's outcome once {@link chunkSettled} accepts it; undefined once `signal` aborts first. */
+  settled(txHash: string, expiresAtMs: number, signal: AbortSignal): Promise<TxOutcome | undefined>
   /** Whether the destination is still the session's verified account. */
   destinationOk(): Promise<boolean>
-  sleep(ms: number): Promise<void>
   now(): number
 }
 
@@ -56,7 +67,7 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
  * Checkpointed or final, whether the transfer took effect or not: either way the next chunk is cut
  * from the live shape.
  */
-function settled(outcome: TxOutcome): boolean {
+export function chunkSettled(outcome: TxOutcome): boolean {
   switch (outcome.kind) {
     case "included":
       return outcome.checkpointed
@@ -70,8 +81,10 @@ function settled(outcome: TxOutcome): boolean {
 }
 
 /**
- * Moves the previous account's balance to the destination: the saved chunk first, by its hash,
- * then one chunk at a time cut from the live shape.
+ * Moves the previous account's balance to the destination: the saved chunk first, by its
+ * Operation's hash, then one chunk at a time cut from the live shape. A saved chunk whose Operation
+ * is gone counts as settled: the sweep takes a sent Operation only 30 days after the chain settled
+ * it, and keeps one that failed with its hash.
  */
 export async function movePreviousBalance(
   deps: PreviousMoveDeps,
@@ -80,12 +93,9 @@ export async function movePreviousBalance(
   for (;;) {
     const move = await deps.saved.move(deps.address)
     if (move) {
-      if (!settled(await deps.outcome(move.txHash, move.expiresAtMs))) {
-        if (signal.aborted) return STOPPED
-        await deps.sleep(PREVIOUS_MOVE_POLL_MS)
-        continue
-      }
-      await deps.saved.clearMove(deps.address, move.txHash)
+      const { op } = withOperation(move, operationIndex(await loadRecords(deps.operations.view)))
+      if (op?.txHash && !(await deps.settled(op.txHash, move.expiresAtMs, signal))) return STOPPED
+      await deps.saved.clearMove(deps.address, move.operationId)
       // An earlier session's chunk: this session's account was never checked as its destination.
       if (!sameAddress(move.destination, deps.destination))
         return { kind: "refused", reason: "destination", amount: move.amount }
@@ -111,19 +121,20 @@ async function sendChunk(
   signal: AbortSignal,
 ): Promise<PreviousMoveResult | undefined> {
   let saved = false
-  const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
+  const operationId = nextOperationId("send")
+  const onTxHash: TxHashCallback = async (_txHash, { expiresAtMs }) => {
     await deps.saved.saveMove(deps.address, {
       destination: deps.destination,
-      txHash,
+      operationId,
       expiresAtMs: Math.min(expiresAtMs, deps.now() + MAX_TX_LIFETIME_MS),
       amount,
     })
     saved = true
   }
   try {
-    await deps.send(amount, onTxHash, signal)
+    await deps.send(amount, operationId, onTxHash, signal)
   } catch (err) {
-    // A saved chunk may have left; it is resolved by its hash, never sent again.
+    // A saved chunk may have left; it is resolved by its Operation's hash, never sent again.
     if (saved) throw err
     if (isSpendEnvelopeRefusal(err)) return { kind: "refused", reason: "spend", amount }
     if (signal.aborted) return STOPPED

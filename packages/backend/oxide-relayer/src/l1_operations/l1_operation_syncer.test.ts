@@ -7,7 +7,6 @@ import type { Tx } from '@aztec-labs/stdlib/tx';
 import { TxHash } from '@aztec-labs/stdlib/tx';
 
 import { MAINNET_CHAIN_ID, MAINNET_DAI } from '@obsidion/l1-contracts/deposit_tokens.js';
-import { SipaIntent } from '@obsidion/l1-contracts/sipa_factory.js';
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
@@ -125,13 +124,17 @@ function fakeNode(
   } as unknown as AztecNode;
 }
 
-/** A client whose `balanceOf` answers `balance` for every recipient, and whose transfer scan finds nothing. */
+/** A client whose balance reads answer `balance` for every recipient. */
 function fakePublicClient(balance = 0n) {
   return {
-    readContract: vi.fn(() => Promise.resolve(balance)),
-    getBlock: vi.fn(() => Promise.resolve({ number: L1_TIP, hash: `0x${'cd'.repeat(32)}` })),
-    getLogs: vi.fn(() => Promise.resolve([])),
-    getBlockNumber: vi.fn(() => Promise.resolve(L1_TIP)),
+    multicall: vi.fn((args: { contracts: { functionName: string }[] }) =>
+      Promise.resolve(
+        args.contracts.map(read => ({
+          status: 'success',
+          result: read.functionName === 'getBlockNumber' ? L1_TIP : balance,
+        })),
+      ),
+    ),
   } as unknown as PublicClient;
 }
 
@@ -163,8 +166,6 @@ function buildSyncer(
     balanceWatcher: new BalanceWatcher({
       publicClient: fakePublicClient(opts.balance ?? 0n),
       store,
-      tokens: () => opts.watchedTokens ?? [WATCHED_TOKEN],
-      logWindow: 1_000n,
       maxAgeMs: 48 * 60 * 60_000,
     }),
     outboxWatcher: new OutboxWatcher({ completion: fakeCompletion(opts.outboxStatus ?? { status: 'waiting' }), store }),
@@ -206,8 +207,6 @@ describe('L1OperationSyncer', () => {
       await expect(store.listPendingL1Operations()).resolves.toHaveLength(0);
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
       expect(waiting).toMatchObject({ status: 'waiting', condition: BALANCE_CONDITION });
-      // The balance watcher ran on the same poll and recorded its first check.
-      expect(waiting.lastBalanceCheckAt).toBeInstanceOf(Date);
     });
   });
 
@@ -308,7 +307,7 @@ describe('L1OperationSyncer', () => {
       await expect(syncer.runOnce()).resolves.toMatchObject({ discovered: 1, markedPending: 0 });
 
       const [waiting] = await store.listWaitingL1Operations(L1OperationConditionKind.Balance);
-      expect(waiting).toMatchObject({ status: 'waiting', lastBalanceCheckAt: undefined });
+      expect(waiting).toMatchObject({ status: 'waiting' });
     });
   });
 
@@ -561,7 +560,7 @@ describe('L1OperationSyncer', () => {
 
     /** Routes and registers every deployment, as at startup before any worker starts. */
     async function startup(chainId: bigint, deployments: RoutedDeployment[]) {
-      const registry = await PayoutTokenRegistry.create({ addToken: () => Promise.resolve() }, undefined, {
+      const registry = await PayoutTokenRegistry.create({ supports: () => Promise.resolve(true) }, undefined, {
         chainId,
         log: quietLog,
       });
@@ -570,7 +569,7 @@ describe('L1OperationSyncer', () => {
       });
       for (const routed of deployments) {
         router.addWorker(routed);
-        await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token });
+        await registry.addDeployment({ label: routed.label, token: routed.publicConfig.token, pinned: false });
       }
       return { registry, router };
     }
@@ -593,8 +592,6 @@ describe('L1OperationSyncer', () => {
         balanceWatcher: new BalanceWatcher({
           publicClient: fakePublicClient(1_000n),
           store,
-          tokens: () => registry.watchedTokens(),
-          logWindow: 1_000n,
           maxAgeMs: 48 * 60 * 60_000,
         }),
       });
@@ -654,14 +651,10 @@ function sipaDeploy(token: EthAddress) {
   return {
     ...sipaSweep(token),
     sipaFactory: EthAddress.random().toString() as Address,
-    intent: SipaIntent.Deposit,
     deployArgs: {
-      implementation: EthAddress.random().toString() as Address,
       intentHash: keccak256('0x1234'),
       recoveryCommitment: `0x${'77'.repeat(32)}` as Hex,
-      rollupVersion: 1n,
       resweepable: true,
-      forwardingTable: EthAddress.random().toString() as Address,
     },
   };
 }

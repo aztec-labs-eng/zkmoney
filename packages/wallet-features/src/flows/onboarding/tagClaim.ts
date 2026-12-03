@@ -3,6 +3,7 @@
  * paylink signup spends first, and the registration session whose checkpoint makes the quote
  * durable. The plaintext tag a recovered claim names is matched here too.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { Hex } from "viem"
 import type { NameClaimResponse, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -31,6 +32,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { refundedEntry } from "../../registration/admission"
 import { assertEarnedQuote } from "../../registration/earnedQuote"
+import type { LinkDeposit } from "../../paylink/linkDeposit"
 import {
   wireTermsFundLink,
   wireTermsFundTicket,
@@ -62,14 +64,20 @@ export async function getClaimStatus(
 }
 
 /**
- * The tag cannot be claimed, and why. The reason decides where the user goes next, so it survives
- * as far as the copy rather than collapsing into one failure.
+ * The tag cannot be claimed, one code per reason. The reason decides where the user goes next, so it
+ * survives as far as the copy rather than collapsing into one failure.
  */
-export class NameTakenError extends Error {
-  constructor(readonly reason: NameTakenReason, readonly handle: string) {
-    super(`@${handle} is already taken`)
-    this.name = "NameTakenError"
-  }
+const NAME_TAKEN = {
+  registered: "name.registered",
+  reserved: "name.reserved",
+  blocked: "name.blocked",
+} as const satisfies Record<NameTakenReason, ErrorCode>
+
+const TAKEN_CODES: ReadonlySet<ErrorCode> = new Set(Object.values(NAME_TAKEN))
+
+/** Whether the name gate refused the tag. */
+export function isNameTaken(err: unknown): err is WalletError {
+  return err instanceof WalletError && TAKEN_CODES.has(err.code)
 }
 
 /**
@@ -129,7 +137,7 @@ export const isRegistrationStage = (stage: SignupStage): stage is OxideRegistrat
 export async function redeemLinkedGoldenTicket(
   session: TicketDevice &
     Pick<Session, "contractService"> & {
-      page: Pick<Page, "platform"> & {
+      page: Pick<Page, "platform" | "now"> & {
         chain: Parameters<typeof activeWithdrawalFee>[0]
         preparedTicket: PreparedTicket
       }
@@ -146,7 +154,7 @@ export async function redeemLinkedGoldenTicket(
     wallet,
 
     contractService: await session.contractService.ready(),
-    accountService: accountServiceFor(config, keys),
+    accountService: accountServiceFor(config, keys, session.page.now),
     secretKey: keys.secretKey,
     fragment: ticket.fragment,
     device: session,
@@ -214,20 +222,6 @@ export function checkpointRegistrationTerms(
         }
       : {}),
   }
-}
-
-/** A link with no ticket for this signup, which pays the name's own deposit when it covers it. */
-export interface LinkDeposit {
-  fragment: string
-  /** The note, base units. */
-  amount: bigint
-  /** The prover tip the split committed, base units, and the speed with it. */
-  proverTip: bigint
-  speed?: "standard" | "faster"
-  /** The withdrawal fee the split was priced with, base units. */
-  withdrawalFee?: string
-  /** The link creator's verified tag. */
-  senderTag?: string
 }
 
 /**
@@ -379,7 +373,7 @@ export async function claimWith(deps: ClaimDeps, request: ClaimRequest): Promise
   const result = await startOxideRegistrationSession(session)
   switch (result.status) {
     case "taken":
-      throw new NameTakenError(result.reason, handle)
+      throw new WalletError(NAME_TAKEN[result.reason], undefined, { data: { handle } })
     case "already_registered":
       throw result.name
         ? new WalletError("onboarding.alreadyClaimed", undefined, { data: { name: result.name } })

@@ -8,7 +8,6 @@ import {
   loadedRegistrations,
   memoryStore,
   peekClaimStash,
-  quoteExpired,
   registrationRecordForSipa,
   registrationRecoveryNeeded,
   reservedUntil,
@@ -25,6 +24,7 @@ import {
   type RailStage,
 } from "@obsidion/wallet-features/onboarding/SecureNameNoticeCard/railStage"
 import { Card, Icon, PrimaryGradientButton, Spinner } from "@obsidion/web-ds"
+import styles from "./SecureNameNoticeCard.module.css"
 import { WALLET_TOKEN_SYMBOL, tokenDecimalsForNetwork } from "@obsidion/core/constants"
 import paylinkCoins from "../../../assets/home/paylink-coins.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
@@ -63,7 +63,7 @@ import {
 } from "@obsidion/wallet-features/registration/registrationAsk"
 import { useRegistrationTerms } from "@obsidion/wallet-features/flows/registration/useRegistrationTerms"
 import { useRegistrationPricing } from "@obsidion/wallet-features/flows/registration/useRegistrationPricing"
-import { REGISTRATIONS_PAUSED_NOTICE } from "@obsidion/wallet-features/flows/onboarding/onboardingErrorCopy"
+import pausedCopy from "@obsidion/wallet-features/registration/registrationPaused.copy"
 import { formatTokenAmount } from "../../deposit/DepositTermsRows/DepositTermsRows"
 import { useRegistrationRefunded } from "@obsidion/wallet-features/flows/registration/useRegistrationRefunded"
 import { useSession } from "../../../session/session"
@@ -99,6 +99,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
   // Records that cannot be read offer no exit: which sweep the address takes is unknown.
   const unread = useStore(registrations.view, (view) => view.failed)
   const { state: processing } = useSipaProcessing(session, props.sipaAddress)
+  const now = useStore(page.wallClock)
   const [exit, setExit] = useState<NonNullable<ReturnType<typeof depositDetailOffer>>>()
   if (!deposit) return null
   if (exit) {
@@ -117,7 +118,7 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
     : depositDetailOffer(deposit, {
         processing,
         registration: registrationRecordForSipa(registrations, deposit.sipaAddress) ?? undefined,
-        now: Date.now(),
+        now,
       })
   return (
     <DepositDetailModal
@@ -139,12 +140,21 @@ function LiveDepositDetail(props: { sipaAddress: string; tag: string; onClose: (
   )
 }
 
+/** A banner at work leads with its spinner, where the eye starts reading. */
+function BannerLoader({ testId }: { testId?: string }) {
+  return (
+    <span className={styles.loader} data-testid={testId}>
+      <Spinner size={20} color="#fff" />
+    </span>
+  )
+}
+
 /**
  * The standing reminder for a name entered before its deposit (registration-fee.md Campaign:
  * Free names enter at once, and a waived reload may enter early): that a deposit is owed and how
  * long the reservation holds. The caller's `ask` renders the plain deposit ask with its hold and
- * waiver note; a quote to refresh, paused registrations and an unpublished address are banners that
- * lead to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
+ * waiver note. Paused registrations are a banner that opens the deposit sheet, which shows them
+ * paused; an unpublished address is a banner that leads to the pending step. A ticket-funded name reads as claiming while Home claims its link, which
  * also publishes its address. Once funds are in it reads as claiming until the name registers.
  */
 export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode }) {
@@ -203,7 +213,9 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
   if (ticket) {
     const holdEnds = reservedUntil(terms, nowMs)
     const heldFor =
-      holdEnds === undefined ? "" : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds) })
+      holdEnds === undefined
+        ? ""
+        : fmt(copy.ticket.heldFor, { date: formatDateLabel(holdEnds, nowMs) })
     // The burn's record is written before its batch signs, so `submitted` alone would read as sent
     // too early: the page's own claim covers proving and the send. Home claims a ready direct link
     // by itself, so the tap is asked for only once that try is over without a claim.
@@ -264,17 +276,16 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.activateLabel, { tag })}
         onClick={() => openTicketClaimReview(session) || navigate(`/claim/${record.tag}`)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">{title}</span>
-          <span className="ww-banner__body">{body}</span>
+        <span className={styles.lead}>
+          {submitted && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">{title}</span>
+            <span className="ww-banner__body">{body}</span>
+          </span>
         </span>
         <img src={paylinkCoins} alt="" />
         <span className="ww-banner__chevron">
-          {submitted ? (
-            <Spinner size={12} color="#fff" />
-          ) : (
-            <Icon name="chevron-right" size={12} color="#fff" />
-          )}
+          <Icon name="chevron-right" size={12} color="#fff" />
         </span>
       </button>
     )
@@ -297,28 +308,24 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         aria-label={fmt(copy.recovery.label, { tag: record.tag })}
         onClick={() => navigate(`/claim/${record.tag}?recovery=1`)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
-          </span>
-          <span className="ww-banner__body">
-            {needsRefund
-              ? refunded
-                ? copy.recovery.refunded
-                : copy.recovery.recover
-              : fmt(copy.recovery.pending, { tag: record.tag })}
+        <span className={styles.lead}>
+          {!needsRefund && <BannerLoader testId="deposit-detected" />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {needsRefund ? copy.recovery.title : fmt(copy.claiming, { tag: record.tag })}
+            </span>
+            <span className="ww-banner__body">
+              {needsRefund
+                ? refunded
+                  ? copy.recovery.refunded
+                  : copy.recovery.recover
+                : fmt(copy.recovery.pending, { tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span
-          className="ww-banner__chevron"
-          {...(needsRefund ? {} : { "data-testid": "deposit-detected" })}
-        >
-          {needsRefund ? (
-            <Icon name="chevron-right" size={8.5} color="#fff" />
-          ) : (
-            <Spinner size={12} color="#fff" />
-          )}
+        <span className="ww-banner__chevron">
+          <Icon name="chevron-right" size={8.5} color="#fff" />
         </span>
       </button>
     )
@@ -341,21 +348,25 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
               : navigate(`/claim/${record.tag}`))
           }
         >
-          <span className="ww-banner__text">
-            <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
-            <span className="ww-banner__body">
-              {stuck
-                ? copy.fundsIn.stuck
-                : fmt(copy.fundsIn.stage, {
-                    stage:
-                      rail ?? (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
-                    moment,
-                  })}
+          <span className={styles.lead}>
+            <BannerLoader testId="deposit-detected" />
+            <span className="ww-banner__text">
+              <span className="ww-banner__title">{fmt(copy.claiming, { tag: record.tag })}</span>
+              <span className="ww-banner__body">
+                {stuck
+                  ? copy.fundsIn.stuck
+                  : fmt(copy.fundsIn.stage, {
+                      stage:
+                        rail ??
+                        (stage === "funding" ? copy.fundsIn.funding : copy.fundsIn.received),
+                      moment,
+                    })}
+              </span>
             </span>
           </span>
           <img src={paylinkCoins} alt="" />
-          <span className="ww-banner__chevron" data-testid="deposit-detected">
-            <Spinner size={12} color="#fff" />
+          <span className="ww-banner__chevron">
+            <Icon name="chevron-right" size={12} color="#fff" />
           </span>
         </button>
         {detailOpen && (
@@ -396,42 +407,42 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
         disabled={checking}
         onClick={() => session.claims.request(linkFunding.fragment)}
       >
-        <span className="ww-banner__text">
-          <span className="ww-banner__title">
-            {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
-          </span>
-          <span className="ww-banner__body">
-            {checking
-              ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
-              : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+        <span className={styles.lead}>
+          {checking && <BannerLoader />}
+          <span className="ww-banner__text">
+            <span className="ww-banner__title">
+              {checking ? copy.linkFunding.checkingTitle : copy.claimPayment}
+            </span>
+            <span className="ww-banner__body">
+              {checking
+                ? fmt(copy.linkFunding.checkingBody, { tag: record.tag })
+                : fmt(copy.linkFunding.claimBody, { amount, tag: record.tag })}
+            </span>
           </span>
         </span>
         <img src={paylinkCoins} alt="" />
-        <span className="ww-banner__chevron">
-          {checking ? (
-            <Spinner size={12} color="#fff" />
-          ) : (
+        {!checking && (
+          <span className="ww-banner__chevron">
             <Icon name="chevron-right" size={12} color="#fff" />
-          )}
-        </span>
+          </span>
+        )}
       </button>
     )
   }
   if (!depositOwed(stage)) return null
   // An unpriced quote cannot waive a fee it never priced.
   const feeWaived = !termsUnpriced(terms) && terms?.feeWaived === true
-  // Past the stored deadline the resume path signs a fresh quote, so the banner leads back there.
-  const quoteStale = quoteExpired(terms, nowMs)
   const paused = unsignedFallback && chainAmounts === null
   // An unpublished address is not asked for: the pending step's retry publishes it first.
-  const stalled = !quoteStale && !paused && publishStalled
-  // The hold is the headline. The amount it holds is the sheet's to name.
-  const held = quoteStale ? undefined : reservedUntil(terms, nowMs)
+  const stalled = !paused && publishStalled
+  // The hold is the headline. The amount it holds is the sheet's to name. A lapsed quote holds
+  // nothing: the sheet signs it again before it asks.
+  const held = reservedUntil(terms, nowMs)
   const heldLine =
     held === undefined
       ? undefined
-      : fmt(copy.deposit.held, { date: formatDateLabel(held), time: formatTimeLabel(held) })
-  if (!quoteStale && !paused && !stalled)
+      : fmt(copy.deposit.held, { date: formatDateLabel(held, nowMs), time: formatTimeLabel(held) })
+  if (!paused && !stalled)
     return ask([heldLine, feeWaived && copy.deposit.free].filter(Boolean).join(" "))
 
   return (
@@ -440,21 +451,17 @@ export function SecureNameNoticeCard({ ask }: { ask: (note: string) => ReactNode
       className="zkm-btn-reset ww-banner ww-banner--activate"
       data-testid="secure-name-notice"
       aria-label={fmt(copy.activateLabel, { tag: record.tag })}
-      onClick={() => navigate(`/claim/${record.tag}`)}
+      onClick={() =>
+        paused ? session.page.depositSheet.set(true) : navigate(`/claim/${record.tag}`)
+      }
     >
       <span className="ww-banner__text">
         <span className="ww-banner__title">
-          {quoteStale
-            ? copy.deposit.title.stale
-            : paused
-            ? copy.deposit.title.paused
-            : copy.deposit.title.unpublished}
+          {paused ? pausedCopy.title : copy.deposit.title.unpublished}
         </span>
         <span className="ww-banner__body">
-          {quoteStale
-            ? copy.deposit.stale
-            : paused
-            ? REGISTRATIONS_PAUSED_NOTICE
+          {paused
+            ? pausedCopy.notice
             : fmt(copy.deposit.unpublished, { held: heldLine ? `${heldLine} ` : "" })}
         </span>
       </span>

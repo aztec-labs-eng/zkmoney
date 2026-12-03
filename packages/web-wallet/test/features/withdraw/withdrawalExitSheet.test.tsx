@@ -4,6 +4,7 @@
  * the burn's relayer tip settles to the submitting wallet, and a relayer that wins the race makes
  * the portal revert this transaction without moving anything.
  */
+import { testErrors } from "../../support/errors"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Root } from "react-dom/client"
@@ -13,9 +14,9 @@ import type { WithdrawalRecord } from "@obsidion/front-core"
 import { useWalletPrompt } from "../../../src/session/walletPrompt"
 import { openTestSession } from "../../support/session"
 import { defaultConfig, closeTestSession, pageRoot } from "../../support/page"
-import { STAGE_LABEL } from "../../../src/ui/withdraw/ManualExitSheet"
+import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"
 
-const h = vi.hoisted(() => ({ selfFinalize: vi.fn(), showReportableError: vi.fn() }))
+const h = vi.hoisted(() => ({ selfFinalize: vi.fn() }))
 const CONNECTED = `0x${"cc".repeat(20)}`
 const l1 = vi.hoisted(() => ({
   account: null as string | null,
@@ -32,12 +33,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/selfFinalize", async (im
   >()),
   selfFinalize: h.selfFinalize,
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 vi.mock("../../../src/session/useL1Wallet", () => ({
   isWalletRejection: (e: { code?: number }) => e?.code === 4001,
   useL1Wallet: () => l1,
@@ -304,29 +299,30 @@ describe("WithdrawalExitModal", () => {
       return held
     }
 
-    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] }))
+    beforeEach(() => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] }))
     afterEach(() => vi.useRealTimers())
 
     it("offers a way back after 30 seconds, and a late rejection reports nothing", async () => {
       const held = atPrompt()
       await finalize()
-      expect(container.textContent).toContain(STAGE_LABEL.signing)
-      await act(async () => vi.advanceTimersByTime(29_999))
+      expect(container.textContent).toContain(sheetCopy.stages.signing)
+      // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+      await act(async () => vi.advanceTimersByTime(30_000))
       expect(note()).toBeNull()
-      await act(async () => vi.advanceTimersByTime(1))
+      await act(async () => vi.advanceTimersByTime(1_000))
       expect(note()!.textContent).toContain("Still waiting for MetaMask.")
       await cancel()
       expect(note()).toBeNull()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
       await act(async () => held.reject(new Error("wallet closed")))
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button("Finalize this withdrawal")!.disabled).toBe(false)
     })
 
     it("refuses a second release while the wallet holds the first, then lands its late hash", async () => {
       const held = atPrompt()
       await finalize()
-      await act(async () => vi.advanceTimersByTime(30_000))
+      await act(async () => vi.advanceTimersByTime(31_000))
       await cancel()
       await finalize()
       expect(h.selfFinalize).toHaveBeenCalledTimes(1)

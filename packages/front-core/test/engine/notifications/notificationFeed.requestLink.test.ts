@@ -26,6 +26,7 @@ const targetOf = (record: OperationRecord) => {
     rows: [],
     links: [],
     oldVersionWithdrawals: [],
+    rotations: [],
     bridgeIns: { records: [], hydrated: true },
     deposits: { records: [], hydrated: true },
     withdrawals: { records: [], hydrated: true },
@@ -33,7 +34,7 @@ const targetOf = (record: OperationRecord) => {
     moves: [],
     processing: new Map(),
     registrations: [],
-    operations: { ended: [record], running: [] },
+    operations: { ended: [record], running: [], records: [] },
     loaded: true,
   }
   const [entry] = selectNotifications(sources, new Map(), new Map(), NOW)

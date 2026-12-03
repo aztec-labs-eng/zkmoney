@@ -3,6 +3,7 @@
  * and unbinds the tab only once the store has let it go; the wizard keeps its pointers. Every
  * user-initiated sign-out also clears the tuple out of other rollups' databases.
  */
+import { testErrors } from "../../support/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { browserHost } from "../../../src/app/browserHost"
 import { signOut } from "@obsidion/wallet-features/flows/identity/signOut"
@@ -17,9 +18,8 @@ import { sandboxProfile } from "../../fixtures/sandboxProfile"
 import { testWalletDbs } from "../../support/fakeWalletDb"
 import { testPage, committed, testCore } from "../../support/page"
 import { savedIdentity, setIdentity } from "../../support/identity"
-import { testDemo } from "../../support/demo"
 
-const platform = browserHost(testCore().current, testCore().analytics, testDemo())
+const platform = browserHost(testCore().current, testCore().analytics, testErrors().report)
 
 const deviceDb = testPage().database
 const lockOut = vi.fn()

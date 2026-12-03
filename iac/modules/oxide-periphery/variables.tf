@@ -39,7 +39,6 @@ variable "resolver" {
       image_digest            = string
       name_registry_address   = string
       resolver_address        = string
-      sipa_factory_address    = string
       deposit_token_addresses = list(string)
     }))
   })
@@ -91,11 +90,6 @@ variable "l1_observer" {
     manifest_url = string
   })
   default = null
-}
-
-variable "l1_observer_schedule_enabled" {
-  description = "Whether the observer's 5-minute schedule runs."
-  type        = bool
 }
 
 variable "l1_observer_token_symbols" {

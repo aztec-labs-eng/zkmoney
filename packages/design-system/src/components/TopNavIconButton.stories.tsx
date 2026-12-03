@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AlertBadge, TopNavIconButton } from "@obsidion/web-ds"
+import { CountBadge, TopNavIconButton } from "@obsidion/web-ds"
 
 const meta = {
   title: "Buttons/TopNavIconButton",
@@ -27,7 +27,7 @@ export const WithBadge: Story = {
     icon: "notification-2-line",
     ariaLabel: "Notifications",
     variant: "outline",
-    badge: <AlertBadge label="New notifications" />,
+    badge: <CountBadge count={2} label="2 new notifications" />,
   },
 }
 

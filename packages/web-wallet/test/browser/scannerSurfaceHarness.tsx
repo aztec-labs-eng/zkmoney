@@ -6,7 +6,7 @@ import "../../../design-system/src/styles/cards-modals.css"
 import "../../../design-system/src/styles/contacts.css"
 import "../../../design-system/src/styles/savings.css"
 import "../../src/ui/shell/shell.css"
-import { ScannerModal } from "../../src/ui/scan/ScannerModal"
+import { ScannerModal } from "../../src/ui/scan/ScannerModal/ScannerModal"
 import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 

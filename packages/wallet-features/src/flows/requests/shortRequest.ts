@@ -5,21 +5,21 @@ import {
   requestLinkOperationId,
   trackSubmission,
   TxInFlightError,
-  RAIL_REGISTERED,
   noteSubscribed,
   type ClaimSponsorDeps,
 } from "@obsidion/front-core/headless"
 import {
+  RAIL_REGISTERED,
   base64UrlToBytes,
   buildClaimSponsorPayload,
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
+  type ContractClasses,
   findLinkPayloads,
   linkAnnounceInteraction,
   type LinkKey,
   LinkKind,
-  type LinkLocatorClasses,
   MAX_LINK_PAYLOAD_BYTES,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
@@ -98,7 +98,7 @@ function chainOutcome(operations: Operations, operationId: string): Promise<void
       const record = view.get().records.find((r) => r.operationId === operationId)
       if (record?.state === "settled") resolve()
       else if (!record || record.state === "failed")
-        reject(new WalletError("tx.failed", record?.error ?? "dropped"))
+        reject(new WalletError("tx.failed", record?.failure?.code ?? record?.cause ?? "dropped"))
       else return
       off()
     }
@@ -146,7 +146,7 @@ export async function publishCode(
  */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   seed: Uint8Array,
 ): Promise<string | undefined> {
   const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)

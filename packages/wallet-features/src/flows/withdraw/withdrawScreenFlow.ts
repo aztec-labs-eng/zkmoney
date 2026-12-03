@@ -20,9 +20,12 @@ import {
   routeFee,
   type ExecutorTerms,
   ETHERFI_PROVIDER,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { actionFailed } from "../../failureCode"
 import type { BridgeOutToken } from "@obsidion/sdk"
 import { failureCodeOf } from "../../operations/operations"
+import type { ProvingOutcome } from "../../operations/provingOutcome"
 import { submitBridgeOut } from "./bridgeOut"
 import {
   answerFloor,
@@ -79,6 +82,8 @@ export interface WithdrawFlowDeps {
   passkey: Pick<PasskeyPolicy, "isCancelled">
   /** Where a send's events and failures go. */
   platform: Pick<WalletPlatform, "telemetry" | "errors">
+  /** The page's clock, which times a send. */
+  now: () => number
   /** Saves the recipient as a contact; absent for a visitor. */
   saveRecipient?: (plan: WithdrawPlan, etherfi: boolean) => Promise<unknown>
   saveEtherfi?: (address: `0x${string}`, previous?: `0x${string}`) => Promise<unknown>
@@ -97,14 +102,6 @@ export type WithdrawScreenSession = WithdrawSession & {
     WithdrawFlowDeps,
     "l1Wallet" | "bridgeOutQuote" | "swapQuote"
   > & { activeExecutorTerms: WithdrawFlowDeps["executorTerms"] }
-}
-
-/** A send's proving report: the stage it reached, and whether it finished or the user cancelled it. */
-export interface ProvingOutcome {
-  start(stage: string): void
-  updateStage(stage: string): void
-  finish(): void
-  cancel(): void
 }
 
 /** The hand-off a send's surface shows: its beat, and the leave that hands the operation to the bell. */
@@ -126,9 +123,6 @@ export interface WithdrawInputs {
   saved: readonly SavedL1Wallet[]
   outcome: ProvingOutcome
   handOff: { current: SendHandOff | null }
-  /** The connect picker's opener, and whether it is up. */
-  openPicker: () => void | Promise<void>
-  pickerShown: () => boolean
   onClose: () => void
 }
 
@@ -217,6 +211,7 @@ export function withdrawFlowDeps(
     auth: session.auth,
     passkey: page.platform.passkey,
     platform: page.platform,
+    now: page.now,
     saveRecipient: contacts
       ? (plan, etherfi) =>
           upsertSavedL1WalletContact(contacts, {
@@ -565,8 +560,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
 
     /** Connects a wallet from the address step; resolves with it, or undefined. */
     connectWallet() {
-      const { openPicker, pickerShown } = latest()
-      return deps.l1Wallet.connectAnother(openPicker, pickerShown, shown)
+      return deps.l1Wallet.connectAnother(shown)
     },
     /**
      * The wallet picker closed on a change: a switched account becomes the recipient at once,
@@ -576,11 +570,11 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       following?.()
       const from = s().chosen?.recipient
       const fresh = () => {
-        const { account, walletName, connecting, reopening } = deps.l1Wallet.view.get()
+        const { account, walletName, connecting, pickerOpen } = deps.l1Wallet.view.get()
         if (account && !same(account, from)) {
           stop()
           land(account, walletName)
-        } else if (!connecting && !reopening && !latest().pickerShown()) stop()
+        } else if (!connecting && !pickerOpen) stop()
       }
       const off = deps.l1Wallet.view.subscribe(fresh)
       const stop = () => {
@@ -611,7 +605,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       const { telemetry, errors } = deps.platform
       outcome.start("building")
       telemetry.event("withdraw_confirmed")
-      const elapsed = telemetry.lapTimer()
+      const elapsed = lapTimer(deps.now)
       const onStage = (stage: WithdrawStage) => {
         // Only here: past `proving` the burn may be away, and a cancel would drop its record.
         if (stage === "proving" && cancelled.signal.aborted) throw cancelled.signal.reason
@@ -646,7 +640,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
           return
         }
         outcome.finish()
-        telemetry.event("action_failed", { action: context, code: telemetry.failureCode(e) })
+        actionFailed(telemetry.event, context, e)
         if (s().closed) return
         errors.report(e, context)
         dispatch({ type: "failed", code: failureCodeOf(e) })

@@ -7,7 +7,6 @@
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
 import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import type { TxReceipt } from "@aztec-labs/stdlib/tx"
 import type { FieldLike } from "@aztec-labs/aztec.js/abi"
 import type { TxSendResultImmediate } from "@aztec-labs/aztec.js/contracts"
 import type { DEFAULT_CONTRACTS_NAME, SWAP_ON_WITHDRAW_OUTPUTS } from "../constants/index.js"
@@ -34,11 +33,6 @@ export type SwapEscrowOutput = "DAI" | SwapOnWithdrawOutput
 // ── Contracts ────────────────────────────────────────────────────────
 
 export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
-
-// Re-export the FPCPaymentType type identity from constants for the same
-// reason — its runtime form lives there, but the type identity is reachable
-// from the types subpath.
-export { FPCPaymentType } from "../constants/index.js"
 
 // ── Contract service ─────────────────────────────────────────────────
 
@@ -225,8 +219,13 @@ export interface OxideEnvTuple {
   paymaster?: string
   entryPoint?: string
   ensDomain?: string
-  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment. */
+  /** SIPA stealth-deposit surface; `forwardingTable`, `depositSubsidy` and `l2Broadcaster` roll per deployment.
+   *  `sipaFactory` is the intent factory, which deploys every SIPA type; a later deployment has a factory per type
+   *  instead. */
   sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   sipaRecoveryProtocol?: "legacy-eoa" | "account"
   /** The latest CCIP resolution module (`NameRegistry.resolver`) — the `resolve` target. */
   sipaResolver?: string
@@ -246,11 +245,12 @@ export interface OxideEnvTuple {
    */
   resolverOperator?: string
   /**
-   * The factory's SIPA implementation for each intent family. Every SIPA address commits to one, and the owner can
-   * point an intent at a new one, so a SIPA records the implementation it was derived against.
+   * The SIPA implementation of each type. Every SIPA address commits to one, and the intent factory's owner can point
+   * an intent at a new one, so a SIPA records the implementation it was derived against.
    */
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /**
    * The ForwardingTable every SIPA of the deployment commits to. Its row for a token and intent names the portal a
    * sweep deposits into and the sweep tip and beneficiary fee it pays.
@@ -310,11 +310,16 @@ export interface OxideEnvTuple {
  * through this factory and sweeps for this subsidy, whatever the deployment serves later.
  */
 export interface SipaGeneration {
-  sipaFactory: string
+  /** The intent factory. A set of per-type factories has none. */
+  sipaFactory?: string
+  depositSIPAFactory?: string
+  registrationSIPAFactory?: string
+  addPasskeySIPAFactory?: string
   /** Absent on a set from before the forwarding table. */
   forwardingTable?: string
   depositSIPAImplementation?: string
   registrationSIPAImplementation?: string
+  addPasskeySIPAImplementation?: string
   /** The entry's bridge's subsidy. */
   depositSubsidy?: string
 }
@@ -379,11 +384,15 @@ export type BackupKeyCreation = {
     transports: readonly string[] | undefined
     /** The `user.id` the passkey was created under; the one key that can relabel it later. */
     userHandle: Uint8Array
+    /** Undefined when the response carried no readable authenticator data. */
+    backupEligible?: boolean
   }
   /** The slot the envelope must record; a later read evaluates the same salt. */
   slot: PrfSlot
   prfOutput: Uint8Array
   securityKey: boolean
+  /** The authenticator stores nothing, so a browser must name the credential id to ask it. */
+  nonDiscoverable?: true
 }
 
 /**
@@ -428,11 +437,8 @@ export interface PasskeyTypes {
 export {
   TokenActionEnum,
   PaylinkActionEnum,
-  TransactionStatusEnum,
   QueueStatus,
   TransactionProgress,
-  OtherActionEnum,
-  Visibility,
 } from "../constants/index.js"
 
 // ── Transaction result types ─────────────────────────────────────────
@@ -473,9 +479,6 @@ export type PayToEmailCreateResult = BaseTransactionResult & {
   email: string
 }
 
-export type PayToEmailClaimResult = BaseTransactionResult & {
-  receipt: TxReceipt
-}
 export type PayToEmailRefundResult = BaseTransactionResult
 
 export type PayToEmailSendTransactionResult = {
@@ -494,11 +497,6 @@ export type PayToEmailCreateTransactionResult = {
   initHash: string
   classID: string
   ciphertext: Fr[]
-}
-
-export type PayToEmailClaimTransactionResult = {
-  txPromise: Promise<PayToEmailClaimResult>
-  txHash: Promise<string>
 }
 
 export type PayToEmailRefundTransactionResult = {

@@ -19,13 +19,22 @@ const oxide = JSON.parse(readFileSync(path.join(fixtures, 'oxide-c6806ecc-root.j
   contracts: RootIds['contracts'];
 };
 const bridgeKeys = Object.keys(inputs.bridges as Json).sort();
+// The modules that deploy and list the SIPA factory of each SIPA type, which oxide's earlier root did not have. The
+// comparisons leave them out.
+const factoryModules = ['nameCore', 'nameRow', 'forwardingRow'];
+// The fee-pool feature is newer than oxide's earlier root, so the comparisons leave it out too.
+const addedModules = ['feePool'];
+const redesigned = (id: string) =>
+  [...factoryModules, ...addedModules].some(module =>
+    new RegExp(`(^|:)module[0-9]+_${module.length}_${module}_`).test(id),
+  );
 
 // The logical ID that Etherplan gives a resource of a keyed module instance.
 const resourceId = (module: string, key: string, name: string) =>
   `module2_${module.length}_${module}_k${key.length}_${key}_${name}`;
 
 // Loads a root with the inputs that it declares.
-async function rootIds(main: string): Promise<RootIds> {
+async function loadRoot(main: string) {
   const declared = new Set(
     [...readFileSync(path.join(path.dirname(main), 'variables.ethp'), 'utf8').matchAll(/^variable "([A-Za-z0-9_]+)"/gm)].map(
       match => match[1]!,
@@ -41,17 +50,25 @@ async function rootIds(main: string): Promise<RootIds> {
         .map(([name, value]) => `${name} = ${JSON.stringify(value)}\n`)
         .join(''),
     );
-    const { spec } = await loadProject(main, { workspace: 'default', varFiles: [file] });
-    const ids = spec.modules!.instances.flatMap(instance =>
-      Object.values(instance.resources).flatMap(byName => Object.values(byName as Record<string, string>)),
-    );
-    const contracts = Object.fromEntries(
-      spec.contracts.map(contract => [contract.id, { salt: contract.salt, saltDerivation: contract.saltDerivation, args: contract.args }]),
-    );
-    return { ids, contracts };
+    return (await loadProject(main, { workspace: 'default', varFiles: [file] })).spec;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+async function rootIds(main: string): Promise<RootIds> {
+  const spec = await loadRoot(main);
+  const ids = spec.modules!.instances
+    .flatMap(instance =>
+      Object.values(instance.resources).flatMap(byName => Object.values(byName as Record<string, string>)),
+    )
+    .filter(id => !redesigned(id));
+  const contracts = Object.fromEntries(
+    spec.contracts
+      .filter(contract => !redesigned(contract.id))
+      .map(contract => [contract.id, { salt: contract.salt, saltDerivation: contract.saltDerivation, args: contract.args }]),
+  );
+  return { ids, contracts };
 }
 
 // Oxide's root took each Portal from its portal module. zk.money's root takes the Portal that the bridges file lists,
@@ -67,8 +84,7 @@ function withListedPortals(value: unknown): unknown {
 test("zk.money's root and oxide's slim root hold every resource of oxide's earlier root, under its logical IDs", async () => {
   const zk = new Set((await rootIds(path.join(root, 'etherplan/deployment/main.ethp'))).ids);
   const slim = new Set((await rootIds(path.join(oxideRoot, 'etherplan/deployment/main.ethp'))).ids);
-  const earlier = new Set(oxide.ids.map(item => item.id));
-  assert.equal(earlier.size, 163);
+  const earlier = new Set(oxide.ids.map(item => item.id).filter(id => !redesigned(id)));
   // The only new resources are the Portals, which zk.money's root reads as externals.
   assert.deepEqual(
     [...zk].filter(id => !earlier.has(id)).sort(),
@@ -93,4 +109,11 @@ test("every contract of zk.money's root keeps the salt and the constructor argum
     assert.equal(contract.salt, earlier.salt, `${id} salt`);
     assert.deepEqual(withListedPortals(contract.args), withListedPortals(earlier.args), `${id} arguments`);
   }
+});
+
+test('the NameRegistry points at the controller only after the whitelist and the forwarding rows are written', async () => {
+  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));
+  const after = spec.calls.find(call => call.id === 'module2_8_nameCore_k4_main_setRegistrationController')?.after ?? [];
+  assert.ok(after.includes('call:module4_8_nameCore_k4_main_19_registrationFactory_k12_f44444444444_setRegistrationFactory'));
+  assert.ok(after.includes('call:module2_13_forwardingRow_k11_row2abcdef0_configure'));
 });

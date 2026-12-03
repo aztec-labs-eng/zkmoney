@@ -1,81 +1,61 @@
+import { reportedErrorLines, scrubReportText } from "@obsidion/front-core"
+import { passkeyDiagnosticsText } from "@obsidion/passkey-web"
 import { writeClipboard } from "../ui/parts/hooks"
 import type { Network } from "@obsidion/core/constants"
-import { bestEffort, scrubErrorText, WalletError } from "@obsidion/core/errors"
-import type { DemoMode } from "../dev/demoFlag"
-import { analyticsUrl, appVersion, type Analytics } from "../lib/analytics"
+import type { Analytics } from "../lib/analytics"
 import type { ErrorModalPayload } from "./errorModal"
 
-/** Plain-text diagnostic blob for clipboard copy. */
-function errorReportText(payload: ErrorModalPayload, network: Network): string {
-  return [
+/**
+ * Plain-text diagnostic blob for clipboard copy, the passkey snapshot's text after it. Its text is
+ * scrubbed as a sent report's is, and it names the error and each error it wraps.
+ */
+function errorReportText(payload: ErrorModalPayload, network: Network, at: number): string {
+  const [thrown, ...causes] = payload.error ? reportedErrorLines(payload.error) : []
+  const report = [
     "zk.money error report",
-    `Title: ${payload.title}`,
-    `Message: ${payload.message}`,
-    payload.detail ? `Detail: ${payload.detail}` : null,
+    `Title: ${scrubReportText(payload.title)}`,
+    `Message: ${scrubReportText(payload.message)}`,
+    thrown ? `Thrown: ${thrown}` : null,
+    ...causes,
+    payload.detail ? `Detail: ${scrubReportText(payload.detail)}` : null,
     payload.context ? `Context: ${payload.context}` : null,
-    `Time: ${new Date().toISOString()}`,
+    `Time: ${new Date(at).toISOString()}`,
     `Network: ${network}`,
   ]
     .filter((line): line is string => line !== null)
     .join("\n")
+  return payload.diagnostics
+    ? `${report}\n\n${passkeyDiagnosticsText(payload.diagnostics)}`
+    : report
 }
 
-/** Writes the report to the clipboard. */
-export async function copyErrorReport(payload: ErrorModalPayload, network: Network): Promise<void> {
-  await writeClipboard(errorReportText(payload, network))
-}
-
-/** A `WalletError`'s code and scrubbed detail, else the error's scrubbed message or name. */
-function reportedMessage(error: Error): string {
-  if (error instanceof WalletError)
-    return error.detail ? `${error.code}: ${scrubErrorText(error.detail)}` : error.code
-  return scrubErrorText(error.message) || scrubErrorText(error.name)
+/** Writes the report to the clipboard, stamped `at`. */
+export async function copyErrorReport(
+  payload: ErrorModalPayload,
+  network: Network,
+  at: number,
+): Promise<void> {
+  await writeClipboard(errorReportText(payload, network, at))
 }
 
 /**
- * POSTs the report to zkmoney-api /error-reports, which stores it or passes it on to Sentry. The
- * text is scrubbed here, so no raw message leaves the device, and the stack goes as frames of the
- * wallet's own scripts. The parser loads on this click: nothing of Sentry's runs before it. Consent
- * is the user's Report click, NOT the analytics consent gate — during user testing we want the
- * stack even from users who declined analytics. Returns whether the API accepted it. Demo mode
- * stubs a success without posting: fixture errors are not real reports, and the Report button
- * should still read "Sent" on a demo walkthrough.
+ * Sends the report to zkmoney-api through the page's usage client (`Usage.report`), which scrubs
+ * it and sends only the wallet's own frames. Consent is the user's Report click, NOT the analytics
+ * consent gate: during user testing we want the stack even from users who declined analytics.
+ * Resolves whether the API accepted it. Demo mode stubs a success without posting, so the Report
+ * button still reads "Sent" on a demo walkthrough.
  */
-export async function sendErrorReport(
-  payload: ErrorModalPayload,
-  analytics: Pick<Analytics, "reportId">,
-  demo: Pick<DemoMode, "active">,
+export function sendErrorReport(
+  { title, message, error, context, env, diagnostics }: ErrorModalPayload,
+  analytics: Pick<Analytics, "usage">,
 ): Promise<boolean> {
-  if (demo.active()) return true
-  if (!analyticsUrl) return false
-  const { error } = payload
-  const stack = error?.stack
-  const frames = stack
-    ? await bestEffort(
-        "unknown",
-        import("./stackFrames").then((m) => m.stackFrames(stack, window.location.origin)),
-      )
-    : undefined
-  try {
-    const res = await fetch(`${analyticsUrl}/error-reports`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        title: scrubErrorText(payload.title),
-        message: (error ? reportedMessage(error) : scrubErrorText(payload.message)).slice(0, 2_048),
-        type: error && scrubErrorText(error.name).slice(0, 64),
-        frames,
-        context: payload.context,
-        // Report-scoped id, NOT the analytics id: report free text may carry raw tags/addresses,
-        // and sharing the analytics id would let one report de-anonymize the whole event stream.
-        session_id: analytics.reportId(),
-        platform: "web",
-        app_version: appVersion,
-        env: payload.env,
-      }),
-    })
-    return res.ok
-  } catch {
-    return false
-  }
+  return analytics.usage.report({
+    title,
+    message,
+    error,
+    context,
+    env,
+    diagnostics,
+    origin: window.location.origin,
+  })
 }

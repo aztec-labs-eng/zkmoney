@@ -96,9 +96,9 @@ const STORAGE_KEY = "webwallet.attribution"
 export const ATTRIBUTION_TTL_MS = 60 * 60 * 1000
 
 function readStored(now: number): Attribution {
+  const raw = bestEffortSync("storage.unavailable", () => deviceStorage.getItem(STORAGE_KEY), null)
+  if (!raw) return NO_ATTRIBUTION
   try {
-    const raw = deviceStorage.getItem(STORAGE_KEY)
-    if (!raw) return NO_ATTRIBUTION
     const { channel, source, at } = JSON.parse(raw) as Attribution & { at: number }
     if (!(now - at < ATTRIBUTION_TTL_MS)) return NO_ATTRIBUTION
     if (!CHANNELS.includes(channel) || !TRAFFIC_SOURCES.includes(source)) return NO_ATTRIBUTION
@@ -111,6 +111,7 @@ function readStored(now: number): Attribution {
 function store(value: Attribution, now: number): void {
   // Unstored attribution lasts the page.
   bestEffortSync(
+    "storage.unavailable",
     () => deviceStorage.setItem(STORAGE_KEY, JSON.stringify({ ...value, at: now })),
     undefined,
   )
@@ -128,7 +129,7 @@ export interface Landing {
   /** Puts the landing's source in the address bar, which an app's own Open in browser menu opens. */
   stamp(): void
   /** A payment link turned out to pay for the account. */
-  markTicket(now?: number): void
+  markTicket(now: number): void
 }
 
 /**
@@ -136,7 +137,7 @@ export interface Landing {
  * visit leaves untagged keeps the value from a visit in the last hour, so a reload or a second tab
  * stays attributed.
  */
-export function captureLanding(now = Date.now()): Landing {
+export function captureLanding(now: number): Landing {
   const current = attribution(window.location.href, document.referrer, currentIsXInAppBrowser())
   const stored = readStored(now)
   let landing: Attribution = {
@@ -171,7 +172,7 @@ export function captureLanding(now = Date.now()): Landing {
     attribution: () => landing,
     withSource,
     stamp,
-    markTicket(at = Date.now()) {
+    markTicket(at) {
       landing = { ...landing, channel: "ticket" }
       store(landing, at)
     },

@@ -238,14 +238,18 @@ describe("submitFreshAddressWithdrawal", () => {
   })
 
   const blocked = async () => ({ compliant: false, reason: { message: "Sanctioned address" } })
-  it.each<[string, Given & { locked?: boolean }, RegExp]>([
-    ["the screener blocks the address", { screen: blocked }, /Sanctioned/],
-    ["the screener throws", { screen: () => Promise.reject(new Error("screener 503")) }, /503/],
-    ["the wallet is locked", { locked: true }, /Unlock/],
+  it.each<[string, Given & { locked?: boolean }, object]>([
+    ["the screener blocks the address", { screen: blocked }, { code: "withdraw.addressRefused" }],
+    [
+      "the screener throws",
+      { screen: () => Promise.reject(new Error("screener 503")) },
+      { message: "screener 503" },
+    ],
+    ["the wallet is locked", { locked: true }, { code: "account.unlockWithPasskey" }],
   ])("aborts before the passkey opens or any record exists when %s", async (_, given, error) => {
     if (given.locked) mockSecretKey.mockResolvedValueOnce(undefined as never)
     const d = deps(given)
-    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toThrow(error)
+    await expect(submitFreshAddressWithdrawal(d, INPUT, vi.fn())).rejects.toMatchObject(error)
     expect(exitCalls(d)).toHaveLength(0)
     expect(withdrawals().list.get().records).toHaveLength(0)
   })
@@ -267,9 +271,7 @@ describe("submitFreshAddressWithdrawal — the per-withdrawal limit", () => {
       { ...INPUT, burnAtomic: LIMIT_ATOMIC + 1n },
       vi.fn(),
     )
-    await expect(run).rejects.toThrow(
-      `This withdrawal is over the ${LIMIT_USD} limit, fees included.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "withdraw.overPublicLimit" })
     expect(d.screener.screen).not.toHaveBeenCalled()
     expect(exitCalls(d)).toHaveLength(0)
     expect(withdrawals().list.get().records).toHaveLength(0)

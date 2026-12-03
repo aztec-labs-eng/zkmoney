@@ -1,7 +1,10 @@
 import { useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
-import type { PaymentRequest } from "@obsidion/front-core"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../parts/useScreenFlow"
+import { WalletError, type PaymentRequest } from "@obsidion/front-core"
 import {
   avatarColors,
   AvatarStack,
@@ -16,10 +19,11 @@ import {
   SecondaryPage,
 } from "@obsidion/web-ds"
 import { fmt } from "../../lib/fmt"
-import copy from "./NonContactRequestsScreen.copy"
+import copy from "@obsidion/wallet-features/requests/NonContactRequestsScreen/NonContactRequestsScreen.copy"
 import { useBack } from "../parts/hooks"
 import { relativeTimeLabel, requestAmountLabel } from "../parts/format"
 import { declineRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../session/session"
 import { useContactDirectory } from "../../session/contacts"
 import { IncomingRequestDetailModal } from "./IncomingRequestDetailModal"
@@ -41,7 +45,7 @@ export function useNonContactInbox() {
 /** Link into the non-contact requests inbox; nothing while it is empty or turned off. */
 export function NonContactRequestsEntry({
   className,
-  title = "Requests",
+  title = copy.entryTitle,
 }: {
   className?: string
   title?: string
@@ -119,24 +123,44 @@ export function NonContactRequestsBadge() {
 export function NonContactRequestsScreen() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const back = useBack("/contacts")
   const { requests, allowed, unavailable } = useNonContactInbox()
   const [detailId, setDetailId] = useState<string | null>(null)
   // Closes when the request leaves the list: expired, answered, declined, or no longer checkable.
   const detail = requests.find((r) => r.id === detailId)
   const [decliningAll, setDecliningAll] = useState(false)
-  const now = Date.now()
+  const now = useStore(session.page.wallClock)
 
-  const decline = (id: string) => void declineRequestById(session, id).catch(console.warn)
+  const declineFailed = (cause: unknown, context: string) =>
+    session.page.platform.errors.report(
+      new WalletError("request.undeclined", undefined, { cause }),
+      context,
+    )
+  const decline = (id: string) =>
+    void declineRequestById(session, id).catch((cause: unknown) =>
+      declineFailed(cause, "requests:decline"),
+    )
+  // Every request is tried; one sheet reports the first failure.
   const declineAll = async () => {
     setDecliningAll(true)
+    const failures: unknown[] = []
     try {
       for (const request of requests)
-        await declineRequestById(session, request.id).catch(console.warn)
+        await declineRequestById(session, request.id).catch((cause: unknown) =>
+          failures.push(cause),
+        )
     } finally {
       setDecliningAll(false)
     }
+    if (failures.length > 0) declineFailed(failures[0], "requests:decline-all")
   }
   // Same route as the Activity feed's Send-on-request; ContactPayScreen saves the unsaved requester.
   const pay = (request: PaymentRequest) =>
@@ -217,6 +241,7 @@ export function NonContactRequestsScreen() {
       {detail && (
         <IncomingRequestDetailModal
           request={detail}
+          now={now}
           fromNonContact
           onClose={() => setDetailId(null)}
           onDecline={() => {

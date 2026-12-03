@@ -4,9 +4,10 @@
  * the forwarding-table row and the portal's cap, and nothing for the deposit-token list.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { SipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+import { SipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
 import type { Address, Hex } from "viem"
 import {
+  createClock,
   createPortalCapacityRegistry,
   createSipaProcessingObserver,
   memoryStore,
@@ -24,7 +25,7 @@ const OWN_TERMS_READ_CALLS = 2
 
 /** The page's L1, counting each JSON-RPC request. */
 function countingL1() {
-  const handle = createL1RpcHandler(defaultConfig.l1ChainId)
+  const handle = createL1RpcHandler(defaultConfig.l1ChainId, () => Date.now())
   const calls = { count: 0 }
   vi.stubGlobal(
     "fetch",
@@ -93,6 +94,7 @@ describe("a pending deposit's reason on a cold page", () => {
     // Capacity reads are the same before and after, so they read no L1 here.
     const registry = createPortalCapacityRegistry({
       read: async () => new Promise(() => {}),
+      now: () => Date.now(),
       query,
       policy: { maxHeadAgeMs: Infinity },
     })
@@ -103,6 +105,8 @@ describe("a pending deposit's reason on a cold page", () => {
         failed: false,
       }).readonly,
       capacity: (key) => registry.store(key),
+      now: Date.now,
+      seconds: createClock(1_000, Date.now),
       terms: (route, token) => chain.sipaPortalTerms(route, token),
       l1ChainId: defaultConfig.l1ChainId,
     })
@@ -114,6 +118,7 @@ describe("a pending deposit's reason on a cold page", () => {
           .sipaPortalTerms(
             {
               forwardingTable: DEMO_OXIDE_TUPLE.forwardingTable as Address,
+              rowKey: SipaIntent.Deposit,
               intent: SipaIntent.Deposit,
             },
             DEMO_L1_TOKEN,

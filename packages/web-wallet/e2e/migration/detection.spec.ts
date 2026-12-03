@@ -187,7 +187,7 @@ test("portal roll A → B → C: Home offers A's residuals, Upgrade now moves th
     // historic B (idle), current C (sweeps the migration SIPA into portal C).
     // No shell: `sh -c "pkill -f …"` would match its own command line and be killed first.
     try {
-      execFileSync("pkill", ["-f", "oxide-relayer/dest/bin/oxide-relayer.js"], { stdio: "ignore" })
+      execFileSync("pkill", ["-f", "oxide-relayer/dist/bin/oxide-relayer.js"], { stdio: "ignore" })
     } catch {
       // nothing to kill
     }

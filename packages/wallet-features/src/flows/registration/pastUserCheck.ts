@@ -6,11 +6,10 @@ import {
   readStash,
   type KeyedSession,
   type PageIdentityConfig,
-  type PlatformErrors,
   type PlatformL1Wallet,
   type TabStash,
 } from "@obsidion/front-core/headless"
-import { bestEffortSync } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import type { ObsidionAccount } from "@obsidion/sdk"
 import {
   pastUserReducer,
@@ -21,7 +20,6 @@ import {
 } from "../../registration/pastUser"
 import {
   claimPastUser,
-  PastUserAlreadyUsedError,
   type PastUserClaimDeps,
   type PastUserListing,
   type PastUserProof,
@@ -49,7 +47,7 @@ export function createPastUser(
   prover: PastUserProver,
   auth: KeyedSession["auth"],
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
-  errors: Pick<PlatformErrors, "sessionChanged">,
+  now: () => number,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
 ): PastUser {
   const state = memoryStore({
@@ -61,7 +59,7 @@ export function createPastUser(
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })
   // Without tab storage the page keeps the check.
-  const tryStash = (write: () => void) => bestEffortSync(write, undefined)
+  const tryStash = (write: () => void) => bestEffortSync("storage.unavailable", write, undefined)
   /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
   const recall = (owner: string | undefined): PastUserState => {
     const saved = owner
@@ -104,13 +102,10 @@ export function createPastUser(
         dispatch(owner, { type: "signed" })
         let listed: boolean
         if (obsidionAccount) {
-          const keys = await collectOnboardingKeys(
-            { auth, page: { platform: { errors } } },
-            obsidionAccount,
-          )
+          const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
           listed = await claimPastUser(signature, {
             keys,
-            accountService: accountServiceFor(config, keys),
+            accountService: accountServiceFor(config, keys, now),
             prove: prover.prove,
           })
         } else {
@@ -121,7 +116,7 @@ export function createPastUser(
         }
         dispatch(owner, listed ? { type: "confirmed" } : { type: "ended", step: "not_found" })
       } catch (err) {
-        if (err instanceof PastUserAlreadyUsedError)
+        if (err instanceof WalletError && err.code === "pastUser.alreadyUsed")
           dispatch(owner, { type: "ended", step: "claimed" })
         else
           dispatch(owner, {

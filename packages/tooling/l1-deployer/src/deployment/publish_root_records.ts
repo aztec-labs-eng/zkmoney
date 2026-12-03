@@ -7,6 +7,7 @@ import { readSeedDocument } from '../bridge/parse_bridge_seed.js';
 import { bridgeSeedRef, publishBridgeSeed } from '../bridge/publish_seed.js';
 import { publishChannel } from '../channel/publish_channel.js';
 import { publishFeature } from '../feature/feature_record.js';
+import { featureModuleCallName } from '../feature/feature_seed.js';
 import { publishForwardingTable } from '../forwarding_table/forwarding_table.js';
 import { address, cleanCommit, record, requireIgnoredOutput, requireValue, stringField } from '../lib/commands.js';
 import { deployEnvironment } from '../lib/environment.js';
@@ -122,13 +123,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
 
   const tableRefs: Record<string, CatalogRef> = {};
   for (const key of Object.keys(selection.tableIds)) {
-    const rowTxHashes: Record<string, string> = {};
-    for (const [rowKey, value] of Object.entries(record(inputs.forwardingRows, 'forwarding rows'))) {
-      const row = record(value, `forwarding row ${rowKey}`);
-      if (row.table !== key) continue;
-      const hash = unit('forwardingRow', rowKey).call?.configure?.transactions.at(-1);
-      if (hash) rowTxHashes[stringField(row.bridge, 'row bridge')] = hash;
-    }
     tableRefs[key] = await publishForwardingTable({
       bucket,
       environment,
@@ -137,7 +131,6 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       owner: stringField(record(evidence('accounts').selection, 'accounts selection').owner, 'name owner', address),
       bridges: bridgeRefs,
       unit: unit('forwardingTable', key),
-      rowTxHashes,
     });
   }
 
@@ -151,6 +144,7 @@ export async function publishRootRecords(args: string[]): Promise<void> {
         evidence: evidence('nameCore'),
         accounts: accountsRef!,
         forwardingTable: coreTable!,
+        bridges: bridgeRefs,
         channel: channelRef!,
         unit: unit('nameCore', 'main'),
         row: key => unit('nameRow', key),
@@ -166,8 +160,12 @@ export async function publishRootRecords(args: string[]): Promise<void> {
       sourceCommit,
       evidence: feature,
       rollup: common.rollup,
+      owner: common.owner,
       bridges: bridgeRefs,
-      unit: unit(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project'), key),
+      unit: unit(
+        featureModuleCallName(stringField(record(feature.seed, `seed of feature ${key}`).project, 'feature project')),
+        key,
+      ),
     });
   }
 

@@ -55,7 +55,8 @@
 }
 @media (min-width: 641px) {
   .actions {
-    --fade: 16px;
+    /* The review's gap above the bar: content that scrolls always shows under the fade. */
+    --fade: 24px;
     /* The sheet's bottom padding: the bar covers it, so nothing scrolls into view below. */
     --below: 40px;
     position: sticky;

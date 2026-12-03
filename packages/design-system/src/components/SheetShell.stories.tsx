@@ -9,6 +9,7 @@ import {
   InfoBox,
   KeyStatusRow,
   NextSteps,
+  ProtectionCard,
   SheetCard,
   TextLink,
   SheetShell,
@@ -97,6 +98,35 @@ export const Keys: Story = {
         <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
         <KeyStatusRow name="Backup passkey" detail="Not added" status="missing" />
       </SheetCard>
+    ),
+  },
+}
+
+// The wallet's passkey-ready card: the passkey, then its protection as a flush section.
+const readyCard: CSSProperties = {
+  border: "1px solid var(--border-hairline)",
+  borderRadius: "var(--radius-16)",
+  background: "var(--surface-card)",
+}
+
+/** A3s: the passkey sign-up just made, and how well it protects the account. */
+export const Ready: Story = {
+  args: {
+    hero: "ready",
+    title: "Your passkey is ready",
+    primary: { label: "Add a backup passkey", onClick: noop },
+    secondary: { label: "Continue without a backup", onClick: noop },
+    children: (
+      <div style={readyCard}>
+        <div style={{ padding: "var(--space-12) var(--space-16)" }}>
+          <KeyStatusRow name="Security key" detail="This key only" />
+        </div>
+        <div style={{ borderTop: "1px solid var(--border-hairline)" }}>
+          <ProtectionCard level="poor" title="Protection" levelLabel="Poor" defaultOpen pill flush>
+            Your only passkey is on this security key. Lose it and you lose your account.
+          </ProtectionCard>
+        </div>
+      </div>
     ),
   },
 }
@@ -204,6 +234,69 @@ export const Approve: Story = {
   },
 }
 
+/** B6: step 2 approves the backup, on a security key here. */
+export const ApproveKey: Story = {
+  args: {
+    hero: "key",
+    title: "Approve adding your backup security key",
+    lead: "Your account only accepts a new passkey when your current one approves it.",
+    primary: { label: "Approve adding security key", onClick: noop },
+    secondary: { label: "Cancel", onClick: noop },
+    children: (
+      <>
+        <SheetCard label="Adding">
+          <KeyStatusRow name="Backup security key" detail="Saved just now" icon="security-key" />
+        </SheetCard>
+        <SheetCard label="Approve with">
+          <KeyStatusRow name="Sign-up passkey" detail="iCloud Keychain" status="added" />
+        </SheetCard>
+        <InfoBox>
+          When your browser asks, pick your iCloud Keychain passkey, not the new security key.
+        </InfoBox>
+      </>
+    ),
+  },
+}
+
+/** B8: one approval pays and approves the move; the footnote sits under the primary. */
+export const MoveFunds: Story = {
+  args: {
+    hero: "key",
+    title: "Move money to your new account",
+    lead: "Your money moves once your backup is confirmed, in about 25 min.",
+    primary: { label: "Approve and pay $0.84", onClick: noop },
+    secondary: { label: "Cancel", onClick: noop },
+    footnote: "Once paid it can’t be cancelled.",
+    children: (
+      <FactBox
+        facts={[
+          {
+            label: "Moving",
+            value: "$1,800.00",
+            breakdown: [
+              { label: "Main Account", value: "$1,240.00" },
+              { label: "Savings", value: "$560.00" },
+              { label: "1 paylink, cancelled", value: "Moves too" },
+            ],
+          },
+          {
+            label: "Fee",
+            value: "$0.84",
+            hint: {
+              label: "How the fee adds up",
+              title: "How the fee adds up",
+              rows: [
+                { label: "Withdrawal fee", value: "$0.49" },
+                { label: "Account change fee", value: "$0.35" },
+              ],
+            },
+          },
+        ]}
+      />
+    ),
+  },
+}
+
 /** A5 */
 export const Adding: Story = {
   args: {
@@ -275,6 +368,30 @@ export const NoHero: Story = {
   args: {
     title: "Add contact",
     lead: "Who do you want to add?",
+  },
+}
+
+/** B12: the add is done; the protected hero replaces the success mark. */
+export const Protected: Story = {
+  args: {
+    hero: "protected",
+    title: "Your account is protected",
+    lead: "If you lose access to your sign-up passkey, you can now recover your funds with your backup passkey.",
+    primary: { label: "Done", onClick: noop },
+    children: (
+      <>
+        <SheetCard label="On this account">
+          <KeyStatusRow name="Sign-up passkey" detail="This Mac · iCloud Keychain" status="added" />
+          <KeyStatusRow
+            name="Backup passkey"
+            detail="Security key"
+            status="added"
+            icon="security-key"
+          />
+        </SheetCard>
+        <FactBox facts={[{ label: "Cost", value: "$0.84" }]} />
+      </>
+    ),
   },
 }
 
@@ -477,7 +594,7 @@ export const FeesHigh: Story = {
   },
 }
 
-const onPhone = { phone: true }
+const onPhone = { phone: true, layout: "fullscreen" }
 
 /** D5: on a phone the wallet's dialog docks the same sheet at the bottom. */
 export const IntroOnPhone: Story = { ...Intro, parameters: onPhone }
@@ -485,3 +602,11 @@ export const IntroOnPhone: Story = { ...Intro, parameters: onPhone }
 export const DelayedOnPhone: Story = { ...Delayed, parameters: onPhone }
 
 export const BlockedOnPhone: Story = { ...Blocked, parameters: onPhone }
+
+export const ReadyOnPhone: Story = { ...Ready, parameters: onPhone }
+
+export const ApproveKeyOnPhone: Story = { ...ApproveKey, parameters: onPhone }
+
+export const MoveFundsOnPhone: Story = { ...MoveFunds, parameters: onPhone }
+
+export const ProtectedOnPhone: Story = { ...Protected, parameters: onPhone }

@@ -6,6 +6,8 @@ import { useState, type ReactNode } from "react"
 import type { SipaProcessingState } from "@obsidion/front-core"
 import { whenLabel } from "../../parts/detailRows"
 import { processingCopy } from "@obsidion/wallet-features/deposit/processingCopy"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import copy from "@obsidion/wallet-features/deposit/DepositProcessingNotice/DepositProcessingNotice.copy"
@@ -28,6 +30,7 @@ export function DepositProcessingNotice({
 }) {
   const [checking, setChecking] = useState(false)
   const session = useSession()
+  const today = useStore(session.page.wallClock, localDay)
   if (state.reason.kind === "processing" && !state.blocker) return null
 
   const notice = processingCopy(state, symbol)
@@ -56,7 +59,7 @@ export function DepositProcessingNotice({
           {detail}
           {/* The details show their own read time. */}
           {notice.checkedAt !== undefined && (
-            <small>{fmt(copy.lastChecked, { when: whenLabel(notice.checkedAt) })}</small>
+            <small>{fmt(copy.lastChecked, { when: whenLabel(notice.checkedAt, today) })}</small>
           )}
         </>
       )}

@@ -17,10 +17,10 @@ Account-level setup for the prod AWS account: the `zk.money` zone and its DNSSEC
 | Role | Can do | Trusted for | Wired as |
 | --- | --- | --- | --- |
 | `github-actions-admin-prod` | AdministratorAccess limited by the deployment boundary | `environment:production` | Secret `AWS_DEPLOY_ROLE_PROD` in env `production` |
-| `github-actions-marketing-web-prod` | Publish the apex site, invalidate prod distributions, read apex facts | `environment:marketing-production` | Variable `AWS_MARKETING_ROLE_ARN` in env `marketing-production` |
+| `github-actions-static-sites-prod` | Publish the prod websites (apex, download and docs, auth), read their hosting facts, invalidate prod distributions | `environment:sites-production` | Variable `AWS_ROLE_ARN` in env `sites-production` |
 | `github-actions-maintenance-prod` | Swap wallet pages, read two hosting facts, invalidate prod distributions | `environment:maintenance-production` | `AWS_MAINTENANCE_ROLE_ARN` variable in `maintenance-production` |
 | `github-actions-feature-config-prod` | Publish `features/v6/current.json`, read two config-store facts, invalidate prod distributions | `environment:cdn-production` | `AWS_ROLE_ARN` secret in `cdn-production` |
-| `github-actions-oxide-periphery-prod` | AdministratorAccess, 2 h sessions | `environment:oxide-periphery-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-prod` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
+| `github-actions-oxide-periphery-prod` | AdministratorAccess limited by the periphery boundary, 2 h sessions | `environment:oxide-periphery-prod` | `AWS_DEPLOYMENT_ROLE_ARN` variable in `oxide-periphery-prod` ([Oxide periphery](../../oxide-periphery/README.md#set-up-the-github-environment)) |
 | `obsidion-prod-slack-alerts` | CloudWatch read, for Amazon Q in Slack | `chatbot.amazonaws.com` | Slack channel configuration |
 
 ## Deployment boundary
@@ -35,19 +35,30 @@ The release session can read current SSM parameters and write infrastructure fac
 
 This boundary intentionally leaves broad control over app hosting and other deployment services, including SNS, Firehose, CloudTrail, and log management. It does not protect hosting history or policies from the release role. Review a production plan for identity, key, or state-bucket changes that need an operator before applying.
 
+## Periphery deployment boundary
+
+The Oxide periphery role has its own boundary, in oxide_periphery_deploy_boundary.tf, because its pipeline creates what the app boundary forbids: IAM roles, KMS keys and grants, Secrets Manager secrets it reads back, and an SSM command on the resolver's bootstrap host. The boundary stays at the service level. Only three services are scoped:
+
+- IAM writes, PassRole included, cover the roles, instance profiles and policies named `zkmoney-*` and the OTel collector's `oxide-otel-collector-*` roles, plus service-linked roles.
+- Secrets Manager covers secrets named `zkmoney*`. Of the RDS-managed `rds!*` secrets it can only create, tag and describe, so it can't read the app database's master password.
+- Route 53 changes stay in the `zk.money` zone and to A, AAAA and CNAME records, so delegations, DNSSEC and mail records are out of reach.
+
+Account, organization, Identity Center and registrar administration are excluded, as in the app boundary. Everything else, S3, SSM and KMS included, is open at the service level.
+
+The production account-service domainOwner key has a separate key-policy deny for this deploy role and its mutable `zkmoney-*` and `oxide-otel-collector-*` role namespaces. Those principals cannot sign with that key, change its policy, or create grants on it. The existing account-service task and operator permissions remain unchanged, as do permissions on Oxide's own keys. The restriction is applied in place through the production app root, which owns the key policy; no key or alias is replaced. It governs KMS calls by these principals, not code executing as the account-service task.
+
 ## Records in `dns.tf`
 
 | Name | Type | Points to |
 | --- | --- | --- |
 | `old` | A alias | A CloudFront distribution in the Labs management account |
-| `auth`, `docs` | CNAME | Vercel projects |
 | apex, `_dmarc` | TXT | SPF and DMARC for `zk.money` |
 | `_ens` | TXT | ENS DNS-import anchor |
 | `mailgun`, `krs._domainkey.mailgun`, `_dmarc.mailgun`, `email.mailgun` | TXT, MX, CNAME | Mailgun sending domain (below) |
 | `staging`, `preview`, `oxide`, `plyg` | NS | Delegated subzones |
 | `staging` | DS | Staging's DNSSEC key |
 
-Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `launch.`, `invite.`) belong to the app and campaign roots, not here. `download.zk.money` was created by hand and is not managed by Terraform.
+Service records (`wallet.`, `account.`, `api.`, `cdn.`, `addresses.`, `*.`, `launch.`, `invite.`) belong to the app and campaign roots, not here. `download.` and `docs.` belong to [`iac/websites`](../../websites/README.md).
 
 ## Apply
 
@@ -70,14 +81,12 @@ terraform -chdir=iac/accounts/prod apply /tmp/prod-account.tfplan
 
 Apply this root before either prod app root: their alarms publish to the topics it creates.
 
-For the marketing-role handoff, apply the import here, then the state removal in `iac/apex` as prod. Both states temporarily track the role between these steps; no other apex apply may run in that window.
-
 ## After apply
 
 | Output | Put it in |
 | --- | --- |
 | `deploy_role_arn` | Secret `AWS_DEPLOY_ROLE_PROD` in GitHub environment `production` |
-| `marketing_role_arn` | Variable `AWS_MARKETING_ROLE_ARN` in GitHub environment `marketing-production` |
+| `static_sites_role_arn` | Variable `AWS_ROLE_ARN` in GitHub environment `sites-production` |
 | `maintenance_role_arn` | Set variable `AWS_MAINTENANCE_ROLE_ARN` in GitHub environment `maintenance-production` |
 | `feature_config_publish_role_arn` | Secret `AWS_ROLE_ARN` in GitHub environment `cdn-production` |
 | `oxide_periphery_deploy_role_arns` | Variable `AWS_DEPLOYMENT_ROLE_ARN` in GitHub environment `oxide-periphery-prod` |
@@ -91,7 +100,7 @@ For the marketing-role handoff, apply the import here, then the state removal in
 
 ## Apex
 
-`zk.money` and `www.zk.money`, their alias records and their certificate belong to [`iac/apex`](../../apex). This root keeps the zone.
+`zk.money` and `www.zk.money`, their alias records and their certificate belong to [`iac/websites`](../../websites/README.md), as do `auth.zk.money`'s hosting and CNAME. This root keeps the zone.
 
 The names moved to this account from the Labs management account (`278380418400`), where `E3KTTO4MPL95Y` (`zk.money`, `aztec-connect-prod.zk.money`) and `E28INPZ5UKJP88` (`www.zk.money`) remain, disabled, until they are deleted there.
 

@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage, committed, seedDeviceKeys } from "../../support/page"
-import catalogCopy from "../../../src/errors/catalog.copy"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -35,11 +35,6 @@ const h = vi.hoisted(() => ({
   unlockError: "locked",
   wallet: undefined as unknown,
   assign: vi.fn(),
-}))
-
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "err",
 }))
 
 vi.mock("@obsidion/web-ds", () => ({
@@ -447,9 +442,37 @@ describe("UnlockGate", () => {
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
-      code: "err",
+      code: "backup_envelope_failed",
     })
     expect(h.retryUnlock).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      "a policy refusal's",
+      async () => new (await import("@obsidion/passkey-web")).PhoneRequiredError(),
+    ],
+    [
+      "an unopened envelope's",
+      async () => new (await import("@obsidion/front-core")).PasskeyEnvelopeError("decrypt"),
+    ],
+    [
+      "a mismatch's",
+      async () =>
+        Object.assign(new (await import("@obsidion/front-core")).StoredAddressMismatchError(), {
+          verdict: "wrong-key",
+        }),
+    ],
+  ])("reports %s snapshot of the very unlock attempt the card shows", async (_case, refuse) => {
+    const { testErrors } = await import("../../support/errors")
+    h.wallet = new FakeWallet()
+    h.unlock.mockRejectedValueOnce(await refuse())
+    await render()
+    await tapUnlock()
+
+    await act(async () => byTestId("passkey-report")!.click())
+
+    expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({ sameError: true })
   })
 
   it("a certain wrong-key mismatch shows the wrong-key card: Show passkeys, no retry, the failing credential avoided", async () => {
@@ -501,9 +524,9 @@ describe("UnlockGate", () => {
   })
 
   it("a session that changed while the prompt was open ends the click quietly", async () => {
-    const { SessionChangedError } = await import("../../../src/platform/auth/sessionErrors")
+    const { WalletError } = await import("@obsidion/core/errors")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new SessionChangedError())
+    h.unlock.mockRejectedValueOnce(new WalletError("account.sessionChanged"))
     await render()
     await tapUnlock()
     expect(container.textContent).not.toContain("enter route")
@@ -532,9 +555,9 @@ describe("UnlockGate", () => {
   })
 
   it("an unlock that finds no passkey session goes to /enter", async () => {
-    const { NoPasskeySessionError } = await import("../../../src/platform/auth/sessionErrors")
+    const { WalletError } = await import("@obsidion/core/errors")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new NoPasskeySessionError())
+    h.unlock.mockRejectedValueOnce(new WalletError("account.noPasskeySession"))
     await render()
     await tapUnlock()
     expect(container.textContent).toContain("enter route")
@@ -577,9 +600,9 @@ describe("UnlockGate in an app's built-in browser", () => {
   beforeEach(async () => {
     sessionStorage.clear()
     h.wallet = new FakeWallet()
-    const { subscribeErrorModal } = await import("../../../src/errors/errorModal")
+    const { onReported } = await import("../../support/errors")
     reports.length = 0
-    unsubscribe = subscribeErrorModal((payload) => reports.push(payload))
+    unsubscribe = onReported((payload) => reports.push(payload))
   })
   afterEach(() => {
     unsubscribe()

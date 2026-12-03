@@ -56,7 +56,6 @@ import {
   readSipaDeployed,
   revertedSweepError,
   submitSweep,
-  sweepManifestFrom,
 } from "@obsidion/front-core/headless"
 import type { OxideEnvTuple, RegistrationSchedule } from "@obsidion/core/types"
 import { WalletError, bestEffort } from "@obsidion/core/errors"
@@ -153,7 +152,8 @@ export async function manualRegistrationSweep(
             signup: session.signup,
             page: session.page,
             rules: opts.rules,
-            accountService: (keys, grantToken) => accountServiceFor(config, keys, grantToken),
+            accountService: (keys, grantToken) =>
+              accountServiceFor(config, keys, session.page.now, grantToken),
           },
           ...args,
         ),
@@ -192,7 +192,7 @@ export async function runRegistrationSweep(
   record: PendingRegistrationRecord,
   opts: Pick<ManualRegistrationSweepOptions, "keys" | "screen" | "onNotice">,
 ): Promise<Hex> {
-  const { env, tuple, client: publicClient } = deps
+  const { env, client: publicClient } = deps
   const submitted = record.submittedSweep
   const learned = (tx: SubmittedTx) =>
     bestEffort(
@@ -214,15 +214,16 @@ export async function runRegistrationSweep(
       nameHash: record.nameHash as Hex,
       l2Address: record.l2Address as Hex,
       fee: BigInt(record.fee),
-      beneficiary: record.beneficiary as Address,
       masterSecret: opts.keys.secretKey,
     },
     record.sipaAddress as Address,
     seededRegistrationSalt(deps.sipaDeposits),
   )
-  if (derivation.sipaAddress.toLowerCase() !== record.sipaAddress.toLowerCase()) {
-    throw new WalletError("registration.sweepAddressMismatch")
-  }
+  const lands = derivation.sipaAddress.toLowerCase() === record.sipaAddress.toLowerCase()
+  // The address is the intent's under the deployment that minted it; one that re-derives elsewhere
+  // belongs to a replaced deployment, whose controller refuses its sweep. Recovery frees it.
+  await deps.registrations.apply(record.sipaAddress, { type: "derived", lands })
+  if (!lands) throw new WalletError("registration.addressRetired")
 
   // Read before the claim: the controller's own fee is what tells a terms-less cached claim apart
   // from one that cannot price this address, so it decides whether the service is asked at all.
@@ -286,8 +287,8 @@ export async function runRegistrationSweep(
   const checkCapacity = () => deps.capacity(live)
   await assertSweepCapacity(checkCapacity)
 
-  // The controller resolves the metadata registry off the NameRegistry at sweep time, and checks
-  // the committed SIPA against its own caller, so both are read the same way the sweep will.
+  // The SIPA resolves the metadata registry off the NameRegistry at sweep time, and signs the
+  // consent over its own address, so both are read the same way the sweep will.
   const { reader } = deps
   const bootstrap = deriveBootstrapKey(opts.keys.secretKey)
   const consentSig = await signAccountDigest({
@@ -326,11 +327,12 @@ export async function runRegistrationSweep(
     reader,
     record.r1Key,
     record.credentialId,
+    derivation.origin.implementation,
+    record.backup,
   )
 
   const channel = await deps.channel()
   await assertScreened(opts.screen, channel.target)
-  const manifest = sweepManifestFrom(tuple)
   const deployed = await readSipaDeployed(publicClient, record.sipaAddress as Address)
   const call = buildRegistrationSelfSweepCall(
     {
@@ -351,7 +353,7 @@ export async function runRegistrationSweep(
       deployed,
       relayer: channel.target,
       manifest: {
-        sipaFactory: manifest.sipaFactory,
+        sipaFactory: derivation.origin.sipaFactory,
         token: token.address,
       },
     },
@@ -387,12 +389,12 @@ async function settleSweep(
   // The receipt is authoritative: the detection tick and the rail's sync loop reconcile from the
   // Sweep event, so a failed local stamp must not report a landed sweep as failed. The rail stamp
   // clears the stuck-sweep affordance on the deposit surface too.
-  try {
-    await deps.registrations.apply(record.sipaAddress, { type: "swept", txHash: hash })
-    await deps.sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })
-  } catch (err) {
-    console.warn("[registrationSweep] sweep landed but the local stamp failed", err)
-  }
+  await bestEffort(
+    "storage.unavailable",
+    deps.registrations
+      .apply(record.sipaAddress, { type: "swept", txHash: hash })
+      .then(() => deps.sipaDeposits.apply(record.sipaAddress, { type: "sweepSent", txHash: hash })),
+  )
   return hash
 }
 

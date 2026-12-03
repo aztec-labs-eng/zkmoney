@@ -3,15 +3,12 @@
  * routes and the presses that start an action: a name first, then the tag claim, then the upgrade,
  * then a backup passkey's balance move, then the sponsored rail. A new link or Savings move also
  * waits while a backup passkey add has yet to switch the account. A deposit stays open to the
- * registration that owes it. Withdraw refunds an old version's funds to L1 before anything else, since that needs none
- * of them.
+ * registration that owes it, and Receive to an account whose registrations can't be read, since it
+ * shows that itself and holds its code. Withdraw refunds an old version's funds to L1 before
+ * anything else, since that needs none of them.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
 import type { UpgradeState } from "./migration/upgradeState"
-import {
-  balanceMovingCopy,
-  linkWaitsCopy,
-  savingsWaitsCopy,
-} from "./backupPasskey/backupPasskeyCopy"
 
 export type WalletAction =
   | "send"
@@ -51,6 +48,8 @@ export interface ActionState {
   /** No identity reads as named. */
   named: boolean
   claimPending: boolean
+  /** The registrations can't be read. A signed-in account's tag claim then reads as pending. */
+  registrationsUnread: boolean
   depositOwed: boolean
   railPending: boolean | undefined
   upgrade: UpgradeState
@@ -97,7 +96,8 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
   if (action === "withdraw" && s.oldWithdrawable && !s.demo) return "refund"
   if (needs.name && !s.named) return "name"
   if (action === "deposit" && s.depositOwed) return "open"
-  if (needs.claim && s.claimPending) return "home"
+  if (needs.claim && s.claimPending && !(action === "receive" && s.registrationsUnread))
+    return "home"
   const upgrade = s.demo ? undefined : upgradeVerdict(s)
   if (upgrade) return upgrade
   if (needs.sponsor && s.moving && !s.demo) return "moving"
@@ -109,15 +109,16 @@ export function actionVerdict(action: WalletAction, s: ActionState): ActionVerdi
 }
 
 /**
- * What a press says for an action that waits on a backup passkey: the balance move, or an add that
- * has yet to switch the account. Nothing for any other verdict.
+ * The code a press shows for an action that waits on a backup passkey: the balance move, or an add
+ * that has yet to switch the account. Nothing for any other verdict.
  */
-export function actionWaitNotice(
+export function actionWaitCode(
   action: WalletAction,
   verdict: ActionVerdict,
-): { title: string; message: string } | undefined {
-  if (verdict === "moving") return balanceMovingCopy
-  if (verdict === "backup") return action === "savings" ? savingsWaitsCopy : linkWaitsCopy
+): ErrorCode | undefined {
+  if (verdict === "moving") return "backupPasskey.balanceMoving"
+  if (verdict === "backup")
+    return action === "savings" ? "backupPasskey.savingsWaits" : "backupPasskey.linkWaits"
   return undefined
 }
 

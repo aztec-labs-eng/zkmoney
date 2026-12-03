@@ -28,15 +28,37 @@ A root is a directory you run `terraform` in. Each has its own state.
 | [`accounts/staging`](accounts/staging/README.md) | `staging.zk.money` and `preview.zk.money` zones, DNSSEC, staging CI roles | `obsidion-tfstate-staging` / `iac/envs/staging/core/terraform.tfstate` | workstation only |
 | [`accounts/prod`](accounts/prod/README.md) | `zk.money` zone, DNSSEC, prod CI roles, alert topics to Slack and Grafana OnCall, log forwarding to Sentinel, Mailgun DNS | `obsidion-tfstate` / `iac/envs/prod/core/terraform.tfstate` | workstation only |
 | [`zkmoney-app`](zkmoney-app/README.md) | The app tier: VPC, ALB, RDS, ECS services, wallet host, config store, WAFs, alarms | `<tier bucket>` / `iac/envs/<env>/app/terraform.tfstate` | CI, or `tf.sh` |
-| [`apex`](apex/README.md) | The zone apex and `www`: short-link function, distribution, certificate, alias records, site bucket | `<tier bucket>` / `iac/envs/<env>/apex/terraform.tfstate` | workstation |
+| [`websites`](websites/README.md) | Marketing at the zone apex and `www` (short-link function, distribution, certificate, alias records, site bucket), and production `auth.zk.money` hosting and its CNAME | `<tier bucket>` / `iac/envs/<env>/websites/terraform.tfstate` | workstation; CI validates |
 | [`oxide-periphery`](oxide-periphery/README.md) | Oxide periphery infrastructure for one wallet target. The first apply creates the Etherplan backend and records bucket before switch-over. | `<tier bucket>` / `iac/envs/<target>/oxide-periphery/terraform.tfstate` | workstation |
-| [`static-sites`](static-sites/README.md) | Static site buckets, distributions, and publication facts; auth-web initially | `<tier bucket>` / `iac/envs/<env>/static-sites/terraform.tfstate` | workstation; CI validates |
 
 Tier buckets: dev `zkmoney-tfstate-dev`, staging `obsidion-tfstate-staging`, prod `obsidion-tfstate-prod`. All state is in `eu-west-2`, encrypted, and locked with S3 lockfiles (no DynamoDB).
 
 The app root takes one flag, `-var environment=dev|staging|prod`. Every per-tier difference is an inline ternary in the root ([`zkmoney-app/environment.tf`](zkmoney-app/environment.tf)). A wrong flag for your credentials fails before planning: the root checks the caller's account id.
 
 Playground supports multiple isolated test deployments on an independent foundation. See [Playground deployments](../docs/named-deployments.md) for account bootstrap, workflow inputs, and v5-to-v6 migration.
+
+## Repository rename to zkmoney
+
+The wallet's GitHub OIDC roles, including Oxide periphery deploys and static-site publishers, use `github_repo = "aztec-labs-eng/zkmoney"` and `github_sub_claim_prefix = "repo:aztec-labs-eng@278675722/zkmoney@880588873"`. The IDs are the existing organization's and repository's; [GitHub switches renamed repositories to immutable subjects](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims). Each role keeps its existing environment or pull-request suffix and matches the complete subject exactly.
+
+1. Merge the rename PR, then rename the GitHub repository to `zkmoney`.
+2. Run `gh api repos/aztec-labs-eng/zkmoney/actions/oidc/customization/sub` and verify that `sub_claim_prefix` matches the value above. Update any local `terraform.tfvars` overrides of `github_repo` or `github_sub_claim_prefix` to match.
+3. Log in with AWS SSO and plan/apply the roots below from a workstation, following each root's Apply instructions. In dev, retain the documented targets while the state migration is pending.
+
+   | Root | SSO profile | Roles updated |
+   | --- | --- | --- |
+   | `accounts/dev` | `zkmoney-dev` | App deploy, playground deploy, feature-config publish, Oxide periphery deploy (dev, devnext) |
+   | `accounts/staging` | `zkmoney-staging` | App deploy, infra plan, preview, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
+   | `accounts/prod` | `zkmoney-prod` | App deploy, marketing, maintenance, feature-config publish, Oxide periphery deploy, static-site publish |
+   | `zkmoney-app` as staging | `zkmoney-staging` | Prod-backed wallet preview publish |
+
+   The account roots own the periphery and static-site role policies. Include `module.oxide_periphery_deploy` and, in staging/prod, `module.static_sites` when targeting those account plans/applies.
+
+   For the staging app root's preview role, run `iac/scripts/tf.sh staging zkmoney-app init`, then plan/apply with `-target=module.web_wallet_prod_preview_publish`.
+
+4. Verify that the deployment and staging PR-plan workflows can assume their roles again.
+
+Actions using these roles cannot authenticate between the rename and these applies; use SSO for the applies. The trust policies update in place, so existing role ARN secrets and variables remain valid.
 
 ## Set up your workstation
 
@@ -144,7 +166,7 @@ iac/
 - **Secrets never enter Terraform state.** Terraform only computes SSM paths and IAM grants. Values are written by [`seed-secrets.sh`](secrets/README.md) and `rds-bootstrap.sh`.
 - **Account roots are never applied by CI.** They hold the CI roles themselves, so no CI job can widen its own permissions. A change that widens a CI role must be applied by hand before the PR that needs it merges, or that PR's CI job fails with `AccessDenied`.
 - **Images are immutable.** ECR repos reject overwritten tags. CI tags images `<service>-<full git sha>` and rolls them; Terraform reads the running image back (`*_track_deployed_image = true`) so an apply never reverts a deploy.
-- **The app tier plans prod only inside its release.** Account roots, apex, and static-sites are operated locally. Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
+- **The app tier plans prod only inside its release.** Account roots and websites are operated locally. Pull requests plan staging only. Prod differs from staging only in the `environment` ternaries, so review those carefully.
 - **Every `iac/**` change needs a CODEOWNERS review.** CI runs `terraform fmt -check` on every root and `validate` on all but `accounts/prod` for every PR that touches `iac/`; `accounts/prod` is fmt-only until CI can read the private Sentinel module it uses.
 - **Providers come only from the committed locks.** Each root commits a `.terraform.lock.hcl`, and every scripted `init` runs with `-lockfile=readonly`, so a newly published provider build cannot reach a credentialed apply without a PR. Move versions with [`lock-providers.sh`](scripts/README.md#lock-providerssh).
 

@@ -1,5 +1,11 @@
+import { WalletError } from "@obsidion/core/errors"
 import type { PasskeyTypes, SignInRoute } from "@obsidion/core/types"
-import { memoryStore, type PasskeyPolicy } from "@obsidion/front-core/headless"
+import {
+  memoryStore,
+  type PasskeyPolicy,
+  type ReadonlyStore,
+  type RouteRefusal,
+} from "@obsidion/front-core/headless"
 
 /**
  * The moment before a passkey ceremony. Every flow that can end in one awaits the gate its screen
@@ -13,7 +19,7 @@ import { memoryStore, type PasskeyPolicy } from "@obsidion/front-core/headless"
  * A sign-in that needs a second prompt calls the gate again with that signal: every device holds
  * for one tap on a sheet that says why a second approval is needed.
  *
- * Cancel and unmount reject with a cancel, never an error. `dismiss` drops the held sheet but lets
+ * Cancel and the screen's end reject with a cancel, never an error. `dismiss` drops the held sheet but lets
  * a ceremony past its prompt finish; `cancel` also aborts the attempt behind it.
  */
 export type CeremonyPurpose = "create" | "sign-in"
@@ -87,15 +93,12 @@ export type CeremonyGate<P extends PasskeyTypes = PasskeyTypes> = (
 /** What a ceremony asks of a gate: the attempt before its first prompt, and the tap before a second. */
 export type AttemptGate = (options?: { again?: AbortSignal }) => Promise<{ signal: AbortSignal }>
 
-export class GateCancelledError extends Error {
-  constructor() {
-    super("The passkey step was cancelled before it started.")
-    this.name = "GateCancelledError"
-  }
-}
+/** The gate was cancelled before the passkey step started, so no prompt opened. */
+export const gateCancelled = () =>
+  new WalletError("passkey.gateCancelled", "The passkey step was cancelled before it started.")
 
 export function isGateCancelled(err: unknown): boolean {
-  return err instanceof Error && err.name === "GateCancelledError"
+  return err instanceof WalletError && err.code === "passkey.gateCancelled"
 }
 
 const IDLE = { kind: "idle" } as const
@@ -107,6 +110,13 @@ type Probed<P extends PasskeyTypes> = { reach: P["reach"]; creation: P["creation
 export interface GateAuth<P extends PasskeyTypes = PasskeyTypes> {
   probePhoneReach(): Promise<P["reach"]>
   probeLaptopCreation(): Promise<P["creation"]>
+}
+
+/** What a gate reads of the session: its auth's probes, the device's refusals and the page's passkey policy. */
+export interface GateSession<P extends PasskeyTypes = PasskeyTypes> {
+  auth: GateAuth<P>
+  device: ReadonlyStore<{ localRefusals: number }>
+  page: { platform: { passkey: PasskeyPolicy<P> } }
 }
 
 /** One gate() call; `reject` points at whatever the call is currently waiting on. */
@@ -156,28 +166,25 @@ export function openCreationProbe<P extends PasskeyTypes>(
   }
 }
 
-/**
- * What the gate reads of the screen that owns it, as of the call: its session's auth, the device's
- * refusals and posture, and whether the screen's own buttons are the tap before a sign-in.
- */
-export interface GateScreen<P extends PasskeyTypes = PasskeyTypes> {
+/** What one gate call reads of its screen's session: the passkey policy, the probes and the refusals. */
+type GateScreen<P extends PasskeyTypes> = {
+  passkey: PasskeyPolicy<P>
   auth: GateAuth<P>
   /** The device's `localRefusals`. */
   refusals(): number
-  onLaptop(): boolean
-  /**
-   * `false` is for a screen whose own buttons are the tap before a sign-in's first prompt: the gate
-   * then hands out the attempt at once on every posture instead of holding the "Sign in" sheet. The
-   * second-prompt hold and a creation's steps are unaffected.
-   */
-  holdsSignIn: boolean
 }
 
 /**
- * The gate a screen owns, from its mount to its unmount, over the front's passkey policy. `state`
- * is what the screen renders; `gate` takes the screen as of each call.
+ * The gate a screen owns, per showing (useScreenFlow), over the latest render's session. `state` is
+ * what the screen renders. `holdsSignIn: false` is for a screen whose own buttons are the tap
+ * before a sign-in's first prompt: the gate then hands out the attempt at once on every posture
+ * instead of holding the "Sign in" sheet. The second-prompt hold and a creation's steps are
+ * unaffected.
  */
-export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<P>) {
+export function openCeremonyGate<P extends PasskeyTypes>(
+  session: () => GateSession<P>,
+  { holdsSignIn = true }: { holdsSignIn?: boolean } = {},
+) {
   const state = memoryStore<GateState<P>>(IDLE)
   let pending: Attempt | undefined
   let attempt: AbortController | undefined
@@ -185,7 +192,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
 
   /** The sheet goes — the screen is moving on — but an attempt past its prompt runs on. */
   const dismiss = () => {
-    pending?.reject(new GateCancelledError())
+    pending?.reject(gateCancelled())
     pending = undefined
     state.set(IDLE)
   }
@@ -213,6 +220,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
       reopened?: P["reopen"]
     },
   ): Promise<Probed<P> & { choice?: P["choice"] }> => {
+    const { passkey } = screen
     // The waiter is registered before any async work, so a cancel during a probe that never settles
     // still ends the call at once.
     const waiter: Attempt = { reject: () => {} }
@@ -223,7 +231,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
     if (params.probeFirst) {
       state.set({ kind: "probing" })
       probed = await Promise.race([probe(passkey, screen.auth), cancelled])
-      if (pending !== waiter) throw new GateCancelledError()
+      if (pending !== waiter) throw gateCancelled()
       if (params.purpose === "create" && !passkey.mayStartLaptopCeremony(probed.reach)) {
         pending = undefined
         state.set(IDLE)
@@ -237,7 +245,7 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
         if (now && sameList(now.supported, supported)) {
           pending = undefined
           state.set(IDLE)
-          if (!mounted) throw new GateCancelledError()
+          if (!mounted) throw gateCancelled()
           return { ...probed, choice }
         }
         // The pick no longer means what the user saw: the sheet again, never another device in
@@ -263,18 +271,18 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
       })
     })
     // The screen may have gone between the tap and this continuation; its prompt goes with it.
-    if (!mounted) throw new GateCancelledError()
+    if (!mounted) throw gateCancelled()
     return { ...probed, choice }
   }
 
-  const gate = async (
-    options: GateOptions<P> | undefined,
-    screen: GateScreen<P>,
-  ): Promise<GateResult<P>> => {
+  const gate: CeremonyGate<P> = async (options) => {
+    const { auth, device, page } = session()
+    const { passkey } = page.platform
+    const screen: GateScreen<P> = { passkey, auth, refusals: () => device.get().localRefusals }
     const purpose = options?.purpose ?? "sign-in"
     if (options?.again) {
       const signal = options.again
-      if (signal.aborted || !mounted) throw new GateCancelledError()
+      if (signal.aborted || !mounted) throw gateCancelled()
       await hold(screen, { prompt: "approve-again", purpose, probeFirst: false })
       return { signal, reach: passkey.unprobed.reach }
     }
@@ -284,9 +292,8 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
     // A sign-in that owns its own screen's tap (EnterAppScreen, `holdsSignIn: false`) asks nothing
     // here; a phone otherwise resolves at once, its own passkey the only route the policy accepts.
     const signIn = purpose === "sign-in"
-    if (signIn && !screen.holdsSignIn)
-      return { signal: controller.signal, reach: passkey.unprobed.reach }
-    if (!screen.onLaptop()) return { signal: controller.signal, reach: passkey.unprobed.reach }
+    if (signIn && !holdsSignIn) return { signal: controller.signal, reach: passkey.unprobed.reach }
+    if (!passkey.onLaptop()) return { signal: controller.signal, reach: passkey.unprobed.reach }
     const { choice, reach, creation } = await hold(screen, {
       prompt: signIn ? "sign-in" : "phone-steps",
       purpose,
@@ -312,14 +319,24 @@ export function openCeremonyGate<P extends PasskeyTypes>(passkey: PasskeyPolicy<
     gate,
     cancel,
     dismiss,
-    /** The screen mounted: a held sheet resolves into it again. */
-    mount() {
+    /**
+     * The screen showed: a held tap resolves into it. Its end drops the sheet, and a tap it held
+     * resolves into nothing.
+     */
+    start(signal: AbortSignal) {
       mounted = true
-    },
-    /** The screen went: its sheet goes with it, and a tap it held resolves into nothing. */
-    unmount() {
-      mounted = false
-      dismiss()
+      signal.addEventListener(
+        "abort",
+        () => {
+          mounted = false
+          dismiss()
+        },
+        { once: true },
+      )
     },
   }
 }
+
+/** A phone can take over a creation that this computer's route refused. */
+export const phoneInReach = (refusal: RouteRefusal): boolean =>
+  refusal.route === "this-device" && refusal.reach !== "no-hybrid"

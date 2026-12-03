@@ -16,8 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 /** The deployment-env-manifest fields the relayer uses for one deployment. */
 export interface DeploymentEnvManifestPublicConfig {
-  /** This deployment's Portal; SIPAs settle straight into it, and it is the key their implementations are
-   *  blessed under. */
+  /** This deployment's Portal; the forwarding table routes the SIPA sweeps of its token into it. */
   portal: EthAddress;
   l2Token: AztecAddress;
   token: EthAddress;
@@ -26,7 +25,7 @@ export interface DeploymentEnvManifestPublicConfig {
   broadcaster: AztecAddress;
   proverSubsidy: EthAddress;
   operationExecutor: EthAddress;
-  fpcFunder: EthAddress;
+  fpcFunder: EthAddress | undefined;
 }
 
 /** One manifest entry (one bridge of a deployment) and the label of its deployment. */
@@ -54,6 +53,8 @@ export interface ResolvedDeploymentEnvManifest {
   skipped: SkippedManifestDeployment[];
   /** Why this relayer cannot read each historical entry that it would watch. */
   unreadable: string[];
+  /** The `FPCFunderFeePool` of the `fee-pool` feature that binds the pinned bridge as `funded`, in any deployment. */
+  fpcFunderFeePool?: EthAddress;
 }
 
 /** Inputs for deployment-env-manifest resolution. Tests inject `fetch` to avoid network access. */
@@ -125,6 +126,8 @@ interface RawDeployment {
   proverSubsidy?: unknown;
   operationExecutor?: unknown;
   fpcFunder?: unknown;
+  bridgeId?: unknown;
+  features?: unknown;
 }
 
 /** A schema v5 deployment: the shared fields and one item for each bridge. */
@@ -190,7 +193,7 @@ export async function resolveDeploymentEnvManifest(
       unreadable.push(message(err));
     }
   }
-  return { current, historical, skipped, unreadable };
+  return { current, historical, skipped, unreadable, fpcFunderFeePool: fpcFunderFeePool(url, pinned, entries) };
 }
 
 /** One log line for a skipped entry, the same at startup and on every refresh. */
@@ -244,13 +247,79 @@ function parseDeployment(url: string, raw: unknown): ResolvedManifestDeployment 
         broadcaster: field(entry, 'l2Broadcaster', v => AztecAddress.fromStringUnsafe(v)),
         proverSubsidy: field(entry, 'proverSubsidy', v => EthAddress.fromString(v)),
         operationExecutor: field(entry, 'operationExecutor', v => EthAddress.fromString(v)),
-        fpcFunder: field(entry, 'fpcFunder', v => EthAddress.fromString(v)),
+        fpcFunder: fpcFunderOf(entry),
       },
     };
   } catch (err: unknown) {
     throw new Error(`deployment env manifest ${url}: deployment ${portal} (${label}): ${message(err)}`);
   }
 }
+
+function fpcFunderOf(entry: RawDeployment): EthAddress | undefined {
+  return noFpcFunder(entry.fpcFunder) ? undefined : field(entry, 'fpcFunder', v => EthAddress.fromString(v));
+}
+
+/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
+function noFpcFunder(value: unknown): boolean {
+  return (
+    value === undefined || value === null || value === '' || (typeof value === 'string' && /^0x0{40}$/i.test(value))
+  );
+}
+
+/**
+ * A bridge listed under several deployments can get its `fee-pool` feature in any of them. Two different funders
+ * fail the manifest, as two features of one project for one bridge do in `@obsidion/core/oxide`.
+ */
+function fpcFunderFeePool(url: string, pinned: RawDeployment, entries: RawDeployment[]): EthAddress | undefined {
+  const funders = new Map<string, EthAddress>();
+  for (const listing of entries) {
+    if (!sameValue(listing.portal, pinned.portal)) {
+      continue;
+    }
+    for (const funder of featureFpcFunderFeePools(listing)) {
+      funders.set(lower(funder), funder);
+    }
+  }
+  if (funders.size > 1) {
+    const listed = [...funders.keys()].join(', ');
+    throw new Error(
+      `deployment env manifest ${url}: portal ${String(pinned.portal)} has more than one FPCFunderFeePool (${listed}).`,
+    );
+  }
+  return [...funders.values()][0];
+}
+
+/**
+ * The funder of each `fee-pool` feature that binds this listing's bridge as `funded`. As in `@obsidion/core/oxide`, a
+ * malformed feature is left out.
+ */
+function featureFpcFunderFeePools({ features, bridgeId }: RawDeployment): EthAddress[] {
+  if (typeof bridgeId !== 'string' || !isRecord(features)) {
+    return [];
+  }
+  return Object.values(features).flatMap(feature => {
+    if (
+      !isRecord(feature) ||
+      feature.project !== 'fee-pool' ||
+      !isRecord(feature.bridges) ||
+      feature.bridges.funded !== bridgeId ||
+      !isRecord(feature.contracts) ||
+      typeof feature.contracts.fpcFunderFeePool !== 'string'
+    ) {
+      return [];
+    }
+    try {
+      return [EthAddress.fromString(feature.contracts.fpcFunderFeePool)];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function rollupVersionOf(value: string): bigint {
   if (!/^[0-9]+$/.test(value)) {
     throw new Error('not a decimal integer');
@@ -330,7 +399,8 @@ function rejectDuplicates(url: string, entries: RawDeployment[]): void {
         ? `${entry.label}/${typeof entry.token === 'string' ? entry.token.toLowerCase() : ''}`
         : undefined;
     const samePortal = portal === undefined ? undefined : byPortal.get(portal);
-    const differs = samePortal && SERVED_FIELDS.find(key => !sameValue(samePortal[key], entry[key]));
+    const differs =
+      samePortal && SERVED_FIELDS.find(key => !sameValue(servedValue(samePortal, key), servedValue(entry, key)));
     if (samePortal && (samePortal.label === entry.label || differs)) {
       const reason = differs ? `disagree on ${differs}` : 'share a label';
       throw new Error(
@@ -364,6 +434,10 @@ const SERVED_FIELDS = [
   'operationExecutor',
   'fpcFunder',
 ] as const satisfies readonly (keyof RawDeployment)[];
+
+function servedValue(entry: RawDeployment, key: (typeof SERVED_FIELDS)[number]): unknown {
+  return key === 'fpcFunder' && noFpcFunder(entry.fpcFunder) ? undefined : entry[key];
+}
 
 function sameValue(a: unknown, b: unknown): boolean {
   return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;

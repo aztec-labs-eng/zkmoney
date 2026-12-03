@@ -18,6 +18,7 @@
  * passkey keeps its raw credential id as metadata, so the readers accept both layouts.
  */
 
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
 import {
   type Address,
@@ -83,8 +84,8 @@ export interface OpenMasterKeyInput {
 export async function sealMasterKey(input: SealMasterKeyInput): Promise<Uint8Array> {
   expectLength("masterKey", input.masterKey, MASTER_KEY_BYTES)
   expectLength("prfOutput", input.prfOutput, PRF_BYTES)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!(input.slot in SLOT_BYTE)) throw new Error(`sealMasterKey: unknown slot ${input.slot}`)
+  if (!(input.slot in SLOT_BYTE))
+    throw new WalletError("invariant", `sealMasterKey: unknown slot ${input.slot}`)
   const aad = additionalData(input.account, input.credentialId)
   const key = await keyEncryptionKey(input.prfOutput)
   const nonce = subtle().getRandomValues(new Uint8Array(NONCE_BYTES))
@@ -120,18 +121,12 @@ export async function openMasterKey(input: OpenMasterKeyInput): Promise<Uint8Arr
   const sealed = input.envelope.subarray(2 + NONCE_BYTES)
   for (const prf of tries) {
     const key = await keyEncryptionKey(prf)
-    try {
-      return new Uint8Array(
-        await subtle().subtle.decrypt(
-          { name: "AES-GCM", iv: nonce, additionalData: aad },
-          key,
-          sealed,
-        ),
-      )
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // A wrong key or AAD fails the tag check; the next output may still open it.
-    }
+    // A wrong key or AAD fails the tag check; the next output may still open it.
+    const opened = await bestEffort(
+      "unknown",
+      subtle().subtle.decrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, key, sealed),
+    )
+    if (opened) return new Uint8Array(opened)
   }
   throw new PasskeyEnvelopeError("decrypt")
 }
@@ -228,8 +223,10 @@ function splitPasskeyMetadata(
 function additionalData(account: Address, credentialId: string): Uint8Array {
   const accountBytes = hexToBytes(account)
   if (accountBytes.length !== 20) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`passkeyEnvelope: account must be 20 bytes, got ${accountBytes.length}`)
+    throw new WalletError(
+      "invariant",
+      `passkeyEnvelope: account must be 20 bytes, got ${accountBytes.length}`,
+    )
   }
   return concatBytes(accountBytes, hexToBytes(credentialIdToMetadata(credentialId)))
 }
@@ -247,15 +244,17 @@ async function keyEncryptionKey(prfOutput: Uint8Array): Promise<CryptoKey> {
 
 function subtle(): Crypto {
   const c = globalThis.crypto
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!c?.subtle) throw new Error("passkeyEnvelope: crypto.subtle is unavailable")
+  if (!c?.subtle)
+    throw new WalletError(
+      "passkey.cryptoUnavailable",
+      "passkeyEnvelope: crypto.subtle is unavailable",
+    )
   return c
 }
 
 function expectLength(name: string, bytes: Uint8Array, length: number): void {
   if (!(bytes instanceof Uint8Array) || bytes.length !== length) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(`passkeyEnvelope: ${name} must be ${length} bytes`)
+    throw new WalletError("invariant", `passkeyEnvelope: ${name} must be ${length} bytes`)
   }
 }
 

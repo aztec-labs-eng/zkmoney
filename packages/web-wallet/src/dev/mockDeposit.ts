@@ -77,6 +77,8 @@ interface MockDef {
   entry?: { intent: "wallet" | "address" | "bridge"; saved?: boolean }
   steps?: DepositFlowStep[]
   address?: AddressPhase
+  /** The address waits on its broadcast, as a registration's does for a passkey that stores nothing. */
+  withheld?: boolean
   aboutLimits?: DepositStart["aboutLimits"]
   held?: boolean
   amount?: string
@@ -153,6 +155,7 @@ export const DEPOSIT_MOCKS: Record<DepositMockName, MockDef> = {
   "address-creating": address("creating"),
   "address-capped": address("capped"),
   "address": address("ready"),
+  "address-withheld": { ...address("ready"), withheld: true },
   "address-waiting": address("waiting"),
   "address-read-error": address("read-error"),
   "address-spotted": address("spotted"),
@@ -354,6 +357,7 @@ export function depositMock(
   name: string,
   query: URLSearchParams,
   config: WebWalletConfig,
+  now: () => number,
 ): DemoMock | undefined {
   const def = DEPOSIT_MOCKS[name as DepositMockName]
   if (!def) return undefined
@@ -362,7 +366,10 @@ export function depositMock(
   const onL1 = chainId === config.l1ChainId
   return {
     connected: !!def.connected,
-    bridgeInProvider: mockBridgeIn(config, Date.now),
+    ...(def.withheld && {
+      demoDepositAddress: (tag: string) => ({ ...demoDepositAddress(tag), withheld: true }),
+    }),
+    bridgeInProvider: mockBridgeIn(config, now),
     // One-second slots: the arrival is the fixed pickup, sync and proof time.
     loaders: {
       ...originLoaders(config),

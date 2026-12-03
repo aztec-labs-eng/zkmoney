@@ -44,7 +44,7 @@ export interface TopNavIconButtonProps {
   testId?: string
   /** "glass" for phone nav bars; "outline" is the shell's action-bar circle; "brand" fills it with the brand gradient, as the phone's account button. */
   variant?: "glass" | "outline" | "brand"
-  /** Pinned to the top-right corner, such as an AlertBadge. */
+  /** Pinned to the top-right corner, such as a CountBadge. */
   badge?: ReactNode
   /** Laid over the whole circle without catching the pointer, such as a progress ring. */
   overlay?: ReactNode

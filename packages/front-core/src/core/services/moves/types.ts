@@ -5,6 +5,7 @@ import type { SwapRecovery, WithdrawalOptions, WithdrawArgs } from "@obsidion/sd
 import type { Address, Hash, Hex } from "viem"
 import type { ReadonlyStore } from "../../../engine/store/store"
 import type {
+  L1Log,
   MoveDeposit,
   MoveDirection,
   MoveQuote,
@@ -71,12 +72,24 @@ export interface FoundDeposit {
   blockNumber: bigint
 }
 
+/** A move whose burn's withdrawal L1 released, in `release`. */
+export interface ReleasedMove {
+  withdrawalId: Hex
+  release: L1Log
+}
+
+/** A withdrawal's release: its log, and its block's time. */
+export interface FoundRelease extends L1Log {
+  at: number
+}
+
 /**
- * `ran`: the route paid the destination portal, and the vault took in, moving in, or paid out,
- * moving out, `assets` of its asset. `recovered`: `token` went back to `to`.
+ * `ran`: the route ran on what the move's release paid, and its `deposit` into the destination
+ * portal is the move's; the vault took in, moving in, or paid out, moving out, `assets` of its
+ * asset. `recovered`: `token` went back to `to`.
  */
 export type MoveOutcome =
-  | { kind: "ran"; assets: bigint }
+  | { kind: "ran"; assets: bigint; deposit: FoundDeposit }
   | { kind: "recovered"; txHash: Hash; to: Address; token: Address; blockNumber: bigint }
 
 export interface L1Call {
@@ -116,7 +129,7 @@ export interface VaultSwapRoutes<H extends RouteHolding, R extends MoveRoute, Q 
   outcome: (
     from: R,
     to: R,
-    move: RailFields<H["rail"]> & Pick<MoveRecord, "recipientCommitment"> & { withdrawalId: Hex },
+    move: RailFields<H["rail"]> & Pick<MoveRecord, "recipientCommitment"> & ReleasedMove,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>
@@ -141,35 +154,31 @@ export interface MoveRoutes<
   build: (route: R, args: MoveArgs, quote: Q) => BuiltBurn<H["rail"]>
   /** What the route's portal deposit commits to: it opens to `secret` and `recipient`. */
   commitment: (secret: Fr, recipient: AztecAddress) => Promise<Hex>
-  /** The deposit to `recipientCommitment` on `direction`'s destination portal in `range`. */
-  findDeposit: (
-    route: R,
-    direction: MoveDirection,
-    recipientCommitment: Hex,
-    range: BlockRange,
-    signal?: AbortSignal,
-  ) => Promise<FoundDeposit | undefined>
   /**
    * Whether `direction`'s source portal spent the withdrawal. The record's `released` phase follows
    * `outcome`, not this read.
    */
   withdrawalSpent: (route: R, direction: MoveDirection, withdrawalId: Hex) => Promise<boolean>
-  /** `direction`'s source portal's release of the withdrawal in `range`, and its block's time. */
+  /** `direction`'s source portal's release of the withdrawal in `range`: its log and its time. */
   release: (
     route: R,
     direction: MoveDirection,
     withdrawalId: Hex,
     range: BlockRange,
-  ) => Promise<{ txHash: Hash; at: number } | undefined>
+  ) => Promise<FoundRelease | undefined>
   /**
-   * What became of the released funds, from `range`'s chain events; undefined while they wait. A
-   * run wins over a recovery in the same range, and a recovery counts only in the token the rail
-   * returns for the move's direction. The caller keeps the move's cursor, one bounded range a pass.
+   * What became of what the move's `release` paid, from `range`'s chain events; undefined while it
+   * waits. Anyone can run the route's L1 target, deposit to its commitment, submit the release or
+   * log a recovery of it, so only the run the release paid for and the deposit that run makes, or
+   * the recovery the release paid, are the move's: the rail's port places them against the release.
+   * A recovery counts only in the token the rail returns for the move's direction. The caller keeps
+   * the move's cursor, one bounded range a pass.
    */
   outcome: (
     route: R,
     move: RailFields<H["rail"]> &
-      Pick<MoveRecord, "direction" | "recipientCommitment"> & { withdrawalId: Hex },
+      Pick<MoveRecord, "direction" | "recipientCommitment"> &
+      ReleasedMove,
     range: BlockRange,
     signal?: AbortSignal,
   ) => Promise<MoveOutcome | undefined>

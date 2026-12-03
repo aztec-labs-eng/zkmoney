@@ -5,8 +5,8 @@
  * connect-back queue happen in `confirmConnect`, after the user's explicit confirmation (AE10).
  * The fragment is the whole identity: the sharer's tag is inside the packet, not the URL.
  */
+import type { ErrorCode } from "@obsidion/core/errors"
 import {
-  ERR_INVALID,
   HANDSHAKE_LINK_HOST,
   buildHandshakeLink,
   commitQRHandshake,
@@ -34,7 +34,7 @@ export type ConnectPreview = QRHandshakePreview
 export type ConnectPreviewResult =
   | { kind: "confirm"; preview: ConnectPreview }
   | { kind: "self-scan" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: ErrorCode }
 
 export interface ConnectPreviewDeps {
   decodeInline: (packet: string) => HandshakeInlinePacket
@@ -64,7 +64,7 @@ export async function previewConnect(
       )
     },
   })
-  if (result.kind === "not-a-connect") return { kind: "error", message: ERR_INVALID }
+  if (result.kind === "not-a-connect") return { kind: "error", code: "connect.invalid" }
   if (result.kind === "preview") return { kind: "confirm", preview: result.preview }
   return result
 }
@@ -75,11 +75,11 @@ export type ConnectConfirmResult =
   | { kind: "added"; contact: Contact; navigateId: string; pending: boolean }
   /** Nothing was added: `contact`, a stored row under another tag, matched the scan. */
   | { kind: "conflict"; contact: Contact }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: ErrorCode }
 
 export interface ConnectConfirmDeps {
   addOrMergeContact: (entry: Contact) => Promise<Contact>
-  /** The leader tab's live client. Absent while this tab holds no client: no connect-back goes. */
+  /** Over the account's client. Absent in a session that runs no messaging: no connect-back goes. */
   sendConnectBack?: (
     peerXmtp: string,
     content: { version: number; uuid: string; tag?: string },

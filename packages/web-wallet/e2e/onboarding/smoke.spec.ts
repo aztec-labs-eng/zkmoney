@@ -61,7 +61,8 @@ test("home boots the PXE against the local stack with no console errors", async 
 
 // A browser that last ran a build keeping wallet state in localStorage: its session, cached key
 // included, at the top level, in this rollup's partition and in another's. None of it is read, and
-// the boot removes it; device, third-party and live sign-in relay keys stay.
+// the boot removes it, with an older build's Google sign-in relay; device and third-party keys
+// stay.
 test("old wallet keys in localStorage are removed at boot and never read", async ({
   page,
   request,
@@ -82,10 +83,10 @@ test("old wallet keys in localStorage are removed at boot and never read", async
     for (const [key, value] of Object.entries(SESSION)) old[`${prefix}${key}`] = value
     old[`${prefix}webwallet.msk`] = cachedKey
   }
+  old[`rollup.${rollup}.obsidion-google-callback-alive:s`] = "0"
   const kept = {
     "webwallet.hide-balances": "true",
     "rk-recent": "third-party",
-    [`rollup.${rollup}.obsidion-google-callback-alive:s`]: "0",
   }
   await page.addInitScript(
     (seed) => {

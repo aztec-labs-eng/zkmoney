@@ -64,6 +64,7 @@ const load = () =>
       l1Client: () => l1Client as never,
       preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
       sandbox: false,
+      now: () => Date.now(),
     },
     memoryStore({ status: "pending" }) as never,
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),

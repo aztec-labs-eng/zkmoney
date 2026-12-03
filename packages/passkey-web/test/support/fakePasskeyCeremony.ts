@@ -59,6 +59,8 @@ export function fakePrf(
 }
 
 export type FakeCeremonyOptions = {
+  /** The `credProps.rk` a creation reports; unset reports none. */
+  discoverable?: boolean
   prfAtCreate?: boolean
   prfAtAssert?: boolean
   manager?: FakeManager
@@ -213,7 +215,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
 
   /** A hook that throws is ignored, as the browser ceremony ignores it. */
   private notify(signal: PasskeyRequestSignal): void {
-    bestEffortSync(() => this.opts.onRequest?.(signal), undefined)
+    bestEffortSync("unknown", () => this.opts.onRequest?.(signal), undefined)
   }
 
   async create(request: PasskeyCreateRequest): Promise<PasskeyCreateResult> {
@@ -240,6 +242,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
       ...(this.opts.aaguid && this.opts.aaguid !== ZERO_AAGUID ? { aaguid: this.opts.aaguid } : {}),
       ...(authData && this.opts.aaguid ? { attestedAaguid: this.opts.aaguid } : {}),
       transports: this.opts.transports,
+      ...(this.opts.discoverable === undefined ? {} : { discoverable: this.opts.discoverable }),
       userHandle: handle,
     }
     this.notify({
@@ -251,6 +254,7 @@ export class FakePasskeyCeremony implements PasskeyCeremony {
         backupEligible: result.backupEligible,
         aaguid: result.attestedAaguid ?? result.aaguid,
         transports: result.transports,
+        ...(result.discoverable === undefined ? {} : { reportedRk: result.discoverable }),
       },
     })
     return result

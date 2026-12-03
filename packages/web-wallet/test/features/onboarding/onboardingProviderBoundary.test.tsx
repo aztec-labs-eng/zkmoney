@@ -3,7 +3,7 @@ import { act, Component, type ReactNode } from "react"
 import type { Root } from "react-dom/client"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { PendingRegistrationRecord } from "@obsidion/front-core"
+import { memoryStore, type PendingRegistrationRecord } from "@obsidion/front-core"
 import { closeTestSession, pageRoot } from "../../support/page"
 
 async function reactMock(
@@ -70,17 +70,26 @@ vi.mock("@obsidion/web-ds", async (importOriginal) => ({
 
 const { ClaimRoute } = await import("../../../src/ui/paylink/PaylinkOnboardingScreen")
 const { seedRegistration } = await import("../../support/registrationFixtures")
+const { seedOnboarded } = await import("../../support/identity")
+const { default: onboardingCopy } = await import(
+  "@obsidion/wallet-features/onboarding/OnboardingScreen/OnboardingScreen.copy"
+)
 
 const ACCOUNT = "0x00000000000000000000000000000000000000aa"
 const L2_ADDRESS = `0x${"cd".repeat(32)}`
 
 /** An open reservation at its pending step, funded by a payment link or by an external deposit. */
-async function seedPending(funding: "paylink" | "external") {
+async function seedPending(
+  funding: "paylink" | "external",
+  over: Partial<PendingRegistrationRecord> = {},
+) {
   await seedRegistration({
     account: ACCOUNT,
     tag: "taga",
     nameHash: `0x${"77".repeat(32)}`,
     l2Address: L2_ADDRESS,
+    r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+    credentialId: "Y3JlZC1pZC0wMDE",
     l1ChainId: 11155111,
     sipaAddress: "0x00000000000000000000000000000000000000c3",
     fee: "500000000000000000",
@@ -90,6 +99,7 @@ async function seedPending(funding: "paylink" | "external") {
     phase: "awaiting_deposit",
     retries: 0,
     startTime: Date.now(),
+    ...over,
     terms: {
       deadline: Math.floor(Date.now() / 1000) + 7200,
       fee: "500000000000000000",
@@ -121,9 +131,10 @@ let root: Root
 const { openTestSession } = await import("../../support/session")
 /** Whether a host asked for the session's token and co-signer. */
 let started: () => boolean
+let session: ReturnType<typeof openTestSession>
 beforeEach(async () => {
   // The page's wallet is up; the token and co-signer build only when a host asks.
-  const session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
+  session = openTestSession({ wallet: { wallet: true, networkId: "0xrollup" }, sweepFee: 0n })
   started = () => session.assetsWanted.get()
   await session.registrations.ready
 })
@@ -171,16 +182,134 @@ describe("the signup wizard with the token started", () => {
     expect(started()).toBe(true)
   })
 
-  it("/claim resumes an externally funded registration without the token", async () => {
+  it("/claim hands an externally funded registration to sign-in without the token", async () => {
     await seedPending("external")
-    await render(
-      "/claim/taga",
-      <Boundary>
-        <ClaimRoute />
-      </Boundary>,
-    )
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
     expect(crash()).toBeNull()
-    expect(container.textContent).toContain("@taga")
+    // No passkey here holds its key: sign-in brings it back and opens the deposit sheet.
+    await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
     expect(started()).toBe(false)
+  })
+
+  it("/claim shows the pending step's retry when the hand-off's entry fails, and the retry hands it on", async () => {
+    await seedPending("external")
+    const save = vi
+      .spyOn(session.page.platform.session, "saveIdentity")
+      .mockRejectedValueOnce(new Error("the database refused the write"))
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    const retry = () =>
+      [...container.querySelectorAll("button")].find(
+        (b) => b.textContent === onboardingCopy.retryEnter,
+      )
+    // The failed entry stops the hand-off: the step shows, with its retry, instead of a loader.
+    await vi.waitFor(() => expect(retry()).toBeDefined())
+    expect(save).toHaveBeenCalledOnce()
+    // The retry enters again; with no key here, sign-in brings it back and opens the deposit sheet.
+    await act(async () => retry()!.click())
+    await vi.waitFor(() => expect(container.textContent).toBe("sign-in"))
+    expect(save).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("the pending step of a registration that needs a check", () => {
+  it("keeps Check again and Retry for a stalled publish", async () => {
+    await seedOnboarded({ handle: "taga", address: L2_ADDRESS }, "localhost")
+    await seedPending("external", {
+      broadcast: false,
+      retries: 3,
+      startTime: Date.now() - 6 * 60_000,
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/" element={<div>home</div>} />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(crash()).toBeNull()
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === name)
+    await vi.waitFor(() => expect(button("Check again")).toBeDefined())
+    expect(button("Retry")).toBeDefined()
+  })
+
+  it("shows the step, not a loader, when this browser's deposits can't be read", async () => {
+    // The deposits' load failed, so the registration's stage stays unknown.
+    const failed = memoryStore({ records: [], loaded: false, failed: true })
+    Object.defineProperty(session, "sipaDeposits", {
+      configurable: true,
+      value: { ...session.sipaDeposits, view: failed.readonly },
+    })
+    await seedOnboarded({ handle: "taga", address: L2_ADDRESS }, "localhost")
+    await seedPending("external", {
+      broadcast: false,
+      retries: 3,
+      startTime: Date.now() - 6 * 60_000,
+    })
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/claim/taga"]}>
+          <Routes>
+            <Route
+              path="/claim/:handle?"
+              element={
+                <Boundary>
+                  <ClaimRoute />
+                </Boundary>
+              }
+            />
+            <Route path="/" element={<div>home</div>} />
+            <Route path="/enter" element={<div>sign-in</div>} />
+          </Routes>
+        </MemoryRouter>,
+      )
+    })
+    expect(crash()).toBeNull()
+    const button = (name: string) =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === name)
+    await vi.waitFor(() => expect(button("Check again")).toBeDefined())
   })
 })

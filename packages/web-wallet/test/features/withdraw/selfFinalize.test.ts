@@ -11,6 +11,7 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { browserL1Exits } from "../../../src/app/browserHost"
 import type { Address, Hex } from "viem"
 import {
+  createClock,
   memoryBackend,
   openDatabase,
   createWithdrawals,
@@ -117,26 +118,36 @@ describe("selfFinalizeWithdrawal", () => {
 
   it("refuses a withdrawal with no burn transaction to re-derive from", async () => {
     const d = deps()
-    await expect(selfFinalizeWithdrawal(record({ l2TxHash: undefined }), d)).rejects.toThrow(
-      /nothing to finalize/,
-    )
+    await expect(selfFinalizeWithdrawal(record({ l2TxHash: undefined }), d)).rejects.toMatchObject({
+      code: "withdraw.notSubmitted",
+    })
     expect(d.isSpent).not.toHaveBeenCalled()
   })
 
   it("aborts before the expensive build when the withdrawal is already released", async () => {
     const d = deps({ spent: true })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
     expect(d.build).not.toHaveBeenCalled()
     expect(d.isSpent).toHaveBeenCalledWith({}, PORTAL, WITHDRAWAL_ID)
   })
 
   it.each([
-    ["already-finalized", /A relayer finalized this/],
-    ["not-yet-finalizable", /can't be finalized yet/],
-    ["enclave-unavailable", /signing service is unreachable/],
-  ] as const)("words a %s build failure honestly", async (reason, message) => {
+    ["already-finalized", "withdraw.alreadyReleased"],
+    ["not-yet-finalizable", "withdraw.notFinalizable"],
+    ["enclave-unavailable", "withdraw.enclaveUnreachable"],
+  ] as const)("words a %s build failure honestly", async (reason, code) => {
     const d = deps({ build: throwing(new WithdrawFinalizationError(reason, "raw")) })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(message)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({ code })
+    expect(channel.sendTransaction).not.toHaveBeenCalled()
+  })
+
+  it("passes on a build failure the sdk doesn't classify as it was thrown", async () => {
+    const failure = new Error("node down")
+    await expect(selfFinalizeWithdrawal(record(), deps({ build: throwing(failure) }))).rejects.toBe(
+      failure,
+    )
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
@@ -163,7 +174,9 @@ describe("selfFinalizeWithdrawal", () => {
     channel.waitForReceipt.mockResolvedValue(false)
     let reads = 0
     const d = deps({ isSpent: async () => reads++ > 0 })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/A relayer finalized this/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.alreadyReleased",
+    })
     expect((await store.get(BURN_TX))?.finalizeTxHash).toBeUndefined()
   })
 
@@ -176,7 +189,9 @@ describe("selfFinalizeWithdrawal", () => {
         return false
       },
     })
-    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toThrow(/can still be finalized/)
+    await expect(selfFinalizeWithdrawal(record(), d)).rejects.toMatchObject({
+      code: "withdraw.finalizeReverted",
+    })
   })
 })
 
@@ -188,7 +203,12 @@ const session = {
     pace,
     config: L1_CONFIG,
     // The web's own exits, over the injected wallet and the desktop bridge this suite stubs.
-    platform: { l1: browserL1Exits(L1_CONFIG as never, {} as never, pace) },
+    platform: {
+      l1: browserL1Exits(L1_CONFIG as never, {} as never, pace, () => ({
+        now: () => Date.now(),
+        seconds: createClock(1_000, () => Date.now()),
+      })),
+    },
     chain: {
       ...fakeReads({
         oxideTuple: async () => ({
@@ -251,10 +271,12 @@ describe("selfFinalize", () => {
   // A link's burn has no recovery events to build the calldata from.
   it("leaves a paylink claim's burn to the relayer, before asking for the wallet", async () => {
     const opts = { session }
-    await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toThrow(
-      "A relayer releases a link's withdrawal.",
-    )
-    await expect(selfFinalize(record(), null, opts)).rejects.toThrow(/Unlock your wallet/)
+    await expect(selfFinalize(record({ source: "paylink" }), null, opts)).rejects.toMatchObject({
+      code: "withdraw.linkRelayerOnly",
+    })
+    await expect(selfFinalize(record(), null, opts)).rejects.toMatchObject({
+      code: "account.unlockWithPasskey",
+    })
   })
 
   describe("the executor the release goes through", () => {
@@ -332,7 +354,7 @@ describe("selfFinalize", () => {
           wallet,
           { session, from: WALLET },
         ),
-      ).rejects.toThrow("made on an earlier deployment")
+      ).rejects.toMatchObject({ code: "withdraw.earlierDeployment" })
       expect(sdk.buildWithdrawFinalizationCall).not.toHaveBeenCalled()
     })
   })

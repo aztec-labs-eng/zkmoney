@@ -91,6 +91,7 @@ export function InvitationStep({
           <span className="ww-invite-field__input zkm-field-focus">
             <span>{copy.at}</span>
             <input
+              data-testid="invite-tag-field"
               aria-label={copy.tagLabel}
               placeholder={copy.tagPlaceholder}
               value={typed}
@@ -142,6 +143,7 @@ export function InvitationStep({
       <form className={`${styles.inputRow} zkm-field-focus`} onSubmit={submit}>
         <input
           className={styles.input}
+          data-testid="invite-tag-field"
           aria-label={copy.tagLabel}
           placeholder={copy.tagLabel}
           value={typed}

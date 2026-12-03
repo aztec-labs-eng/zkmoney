@@ -1,9 +1,11 @@
 // @vitest-environment node
 /** The error table: each failure's kind, where it shows, and what it had charged. */
 import {
-  RootPasskeyRequiredError,
+  operationIndex,
   RotationFlowError,
+  WalletError,
   type BackupFundingOutcome,
+  type OperationRecord,
 } from "@obsidion/front-core"
 import {
   BACKUP_REFUSAL_KINDS,
@@ -30,8 +32,8 @@ import {
   type BackupStep,
 } from "@obsidion/wallet-features/flows/backupPasskey/backupFailure"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
-import { DepositReadError } from "@obsidion/wallet-features/deposit/depositReadErrors"
-import { sent, signedRecord, BACKUP_PASSKEY } from "../../support/backupAdd"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { sent, signedRecord, word, BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
 const IPHONE = parseUserAgent({
@@ -39,10 +41,26 @@ const IPHONE = parseUserAgent({
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like " +
     "Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
 })
-const paid = (outcome: BackupFundingOutcome = "pending") =>
-  signedRecord({ phase: "published", ...sent(5, { outcome }) })
+/** A record whose funding went out: still landing unless a chain fact holds it. */
+const paid = (outcome?: BackupFundingOutcome) =>
+  signedRecord({ phase: "published", ...sent(outcome ? { outcome } : {}) })
+const NONE = operationIndex([])
+/** The Operations holding `paid`'s withdraw, `state` with its hash. */
+const withdrawn = (state: "sent" | "failed", over: Partial<OperationRecord> = {}) =>
+  operationIndex([
+    {
+      operationId: "withdraw-attempt-1",
+      flow: "withdraw",
+      summary: "",
+      state,
+      startedAt: 5,
+      txHash: word(0x101),
+      ...(state === "failed" && { endedAt: 6 }),
+      ...over,
+    } as OperationRecord,
+  ])
 const screen = (error: unknown, step: BackupStep, record = signedRecord()) =>
-  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, record))
+  failureScreen(backupFailure(error, step, BACKUP_PASSKEY, charged(record, NONE)))
 
 describe("backupFailure", () => {
   it("names each error the flow can throw", () => {
@@ -55,11 +73,11 @@ describe("backupFailure", () => {
         "changed",
       ],
       [new BackupSetConflictError("nonce", [], []), "changed"],
-      [new RootPasskeyRequiredError(), "first-passkey"],
+      [new WalletError("account.firstPasskeyRequired"), "first-passkey"],
       [new RotationRouteNotLiveError("no subsidy"), "route-not-live"],
       [new RotationFlowError("funding-open", "open"), "funding-open"],
       [new RotationFlowError("not-cancellable", "landed"), "not-cancellable"],
-      [new DepositReadError("not a token"), "deposit-read"],
+      [new WalletError("recovery.depositUnread"), "deposit-read"],
       [new Error("rpc"), "unknown"],
     ]
     for (const [error, kind] of kinds)
@@ -80,12 +98,21 @@ describe("backupFailure", () => {
 
 describe("charged", () => {
   it("counts a funding sent or still able to land, and none that never moved money", () => {
-    expect(charged(undefined)).toBe("nothing")
-    expect(charged(signedRecord())).toBe("nothing")
-    for (const outcome of ["pending", "mined", "swept"] as const)
-      expect(charged(paid(outcome))).toBe("funding")
-    for (const outcome of ["never-sent", "reverted", "dead"] as const)
-      expect(charged(paid(outcome))).toBe("nothing")
+    expect(charged(undefined, NONE)).toBe("nothing")
+    expect(charged(signedRecord(), NONE)).toBe("nothing")
+    // Pending, its Operation sent or gone with the hash saved; then mined and swept.
+    expect(charged(paid(), withdrawn("sent"))).toBe("funding")
+    expect(charged(paid(), NONE)).toBe("funding")
+    for (const outcome of ["mined", "swept"] as const)
+      expect(charged(paid(outcome), NONE)).toBe("funding")
+    // Its Operation failed with the hash, before the chain's word is saved: it may still land.
+    expect(charged(paid(), withdrawn("failed"))).toBe("funding")
+    expect(charged(paid(), withdrawn("failed", { cause: "dropped" }))).toBe("funding")
+    // Never sent, reverted and dead.
+    const unsent = paid().fundings.map(({ expiresAtMs: _, session: __, ...f }) => f)
+    expect(charged(signedRecord({ phase: "published", fundings: unsent }), NONE)).toBe("nothing")
+    expect(charged(paid("reverted"), withdrawn("failed"))).toBe("nothing")
+    expect(charged(paid("dead"), withdrawn("failed", { cause: "dropped" }))).toBe("nothing")
   })
 })
 
@@ -108,8 +135,9 @@ describe("failureScreen", () => {
   it("sends a missing route to the network's sheet and a backup session to the first passkey's", () => {
     expect(screen(new RotationRouteNotLiveError("off"), "approve")).toBe("unavailable")
     expect(screen(new RotationRouteNotLiveError("off"), "resume")).toBe("inline")
-    expect(screen(new RootPasskeyRequiredError(), "resume")).toBe("firstPasskey")
-    expect(screen(new RootPasskeyRequiredError(), "move")).toBe("firstPasskey")
+    const firstPasskey = new WalletError("account.firstPasskeyRequired")
+    expect(screen(firstPasskey, "resume")).toBe("firstPasskey")
+    expect(screen(firstPasskey, "move")).toBe("firstPasskey")
   })
 
   it("raises another device's change over a tap, and leaves the driver's run to retry it", () => {
@@ -122,13 +150,13 @@ describe("failureScreen", () => {
     expect(screen(new BackupCredentialIdLengthError(129), "approve")).toBe("failed")
     expect(screen(new RotationFlowError("not-cancellable", "x"), "cancel")).toBe("inline")
     expect(screen(new RotationFlowError("funding-open", "x"), "fund")).toBe("inline")
-    expect(screen(new DepositReadError("x"), "recover")).toBe("inline")
+    expect(screen(new WalletError("recovery.depositUnread"), "recover")).toBe("inline")
   })
 
   it("gives a state the record is in its own sheet, with what it charged", () => {
     for (const kind of ["changed", "route", "corrupt"] as const) {
-      expect(failureScreen(stateFailure(kind, signedRecord()))).toBe("failed")
-      expect(stateFailure(kind, paid()).charged).toBe("funding")
+      expect(failureScreen(stateFailure(kind, charged(signedRecord(), NONE)))).toBe("failed")
+      expect(stateFailure(kind, charged(paid(), NONE)).charged).toBe("funding")
     }
   })
 })
@@ -136,10 +164,14 @@ describe("failureScreen", () => {
 describe("failureLine", () => {
   const line = (error: unknown) => failureLine(backupFailure(error, "add", BACKUP_PASSKEY))
 
-  it("names a credential id the account cannot store, and shows a deposit read's own words", () => {
+  it("names a credential id the account cannot store, and shows the words of a deposit read's cause", () => {
     expect(line(new BackupCredentialIdLengthError(129))).toBe(panelCopy.credentialIdTooLong)
-    const read = new DepositReadError("not a token")
-    expect(line(read)).toBe(read.message)
+    const unread = (cause: unknown) =>
+      new WalletError("recovery.depositUnread", undefined, { cause })
+    expect(line(unread(new WalletError("recovery.wrongChain")))).toBe(
+      catalogCopy["recovery.wrongChain"],
+    )
+    expect(line(unread(new Error("Switch networks and try again.")))).toBe(catalogCopy.unknown)
     expect(line(new Error("rpc"))).toBe(panelCopy.unverifiable)
   })
 

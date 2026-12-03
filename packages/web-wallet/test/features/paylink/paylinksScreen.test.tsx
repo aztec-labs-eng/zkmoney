@@ -12,6 +12,7 @@ declare global {
 }
 
 const PAYLINK = "https://wallet.example/link#frag"
+const NOW = Date.UTC(2026, 7, 27, 12)
 
 /** An unclaimed link this account made, with the creator action the engine offers for it. */
 const link = (creatorAction?: "cancel" | "reclaim") =>
@@ -64,7 +65,7 @@ describe("PaylinkEntry", () => {
     Array.from(container.querySelectorAll("button")).find((b) => b.textContent === title)
 
   const render = (item: RowItem, host: ReturnType<typeof fakeHost>["host"], phone = false) =>
-    act(async () => root.render(<PaylinkEntry item={item} host={host} phone={phone} />))
+    act(async () => root.render(<PaylinkEntry item={item} host={host} phone={phone} now={NOW} />))
 
   beforeEach(() => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = true

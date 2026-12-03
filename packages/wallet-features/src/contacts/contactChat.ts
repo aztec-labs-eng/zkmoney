@@ -44,10 +44,10 @@ export function chatContactOf(entry: Contact): ChatContact {
   return { tag: entry.tag ?? entry.name, addressKind: "aztec-l2" }
 }
 
-export function chatMessageOf(item: ChatItem): ChatMessage {
+export function chatMessageOf(item: ChatItem, now: number): ChatMessage {
   return {
     id: item.id,
-    dateLabel: formatDateLabel(item.ts),
+    dateLabel: formatDateLabel(item.ts, now),
     time: formatTimeLabel(item.ts),
     amount:
       item.amount === "detecting"

@@ -27,7 +27,13 @@ import {
 import type { Address, PublicClient } from "viem"
 import { findBalanceOfSlot, mappingSlot } from "../escrow/swapOnWithdrawSimulator.js"
 import type { RelayerTipEstimate } from "../tip/l1OperationQuote.js"
-import { PAR_TIP_TOKEN, readTipPrices, tipQuote, withTipMargin } from "../tip/tipQuote.js"
+import {
+  PAR_TIP_TOKEN,
+  readTipPrices,
+  tipQuote,
+  tokenWeiPerEth,
+  withTipMargin,
+} from "../tip/tipQuote.js"
 import type { EthUsdSource, TipTokenPrice } from "../tip/tipQuote.js"
 import type { ConversionQuote, MoveDirection } from "./conversion.js"
 import type { HoldingDeployment, HoldingRoute } from "./holdingDeployment.js"
@@ -96,7 +102,7 @@ export function tipsExceedAmount(amount: bigint, tips: bigint): WalletError {
 
 export type QuoteClient = Pick<
   PublicClient,
-  "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract"
+  "getBlock" | "estimateMaxPriorityFeePerGas" | "simulateBlocks" | "readContract" | "multicall"
 >
 
 /**
@@ -128,7 +134,7 @@ export async function routeTip(
     minPayout,
     gasUsed,
     maxFeePerGas: feeValues.maxFeePerGas,
-    usdPerEth: prices.usdPerEth,
+    tokenWeiPerEth: tokenWeiPerEth(prices),
     baseFee: block.baseFeePerGas ?? 0n,
     priorityFee: feeValues.maxPriorityFeePerGas,
   }

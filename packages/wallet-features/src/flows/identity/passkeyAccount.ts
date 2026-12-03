@@ -2,7 +2,9 @@
  * A passkey's account adopted on this wallet: the key source, the ceremony behind the screen's gate,
  * the settle of the passkey's key, and the commit and save of the account it opens.
  */
+import { WalletError } from "@obsidion/core/errors"
 import type { PrfSlot } from "@obsidion/core/types"
+import type { PasskeyFacts } from "@obsidion/sdk"
 import {
   collectingDeriver,
   pubkeyHexFrom,
@@ -14,7 +16,10 @@ import {
   type SignInDeps as EngineSignIn,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { GateCancelledError, type AttemptGate } from "./ceremonyGate"
+import { gateCancelled, type AttemptGate } from "./ceremonyGate"
+
+const sessionChanged = () =>
+  new WalletError("account.sessionChanged", "the session changed while the passkey prompt was open")
 
 type Fr = AnchoredKey["msk"]
 type ObsidionWallet = Parameters<EngineSignIn["auth"]>[0]
@@ -37,6 +42,8 @@ export interface AdoptedKey {
   staleSet?: readonly string[]
   /** The address the incoming record names. */
   expectedAddress?: string
+  /** Where the account record says the passkey lives; its own assertion proves the backup flag. */
+  facts?: PasskeyFacts
 }
 
 /** A recovery's result, settled: the key, its account's set, and both candidate master keys. */
@@ -58,13 +65,26 @@ export interface RecoveryRecord {
   credentialId: string
   l2Address: string
   pubkey: string
-  prfSlot: PrfSlot
+  prfSlot?: PrfSlot
   isMskRoot: boolean
   backup?: { account: string; envelope: string }
   passkeySet: readonly string[]
-  authenticatorType: "platform"
+  authenticatorType: "platform" | "security-key"
   transports?: readonly string[]
+  prfAaguid?: string
+  securityKey?: true
+  backupEligible?: boolean
 }
+
+/** Where a passkey lives, as the account record names it, in the record an adoption writes. */
+export const recordedFacts = (
+  facts: PasskeyFacts | undefined,
+): Pick<RecoveryRecord, "authenticatorType" | "prfAaguid" | "securityKey" | "backupEligible"> => ({
+  authenticatorType: facts?.securityKey ? "security-key" : "platform",
+  ...(facts?.aaguid && { prfAaguid: facts.aaguid }),
+  ...(facts?.securityKey && { securityKey: true }),
+  ...(facts?.backupEligible !== undefined && { backupEligible: facts.backupEligible }),
+})
 
 /** What an adoption asks the auth service of the session it starts in. */
 export interface AdoptionAuth {
@@ -114,9 +134,28 @@ export interface SignInDeps<
   handOff(session: S, account: ObsidionAccount): S
 }
 
+/**
+ * Whether the account a sign-in committed must reload the page before anything writes its records:
+ * the records this page loaded went stale, the page served another account before it, or the
+ * session no longer serves the account the device committed.
+ */
+export const pageReloads = (
+  session: Parameters<WalletPlatform["session"]["stillCommitted"]>[0] & {
+    auth: { recordsStale(): boolean }
+    device: Parameters<WalletPlatform["session"]["servesAnotherAccount"]>[0]
+    page: { platform: Pick<WalletPlatform, "session"> }
+  },
+) =>
+  session.auth.recordsStale() ||
+  session.page.platform.session.servesAnotherAccount(session.device) ||
+  (session.namespace.id !== null && !session.page.platform.session.stillCommitted(session))
+
 /** The record an adoption writes for its key: the account `derived` under the key's set. */
 export const recoveryRecord = (
-  recovered: Pick<AdoptedKey, "credentialId" | "pubkey" | "passkeys" | "backup" | "transports">,
+  recovered: Pick<
+    AdoptedKey,
+    "credentialId" | "pubkey" | "passkeys" | "backup" | "transports" | "facts"
+  >,
   derived: string,
   slot: PrfSlot,
 ): RecoveryRecord => ({
@@ -127,7 +166,7 @@ export const recoveryRecord = (
   isMskRoot: recovered.backup === undefined,
   ...(recovered.backup ? { backup: recovered.backup } : {}),
   passkeySet: recovered.passkeys ?? [recovered.pubkey],
-  authenticatorType: "platform",
+  ...recordedFacts(recovered.facts),
   transports: recovered.transports,
 })
 
@@ -194,22 +233,22 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
   const { platform } = start.page
   const owns = () => !attempt.aborted && (stillOwns === undefined || stillOwns())
   const ended = () => !owns()
-  if (ended()) throw new GateCancelledError()
+  if (ended()) throw gateCancelled()
   const writeRecord = (stillOwns?: () => boolean) =>
     auth.recordRecoveryMetadata(recoveryRecord(recovered, derived, slot), stillOwns)
   const staleRecord = recovered.staleSet !== undefined
   if (!staleRecord) {
     await writeRecord(owns)
-    if (ended()) throw new GateCancelledError()
+    if (ended()) throw gateCancelled()
   }
   await beforeCommit?.()
   // The session switches here; a cancel that landed during the awaits above must not switch it.
-  if (ended()) throw new GateCancelledError()
+  if (ended()) throw gateCancelled()
   // The address the page's stores were loaded for, read while that session is still the one.
   const before = await auth.sessionAddress()
   const input = { secretKey: msk, authProvider: recovered.authProvider }
   const committed = await signIn.commit(start, input, owns)
-  if (committed === false) throw new GateCancelledError()
+  if (committed === false) throw gateCancelled()
   const { generation, session } = committed
   platform.telemetry.keyCommitted(recovered)
   // The address moved under the same key: the page's stores still hold the old one. The session's
@@ -221,17 +260,17 @@ export async function adoptRecoveredAccount<S extends AdoptedSession, Scope exte
     // A commit saving over this session is waited out: one cancelled as it saved put the session
     // back, and the work goes on.
     await session.sessionLock(async () => {
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
       if (staleRecord) await writeRecord(held)
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
     })
     const account = await wallet.createObsidionAccount(msk, recovered.authProvider)
     await session.sessionLock(async () => {
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
       await persistAccount(signIn.accounts, account, recovered.credentialId, recovered.pubkey)
       // A sign-out that landed during the save owns the session: the snapshot stays, the account
       // reaches no caller.
-      if (!held()) throw platform.errors.sessionChanged()
+      if (!held()) throw sessionChanged()
     })
     // A save over a record that failed to open is read by the session the hand-off opens.
     const failed = session.accountRecord?.view.get().failed
@@ -281,6 +320,8 @@ export type CeremonyRequest = {
   /** The tag's account and the keys it installed, as the auth service names them. */
   account?: object
   credentialId?: string
+  /** The credentials a tag's credential list names, for a sign-up L1 does not hold yet. */
+  credentialIds?: readonly string[]
   chosen?: boolean
   discover?: boolean
   chooser?: boolean
@@ -308,6 +349,7 @@ export interface CeremonyAuth<
   recoverFromCache(options?: { restore?: boolean }): Promise<R | undefined>
   beginRecovery(request: {
     credentialId?: string
+    credentialIds?: readonly string[]
     discover?: boolean
     chosen?: boolean
     signal?: AbortSignal
@@ -343,6 +385,7 @@ export async function resolveKeySource<R extends RecoveredKey>(
 
 /** Whether the key this session holds is the credential `request` names, or any key when it names none. */
 function heldKeyAnswers(cached: RecoveredKey, request: CeremonyRequest): boolean {
+  if (request.credentialIds) return request.credentialIds.includes(cached.credentialId)
   return !request.credentialId || cached.credentialId === request.credentialId
 }
 
@@ -366,6 +409,7 @@ async function ceremonyFor<R extends RecoveredKey, B extends R | UnsettledKey<R>
     ? await auth.adoptAccountPasskey({ ...request.account, ...cancel })
     : await auth.beginRecovery({
         credentialId: request.credentialId,
+        ...(request.credentialIds ? { credentialIds: request.credentialIds } : {}),
         ...(request.chosen ? { chosen: true } : {}),
         ...cancel,
       })
@@ -389,9 +433,9 @@ export async function ceremonyPath<R extends RecoveredKey, B extends R | Unsettl
   cancel?: AbortSignal,
   own?: O,
 ) {
-  if (cancel?.aborted) throw new GateCancelledError()
+  if (cancel?.aborted) throw gateCancelled()
   const { signal } = await gate()
-  if (cancel?.aborted) throw new GateCancelledError()
+  if (cancel?.aborted) throw gateCancelled()
   const attempt = attemptFrom(signal)
   try {
     return { recovered: await ceremonyFor(auth, request, signal, own), attempt }
@@ -420,7 +464,7 @@ async function keyMaterial<R extends RecoveredKey, B extends R | UnsettledKey<R>
 }
 
 const throwIfCancelled = (attempt: AbortSignal) => {
-  if (attempt.aborted) throw new GateCancelledError()
+  if (attempt.aborted) throw gateCancelled()
 }
 
 /** A signing key the L1 read settled, with every key of the account that installed it. */
@@ -478,9 +522,9 @@ async function keysFor(
   // caller. A scope cancelled, or a session replaced, in that window (a modal closed, the gate
   // cancelled, a newer commit), before or during the key read, stops here, so no sweep or pending
   // step runs against a session the user walked away from.
-  if (active && !active()) throw new GateCancelledError()
+  if (active && !active()) throw gateCancelled()
   const [x, y] = await recovered.authProvider.getPubkeys()
-  if (active && !active()) throw new GateCancelledError()
+  if (active && !active()) throw gateCancelled()
   return {
     account,
     secretKey,
@@ -530,7 +574,7 @@ export async function reusePasskeyAccount<
   // The attempt owns the prompt; the caller's cancel owns everything after it.
   const owns = () => !attempt?.aborted && !signal?.aborted
   const settled = await settleRecovery(recovered, gate, attempt)
-  if (!owns()) throw new GateCancelledError()
+  if (!owns()) throw gateCancelled()
   const deriver = collectingDeriver(deriveAddressWith(wallet, keySetOf(settled)))
   const picked = await candidateDeriving(settled, expectedL2Address, deriver.derive)
   if (!picked) throw platform.errors.passkeyMismatch()

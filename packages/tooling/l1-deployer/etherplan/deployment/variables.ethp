@@ -53,7 +53,7 @@ variable "forwardingTables" {
 
 variable "nameCores" {
   type = any
-  description = "Zero or one field, with the variables of the name-core module and the keys of its connections: accounts, forwardingTable and feeTokenBridge."
+  description = "Zero or one field, with the variables of the name-core module and the keys of its connections: accounts, forwardingTable, and lastForwardingRow, the last row that it writes on the table or null."
 }
 
 variable "nameRows" {
@@ -91,8 +91,13 @@ variable "skyFeatures" {
   description = "Zero or one field, with the variables of the sky module, sUsdsBridge and daiBridge. daiBridge is the key of the DAI bridge. When it is null, daiPortal and daiPortalCodeHash give the DAI Portal of another deployment."
 }
 
+variable "feePoolFeatures" {
+  type = any
+  description = "Zero or one field, with the variables of the fee-pool module."
+}
+
 variable "forwardingRows" {
   type = any
   default = {}
-  description = "Checked row additions by stable table/row role, with table and bridge keys, desired fees and recorded-before snapshots."
+  description = "The row writes of the name-core on its table, by stable table/row role, with table and bridge keys, the previous row of the chain or null, the factory fees to write and the live values before the call."
 }

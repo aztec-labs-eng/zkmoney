@@ -8,7 +8,11 @@ import {
 } from "../../core/services/holdings/holdingFigures"
 import type { SavingsDirection } from "../../core/services/savings/types"
 import type { ChainReads, SavingsPrice, SavingsPriceRead } from "../../oxide/chainReads"
-import { balanceToMove, type BackupRotationRecord } from "../backup/backupRotations"
+import {
+  balanceToMove,
+  type BackupRotationRecord,
+  type TokenAmount,
+} from "../backup/backupRotations"
 import { WalletError } from "../errors"
 import type { MoveRecord } from "../moves/moveTransition"
 import type { QueryState } from "../runtime/query"
@@ -238,34 +242,6 @@ export function selectSavingsEarned(savings: SavingsLine, usdOf = usdAsRead): bi
 export const selectEarnedPending = (savings: SavingsLine): boolean =>
   savings.lines.some(({ ledger }) => holdingEarnedPending(ledger))
 
-const leftOut = (ledger: HoldingLedger) =>
-  ledger.excluded.map((e) => `${e.moveId} (${e.reason})`).join(", ")
-
-/** For the console: each line whose counted moves do not add up to its shares, and why. */
-export function ledgerNote(savings: SavingsLine): string | undefined {
-  const notes = savings.lines.flatMap(({ line, position, ledger }) =>
-    position && (ledger.shares !== position.shares || ledger.excluded.length > 0)
-      ? [
-          `${line.id}: the counted moves add up to ${ledger.shares} shares, ${position.shares} held` +
-            (ledger.excluded.length ? `; left out: ${leftOut(ledger)}` : ""),
-        ]
-      : [],
-  )
-  return notes.length ? notes.join("; ") : undefined
-}
-
-/** For the console: what Earned is worked out from, line by line. */
-export const earnedInputsNote = (savings: SavingsLine): string =>
-  `hydrated=${savings.hydrated}` +
-  savings.lines
-    .map(
-      ({ line, shares, position, ledger }) =>
-        `; ${line.id}: ${shares ?? "unread"} shares, value ${position?.value ?? "none"}, ledger ` +
-        `counted ${ledger.counted}, shares ${ledger.shares}, basis ${ledger.basis}, ` +
-        `excluded [${leftOut(ledger)}]`,
-    )
-    .join("")
-
 /**
  * The rate Savings shows: the rates of the lines with shares or funds arriving, weighted by value
  * plus `arriving` (dollars by holding id), leaving out a line without a price or a rate. None while
@@ -320,16 +296,23 @@ export function selectSavingsTokens(
 
 /**
  * The shares a backup passkey add has yet to move into the account at `address`, by the holding of
- * each line that still waits for some.
+ * each line that still waits for some. `oneKey` is `balanceToMove`'s.
  */
 export const selectBackupShares = (
   lines: readonly SavingsLineFigures[],
   rotations: readonly BackupRotationRecord[],
   address: string | undefined,
+  oneKey?: readonly TokenAmount[],
 ): ReadonlyMap<string, bigint> =>
   new Map(
     lines.flatMap(({ line, position }) => {
-      const owed = balanceToMove(rotations, address, position?.sharesToken, position?.sharesAnchor)
+      const owed = balanceToMove(
+        rotations,
+        address,
+        position?.sharesToken,
+        position?.sharesAnchor,
+        oneKey,
+      )
       return owed > 0n ? [[line.id, owed] as const] : []
     }),
   )

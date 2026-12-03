@@ -56,7 +56,7 @@ export interface SideNavItemProps {
   selected?: boolean
   /** Label of a neutral ComingSoonPill at the trailing edge. */
   comingSoon?: string
-  /** Trailing node, such as an AlertBadge. */
+  /** Trailing node, such as a CountBadge. */
   badge?: ReactNode
   /** A count pill at the trailing edge, such as the open requests; hidden at zero. */
   count?: number

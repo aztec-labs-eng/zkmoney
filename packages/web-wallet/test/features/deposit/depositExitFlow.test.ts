@@ -13,10 +13,10 @@ import {
   type PendingRegistrationRecord,
   type SipaDeposit,
   type SipaProcessingState,
-  SweepRefusedError,
 } from "@obsidion/front-core"
 import { PhoneRequiredError } from "@obsidion/passkey-web"
-import { subscribeErrorModal, type ErrorModalPayload } from "../../../src/errors/errorModal"
+import type { ErrorModalPayload } from "../../../src/errors/errorModal"
+import { onReported } from "../../support/errors"
 import { errorMessage } from "../../../src/errors/catalog"
 import {
   openDepositExitFlow,
@@ -27,10 +27,9 @@ import {
 } from "@obsidion/wallet-features/flows/deposit/depositExitFlow"
 import { signInDeps } from "../../../src/app/signInDeps"
 import { askRules } from "../../../src/app/askRules"
-import { GateCancelledError } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { gateCancelled } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { seedRegistration } from "../../support/registrationFixtures"
 import { openTestSession } from "../../support/session"
-import { WalletPromptOpenError } from "@obsidion/front-core"
 
 type Exits = DepositExitDeps["exits"]
 type Opts = Parameters<Exits["sweep"]>[1]
@@ -63,7 +62,7 @@ let unsubscribe = () => {}
 beforeEach(async () => {
   states.set(new Map())
   reported.length = 0
-  unsubscribe = subscribeErrorModal((payload) => reported.push(payload))
+  unsubscribe = onReported((payload) => reported.push(payload))
   const stateFor = (address: string) => states.get().get(address.toLowerCase())
   await openTestSession({
     wallet: {},
@@ -94,7 +93,7 @@ function world({
     reason: "stuck",
     sweepable: false,
     registered: false,
-    gate: () => Promise.reject(new GateCancelledError()),
+    gate: () => Promise.reject(gateCancelled()),
     cancelGate,
     onRecovered: (hash) => void recovered.push(hash),
     onClose: closed,
@@ -139,7 +138,7 @@ describe("an exit's run", () => {
   })
 
   it("keeps a refused sweep on the sheet instead of reporting a fault", async () => {
-    const refusal = new SweepRefusedError("sweep.capacity")
+    const refusal = new WalletError("sweep.capacity")
     const { flow } = world({ exits: { sweep: () => Promise.reject(refusal) } })
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refused: refusal })
@@ -147,7 +146,7 @@ describe("an exit's run", () => {
   })
 
   it("words a refusal from the catalog, never from the error's own message", () => {
-    const wordless = new SweepRefusedError("tx.failed")
+    const wordless = new WalletError("tx.failed")
     const { errors } = openTestSession().page.platform
     expect(refusedNote(wordless, errors)).toBe(errorMessage(wordless))
     expect(refusedNote(wordless, errors)).not.toBe(wordless.message)
@@ -173,7 +172,10 @@ describe("an exit's run", () => {
     const failing = world({ exits: { recover: () => Promise.reject(new Error("rpc down")) } })
     await failing.flow.run("recover")
     expect(failing.closed).not.toHaveBeenCalled()
-    expect(reported.map((p) => p.context)).toEqual([undefined, "deposit:recovery"])
+    expect(reported.map((p) => [p.context, !!p.showReport])).toEqual([
+      ["deposit:sweep", false],
+      ["deposit:recovery", true],
+    ])
   })
 
   it("runs nothing until the paid address is ready", async () => {
@@ -207,7 +209,7 @@ describe("the wallet's one request", () => {
     flow.cancelPrompt()
     await flow.run("sweep")
     expect(wallet.calls).toHaveLength(1)
-    expect(flow.state.get().refused).toBeInstanceOf(WalletPromptOpenError)
+    expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
     wallet.calls[0]!.resolve(HASH)
     await running
     expect(flow.state.get()).toMatchObject({ phase: "done", txHash: HASH })
@@ -231,6 +233,8 @@ describe("a registration-backed deposit", () => {
       tag: "alice",
       nameHash: `0x${"77".repeat(32)}` as Hex,
       l2Address: STUCK.recipientL2Address as Hex,
+      r1Key: { qx: `0x${"a1".repeat(32)}`, qy: `0x${"a2".repeat(32)}` },
+      credentialId: "Y3JlZC1pZC0wMDE",
       l1ChainId: 11155111,
       sipaAddress: STUCK.sipaAddress,
       fee: "1",
@@ -255,7 +259,7 @@ describe("a registration-backed deposit", () => {
     await registration()
     const { flow } = world({
       inputs: { registered: true },
-      exits: { signIn: () => Promise.reject(new GateCancelledError()) },
+      exits: { signIn: () => Promise.reject(gateCancelled()) },
     })
     await flow.run("sweep")
     expect(flow.state.get()).toMatchObject({ phase: "form", refusal: undefined })
@@ -285,7 +289,7 @@ describe("a registration-backed deposit", () => {
     session.page.walletPrompt.begin()
     session.page.walletPrompt.cancel()
     await flow.run("sweep")
-    expect(flow.state.get().refused).toBeInstanceOf(WalletPromptOpenError)
+    expect(flow.state.get().refused).toMatchObject({ code: "wallet.promptOpen" })
     expect(flow.state.get().refusal).toBe(refusal)
   })
 

@@ -5,7 +5,9 @@ import {
   type ActivityTileTone,
 } from "@obsidion/web-ds"
 import type { FeedItem, MoveItem } from "@obsidion/front-core"
-import { useEnsName } from "@obsidion/front-core/react"
+import { useEnsName, useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import moveRowCopy from "@obsidion/wallet-features/savings/SavingsMoveRow/SavingsMoveRow.copy"
 import { rowTimestamp } from "../../parts/format"
@@ -48,7 +50,9 @@ function useWords(item: FeedItem, { vaults, config, ensNames }: EntrySource): En
   const host = useActivityHost()
   const recipient = item.kind === "withdrawal" ? item.record.recipient : undefined
   const ensName = useEnsName(recipient, ensNames)
-  return entryWords(item, { host, config, ensName: ensName ?? undefined, vaults })
+  const { page } = useSession()
+  const today = localDay(useStore(page.wallClock))
+  return entryWords(item, { host, config, ensName: ensName ?? undefined, vaults, today })
 }
 
 /** Each kind's button name, as the feed's rows have always named it. */
@@ -157,6 +161,7 @@ export function SavingsFeedEntry({
  */
 export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
   const row = useRequestRow(item)
+  const today = useStore(useSession().page.wallClock, localDay)
   const { open, link, tag, counterparty, status, amount } = row
   const compact = useCompactLayout()
   const actions =
@@ -172,7 +177,7 @@ export function RequestFeedEntry({ item }: { item: Of<"request"> }) {
         status: link
           ? status
           : fmt(copy.withTime, { status: rowCopy.badge.requested, time: status }),
-        time: rowTimestamp(item.ts),
+        time: rowTimestamp(item.ts, today),
       })}
       amount={rowFigure(amount).replace(/^[+-]/, "")}
       icon={link ? "link" : undefined}

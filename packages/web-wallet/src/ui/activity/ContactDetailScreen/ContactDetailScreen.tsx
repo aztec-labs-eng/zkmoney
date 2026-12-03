@@ -1,8 +1,11 @@
 import { amountError, decimalInput, parseAmount } from "../../parts/format"
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router-dom"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import type { Address } from "viem"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
 import {
   requestAmountBucket,
   accountContacts,
@@ -13,11 +16,11 @@ import {
   sameChat,
   selectContactChat,
   updateSavedL1WalletContact,
-  type Contact,
   type SipaDeposit,
 } from "@obsidion/front-core"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import {
@@ -43,7 +46,7 @@ import {
   type DropdownMenuItem,
   type PaymentBubbleAction,
 } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
+import { errorMessage } from "../../../errors/catalog"
 import { useAnalytics } from "../../../lib/analytics"
 import { useBack } from "../../parts/hooks"
 import { pageBottom, revealAboveKeyboard, useKeyboardInset } from "../../parts/keyboardInset"
@@ -53,12 +56,7 @@ import { useSession } from "../../../session/session"
 import { ActivityDetailHost, useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import { peerRows } from "@obsidion/wallet-features/flows/feedSources"
 import { useFeed } from "../useFeed"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import {
-  getRequestBroadcaster,
-  getXmtpInboxState,
-  subscribeXmtpInboxState,
-} from "../../../platform/xmtp/xmtpLifecycle"
+import { MessagingBanner } from "../../contacts/MessagingBanner/MessagingBanner"
 import emptyArt from "../../../assets/contacts/empty-txns.webp"
 import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -91,6 +89,7 @@ import {
   declineRequestById,
   resolveXmtpAddress,
 } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import { requestBroadcaster } from "@obsidion/wallet-features/flows/contacts/inbox"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { useRemind } from "@obsidion/wallet-features/flows/contacts/useRemind"
 import {
@@ -100,15 +99,17 @@ import {
 import { RequestDetailModal } from "../../contacts/RequestDetailModal/RequestDetailModal"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
+import { saveUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import {
-  lookUpUnsavedContact,
-  saveUnsavedContact,
-} from "@obsidion/wallet-features/flows/contacts/unsavedContact"
+  contactLookupFlowDeps,
+  openContactLookupFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactLookupFlow"
 import type { WithdrawLocationState } from "../../../session/routeStates"
 import styles from "./ContactDetailScreen.module.css"
 import copy from "@obsidion/wallet-features/activity/ContactDetailScreen/ContactDetailScreen.copy"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 
 /** Contact detail: identity header, delete, the payments chat — the chronological R15 record
  *  kinds (transfers, requests, paylinks, SIPA deposits, withdrawals) between the user and this
@@ -128,7 +129,15 @@ function ContactDetail() {
   const analytics = useAnalytics()
   const session = useSession()
   const navigate = useNavigate()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const openDeposit = useOpenDeposit()
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const phone = usePhoneLayout()
   const compact = useCompactLayout()
   const back = useBack("/contacts")
@@ -140,12 +149,11 @@ function ContactDetail() {
   const loaded = useStore(book, (b) => b.loaded)
   const unreadable = useStore(book, (b) => b.failed && !b.loaded)
   // What the visit first read of the book, and the registry's answer when it held nobody.
-  const [first, setFirst] = useState<Contact | null>()
+  const lookup = useScreenFlow({}, () =>
+    openContactLookupFlow(contactLookupFlowDeps(session, book, idOrTag ?? "")),
+  )
+  const { first, unsaved, lookingUp, lookupFailed } = useStore(lookup.state)
   const firstSeen = first !== undefined ? first : stored ?? null
-  if (loaded && first === undefined) setFirst(firstSeen)
-  const [unsaved, setUnsaved] = useState<Contact | null>()
-  const [lookingUp, setLookingUp] = useState(false)
-  const [lookupFailed, setLookupFailed] = useState(false)
   const { entry, saved } = !loaded
     ? { entry: unreadable ? null : undefined, saved: true }
     : contactDetail(stored, firstSeen, unsaved)
@@ -199,18 +207,21 @@ function ContactDetail() {
   const thread = useStore(
     wallClock,
     (now) => ({
-      day: new Date(now).toDateString(),
+      today: localDay(now),
       items: entry ? selectContactChat(feed, requests, chatContactOf(entry), now) : [],
     }),
-    (a, b) => a.day === b.day && sameChat(a.items, b.items),
+    (a, b) => a.today === b.today && sameChat(a.items, b.items),
   )
-  const messages = useMemo(() => thread.items.map(chatMessageOf), [thread])
+  const messages = useMemo(
+    () => thread.items.map((item) => chatMessageOf(item, thread.today)),
+    [thread],
+  )
   const [txDetail, setTxDetail] = useState<{ row: ActivityRowView; note?: string }>()
   const [depositDetail, setDepositDetail] = useState<{
     record: SipaDeposit
     amount: string
   }>()
-  const inboxState = useSyncExternalStore(subscribeXmtpInboxState, getXmtpInboxState)
+  const inboxState = useStore(session.xmtpCatchUp)
   const chatBody = useRef<HTMLDivElement>(null)
   const chatFooter = useRef<HTMLDivElement>(null)
   // Only a new message scrolls the chat to its end.
@@ -240,33 +251,6 @@ function ContactDetail() {
   )
   const requestForm = useRef<HTMLDivElement>(null)
 
-  // A person the book did not hold when the visit first read it is asked of the registry.
-  const asksRegistry = loaded && firstSeen === null
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (!asksRegistry) return
-    let cancelled = false
-    setLookingUp(true)
-    lookUpUnsavedContact(session, idOrTag ?? "", session.identity.get().value?.handle)
-      .then(
-        (contact) => {
-          if (!cancelled) setUnsaved(contact)
-        },
-        (e: unknown) => {
-          console.warn(e)
-          if (cancelled) return
-          setLookupFailed(true)
-          setUnsaved(null)
-        },
-      )
-      .finally(() => {
-        if (!cancelled) setLookingUp(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [asksRegistry, idOrTag, session])
-
   const addToContacts = async () => {
     if (!entry || saved || adding) return
     setAdding(true)
@@ -274,9 +258,8 @@ function ContactDetail() {
     try {
       const result = await saveUnsavedContact(session, accountContacts(session), entry)
       if (result === "changed") setAddError(copy.errors.changed)
-    } catch (e) {
-      console.warn(e)
-      setAddError(copy.errors.addFailed)
+    } catch {
+      setAddError(errorMessage(new WalletError("contact.unsaved")))
     } finally {
       setAdding(false)
     }
@@ -326,7 +309,7 @@ function ContactDetail() {
       if (e instanceof WalletError && e.code === "contact.nameTaken") {
         setRenameError(copy.errors.aliasTaken)
       } else {
-        showReportableError(e, "contact:rename")
+        session.page.platform.errors.report(e, "contact:rename")
       }
     } finally {
       setSavingAlias(false)
@@ -344,11 +327,14 @@ function ContactDetail() {
         entry.tag,
         requestDraft.amount,
         walletAsset.decimals,
-        Date.now(),
+        session.page.now(),
         requestDraft.note,
       )
       if (!row) {
-        showReportableError(new Error("Enter a valid amount"), "contact:request-compose")
+        session.page.platform.errors.report(
+          new WalletError("request.invalidAmount"),
+          "contact:request-compose",
+        )
         return
       }
       await session.requests.add(row)
@@ -357,7 +343,7 @@ function ContactDetail() {
         amount_bucket: requestAmountBucket(row.amount),
       })
       setRequestDraft(undefined)
-      const broadcaster = getRequestBroadcaster()
+      const broadcaster = requestBroadcaster(session)
       const requesterTag = session.identity.get().value?.handle
       if (!broadcaster || !requesterTag || !tokenAddress || !networkId) return
       void announceOutgoingRequest(row, {
@@ -413,7 +399,7 @@ function ContactDetail() {
     if (source.kind === "withdrawalGroup")
       return host.open({ kind: "withdrawal", id: source.group.groupId })
     if (source.kind !== "tx" || !entry || !isPaymentContactEntry(entry)) return
-    const row = txRowView(source)
+    const row = txRowView(source, session.page.now())
     setTxDetail({
       row: { ...row, contact: row.contact ?? contactRowFromEntry(entry) },
       note: txNoteFor(row, [...requests]),
@@ -426,7 +412,13 @@ function ContactDetail() {
     if (m.role === "request-in") {
       const decline = {
         label: copy.actions.decline,
-        onClick: () => void declineRequestById(session, m.id).catch(console.warn),
+        onClick: () =>
+          void declineRequestById(session, m.id).catch((cause: unknown) =>
+            session.page.platform.errors.report(
+              new WalletError("request.undeclined", m.id, { cause }),
+              "contact:decline",
+            ),
+          ),
       }
       if (notUpgraded) return [decline]
       return [
@@ -434,7 +426,13 @@ function ContactDetail() {
         {
           label: fmt(copy.actions.pay, { amount }),
           primary: true,
-          onClick: () => void payRequest(m).catch(console.warn),
+          onClick: () =>
+            void payRequest(m).catch((cause: unknown) =>
+              session.page.platform.errors.report(
+                new WalletError("request.unread", m.id, { cause }),
+                "contact:pay-request",
+              ),
+            ),
         },
       ]
     }
@@ -684,7 +682,7 @@ function ContactDetail() {
               title={copy.actions.deposit}
               buttonStyle="secondary"
               style={{ flex: 1 }}
-              onClick={() => guard("deposit", () => navigate("/deposit"))}
+              onClick={() => guard("deposit", () => openDeposit())}
             />
             <PrimaryGradientButton
               title={copy.actions.withdraw}

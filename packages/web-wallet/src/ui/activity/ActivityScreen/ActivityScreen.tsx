@@ -34,6 +34,8 @@ import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDete
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
+import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
+import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
 import { useNonContactInbox } from "../../requests/NonContactRequestsScreen"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
 import {
@@ -137,7 +139,7 @@ function Activity({ pages }: { pages: TransferPages }) {
   const panelId = useId()
   const titleId = useId()
 
-  const now = Date.now()
+  const now = useStore(session.wallClock)
   const today = dayOf(now)
   const vaults = useVaults()
   const vaultNames = useVaultFaces()
@@ -171,7 +173,7 @@ function Activity({ pages }: { pages: TransferPages }) {
 
   const exportCsv = () => {
     if (!walletToken) return
-    const name = activityCsvFileName(new Date(), onSavings ? "savings" : "main")
+    const name = activityCsvFileName(new Date(session.now()), onSavings ? "savings" : "main")
     if (onSavings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
     // Every row, read once for the file, and every transfer this device made.
     const csv = transfers.all().then((rows) =>
@@ -309,6 +311,16 @@ function Activity({ pages }: { pages: TransferPages }) {
         </MenuList>
       </EntryTiles>
       {hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+      {!onSavings && hydrated && feed.oldVersionWithdrawalsUnread && (
+        <OldVersionWithdrawalsNotice
+          retry={() =>
+            void bestEffort(
+              "storage.unavailable",
+              getOldVersionWithdrawalStore(session.platform.storage.account).load(),
+            )
+          }
+        />
+      )}
       {chips.length > 0 && (
         <ActiveFilters
           items={chips}

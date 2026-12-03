@@ -39,7 +39,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
   planFrozenSelfRefunds: () => [{ kind: "note" }],
   estimateFrozenSelfRefundCost: async () => ({ usd: 165n * 10n ** 16n }),
 }))
-vi.mock("../../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 vi.mock("../../../../src/platform/desktopBridge", () => ({ isDesktopL1SubmitActive: () => false }))
 vi.mock("../../../../src/ui/parts/BrandLockup", () => ({ BrandLockup: () => null }))
 vi.mock("../../../../src/ui/parts/screening", () => ({
@@ -88,7 +87,7 @@ const { reviewCopy, withdrawChoiceCopy, withdrawDoneCopy, withdrawingCopy } = aw
 )
 const { shortL1Addr } = await import("../../../../src/ui/parts/format")
 const { OldVersionWithdrawScreen } = await import(
-  "../../../../src/ui/withdraw/OldVersionWithdrawScreen"
+  "../../../../src/ui/withdraw/OldVersionWithdrawScreen/OldVersionWithdrawScreen"
 )
 
 const ADDRESS = `0x${"12".repeat(20)}`

@@ -17,7 +17,10 @@ import {
 } from "@obsidion/web-ds"
 import type { SavingsDirection } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { HoldingWords } from "../../../config/env"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
@@ -169,7 +172,14 @@ function SavingsVaultCard({
 function Savings() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const { database, device, page, vaultSwapTargets } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const savings = useSavings(session)

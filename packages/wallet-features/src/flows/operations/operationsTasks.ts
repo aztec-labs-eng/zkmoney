@@ -5,7 +5,10 @@
  */
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  loadRecords,
+  sendOperations,
   task,
+  type BackupRotations,
   type Operations,
   type Prover,
   type ProvingProgress,
@@ -17,9 +20,6 @@ import {
 } from "@obsidion/front-core/headless"
 
 const RESOLVE_SENT_MS = 10_000
-
-const warn = (err: unknown) =>
-  console.warn("[operations] could not recover interrupted operations:", err)
 
 /** A session's operation tasks, which the front lists where they run. */
 export interface OperationsWork {
@@ -39,15 +39,16 @@ export interface OperationsPage {
   now: () => number
 }
 
-/** The session's withdrawals and its operations. */
+/** The session's withdrawals, its operations, and a signed-in session's backup rotations. */
 interface Stores {
   withdrawals: Withdrawals
   operations: Operations
+  backupRotations: Pick<BackupRotations, "view"> | null
 }
 
 /** Builds a session's operation tasks over its core and its page's prover, clock and active time. */
 export function operationsWork(core: SessionCore, page: OperationsPage): OperationsWork {
-  const { deps, withdrawals, operations } = core
+  const { deps, withdrawals, operations, backupRotations } = core
   const { wallet } = deps
   return {
     provingMarks: provingMarks(page.prover.progress, operations),
@@ -56,6 +57,7 @@ export function operationsWork(core: SessionCore, page: OperationsPage): Operati
       wallet,
       withdrawals,
       operations,
+      backupRotations,
       activeSince: () => page.activeSince.get(),
       now: page.now,
     }),
@@ -122,10 +124,12 @@ export function interruptedSweep({
  * End what an earlier tab left before submit: every operation, and the session's withdrawals.
  * One tab runs the wallet and this one starts nothing before `activeSince`, when it became the
  * active tab, so a record that started by then and holds no hash can never be sent. A flow saves
- * its hash on its operation and its own record in one write, so the two never disagree.
+ * its hash on its operation and its own record in one write, so the two never disagree. An
+ * operation a backup move send still names outlives retention, since the move reads the send's
+ * fate by its hash until a checkpoint holds it; every one does while the rotations fail to read.
  */
 export async function recoverInterrupted(
-  { withdrawals, operations }: Stores,
+  { withdrawals, operations, backupRotations }: Stores,
   activeSince: number,
   now: number,
 ): Promise<void> {
@@ -137,8 +141,18 @@ export async function recoverInterrupted(
     ))
   )
     return
+  const named = backupRotations
+    ? await bestEffort(
+        "unknown",
+        loadRecords(backupRotations.view).then(
+          (records) => new Set(records.flatMap(sendOperations)),
+        ),
+      )
+    : new Set<string>()
+  // Rotations that did not read may name any operation, so every one past retention stays.
+  const held = named ? (operationId: string) => named.has(operationId) : () => true
   await Promise.all([
-    operations.sweep(activeSince, now).catch(warn),
-    withdrawals.failInterrupted(now, now - activeSince).catch(warn),
+    bestEffort("storage.unavailable", operations.sweep(activeSince, now, held)),
+    bestEffort("storage.unavailable", withdrawals.failInterrupted(now, now - activeSince)),
   ])
 }

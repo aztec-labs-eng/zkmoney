@@ -6,8 +6,10 @@
  * paid for. The route gate uses it to hold flows that would only be refused on chain, and the
  * upgrade to tell an account still being set up on this version.
  */
-import { bestEffort } from "@obsidion/core/errors"
+import { Fr } from "@aztec-labs/aztec.js/fields"
+import { bestEffort, WalletError } from "@obsidion/core/errors"
 import {
+  RAIL_REGISTERED,
   waitForRegistrationMessage,
   type ContractService,
   type ObsidionAccount,
@@ -18,8 +20,7 @@ import { within } from "../runtime/runtime"
 import type { Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 import type { ClaimSponsorDeps } from "./claimSponsorship"
-import { RAIL_REGISTERED } from "./rails"
-import { RegistrationPendingError, type RegistrationPending } from "./registrationRail"
+import type { RegistrationPending } from "./registrationRail"
 
 /**
  * Why this account cannot ride the sponsored rail yet, or false when it can: it holds a subscription
@@ -33,8 +34,12 @@ export async function sponsoredRailPending(
     await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
     return false
   } catch (error) {
-    if (error instanceof RegistrationPendingError) return error.state
-    return { pending: "read-error" }
+    if (!(error instanceof WalletError && error.code === "registration.pending"))
+      return { pending: "read-error" }
+    const { pending, messageHash } = error.data!
+    return pending === "import"
+      ? { pending, messageHash: Fr.fromString(messageHash) }
+      : { pending: pending as "message" | "read-error" }
   }
 }
 

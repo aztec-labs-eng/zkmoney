@@ -11,6 +11,7 @@ import {
   screenings,
   syncCatchUp,
   type BridgeInProvider,
+  type FpcRefuel,
   type HighFees,
   createClock,
   memoryStore,
@@ -39,13 +40,7 @@ import {
   pageSpeedupEstimator,
 } from "@obsidion/front-core"
 import type { Pace } from "@obsidion/core/cadence"
-import {
-  createNode,
-  Network,
-  TokenService,
-  type FpcRefuelService,
-  type ObsidionWallet,
-} from "@obsidion/sdk"
+import { createNode, Network, TokenService, type ObsidionWallet } from "@obsidion/sdk"
 import { sessionTasks } from "@obsidion/wallet-features/flows/sessionTasks"
 import type { Config } from "wagmi"
 import { QueryClient } from "@tanstack/react-query"
@@ -57,11 +52,6 @@ import { acrossEscrowFactory, acrossExit } from "@obsidion/config-client"
 import { l1Transport, type WebBootConfig, type WebWalletConfig } from "../config/env"
 import { backupPasskeySettingsEnabled } from "../config/features"
 import { l1PublicClient } from "../config/oxideTuple"
-import { getPreviousAccountWatcher } from "@obsidion/wallet-features/flows/backupPasskey/previousAccount"
-import {
-  pageBackupReminder,
-  type BackupReminder,
-} from "@obsidion/wallet-features/flows/backupPasskey/backupReminderState"
 import { registrationCustody } from "@obsidion/wallet-features/flows/registration/openRegistration"
 import type { PastUser } from "@obsidion/wallet-features/registration/pastUser"
 import { createPastUser } from "@obsidion/wallet-features/flows/registration/pastUserCheck"
@@ -69,8 +59,10 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
+import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
+import { sinceLoad, wallNow } from "../platform/wallClock"
 import { reportBackupRotationUnreadable } from "../lib/backupPasskeyTelemetry"
 import { landingRate, type LandingRate } from "@obsidion/front-core"
 import { createPreBoot, type PreBoot } from "../session/preBoot"
@@ -83,6 +75,7 @@ import {
   rollupMigrationStores,
   type RollupMigrationStores,
 } from "@obsidion/wallet-features/flows/migration/rollupMigrationStores"
+import { ceremonyClock } from "../platform/auth/ceremonyClock"
 import { createAuthService, walletAuth } from "../platform/auth/useAuthenticator"
 import type { WebAlphaAuthService } from "../platform/auth/WebAlphaAuthService"
 import { recordAddress } from "../platform/auth/WebPasskeyIdentityMap"
@@ -109,11 +102,21 @@ import {
   provePastUserForGrant,
   signPastUserMessage,
 } from "../platform/pastUser/pastUserProver"
-import { browserPlatform, browserProvers, type BrowserPlatform } from "../platform/browserPlatform"
+import {
+  browserPlatform,
+  browserProvers,
+  type BrowserPasskey,
+  type BrowserPlatform,
+} from "../platform/browserPlatform"
 import type { TabState } from "../platform/storage/activeTab"
 import { createFreshOrigin, type FreshOrigin } from "../platform/storage/freshOrigin"
 import type { ActiveTabHold } from "../ActiveTabGate/ActiveTabGate"
-import { chainClock, type ChainClock } from "@obsidion/front-core"
+import {
+  chainClock,
+  checkpointedTip,
+  type ChainClock,
+  type CheckpointedTip,
+} from "@obsidion/front-core"
 import {
   networkReadiness,
   type NetworkReady,
@@ -162,6 +165,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   current: CurrentSession
   /** This tab's signup before its passkey. */
   signup: SignupStash
+  /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
+  depositSheet: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -191,6 +196,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   tokenServices: TokenServices
   /** The chain seconds the page's views gate on. */
   chainClock: ChainClock
+  /** The newest block an L1 checkpoint holds, which a spend or a move send is final at. */
+  checkpointedTip: CheckpointedTip
   /** The rollup's slot grid. */
   slotGrid: QueryEntry<ArrivalGrid>
   /** What a SIPA of the pinned table accepts for each intent. */
@@ -209,18 +216,17 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   screening: Screenings
   /** Whether the notifications panel is open. */
   notificationsOpen: Store<boolean>
-  backupReminder: BackupReminder
   /** ENS names' addresses, looked up again on every read. */
   ensAddress: ReturnType<typeof ensAddresses>
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
   savingsMoveTiming: SavingsMoveTimings
   /** The clock the Savings figure ticks on while it shows. */
   savingsEstimateClock: ReadonlyStore<number>
-  fpcRefuel: Service<FpcRefuelService>
+  fpcRefuel: Service<FpcRefuel>
   /** Why an account's deposits wait for their sweeps; a test page has none. */
   sipaProcessingObserver?: NonNullable<SessionDeps["sipaProcessingObserver"]>
   /** A dev build's onboarding preview, read when the signup screen opens. */
-  onboardingMock?: () => OnboardingMock | null
+  onboardingMock?: () => OnboardingMock<BrowserPasskey> | null
   /** A demo page's fixture deposit address, which stands in for a derived one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** A demo page's screens, each opening where its start says on its first showing. */
@@ -259,10 +265,12 @@ export function openPage(
     pace = pagePace(),
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
-    analytics = createAnalytics(captureLanding(), demo),
+    analytics = createAnalytics(captureLanding(wallNow()), demo),
+    errors,
     l1Wallet: devL1Wallet,
     bridgeInProvider,
     loaders,
+    now: demoNow,
     ...dev
   }: Pick<Page, "onboardingMock" | "demoDepositAddress" | "screens"> & {
     primed?: PrimedReads
@@ -274,24 +282,31 @@ export function openPage(
     demo?: DemoMode
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
+    /** The wallet entry's, which the views before this page already report through. */
+    errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
     bridgeInProvider?: BridgeInProvider
     /** A demo page's reads in place of the remote ones. */
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
-  } = {},
+    /** A demo test's clock in place of this browser's. */
+    now?: () => number
+  },
 ): Page {
   const wagmi = wagmiConfig(config, demo)
   const noirWasm = pageNoirWasm()
   const current = currentSession()
-  const host = browserHost(current, analytics, demo)
-  const platform = browserPlatform(config.network, pace, {
-    ...host,
-    provers: browserProvers(noirWasm, host.telemetry),
-    l1Wallet: browserL1Wallet(wagmi),
-    l1: browserL1Exits(config, wagmi, pace),
-  })
+  const host = browserHost(current, analytics, errors.report)
+  const platform = {
+    ...browserPlatform(config.network, pace, {
+      ...host,
+      provers: browserProvers(noirWasm, host.telemetry, () => engine),
+      l1Wallet: browserL1Wallet(wagmi),
+      l1: browserL1Exits(config, wagmi, pace, () => engine),
+    }),
+    ...(demoNow && { now: demoNow }),
+  }
   const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
@@ -302,9 +317,10 @@ export function openPage(
     current,
   }
   analytics.passkeys.bindEnvironment(() => core.device.get().passkeyEnv)
+  analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
     { ...config, backupPasskeySettings: backupPasskeySettingsEnabled },
-    { ...core, signing: prover.signing, analytics },
+    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -332,6 +348,7 @@ export function openPage(
     ...core,
     auth,
     signup: createSignupStash(tabStash),
+    depositSheet: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
@@ -343,7 +360,7 @@ export function openPage(
       },
       auth,
       config,
-      platform.errors,
+      now,
       platform.l1Wallet,
     ),
     claims: createClaims(),
@@ -360,12 +377,13 @@ export function openPage(
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),
     teeSignerSource,
     wagmi,
-    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi }),
+    l1Wallet: devL1Wallet?.({ pace, wagmi }) ?? openL1Wallet({ wagmi, report: errors.report }),
     capacity: depositCapacityRegistry(
       {
         l1Client: () => l1PublicClient(config),
         preBootNode: () => createNode(config.nodeUrl, config.nodeApiKey),
         sandbox: config.network === Network.SANDBOX,
+        now,
       },
       wallet,
       query,
@@ -378,7 +396,8 @@ export function openPage(
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),
-    chainClock: chainClock(query, wallet),
+    chainClock: chainClock(query, wallet, now),
+    checkpointedTip: checkpointedTip(query, wallet),
     slotGrid: loaders?.slotGrid
       ? query<[], ArrivalGrid>("slotGrid", { load: loaders.slotGrid })()
       : slotGrids(query, () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))),
@@ -406,15 +425,21 @@ export function openPage(
       ? query<[name: string], Address | null>("ensAddress", { load: loaders.ensAddress, stale: 0 })
       : ensAddresses(query, () => chain.ensClient()),
     notificationsOpen: memoryStore(false),
-    backupReminder: pageBackupReminder(),
-    speedupEstimator: pageSpeedupEstimator(wallet, config),
+    speedupEstimator: pageSpeedupEstimator(wallet, config, now),
     savingsMoveTiming: savingsMoveTimings(query, () => page),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, engine.visible),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: () =>
-        createPublicClient({ chain: l1ChainFor(config.l1ChainId), transport: l1Transport(config) }),
-      threshold: config.fpcRefuelThreshold,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: () =>
+          createPublicClient({
+            chain: l1ChainFor(config.l1ChainId),
+            transport: l1Transport(config),
+          }),
+        threshold: config.fpcRefuelThreshold,
+      },
+      chain,
+    ),
     sipaProcessingObserver: (deposits) => depositProcessing(page, deposits),
     ...createPageReads({ config, chain }, query, {
       bridgeOut: chain.bridgeOut,
@@ -439,7 +464,7 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
       visible: page.visible,
       catchUp: syncCatchUp,
       teeSignerSource: page.teeSignerSource,
-      sinceLoad: () => performance.now(),
+      sinceLoad,
       storagePrefixes: { root: WEB_STORAGE_PREFIX, sipaSlots: SIPA_SLOTS_PREFIX },
       /** The account's address as this browser's passkey map records it. */
       openedAddress: () => {
@@ -464,7 +489,6 @@ export const pageSessionDeps = (page: Page): PageSessionDeps => ({
               handoff,
               backupRotationUnreadable: (row) =>
                 reportBackupRotationUnreadable(page.analytics, row),
-              previousAccount: getPreviousAccountWatcher(),
             },
           }
         : {}),

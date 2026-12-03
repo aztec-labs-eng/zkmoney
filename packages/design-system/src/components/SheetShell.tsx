@@ -11,9 +11,14 @@ export interface SheetAction {
   testId?: string
 }
 
-/** key = a step of a flow; warning = a wait or a fix; error = a failure; success = done;
- *  added = something saved, as a new contact. */
-export type SheetHero = "key" | "warning" | "error" | "success" | "added"
+/**
+ * key = a step of a flow; ready = a step done, the flow going on; protected = an account's
+ * passkeys in place; warning = a wait or a fix; error = a failure; success = done;
+ * added = something saved, as a new contact.
+ */
+export type SheetHero = "key" | "ready" | "protected" | "warning" | "error" | "success" | "added"
+
+const HERO_BADGE = { key: "key-fill", ready: "check" } as const
 
 export interface SheetShellProps {
   /** Omit for a step that opens on its title alone. */
@@ -30,15 +35,24 @@ export interface SheetShellProps {
   note?: string
   /** Keeps the title clear of the host's back and close buttons on its row. */
   titleInset?: boolean
+  /** A quiet line under the primary, e.g. that a payment is final. */
+  footnote?: string
   ref?: Ref<HTMLDivElement>
 }
 
 function SheetHeroMark({ hero }: { hero: SheetHero }) {
   switch (hero) {
     case "key":
+    case "ready":
       return (
         <span className="zkm-sheet-shell__key" aria-hidden>
-          <Icon name="key-fill" size={32} color="#fff" />
+          <Icon name={HERO_BADGE[hero]} size={32} color="#fff" />
+        </span>
+      )
+    case "protected":
+      return (
+        <span className="zkm-sheet-shell__key zkm-sheet-shell__key--protected" aria-hidden>
+          <Icon name="shield-check" size={28} color="#fff" />
         </span>
       )
     case "warning":
@@ -69,6 +83,7 @@ export function SheetShell({
   secondary,
   note,
   titleInset = false,
+  footnote,
   ref,
 }: SheetShellProps) {
   return (
@@ -99,6 +114,7 @@ export function SheetShell({
               testId={primary.testId}
             />
           )}
+          {footnote && <p className="zkm-sheet-shell__footnote">{footnote}</p>}
           {secondary && (
             <button
               type="button"

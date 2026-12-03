@@ -4,6 +4,7 @@
  */
 import type { ConfirmationOutcome } from "../../core/services/coordination/ReorgMonitor"
 import type { OldVersionWithdrawal } from "../../core/migration/OldVersionWithdrawalStorage"
+import { operationIndex } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import {
@@ -17,6 +18,14 @@ import {
 } from "../../core/services/deposits/sipaProcessing"
 import type { TokenTransaction, Transaction } from "../../types/transactions"
 import type { BridgeInRecord } from "../../core/services/crossChain/types"
+import { backupAddTiming } from "../backup/backupAddQuote"
+import {
+  rotationAsks,
+  rotationLanding,
+  rotationPaying,
+  rotationStep,
+  type BackupRotationRecord,
+} from "../backup/backupRotations"
 import { isBridgeInPending } from "../deposits/bridgeIns"
 import type { Loaded } from "../store/recordSource"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
@@ -56,6 +65,8 @@ export type NotificationTarget =
   | { type: "withdraw.oldVersion"; id: string }
   | { type: "request.share"; requestId: string }
   | { type: "bridgeIn.detail"; id: string }
+  | { type: "backup.add" }
+  | { type: "previous.move" }
 
 export type RegistrationLiveStage = Exclude<RegistrationStage, "reserved" | "registered" | "failed">
 
@@ -78,8 +89,22 @@ export type NotificationAbout =
   | { kind: "bridgeInEnded"; record: BridgeInRecord }
   /** A bridge-in that pays someone else's deposit address filled, or came back. */
   | { kind: "paymentBridgeEnded"; record: BridgeInRecord }
-  /** `link`: the link a reclaim notice names. */
-  | { kind: "event"; event: NotificationEvent; link?: PaylinkRecord }
+  /** A backup add: its tracker step while it runs, then how it ended. */
+  | {
+      kind: "backupAdd"
+      step: 2 | 3 | 4
+      outcome?: "protected" | "stopped" | "attention"
+      /** While it runs: it waits on the user's approval or payment, or on a network past its time. */
+      waiting?: "you" | "delayed"
+    }
+  /** Funds at the account's earlier address: moving, left to move, or moved. */
+  | { kind: "previousMove"; state: PreviousMove["state"] }
+  /** `link`: the link a reclaim notice names. A backup add's ending lists as `backupAdd`. */
+  | {
+      kind: "event"
+      event: Exclude<NotificationEvent, { kind: "backupAddEnded" }>
+      link?: PaylinkRecord
+    }
 
 export interface NotificationEntry {
   id: string
@@ -100,20 +125,40 @@ export interface NotificationSources extends BridgeSources {
   /** The links the bell reads: the open ones and those claimed lately. */
   links: readonly PaylinkRecord[]
   oldVersionWithdrawals: readonly OldVersionWithdrawal[]
+  /** This device's backup adds; `unread` until they load, and after a read failed. */
+  rotations: readonly BackupRotationRecord[] | "unread"
+  /** The move of funds left at the account's earlier address, as the wallet's watcher reads it. */
+  previousMove?: PreviousMove
   registrations: readonly PendingRegistrationRecord[]
   bridgeIns: Loaded<BridgeInRecord>
   /** The active wallet's L2 address: its registration is the one reported. */
   account?: string
   /**
    * Ended operations, dismissed ones included, and the ones still running. An entry another one
-   * covers stays hidden whatever the user did with the cover.
+   * covers stays hidden whatever the user did with the cover. `records` holds every operation,
+   * background ones included. A backup add's step reads its sends there, because a send the version
+   * 2 step carried runs in the background, and a sent withdrawal is not listed as running.
    */
-  operations: { ended: readonly OperationRecord[]; running: readonly OperationRecord[] }
+  operations: {
+    ended: readonly OperationRecord[]
+    running: readonly OperationRecord[]
+    records: readonly OperationRecord[]
+  }
   /**
    * Every source above has loaded, so an entry missing from the list is gone, and the history replay
-   * is in, so an entry listed later is new.
+   * is in, so an entry listed later is new. A failed read of the backup adds counts as loaded: the
+   * bell lists the rest without them.
    */
   loaded: boolean
+}
+
+/**
+ * Funds at the account's earlier address, after a backup add moved the account: a move running,
+ * holdings worth moving left that this session can move, or the last move done.
+ */
+export interface PreviousMove {
+  address: string
+  state: "moving" | "left" | "moved"
 }
 
 /** An entry before the join; `timestampMs` unset takes its first sighting. */
@@ -184,6 +229,97 @@ function registrationEntries(sources: NotificationSources, now: number): Derived
       icon: "arrow.down.left",
       pending: true,
       target: claim,
+    },
+  ]
+}
+
+const backupAddId = (record: BackupRotationRecord) => `backup-add:${record.attemptId}`
+
+/** How a backup add ended for good; unset while it runs or waits for the user. */
+const backupAddEnd = (record: BackupRotationRecord) =>
+  record.phase === "done"
+    ? "protected"
+    : record.phase === "conflict" || record.phase === "recovered"
+    ? "stopped"
+    : undefined
+
+/** A backup add's ending as the bell lists it, from its record or, once that is gone, its fact. */
+const backupAddEnding = (
+  id: string,
+  step: 2 | 3 | 4,
+  outcome: "protected" | "stopped" | "attention",
+  at: number,
+): DerivedNotification => ({
+  id,
+  about: { kind: "backupAdd", step, outcome },
+  timestampMs: at,
+  severity: outcome === "protected" ? "success" : "error",
+  icon: outcome === "protected" ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+  pending: false,
+  target: { type: "backup.add" },
+  settledAt: at,
+})
+
+/**
+ * One entry per backup add: live on the tracker's step while it runs, then protected, stopped, or
+ * held for the user. Each ending is an id of its own, so it rings once.
+ */
+function backupAddEntries(sources: NotificationSources, now: number): DerivedNotification[] {
+  if (sources.rotations === "unread") return []
+  const ops = operationIndex(sources.operations.records)
+  return sources.rotations.map((record) => {
+    const id = backupAddId(record)
+    const step = rotationStep(record, record.phase, ops)
+    const target = { type: "backup.add" } as const
+    const end = backupAddEnd(record)
+    if (end) return backupAddEnding(id, step, end, record.updatedAt)
+    // A sweep route not paying is a delay the add waits out, as the sheet shows it.
+    if (record.phase === "attention" && record.attention !== "route") {
+      // One id per hold, which a save in the same hold, such as a poll's, keeps. A record held
+      // before holds were stamped keeps its attempt's time.
+      const since = record.heldAt ?? record.createdAt
+      return backupAddEnding(`${id}:attention:${since}`, step, "attention", since)
+    }
+    const you =
+      record.phase === "created" ||
+      (record.phase === "published" &&
+        !rotationLanding(record, ops) &&
+        !rotationPaying(record, ops)) ||
+      (step === 4 && rotationAsks(record, ops) > 0)
+    const waiting = you ? "you" : backupAddTiming(record, ops, now)?.delayed ? "delayed" : undefined
+    return {
+      id: `${id}:live`,
+      about: { kind: "backupAdd", step, ...(waiting && { waiting }) },
+      timestampMs: record.createdAt,
+      severity: "info",
+      icon: "key",
+      pending: true,
+      target,
+    }
+  })
+}
+
+/**
+ * The earlier address's move: live while it runs or while funds are left to move, then moved. The
+ * ending is an id of its own, so it rings once.
+ */
+function previousMoveEntries({ previousMove: move }: NotificationSources): DerivedNotification[] {
+  if (!move) return []
+  const id = `previous-move:${move.address.toLowerCase()}`
+  const about = { kind: "previousMove", state: move.state } as const
+  const target = { type: "previous.move" } as const
+  if (move.state === "moved")
+    return [
+      { id, about, severity: "success", icon: "checkmark.circle.fill", pending: false, target },
+    ]
+  return [
+    {
+      id: `${id}:${move.state}`,
+      about,
+      severity: "info",
+      icon: "arrow.up.right",
+      pending: true,
+      target,
     },
   ]
 }
@@ -289,6 +425,10 @@ function eventEntry(
   event: NotificationEvent,
   links: readonly PaylinkRecord[],
 ): DerivedNotification {
+  if (event.kind === "backupAddEnded") {
+    const { step, outcome, endedAt } = event.data
+    return backupAddEnding(event.id, step, outcome, endedAt)
+  }
   const entry = (
     severity: NotificationSeverity,
     icon: string,
@@ -352,6 +492,8 @@ export function deriveNotifications(
   const all: (DerivedNotification | BridgeEntry)[] = [
     ...bridgeEntries(sources, now),
     ...registrationEntries(sources, now),
+    ...backupAddEntries(sources, now),
+    ...previousMoveEntries(sources),
     ...oldVersionWithdrawalEntries(sources),
     ...bridgeInEntries(sources),
     ...rowEntries(sources, reversed),
@@ -560,6 +702,50 @@ export function notificationStamps(
         now(),
         sources.loaded,
       )
+    },
+  })
+}
+
+/**
+ * The backup adds whose ending the bell lists and does not yet keep as a fact. An add's record goes
+ * once the user finishes or cancels it, and its ending would leave the bell with it. Its row, under
+ * the same id, keeps its read state, so the fact neither rings nor reads anew.
+ */
+export function backupAddEndings(
+  sources: NotificationSources,
+  state: ReadonlyMap<string, NotificationState>,
+  events: ReadonlyMap<string, NotificationEvent>,
+): NotificationEvent[] {
+  if (sources.rotations === "unread") return []
+  const ops = operationIndex(sources.operations.records)
+  return sources.rotations.flatMap((record) => {
+    const id = backupAddId(record)
+    const outcome = backupAddEnd(record)
+    if (!outcome || !state.has(id) || events.has(id)) return []
+    const step = rotationStep(record, record.phase, ops)
+    const at = record.updatedAt
+    return [{ id, at, kind: "backupAddEnded" as const, data: { step, outcome, endedAt: at } }]
+  })
+}
+
+/** Records each ending `backupAddEndings` names, on each change of what it reads. */
+export function backupAddEndingReports(
+  sources: ReadonlyStore<NotificationSources | undefined>,
+  notifications: Notifications,
+): Task {
+  const due = derived(
+    [sources, notifications.state, notifications.events] as const,
+    (sources, state, events) => (sources ? backupAddEndings(sources, state, events) : []),
+    (a, b) => a.length === b.length && a.every((event, i) => event.id === b[i]?.id),
+  )
+  return task("backupAddEndingReports", {
+    needs: {},
+    when: opened(sources),
+    on: { due },
+    every: "once",
+    backoff: WRITE_BACKOFF,
+    run: async ({ due }) => {
+      for (const event of due) await notifications.record(event)
     },
   })
 }

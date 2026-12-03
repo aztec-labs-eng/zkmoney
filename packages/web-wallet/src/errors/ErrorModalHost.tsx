@@ -1,106 +1,51 @@
 import { Modal } from "../ui/parts/Modal"
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
+import { bestEffort } from "@obsidion/core/errors"
+import { useStore } from "@obsidion/front-core/react"
 import { PrimaryGradientButton, TopNavIconButton } from "@obsidion/web-ds"
-import { useDemoMode } from "../dev/demoFlag"
 import { useAnalytics } from "../lib/analytics"
-import {
-  reportEnv,
-  showReportableError,
-  subscribeErrorModal,
-  type ErrorModalPayload,
-} from "./errorModal"
+import { reportIncludesPasskey, reportReference } from "@obsidion/wallet-features/errorCatalog.copy"
+import { useErrorModal } from "./errorModal"
 import { copyErrorReport, sendErrorReport } from "./shareErrorReport"
-import { isExtensionError } from "./extensionError"
-import { isWalletConnectChainSwitchError } from "./walletConnectError"
 import type { Network } from "@obsidion/core/constants"
 
-const WALLETCONNECT_PROPOSAL_EXPIRED = "Proposal expired"
-const BROWSER_NOTICES: ReadonlySet<string> = new Set([
-  "Script error.",
-  "ResizeObserver loop completed with undelivered notifications.",
-])
-
-/** Uncaught errors and promise rejections — nothing caught them, so no screen Toast owns them. */
-function surfaceUncaught(raw: unknown): void {
-  showReportableError(raw, "unhandled")
-}
-
 /**
- * Global mount for the unified error/info modal. Lives at the root (over every
- * route); catch blocks surface reportable failures via `showReportableError()`.
+ * The failure on screen in the page's error modal, over every route. The boot failure screen and
+ * the app each mount one, never together, and both show the same queue. A copied report is stamped
+ * with `now`. `exit` is a way off the page under the modal, offered in it: the modal sits in the
+ * top layer, so nothing on the page can be reached while it is open.
  */
-export function ErrorModalHost({ network }: { network: Network }) {
+export function ErrorModalHost({
+  network,
+  now,
+  exit,
+}: {
+  network: Network
+  now: () => number
+  exit?: { label: string; run: () => void }
+}) {
   const analytics = useAnalytics()
-  const demo = useDemoMode()
-  const [payload, setPayload] = useState<ErrorModalPayload | null>(null)
+  const errors = useErrorModal()
+  const payload = useStore(errors.shown, (shown) => shown[0])
   const [copyLabel, setCopyLabel] = useState("Copy")
   const [reportLabel, setReportLabel] = useState("Report")
-  // Errors arriving while one is visible queue behind it instead of replacing
-  // a message the user is reading.
-  const queueRef = useRef<ErrorModalPayload[]>([])
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(
-    () =>
-      subscribeErrorModal((raised) => {
-        if (raised === null) {
-          setPayload(queueRef.current.shift() ?? null)
-          return
-        }
-        const next = { ...raised, env: reportEnv(analytics.passkeys.tracker) }
-        setPayload((current) => {
-          if (current) {
-            if (queueRef.current.length < 3) queueRef.current.push(next)
-            return current
-          }
-          return next
-        })
-      }),
-    [analytics],
-  )
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1945
-  useEffect(() => {
-    const onError = (e: ErrorEvent) => {
-      if (isExtensionError(e.filename, e.error)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1945
-      if (e.error == null && BROWSER_NOTICES.has(e.message)) return
-      // eslint-disable-next-line local/message-in-state -- ZKM-1945
-      surfaceUncaught(e.error ?? e.message)
-    }
-    const onRejection = (e: PromiseRejectionEvent) => {
-      if (isExtensionError(undefined, e.reason)) return
-      e.preventDefault() // handled: keep the default console spam down
-      if (e.reason instanceof Error && e.reason.message === WALLETCONNECT_PROPOSAL_EXPIRED) return
-      if (isWalletConnectChainSwitchError(e.reason)) return
-      surfaceUncaught(e.reason)
-    }
-    window.addEventListener("error", onError)
-    window.addEventListener("unhandledrejection", onRejection)
-    return () => {
-      window.removeEventListener("error", onError)
-      window.removeEventListener("unhandledrejection", onRejection)
-    }
-  }, [])
 
   if (!payload) return null
 
   const dismiss = () => {
     setCopyLabel("Copy")
     setReportLabel("Report")
-    setPayload(queueRef.current.shift() ?? null)
+    errors.dismiss()
   }
-  const copy = async () => {
-    try {
-      await copyErrorReport(payload, network)
-      setCopyLabel("Copied")
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // Clipboard denied — leave the label alone.
-    }
-  }
+  // Clipboard denied: the label stays.
+  const copy = () =>
+    bestEffort(
+      "unknown",
+      copyErrorReport(payload, network, now()).then(() => setCopyLabel("Copied")),
+    )
   const report = async () => {
     setReportLabel("Sending…")
-    setReportLabel((await sendErrorReport(payload, analytics, demo)) ? "Sent" : "Failed")
+    setReportLabel((await sendErrorReport(payload, analytics)) ? "Sent" : "Failed")
   }
 
   return (
@@ -174,6 +119,9 @@ export function ErrorModalHost({ network }: { network: Network }) {
           }}
         />
       )}
+      {exit && (
+        <PrimaryGradientButton title={exit.label} buttonStyle="secondary" onClick={exit.run} />
+      )}
       {payload.showReport && (
         <>
           <div style={{ display: "flex", gap: 12 }}>
@@ -197,8 +145,22 @@ export function ErrorModalHost({ network }: { network: Network }) {
               fontSize: 12,
             }}
           >
-            The report includes your device type, OS, browser and passkey provider.
+            {payload.diagnostics
+              ? reportIncludesPasskey
+              : "The report includes your device type, OS, browser and passkey provider."}
           </span>
+          {payload.diagnostics && (
+            <span
+              data-testid="error-report-reference"
+              style={{
+                color: "var(--text-secondary)",
+                fontFamily: "var(--font-body)",
+                fontSize: 12,
+              }}
+            >
+              {reportReference} {payload.diagnostics.reference}
+            </span>
+          )}
         </>
       )}
     </Modal>

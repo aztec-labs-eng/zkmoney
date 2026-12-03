@@ -181,6 +181,20 @@ describe("rebuildPaylinks", () => {
     expect(await filed(store)).toEqual([])
   })
 
+  it("logs a link whose note cannot be read with its funding transfer's hash", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const { deps } = makeDeps([event({ txHash: "0x1" })], {
+      sync_note: vi.fn().mockRejectedValue(new Error("not synced")),
+    })
+
+    expect(await rebuildPaylinks(deps)).toEqual({ created: [], complete: false })
+    expect(warn).toHaveBeenCalledWith(
+      "[paylink.noteUnread]",
+      expect.objectContaining({ code: "paylink.noteUnread", detail: "0x1" }),
+    )
+    warn.mockRestore()
+  })
+
   it("is not complete when aborted", async () => {
     const controller = new AbortController()
     controller.abort()
@@ -599,13 +613,14 @@ describe("a rebuilt claim in the bell", () => {
       rows: await storage.all(),
       links: await loadRecords(storage.paylinks.view),
       oldVersionWithdrawals: [],
+      rotations: [],
       bridgeIns: { records: [], hydrated: true },
       deposits: { records: [], loaded: true, failed: false },
       withdrawals: { records: [], hydrated: true },
       upgrades: { items: [], recipients: new Set<string>(), loaded: true },
       processing: new Map(),
       registrations: [],
-      operations: { ended: [], running: [] },
+      operations: { ended: [], running: [], records: [] },
       loaded: true,
     }
     return deriveNotifications(sources, new Map(), now).filter((e) => e.id.startsWith("paylink:"))

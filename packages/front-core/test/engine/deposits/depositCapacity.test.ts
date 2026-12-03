@@ -10,10 +10,7 @@ import {
   depositCapacityRegistry,
   depositCapacityStore,
 } from "../../../src/engine/deposits/depositCapacity"
-import {
-  PortalCapacityReferenceError,
-  type PortalCapacityRegistry,
-} from "../../../src/oxide/portalCapacityStore"
+import type { PortalCapacityRegistry } from "../../../src/oxide/portalCapacityStore"
 import { queries } from "../../../src/engine/runtime/query"
 import type { ServiceState } from "../../../src/engine/runtime/service"
 import { memoryStore } from "../../../src/engine/store/store"
@@ -89,7 +86,12 @@ const wallet = memoryStore<ServiceState<{ node: unknown }>>({ status: "pending" 
 /** A page over a new registry; `sandbox`: the page runs on the sandbox L1. */
 const page = (sandbox = false): { capacity: PortalCapacityRegistry } => ({
   capacity: depositCapacityRegistry(
-    { l1Client: () => client as never, preBootNode: () => preBoot as never, sandbox },
+    {
+      l1Client: () => client as never,
+      preBootNode: () => preBoot as never,
+      sandbox,
+      now: () => Date.now(),
+    },
     wallet as never,
     queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => Date.now() }),
   ),
@@ -115,7 +117,7 @@ describe("depositCapacityStore", () => {
   })
 
   it("reads an explicit original portal through the page's client", async () => {
-    const state = await depositCapacityStore(page(), key(OTHER_PORTAL)).refresh()
+    const state = await depositCapacityStore(page(), key(OTHER_PORTAL)).refreshForSubmit()
     expect(state.status).toBe("fresh")
     expect(state.status === "fresh" && state.snapshot.availableAtomic).toBe(40n)
     expect(new Set(reads.map((r) => r.address.toLowerCase()))).toEqual(
@@ -125,16 +127,16 @@ describe("depositCapacityStore", () => {
 
   it("fails closed for a key on another chain, before any contract read", async () => {
     // The node reference follows another L1 chain than the key, so the read never starts.
-    const state = await depositCapacityStore(page(), key(PORTAL, 1)).refresh()
+    const state = await depositCapacityStore(page(), key(PORTAL, 1)).refreshForSubmit()
     expect(state.status).toBe("unavailable")
-    expect(state.status === "unavailable" && state.error).toBeInstanceOf(
-      PortalCapacityReferenceError,
-    )
-    expect((state as { error: { reason: string } }).error.reason).toBe("chain-mismatch")
+    expect(state.status === "unavailable" && state.error).toMatchObject({
+      code: "deposit.capacityUnbounded",
+      data: { reason: "chain-mismatch" },
+    })
     expect(reads).toEqual([])
 
     // Without a reference (sandbox), the reader itself refuses the other chain.
-    const sandbox = await depositCapacityStore(page(true), key(PORTAL, 1)).refresh()
+    const sandbox = await depositCapacityStore(page(true), key(PORTAL, 1)).refreshForSubmit()
     expect(sandbox).toMatchObject({ status: "unsupported", reason: "chain-mismatch" })
     expect(reads).toEqual([])
   })

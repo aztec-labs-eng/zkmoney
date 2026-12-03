@@ -1,4 +1,4 @@
-import type { LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
+import { predictLegacySIPA, type LegacySipaDeployArgs } from "@obsidion/l1-contracts/legacy_sipa.js"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 /**
  * SIPA intent builders — the wallet-side wrappers over the vendored intent codec.
@@ -16,26 +16,36 @@ import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { ContractFunctionInteraction } from "@aztec-labs/aztec.js/contracts"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
-import {
-  encodeDepositIntentData,
-  encodeRegistrationIntentData,
-  encodeRegistrationProofs,
-  type R1InstallArg,
-  type RegistrationIntent,
-  type SignedTermsArg,
-} from "@obsidion/l1-contracts/intent.js"
+import { encodeDepositIntentData, type RegistrationIntent } from "@obsidion/l1-contracts/intent.js"
 import {
   buildSipaDeployAndSweepOperation,
   buildSipaSweepOperation,
 } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 import { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-import { DepositSubsidyAbi, SIPAAbi, SIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
+import { DepositSubsidyAbi, SIPAAbi } from "@obsidion/l1-contracts/artifacts.js"
 import {
   predictSIPA,
+  readIsSIPA,
   type SipaDeployArgs,
   readSIPAImplementation,
-  SipaIntent as OxideSipaIntent,
 } from "@obsidion/l1-contracts/sipa_factory.js"
+import {
+  IntentDepositSubsidyAbi,
+  IntentSIPAAbi,
+  IntentSIPAFactoryAbi,
+  type IntentSipaDeployArgs,
+  predictIntentSIPA,
+  readIntentSIPAImplementation,
+  SipaIntent as OxideSipaIntent,
+} from "@obsidion/l1-contracts/intent_sipa.js"
+import { sipaFactoryFor } from "@obsidion/core/oxide"
+import type { SipaGeneration } from "@obsidion/core/types"
+import {
+  INTENT_NAMES,
+  isIntentDeployArgs,
+  sipaFactoryOf,
+  type TypedIntent,
+} from "./sipaGeneration.js"
 import {
   readForwardingTableRow,
   type ForwardingTableRow,
@@ -59,7 +69,6 @@ import {
   InternalRpcError,
   erc20Abi,
   keccak256,
-  toHex,
   type Address,
   type Hex,
   type PublicClient,
@@ -77,47 +86,35 @@ function requireBlessedImplementation(implementation: Address, family: string): 
   return implementation
 }
 
-/** The deposit implementation new SIPAs clone (`SIPAFactory.implementationFor`). */
-export async function readDepositSIPAImplementation(
+/** The implementation new SIPAs of `intent` clone in `generation`. */
+async function readImplementation(
   publicClient: PublicClient,
-  sipaFactory: Address,
+  generation: SipaGeneration,
+  intent: TypedIntent,
 ): Promise<Address> {
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    OxideSipaIntent.Deposit,
-  )
-  return requireBlessedImplementation(implementation, "deposit")
+  const implementation = generation.sipaFactory
+    ? await readIntentSIPAImplementation(publicClient, generation.sipaFactory as Address, intent)
+    : await readSIPAImplementation(publicClient, sipaFactoryOf(generation, intent))
+  return requireBlessedImplementation(implementation, INTENT_NAMES[intent])
 }
 
-/** The registration implementation new SIPAs clone. */
-export async function readRegistrationSIPAImplementation(
+export const readDepositSIPAImplementation = (
   publicClient: PublicClient,
-  sipaFactory: Address,
-): Promise<Address> {
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    OxideSipaIntent.Registration,
-  )
-  return requireBlessedImplementation(implementation, "registration")
-}
+  generation: SipaGeneration,
+): Promise<Address> => readImplementation(publicClient, generation, OxideSipaIntent.Deposit)
 
-/** The add-passkey implementation new SIPAs clone. */
-export async function readAddPasskeySIPAImplementation(
+export const readRegistrationSIPAImplementation = (
   publicClient: PublicClient,
-  sipaFactory: Address,
-): Promise<Address> {
-  const implementation = await readSIPAImplementation(
-    publicClient,
-    sipaFactory,
-    OxideSipaIntent.AddPasskey,
-  )
-  return requireBlessedImplementation(implementation, "add-passkey")
-}
+  generation: SipaGeneration,
+): Promise<Address> => readImplementation(publicClient, generation, OxideSipaIntent.Registration)
+
+export const readAddPasskeySIPAImplementation = (
+  publicClient: PublicClient,
+  generation: SipaGeneration,
+): Promise<Address> => readImplementation(publicClient, generation, OxideSipaIntent.AddPasskey)
 
 /**
- * A factory built without the `AddPasskey` intent rejects the argument in its ABI decoder:
+ * An intent factory built without the `AddPasskey` intent rejects the argument in its ABI decoder:
  * a bare revert, no data. For that intent, such a revert reads as an unset pointer. A revert with
  * data, an internal RPC error, or any other failure propagates.
  */
@@ -127,7 +124,7 @@ async function readImplementationOrUnset(
   intent: OxideSipaIntent,
 ): Promise<Address> {
   try {
-    return await readSIPAImplementation(publicClient, sipaFactory, intent)
+    return await readIntentSIPAImplementation(publicClient, sipaFactory, intent)
   } catch (err) {
     if (intent === OxideSipaIntent.AddPasskey && isBareRevert(err)) return ZERO_ADDRESS
     throw err
@@ -149,25 +146,29 @@ function isBareRevert(err: unknown): boolean {
 const ZERO_ADDRESS: Address = `0x${"00".repeat(20)}`
 
 /**
- * Every implementation the factory has blessed for `intent`, the one new SIPAs clone first. A bless
- * replaces that one and keeps the earlier ones blessed, so a SIPA predicted on an earlier
- * implementation still has code and still sweeps. Blesses are few and indexed, so the factory's
+ * Every implementation `generation` has for `intent`, the one new SIPAs clone first. A factory of one type has one.
+ * The intent factory's bless replaces the current one and keeps the earlier ones blessed, so a SIPA predicted on an
+ * earlier implementation still has code and still sweeps. Blesses are few and indexed, so the factory's
  * whole history is one request where the RPC allows it. Where it does not, the read covers
  * `fromBlock` to the head and misses an implementation blessed earlier and since replaced.
  */
 export async function readBlessedImplementations(
   publicClient: PublicClient,
-  sipaFactory: Address,
-  intent: OxideSipaIntent,
+  generation: SipaGeneration,
+  intent: TypedIntent,
   fromBlock = 0n,
 ): Promise<Address[]> {
+  if (!generation.sipaFactory) {
+    return [await readSIPAImplementation(publicClient, sipaFactoryOf(generation, intent))]
+  }
+  const sipaFactory = generation.sipaFactory as Address
   const [current, head] = await Promise.all([
     readImplementationOrUnset(publicClient, sipaFactory, intent),
     publicClient.getBlockNumber(),
   ])
   const request = {
     address: sipaFactory,
-    abi: SIPAFactoryAbi,
+    abi: IntentSIPAFactoryAbi,
     eventName: "ImplementationBlessed",
     args: { intent },
   }
@@ -188,23 +189,36 @@ export async function readBlessedImplementations(
   return blessed
 }
 
+const TYPED_INTENTS = [
+  OxideSipaIntent.Deposit,
+  OxideSipaIntent.Registration,
+  OxideSipaIntent.AddPasskey,
+] as const
+
 /**
- * The intent a deployed clone was cloned for, as the factory derives it from the clone's own code
- * and arguments: `None` for an address that is not one of its clones.
+ * The intent a deployed clone was cloned for, as `generation`'s factories derive it from the clone's
+ * own code and arguments: `None` for an address that is not one of their clones.
  */
 export async function readSipaIntent(
   publicClient: PublicClient,
-  sipaFactory: Address,
+  generation: SipaGeneration,
   clone: Address,
 ): Promise<OxideSipaIntent> {
-  return Number(
-    await publicClient.readContract({
-      address: sipaFactory,
-      abi: SIPAFactoryAbi,
-      functionName: "sipaIntentOf",
-      args: [clone],
-    }),
-  ) as OxideSipaIntent
+  if (generation.sipaFactory) {
+    return Number(
+      await publicClient.readContract({
+        address: generation.sipaFactory as Address,
+        abi: IntentSIPAFactoryAbi,
+        functionName: "sipaIntentOf",
+        args: [clone],
+      }),
+    ) as OxideSipaIntent
+  }
+  for (const intent of TYPED_INTENTS) {
+    const factory = sipaFactoryFor(generation, INTENT_NAMES[intent])
+    if (factory && (await readIsSIPA(publicClient, factory as Address, clone))) return intent
+  }
+  return OxideSipaIntent.None
 }
 
 /**
@@ -213,15 +227,20 @@ export async function readSipaIntent(
  */
 export async function readSipaCloneImplementation(
   publicClient: PublicClient,
-  sipaFactory: Address,
+  generation: SipaGeneration,
   clone: Address,
 ): Promise<Address> {
-  return (await publicClient.readContract({
-    address: sipaFactory,
-    abi: SIPAFactoryAbi,
-    functionName: "cloneImplementation",
-    args: [clone],
-  })) as Address
+  if (generation.sipaFactory) {
+    return (await publicClient.readContract({
+      address: generation.sipaFactory as Address,
+      abi: IntentSIPAFactoryAbi,
+      functionName: "cloneImplementation",
+      args: [clone],
+    })) as Address
+  }
+  const intent = await readSipaIntent(publicClient, generation, clone)
+  if (intent === OxideSipaIntent.None) return ZERO_ADDRESS
+  return readSIPAImplementation(publicClient, sipaFactoryOf(generation, intent as TypedIntent))
 }
 
 /** The arguments a deployed clone was cloned with, as the clone reports them. */
@@ -232,18 +251,25 @@ export interface SipaCloneArgs {
   resweepable: boolean
 }
 
-/** Reads a deployed clone's arguments from the clone. */
+/** Reads the arguments of a deployed clone of `generation`. */
 export async function readSipaCloneArgs(
   publicClient: PublicClient,
+  generation: SipaGeneration,
   clone: Address,
 ): Promise<SipaCloneArgs> {
-  const read = (
-    functionName: "intentHash" | "recoveryCommitment" | "forwardingTable" | "resweepable",
-  ) => publicClient.readContract({ address: clone, abi: SIPAAbi, functionName })
+  const read = (functionName: "intentHash" | "recoveryCommitment" | "resweepable") =>
+    publicClient.readContract({ address: clone, abi: SIPAAbi, functionName })
+  const table = generation.sipaFactory
+    ? publicClient.readContract({
+        address: clone,
+        abi: IntentSIPAAbi,
+        functionName: "forwardingTable",
+      })
+    : publicClient.readContract({ address: clone, abi: SIPAAbi, functionName: "FORWARDING_TABLE" })
   const [intentHash, recoveryCommitment, forwardingTable, resweepable] = await Promise.all([
     read("intentHash"),
     read("recoveryCommitment"),
-    read("forwardingTable"),
+    table,
     read("resweepable"),
   ])
   return {
@@ -252,6 +278,18 @@ export async function readSipaCloneArgs(
     forwardingTable: forwardingTable as Address,
     resweepable: resweepable as boolean,
   }
+}
+
+/** The address `sipaFactory.predictSIPA` returns for `args`, by the factory generation the args belong to. */
+export function predictSipaAddress(
+  publicClient: PublicClient,
+  sipaFactory: Address,
+  args: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs,
+): Promise<Address> {
+  if ("recoveryAddress" in args) return predictLegacySIPA(publicClient, sipaFactory, args)
+  return isIntentDeployArgs(args)
+    ? predictIntentSIPA(publicClient, sipaFactory, args)
+    : predictSIPA(publicClient, sipaFactory, args)
 }
 
 /**
@@ -303,10 +341,12 @@ export async function readSweepRouteLiveness(
     token: Address
     depositSubsidy: Address
     intent: OxideSipaIntent
+    /** What the table keys the intent's rows by; see `sipaRowKey`. */
+    rowKey: Address | OxideSipaIntent
   },
 ): Promise<SweepRouteLiveness> {
   const [row, config, balance] = await Promise.all([
-    readForwardingTableRow(publicClient, args.forwardingTable, args.token, args.intent),
+    readForwardingTableRow(publicClient, args.forwardingTable, args.token, args.rowKey),
     readDepositSubsidyConfig(publicClient, args.depositSubsidy),
     publicClient.readContract({
       address: args.token,
@@ -365,44 +405,10 @@ export function buildDepositIntent(params: {
   }
 }
 
-/**
- * The registration intent: register the identity record, fee to the beneficiary, remainder to the
- * owner. `implementation` is the factory's `implementationFor(Registration)`.
- */
-export function buildRegistrationIntent(params: {
-  implementation: Address
-  intent: RegistrationIntent
-  consentSig: Hex
-  bootstrap: Address
-  domainAuth: DomainAuthArg
-  signedTerms: SignedTermsArg
-  r1Install: R1InstallArg
-}): SipaIntent {
-  const intentData = encodeRegistrationIntentData(params.intent)
-  const proofs = encodeRegistrationProofs({
-    consentSig: params.consentSig,
-    bootstrap: params.bootstrap,
-    domainAuth: params.domainAuth,
-    signedTerms: params.signedTerms,
-    r1Install: params.r1Install,
-  })
-  return {
-    implementation: params.implementation,
-    intentHash: keccak256(intentData),
-    intentData,
-    proofs,
-  }
-}
-
 /** Split a `bytes32` intentHash into the two big-endian u128 limbs the `SIPA` event carries. */
 export function splitIntentHash(intentHash: Hex): { hi: bigint; lo: bigint } {
   const value = BigInt(intentHash)
   return { hi: value >> 128n, lo: value & ((1n << 128n) - 1n) }
-}
-
-/** Recombine the event's two big-endian u128 limbs back into the `bytes32` intentHash. */
-export function joinIntentHash(hi: bigint, lo: bigint): Hex {
-  return toHex((hi << 128n) | lo, { size: 32 })
 }
 
 /** What the recipient of a SIPA learns from its `SIPA` event. */
@@ -449,10 +455,7 @@ export type { RegistrationProofs, R1InstallArg } from "@obsidion/l1-contracts/in
 export type { K1PointArg } from "@obsidion/l1-contracts/account_metadata_registry.js"
 /** Re-exported so an out-of-workspace caller (the web wallet's registration broadcast) can assemble a
  *  registration intent's `proofs` without importing the vendored package directly. */
-export {
-  encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
-} from "@obsidion/l1-contracts/intent.js"
+export { encodeRegistrationProofs } from "@obsidion/l1-contracts/intent.js"
 
 export { buildSipaDeployAndSweepOperation } from "@obsidion/l1-contracts/sipa_sweep_operation.js"
 export {
@@ -461,7 +464,14 @@ export {
   encodeAccountInitCode,
 } from "@obsidion/l1-contracts/account.js"
 export { depositPayoutTokenFor } from "@obsidion/l1-contracts/deposit_tokens.js"
-export { SipaIntent as OxideSipaIntent } from "@obsidion/l1-contracts/sipa_factory.js"
+export { SipaIntent as OxideSipaIntent } from "@obsidion/l1-contracts/intent_sipa.js"
+export {
+  isIntentGeneration,
+  sipaFactoryOf,
+  isIntentDeployArgs,
+  sipaRowKey,
+  type TypedIntent,
+} from "./sipaGeneration.js"
 export { L1OperationCondition } from "@obsidion/l1-contracts/l1_operation_calldata.js"
 export { predictLegacySIPA } from "@obsidion/l1-contracts/legacy_sipa.js"
 
@@ -482,7 +492,7 @@ export interface SubsidySweepTarget {
   routes: readonly Pick<SipaSweepRoute, "portal" | "depositSubsidy">[]
   sipaFactory: Address
   intent: OxideSipaIntent
-  deployArgs: SipaDeployArgs
+  deployArgs: SipaDeployArgs | IntentSipaDeployArgs
   intentData: Hex
   sipa: Address
 }
@@ -501,9 +511,9 @@ export class SupersededImplementationError extends Error {
 }
 
 /**
- * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from its own factory and rollup version and
- * the broadcast's table, and sweeps only into its own portal. Refuse to publish unless every route's subsidy deploys
- * `sipa` and serves the route's portal: otherwise a funded address is never swept. A SIPA that has code is swept as is.
+ * `DepositSubsidy.deployAndSweepForSubsidy` deploys the SIPA it derives from the factory and sweeps only into its own
+ * portal. Refuse to publish unless every route's subsidy deploys `sipa` and serves the route's portal: otherwise a
+ * funded address is never swept. A SIPA that has code is swept as is.
  */
 export async function assertSubsidySweepsSipa(
   publicClient: PublicClient,
@@ -536,50 +546,91 @@ async function assertOneSubsidySweepsSipa(
   params: Omit<SubsidySweepTarget, "routes"> & { depositSubsidy: Address; portal: Address },
 ): Promise<void> {
   const { depositSubsidy, deployArgs } = params
-  const [portal, sipaFactory, rollupVersion] = await Promise.all([
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "PORTAL",
-    }),
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "SIPA_FACTORY",
-    }),
-    publicClient.readContract({
-      address: depositSubsidy,
-      abi: DepositSubsidyAbi,
-      functionName: "ROLLUP_VERSION",
-    }),
-  ])
-  const refuse = (reason: string) => {
+  const refuse = (reason: string): never => {
     throw new Error(
       `Deposit subsidy ${depositSubsidy} would not sweep SIPA ${params.sipa}: ${reason}`,
     )
   }
+  const portal = await publicClient.readContract({
+    address: depositSubsidy,
+    abi: DepositSubsidyAbi,
+    functionName: "PORTAL",
+  })
   if (!sameAddress(portal, params.portal))
     refuse(`it serves portal ${portal}, not ${params.portal}`)
-  if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
   const intentHash = keccak256(params.intentData)
   if (intentHash.toLowerCase() !== deployArgs.intentHash.toLowerCase()) {
     refuse(`the intent data hashes to ${intentHash}, not ${deployArgs.intentHash}`)
   }
-  const implementation = await readSIPAImplementation(publicClient, sipaFactory, params.intent)
+  const predicted = isIntentDeployArgs(deployArgs)
+    ? await predictIntentSipa(publicClient, { ...params, deployArgs }, refuse)
+    : await predictTypedSipa(publicClient, { ...params, deployArgs }, refuse)
+  if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
+}
+
+/** The SIPA an intent factory's subsidy deploys: through its own factory, at its portal's rollup version. */
+async function predictIntentSipa(
+  publicClient: PublicClient,
+  params: {
+    depositSubsidy: Address
+    sipaFactory: Address
+    intent: OxideSipaIntent
+    sipa: Address
+  } & {
+    deployArgs: IntentSipaDeployArgs
+  },
+  refuse: (reason: string) => never,
+): Promise<Address> {
+  const { depositSubsidy, deployArgs } = params
+  const [sipaFactory, rollupVersion] = await Promise.all([
+    publicClient.readContract({
+      address: depositSubsidy,
+      abi: IntentDepositSubsidyAbi,
+      functionName: "SIPA_FACTORY",
+    }),
+    publicClient.readContract({
+      address: depositSubsidy,
+      abi: IntentDepositSubsidyAbi,
+      functionName: "ROLLUP_VERSION",
+    }),
+  ])
+  if (!sameAddress(sipaFactory, params.sipaFactory)) refuse(`it deploys through ${sipaFactory}`)
+  const implementation = await readIntentSIPAImplementation(
+    publicClient,
+    sipaFactory,
+    params.intent,
+  )
   if (!sameAddress(implementation, deployArgs.implementation)) {
     throw new SupersededImplementationError(depositSubsidy, params.sipa, implementation)
   }
-  const predicted = await predictSIPA(
-    publicClient,
-    sipaFactory,
+  return predictIntentSIPA(publicClient, sipaFactory, {
+    ...deployArgs,
     implementation,
-    intentHash,
-    deployArgs.recoveryCommitment,
     rollupVersion,
-    deployArgs.resweepable,
-    deployArgs.forwardingTable,
-  )
-  if (!sameAddress(predicted, params.sipa)) refuse(`it would deploy ${predicted}`)
+  })
+}
+
+/** The SIPA a subsidy deploys through a factory it lists. */
+async function predictTypedSipa(
+  publicClient: PublicClient,
+  params: { depositSubsidy: Address; sipaFactory: Address } & { deployArgs: SipaDeployArgs },
+  refuse: (reason: string) => never,
+): Promise<Address> {
+  const { depositSubsidy, sipaFactory, deployArgs } = params
+  const [[listed], implementation] = await Promise.all([
+    publicClient.readContract({
+      address: depositSubsidy,
+      abi: DepositSubsidyAbi,
+      functionName: "$sweepGasCeilings",
+      args: [sipaFactory],
+    }),
+    readSIPAImplementation(publicClient, sipaFactory),
+  ])
+  if (!listed) refuse(`it does not list factory ${sipaFactory}`)
+  if (!sameAddress(implementation, deployArgs.implementation)) {
+    refuse(`factory ${sipaFactory} clones ${implementation}`)
+  }
+  return predictSIPA(publicClient, sipaFactory, deployArgs)
 }
 
 /**
@@ -594,7 +645,7 @@ export function buildSipaSweepBroadcasts(
     deployed: boolean
     sipaFactory: Address
     intent: OxideSipaIntent
-    deployArgs: SipaDeployArgs | LegacySipaDeployArgs
+    deployArgs: SipaDeployArgs | IntentSipaDeployArgs | LegacySipaDeployArgs
     intentData: Hex
     proofs: Hex
     operationExecutor: Address
@@ -644,8 +695,9 @@ export function buildSipaSweepBroadcasts(
         : buildSipaDeployAndSweepOperation({
             ...sweep,
             sipaFactory: params.sipaFactory,
-            intent: params.intent,
-            deployArgs: params.deployArgs,
+            deployArgs: isIntentDeployArgs(params.deployArgs)
+              ? { ...params.deployArgs, intent: params.intent }
+              : params.deployArgs,
           })
     }),
   )

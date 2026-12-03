@@ -10,6 +10,7 @@ import {
 } from "@obsidion/l1-contracts/name_registry.js"
 import { deployAccount, encodeAddAuthKey } from "@obsidion/l1-contracts/account.js"
 import {
+  defaultSweepGasCeilings,
   deployDepositSubsidy,
   deployOperationExecutor,
 } from "@obsidion/l1-contracts/deploy/index.js"
@@ -204,7 +205,7 @@ export async function deployMigrationSweep(sandbox: OxideTokenSandbox) {
     EthAddress.fromString(d.tokenPortal),
     operationExecutor,
     feed.address,
-    EthAddress.fromString(d.sipaFactory),
+    defaultSweepGasCeilings(d),
   )
   return {
     depositSubsidy: depositSubsidy.toString() as Address,
@@ -301,7 +302,7 @@ export function migrationDestination(
     nameRegistry: d.nameRegistry,
     metadataRegistry: d.accountMetadataRegistry,
     controller: d.registrationController!,
-    factory: d.sipaFactory,
+    generation: d.generation,
     forwardingTable: d.forwardingTable,
     portal: d.tokenPortal,
     namePortal: d.namePortal!,
@@ -418,12 +419,9 @@ export function sandboxDepositRail(
     token: d.testToken,
     l2Token: sandbox.tokenContract.address.toString(),
     rollupVersion: sandbox.rollupVersion.toString(),
-    sipaFactory: d.sipaFactory,
-    forwardingTable: d.forwardingTable,
+    ...d.generation,
     accountFactory: d.accountFactory,
     accountMetadataRegistry: d.accountMetadataRegistry,
-    depositSIPAImplementation: d.depositSIPAImplementation,
-    registrationSIPAImplementation: d.registrationSIPAImplementation,
     sipaRecoveryProtocol: "account",
   } as OxideEnvTuple
   const rows = [
@@ -442,6 +440,7 @@ export function sandboxDepositRail(
   // The two tasks' passes, one after the other.
   const pass = async () => {
     await scanSipaDeposits({
+      now: () => Date.now(),
       publicClient: publicClient as never,
       wallet: o.wallet as never,
       node: o.wallet.node as never,
@@ -464,6 +463,7 @@ export function sandboxDepositRail(
       l1ChainId: foundry.id,
     })
     await claimSipaDeposits({
+      now: () => Date.now(),
       store,
       node: o.wallet.node as never,
       recipient: o.recipient,

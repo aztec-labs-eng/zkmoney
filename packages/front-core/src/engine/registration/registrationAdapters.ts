@@ -21,19 +21,20 @@ import type {
 import type { RegistrationStore } from "./registrations"
 import type { SipaDeposits } from "../deposits/sipaDeposits"
 import type { Turn } from "../store/turns"
+import type { ReadonlyStore } from "../store/store"
 import type { Page } from "../page/page"
 import type { SignupStash } from "./signupStash"
 import { makeRegistrationDepositSeeder, seededRegistrationSalt } from "./registrationDepositSeed"
-import { readRegistrationSchedule, resolveBeneficiary } from "./registrationTerms"
+import { readRegistrationSchedule } from "./registrationTerms"
 import type { OnboardingKeys } from "./onboardingKeys"
 import {
   requireTupleField,
   type RegistrationConfig,
   type RegistrationPage,
 } from "./registrationFacts"
-import { SANDBOX_REGISTRATION_BENEFICIARY_ID } from "@obsidion/core/constants"
 import type { NameClaimResponse } from "@obsidion/core/types"
 import type { NameClaimWitness, OxideAccountBinding } from "@obsidion/sdk"
+import { devicePasskeyFacts } from "../recovery/accountRecovery"
 import { oxideAccountPasskey } from "../../oxide/oxideAccountPasskey"
 
 function bigintTo32(value: bigint): Uint8Array {
@@ -60,6 +61,7 @@ function bootstrapProviderFor(masterSecret: OnboardingKeys["secretKey"]): Bootst
 export function accountServiceFor(
   config: Pick<RegistrationConfig, "accountServiceUrl" | "accountServiceTestMode">,
   keys: Pick<OnboardingKeys, "secretKey">,
+  now: () => number,
   grantToken?: string,
 ): AccountServiceClient {
   // The bootstrap key names the subject in test mode too, so the sandbox binds claims (and earned
@@ -70,6 +72,7 @@ export function accountServiceFor(
     // and the NameClaim's keyId, so the ticket's entitlement prices the claim.
     bootstrapProvider: bootstrapProviderFor(keys.secretKey),
     grantToken,
+    now,
   })
 }
 
@@ -107,8 +110,8 @@ export async function registrationAddressDeps(
     env,
     masterSecret: secretKey,
     l2Address,
-    accountService: accountServiceFor(page.config, { secretKey }, grantToken),
-    beneficiary: await resolveBeneficiary(page, Number(SANDBOX_REGISTRATION_BENEFICIARY_ID)),
+    now: page.now,
+    accountService: accountServiceFor(page.config, { secretKey }, page.now, grantToken),
     // Read live at derivation: the committed fee must be exactly what the controller checks at
     // sweep, and signed terms (when the claim carries them) take precedence over this schedule.
     scheduleFee: () => readRegistrationSchedule(page).then((schedule) => schedule.fee),
@@ -131,7 +134,8 @@ export async function registrationAddressDeps(
 export async function registrationSessionDeps(
   handle: string,
   keys: OnboardingKeys,
-  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now">,
+  page: Pick<RegistrationPage, "config" | "chain"> &
+    Pick<Page, "now" | "platform"> & { config: { rpId: string } },
   networkId: string,
   own: {
     registrations: RegistrationStore
@@ -139,10 +143,16 @@ export async function registrationSessionDeps(
     accountRecord: AccountOf
     signup: Pick<SignupStash, "grantToken">
     page: { registrationTurn: Turn }
+    device: ReadonlyStore<{ passkeyMap: string | null }>
   },
   onStage?: (stage: OxideRegistrationStage) => void,
 ): Promise<OxideRegistrationSessionDeps> {
   const l2Address = keys.account.getAddress().toString() as Hex
+  // A sign-up backup is in the account's passkey set, so the registration installs it beside the root.
+  const { passkeyMap } = own.device.get()
+  const { identityMap } = page.platform
+  const backup = identityMap.accountBackupFor(passkeyMap, page.config.rpId, l2Address)
+  const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     ...(await registrationAddressDeps(
       handle,
@@ -154,9 +164,29 @@ export async function registrationSessionDeps(
       undefined,
       own.signup.grantToken(handle),
     )),
+    // Only a session mints an address a deposit will be asked for; recovery's search never does.
+    deriveRegistrationSipa: createRegistrationSipaDeriver({
+      publicClient,
+      env,
+      tuple,
+      mints: true,
+    }),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(own.accountRecord),
+    ...(identityMap.authenticatorFor(passkeyMap, keys.pubkeyHex)?.nonDiscoverable && {
+      nonDiscoverable: true,
+    }),
+    passkeyFacts: (key) => devicePasskeyFacts(page, own.device, key),
+    ...(backup && {
+      backup: {
+        pubkey: pubkeyToR1KeyArg(backup.pubkeyHex),
+        credentialId: backup.credentialId,
+        envelope: backup.envelope,
+        ...(backup.pointer && { pointer: backup.pointer }),
+        ...(backup.nonDiscoverable && { nonDiscoverable: true }),
+      },
+    }),
     registrations: own.registrations,
     turn: own.page.registrationTurn,
     onStage,
@@ -171,18 +201,25 @@ export async function registrationSessionDeps(
 export async function buildRetrySignDeps(
   grantToken: string | undefined,
   keys: OnboardingKeys,
-  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now">,
+  page: Pick<RegistrationPage, "config" | "chain"> & Pick<Page, "now" | "platform">,
   networkId: string,
   deposits: Pick<SipaDeposits, "get" | "apply">,
   account: AccountOf,
+  device: ReadonlyStore<{ passkeyMap: string | null }>,
 ): Promise<OxideSignDeps> {
   const { tuple, env, publicClient } = await page.chain.oxideEnv.read()
   return {
     masterSecret: keys.secretKey,
-    accountService: accountServiceFor(page.config, keys, grantToken),
+    accountService: accountServiceFor(page.config, keys, page.now, grantToken),
     r1Key: pubkeyToR1KeyArg(keys.pubkeyHex),
     passkey: await oxideAccountPasskey(keys.account.getAuthProvider()),
     credentialId: await requireCredentialId(account),
+    nonDiscoverable: ({ qx, qy }) =>
+      page.platform.identityMap.authenticatorFor(
+        device.get().passkeyMap,
+        `${qx.slice(2)}${qy.slice(2)}`,
+      )?.nonDiscoverable === true,
+    passkeyFacts: (key) => devicePasskeyFacts(page, device, key),
     l1: createOxideL1Reader(publicClient),
     deriveRegistrationSipa: createRegistrationSipaDeriver({
       publicClient,

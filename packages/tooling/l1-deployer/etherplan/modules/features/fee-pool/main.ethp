@@ -1,0 +1,70 @@
+# Fee-pool feature: the FeePool, which holds the AZTEC from the fee converter, and the FPCFunderFeePool, which bridges
+# it to the FPC of the bridge bound as role `funded`. The owner appends the funder as a spender of the pool.
+
+mixer = var.mixer
+
+resource "external" "feeAsset" {
+  address = var.feeAssetAddress
+  code_hash = var.feeAssetCodeHash
+}
+
+resource "contract" "feePool" {
+  artifact = "../../../../../../l1-contracts/solidity/out/FeePool.sol/FeePool.json"
+  source = "src/periphery/fee_pool/FeePool.sol"
+  name = "FeePool"
+  salt = derive
+  args = [var.owner, externals.feeAsset.address]
+  after = [externals.feeAsset]
+}
+
+resource "check" "feePoolState" {
+  target = contracts.feePool
+  owner = var.owner
+  TOKEN = externals.feeAsset.address
+}
+
+resource "contract" "fpcFunderFeePool" {
+  artifact = "../../../../../../l1-contracts/solidity/out/FPCFunderFeePool.sol/FPCFunderFeePool.json"
+  source = "src/periphery/fpc_funder/FPCFunderFeePool.sol"
+  name = "FPCFunderFeePool"
+  salt = derive
+  args = [var.registry, var.rollupVersion, var.fundedFpcBeneficiary, contracts.feePool.address, var.minFundableBalance]
+  after = [contracts.feePool]
+}
+
+resource "check" "fpcFunderFeePoolState" {
+  target = contracts.fpcFunderFeePool
+  REGISTRY = var.registry
+  ROLLUP = var.rollup
+  FEE_POOL = contracts.feePool.address
+  FEE_ASSET = externals.feeAsset.address
+  L2_BENEFICIARY = var.fundedFpcBeneficiary
+  MIN_FUNDABLE_BALANCE = var.minFundableBalance
+}
+
+resource "call" "appendFpcFunder" {
+  signer_role = "portalOwner"
+  target = contracts.feePool
+  method = "append"
+  args = [
+    [
+      contracts.fpcFunderFeePool.address,
+      var.idleTimeout,
+      var.reserve,
+      var.activeUntil,
+      var.amountPerPeriod,
+      var.period,
+    ],
+    0, # idleDelay
+  ]
+  owner_only = true
+  after = [contracts.fpcFunderFeePool]
+}
+
+resource "check" "appendFpcFunderResult" {
+  target = calls.appendFpcFunder
+  getter = "isListed"
+  args = [contracts.fpcFunderFeePool.address]
+  before = false
+  equals = true
+}

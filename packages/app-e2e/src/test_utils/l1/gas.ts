@@ -5,7 +5,7 @@ import { MAX_PRIORITY_FEE_WEI } from '@obsidion/core/constants';
 import { MockV3AggregatorAbi } from '@obsidion/l1-contracts/abis/MockV3Aggregator.js';
 import type { Address } from 'viem';
 
-import type { RollupSetup } from '../rollup/rollup_setup.js';
+import type { AppRollupRoot } from '../rollup/rollup_setup.js';
 import { waitForL1 } from './l1.js';
 import { FEED_DECIMALS } from './price_feed_stub.js';
 
@@ -20,7 +20,7 @@ import { FEED_DECIMALS } from './price_feed_stub.js';
  * `HISTORICAL_BLOCK_COUNT` blocks. The last mined block carries `wei`, and the blocks before it pay no tips.
  */
 export async function setNextL1BaseFee(
-  rollupSetup: RollupSetup,
+  rollupSetup: AppRollupRoot,
   wei: bigint,
   opts: { mine?: boolean } = {},
 ): Promise<void> {
@@ -54,7 +54,7 @@ const HOLD_POLL_MS = 100;
  * Each block is pinned once the block before it is mined. A block mined within one poll of the block before it gets
  * the base fee that EIP-1559 derives instead.
  */
-export async function holdL1BaseFee(rollupSetup: RollupSetup, wei: bigint): Promise<() => Promise<void>> {
+export async function holdL1BaseFee(rollupSetup: AppRollupRoot, wei: bigint): Promise<() => Promise<void>> {
   const { eth } = rollupSetup.context.cheatCodes;
   const { l1Client } = rollupSetup.context.deployL1ContractsValues;
   // `rpcCall` pins the fee without the cheat codes' log line for each block.
@@ -96,7 +96,7 @@ export const PINNED_BASE_FEE_TX_FEES = { maxFeePerGas: 1_000n * 10n ** 9n, maxPr
  * Sets the answer of the ETH/USD feed stub at `rollupSetup.priceFeed`, scaled by `10**FEED_DECIMALS`. The relayer reads
  * the feed on every quote, so the next quote uses `answer`.
  */
-export async function setEthUsdPrice(rollupSetup: RollupSetup, answer: bigint): Promise<void> {
+export async function setEthUsdPrice(rollupSetup: AppRollupRoot, answer: bigint): Promise<void> {
   const { l1Client } = rollupSetup.context.deployL1ContractsValues;
   const hash = await l1Client.writeContract({
     address: rollupSetup.priceFeed.toString() as Address,

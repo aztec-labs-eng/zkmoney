@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { actionVerdict, actionWaitNotice } from "../src/actionGate"
-import {
-  balanceMovingCopy,
-  linkWaitsCopy,
-  savingsWaitsCopy,
-} from "../src/backupPasskey/backupPasskeyCopy"
+import { actionVerdict, actionWaitCode } from "../src/actionGate"
 
 type State = Parameters<typeof actionVerdict>[1]
 type Action = Parameters<typeof actionVerdict>[0]
@@ -12,6 +7,7 @@ type Action = Parameters<typeof actionVerdict>[0]
 const ready: State = {
   named: true,
   claimPending: false,
+  registrationsUnread: false,
   depositOwed: false,
   railPending: false,
   upgrade: "none",
@@ -104,6 +100,14 @@ describe("whether an action may start", () => {
     expect(actionVerdict("savings", claiming)).toBe("open")
   })
 
+  it("opens Receive while the registrations can't be read, still behind the upgrade", () => {
+    const unread = { ...ready, claimPending: true, registrationsUnread: true }
+    expect(actionVerdict("receive", unread)).toBe("open")
+    expect(actionVerdict("receive", { ...unread, upgrade: "offered" })).toBe("upgrade")
+    for (const action of ["send", "withdraw", "link", "deposit", "requests"] as const)
+      expect(actionVerdict(action, unread)).toBe("home")
+  })
+
   it("keeps a deposit the registration owes open, whatever the upgrade's state", () => {
     for (const upgrade of ["checking", "failed", "offered"] as const) {
       expect(actionVerdict("deposit", { ...ready, depositOwed: true, upgrade })).toBe("open")
@@ -167,10 +171,10 @@ describe("whether an action may start", () => {
   })
 
   it("says why a press waits on a backup passkey, and nothing for any other verdict", () => {
-    expect(actionWaitNotice("send", "moving")).toBe(balanceMovingCopy)
-    expect(actionWaitNotice("savings", "moving")).toBe(balanceMovingCopy)
-    expect(actionWaitNotice("savings", "backup")).toBe(savingsWaitsCopy)
-    expect(actionWaitNotice("link", "backup")).toBe(linkWaitsCopy)
+    expect(actionWaitCode("send", "moving")).toBe("backupPasskey.balanceMoving")
+    expect(actionWaitCode("savings", "moving")).toBe("backupPasskey.balanceMoving")
+    expect(actionWaitCode("savings", "backup")).toBe("backupPasskey.savingsWaits")
+    expect(actionWaitCode("link", "backup")).toBe("backupPasskey.linkWaits")
     for (const verdict of [
       "open",
       "name",
@@ -181,6 +185,6 @@ describe("whether an action may start", () => {
       "registering",
       "refund",
     ] as const)
-      expect(actionWaitNotice("link", verdict)).toBeUndefined()
+      expect(actionWaitCode("link", verdict)).toBeUndefined()
   })
 })

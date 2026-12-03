@@ -6,7 +6,7 @@ import { computeRecipientCommitment } from '@oxide/oxide-lib/recipient_commitmen
 
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
 import { encodeDepositIntentData } from '@obsidion/l1-contracts/intent.js';
-import { SipaIntent, predictSIPA, readSIPAImplementation } from '@obsidion/l1-contracts/sipa_factory.js';
+import { predictSIPA } from '@obsidion/l1-contracts/sipa_factory.js';
 import { secp256k1 } from '@obsidion/resolver-lib/libsecp256k1.js';
 import { computeSharedSecretSalt, deriveRecoveryCommitment } from '@obsidion/resolver-lib/resolution.js';
 import { Secp256k1Point } from '@obsidion/resolver-lib/secp256k1_point.js';
@@ -34,7 +34,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { type L1Chain, startL1Chain } from './test_utils/l1/chain.js';
+import { type L1Chain, L1_POLLING_INTERVAL_MS, startL1Chain } from './test_utils/l1/chain.js';
 import {
   ADDR_RESOLVER_ABI,
   CIRCUIT_RESOLVER_PRIVATE_KEY,
@@ -43,7 +43,6 @@ import {
   NAME,
   NAME_HASH,
   RESOLVER_OPERATOR_PUBLIC_KEY,
-  ROLLUP_VERSION,
   SECONDS_PER_DAY,
   USER_L2_ADDRESS,
   USER_PRIVATE_KEY,
@@ -68,7 +67,7 @@ describe('resolver service e2e', () => {
   let chain: L1Chain;
   // ccipRead is on: the OffchainLookup revert is followed to the gateway, then to resolveWithProof.
   let publicClient: PublicClient;
-  let sipaFactoryAddress: Address;
+  let depositSIPAFactoryAddress: Address;
   let sipaResolverAddress: Address;
   let forwardingTableAddress: Address;
   let service: RunningGatewayService;
@@ -77,7 +76,11 @@ describe('resolver service e2e', () => {
 
   beforeAll(async () => {
     chain = await startL1Chain();
-    publicClient = createPublicClient({ chain: foundry, transport: http(chain.rpcUrl) });
+    publicClient = createPublicClient({
+      chain: foundry,
+      transport: http(chain.rpcUrl),
+      pollingInterval: L1_POLLING_INTERVAL_MS,
+    });
     const deployerWallet = chain.walletFor(deployer);
 
     // The gateway refuses a name unless the portal of a deposit token is open, so the portal holds a real token.
@@ -92,13 +95,12 @@ describe('resolver service e2e', () => {
       forwardingTableAddress,
       nameRegistryAddress,
       accountMetadataRegistryAddress,
-      sipaFactoryAddress,
+      depositSIPAFactoryAddress,
       sipaResolverAddress,
     } = await deployResolverStack({ deployerWallet, publicClient, deployer, domainOwner, underlying: depositToken }));
 
     process.env.OXIDE_RESOLVER_PRIVATE_KEY = bytesToHex(CIRCUIT_RESOLVER_PRIVATE_KEY);
     process.env.OXIDE_RESOLVER_NAME_REGISTRY_ADDRESS = nameRegistryAddress;
-    process.env.OXIDE_RESOLVER_SIPA_FACTORY_ADDRESS = sipaFactoryAddress;
     process.env.OXIDE_RESOLVER_ADDRESS = sipaResolverAddress;
     process.env.OXIDE_RESOLVER_L1_RPC_URL = chain.rpcUrl;
     process.env.OXIDE_RESOLVER_DATA_DIR = await mkdtemp(join(tmpdir(), 'resolver-service-'));
@@ -168,18 +170,12 @@ describe('resolver service e2e', () => {
       (await computeRecipientCommitment(sharedSecretSalt, USER_L2_ADDRESS)).toBuffer(),
     );
     const recoveryCommitment = deriveRecoveryCommitment(sharedSecretSalt, EthAddress.fromString(user.address));
-    const implementation = await readSIPAImplementation(publicClient, sipaFactoryAddress, SipaIntent.Deposit);
     return getAddress(
-      await predictSIPA(
-        publicClient,
-        sipaFactoryAddress,
-        implementation,
-        keccak256(encodeDepositIntentData(recipientCommitment)),
-        recoveryCommitment.toString(),
-        ROLLUP_VERSION,
-        true,
-        forwardingTableAddress,
-      ),
+      await predictSIPA(publicClient, depositSIPAFactoryAddress, {
+        intentHash: keccak256(encodeDepositIntentData(recipientCommitment)),
+        recoveryCommitment: recoveryCommitment.toString(),
+        resweepable: true,
+      }),
     );
   };
 

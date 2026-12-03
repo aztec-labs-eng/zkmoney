@@ -2,6 +2,7 @@ import { amountError, decimalInput } from "../parts/format"
 import { PrimaryGradientButton, TextField } from "@obsidion/web-ds"
 import { TRANSFER_MEMO_MAX_BYTES, truncateUtf8 } from "@obsidion/sdk"
 import balanceCopy from "../parts/balance.copy"
+import copy from "@obsidion/wallet-features/contacts/PayAmountForm.copy"
 
 export function PayAmountForm({
   amount,
@@ -41,13 +42,13 @@ export function PayAmountForm({
     <div className="ww-pay__form">
       <div className="ww-pay__field">
         <span className="ww-pay__available">
-          Available:{" "}
+          {copy.available}{" "}
           <b className="ww-available" aria-busy={balanceUnconfirmed}>
             ${walletBalance}
           </b>
         </span>
         <TextField
-          label="Amount"
+          label={copy.amount}
           placeholder="$0.00"
           inputMode="decimal"
           autoFocus
@@ -55,11 +56,7 @@ export function PayAmountForm({
           value={amount}
           onChange={(v) => onAmount(decimalInput(v))}
           onSubmit={go}
-          error={
-            overspent
-              ? "You don't have enough money for this. Enter a lower amount."
-              : limitError ?? amountError(amount)
-          }
+          error={overspent ? copy.overspent : limitError ?? amountError(amount)}
           trailing={
             isSend && (
               <button
@@ -68,23 +65,21 @@ export function PayAmountForm({
                 disabled={checking}
                 onClick={() => maxAmount != null && onAmount(maxAmount)}
               >
-                Max
+                {copy.max}
               </button>
             )
           }
         />
       </div>
       <TextField
-        label="Add note (optional)"
-        placeholder="e.g. dinner"
+        label={copy.note}
+        placeholder={copy.notePlaceholder}
         value={note}
         onChange={(v) => onNote(truncateUtf8(v, TRANSFER_MEMO_MAX_BYTES))}
         onSubmit={go}
       />
       <PrimaryGradientButton
-        title={
-          checking ? balanceCopy.checking : submitLabel ?? (isSend ? "Send money" : "Send request")
-        }
+        title={checking ? balanceCopy.checking : submitLabel ?? (isSend ? copy.send : copy.request)}
         isDisabled={blocked}
         onClick={onContinue}
       />

@@ -9,6 +9,8 @@ export function flowFixturePlugin(walletDir) {
       ["dev/demoDeposit.ts", "demo-deposit.ts"],
       ["../../wallet-features/src/flows/contacts/contactPay.ts", "contact-pay.ts"],
       ["../../wallet-features/src/flows/paylink/sponsoredPaylink.ts", "paylinks.ts"],
+      ["../../wallet-features/src/flows/paylink/linkStatus.ts", "link-status.ts"],
+      ["../../wallet-features/src/flows/paylink/useClaimCountdown.ts", "claim-countdown.ts"],
       ["../../wallet-features/src/flows/paylink/paylinkExit.ts", "paylink-exit.ts"],
       ["../../wallet-features/src/flows/withdraw/withdrawGateway.ts", "withdraw.ts"],
       ["../../wallet-features/src/flows/deposit/fundDeposit.ts", "deposits.ts"],
@@ -36,10 +38,12 @@ export function flowFixturePlugin(walletDir) {
       ["../../wallet-features/src/flows/invite/useInvite.ts", "invite.ts"],
       ["../../wallet-features/src/flows/backupPasskey/backupScreen.ts", "backup-screen.ts"],
       ["../../wallet-features/src/flows/backupPasskey/accountKeys.ts", "account-keys.ts"],
-      ["../../wallet-features/src/flows/backupPasskey/useBackupNudge.ts", "backup-nudge.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/useAccountKeys.ts", "use-account-keys.ts"],
+      ["../../wallet-features/src/flows/backupPasskey/accountHistory.ts", "account-history.ts"],
       ["../../front-core/src/engine/page/oxideGenerations.ts", "oxide-generations.ts"],
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
+      ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
       ["ui/portfolio/accountTotals.ts", "account-totals.ts"],
     ].map(([source, fixture]) => [
       path.join(walletDir, "src", source),
@@ -50,9 +54,8 @@ export function flowFixturePlugin(walletDir) {
     [
       "ui/contacts/ContactPayScreen/ContactPayScreen.tsx",
       "ui/onboarding/OnboardingScreen/OnboardingScreen.tsx",
-      "../../wallet-features/src/flows/receive/useReceiveCode.ts",
       "../../wallet-features/src/flows/paylink/usePaylinkDeps.ts",
-      "ui/paylink/LinkViewScreen.tsx",
+      "ui/paylink/LinkViewScreen/LinkViewScreen.tsx",
       "ui/withdraw/WithdrawFlow/WithdrawFlow.tsx",
       "ui/deposit/DepositScreen/DepositScreen.tsx",
       "ui/deposit/DepositFromWalletModal/DepositFromWalletModal.tsx",
@@ -69,11 +72,14 @@ export function flowFixturePlugin(walletDir) {
       "../../wallet-features/src/flows/limits/useAboutLimitsCapacity.ts",
     ].map((file) => path.join(walletDir, "src", file)),
   )
-  const rotationReaders = new Set(
+  const chainClockReaders = new Set(
     [
-      "ui/backupPasskey/PasskeysModal.tsx",
-      "../../wallet-features/src/flows/backupPasskey/useBackupNudge.ts",
+      "ui/paylink/ClaimLinkSheet/ClaimLinkSheet.tsx",
+      "ui/activity/TxDetailModal/TxDetailModal.tsx",
     ].map((file) => path.join(walletDir, "src", file)),
+  )
+  const rotationReaders = new Set(
+    ["ui/backupPasskey/PasskeysModal.tsx"].map((file) => path.join(walletDir, "src", file)),
   )
   return {
     name: "wallet-ui-flow-fixtures",
@@ -95,12 +101,13 @@ export function flowFixturePlugin(walletDir) {
       ) {
         return path.join(fixtures, "passkey-keys.ts")
       }
-      // The session's front prices a move and a swap through the savings fixture.
+      // The session's front prices a move and a swap through the savings fixture, and the bell reads
+      // the backup fixture's saved attempt through the account's rotation records.
       if (
         source === "@obsidion/front-core/headless" &&
         owner === path.join(walletDir, "../wallet-features/src/flows/sessionFront.ts")
       ) {
-        return path.join(fixtures, "savings-quotes.ts")
+        return path.join(fixtures, "session-front.ts")
       }
       // The page prices a swap-on-withdraw through the withdraw quote fixture, which carries the
       // capacity fixture's reads too.
@@ -124,10 +131,20 @@ export function flowFixturePlugin(walletDir) {
       }
       // The pay page reads its rollup through the boot's identity check.
       if (
-        owner === path.join(walletDir, "src/ui/requests/RequestLandingScreen.tsx") &&
-        resolved?.id === path.join(walletDir, "src/ui/shell/PxeBoot.tsx")
+        owner ===
+          path.join(walletDir, "src/ui/requests/RequestLandingScreen/RequestLandingScreen.tsx") &&
+        resolved?.id === path.join(walletDir, "src/session/chainIdentity.ts")
       ) {
         return path.join(fixtures, "request-identity.ts")
+      }
+      // The claim sheet and a paylink's details read the chain's time through the claim fixture: no
+      // capture node answers the page's clock.
+      if (
+        chainClockReaders.has(owner) &&
+        resolved?.id ===
+          path.join(walletDir, "../wallet-features/src/flows/paylink/usePolledChainSeconds.ts")
+      ) {
+        return path.join(fixtures, "claim-chain-seconds.ts")
       }
       return resolved ? modules.get(resolved.id.split("?")[0]) ?? null : null
     },

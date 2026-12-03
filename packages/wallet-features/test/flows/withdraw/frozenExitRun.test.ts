@@ -10,13 +10,9 @@ import {
   type MoveStore,
 } from "@obsidion/front-core/headless"
 
-const {
-  FROZEN_EXIT_RUNNING,
-  FROZEN_EXIT_UNCONFIRMED,
-  FROZEN_REFUND_FAILED,
-  frozenExitSummary,
-  runFrozenExit,
-} = await import("../../../src/flows/withdraw/frozenExitRun")
+const { frozenExitSummary, runFrozenExit } = await import(
+  "../../../src/flows/withdraw/frozenExitRun"
+)
 const { refundedMoves } = await import("@obsidion/front-core/headless")
 
 const USER = `0x${"44".repeat(20)}` as Address
@@ -162,9 +158,9 @@ describe("the frozen-portal exit", () => {
   it("stops on a reverted refund", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValueOnce(false)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
-      FROZEN_REFUND_FAILED,
-    )
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toMatchObject({
+      code: "withdraw.frozenRefundReverted",
+    })
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 
@@ -180,18 +176,18 @@ describe("the frozen-portal exit", () => {
   it("refuses a second run while one is in flight", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     const first = runFrozenExit(moves, runtime as never, channel)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
-      FROZEN_EXIT_RUNNING,
-    )
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toMatchObject({
+      code: "withdraw.frozenExitRunning",
+    })
     await expect(first).resolves.toMatchObject({ refunded: 1n })
   })
 
   it("never sends a batch again while the portal still lists it", async () => {
     const { runtime, channel } = frozenPortal({ a: 1n })
     channel.waitForReceipt.mockResolvedValue(true)
-    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toThrow(
-      FROZEN_EXIT_UNCONFIRMED,
-    )
+    await expect(runFrozenExit(moves, runtime as never, channel)).rejects.toMatchObject({
+      code: "withdraw.frozenRefundUnconfirmed",
+    })
     expect(channel.sendTransaction).toHaveBeenCalledTimes(1)
   })
 })

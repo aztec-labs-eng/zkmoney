@@ -80,7 +80,7 @@ describe("processing an old-version refund from the user's wallet", () => {
 
   it("sends nothing once a relayer ran the refund", async () => {
     ranOnL1 = true
-    await expect(send()).rejects.toThrow(/A relayer sent this withdrawal first/)
+    await expect(send()).rejects.toMatchObject({ code: "withdraw.refundRan" })
     expect(open).not.toHaveBeenCalled()
   })
 
@@ -92,31 +92,31 @@ describe("processing an old-version refund from the user's wallet", () => {
         ranOnL1 = true
         return settle()
       })
-    await expect(send()).rejects.toThrow(/A relayer sent this withdrawal first/)
+    await expect(send()).rejects.toMatchObject({ code: "withdraw.refundRan" })
     expect(runtime.build).not.toHaveBeenCalled()
   })
 
   it("refuses a refund whose funds the portal no longer lists", async () => {
     left.delete("c")
-    await expect(send()).rejects.toThrow(/can't be refunded right now/)
+    await expect(send()).rejects.toMatchObject({ code: "withdraw.refundUnavailable" })
     expect(channel.sendTransaction).not.toHaveBeenCalled()
   })
 
   it("refuses a refund that would mix kinds of funds", async () => {
     left.set("c", "escrow-note")
-    await expect(send()).rejects.toThrow(/mixes kinds/)
+    await expect(send()).rejects.toMatchObject({ code: "invariant" })
     expect(runtime.build).not.toHaveBeenCalled()
   })
 
   it.each([
-    ["a relayer ran it meanwhile", true, /A relayer sent this withdrawal first/],
-    ["nothing ran", false, /didn't go through, so nothing moved/],
-  ])("explains a reverted transaction when %s", async (_, ran, message) => {
+    ["a relayer ran it meanwhile", true, "withdraw.refundRan"],
+    ["nothing ran", false, "withdraw.refundReverted"],
+  ])("explains a reverted transaction when %s", async (_, ran, code) => {
     channel.waitForReceipt.mockImplementationOnce(async () => {
       ranOnL1 = ran
       return false
     })
-    await expect(send()).rejects.toThrow(message)
+    await expect(send()).rejects.toMatchObject({ code })
     expect(saveRun).not.toHaveBeenCalled()
   })
 
@@ -125,7 +125,7 @@ describe("processing an old-version refund from the user's wallet", () => {
       ranOnL1 = true
       throw new Error("A selected frozen note is no longer refundable")
     })
-    await expect(send()).rejects.toThrow(/A relayer sent this withdrawal first/)
+    await expect(send()).rejects.toMatchObject({ code: "withdraw.refundRan" })
     expect(saveRun).not.toHaveBeenCalled()
   })
 

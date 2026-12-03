@@ -8,7 +8,7 @@ import { TextLink } from "@obsidion/web-ds"
 
 /** Home's line while a rotation's move waits for the user's tap; the tap itself is in Settings. */
 export function RotationApprovalLine() {
-  const waiting = approvalWaiting(useRotationDrives(useSession()))
+  const waiting = approvalWaiting(useRotationDrives(useSession().backupRotation))
   const [sheet, setSheet] = useState(false)
   return (
     <>

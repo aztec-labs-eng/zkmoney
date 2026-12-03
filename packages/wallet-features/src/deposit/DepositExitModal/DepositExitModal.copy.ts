@@ -49,7 +49,6 @@ export default {
   needsConnect: "{exits} off until you connect an Ethereum wallet.",
   needsSwitch: "{exits} off until you switch your wallet to {chain}.",
   errors: {
-    alreadySwept: "Deposit already finished",
     sweep: "Couldn't finish deposit",
     recovery: "Recovery failed",
   },

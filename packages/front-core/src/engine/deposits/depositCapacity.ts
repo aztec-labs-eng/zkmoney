@@ -28,6 +28,7 @@ import { valueOf, type Service } from "../runtime/service"
 import type { ReadonlyStore } from "../store/store"
 import type { RecordSet } from "../store/persistentStore"
 import type { SipaDeposit } from "./sipaDeposits"
+import { WalletError } from "../errors"
 
 /**
  * The page's one capacity registry. Before boot (request landing, registration terms), its node is
@@ -38,7 +39,13 @@ export function depositCapacityRegistry(
     l1Client,
     preBootNode,
     sandbox,
-  }: { l1Client: () => PublicClient; preBootNode: () => AztecNode; sandbox: boolean },
+    now,
+  }: {
+    l1Client: () => PublicClient
+    preBootNode: () => AztecNode
+    sandbox: boolean
+    now: () => number
+  },
   wallet: Service<ObsidionWallet>,
   query: QueryFactory,
 ): PortalCapacityRegistry {
@@ -51,6 +58,7 @@ export function depositCapacityRegistry(
     reference: nodeCapacityReference(() => valueOf(wallet)?.node ?? (node ??= preBootNode())),
     // The sandbox L1 mines on demand, so its head can be old or unchanged while still current.
     policy: sandbox ? { maxHeadAgeMs: Infinity } : undefined,
+    now,
     query,
   })
 }
@@ -79,8 +87,8 @@ export async function activeCapacityKey(
     return portalCapacityKey({ ...tuple, token: bridgeUnderlying(tuple) })
   }
   const bridge = bridgeByToken((await chain.oxideDeployment.read()).deployment, rowToken)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!bridge) throw new Error(`The pinned deployment has no bridge for ${rowToken}`)
+  if (!bridge)
+    throw new WalletError("config.invalid", `The pinned deployment has no bridge for ${rowToken}`)
   return portalCapacityKey({ ...bridge.tuple, token: bridge.underlying })
 }
 
@@ -90,6 +98,8 @@ export function depositProcessingObserver(
     config: Pick<PageChainConfig, "l1ChainId">
     chain: Pick<ChainReads, "sipaPortalTerms">
     capacity: PortalCapacityRegistry
+    now: () => number
+    seconds: ReadonlyStore<number>
   },
   deposits: ReadonlyStore<RecordSet<SipaDeposit>>,
 ): SipaProcessingObserver {
@@ -98,5 +108,7 @@ export function depositProcessingObserver(
     capacity: (key) => depositCapacityStore(page, key),
     terms: (route, token) => page.chain.sipaPortalTerms(route, token),
     l1ChainId: page.config.l1ChainId,
+    now: page.now,
+    seconds: page.seconds,
   })
 }

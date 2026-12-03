@@ -5,16 +5,7 @@ import { savePrefs } from "../../platform/storage/deviceKeys"
 import { useSession } from "../../session/session"
 import envelope from "../../assets/paylink/paylink-envelope.webp"
 import { StableCopy } from "../parts/StableCopy"
-
-/** Without a sponsored cash-out to Ethereum, then with one. */
-const LEAD = [
-  "A private link that carries money. Share it with anyone. They'll need a zk.money account to claim it.",
-  "A private link that carries money. Share it with anyone, no zk.money account needed.",
-]
-const RECEIVE = [
-  "With a zk.money account, receive free and instantly in zk.money, or to any Ethereum address for a fee.",
-  "Free and instant to zk.money, or to any Ethereum address for a fee.",
-]
+import copy from "@obsidion/wallet-features/paylink/PaylinkInfoModal/PaylinkInfoModal.copy"
 
 /** Which variant to show: none while the sponsorship read is in flight. */
 export function shownVariant(voucher: boolean | undefined): number | undefined {
@@ -23,12 +14,9 @@ export function shownVariant(voucher: boolean | undefined): number | undefined {
 
 const steps = (voucher: boolean | undefined) =>
   [
-    [
-      "Set an amount, share the link",
-      "Message, email or QR code. The money waits in the link, privately.",
-    ],
-    ["They choose how to receive", <StableCopy variants={RECEIVE} shown={shownVariant(voucher)} />],
-    ["Not claimed? Take it back", "Only you can reclaim the money while the link is unclaimed."],
+    [copy.shareTitle, copy.shareBody],
+    [copy.chooseTitle, <StableCopy variants={copy.receive} shown={shownVariant(voucher)} />],
+    [copy.reclaimTitle, copy.reclaimBody],
   ] as const
 
 /**
@@ -51,21 +39,14 @@ export function PaylinkInfoModal({
   const { database } = useSession()
 
   return (
-    <Modal
-      variant="create"
-      className="ww-paylink-info"
-      label="Send money by paylink"
-      onClose={onClose}
-    >
+    <Modal variant="create" className="ww-paylink-info" label={copy.title} onClose={onClose}>
       <div className="ww-create-modal__body">
         <div className="ww-paylink-info__intro">
           <div className="ww-invite-modal-head">
             <img src={envelope} alt="" width={120} height={102} />
-            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">
-              Send money by paylink
-            </h2>
+            <h2 className="ww-invite-modal-title ww-invite-modal-title--lg">{copy.title}</h2>
             <p className="ww-paylink-info__lead">
-              <StableCopy variants={LEAD} shown={shownVariant(voucher)} />
+              <StableCopy variants={copy.lead} shown={shownVariant(voucher)} />
             </p>
           </div>
           {steps(voucher).map(([title, body], i) => (
@@ -82,7 +63,7 @@ export function PaylinkInfoModal({
               checked={dontShowAgain}
               onChange={(e) => setDontShowAgain(e.target.checked)}
             />
-            Don't show this again
+            {copy.dontShowAgain}
           </label>
         )}
         <button
@@ -93,7 +74,7 @@ export function PaylinkInfoModal({
             onGotIt()
           }}
         >
-          Got it
+          {copy.gotIt}
         </button>
       </div>
     </Modal>

@@ -40,7 +40,8 @@ export function FirstPasskeyScreen({ screen, actions }: BackupScreenProps<"first
       }}
       secondary={{
         label: copy.close,
-        onClick: () => (screen.under ? actions.dismiss() : actions.start()),
+        onClick: () => actions.close?.(),
+        testId: "backup-first-passkey-close",
       }}
     >
       <SheetCard>

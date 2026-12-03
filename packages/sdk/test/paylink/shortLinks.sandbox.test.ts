@@ -36,7 +36,6 @@ import {
   LinkKind,
   randomLinkKey,
 } from "../../src/services/paylink/link/linkLocator.js"
-import { PAYLINK_TERMS_REFUSAL } from "../../src/services/paylink/escrow/paylinkNoteData.js"
 import { encodePaylinkInline } from "../../src/services/paylink/link/paylinkInlineCodec.js"
 import { scanPaylinkEscrows } from "../../src/services/paylink/escrow/paylinkRecovery.js"
 import { resolveShortPaylink } from "../../src/services/paylink/link/shortPaylink.js"
@@ -170,7 +169,6 @@ describe("short links (e2e)", () => {
       user,
       await TokenService.create(wallet, user, tokenContract.address, teeSigner),
       contractService,
-      undefined,
       teeSigner,
     )
 
@@ -206,9 +204,9 @@ describe("short links (e2e)", () => {
       expect(resolved && encodePaylinkInline(resolved)).toBe(encodePaylinkInline(params))
       expect(resolved!.terms).toBeDefined()
       // A note other than the one the create deposited is refused.
-      await expect(paylinkService.sync_note({ ...resolved!, terms: Fr.random() })).rejects.toThrow(
-        PAYLINK_TERMS_REFUSAL,
-      )
+      await expect(
+        paylinkService.sync_note({ ...resolved!, terms: Fr.random() }),
+      ).rejects.toMatchObject({ code: "paylink.termsMismatch" })
 
       const holder = await ObsidionWalletTest.create(
         sandbox.node,
@@ -263,7 +261,6 @@ describe("short links (e2e)", () => {
         creator,
         sandbox.tokenService,
         sandbox.contractService,
-        undefined,
         sandbox.teeSigner,
       )
       const until = BigInt((await getChainTimestamp(sandbox.node)) + 86400)

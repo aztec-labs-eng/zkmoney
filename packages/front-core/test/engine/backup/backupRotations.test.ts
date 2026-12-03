@@ -5,14 +5,15 @@ import {
   BACKUP_ROTATION_PHASES,
   RotationStrippedError,
   WalletError,
-  createBackupRotations,
   loadRecords,
   memoryBackend,
   openDatabase,
+  fundingInFlight,
   fundingLocalId,
   moveDeclined,
   moveProgress,
   movesBalance,
+  operationIndex,
   persistedRotation,
   refundProgress,
   rerootAhead,
@@ -23,7 +24,9 @@ import {
   type BackupRotationRecord,
   type BackupRotationStored,
   type BackupRotations,
+  type RotationEvent,
 } from "../../../src/index.js"
+import { fundingOp, seededRotations } from "../../__test-helpers__/backupRotation"
 
 const OWNER = "0xAbCdEf0000000000000000000000000000001234"
 const addr = (n: number) => `0x${n.toString(16).padStart(40, "0")}` as `0x${string}`
@@ -74,13 +77,15 @@ const stored = (over: Partial<BackupRotationStored> = {}): BackupRotationStored 
 const funding = (over: Partial<BackupFunding> = {}): BackupFunding => ({
   attemptId: "attempt-1",
   localId: fundingLocalId("attempt-1"),
-  sentAt: 5,
+  operationId: "withdraw-attempt-1",
   session: "life-1",
-  txHash: word(30),
   expiresAtMs: 99,
-  outcome: "pending",
   ...over,
 })
+
+/** `r` as a finished record keeps it, its fundings joined to `ops`. */
+const strip = (r: BackupRotationRecord, ops = operationIndex([])) =>
+  stripSettled(r, fundingInFlight(r, ops))
 
 const record = (over: Partial<BackupRotationRecord> = {}): BackupRotationRecord => ({
   owner: OWNER,
@@ -124,7 +129,7 @@ function rotationsOver(entries = new Map<string, string>()) {
   return {
     entries,
     backend,
-    store: createBackupRotations({ db: openDatabase(backend).scoped(NS) }),
+    store: seededRotations(openDatabase(backend).scoped(NS)),
   }
 }
 
@@ -143,8 +148,11 @@ function damaged(): unknown[] {
     { ...saved, phase: "attention" },
     { ...saved, fundings: undefined },
     { ...saved, fundings: [{ ...funding(), outcome: "lost" }] },
-    { ...saved, fundings: [{ ...funding(), session: undefined }] },
+    { ...saved, fundings: [{ ...funding(), outcome: "pending" }] },
+    { ...saved, fundings: [{ ...funding(), operationId: undefined }] },
+    { ...saved, fundings: [{ ...funding(), session: 5 }] },
     { ...saved, fundings: [{ ...funding(), txHash: "0x30" }] },
+    { ...saved, fundings: [{ ...funding(), sentAt: 5 }] },
     { ...saved, sweep: { index: "3", blockHash: word(42), credited: "1400", recheck: "pending" } },
     { ...saved, sweep: { index: "3", blockNumber: "90", blockHash: word(42), credited: "1400" } },
     { ...saved, dismissed: false },
@@ -197,7 +205,7 @@ function damaged(): unknown[] {
     { ...saved, plan: { ...saved.plan, deposited: "oops" } },
     { ...saved, plan: { ...saved.plan, takesMs: "40 min" } },
     { ...saved, plan: { ...saved.plan, proverTip: "oops" } },
-    { ...saved, publish: { count: 1, history: [{ txHash: word(1) }] } },
+    { ...saved, publish: { count: 1, history: [{ l2Block: 12 }] } },
     { ...saved, sweep: { index: 3, blockHash: word(1), credited: "1" } },
     { ...saved, move: { runs: [{ plannedAt: 1, m: 1, depositBound: false }] } },
     {
@@ -235,19 +243,23 @@ async function expectClosed(store: BackupRotations) {
   await expect(loadRecords(store.view)).rejects.toBeInstanceOf(WalletError)
   expect(store.view.get().failed).toBe(true)
   await expect(store.get(OWNER)).rejects.toBeDefined()
-  await expect(store.put(record())).rejects.toBeDefined()
-  await expect(store.update(OWNER, () => record())).rejects.toBeDefined()
-  await expect(store.removeIf(OWNER, () => true)).rejects.toBeDefined()
+  await expect(store.apply(OWNER, { type: "created", record: record() })).rejects.toBeDefined()
+  await expect(store.apply(OWNER, ABANDON)).rejects.toBeDefined()
 }
+
+/** The attempt's add ended while its record was written. */
+const ABANDON = { type: "abandoned", attemptId: "attempt-1", at: 2 } as const
 
 describe("createBackupRotations", () => {
   it("keeps one record per owner, whatever the owner's case", async () => {
     const { store } = rotationsOver()
-    await store.put(record())
-    await store.put(record({ phase: "signed", owner: OWNER.toLowerCase() }))
-    expect((await store.get(OWNER.toUpperCase().replace("0X", "0x")))?.phase).toBe("signed")
+    await store.apply(OWNER, { type: "created", record: record() })
+    const again = record({ attemptId: "attempt-2", owner: OWNER.toLowerCase() })
+    const second = await store.apply(OWNER.toLowerCase(), { type: "created", record: again })
+    expect(second.applied).toBe(false)
+    expect((await store.get(OWNER.toUpperCase().replace("0X", "0x")))?.attemptId).toBe("attempt-1")
     expect(await loadRecords(store.view)).toHaveLength(1)
-    await store.remove(OWNER)
+    await store.apply(OWNER.toLowerCase(), ABANDON)
     expect(await store.get(OWNER)).toBeNull()
   })
 
@@ -278,19 +290,22 @@ describe("createBackupRotations", () => {
       record({
         phase,
         fromBlock: 100,
-        publish: {
-          txHash: word(40),
-          l2Block: 12,
-          count: 2,
-          lastAt: 50,
-          history: [{ txHash: word(40), l2Block: 12, at: 50 }],
-        },
+        publish: { l2Block: 12, count: 2, lastAt: 50, history: [{ l2Block: 12, at: 50 }] },
         fundings: [
-          funding({ outcome: "never-sent", txHash: undefined, expiresAtMs: undefined }),
-          funding({ attemptId: "attempt-2", localId: fundingLocalId("attempt-2") }),
+          {
+            attemptId: "attempt-1",
+            localId: fundingLocalId("attempt-1"),
+            operationId: "withdraw-attempt-1",
+          },
+          funding({
+            attemptId: "attempt-2",
+            localId: fundingLocalId("attempt-2"),
+            operationId: "withdraw-attempt-2",
+          }),
           funding({
             attemptId: "attempt-3",
             localId: fundingLocalId("attempt-3"),
+            operationId: "withdraw-attempt-3",
             outcome: "swept",
           }),
         ],
@@ -323,19 +338,13 @@ describe("createBackupRotations", () => {
                 {
                   token: addr(50),
                   amount: "700",
-                  state: "included",
-                  txHash: word(45),
+                  operationId: "send-0",
                   expiresAtMs: 70,
                   inclusion: { blockNumber: 9, blockHash: "0x99" },
                   effect: "reverted",
                 },
-                {
-                  token: addr(50),
-                  amount: "700",
-                  state: "claimed",
-                  claim: { id: "send-1", session: "life-1" },
-                },
-                { token: addr(50), amount: "700", state: "planned" },
+                { token: addr(50), amount: "700", operationId: "send-1" },
+                { token: addr(50), amount: "700" },
               ],
             },
           ],
@@ -343,9 +352,15 @@ describe("createBackupRotations", () => {
         refunds: {
           declined: true,
           links: [
-            { link: "row-1", state: "mined", txHash: word(46), expiresAtMs: 80 },
-            { link: "row-2", state: "skipped" },
-            { link: "row-3", state: "planned" },
+            {
+              link: "row-1",
+              operationId: "refund-1",
+              expiresAtMs: 80,
+              inclusion: { blockNumber: 8, blockHash: "0x88" },
+              checkpointed: true,
+            },
+            { link: "row-2", skipped: true },
+            { link: "row-3" },
           ],
         },
       })
@@ -374,7 +389,9 @@ describe("createBackupRotations", () => {
     const { backend, store } = rotationsOver()
     await store.ready
     backend.failing.commits = true
-    await expect(store.put(record())).rejects.toBeInstanceOf(WalletError)
+    await expect(store.apply(OWNER, { type: "created", record: record() })).rejects.toBeInstanceOf(
+      WalletError,
+    )
     backend.failing.commits = false
     expect(await store.get(OWNER)).toBeNull()
   })
@@ -383,10 +400,10 @@ describe("createBackupRotations", () => {
     const { backend, store } = rotationsOver()
     await store.put(record())
     backend.failing.commits = true
-    await expect(store.remove(OWNER)).rejects.toBeInstanceOf(WalletError)
+    await expect(store.apply(OWNER, ABANDON)).rejects.toBeInstanceOf(WalletError)
     backend.failing.commits = false
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
-    await store.remove(OWNER)
+    await store.apply(OWNER, ABANDON)
     expect(await store.get(OWNER)).toBeNull()
   })
 
@@ -413,47 +430,72 @@ describe("createBackupRotations", () => {
 
   it("drops a record only while it still passes the check", async () => {
     const { store } = rotationsOver()
-    await store.put(record())
-    expect(await store.removeIf(OWNER, (current) => current.phase === "signed")).toBe(false)
+    await store.put(record({ phase: "signed" }))
+    expect(await store.apply(OWNER, ABANDON)).toMatchObject({
+      applied: false,
+      held: { phase: "signed" },
+    })
     expect((await store.get(OWNER))?.attemptId).toBe("attempt-1")
-    expect(await store.removeIf(OWNER, (current) => current.phase === "created")).toBe(true)
+    await store.put(record())
+    expect(await store.apply(OWNER, ABANDON)).toEqual({ held: null, applied: true })
     expect(await store.get(OWNER)).toBeNull()
-    expect(await store.removeIf(OWNER, () => true)).toBe(false)
+    expect(await store.apply(OWNER, ABANDON)).toEqual({ held: null, applied: false })
   })
 
   it("changes a record over what it holds, in one step", async () => {
     const { store } = rotationsOver()
     await store.put(record())
-    const next = await store.update(OWNER.toLowerCase(), (current) =>
-      current ? { ...current, phase: "signed" } : null,
-    )
-    expect(next?.phase).toBe("signed")
+    const signed = {
+      type: "signed",
+      attemptId: "attempt-1",
+      at: 2,
+      plan: record().plan!,
+      rotation: stored(),
+      fromBlock: 50,
+    } as const
+    const next = await store.apply(OWNER.toLowerCase(), signed)
+    expect(next).toMatchObject({ applied: true, held: { phase: "signed", updatedAt: 2 } })
     expect((await store.get(OWNER))?.phase).toBe("signed")
-    expect(await store.update(`0x${"99".repeat(20)}`, (current) => current)).toBeNull()
-    const kept = await store.update(OWNER, () => null)
-    expect(kept?.phase).toBe("signed")
+    const other = await store.apply(`0x${"99".repeat(20)}`, signed)
+    expect(other).toEqual({ held: null, applied: false })
+    const kept = await store.apply(OWNER, signed)
+    expect(kept).toMatchObject({ applied: false, held: { phase: "signed" } })
   })
 
-  it("refuses to save a record the next load could not read", async () => {
+  const covered = (send: object) => ({
+    funding: "attempt-1",
+    batches: [{ intents: [`0x${"31".repeat(32)}`], witness: "0x5a" }],
+    sends: [{ nonce: `0x${"41".repeat(32)}`, ...send }],
+  })
+  it.each([
+    ["a bigint timestamp", { createdAt: 1n }],
+    ["a covered send under no saved signature", { preauth: covered({ link: "l", batch: 1 }) }],
+    [
+      "a covered send that is both a refund and a transfer",
+      { preauth: covered({ link: "l", token: "tok", amount: "1", batch: 0 }) },
+    ],
+  ])("refuses to save a record the next load could not read: %s", async (_, over) => {
+    const { entries, store } = rotationsOver()
+    const bad = { ...record({ phase: "signed" }), ...over } as unknown as BackupRotationRecord
+    await expect(store.apply(OWNER, { type: "created", record: bad })).rejects.toBeInstanceOf(
+      WalletError,
+    )
+    expect(await rotationsOver(entries).store.get(OWNER)).toBeNull()
+  })
+
+  it("refuses a change over a saved record the next load could not read, and keeps the record", async () => {
     const { entries, store } = rotationsOver()
     await store.put(record())
-    const bad = { ...record({ phase: "signed" }), createdAt: 1n } as unknown as BackupRotationRecord
-    await expect(store.put(bad)).rejects.toBeInstanceOf(WalletError)
-    await expect(store.update(OWNER, () => bad)).rejects.toBeInstanceOf(WalletError)
+    const signed = {
+      type: "signed",
+      attemptId: "attempt-1",
+      at: 2,
+      plan: record().plan!,
+      rotation: stored(),
+      fromBlock: 50n,
+    } as unknown as RotationEvent
+    await expect(store.apply(OWNER, signed)).rejects.toBeInstanceOf(WalletError)
     expect((await rotationsOver(entries).store.get(OWNER))?.phase).toBe("created")
-  })
-
-  it("writes nothing when the change throws", async () => {
-    const { store } = rotationsOver()
-    const aborted = new AbortController()
-    aborted.abort()
-    await expect(
-      store.update(OWNER, () => {
-        aborted.signal.throwIfAborted()
-        return record()
-      }),
-    ).rejects.toBeDefined()
-    expect(await store.get(OWNER)).toBeNull()
   })
 
   it("shows each committed change in its view", async () => {
@@ -461,8 +503,8 @@ describe("createBackupRotations", () => {
     await loadRecords(store.view)
     const seen: number[] = []
     store.view.subscribe(() => seen.push(store.view.get().records.length))
-    await store.put(record())
-    await store.remove(OWNER)
+    await store.apply(OWNER, { type: "created", record: record() })
+    await store.apply(OWNER, ABANDON)
     expect(seen).toEqual([1, 0])
   })
 })
@@ -492,10 +534,16 @@ describe("the backup rotation storage migration", () => {
   })
 
   it("carries a finished record without its envelope, signature and salt", async () => {
-    const finished = stripSettled(
-      record({ phase: "done", fundings: [funding({ outcome: "swept" })] }),
+    const finished = strip(
+      record({
+        phase: "done",
+        fundings: [funding({ operationId: `legacy-${word(30)}`, outcome: "swept" })],
+      }),
     )
-    const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), finished)]]))
+    // The blob holds version 1's funding, with the hash and start its Operation now holds.
+    const { operationId: _operationId, ...saved } = finished.fundings[0]!
+    const v1 = { ...finished, fundings: [{ ...saved, txHash: word(30), sentAt: 5 }] }
+    const { store } = rotationsOver(new Map([[LEGACY, blob(OWNER.toLowerCase(), v1)]]))
     expect(await store.get(OWNER)).toEqual(finished)
   })
 
@@ -512,7 +560,13 @@ describe("the backup rotation storage migration", () => {
 
   it("fails the open, writing nothing, over one record that does not read", async () => {
     const key = OWNER.toLowerCase()
-    for (const value of [...damaged(), record({ owner: addr(0x99) })]) {
+    // Version 1 saved a funding in flight as `pending`, so the blob carries that one.
+    const savedByVersion1 = (value: unknown) =>
+      (value as BackupRotationRecord | null)?.fundings?.some(
+        (f) => (f.outcome as string) === "pending",
+      ) === true
+    const values = damaged().filter((value) => !savedByVersion1(value))
+    for (const value of [...values, record({ owner: addr(0x99) })]) {
       const text = JSON.stringify({ [addr(0x22)]: record({ owner: addr(0x22) }), [key]: value })
       const { entries, store } = rotationsOver(new Map([[LEGACY, text]]))
       await expect(store.ready).rejects.toBeDefined()
@@ -524,7 +578,7 @@ describe("the backup rotation storage migration", () => {
 
 describe("stripSettled", () => {
   it("drops the signature and the envelope, and the salt once every funding was swept or lost", () => {
-    const done = stripSettled(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
+    const done = strip(record({ phase: "done", fundings: [funding({ outcome: "swept" })] }))
     expect(done.backup.envelopeHex).toBeUndefined()
     expect(done.rotation?.signature).toBeUndefined()
     expect(done.rotation?.add.envelope).toBeUndefined()
@@ -534,32 +588,46 @@ describe("stripSettled", () => {
     expect(done.fromBlock).toBe(record().fromBlock)
   })
 
+  it("drops the backup's recovery pointer with its envelope, and keeps its nonDiscoverable flag", () => {
+    const settled = record({ phase: "done", fundings: [funding({ outcome: "swept" })] })
+    const done = stripSettled({
+      ...settled,
+      backup: { ...settled.backup, pointer: word(40), nonDiscoverable: true },
+    })
+    expect(done.backup.pointer).toBeUndefined()
+    expect(done.backup.nonDiscoverable).toBe(true)
+  })
+
   it("keeps the salt while a funding is final with no sweep to take it", () => {
-    const landing = stripSettled(
-      record({ phase: "done", fundings: [funding({ outcome: "mined" })] }),
-    )
+    const landing = strip(record({ phase: "done", fundings: [funding({ outcome: "mined" })] }))
     expect(landing.rotation?.sharedSecretSalt).toBe(word(9))
     expect(landing.rotation?.signature).toBeUndefined()
   })
 
   it("keeps the salt while a listed funding is still pending, and drops it once it resolves", () => {
-    const open = stripSettled(
-      record({
-        phase: "done",
-        fundings: [funding({ outcome: "mined" }), funding({ attemptId: "attempt-2" })],
-      }),
+    const second = funding({
+      attemptId: "attempt-2",
+      localId: fundingLocalId("attempt-2"),
+      operationId: "withdraw-attempt-2",
+    })
+    const open = strip(
+      record({ phase: "done", fundings: [funding({ outcome: "swept" }), second] }),
+      operationIndex([fundingOp(second)]),
     )
     expect(open.rotation?.sharedSecretSalt).toBe(word(9))
     expect(open.rotation?.signature).toBeUndefined()
-    const resolved = stripSettled({
-      ...open,
-      fundings: open.fundings.map((f) => ({ ...f, outcome: "dead" as const })),
-    })
+    // Its Operation dropped with its hash: it may still land until the chain passes its expiry.
+    const dropped = operationIndex([fundingOp(second, "failed", { cause: "dropped" })])
+    expect(strip(open, dropped).rotation?.sharedSecretSalt).toBe(word(9))
+    const resolved = strip(
+      { ...open, fundings: [funding({ outcome: "swept" }), { ...second, outcome: "dead" }] },
+      dropped,
+    )
     expect(resolved.rotation?.sharedSecretSalt).toBeUndefined()
   })
 
   it("keeps the salt while money sits unswept at the deposit address", () => {
-    const parked = stripSettled(
+    const parked = strip(
       record({
         phase: "attention",
         attention: "stranded",
@@ -570,15 +638,13 @@ describe("stripSettled", () => {
     )
     expect(parked.rotation?.sharedSecretSalt).toBe(word(9))
     expect(parked.rotation?.signature).toBeUndefined()
-    expect(
-      stripSettled({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt,
-    ).toBeUndefined()
+    expect(strip({ ...parked, unswept: undefined }).rotation?.sharedSecretSalt).toBeUndefined()
   })
 
   it("keeps the salt while the sweep is re-read, and drops it once the re-check ends", () => {
     const sweep = { index: "3", blockNumber: 90, blockHash: word(42), credited: "1400" }
     const done = (over: Partial<typeof sweep> & { recheck?: "gone" | "deep" | "lost" }) =>
-      stripSettled(
+      strip(
         record({
           phase: "done",
           fundings: [funding({ outcome: "swept" })],
@@ -594,7 +660,7 @@ describe("stripSettled", () => {
 
   it("leaves a record with no rotation as it is, minus the envelope", () => {
     const r = record({ phase: "created", rotation: undefined, plan: undefined })
-    expect(stripSettled(r)).toEqual({ ...r, backup: { ...r.backup, envelopeHex: undefined } })
+    expect(strip(r)).toEqual({ ...r, backup: { ...r.backup, envelopeHex: undefined } })
   })
 })
 
@@ -623,11 +689,13 @@ describe("the stored rotation", () => {
 
 describe("moveProgress", () => {
   it("counts the latest run's included or mined chunks over its plan", () => {
-    const chunk = (state: "planned" | "submitted" | "included" | "mined") => ({
-      token: "t",
-      amount: "1",
-      state,
-    })
+    const INCLUSION = { blockNumber: 9, blockHash: "0xb9" }
+    const STATES = {
+      submitted: { operationId: "op-1", expiresAtMs: 99 },
+      included: { operationId: "op-1", expiresAtMs: 99, inclusion: INCLUSION },
+      mined: { operationId: "op-1", expiresAtMs: 99, inclusion: INCLUSION, checkpointed: true },
+    } as const
+    const chunk = (state: keyof typeof STATES) => ({ token: "t", amount: "1", ...STATES[state] })
     expect(moveProgress({ move: undefined })).toBeUndefined()
     expect(
       moveProgress({
@@ -647,7 +715,12 @@ describe("moveProgress", () => {
   })
 
   it("counts an included chunk whose transfer reverted as nothing moved", () => {
-    const chunk = { token: "t", amount: "1", state: "included" as const }
+    const chunk = {
+      token: "t",
+      amount: "1",
+      operationId: "op-1",
+      inclusion: { blockNumber: 9, blockHash: "0xb9" },
+    }
     expect(
       moveProgress({
         move: {
@@ -672,10 +745,10 @@ describe("refundProgress", () => {
       refundProgress({
         refunds: {
           links: [
-            { link: "a", state: "mined" },
-            { link: "b", state: "skipped" },
-            { link: "c", state: "included", effect: "reverted" },
-            { link: "d", state: "planned" },
+            { link: "a", checkpointed: true },
+            { link: "b", skipped: true },
+            { link: "c", inclusion: { blockNumber: 9, blockHash: "0xb9" }, effect: "reverted" },
+            { link: "d" },
           ],
         },
       }),
@@ -684,8 +757,8 @@ describe("refundProgress", () => {
       refundProgress({
         refunds: {
           links: [
-            { link: "a", state: "included" },
-            { link: "b", state: "skipped" },
+            { link: "a", inclusion: { blockNumber: 9, blockHash: "0xb9" } },
+            { link: "b", skipped: true },
           ],
         },
       }),
@@ -695,7 +768,7 @@ describe("refundProgress", () => {
 
 describe("moveDeclined", () => {
   it("holds over a declined refund as over a declined chunk, while the move runs", () => {
-    const refunds = { declined: true as const, links: [{ link: "a", state: "planned" as const }] }
+    const refunds = { declined: true as const, links: [{ link: "a" }] }
     expect(moveDeclined({ phase: "rerooted", refunds })).toBe(true)
     expect(moveDeclined({ phase: "done", refunds })).toBe(false)
     expect(moveDeclined({ phase: "rerooted", refunds: { links: refunds.links } })).toBe(false)

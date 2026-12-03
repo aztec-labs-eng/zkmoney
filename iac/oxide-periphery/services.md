@@ -31,9 +31,9 @@ Every difference is in [`services.tf`](services.tf).
 | Gateway API rate and burst | 5/s, 10 | 5/s, 10 | 5/s, 10 | 5/s, 50 |
 | Relayers execute unprofitable operations | yes | yes | yes | no relayer |
 | Observer token alarms | TST, sUSDS | all tokens | all tokens | all tokens |
-| Observer schedule | off | off | off | off |
+| Metrics forwarded to the global Aztec collector | yes | no | yes | no |
 
-The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
+The gateway's origin is `origin-<op>` on the same domain. The gateway values are the `resolverGateway` field of Oxide's profiles. The relayer and observer values are `allowUnprofitableRelayer` and `l1ObserverTokenSymbols` in each target's `oxidePeriphery`, and the forwarding is its `globalMetricsEnabled`. The alarms notify the tier's alert topic (`/obsidion/<tier>/facts/observability/alert-topic-arn`).
 
 At a switch-over, check the gateway host against the gateway URL that the target's app manifest and the on-chain resolver entry carry before you stop oxide's gateway.
 
@@ -71,7 +71,7 @@ terraform show -json /tmp/release.tfplan \
 terraform apply /tmp/release.tfplan
 ```
 
-Every changed address must start with the service's module, here `module.oxide_periphery.module.observer`, or be its record, `aws_ssm_parameter.release["l1-observer"]`. A relayer release is `{ "relayers": { "<relayer_id>": { "image_digest", "portal", "major_version", "rollup_version", "manifest_url", "aztec_node_url_parameter", "policy" } } }`, under `module.oxide_periphery.module.relayer["<relayer_id>"]`. A gateway release is `{ "resolver": { "operator_id", "gateway": { "image_digest", "name_registry_address", "resolver_address", "sipa_factory_address", "deposit_token_addresses" } } }`, under `module.oxide_periphery.module.resolver[0]`. A relayer starts disabled; its operator starts `oxide-relayer.service` on the host after reviewing the release.
+Every changed address must start with the service's module, here `module.oxide_periphery.module.observer`, or be its record, `aws_ssm_parameter.release["l1-observer"]`. A relayer release is `{ "relayers": { "<relayer_id>": { "image_digest", "portal", "major_version", "rollup_version", "manifest_url", "aztec_node_url_parameter", "policy" } } }`, under `module.oxide_periphery.module.relayer["<relayer_id>"]`. Its record is `aws_ssm_parameter.relayer_release["<relayer_id>"]`, which waits only for the relayers. The relayer stage plans with `-target` on the relayer's module, its record and its collector rule, so drift in the other services doesn't block a relayer release. The other stages plan the whole root. A gateway release is `{ "resolver": { "operator_id", "gateway": { "image_digest", "name_registry_address", "resolver_address", "deposit_token_addresses" } } }`, under `module.oxide_periphery.module.resolver[0]`. A relayer starts disabled; its operator starts `oxide-relayer.service` on the host after reviewing the release.
 
 Push each image to its repository under a tag, then release it by digest. Runs for one target must not overlap: give every workflow that applies this root one concurrency group for the target.
 
@@ -88,7 +88,7 @@ The resolver comes up in four runs. Each run's output is `terraform output -json
 
 ### Switch the observer on
 
-The observer's schedule is off for every target. At a target's switch-over, stop oxide's observer, copy its cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Then set the target's `l1_observer_schedule_enabled` to true in `services.tf` and apply.
+A target's first observer release is its switch-over: the release creates the Lambda with its 5-minute schedule on. Before you run it, disable oxide's schedule (`oxide-l1-observer-<oxide environment>-schedule`) and wait for its last run to finish, at most the Lambda's 2-minute timeout. Then copy oxide's cursor (`/oxide/<oxide environment>/runtime/l1-observer/state`) to `/obsidion/<tier>/oxide-periphery/<target>/runtime/l1-observer/state`, and copy `l1-observer/sipa-sweeps.json` and `l1-observer/tracked-operations.json` into `zkmoney-l1-observer-state-<target>-<account>`. Run the release right after: the observer resumes from the copied cursor and catches up on the blocks it missed. A release without the copy starts from an empty cursor and loses oxide's counts and its sweep and withdrawal tracking.
 
 ## Check the root offline
 

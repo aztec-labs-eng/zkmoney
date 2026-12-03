@@ -1,16 +1,16 @@
+import { WalletError } from "@obsidion/core/errors"
 import { useState } from "react"
 import { formatUnits, isAddress, type Address } from "viem"
 import { ConfirmationSheetDetailRow, TextField } from "@obsidion/web-ds"
 import { l1PublicClient } from "../../../config/oxideTuple"
-import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
+import { useAnalytics } from "../../../lib/analytics"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { fmt } from "../../../lib/fmt"
 import { isDesktopL1SubmitActive } from "../../../platform/desktopBridge"
 import { shortL1Addr, tokenFigure } from "../../parts/format"
 import { ScreeningNotice, useScreenedAddress } from "../../parts/screening"
 import { TextButton } from "../../cutover/parts"
 import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
-import { SourceBusyError } from "@obsidion/wallet-features/migration/migrationErrors"
 import { runOperation } from "@obsidion/wallet-features/operations/operations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
 import { ManualExitSheet } from "../../withdraw/ManualExitSheet"
@@ -43,7 +43,7 @@ export function FrozenDepositRefundModal({
     : typed || bridgeMode || l1.wrongChain
     ? null
     : l1.account
-  const { verdict, cleared, rescreen } = useScreenedAddress(target, "deposit-exit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(target)
   const units = (amount: bigint) =>
     fmt(copy.units, { amount: formatUnits(amount, frozen.decimals), symbol: frozen.symbol })
 
@@ -64,6 +64,7 @@ export function FrozenDepositRefundModal({
           />
           {target && !cleared && (
             <ScreeningNotice
+              flow="deposit-exit"
               verdict={verdict}
               checkingCopy={copy.screening.checking}
               blockedFallback={copy.screening.blocked}
@@ -120,6 +121,7 @@ export function FrozenDepositRefundModal({
                   onHelperOpened,
                   onStage,
                   pace,
+                  clock: session.page,
                 })
               : await injectedWalletChannel(config, { wagmi, from, onStage, pace })
             const result = await refundFrozenDeposit(session, frozen, to, channel, nextRequest)
@@ -128,11 +130,13 @@ export function FrozenDepositRefundModal({
           },
         )
       }
-      refusal={(e) => (e instanceof SourceBusyError ? copy.upgradeBusy : undefined)}
+      refusal={(e) =>
+        e instanceof WalletError && e.code === "migration.sourceBusy" ? copy.upgradeBusy : undefined
+      }
       onError={(e) => {
         if (flowCancelled(session.page.platform)(e)) return
-        analytics.fireEvent("action_failed", { action: "deposit:recover", code: failureCode(e) })
-        showReportableError(e, "deposit:frozen-refund", { title: copy.stopped })
+        actionFailed(analytics.fireEvent, "deposit:recover", e)
+        session.page.platform.errors.report(e, "deposit:frozen-refund", { title: copy.stopped })
       }}
       done={paid && fmt(copy.done, { amount: units(paid.amount), to: shortL1Addr(paid.to) })}
       onClose={onClose}

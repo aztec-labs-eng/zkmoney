@@ -22,7 +22,7 @@ export function useScreenFlow<I, F extends ScreenFlow>(inputs: I, open: (latest:
   return flow
 }
 
-/** A flow whose only work is to report the screen's opening: `fire` runs at its first start. */
+/** A one-shot screen flow: `fire` runs at the screen's first showing, the flow's start. */
 export function openedFlow(fire: () => void): ScreenFlow {
   let opened = false
   return {
@@ -34,12 +34,12 @@ export function openedFlow(fire: () => void): ScreenFlow {
   }
 }
 
-/** Reports the screen's opening once per mount, a StrictMode replay included. */
+/** Runs `fire` at the screen's first showing, once per mount, a StrictMode replay included. */
 export function useOpened(fire: () => void): void {
   useScreenFlow(fire, (latest) => openedFlow(() => latest()()))
 }
 
-/** `useOpened` as an element: keyed by what it reports, it reports each key it mounts with once. */
+/** `useOpened` as an element: keyed by what starts it, it runs `fire` once per key it mounts. */
 export function Opened({ fire }: { fire: () => void }): null {
   useOpened(fire)
   return null

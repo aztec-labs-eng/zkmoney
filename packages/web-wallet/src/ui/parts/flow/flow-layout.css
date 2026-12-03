@@ -8,6 +8,7 @@ dialog.ww-modal-overlay {
   padding: 0;
   border: 0;
   color: inherit;
+  -webkit-font-smoothing: antialiased;
 }
 dialog.ww-modal-overlay:not([open], :popover-open) {
   display: none;

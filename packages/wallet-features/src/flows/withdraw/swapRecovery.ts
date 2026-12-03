@@ -136,17 +136,9 @@ export async function recoverSwapWithdrawal(
   rails: SwapExitRails = SWAP_EXIT_RAILS,
 ): Promise<Hex> {
   const target = opts.destination ?? record.recipient
-  if (!isAddress(target)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Enter the Ethereum address that should receive the recovered money.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
-  }
+  if (!isAddress(target)) throw new WalletError("recovery.destinationMissing")
   const nonce = escrowLeg(record)?.nonce
-  if (!nonce) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(
-      "This withdrawal's escrow details weren't stored, so this wallet can't act on it.",
-    )
-  }
+  if (!nonce) throw new WalletError("withdraw.escrowUnstored", record.localId)
   const { config, chain } = opts.session.page
   const l1 = chain.l1Client()
   const { account, secret, signAccount } = opts.linkFragment
@@ -285,8 +277,7 @@ export async function walletRecoverer(
 ): Promise<Recoverer> {
   const { config, chain } = session.page
   const keys = await session.auth.sessionKeys()
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!keys) throw new Error("Unlock your wallet with your passkey and try again.")
+  if (!keys) throw new WalletError("account.unlockWithPasskey")
   const tuple = await chain.oxideTuple.read()
   const { account, secret } = await sessionSwapRecoverer(session, tuple, keys.secretKey)
   const passkey = await rails.oxideAccountPasskey(keys.authProvider)
@@ -312,10 +303,7 @@ function bearerRecoverer(
   { session, from }: Pick<SwapExitOptions, "session" | "from">,
 ): Recoverer {
   const { config, platform } = session.page
-  if (platform.l1.viaHelperPage()) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("Open this link in a browser with the recipient's wallet to recover the money.") // debt-check-ignore: copy sweep AZT-354 reworded an existing message
-  }
+  if (platform.l1.viaHelperPage()) throw new WalletError("withdraw.linkRecoveryUnavailable")
   const account = record.recipient as Address
   return {
     account,
@@ -328,10 +316,7 @@ function bearerRecoverer(
         from,
       )
       if (connected.toLowerCase() !== signer.toLowerCase()) {
-        // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-        throw new Error(
-          `Connect ${signer}, the address this link was claimed to, to sign the recovery.`,
-        )
+        throw new WalletError("withdraw.recoverySignerMismatch", connected, { data: { signer } })
       }
       return await walletClient.signMessage({ account: connected, message: { raw: digest } })
     },

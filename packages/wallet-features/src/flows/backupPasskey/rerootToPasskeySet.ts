@@ -3,7 +3,7 @@ import type {
   RerootCheckpoints,
   StoredRecoveryMetadata,
 } from "@obsidion/front-core/headless"
-import { RootPasskeyRequiredError, WalletError } from "@obsidion/front-core/headless"
+import { WalletError } from "@obsidion/front-core/headless"
 import type { AlphaAuthProvider, ObsidionAccount, RecoveryMetadata } from "@obsidion/sdk"
 
 /** How a re-root ends once the session it started on is gone: nothing more is saved or shown. */
@@ -49,12 +49,107 @@ const sameHex = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const hex0x = (hex: string) => (hex.startsWith("0x") ? hex : `0x${hex}`)
 
 /**
- * Makes this browser the two-key wallet once the key is installed: the identity map names the set
- * under both passkeys and the saved account moves to the two-key address in one write, the session
- * signs over the set, the page switches, and the identity follows. Nothing is saved until the
- * account is built, so a reload during the build finds the one-key wallet. Every step is written
- * again on a resume; none is undone. The deposit gateway rebuilds its account from the new signer
- * on its next pass.
+ * The identity records of a two-key account: the root's, carrying over its one-key record's fields
+ * but never a `backup`, and the backup's, with the envelope that opens the wallet sealed for
+ * `owner`. Both name the set and its address.
+ */
+export function passkeySetRecords(input: {
+  root: { credentialId: string; pubkeyHex: string }
+  /** The root's record for the one-key account. */
+  rootRecord: RecoveryMetadata | undefined
+  backup: BackupRotationRecord["backup"] & { envelopeHex: string }
+  /** The L1 account the envelope is sealed for. */
+  owner: string
+  address: string
+  set: readonly string[]
+}): StoredRecoveryMetadata[] {
+  const { root, rootRecord, backup, owner, address, set } = input
+  const { backup: _, ...carried } = rootRecord ?? {}
+  return [
+    {
+      ...carried,
+      credentialId: root.credentialId,
+      l2Address: address,
+      pubkey: rootRecord?.pubkey ?? root.pubkeyHex,
+      isMskRoot: true,
+      passkeySet: set,
+    },
+    {
+      credentialId: backup.credentialId,
+      l2Address: address,
+      pubkey: backup.pubkeyHex,
+      isMskRoot: false,
+      backup: {
+        account: owner,
+        envelope: hex0x(backup.envelopeHex),
+        ...(backup.pointer && { pointer: backup.pointer }),
+      },
+      passkeySet: set,
+      prfSlot: backup.prfSlot,
+      ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
+      authenticatorType: backup.securityKey ? "security-key" : "platform",
+      ...(backup.securityKey ? { securityKey: true } : {}),
+      ...(backup.backupEligible !== undefined && { backupEligible: backup.backupEligible }),
+      ...(backup.transports ? { transports: backup.transports } : {}),
+      ...(backup.nonDiscoverable && { nonDiscoverable: true }),
+      userHandle: backup.userHandle,
+    },
+  ]
+}
+
+/**
+ * Moves this browser's one-key account to the two-key set of the root and `backup`: the identity
+ * map names the set under both passkeys and the saved account moves to the two-key address in one
+ * write, then the session signs over the set and the page switches. Nothing is saved until the
+ * account is built, so a reload during the build finds the one-key wallet. `address`, when given,
+ * is the two-key address a signed change names; a set that derives any other is refused before
+ * anything is built.
+ */
+export async function moveToPasskeySet(
+  deps: Omit<RerootDeps, "moveIdentity">,
+  input: {
+    backup: BackupRotationRecord["backup"] & { envelopeHex: string }
+    /** The L1 account the envelope is sealed for. */
+    owner: string
+    address?: string
+  },
+): Promise<ObsidionAccount> {
+  const { backup } = input
+  const held = deps.session()
+  const set = [deps.root.pubkeyHex, backup.pubkeyHex]
+  const address = await deps.derive(set)
+  if (input.address !== undefined && !sameHex(address, input.address)) {
+    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
+    throw new Error("the two-key address does not match the signed change")
+  }
+
+  const records = passkeySetRecords({
+    root: deps.root,
+    rootRecord: await deps.rootRecord(),
+    backup,
+    owner: input.owner,
+    address,
+    set,
+  })
+
+  const provider = deps.providerFor(set)
+  const account = await deps.account(provider)
+  if (!sameHex(account.getAddress().toString(), address))
+    throw new WalletError("invariant", "the two-key account is not at the set's address")
+  // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
+  if (!held()) throw sessionChanged()
+  await deps.persist(account, records, held)
+  // The signer changes only once the records name its address: the previous-account watcher
+  // searches again on a new signer, so a search before the save would find nothing for good.
+  await deps.commit(provider)
+  deps.switchAccount(account)
+  return account
+}
+
+/**
+ * Makes this browser the two-key wallet once the key is installed: the account moves to the set
+ * the signed change names, and the identity follows. Every step is written again on a resume; none
+ * is undone. The deposit gateway rebuilds its account from the new signer on its next pass.
  */
 export async function rerootToPasskeySet(
   deps: RerootDeps,
@@ -67,52 +162,13 @@ export async function rerootToPasskeySet(
   // A backup-passkey session would pair the backup with itself and derive the wrong address.
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
-    throw new RootPasskeyRequiredError()
+    throw new WalletError("account.firstPasskeyRequired")
   }
-  const held = deps.session()
-  const set = [deps.root.pubkeyHex, backup.pubkeyHex]
-  const address = await deps.derive(set)
-  if (!sameHex(address, plan.address)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("the two-key address does not match the signed change")
-  }
-
-  const stored = await deps.rootRecord()
-  const { backup: _, ...root } = stored ?? {}
-  const records: StoredRecoveryMetadata[] = [
-    {
-      ...root,
-      credentialId: deps.root.credentialId,
-      l2Address: address,
-      pubkey: stored?.pubkey ?? deps.root.pubkeyHex,
-      isMskRoot: true,
-      passkeySet: set,
-    },
-    {
-      credentialId: backup.credentialId,
-      l2Address: address,
-      pubkey: backup.pubkeyHex,
-      isMskRoot: false,
-      backup: { account: record.owner, envelope: hex0x(backup.envelopeHex) },
-      passkeySet: set,
-      prfSlot: backup.prfSlot,
-      ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
-      authenticatorType: backup.securityKey ? "security-key" : "platform",
-      ...(backup.securityKey ? { securityKey: true } : {}),
-      ...(backup.transports ? { transports: backup.transports } : {}),
-      userHandle: backup.userHandle,
-    },
-  ]
-
-  const provider = deps.providerFor(set)
-  const account = await deps.account(provider)
-  // A sign-out that landed meanwhile owns the session: nothing more is saved or shown for it.
-  if (!held()) throw sessionChanged()
-  await deps.persist(account, records, held)
-  // The signer changes only once the records name its address: the previous-account watcher
-  // searches again on a new signer, so a search before the save would find nothing for good.
-  await deps.commit(provider)
-  deps.switchAccount(account)
+  const account = await moveToPasskeySet(deps, {
+    backup: { ...backup, envelopeHex: backup.envelopeHex },
+    owner: record.owner,
+    address: plan.address,
+  })
   await deps.moveIdentity(account)
   await checkpoint({ switched: true })
   return { switched: true, rebound: true }

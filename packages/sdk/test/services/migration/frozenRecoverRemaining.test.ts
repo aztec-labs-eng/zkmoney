@@ -48,7 +48,7 @@ function fixture(candidates: FrozenRefundCandidate[]) {
     owner: "0x000000000000000000000000000000000000000a",
     runtime,
     destinationAsset: "0x0000000000000000000000000000000000000001",
-    destination: { portal: "0x01", factory: "0x01", rollupVersion: 5n },
+    destination: { portal: "0x01", generation: { depositSIPAFactory: "0x01" }, rollupVersion: 5n },
     registered: { user: AztecAddress.ZERO, policy: {} },
     client: {
       getBlockNumber: async () => 1n,

@@ -9,11 +9,12 @@ import copy from "./InviteRow.copy"
 /** Invite friends across the page: the link and Share on desktop, Copy link and Share on a phone. */
 export function InviteRow() {
   const phone = usePhoneLayout()
-  const { code } = useInvite(useSession())
+  const session = useSession()
+  const { code } = useInvite(session)
   const url = code && `https://${inviteLink(code, location.hostname)}`
   // Each capsule says what it did, as on main: Share without a share sheet copies the link instead.
-  const { copied, copy: copyText } = useCopy()
-  const { copied: shared, share } = useLinkSharing(url, copy.title)
+  const { copied, copy: copyText } = useCopy(session.page)
+  const { copied: shared, share } = useLinkSharing(session.page, url, copy.title)
   if (!code || !url) return null
   return (
     <InviteCard

@@ -8,7 +8,7 @@ category: Buttons
 `variant="outline"` is the shell's action-bar button: a 40px rounded square (12px radius) on
 `--surface-card` with a `--border-panel` outline and a 24px glyph; put it in a `TopBar`.
 `variant="brand"` is the same square filled with `--gradient-brand`, such as the phone's account
-button. `badge` pins a node, such as an `AlertBadge`, to the top-right corner, and `overlay` lays a
+button. `badge` pins a node, such as a `CountBadge`, to the top-right corner, and `overlay` lays a
 node over the whole circle without catching the pointer, such as a progress ring. For a button that
 opens something, `expanded`, `hasPopup` and `controls` set `aria-expanded`, `aria-haspopup` and
 `aria-controls`.

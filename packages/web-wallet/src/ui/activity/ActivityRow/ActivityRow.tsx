@@ -24,7 +24,8 @@ import {
 import processingReasonCopy from "@obsidion/wallet-features/deposit/processingReason.copy"
 import withdrawalPhaseCopy from "@obsidion/wallet-features/withdraw/withdrawalPhase.copy"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
-import { useEnsName } from "@obsidion/front-core/react"
+import { useEnsName, useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
@@ -81,10 +82,11 @@ export function useRowBehavior(item: FeedItem): {
   const phone = usePhoneLayout()
   const { l1TxUrl } = useL1Links()
   const { page } = useSession()
+  const now = useStore(page.wallClock)
   switch (item.kind) {
     case "tx":
     case "link": {
-      const row = rowView(item)
+      const row = rowView(item, localDay(now))
       const paylink = row.canShare ? row.paylink : undefined
       const figure = row.amount.replace(/^[+-]/, "")
       return {
@@ -185,7 +187,7 @@ export function useRowBehavior(item: FeedItem): {
     }
     case "oldVersionWithdrawal": {
       const { record } = item
-      const stuck = oldVersionRefundOffer(record, page.now())
+      const stuck = oldVersionRefundOffer(record, now)
       const hash = record.refunds.at(-1)?.l1TxHash
       const url = hash && l1TxUrl(hash)
       return {
@@ -294,13 +296,21 @@ export function useRequestRow(item: Of<"request">) {
   }
 }
 
-function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }) {
+function RequestRow({
+  item,
+  compact,
+  now,
+}: {
+  item: Of<"request">
+  compact: boolean
+  now: number
+}) {
   const { open, actions, link, tag, counterparty, status, amount } = useRequestRow(item)
   return (
     <ActivityListRow
       counterparty={counterparty}
       counterpartyBadge={link ? undefined : copy.badge.requested}
-      timestamp={rowTimestamp(item.ts)}
+      timestamp={rowTimestamp(item.ts, now)}
       amount={amount}
       statusLabel={status}
       avatarIcon={link ? "link" : undefined}
@@ -320,9 +330,9 @@ function RequestRow({ item, compact }: { item: Of<"request">; compact: boolean }
   )
 }
 
-function TxRow({ item }: { item: RowItem }) {
+function TxRow({ item, now }: { item: RowItem; now: number }) {
   const { open, actions } = useRowBehavior(item)
-  const row = rowView(item)
+  const row = rowView(item, now)
   return (
     <ActivityListRow
       counterparty={row.counterparty}
@@ -346,7 +356,7 @@ function TxRow({ item }: { item: RowItem }) {
   )
 }
 
-function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
+function WithdrawalRow({ item, now }: { item: Of<"withdrawal">; now: number }) {
   const { open, actions } = useRowBehavior(item)
   const { record, intent, registrationTag, delayed, fee } = item
   const migration = intent === "migration"
@@ -381,7 +391,7 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
       timestamp={
         delayed
           ? copy.stuck
-          : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts)
+          : (fee && backupHoldLine(fee, record.tokenDecimals)) ?? rowTimestamp(item.ts, now)
       }
       amount={withdrawalHeroAmount(record, fee)}
       statusLabel={backup ? backupFeeStatus(item) : phaseLabel(record.phase)}
@@ -410,14 +420,14 @@ function WithdrawalRow({ item }: { item: Of<"withdrawal"> }) {
   )
 }
 
-function GroupRow({ item }: { item: Of<"withdrawalGroup"> }) {
+function GroupRow({ item, now }: { item: Of<"withdrawalGroup">; now: number }) {
   const { open, actions } = useRowBehavior(item)
   const { group, head, delayed } = item
   return (
     <ActivityListRow
       counterparty={head.recipientAlias ?? shortL1Addr(head.recipient)}
       counterpartyBadge={copy.badge.freshAddress}
-      timestamp={delayed ? copy.stuck : rowTimestamp(item.ts)}
+      timestamp={delayed ? copy.stuck : rowTimestamp(item.ts, now)}
       amount={`-${usdFigure(withdrawalGroupAmount(group))}`}
       statusLabel={
         item.unsent ? withdrawalPhaseCopy.fundsUnsent : phaseLabel(worstWithdrawalPhase(group))
@@ -432,7 +442,7 @@ function GroupRow({ item }: { item: Of<"withdrawalGroup"> }) {
 }
 
 /** One upgrade: its batches and the deposits they bring, as one row until every one has arrived. */
-function UpgradeRow({ item }: { item: Of<"upgrade"> }) {
+function UpgradeRow({ item, now }: { item: Of<"upgrade">; now: number }) {
   const host = useActivityHost()
   const { run } = item
   const total = run.legs.length
@@ -447,7 +457,7 @@ function UpgradeRow({ item }: { item: Of<"upgrade"> }) {
             : fmt(copy.badge.transfers, { count: total })
           : fmt(copy.badge.arrivedOf, { arrived: run.arrived, total })
       }
-      timestamp={rowTimestamp(run.time)}
+      timestamp={rowTimestamp(run.time, now)}
       amount={
         value === undefined
           ? copy.amount.unknown
@@ -461,7 +471,7 @@ function UpgradeRow({ item }: { item: Of<"upgrade"> }) {
   )
 }
 
-function DepositRow({ item }: { item: Of<"deposit"> }) {
+function DepositRow({ item, now }: { item: Of<"deposit">; now: number }) {
   const host = useActivityHost()
   const { open, actions } = useRowBehavior(item)
   const { record, offer, subline, arriving, intent } = item
@@ -492,7 +502,7 @@ function DepositRow({ item }: { item: Of<"deposit"> }) {
           ? copy.stuck
           : subline
           ? processingReasonCopy[subline.reason].short
-          : rowTimestamp(item.ts)
+          : rowTimestamp(item.ts, now)
       }
       amount={
         arriving
@@ -529,12 +539,13 @@ function OldVersionWithdrawalRow({ item }: { item: Of<"oldVersionWithdrawal"> })
   const { open, actions } = useRowBehavior(item)
   const { page } = useSession()
   const { record } = item
+  const now = useStore(page.wallClock)
   return (
     <ActivityListRow
       counterparty={shortL1Addr(record.to)}
       counterpartyBadge={copy.badge.oldVersion}
       timestamp={
-        oldVersionRefundOffer(record, page.now()) ? copy.stuck : rowTimestamp(record.startTime)
+        oldVersionRefundOffer(record, now) ? copy.stuck : rowTimestamp(record.startTime, now)
       }
       amount={`-${usdFigure(formatUnits(withdrawalSent(record), DEFAULT_DECIMALS))}`}
       statusLabel={record.phase === "done" ? undefined : copy.status.releasing}
@@ -584,7 +595,7 @@ function EthereumAvatar() {
  * A bridge-in from another chain: what lands while it bridges, what it returns once it ends short.
  * One that pays someone else is a payment to them.
  */
-function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
+function BridgeInRow({ item, now }: { item: Of<"bridgeIn">; now: number }) {
   const host = useActivityHost()
   const { record, pays } = item
   const back = record.status !== "pending" && record.status !== "filled"
@@ -594,7 +605,7 @@ function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
       counterparty={
         pays ? fmt(copy.counterparty.tag, { tag: pays.payee }) : copy.counterparty.bridgeIn
       }
-      timestamp={rowTimestamp(record.startTime)}
+      timestamp={rowTimestamp(record.startTime, now)}
       amount={
         back
           ? tokenFigure(formatUnits(returned.amount, returned.decimals), returned.symbol)
@@ -619,14 +630,15 @@ function BridgeInRow({ item }: { item: Of<"bridgeIn"> }) {
 /** The rows a feed item draws. `compact`: an unpaid request as a plain row that opens its detail. */
 export function ActivityRow({ item, compact = false }: { item: FeedItem; compact?: boolean }) {
   const host = useActivityHost()
+  const today = useStore(useSession().page.wallClock, localDay)
   switch (item.kind) {
     case "request":
-      return <RequestRow item={item} compact={compact} />
+      return <RequestRow item={item} compact={compact} now={today} />
     case "paidLink":
       return (
         <ActivityListRow
           counterparty={copy.counterparty.requestLink}
-          timestamp={rowTimestamp(item.ts)}
+          timestamp={rowTimestamp(item.ts, today)}
           amount={requestAmountText(item.amount, "+", true)}
           statusLabel={copy.status.paid}
           avatarIcon="link"
@@ -636,19 +648,20 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
       )
     case "tx":
     case "link":
-      return <TxRow item={item} />
+      return <TxRow item={item} now={today} />
     case "upgrade":
-      return <UpgradeRow item={item} />
+      return <UpgradeRow item={item} now={today} />
     case "withdrawalGroup":
-      return <GroupRow item={item} />
+      return <GroupRow item={item} now={today} />
     case "withdrawal":
-      return <WithdrawalRow item={item} />
+      return <WithdrawalRow item={item} now={today} />
     case "move":
       return (
         <SavingsMoveRow
           move={item.move}
           state={item.state}
           perspective="main"
+          now={today}
           price={host.movePrice(item.move.holdingId)}
           into={host.movePrice(item.move.intoHoldingId)}
           eta={host.savingsEta(item.move, item.burn)}
@@ -656,13 +669,13 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
         />
       )
     case "deposit":
-      return <DepositRow item={item} />
+      return <DepositRow item={item} now={today} />
     case "tagPurchase":
       return (
         <ActivityListRow
           counterparty={copy.counterparty.tagPurchase}
           counterpartyBadge={fmt(copy.counterparty.tag, { tag: item.tag })}
-          timestamp={rowTimestamp(item.ts + 1)}
+          timestamp={rowTimestamp(item.ts + 1, today)}
           amount={`-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`}
           avatarIcon="at"
           onClick={() => host.open({ kind: "tag", address: depositDetailId(item) })}
@@ -675,7 +688,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
         <ActivityListRow
           counterparty={fmt(copy.counterparty.tag, { tag: entry.tag })}
           counterpartyBadge={copy.badge.registration}
-          timestamp={rowTimestamp(entry.ts)}
+          timestamp={rowTimestamp(entry.ts, today)}
           amount={entry.amount}
           statusLabel={copy.status.pending}
           avatarIcon="arrow-down-circle"
@@ -687,6 +700,6 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
     case "oldVersionWithdrawal":
       return <OldVersionWithdrawalRow item={item} />
     case "bridgeIn":
-      return <BridgeInRow item={item} />
+      return <BridgeInRow item={item} now={today} />
   }
 }

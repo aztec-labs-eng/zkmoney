@@ -2,12 +2,19 @@
 category: Navigation
 ---
 
-The one text link: a label in the medium weight and the primary text color, as "View all contacts" on Send, with no underline until a pointer rests on it. Every text link in the wallet uses it, whether it acts in place, such as "Scan QR code", or opens another page, such as "Which passkey managers work?".
+The one text link: a label in the medium weight and the primary text color, as "View all contacts"
+on Send, with no underline until a pointer rests on it. Every text link in the wallet uses it,
+whether it acts in place, such as "Scan QR code", or opens another page, such as "Which passkey
+managers work?".
 
-- `size` takes one of the standard font sizes, `12`, `13`, `14` or `16` (`--font-size-*`); it is 14 by default.
-- `leadingIcon` and `trailingIcon` put an icon before or after the label, at the label's size and color, as "‹ Savings" or "Scan QR code" with its scan mark.
-- `inline` sets it inside a sentence: it takes the sentence's own size and line height and drops its padding, as "Log in" in "Already have an account? Log in".
+- `size` takes one of the standard font sizes, `12`, `13`, `14` or `16` (`--font-size-*`); it is 14
+  by default.
+- `leadingIcon` and `trailingIcon` put an icon before or after the label, at the label's size and
+  color, as "‹ Savings" or "Scan QR code" with its scan mark.
+- `inline` sets it inside a sentence: it takes the sentence's own size and line height and drops its
+  padding, as "Log in" in "Already have an account? Log in".
 - `href` makes it a link that opens in a new tab; without it, it is a button that calls `onClick`.
 - `disabled` sets it in the secondary text color.
 
-A filled or outlined control is a button, not a text link: use `PillButton` or `PrimaryGradientButton`.
+A filled or outlined control is a button, not a text link: use `PillButton` or
+`PrimaryGradientButton`.

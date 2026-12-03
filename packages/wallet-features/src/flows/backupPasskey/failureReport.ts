@@ -18,7 +18,10 @@ export function failureId({ kind, step, error }: BackupFailure): string {
   return `${step ?? "state"}/${kind}/${name}${code}`
 }
 
-/** Sends the failure's id and the device to the bug reports; whether they took it. */
+/**
+ * Sends the failure's id, the device and the passkey snapshot of the attempt it ended to the bug
+ * reports, and none of the error's words; whether they took it.
+ */
 export const sendFailureReport = (
   errors: Pick<PlatformErrors, "send">,
   failure: BackupFailure,
@@ -27,4 +30,5 @@ export const sendFailureReport = (
     title: "Backup passkey add failed",
     message: failureId(failure),
     context: "backup-passkey",
+    passkeyError: failure.error,
   })

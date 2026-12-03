@@ -9,7 +9,10 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { AppMarks } from "../../parts/AppMarks/AppMarks"
@@ -21,7 +24,15 @@ import styles from "./PaymentsScreen.module.css"
 /** Every way to move funds, each leading into its existing flow. */
 export function PaymentsScreen() {
   const navigate = useNavigate()
-  const guard = useActionGuard(useSession(), useDemoMode().active())
+  const session = useSession()
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, useDemoMode().active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
   return (
     <div className={styles.page} data-testid="payments">

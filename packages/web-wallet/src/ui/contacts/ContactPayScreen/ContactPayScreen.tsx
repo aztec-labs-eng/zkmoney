@@ -1,76 +1,44 @@
 import { parseUnits } from "viem"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
+import { WalletError } from "@obsidion/core/errors"
 import { floorToCents, parseAmount } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
 import { Modal } from "../../parts/Modal"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
-import {
-  requestAmountBucket,
-  accountContacts,
-  exceedsBalance,
-  TxInFlightError,
-  type Contact,
-  WalletError,
-  NO_SERVICE,
-  serviceStatus,
-  amountBucket,
-} from "@obsidion/front-core"
+import { exceedsBalance, NO_SERVICE, serviceStatus } from "@obsidion/front-core"
 import { resolveAssetConstants } from "@obsidion/front-core/assets"
 import { useStore } from "@obsidion/front-core/react"
-import { isPasskeyCancelled } from "@obsidion/passkey-web"
 import { Icon } from "@obsidion/web-ds"
-import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, lapTimer, useAnalytics } from "../../../lib/analytics"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
-import { fireRequestOpened } from "@obsidion/wallet-features/flows/requestOpened"
+import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { PayModalChrome } from "../../parts/PayModalChrome"
 import { useBack, useProvingOutcome } from "../../parts/hooks"
-import { OperationHandOff } from "../../operations/OperationHandOff"
+import { useScreenFlow } from "../../parts/useScreenFlow"
+import { OperationHandOff } from "../../operations/OperationHandOff/OperationHandOff"
 import {
-  RecipientNotUpgradedError,
-  runContactPay,
-  type PayStage,
-} from "@obsidion/wallet-features/flows/contacts/contactPay"
-import { useRecipientUpgraded } from "@obsidion/wallet-features/flows/contacts/useRecipientUpgraded"
+  contactPayFlowDeps,
+  openContactPayFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactPayFlow"
+import {
+  contactPayBlocked,
+  contactPayChecking,
+  contactPayNotFound,
+  contactPaySavesPayee,
+  contactPayTarget,
+  contactPayUpgraded,
+  type ContactPayRouteState,
+} from "@obsidion/wallet-features/flows/contacts/contactPayTransition"
 import { recipientNotUpgradedCopy } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { useUserFlowActive } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { useActionVerdict } from "@obsidion/wallet-features/flows/useActionGate"
-import { findContactEntry } from "@obsidion/wallet-features/contacts/contactsView"
-import { lookUpUnsavedContact } from "@obsidion/wallet-features/flows/contacts/unsavedContact"
 import { PayAmountForm } from "../PayAmountForm"
 import { PayConfirmForm } from "../PayConfirmForm"
 import { PayWorking } from "../PayWorking"
 import { sendLimitError } from "@obsidion/wallet-features/limits/withdrawalLimit"
 import { useSession } from "../../../session/session"
+import { errorMessage } from "../../../errors/catalog"
 import copy from "@obsidion/wallet-features/contacts/ContactPayScreen/ContactPayScreen.copy"
 import { fmt } from "../../../lib/fmt"
-
-/** Router state: a fulfilling send carries the request (activity-row Send, or a decoded request
- *  link via its pay page); `from` marks entry from the contact detail, which stays as the backdrop
- *  and is popped back to on success instead of pushed again. Link requests add: `source:"link"`
- *  (no local row — the fulfilled signal must not require one), the packet's requester pin, and
- *  the note. amount 0 = any-amount link (starts on the amount phase). */
-interface PayScreenState {
-  request?: {
-    id: string
-    tag?: string
-    amount: number
-    source?: "link"
-    requesterPin?: string
-    note?: string
-    /** The pay page's path and hash, so the payer can switch to its Ethereum route. */
-    link?: string
-    /** From a standing `/pay/<tag>` page rather than a minted request. */
-    standing?: boolean
-  }
-  from?: "detail"
-  /** The person the page already loaded, so the flow opens without looking them up again. */
-  contact?: Contact
-  saved?: boolean
-}
-
-type Phase = "amount" | "confirm" | "working" | "sent"
 
 /** Send to / request from a contact as a modal over the page it was opened from: amount →
  *  confirm → progress, then straight into the contact chat. A fulfilling send (activity-row Send on an
@@ -85,10 +53,9 @@ export function ContactPayScreen({ mode }: { mode: "send" | "request" }) {
 }
 
 function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
-  const analytics = useAnalytics()
   const navigate = useNavigate()
   const { idOrTag } = useParams()
-  const routerState = useLocation().state as PayScreenState | null
+  const routerState = useLocation().state as ContactPayRouteState | null
   const request = routerState?.request
   const session = useSession()
   const walletBuilt = useStore(session.wallet, serviceStatus) === "ready"
@@ -97,67 +64,27 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const contracts = useStore(session.contractService, serviceStatus) === "ready"
   const allBuilt = walletBuilt && unlocked && tokenBuilt && contracts
   const balances = session.balances
-  const { identity } = session
   const balance = useStore(balances.view)
   const main = balance.main
 
-  const [entry, setEntry] = useState<Contact | null | undefined>(routerState?.contact)
-  const [phase, setPhase] = useState<Phase>(request && request.amount > 0 ? "confirm" : "amount")
   const [amount, setAmount] = useState(request && request.amount > 0 ? String(request.amount) : "")
   const [note, setNote] = useState(request?.note ?? "")
-  const [stage, setStage] = useState<PayStage>("resolving")
-  const [failedOnce, setFailedOnce] = useState(false)
-  const requestSource = request?.standing ? "pay_page" : request?.source ?? "contact"
-  // Cancel is honoured only before proving starts; the sponsored rail can't abort a proof.
-  const cancelled = useRef(false)
-  const left = useRef(false)
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (routerState?.contact) return
-    let current = true
-    accountContacts(session)
-      .all()
-      .then(async (entries) => {
-        const found = findContactEntry(entries, idOrTag ?? "")
-        const next =
-          found ??
-          (request
-            ? null
-            : await lookUpUnsavedContact(session, idOrTag ?? "", identity.get().value?.handle))
-        if (current) setEntry(next)
-      })
-      .catch((e) => {
-        console.warn(e)
-        if (current) setEntry(null)
-      })
-    return () => {
-      current = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 the request is fixed for this entry
-  }, [idOrTag])
-
-  // Funnel top: a fulfilling send is the payer opening a request; a plain send starts at the
-  // contact pick.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (request) {
-      fireRequestOpened(
-        session.page.platform.telemetry,
-        requestSource,
-        request.id,
-        requestAmountBucket(request.amount),
-        request.tag,
-      )
-    } else if (mode === "send") {
-      analytics.fireEvent("send_contact_selected")
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 mount-only funnel entry
-  }, [])
-
   const outcome = useProvingOutcome("send")
 
   const parsed = parseAmount(amount)
+  const flow = useScreenFlow({ amount, parsed, note, outcome, navigate }, (latest) =>
+    openContactPayFlow(
+      contactPayFlowDeps(
+        session,
+        { ...routerState, mode, idOrTag: idOrTag ?? "" },
+        resolveAssetConstants(session.network).DAI,
+      ),
+      latest,
+    ),
+  )
+  const s = useStore(flow.state)
+  const { entry, lookupFailure, phase, stage, refused } = s
+
   const validAmount = Number.isFinite(parsed) && parsed > 0
   const isSend = mode === "send"
   // Only a KNOWN shortfall blocks: a balance still loading reads 0 and would flag every amount.
@@ -168,165 +95,20 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
   const limitError = validAmount
     ? sendLimitError(parseUnits(amount, decimals), decimals)
     : undefined
-  const targetTag = entry?.tag ?? (isSend ? request?.tag : undefined)
-  // A recipient still on a retired rollup can't be paid or asked. Found before the amount is typed,
-  // their chat keeps the history and says why.
-  const upgraded = useRecipientUpgraded(session, targetTag)
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (upgraded !== false) return
-    if (routerState?.from === "detail") navigate(-1)
-    else navigate(`/contacts/${idOrTag}`, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943 leaves once, on the answer
-  }, [upgraded])
-  // Found at send time, from a fresh manifest the chat's cached read may not agree with: the sheet
-  // says why itself.
-  const [refused, setRefused] = useState(false)
+  const targetTag = contactPayTarget(s, flow.route)
+  const upgraded = contactPayUpgraded(s, flow.route)
   const railReady = useActionVerdict(session, "send", session.page.demo.active()) === "open"
   const ready = isSend ? railReady && allBuilt : tokenBuilt
   const busy = useUserFlowActive(useSession())
-  // Paying a request saves an unsaved payee; a sender the wallet added from a transfer is approved by
-  // paying their request.
-  const savesPayee = (routerState?.contact ? !routerState.saved : !entry) || !!entry?.autoAdded
+  const savesPayee = contactPaySavesPayee(s, flow.route)
   // Abandoning the flow: pop history so the close returns wherever the user came from.
   const back = useBack(entry ? `/contacts/${idOrTag}` : "/send")
-  // Finishing the flow: replace so the next back reaches the true origin, not the finished flow.
-  const finish = useCallback(() => {
-    if (routerState?.from === "detail") navigate(-1)
-    else navigate(entry ? `/contacts/${idOrTag}` : "/activity", { replace: true })
-  }, [navigate, routerState, entry, idOrTag])
 
-  // Past the hand-off the send outlives this screen: its operation's row reports the end.
-  const leave = () => {
-    left.current = true
-    outcome.finish()
-    finish()
-  }
+  if ((entry === undefined && !request && !lookupFailure) || upgraded === false) return null
 
-  // Brief success beat before the chat takes over; cleanup cancels it if the user leaves first.
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (phase !== "sent") return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1943
-    const timer = setTimeout(finish, 1500)
-    return () => clearTimeout(timer)
-  }, [phase, finish])
-
-  const toConfirm = () => {
-    // Plain sends only: a fulfilling send belongs to the request funnel, and letting it enter the
-    // contact-send funnel mid-way would fabricate step-2/3 conversions with no step 1.
-    if (isSend && !request) analytics.fireEvent("send_amount_confirmed")
-    setPhase("confirm")
-  }
-
-  // Range only — never the exact amount or tag.
-  const fireSendSubmitted = (props: { duration_ms: number } | { in_flight: true }) =>
-    analytics.fireEvent("send_submitted", {
-      ...props,
-      amount_bucket: amountBucket(BigInt(Math.floor(parsed)), 0),
-      // Lets the contact-send funnel exclude fulfilling sends (they enter via request_opened,
-      // not send_contact_selected) while volume counts keep every send.
-      fulfills_request: !!request,
-    })
-
-  const submit = async () => {
-    if (failedOnce) analytics.fireEvent("retry_clicked", { flow: isSend ? "send" : "request" })
-    if (isSend) outcome.start("resolving")
-    setPhase("working")
-    setStage("resolving")
-    const cancellation = new Error("Cancelled")
-    cancelled.current = false
-    const elapsed = lapTimer()
-    try {
-      const tag = targetTag
-      // Behind WalletGate, which already applied the stricter onboarded-identity read.
-      const senderTag = identity.get().value?.handle
-      // The confirm CTA gates on `ready`, so the wallet, account and services are present here.
-      if (!tag || !senderTag || !allBuilt) throw new WalletError("contact.unavailable")
-      const result = await runContactPay(
-        isSend
-          ? {
-              mode: "send",
-              session,
-              tag,
-              senderTag,
-              amountDisplay: amount,
-              note: note.trim() || undefined,
-              request,
-              saveUnsavedRequester: savesPayee,
-              walletAsset: resolveAssetConstants(session.network).DAI,
-            }
-          : {
-              mode: "request",
-              session,
-              tag,
-              senderTag,
-              amountDisplay: amount,
-              note: note.trim() || undefined,
-            },
-        (s) => {
-          // Only here. `submitting` lands after the send has mined, and cancelling there would
-          // leave the row pending and skip the request it fulfilled.
-          if (s === "proving" && cancelled.current) throw cancellation
-          outcome.updateStage(s)
-          setStage(s)
-        },
-      )
-      outcome.finish()
-      // sendToContact waits for the mine, so duration spans confirm → mine; the per-phase
-      // split rides tx_timing (flow "send").
-      if (result.txHash) {
-        fireSendSubmitted({ duration_ms: elapsed() })
-        if (request) {
-          analytics.fireEvent("request_paid", {
-            source: requestSource,
-            amount_bucket: requestAmountBucket(parsed),
-          })
-        }
-      }
-      if (!isSend) {
-        analytics.fireEvent("request_created", {
-          source: "contact",
-          amount_bucket: requestAmountBucket(parsed),
-        })
-      }
-      if (!isSend) setPhase("sent")
-    } catch (e) {
-      if (e === cancellation || isPasskeyCancelled(e)) {
-        outcome.cancel()
-        setPhase("confirm")
-        return
-      }
-      // Reached the node, outcome unknown: the chain settles the operation. No error modal — there is
-      // no error to report yet.
-      if (e instanceof TxInFlightError) {
-        outcome.finish()
-        fireSendSubmitted({ in_flight: true })
-        return
-      }
-      outcome.finish()
-      // Nothing was sent and nothing failed: the sheet shows the hint.
-      if (e instanceof RecipientNotUpgradedError) {
-        setRefused(true)
-        setPhase("confirm")
-        return
-      }
-      analytics.fireEvent("action_failed", {
-        action: isSend ? "contact:send" : "contact:request",
-        code: failureCode(e),
-      })
-      if (left.current) return
-      showReportableError(e, isSend ? "contact:send" : "contact:request")
-      setFailedOnce(true)
-      setPhase("confirm")
-    }
-  }
-
-  if ((entry === undefined && !request) || upgraded === false) return null
-
-  const notFound = entry === null && !request
-  const checking = upgraded === undefined
-  const blocked = notFound || checking || refused
+  const notFound = contactPayNotFound(s, flow.route)
+  const checking = contactPayChecking(s, flow.route)
+  const blocked = contactPayBlocked(s, flow.route)
   const handle = targetTag ?? (entry ? entry.tag ?? entry.name : "")
   // Paying a request or a pay page.
   const paying = isSend && !!request
@@ -346,14 +128,8 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
         </div>
       ) : phase === "working" && isSend ? (
         <OperationHandOff
-          onLeave={leave}
-          onCancel={
-            stage === "resolving"
-              ? () => {
-                  cancelled.current = true
-                }
-              : undefined
-          }
+          onLeave={flow.leave}
+          onCancel={stage === "resolving" ? flow.cancel : undefined}
         />
       ) : phase === "working" ? (
         <PayWorking beat="preparing" label={copy.sendingRequest} warn={false} />
@@ -364,12 +140,15 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
             subtitle={paying ? `@${handle}` : fmt(copy.tag, { handle })}
             name={handle}
             onClose={back}
-            onBack={phase === "confirm" && !request ? () => setPhase("amount") : undefined}
+            onBack={phase === "confirm" && !request ? flow.toAmount : undefined}
           />
-          {/* Requests hard-fail without a live XMTP leader; surface the state before submit. */}
+          {/* A request fails while messaging can't start; surface the state before submit. */}
           {!isSend && <MessagingBanner />}
 
           {notFound && <div className="ww-pay__handle">{copy.notFound}</div>}
+          {lookupFailure && (
+            <div className="ww-pay__handle">{errorMessage(new WalletError(lookupFailure))}</div>
+          )}
           {checking && <div className="ww-pay__handle">{fmt(copy.checking, { handle })}</div>}
           {refused && <p className="ww-pay__hint">{recipientNotUpgradedCopy.payHint(handle)}</p>}
 
@@ -386,7 +165,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               validAmount={validAmount}
               onAmount={setAmount}
               onNote={setNote}
-              onContinue={toConfirm}
+              onContinue={flow.toConfirm}
               submitLabel={paying ? fmt(copy.payTag, { handle }) : undefined}
             />
           )}
@@ -403,7 +182,7 @@ function ContactPayFlow({ mode }: { mode: "send" | "request" }) {
               limitError={limitError}
               isSend={isSend}
               payee={paying ? { tag: handle, savesContact: savesPayee } : undefined}
-              onConfirm={submit}
+              onConfirm={flow.submit}
             />
           )}
           {!blocked && phase === "confirm" && request?.source === "link" && request.link && (

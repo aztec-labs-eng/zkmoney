@@ -18,6 +18,7 @@ import type {
   NotificationSources,
   NotificationState,
   PaylinkRecord,
+  PreviousMove,
   Paylinks,
   ReadonlyStore,
   PendingRegistrationRecord,
@@ -122,6 +123,7 @@ export function notificationSources(
   registrationRecords: ReadonlyStore<RecordSet<PendingRegistrationRecord>>,
   operations: Pick<Operations, "ended" | "running">,
   previousAccount: ReadonlyStore<string | undefined>,
+  previousMove: ReadonlyStore<PreviousMove | undefined | "unread">,
 ): ReadonlyStore<NotificationSources> {
   return derived(
     [
@@ -133,11 +135,24 @@ export function notificationSources(
       operations.running,
       waitsOver(milestones, BELL_AFTER),
       previousAccount,
+      previousMove,
     ] as const,
-    (feed, rows, registrations, identity, ended, running, started, previousAccount) => ({
+    (
+      feed,
+      rows,
+      registrations,
+      identity,
+      ended,
+      running,
+      started,
+      previousAccount,
+      previousMove,
+    ) => ({
       rows: rows.records,
       links: rows.links,
       oldVersionWithdrawals: feed.oldVersionWithdrawals,
+      rotations: feed.rotations,
+      ...(previousMove !== "unread" && { previousMove }),
       deposits: feed.deposits,
       withdrawals: feed.withdrawals,
       bridgeIns: feed.bridgeIns,
@@ -154,6 +169,7 @@ export function notificationSources(
         running: running.filter(
           (op) => op.state !== "sent" || flowCopy(op.flow).outcome !== "record",
         ),
+        records: feed.operations.records,
       },
       loaded:
         rows.loaded &&
@@ -163,6 +179,8 @@ export function notificationSources(
         feed.withdrawals.hydrated &&
         feed.bridgeIns.hydrated &&
         feed.upgrades.loaded &&
+        (feed.rotations !== "unread" || feed.rotationsFailed === true) &&
+        previousMove !== "unread" &&
         registrations.loaded &&
         !registrations.failed &&
         identity.loaded &&

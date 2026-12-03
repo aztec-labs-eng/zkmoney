@@ -1,7 +1,10 @@
 import { useRef, type ReactNode } from "react"
 import { GradientSpinner, Icon, PrimaryGradientButton } from "@obsidion/web-ds"
 import type { PaylinkSignupQuote } from "@obsidion/wallet-features/paylink/paylinkSignupQuote"
-import { OperationHandOff, type OperationHandOffHandle } from "../../operations/OperationHandOff"
+import {
+  OperationHandOff,
+  type OperationHandOffHandle,
+} from "../../operations/OperationHandOff/OperationHandOff"
 import { OnboardingCard } from "../OnboardingCard"
 import { ticketAmountFigure } from "./GoldenTicketHead"
 import { PaylinkSignupRows } from "./PaylinkSignupRows/PaylinkSignupRows"
@@ -96,6 +99,7 @@ export function ClaimReviewStep({
           </p>
         )}
       </div>
+      {/* While the claim runs here, its hand-off below is the one loader. */}
       {busy ? null : settled ? (
         <div className="ww-invite-spinner" role="status">
           <GradientSpinner />

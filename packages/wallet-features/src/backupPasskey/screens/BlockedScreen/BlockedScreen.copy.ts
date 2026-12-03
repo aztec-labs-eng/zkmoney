@@ -28,6 +28,11 @@ export default {
     },
     action: "Review",
   },
+  upgrade: {
+    label: "Finish your upgrade first",
+    detail: "You can add a backup once it's done.",
+    action: "Upgrade",
+  },
   migration: {
     label: "Finish your upgrade",
     detail: "Some of your money is still on your old account.",

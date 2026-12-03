@@ -18,6 +18,7 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton, TextLink } from "@obsidion/web-ds"
+import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { useStore } from "@obsidion/front-core/react"
 import {
   STORED_ADDRESS_MISMATCH,
@@ -36,7 +37,8 @@ import {
   type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
-import { showReportableError } from "../../errors/errorModal"
+import { useReport } from "../../errors/errorModal"
+import { useAnalytics } from "../../lib/analytics"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
 import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
@@ -160,7 +162,7 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
       title: "This browser can't see it",
       detail:
         posture === "phone"
-          ? "If your password manager shows it, open zk.money in your phone's default browser."
+          ? "If your password manager shows it, open zk.money in your default browser."
           : "Go back and choose Show passkeys, then pick the phone that holds it.",
     },
     {
@@ -181,10 +183,6 @@ function reportableCause(error: RouteRefusal): Error {
   return reported
 }
 
-/** A phone can take over a creation that this computer's route refused. */
-const phoneInReach = (error: RouteRefusal): boolean =>
-  error.route === "this-device" && error.reach !== "no-hybrid"
-
 /**
  * Apple Passwords was the pick, so another manager on this computer is the less likely way on: the
  * phone is the card's bright action.
@@ -197,7 +195,8 @@ export const leadsWithPhone = (error: RouteRefusal): boolean =>
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
  * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
- * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
+ * way out is the phone's browser adds it; `escapePath` names the page to open. Every refusal ends
+ * with a report link, whose report carries the passkey snapshot of the attempt the refusal ended.
  * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
  * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
  */
@@ -229,7 +228,25 @@ export function PasskeyRefusal({
   testId?: string
   retryTestId?: string
 }) {
+  const report = useReport()
+  const { tracker } = useAnalytics().passkeys
   const row = refusalFor(error, verdict)
+  const reportLink = (
+    <TextLink
+      inline
+      className="ww-escape__report"
+      testId="passkey-report"
+      onClick={() =>
+        report(reportableCause(error), reportContext, {
+          title: `Passkey refused: ${error.name}`,
+          // Taken as the modal opens, so the capability reads had the sheet's time to answer.
+          diagnostics: tracker.diagnostics(error),
+        })
+      }
+    >
+      Report this issue
+    </TextLink>
+  )
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
   const lead = phoneLeads
@@ -262,18 +279,7 @@ export function PasskeyRefusal({
           telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
-        <TextLink
-          inline
-          className="ww-escape__report"
-          testId="passkey-report"
-          onClick={() =>
-            showReportableError(reportableCause(error), reportContext, {
-              title: `Passkey refused: ${error.name}`,
-            })
-          }
-        >
-          Report this issue
-        </TextLink>
+        {reportLink}
       </div>
     )
   }
@@ -346,6 +352,7 @@ export function PasskeyRefusal({
       )}
       {phoneExit}
       {exits}
+      {reportLink}
     </div>
   )
 }

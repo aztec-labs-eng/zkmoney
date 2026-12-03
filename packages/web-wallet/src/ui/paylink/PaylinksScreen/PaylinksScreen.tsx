@@ -7,6 +7,9 @@ import {
   PillButton,
   type TransactionRowAction,
 } from "@obsidion/web-ds"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
+import { useSession } from "../../../session/session"
 import { fmt } from "../../../lib/fmt"
 import {
   ActivityDetailHost,
@@ -39,6 +42,7 @@ function Paylinks() {
   const navigate = useNavigate()
   const host = useActivityHost()
   const compact = useCompactLayout()
+  const now = useStore(useSession().page.wallClock)
   const { feed } = host
   const links = feed.items.filter(isOutstandingLink) as RowItem[]
 
@@ -62,7 +66,7 @@ function Paylinks() {
       {feed.hydrated && links.length > 0 && (
         <div className={styles.list} aria-label={copy.label}>
           {links.map((item) => (
-            <PaylinkEntry key={item.id} item={item} host={host} phone={compact} />
+            <PaylinkEntry key={item.id} item={item} host={host} phone={compact} now={now} />
           ))}
         </div>
       )}
@@ -75,6 +79,7 @@ export function PaylinkEntry({
   item,
   host,
   phone,
+  now,
 }: {
   item: RowItem
   host: Pick<
@@ -83,8 +88,10 @@ export function PaylinkEntry({
   >
   /** The phone layout, which the compact width takes too: the actions sit under the row. */
   phone: boolean
+  /** The Page's clock, which dates the row. */
+  now: number
 }) {
-  const row = rowView(item)
+  const row = rowView(item, localDay(now))
   const actions: TransactionRowAction[] = [
     ...(row.creatorAction
       ? [
@@ -110,7 +117,7 @@ export function PaylinkEntry({
       title={entryCopy.title.paylink}
       subtitle={fmt(entryCopy.withTime, {
         status: row.statusLabel ?? "",
-        time: rowTimestamp(item.ts),
+        time: rowTimestamp(item.ts, now),
       })}
       amount={row.amount.replace(/^[+-]/, "")}
       icon="link"

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useStore } from "@obsidion/front-core/react"
-import type { ContactRow as ContactRowData } from "@obsidion/front-core"
+import { UNREAD, type ContactRow as ContactRowData } from "@obsidion/front-core"
 import { useContactDirectory } from "../../../session/contacts"
 import { normalizeTag } from "@obsidion/front-core"
 import {
@@ -16,8 +16,8 @@ import {
 } from "@obsidion/web-ds"
 import { filterContacts } from "@obsidion/wallet-features/contacts/contactsView"
 import { PaylinkInfoModal } from "../../paylink/PaylinkInfoModal"
-import { voucherAvailable } from "@obsidion/wallet-features/flows/paylink/sponsoredPaylink"
 import { usePaylinkDeps } from "@obsidion/wallet-features/flows/paylink/usePaylinkDeps"
+import { selectNewLinkVoucher } from "@obsidion/wallet-features/paylink/newLinkVoucher"
 import { StableCopy } from "../../parts/StableCopy"
 import { holdOrder, recentPeople } from "@obsidion/wallet-features/contacts/recentPeople"
 import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
@@ -36,7 +36,7 @@ export function SendScreen() {
   const back = useBack("/")
   const { contacts, hydrated, failed } = useContactDirectory()
   const session = useSession()
-  const { contactActivity, device, identity } = session
+  const { contactActivity, device, identity, voucherAvailable } = session
   const sources = useStore(contactActivity)
   const ownTag = useStore(identity, (s) => s.value?.handle)
   const [query, setQuery] = useState("")
@@ -62,18 +62,8 @@ export function SendScreen() {
   const [info, setInfo] = useState<"first-use" | "explain">()
   const newLink = () => navigate("/links/new")
   const deps = usePaylinkDeps(session)
-  // Undefined while the allowance read is in flight.
-  const [voucher, setVoucher] = useState<boolean>()
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    setVoucher(undefined)
-    if (!deps) return
-    let stale = false
-    void voucherAvailable(deps).then((ok) => !stale && setVoucher(ok))
-    return () => {
-      stale = true
-    }
-  }, [deps])
+  // Undefined while this visit's allowance read is in flight.
+  const voucher = useStore(deps ? voucherAvailable : UNREAD, selectNewLinkVoucher)
 
   // An Ethereum contact opens its page; everyone else, a typed @tag included, opens Send to them.
   const person = (id: string, tag: string, name: string | undefined, l1 = false) => {

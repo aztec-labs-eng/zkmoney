@@ -224,7 +224,6 @@ jobs:
       - name: Check deploy configuration presence
         if: inputs.web_wallet && !startsWith(inputs.target, 'playground/')
         env:
-          V_ADMISSION: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
           S_NODE: ${{ secrets.WEB_WALLET_NODE_URL }}
           S_L1: ${{ secrets.WEB_WALLET_L1_RPC_URL }}
         run: |
@@ -234,10 +233,6 @@ jobs:
             [ -n "${!var}" ] || missing="$missing $name"
           done
           [ -z "$missing" ] || { echo "::error::unset for this environment:$missing"; exit 1; }
-          [ "$V_ADMISSION" = true ] || {
-            echo "::error::WEB_WALLET_ADMISSION_GATE must be true for a canonical wallet deploy"
-            exit 1
-          }
 
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -250,9 +245,12 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: .github/scripts/init-oxide-submodule.sh
 
+      # On main this job writes the store of the self-hosted runners. A deploy from another ref reads
+      # main's store.
       - uses: ./.github/actions/setup-pnpm
         with:
           install: "false"
+          save-store: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: ./.github/actions/setup-aztec
         with:
@@ -342,13 +340,12 @@ jobs:
           VITE_REGISTRATION_ASK_DEPOSIT_TOTAL: ${{ vars.WEB_WALLET_REGISTRATION_ASK_DEPOSIT_TOTAL }}
           VITE_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL:
             ${{ vars.WEB_WALLET_REGISTRATION_EARNED_ASK_DEPOSIT_TOTAL }}
-          VITE_GOOGLE_CLIENT_ID: ${{ vars.WEB_WALLET_GOOGLE_CLIENT_ID }}
           # Optional; "true" shows the add-a-backup-passkey entry in settings.
           VITE_BACKUP_PASSKEY_SETTINGS: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SETTINGS }}
+          # Optional; "true" offers a backup passkey at sign-up.
+          VITE_BACKUP_PASSKEY_SIGNUP: ${{ vars.WEB_WALLET_BACKUP_PASSKEY_SIGNUP }}
           # Optional; "true" mints short links on the network's zk.money apex.
           VITE_ZK_MONEY_LINK_HOST: ${{ vars.WEB_WALLET_ZK_MONEY_LINK_HOST }}
-          # Named deployments resolve their own registration mode in the build wrapper.
-          VITE_ADMISSION_GATE: ${{ vars.WEB_WALLET_ADMISSION_GATE }}
           # What assert_bundle_baked.sh looks for in the built bundle.
           WEB_WALLET_NODE_URL: ${{ secrets.WEB_WALLET_NODE_URL }}
           WEB_WALLET_L1_RPC_URL: ${{ secrets.WEB_WALLET_L1_RPC_URL }}

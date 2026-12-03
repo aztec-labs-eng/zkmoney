@@ -258,52 +258,52 @@
       "token": "0x1111111111111111111111111111111111111111",
       "create": true,
       "beforePortal": "0x0000000000000000000000000000000000000000",
-      "intents": [
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x1111111111111111111111111111111111111111"
+            ]
+          }
+        }
+      },
+      "previous": null,
+      "factories": [
         [
-          1,
+          "0x6666666666666666666666666666666666666666",
           "1",
           "2"
         ]
-      ],
-      "checks": {
-        "deposit": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x1111111111111111111111111111111111111111"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "registration": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x1111111111111111111111111111111111111111"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "add_passkey": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x1111111111111111111111111111111111111111"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        }
-      },
-      "write": true
+      ]
     },
     "row1abcdef0": {
       "table": "main",
@@ -311,52 +311,52 @@
       "token": "0x2222222222222222222222222222222222222222",
       "create": true,
       "beforePortal": "0x0000000000000000000000000000000000000000",
-      "intents": [
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x2222222222222222222222222222222222222222"
+            ]
+          }
+        }
+      },
+      "previous": "row0abcdef0",
+      "factories": [
         [
-          1,
+          "0x6666666666666666666666666666666666666666",
           "1",
           "2"
         ]
-      ],
-      "checks": {
-        "deposit": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x2222222222222222222222222222222222222222"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "registration": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x2222222222222222222222222222222222222222"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "add_passkey": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x2222222222222222222222222222222222222222"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        }
-      },
-      "write": true
+      ]
     },
     "row2abcdef0": {
       "table": "main",
@@ -364,72 +364,86 @@
       "token": "0x3333333333333333333333333333333333333333",
       "create": true,
       "beforePortal": "0x0000000000000000000000000000000000000000",
-      "intents": [
+      "checks": {
+        "deposit": {
+          "written": true,
+          "factory": "0x6666666666666666666666666666666666666666",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        },
+        "registration": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        },
+        "add_passkey": {
+          "written": false,
+          "factory": "0x0000000000000000000000000000000000000000",
+          "beneficiaryFee": "1",
+          "sweepTip": "2",
+          "before": {
+            "error": "ForwardingTable__TokenNotListed",
+            "args": [
+              "0x3333333333333333333333333333333333333333"
+            ]
+          }
+        }
+      },
+      "previous": "row1abcdef0",
+      "factories": [
         [
-          1,
+          "0x6666666666666666666666666666666666666666",
           "1",
           "2"
         ]
-      ],
-      "checks": {
-        "deposit": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x3333333333333333333333333333333333333333"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "registration": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x3333333333333333333333333333333333333333"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        },
-        "add_passkey": {
-          "listed": true,
-          "read": true,
-          "before": {
-            "error": "ForwardingTable__TokenNotListed",
-            "args": [
-              "0x3333333333333333333333333333333333333333"
-            ]
-          },
-          "beneficiaryFee": "1",
-          "sweepTip": "2"
-        }
-      },
-      "write": true
+      ]
     }
   },
   "nameCores": {
     "main": {
       "mixer": "oxide/v6-prod/nc-v6",
-      "owner": "0x9999999999999999999999999999999999999999",
       "accounts": "main",
       "forwardingTable": "main",
+      "lastForwardingRow": "row2abcdef0",
       "feeTokenBridge": "dai",
       "feeTokenAddress": "0x1111111111111111111111111111111111111111",
       "feeTokenCodeHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
-      "sipaFactoryGeneration": 0,
+      "depositSIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "depositSIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "registrationSIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "registrationSIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "addPasskeySIPAFactoryCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "addPasskeySIPAFactoryImplementationCodeHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
       "registrationMin": "1",
       "registrationFee": "1",
-      "initialBeneficiary": "0x2222222222222222222222222222222222222222",
+      "registrationFactories": {
+        "current": {
+          "factory": null,
+          "allowed": true,
+          "previous": null
+        },
+        "f44444444444": {
+          "factory": "0x4444444444444444444444444444444444444444",
+          "allowed": true,
+          "previous": "current"
+        }
+      },
+      "lastRegistrationFactory": "f44444444444",
       "previousRegistrationController": null,
-      "previousResolver": null,
-      "previousDepositSIPA": null,
-      "previousRegistrationSIPA": null,
-      "previousAddPasskeySIPA": null
+      "previousResolver": null
     }
   },
   "nameRows": {
@@ -455,14 +469,28 @@
       ],
       "sweepGasCeilings": {
         "deposit": {
-          "intent": 0,
+          "type": "deposit",
           "gas": "278000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
         },
         "registration": {
-          "intent": 1,
+          "type": "registration",
           "gas": "855000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
         }
       }
     },
@@ -488,14 +516,28 @@
       ],
       "sweepGasCeilings": {
         "deposit": {
-          "intent": 0,
+          "type": "deposit",
           "gas": "278000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
         },
         "registration": {
-          "intent": 1,
+          "type": "registration",
           "gas": "855000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
         }
       }
     },
@@ -521,14 +563,28 @@
       ],
       "sweepGasCeilings": {
         "deposit": {
-          "intent": 0,
+          "type": "deposit",
           "gas": "278000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
         },
         "registration": {
-          "intent": 1,
+          "type": "registration",
           "gas": "855000",
-          "previous": "0"
+          "previous": [
+            false,
+            "0"
+          ]
+        },
+        "addpasskey": {
+          "type": "add_passkey",
+          "gas": "820000",
+          "previous": [
+            false,
+            "0"
+          ]
         }
       }
     }
@@ -673,6 +729,21 @@
       "skyWithdrawalExecutorSubsidyCodeHash": "0x7777777777777777777777777777777777777777777777777777777777777777",
       "skyEscrowFactoryCodeHash": "0x8888888888888888888888888888888888888888888888888888888888888888",
       "skyEscrowFactoryImplementationCodeHash": "0x9999999999999999999999999999999999999999999999999999999999999999"
+    }
+  },
+  "feePoolFeatures": {
+    "feepool": {
+      "mixer": "oxide/v6-prod/fea-fee-pool",
+      "rollup": "0x4444444444444444444444444444444444444444",
+      "fundedFpcBeneficiary": "0x8888888888888888888888888888888888888888888888888888888888888888",
+      "feeAssetAddress": "0x1212121212121212121212121212121212121212",
+      "feeAssetCodeHash": "0x1212121212121212121212121212121212121212121212121212121212121212",
+      "minFundableBalance": "100000000000000000000",
+      "amountPerPeriod": "1000000000000000000000",
+      "period": "86400",
+      "idleTimeout": "31536000",
+      "activeUntil": "1798329600",
+      "reserve": "100000000000000000000000"
     }
   }
 }

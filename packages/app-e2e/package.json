@@ -7,6 +7,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:e2e": "vitest run",
+    "test:e2e:light": "vitest run -c vitest.light.config.ts",
     "test:migration": "vitest run --config vitest.migration.config.ts"
   },
   "devDependencies": {
@@ -22,6 +23,7 @@
     "@obsidion/contracts": "workspace:*",
     "@obsidion/core": "workspace:*",
     "@obsidion/l1-contracts": "workspace:*",
+    "@obsidion/l1-sim": "workspace:*",
     "@obsidion/lint-config": "workspace:*",
     "@obsidion/migration-lib": "workspace:*",
     "@obsidion/oxide-build": "workspace:*",
@@ -29,6 +31,7 @@
     "@obsidion/resolver-lib": "workspace:*",
     "@obsidion/resolver-proof": "workspace:*",
     "@obsidion/resolver-service": "workspace:*",
+    "@obsidion/sdk": "workspace:*",
     "@oxide/deploy-lib": "workspace:*",
     "@oxide/end-to-end": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",

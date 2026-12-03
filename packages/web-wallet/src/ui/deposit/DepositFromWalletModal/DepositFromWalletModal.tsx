@@ -90,9 +90,8 @@ export function receivedAmount(sent: string, fee: string, decimals: number): str
 
 /** What a stopped send says, in the sheet's words. */
 function noteText(note: FundNote, network: string): string {
-  if ("code" in note) return errorMessage(new WalletError(note.code))
   if ("switchFailed" in note) return fmt(copy.progress.switchFailed, { network })
-  return note.error.message
+  return errorMessage(new WalletError(note.code))
 }
 
 /**
@@ -201,7 +200,7 @@ export function DepositFromWalletModal({
   // MAX sticks: the amount follows the balance and fee until it is edited.
   const [maxed, setMaxed] = useState(false)
   const [aboutLimits, setAboutLimits] = useState(false)
-  const { copied, copy: copyText } = useCopy()
+  const { copied, copy: copyText } = useCopy(page)
   // Desktop launcher: no wallet extension in its profile, the transfer is approved in the default
   // browser, so there is no connected account to screen or to check a balance against.
   const bridgeMode = isDesktopL1SubmitActive()
@@ -214,7 +213,7 @@ export function DepositFromWalletModal({
         l1Wallet: page.l1Wallet,
         platform: page.platform,
         walletPrompt: page.walletPrompt,
-        pace: page.pace,
+        seconds: page.seconds,
         now: page.now,
         chainId: config.l1ChainId,
         fundDeposit: session.fundDeposit,
@@ -230,7 +229,7 @@ export function DepositFromWalletModal({
   const account = phase === "depositing" && s.sendingFrom !== undefined ? s.sendingFrom : l1.account
   // Read through the app's own L1 node, so the wallet's current chain does not matter.
   const balance = useL1TokenBalance(session, { account, token: token.address })
-  const { verdict, cleared, rescreen } = useScreenedAddress(account, "deposit")
+  const { verdict, cleared, rescreen } = useScreenedAddress(account)
   const stalled = useWalletPromptStall(phase === "depositing" && stage === "sending")
 
   // A fixed amount was checked where it was set; otherwise at least one whole coin.
@@ -524,6 +523,7 @@ export function DepositFromWalletModal({
           />
           {account && !cleared && (
             <ScreeningNotice
+              flow="deposit"
               verdict={verdict}
               checkingCopy={copy.checkingWallet}
               blockedFallback={copy.walletBlocked}

@@ -16,7 +16,11 @@ import {
 } from "@obsidion/web-ds"
 import { selectHome, selectRequests } from "@obsidion/front-core"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
@@ -68,7 +72,14 @@ export function WalletScreen() {
 function Wallet() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const { database, device, identity, page } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const balance = useStore(session.balances.view)
@@ -106,7 +117,8 @@ function Wallet() {
     !frozen &&
     !oldHoldings.pending &&
     oldHoldings.total === 0n
-  const openDeposit = () => guard("deposit", () => navigate("/deposit"))
+  const toDeposit = useOpenDeposit()
+  const openDeposit = () => guard("deposit", () => toDeposit())
 
   if (claimPending)
     return (

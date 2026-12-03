@@ -81,12 +81,11 @@ export const WALLET_USAGE_EVENTS: ReadonlySet<string> = new Set([
   "backup_passkey_sign_in",
   // A saved backup rotation the wallet cannot read: only what it tells of funds.
   "backup_rotation_unreadable",
-  // The backup passkey funnel: the card, the sheet, the add and its payment, the rotation's
+  // The backup passkey funnel: the sheet, the add and its payment, the rotation's
   // phases, failures and exits, and the funds found at the account's earlier address.
-  "backup_nudge_shown",
-  "backup_nudge_exit",
   "backup_sheet_opened",
   "backup_add_tapped",
+  "backup_add_checked",
   "backup_intro_answered",
   "backup_place_chosen",
   "backup_pay_submitted",
@@ -131,6 +130,8 @@ const PASSKEY_PROVIDERS = [
   "proton_pass",
   "samsung_pass",
   "yubikey",
+  "ledger",
+  "trezor",
   "not_reported",
   "other",
   "unknown",
@@ -287,6 +288,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     // A Savings move's burn, from the Move sheet.
     "savings:move",
     "unlock_access",
+    // A restarted signup's pick of the backup passkey its first run added.
+    "use_existing_backup",
     // Opening the upgrade dialog.
     "upgrade:open",
     // Process manually on an old-version withdrawal no relayer sent.
@@ -327,7 +330,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   attention: enumOf("stranded", "route", "corrupt", "move"),
   // migration_started: the batch approvals the upgrade asks for.
   batches: INT,
-  // backup_add_tapped / backup_block_action: what holds a blocked backup back.
+  // backup_add_checked / backup_block_action: what holds a blocked backup back.
   block: enumOf(
     "first_passkey",
     "registered",
@@ -335,13 +338,14 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "savings",
     "withdrawal",
     "link",
+    "upgrade",
     "migration",
     "balance",
     "pieces",
     "synced",
     "uses",
   ),
-  // backup_add_tapped: how many things hold a blocked backup back.
+  // backup_add_checked: how many things hold a blocked backup back.
   blocks: enumOf("1", "2", "3+"),
   cached: BOOL,
   // node_identity_unverified: the L1 read that yielded no identity (sdk PortalIdentityCall).
@@ -375,9 +379,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   code: enumOf(
     "tag_taken",
     "tag_mismatch",
-    "signin_cancelled",
-    "signin_timeout",
-    "popup_blocked",
     "wallet_locked",
     "wallet_not_ready",
     "passkey_no_key_material",
@@ -456,7 +457,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "account",
     "ethereum",
     // backup_place_chosen / backup_passkey_add: where the backup passkey is saved; `none` is an
-    // add with no picker.
+    // add with no picker, `existing` a backup the account already has, picked again.
     "phone",
     "phone-or-key",
     "key",
@@ -464,6 +465,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "proton",
     "computer",
     "none",
+    "existing",
   ),
   // campaign_in_app_exit and campaign_phone_help_exit: the control tapped on the card. `update_link`
   // is the Play Store link on the in-app card's update line. `try_anyway` is accepted for cached old
@@ -476,9 +478,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "try_again",
     "phone_link",
     "security_key",
-    // backup_nudge_exit: the backup card's controls.
-    "open",
-    "not_now",
     // backup_failure_answered: the failure sheet's controls.
     "retry",
     "phone",
@@ -487,6 +486,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "keys",
     "check",
     "report",
+    "close",
   ),
   // With hardware_concurrency: the device class proving depends on.
   cross_origin_isolated: BOOL,
@@ -499,9 +499,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   device_bound: BOOL,
   duration_ms: INT,
   deposit_intent: BOOL,
-  email_locked: BOOL,
   enclave_ms: INT,
-  // backup_add_tapped: the backup screen the add was tapped on.
+  // backup_add_checked: what a tap of the add found: ready, or the sheet that holds it.
   entry: enumOf("ready", "blocked", "low_balance", "unavailable", "first_passkey", "unreadable"),
   // backup_intro_answered: the most the add takes from paying, once read.
   eta: enumOf("<5m", "<15m", "<30m", ">=30m"),
@@ -573,13 +572,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "network",
     "check",
     "error",
-    // backup_nudge_*: which backup card.
-    "one_key",
-    "one_device",
-    "resume",
-    "adding",
-    "finish",
-    "move_funds",
     // backup_step_failed: why the step failed.
     "declined",
     "refused",
@@ -605,7 +597,7 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   // profile_rollup_skew: the portal's rollup version.
   l1_version: INT,
   l1_wait_ms: INT,
-  // backup_add_tapped: the open payment links when the add was tapped.
+  // backup_add_checked: on a ready add, the open paylinks it takes back.
   links: enumOf("0", "1", "2+"),
   // withdraw_opened: the withdraw screen opened (`picker` only when it shows on its own).
   method: enumOf("picker", "existing", "fresh", "etherfi"),
@@ -705,6 +697,11 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "key-no-prf",
     "unverified",
     "other-credential",
+    "same-manager",
+    // A refused pick of a backup passkey the account already has also carries
+    // EXISTING_BACKUP_REFUSAL_KINDS: no-prf and unverified above, and these.
+    "sign-up",
+    "other-account",
   ),
   // The deposit funnel events of a registration deposit, which the deposit funnel leaves out.
   registration: BOOL,
@@ -785,8 +782,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
   ),
   // backup_pay_submitted: the speed picked.
   speed: enumOf("standard", "faster"),
-  // admission_checked: which surface ran the verify; backup_nudge_*: where the card showed.
-  surface: enumOf("gate", "enter", "onboarding", "home", "settings"),
+  // admission_checked: which surface ran the verify.
+  surface: enumOf("gate", "enter", "onboarding"),
   stage: enumOf(
     // Proving flows (signing-in/proving-jwt are the email-claim legs).
     "building",
@@ -846,8 +843,6 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "finish",
   ),
   sync_ms: INT,
-  // backup_nudge_* with kind=one_key: the balance step, in USD, that showed the card.
-  threshold: enumOf("100", "1k", "10k", "100k+"),
   // paylink_visitor_chose: whether the network offered to pay the visitor's registration.
   ticket: BOOL,
   time_to_claim: enumOf("<1h", "<1d", "<1w", ">=1w", "out_of_order"),
@@ -912,17 +907,19 @@ export function sanitizeForwardedProps(
 }
 
 // Envelope grammars. The analytics id is a crypto.randomUUID() — anything else (including a 0x
-// address, which is hex too) forwards as "anonymous". The app version forwards only when it is in
-// the exact FORWARDED_APP_VERSIONS allowlist; platform is the closed client set.
+// address, which is hex too) forwards as "anonymous". The app version forwards only when it has a
+// declared version's shape (FORWARDED_APP_VERSION); platform is the closed client set.
 export const FORWARDED_DISTINCT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+/** The mobile app's wallet page, on each phone platform. */
+export const APP_PLATFORMS: ReadonlySet<string> = new Set(["ios", "android"])
+
 const FORWARDED_PLATFORMS: ReadonlySet<string> = new Set([
   "web",
   "web-signup",
   "marketing-web",
   "campaign-web",
-  "ios",
-  "android",
+  ...APP_PLATFORMS,
 ])
 
 export function forwardedDistinctId(sessionId: string | undefined): string {
@@ -930,17 +927,25 @@ export function forwardedDistinctId(sessionId: string | undefined): string {
 }
 
 /**
- * Exact allowlist of exported build identities (shared with the paylink forwarder): the values
- * our clients actually declare. Any other value — including the baked 40-hex commit SHA — drops:
- * shape rules can't tell a SHA from an unprefixed address, and even a truncated pass-through is a
- * chunked-exfiltration channel (five 8-hex events reassemble an address under one analytics id).
- * Build identity for deployed SHAs lives in Postgres only. Extend this set when a client ships a
- * new declared version.
+ * Exported build identities (shared with the paylink forwarder): `dev`, the campaign's `1`, and a
+ * semver release such as the mobile app's `0.0.1`, so a new release needs no change here. Any
+ * other value, including the baked 40-hex commit SHA, drops: shape rules can't tell a SHA from an
+ * unprefixed address, and a hex pass-through, even truncated, is a chunked-exfiltration channel
+ * (five 8-hex events reassemble an address under one analytics id). A release is digits only:
+ * three numbers and an optional alpha, beta or rc number, each of at most four digits, so no
+ * address or SHA fits that shape. Its at most 16 chosen digits are more than one forwarded int prop
+ * holds (below FORWARDED_INT_MAX, 13 digits), but a consented event can already carry every int
+ * prop in FORWARDED_PROPS, so a release gives a client no new kind of room. Build identity for
+ * deployed SHAs lives in Postgres only. The mobile app declares its release with its build number
+ * as build metadata (`0.0.1+202611271002`): the release forwards, and the build number stays in
+ * Postgres.
  */
-export const FORWARDED_APP_VERSIONS: ReadonlySet<string> = new Set(["dev", "1"])
+export const FORWARDED_APP_VERSION =
+  /^(?:dev|1|(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-(?:alpha|beta|rc)\.\d{1,4})?)(?:\+\d{1,16})?)$/
 
 export function forwardedAppVersion(appVersion: string | undefined): string | undefined {
-  return appVersion && FORWARDED_APP_VERSIONS.has(appVersion) ? appVersion : undefined
+  const match = appVersion?.match(FORWARDED_APP_VERSION)
+  return match ? match[1] ?? match[0] : undefined
 }
 
 export function forwardedEnvelope(
@@ -974,8 +979,9 @@ export function viewerGeo(header: string | undefined): Record<string, string> {
 }
 
 /**
- * The envelope the wallet's consent-gated `fireEvent` sends. The API cannot see consent; the
- * wallet enforces it, and any client can send this shape.
+ * The envelope the wallet's consent-gated `fireEvent` sends, from the web wallet or the mobile
+ * app's wallet page. The API cannot see consent; the wallet enforces it, and any client can send
+ * this shape.
  */
 export function isConsentedWalletEvent(row: {
   event: string
@@ -985,7 +991,8 @@ export function isConsentedWalletEvent(row: {
 }): boolean {
   return (
     WALLET_USAGE_EVENTS.has(row.event) &&
-    row.platform === "web" &&
+    row.platform !== null &&
+    (row.platform === "web" || APP_PLATFORMS.has(row.platform)) &&
     row.session_id !== null &&
     FORWARDED_DISTINCT_ID.test(row.session_id) &&
     row.app_version !== null &&
@@ -1049,6 +1056,7 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
     provider: PASSKEY_PROVIDERS,
     credential_created: ["yes", "no"],
     backup_eligible: ["yes", "no", "unknown"],
+    reported_rk: ["yes", "no", "absent"],
     route: ["same_device", "phone_qr", "security_key", "unknown"],
     prompts: ["0", "1", "2+"],
     attempt: ["1", "2", "3+"],
@@ -1103,14 +1111,25 @@ export const PASSKEY_CEREMONY_ENUM_PROPS: ReadonlyMap<string, ReadonlySet<string
       "backup",
       "other",
     ],
+    prf_requested: ["none", "first", "both"],
+    prf_first: ["yes", "no"],
+    prf_second: ["yes", "no"],
   }).map(([key, values]) => [key, new Set(values)] as const),
 )
 
-/** `passkey_ceremony` props that carry a whole major version in 1–999. */
-export const PASSKEY_CEREMONY_MAJOR_PROPS: ReadonlySet<string> = new Set([
-  "os_major",
-  "browser_major",
-])
+/**
+ * `passkey_ceremony` props that carry a whole number, with its inclusive range: a major or minor
+ * version, the page's touch points, or a PRF result's length in bytes.
+ */
+export const PASSKEY_CEREMONY_INTEGER_PROPS: ReadonlyMap<string, readonly [number, number]> =
+  new Map([
+    ["os_major", [1, 999]],
+    ["os_minor", [0, 999]],
+    ["browser_major", [1, 999]],
+    ["max_touch_points", [0, 255]],
+    ["prf_first_len", [0, 255]],
+    ["prf_second_len", [0, 255]],
+  ])
 
 const PASSKEY_PLATFORMS: ReadonlySet<string> = new Set(["web", "web-signup", "campaign-web"])
 /** The wallet front that carries no identifier: its build version is stored and never exported. */
@@ -1149,14 +1168,9 @@ export function projectPasskeyProps(
     if (key === "flow" && platform !== "web") continue
     if (typeof value === "string" && PASSKEY_CEREMONY_ENUM_PROPS.get(key)?.has(value)) {
       payload[key] = value
-    } else if (
-      PASSKEY_CEREMONY_MAJOR_PROPS.has(key) &&
-      typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 1 &&
-      value <= 999
-    ) {
-      payload[key] = value
+    } else if (typeof value === "number" && Number.isInteger(value)) {
+      const range = PASSKEY_CEREMONY_INTEGER_PROPS.get(key)
+      if (range && value >= range[0] && value <= range[1]) payload[key] = value
     }
   }
   return payload
@@ -1279,7 +1293,9 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
     registration_deposit_swept: { duration_ms: INT },
     onboarding_tag_custody: { duration_ms: INT },
     onboarding_tag_claimed: { custody_to_confirmed_ms: INT, duration_ms: INT },
-    onboarding_completed: { total_duration_ms: INT, named: BOOL, ...ATTRIBUTION },
+    // `resumed`: the account's passkey was not made on this signup screen, as when a pending
+    // registration or a ticket signup from an earlier visit completes.
+    onboarding_completed: { total_duration_ms: INT, named: BOOL, resumed: BOOL, ...ATTRIBUTION },
     registration_lapsed: { phase: enumOf("awaiting_deposit", "funded", "none") },
     tag_change_opened: {},
     tag_change_route_chosen: { route: enumOf("pay", "invite", "past_user") },
@@ -1345,6 +1361,16 @@ export const ONBOARDING_EVENT_PROPS: ReadonlyMap<
   }),
 )
 
+/**
+ * The fronts whose onboarding rows keep their platform: the wallet's signup front, and the mobile
+ * app's wallet page on iOS and Android. Each keeps its build version in Postgres; only the app's
+ * listed release also reaches PostHog.
+ */
+export const ONBOARDING_PLATFORMS: ReadonlySet<string> = new Set([
+  PASSKEY_SIGNUP_PLATFORM,
+  ...APP_PLATFORMS,
+])
+
 const OnboardingEventSchema = EventSchema.extend({
   session_id: z.unknown().optional(),
   platform: z.unknown().optional(),
@@ -1360,10 +1386,13 @@ export function projectOnboardingProps(
 
 /**
  * The only form in which an onboarding event is stored: vocabulary props, no session id and no
- * user agent whatever the envelope claims, the signup platform or none, and its build version.
+ * user agent whatever the envelope claims, an onboarding platform or none, and its build version.
  */
 export function projectOnboardingEvent(body: z.infer<typeof OnboardingEventSchema>): StoredEvent {
-  const platform = body.platform === PASSKEY_SIGNUP_PLATFORM ? PASSKEY_SIGNUP_PLATFORM : null
+  const platform =
+    typeof body.platform === "string" && ONBOARDING_PLATFORMS.has(body.platform)
+      ? body.platform
+      : null
   const version =
     platform !== null &&
     typeof body.app_version === "string" &&

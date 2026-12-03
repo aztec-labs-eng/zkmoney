@@ -37,7 +37,6 @@ export {
   type StatusBadgeProps,
   type StatusBadgeStyle,
 } from "./components/StatusPill"
-export { AlertBadge, type AlertBadgeProps } from "./components/AlertBadge"
 export {
   TransactionKindChip,
   type TransactionKind,
@@ -162,7 +161,6 @@ export {
   type ChecklistRowProps,
   type KeyStatusRowProps,
 } from "./components/StatusRows"
-export { NudgeCard, type NudgeCardProps } from "./components/NudgeCard"
 export { BREAKPOINTS, atOrBelow, type Breakpoint } from "./tokens"
 
 // ---- Contacts (New UI 3.0) ----
@@ -313,3 +311,9 @@ export {
   type StackedBarSeries,
 } from "./components/StackedBarChart"
 export { StepperField, type StepperFieldProps } from "./components/StepperField"
+export {
+  ProtectionCard,
+  ProtectionLevelText,
+  type ProtectionCardProps,
+  type ProtectionLevel,
+} from "./components/ProtectionCard"

@@ -67,7 +67,7 @@ variable "autoscale" {
 }
 
 variable "is_critical" {
-  description = "True = pin all replicas to FARGATE (no Spot). False = base on FARGATE, scale on FARGATE_SPOT. Set true for the bridge-relayer; the rest can default false."
+  description = "True = pin all replicas to FARGATE (no Spot). False = base on FARGATE, scale on FARGATE_SPOT. Set true for account-service; the rest can default false."
   type        = bool
   default     = false
 }

@@ -10,8 +10,8 @@ import {
   createContacts,
   createRequests,
   memoryStore,
-  TagValidationError,
   TransferEventScanner,
+  WalletError,
   createTransfers,
   memoryBackend,
   openDatabase,
@@ -93,6 +93,7 @@ function scannerOver(
   events: ScannedTransferEvent[],
 ): TransferEventScanner {
   return new TransferEventScanner({
+    now: () => Date.now(),
     source: {
       headBlock: async () => 10,
       listIncoming: async () => events,
@@ -325,7 +326,7 @@ describe("createTagForwardResolver", () => {
     expect(await notFound.resolveL2("ghost", "aztec-dev")).toBeNull()
 
     const invalid = createTagForwardResolver(async () => {
-      throw new TagValidationError("bad tag")
+      throw new WalletError("name.invalid", "bad tag")
     })
     expect(await invalid.resolveL2("BAD!", "aztec-dev")).toBeNull()
   })

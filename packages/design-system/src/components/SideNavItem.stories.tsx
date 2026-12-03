@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite"
-import { AlertBadge, SideNavItem } from "@obsidion/web-ds"
+import { CountBadge, SideNavItem } from "@obsidion/web-ds"
 
 const meta = {
   title: "Navigation/SideNavItem",
@@ -46,6 +46,6 @@ export const WithBadge: Story = {
   args: {
     icon: "history-line",
     label: "Activity",
-    badge: <AlertBadge label="Needs attention" />,
+    badge: <CountBadge count={1} label="1 needs attention" />,
   },
 }

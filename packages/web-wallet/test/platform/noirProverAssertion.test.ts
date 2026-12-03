@@ -53,6 +53,7 @@ describe("proveNoirCircuit on a failed assert", () => {
   it("throws the circuit's message and keeps acvm's error as the cause", async () => {
     const err = (await proveNoirCircuit(circuit, outsideThePair, "golden-ticket", {
       wasm: initNoirWasm,
+      now: () => 0,
     }).catch((e: unknown) => e)) as Error & { cause?: { rawAssertionPayload?: unknown } }
     expect(err).toBeInstanceOf(Error)
     expect(err.message).toBe("escrow class is not a paylink")

@@ -1,6 +1,10 @@
 // @vitest-environment node
+import type { HoldingPrice } from "@obsidion/front-core"
 import type { SpendShape } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
+import copy from "@obsidion/wallet-features/operations/operation.copy"
+import moveCopy from "@obsidion/wallet-features/backupPasskey/screens/MoveFundsScreen/MoveFundsScreen.copy"
+import { fmt } from "../../../src/lib/fmt"
 import { fakeReads } from "../../support/fakeReads"
 import { holdingsOf } from "../../support/holdings"
 
@@ -11,11 +15,13 @@ const caps: Record<string, bigint> = { "0xmainportal": 2n * DAI, "0xsavingsporta
 const h = vi.hoisted(() => ({
   holdings: undefined as unknown,
   shapes: {} as Record<string, unknown>,
+  price: undefined as unknown,
 }))
 
-const { backupMoveTokens, moveCap, moveCount, readMoveBalances } = await import(
+const { backupMoveTokens, moveCap, moveValue, readMoveBalances } = await import(
   "@obsidion/wallet-features/flows/backupPasskey/backupMoveTokens"
 )
+const { moveSummary } = await import("@obsidion/wallet-features/flows/backupPasskey/fundingFigures")
 
 const reads = fakeReads({
   feeTokenBridgeTuple: async () => MAIN,
@@ -26,6 +32,10 @@ const reads = fakeReads({
     return bridge
   },
   txAmountCap: async (portal: string) => caps[portal],
+  holdingPrice: async () => {
+    if (!h.price) throw new Error("price unread")
+    return h.price
+  },
 }) as never
 
 /** A balance held in `notes`, none of it in deposits. */
@@ -54,8 +64,8 @@ describe("moveCap", () => {
   })
 })
 
-describe("readMoveBalances and moveCount", () => {
-  it("reads every moved balance under its own cap, and counts the sends they take", async () => {
+describe("readMoveBalances", () => {
+  it("reads every moved balance under its own cap", async () => {
     h.holdings = Promise.resolve(holdingsOf(SAVINGS))
     h.shapes = { "0xmain": shape(3n * DAI), "0xsavings": shape(10n * DAI) }
     const balances = await readMoveBalances(reads, async (token) => h.shapes[token] as SpendShape)
@@ -63,8 +73,48 @@ describe("readMoveBalances and moveCount", () => {
       { token: "0xmain", shape: shape(3n * DAI), cap: 2n * DAI },
       { token: "0xsavings", shape: shape(10n * DAI), cap: 7n * DAI },
     ])
-    // Two sends of Main's 3 under a cap of 2, and two of Savings' 10 under a cap of 7.
-    expect(moveCount(balances)).toBe(4)
-    expect(moveCount(balances.slice(0, 1))).toBe(2)
+  })
+})
+
+describe("moveValue", () => {
+  /** A 1.07 share price. */
+  const price: HoldingPrice = {
+    sharePrice: (107n * DAI) / 100n,
+    shareDecimals: 18,
+    shareSymbol: "sUSDS",
+    assetDecimals: 18,
+    assetSymbol: "USDS",
+    readAt: 0,
+  }
+
+  it("is Main Account's amount, and a holding's shares at the holding's price", async () => {
+    h.holdings = Promise.resolve(holdingsOf(SAVINGS))
+    h.price = price
+    expect(await moveValue(reads, "0xMAIN", 25n * DAI)).toBe(25n * DAI)
+    expect(await moveValue(reads, "0xsavings", 100n * DAI)).toBe(107n * DAI)
+  })
+
+  it.each([
+    ["whose price does not read", SAVINGS, undefined],
+    ["no holding of the deployment issues", { l2Token: "0xother" }, price],
+  ])("is nothing for shares %s", async (_, held, read) => {
+    h.holdings = Promise.resolve(holdingsOf(held))
+    h.price = read
+    expect(await moveValue(reads, "0xsavings", 100n * DAI)).toBeUndefined()
+  })
+})
+
+describe("moveSummary", () => {
+  it("names a send by its dollars, and names Savings in their place when a share price does not read", () => {
+    expect(moveSummary(107n * DAI)).toBe(fmt(copy.moves.toNewAccount, { amount: "$107.00" }))
+    expect(moveSummary(undefined, "fromPreviousAccount")).toBe(
+      fmt(copy.moves.fromPreviousAccount, { amount: moveCopy.savings }),
+    )
+  })
+
+  it("drops the cents' fraction, as the Savings balance does", () => {
+    expect(moveSummary((25_999n * DAI) / 1000n)).toBe(
+      fmt(copy.moves.toNewAccount, { amount: "$25.99" }),
+    )
   })
 })

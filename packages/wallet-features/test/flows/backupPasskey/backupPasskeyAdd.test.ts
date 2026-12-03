@@ -6,8 +6,20 @@ import {
   memoryBackend,
   openDatabase,
   openMasterKey,
+  pubkeyToR1KeyArg,
+  recoverySecret,
+  sealMasterKey,
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
+import {
+  backupPointerEntry,
+  decodeBackupPointer,
+  deriveMskFromPrfOutput,
+  openRecoveryPayload,
+  recoveryEntryFromHex,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
 import {
@@ -44,7 +56,9 @@ const creation = (): BackupKeyCreation => ({
  * An add over an in-memory store whose creation hands over `creation` and reports the attempt once
  * its save settles, as the front's does.
  */
-function makeAddDeps(opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend } = {}) {
+function makeAddDeps(
+  opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBackend; upgradeUnfinished?: boolean } = {},
+) {
   const backend = opts.backend ?? memoryBackend()
   const store = createBackupRotations({ db: openDatabase(backend) })
   const handed: BackupKeyCreation[] = []
@@ -67,7 +81,9 @@ function makeAddDeps(opts: { seal?: BackupAddDeps["seal"]; backend?: MemoryBacke
     },
     passkey: { base64Url },
     store,
-    ...(opts.seal ? { seal: opts.seal } : {}),
+    upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
+    seal: opts.seal ?? sealMasterKey,
+    sealPointer: backupPointerEntry,
     now: () => ++now,
     attemptId: () => "attempt-1",
   }
@@ -96,6 +112,23 @@ describe("starting a backup add", () => {
     expect(outcomes).toEqual(["succeeded"])
   })
 
+  it("seals a recovery pointer to the envelope under the backup's sign-in candidate, kept across a reload", async () => {
+    const { deps, backend } = makeAddDeps()
+    const record = await startBackupAdd(deps)
+    const reloaded = await createBackupRotations({ db: openDatabase(backend) }).get(OWNER)
+    const pointer = recoveryEntryFromHex(reloaded!.backup.pointer!)
+    const key = await recoveryKey(
+      RecoveryEntryKind.BackupPointer,
+      recoverySecret(deriveMskFromPrfOutput(PRF)),
+    )
+    expect(pointer.tag.equals(key.tag)).toBe(true)
+    expect(decodeBackupPointer(openRecoveryPayload(key, pointer.payload)!)).toEqual({
+      account: OWNER,
+      envelope: `0x${record.backup.envelopeHex}`,
+      key: pubkeyToR1KeyArg(record.backup.pubkeyHex),
+    })
+  })
+
   it("refuses a second attempt while one is saved, and leaves the saved one as it is", async () => {
     const { deps, store } = makeAddDeps()
     const first = await startBackupAdd(deps)
@@ -109,17 +142,33 @@ describe("starting a backup add", () => {
     expect(kept?.backup.credentialId).toBe(first.backup.credentialId)
   })
 
-  it("an add ended while the store was being read saves nothing", async () => {
+  it("refuses to start while an upgrade run has yet to finish, before any prompt", async () => {
+    const { deps, store, outcomes } = makeAddDeps({ upgradeUnfinished: true })
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      code: "backupPasskey.upgradeUnfinished",
+    })
+    expect(outcomes).toEqual([])
+    expect(await store.get(OWNER)).toBeNull()
+  })
+
+  it("an add ended before its insert writes nothing", async () => {
     const abort = new AbortController()
     const { deps, store, backend } = makeAddDeps()
     await loadRecords(store.view)
-    const get = backend.get
-    backend.get = async (key) => {
+    const read = deps.masterKey
+    deps.masterKey = () => {
       abort.abort()
-      return get(key)
+      return read()
+    }
+    let writes = 0
+    const apply = backend.apply
+    backend.apply = async (ops) => {
+      writes++
+      return apply(ops)
     }
     await expect(startBackupAdd(deps, abort.signal)).rejects.toThrow()
-    backend.get = get
+    backend.apply = apply
+    expect(writes).toBe(0)
     expect(await store.get(OWNER)).toBeNull()
   })
 

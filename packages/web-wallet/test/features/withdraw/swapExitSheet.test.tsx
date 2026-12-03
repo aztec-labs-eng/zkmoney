@@ -2,6 +2,7 @@
  * The swap exit sheet a stuck or unswappable swap withdrawal opens: which exits it offers on which
  * grounds, what each promises, and what it says when one lands.
  */
+import { testErrors } from "../../support/errors"
 import { createPace } from "@obsidion/core/cadence"
 import React, { act } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -29,7 +30,6 @@ const h = vi.hoisted(() => ({
   recoverSwapWithdrawal: vi.fn(),
   recoverMove: vi.fn(),
   runMove: vi.fn(),
-  showReportableError: vi.fn(),
 }))
 
 vi.mock("../../../src/session/useL1Wallet", () => ({
@@ -49,12 +49,6 @@ vi.mock("../../../../wallet-features/src/flows/withdraw/swapRecovery", async (im
   executeSwapWithdrawal: h.executeSwapWithdrawal,
   recoverSwapWithdrawal: h.recoverSwapWithdrawal,
 }))
-vi.mock("../../../src/lib/analytics", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../src/lib/analytics")>()),
-  failureCode: () => "x",
-  lapTimer: () => () => 0,
-}))
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: h.showReportableError }))
 // The DS drags in liquid-glass optics jsdom can't render; this test is about the sheet's content.
 vi.mock("@obsidion/web-ds", () => ({
   TextLink: ({
@@ -233,7 +227,7 @@ describe("SwapExitModal", () => {
     })
 
     it("offers a way back after 30 seconds at the wallet prompt, and swallows a late rejection", async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
       try {
         const held = {} as { reject: (e: unknown) => void }
         h.executeSwapWithdrawal.mockImplementationOnce(
@@ -244,7 +238,8 @@ describe("SwapExitModal", () => {
         )
         await act(async () => button(/^Run swap now$/)!.click())
         expect(container.textContent).toContain("Approve the swap in your wallet")
-        await act(async () => vi.advanceTimersByTime(30_000))
+        // The page's clock ticks whole seconds, so the note shows 30 to 31 s into the wait.
+        await act(async () => vi.advanceTimersByTime(31_000))
         const note = container.querySelector<HTMLElement>('[data-testid="wallet-prompt-stall"]')!
         expect(note.textContent).toContain("Still waiting for your wallet.")
         await act(async () => note.querySelector("button")!.click())
@@ -255,7 +250,7 @@ describe("SwapExitModal", () => {
           "Your wallet still has the previous request open. Approve or reject it there first.",
         )
         await act(async () => held.reject(new Error("wallet closed")))
-        expect(h.showReportableError).not.toHaveBeenCalled()
+        expect(testErrors().report).not.toHaveBeenCalled()
         expect(button(/^Run swap now$/)!.disabled).toBe(false)
       } finally {
         vi.useRealTimers()
@@ -402,7 +397,7 @@ describe("SwapExitModal", () => {
     it("surfaces a failed recovery and returns to the form", async () => {
       h.recoverSwapWithdrawal.mockRejectedValueOnce(new Error("reverted"))
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).toHaveBeenCalledWith(
+      expect(testErrors().report).toHaveBeenCalledWith(
         expect.any(Error),
         "withdrawal:recovery",
         expect.objectContaining({ title: "Recovery failed" }),
@@ -415,7 +410,7 @@ describe("SwapExitModal", () => {
         Object.assign(new Error("closed"), { name: "NotAllowedError" }),
       )
       await act(async () => button(/^Recover DAI to/)!.click())
-      expect(h.showReportableError).not.toHaveBeenCalled()
+      expect(testErrors().report).not.toHaveBeenCalled()
       expect(button(/^Recover DAI to/)).toBeTruthy()
     })
   })

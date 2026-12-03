@@ -108,6 +108,7 @@ export function claimHarness(session: Session, tag = "demo") {
       env: ENV,
       masterSecret: new Fr(123n),
       l2Address: L2,
+      now: Date.now,
       accountService: { signDomain: h.sign },
       beneficiary: OWNER,
       scheduleFee: async () => 0n,
@@ -120,6 +121,7 @@ export function claimHarness(session: Session, tag = "demo") {
           verification: 50_000n,
           callBase: 85_000n,
           callPerWord: 30_000n,
+          batchCall: 20_000n,
         }),
         // The account has no code yet, so consent signs with the bootstrap key.
         getCode: async () => undefined,
@@ -134,6 +136,7 @@ export function claimHarness(session: Session, tag = "demo") {
       }),
       r1Key: { qx: HASH, qy: HASH },
       credentialId: "Y3JlZC1pZC0wMDE",
+      passkeyFacts: () => undefined,
       registrations: session.registrations,
       onStage,
     }),

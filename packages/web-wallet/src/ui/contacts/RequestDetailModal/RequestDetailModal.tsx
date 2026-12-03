@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react"
 import type { PaymentRequest } from "@obsidion/front-core"
+import { WalletError } from "@obsidion/core/errors"
+import { useStore } from "@obsidion/front-core/react"
+import { localDay } from "@obsidion/wallet-features/dateLabels"
 import {
   ConfirmationSheetDetailRow,
   GradientInitialAvatar,
@@ -8,18 +10,21 @@ import {
   PrimaryGradientButton,
 } from "@obsidion/web-ds"
 import cancelArt from "../../../assets/contacts/cancel-request.webp"
-import { showReportableError } from "../../../errors/errorModal"
-import { failureCode, useAnalytics } from "../../../lib/analytics"
 import { l2TxUrl } from "../../../lib/explorer"
 import { rowTimestamp, shortAddr, usdBalance } from "../../parts/format"
 import { Modal } from "../../parts/Modal"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
-import { cancelRequestById } from "@obsidion/wallet-features/flows/contacts/requestActions"
+import {
+  openRequestDetailFlow,
+  requestDetailFlowDeps,
+} from "@obsidion/wallet-features/flows/contacts/requestDetailFlow"
 import type { RemindState } from "@obsidion/wallet-features/contacts/remind"
 import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import styles from "./RequestDetailModal.module.css"
 import copy from "@obsidion/wallet-features/contacts/RequestDetailModal/RequestDetailModal.copy"
 import { fmt } from "../../../lib/fmt"
+import { errorMessage } from "../../../errors/catalog"
 
 const STATUS_VIEW: Record<
   PaymentRequest["status"],
@@ -99,70 +104,36 @@ export function RequestDetailModal({
   onRemind?: () => void
   onClose: () => void
 }) {
-  const analytics = useAnalytics()
-  const [row, setRow] = useState<PaymentRequest>()
-  const [step, setStep] = useState<"detail" | "confirm" | "cancelled">(initialStep)
-  const [busy, setBusy] = useState(false)
   const session = useSession()
-  const { requests } = session
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    let open = true
-    // Loads once per open — the modal owns the row for its lifetime.
-    requests.all().then(
-      (rows) => {
-        if (!open) return
-        const found = rows.find((r) => r.id === requestId)
-        if (found) setRow(found)
-        else onClose()
-      },
-      () => open && onClose(),
+  const flow = useScreenFlow({ onClose }, (latest) =>
+    openRequestDetailFlow(requestDetailFlowDeps(session, requestId, initialStep), latest),
+  )
+  const { row, failure, step, busy } = useStore(flow.state)
+  const today = useStore(session.page.wallClock, localDay)
+
+  if (!row) {
+    if (!failure) return null
+    return (
+      <Modal variant="create" label={copy.title} onClose={onClose}>
+        <div className="ww-create-modal__body">
+          <div className={styles.cancelConfirm}>
+            <span className={styles.cancelConfirmTitle}>{copy.title}</span>
+            <span>{errorMessage(new WalletError(failure))}</span>
+          </div>
+        </div>
+      </Modal>
     )
-    return () => {
-      open = false
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- ZKM-1943
-  }, [requestId])
-
-  // eslint-disable-next-line local/effect-hook -- ZKM-1943
-  useEffect(() => {
-    if (step !== "cancelled") return
-    // eslint-disable-next-line local/timer-in-view -- ZKM-1943
-    const t = setTimeout(onClose, 1600)
-    return () => clearTimeout(t)
-  }, [step, onClose])
-
-  const cancel = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      if (await cancelRequestById(session, requestId)) {
-        setStep("cancelled")
-        return
-      }
-      // Lost the race to a terminal status: show what the row became.
-      const fresh = (await requests.all()).find((r) => r.id === requestId)
-      if (fresh) setRow(fresh)
-      else onClose()
-      setStep("detail")
-    } catch (cause) {
-      analytics.fireEvent("action_failed", {
-        action: "contact:request-cancel",
-        code: failureCode(cause),
-      })
-      showReportableError(cause, "contact:request-cancel")
-    } finally {
-      setBusy(false)
-    }
   }
-
-  if (!row) return null
 
   if (step === "cancelled") return <RequestCancelledModal />
 
   if (step === "confirm") {
     return (
-      <CancelRequestConfirmModal busy={busy} onConfirm={() => void cancel()} onClose={onClose} />
+      <CancelRequestConfirmModal
+        busy={busy}
+        onConfirm={() => void flow.cancel()}
+        onClose={onClose}
+      />
     )
   }
 
@@ -192,7 +163,10 @@ export function RequestDetailModal({
             value={usdBalance(String(row.amount))}
           />
           {row.note && <ConfirmationSheetDetailRow label={copy.rows.note} value={row.note} />}
-          <ConfirmationSheetDetailRow label={copy.rows.date} value={rowTimestamp(row.createdAt)} />
+          <ConfirmationSheetDetailRow
+            label={copy.rows.date}
+            value={rowTimestamp(row.createdAt, today)}
+          />
           <ConfirmationSheetDetailRow
             label={copy.rows.hash}
             value={
@@ -231,7 +205,7 @@ export function RequestDetailModal({
             <PrimaryGradientButton
               title={copy.cancel.action}
               buttonStyle="secondary"
-              onClick={() => setStep("confirm")}
+              onClick={flow.confirm}
             />
             <PrimaryGradientButton
               title={remindCopy[remind]}
@@ -245,7 +219,7 @@ export function RequestDetailModal({
           <button
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.dangerBtn}`}
-            onClick={() => setStep("confirm")}
+            onClick={flow.confirm}
           >
             {copy.cancel.action}
           </button>

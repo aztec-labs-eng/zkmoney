@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import type { ContactRow as DirectoryRow } from "@obsidion/front-core"
-import { useContactDirectory } from "../../../session/contacts"
+import { useStore } from "@obsidion/front-core/react"
+import { contactBook, useContactDirectory } from "../../../session/contacts"
 import {
   EmptyState,
   FilterChips,
@@ -21,9 +22,13 @@ import { useWalletPrivacy } from "@obsidion/wallet-features/flows/useWalletPriva
 import type { WalletPrivacy } from "@obsidion/wallet-features/walletPrivacy"
 import { useSavedL1Wallets } from "../../../session/savedL1Wallets"
 import { shownContactName, shownContactTag } from "@obsidion/wallet-features/contacts/contactsView"
-import { useNotUpgradedTags } from "@obsidion/wallet-features/flows/contacts/useNotUpgradedTags"
+import {
+  contactListFlowDeps,
+  openContactListFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactListFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
-import { MessagingBanner } from "../../../platform/xmtp/MessagingBanner"
+import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
@@ -90,13 +95,10 @@ export function ContactsScreen() {
   const session = useSession()
   const [filter, setFilter] = useState<ContactFilter>("all")
   const rated = useWalletPrivacy(session, useSavedL1Wallets(ALL_WALLETS))
-  const notUpgraded = useNotUpgradedTags(
-    session,
-    useMemo(
-      () => contacts.filter((c) => c.addressKind === "aztec-l2").map((c) => c.tag),
-      [contacts],
-    ),
+  const list = useScreenFlow({}, () =>
+    openContactListFlow(contactListFlowDeps(session, contactBook(session))),
   )
+  const notUpgraded = useStore(list.state, (s) => s.notUpgraded)
   const shown = useMemo(() => filterByKind(contacts, filter), [contacts, filter])
 
   return (

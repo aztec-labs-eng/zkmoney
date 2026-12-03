@@ -7,7 +7,7 @@ import { Fr } from "@aztec-labs/aztec.js/fields"
 import { EthAddress } from "@aztec-labs/foundation/eth-address"
 import { keccak256 } from "@aztec-labs/foundation/crypto/keccak"
 import { OxidePortalAbi } from "@oxide/l1-contracts/artifacts.js"
-import { computeSIPAAddress } from "@obsidion/l1-contracts/sipa_address.js"
+import { computeIntentSIPAAddress } from "@obsidion/l1-contracts/intent_sipa.js"
 import { deriveRecoveryCommitment } from "@obsidion/l1-contracts/sipa_recovery_commitment.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address, Hex } from "viem"
@@ -127,19 +127,18 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       resweepable: opts.resweepable ?? true,
       implementation: opts.implementation ?? DEPOSIT_IMPL,
     }
-    const address = computeSIPAAddress({
-      sipaFactory: EthAddress.fromString(opts.sipaFactory ?? FACTORY),
-      implementation: EthAddress.fromString(clone.implementation),
-      intentHash: Buffer.from(intentHash.slice(2), "hex"),
+    const address = computeIntentSIPAAddress(opts.sipaFactory ?? FACTORY, {
+      implementation: clone.implementation,
+      intentHash,
+      recoveryCommitment: clone.recoveryCommitment,
       rollupVersion: BigInt(TUPLE.rollupVersion),
       resweepable: clone.resweepable,
-      recoveryCommitment,
-      forwardingTable: EthAddress.fromString(clone.forwardingTable),
-    } as never)
+      forwardingTable: clone.forwardingTable,
+    })
     return {
       salt: s,
       recipient,
-      address: address.toString() as Address,
+      address: address.toLowerCase() as Address,
       commitment: commitment.toString() as Hex,
       intentHash,
       clone,
@@ -212,6 +211,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
     },
     scan: (over: Partial<SipaScanDeps> = {}) =>
       scanSipaDeposits({
+        now: () => Date.now(),
         publicClient: l1.client,
         wallet: l2.wallet as never,
         node: l2.node as never,
@@ -239,6 +239,7 @@ export async function pipelineWorld(rows: readonly SipaRow[] = [DAI_ROW]) {
       }),
     claim: (over: Partial<SipaClaimDeps> = {}) =>
       claimSipaDeposits({
+        now: () => Date.now(),
         store,
         node: l2.node as never,
         recipient: RECIPIENT,

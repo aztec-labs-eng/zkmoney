@@ -1,7 +1,13 @@
 ---
 category: Rows & Lists
 ---
-Contact list row: deterministic gradient initial avatar, gradient title, muted subtitle, trailing chevron. Pass a bare or `@`-prefixed handle for L2 contacts (title becomes `@handle`, subtitle "zk.money"). For L1 wallets set `isL1` and pass the truncated address as `tag`: with a `name` the label becomes the title and the address the subtitle, and without one the title is "Ethereum wallet" over the address. Callers pass the name wallet-features' `shownContactName` gives, which leaves out the placeholder an unlabeled wallet's record stores.
+
+Contact list row: deterministic gradient initial avatar, gradient title, muted subtitle, trailing
+chevron. Pass a bare or `@`-prefixed handle for L2 contacts (title becomes `@handle`, subtitle
+"zk.money"). For L1 wallets set `isL1` and pass the truncated address as `tag`: with a `name` the
+label becomes the title and the address the subtitle, and without one the title is "Ethereum wallet"
+over the address. Callers pass the name wallet-features' `shownContactName` gives, which leaves out
+the placeholder an unlabeled wallet's record stores.
 
 The same `tag` always yields the same avatar gradient, keeping identity consistent across screens.
 

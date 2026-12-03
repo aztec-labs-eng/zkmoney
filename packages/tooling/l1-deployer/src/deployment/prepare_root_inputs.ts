@@ -8,8 +8,10 @@ import { type RootCommon, bridgeInputs } from '../bridge/prepare_bridge_inputs.j
 import { channelUnit } from '../channel/channel_record.js';
 import type { FeaturePins } from '../feature/feature_pins.js';
 import { featureInputs } from '../feature/prepare_feature_inputs.js';
+import { featureModuleCallName } from '../feature/feature_seed.js';
 import { forwardingTableInputs } from '../forwarding_table/forwarding_table.js';
 import {
+  address,
   cleanCommit,
   l1Artifacts,
   parseJson,
@@ -23,7 +25,6 @@ import {
 import { deployEnvironment, environmentChain, environmentName } from '../lib/environment.js';
 import { l1Rpc, registryL2 } from '../lib/l2.js';
 import { bucketPattern } from '../lib/release_schema.js';
-import { sha256 } from '../lib/s3_catalog_store.js';
 import { type UnitKind, etherplanMixer, parseUnitId } from '../lib/unit_id.js';
 import { readCurrent, s3Store } from '../lib/unit_record.js';
 import { accountsInputs } from '../names/accounts.js';
@@ -145,9 +146,20 @@ export function rootCommonInputs(selected: ReturnType<typeof rootSelection>, fil
     registryCodeHash: chain.registryCodeHash,
     rollupVersion: l2.rollupVersion,
     rollup: l2.rollup,
-    portalOwner: deployment.portalOwner,
+    portalOwner: rootPortalOwner(deployment.portalOwner),
   };
   return { common, chain, deployment, bridges };
+}
+
+// The Portal owner as the environment's PORTAL_OWNER param writes it. Oxide's bridge factory recorded the param as
+// written and Oxide's root passed that on, so its case is part of the inputs hash of every contract it owns.
+export function rootPortalOwner(listed: string): string {
+  const owner = stringField(process.env.PORTAL_OWNER, 'PORTAL_OWNER', address);
+  requireValue(
+    owner.toLowerCase() === listed.toLowerCase(),
+    `PORTAL_OWNER ${owner} is not the bridges file's Portal owner ${listed}`,
+  );
+  return owner;
 }
 
 // The root variables of the shared values. The root reads the L2 as its rollup version; the Rollup is evidence.
@@ -175,25 +187,14 @@ export function operationExecutorRuntimeHash(): string {
   return keccak256(stringField(deployed.object, 'OperationExecutor runtime', /^0x(?:[a-fA-F0-9]{2})+$/) as Hex);
 }
 
-// The forwardingRows variable: one row module for each row plan of each table, keyed by a hash of its table and bridge.
-export function forwardingRowVariables(tables: Record<string, ReturnType<typeof forwardingTableInputs>>) {
-  return Object.fromEntries(
-    Object.entries(tables).flatMap(([table, input]) =>
-      Object.entries(input.rowPlans).map(([bridge, config]) => [
-        sha256(Buffer.from(`${table}/${bridge}`)).slice(0, 12),
-        { table, bridge, ...config },
-      ]),
-    ),
-  );
-}
-
 export async function rootResources(varFile: string) {
   const file = path.join(root, 'etherplan/deployment/main.ethp');
   const { spec } = await loadProject(file, { workspace: 'default', varFiles: [varFile] });
   return { spec, resources: prepareResources(spec, null, await loadArtifacts(spec, file)).resources };
 }
 
-// Selection contains IDs and keys. Bindings contain the bridges file that the run read and the feature pin results.
+// Selection contains IDs and keys. Bindings contain the bridges file that the run read, the feature and name-core pin
+// results and the address of each forwarding table.
 export async function rootInputs(selectionValue: unknown, bindingsValue: unknown, bucket: string) {
   const parsed = rootSelection(selectionValue);
   const { selection, environment, factoryId, bridgeIds, tableIds, featureIds, channelId, accountsId, core, coreId } =
@@ -237,14 +238,36 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       ),
     ]),
   );
-  let names: ReturnType<typeof nameCoreInputs> | null = null;
+  let names: Awaited<ReturnType<typeof nameCoreInputs>> | null = null;
   if (core) {
     const tableKey = stringField(core.forwardingTable, 'name-core forwarding-table key');
     requireValue(
       accounts && channelId && tables[tableKey],
       'name-core needs selected accounts, channel and forwarding table',
     );
-    names = nameCoreInputs(environment, coreId!, tableKey, accounts, tables[tableKey], bridges, store);
+    const nameCorePins = record(bindings.nameCores ?? {}, 'name-core pins');
+    const tableAddresses = record(bindings.forwardingTables ?? {}, 'forwarding-table addresses');
+    names = await nameCoreInputs(
+      environment,
+      coreId!,
+      tableKey,
+      accounts,
+      tables[tableKey],
+      bridges,
+      store,
+      tableAddresses[tableKey] === undefined
+        ? undefined
+        : {
+            pins: record(nameCorePins.main ?? {}, 'name-core pins') as FeaturePins,
+            forwardingTable: stringField(tableAddresses[tableKey], 'forwarding-table address', address),
+            depositSubsidies: Object.fromEntries(
+              Object.entries(record(bindings.depositSubsidies, 'deposit-subsidy addresses')).map(([key, at]) => [
+                key,
+                stringField(at, `row ${key} deposit-subsidy address`, address),
+              ]),
+            ),
+          },
+    );
     bridges[names.variables.feeTokenBridge]!.variables.fpcInputToken = names.variables.feeTokenAddress;
   }
   const variables: Record<string, unknown> = {
@@ -254,7 +277,7 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     channels: channelId ? { main: { mixer: etherplanMixer(environment, 'channel', channelId) } } : {},
     accounts: accounts?.variables.accounts ?? {},
     forwardingTables: Object.fromEntries(Object.entries(tables).map(([key, table]) => [key, table.variables])),
-    forwardingRows: forwardingRowVariables(tables),
+    forwardingRows: names?.forwardingRows ?? {},
     nameCores: names ? { main: names.variables } : {},
     nameRows: names?.nameRows ?? {},
     acrossFeatures: {},
@@ -263,12 +286,13 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
     migrationFeatures: {},
     multistepFeatures: {},
     skyFeatures: {},
+    feePoolFeatures: {},
   };
   const features: Record<string, ReturnType<typeof featureInputs>> = {};
   for (const [key, id] of Object.entries(featureIds)) {
     const pins = record(featurePins[key] ?? {}, `pins of feature ${key}`) as FeaturePins;
     const feature = featureInputs(environment, id, bridges, common, operationExecutorCodeHash, pins, store);
-    const group = variables[`${feature.project}Features`] as Record<string, unknown>;
+    const group = variables[`${featureModuleCallName(feature.project)}Features`] as Record<string, unknown>;
     requireValue(
       feature.project === 'migration' || Object.keys(group).length === 0,
       `the root selects more than one ${feature.project} feature`,
@@ -301,6 +325,55 @@ export async function rootInputs(selectionValue: unknown, bindingsValue: unknown
       features: Object.fromEntries(Object.entries(features).map(([key, feature]) => [key, feature.evidence])),
     },
   };
+}
+
+// Requires a runtime pin for each pinned contract of one module instance, which the spec deploys exactly as the pin
+// measured.
+function requireModulePins(
+  spec: Awaited<ReturnType<typeof rootResources>>['spec'],
+  resources: Awaited<ReturnType<typeof rootResources>>['resources'],
+  module: string,
+  key: string,
+  pins: FeaturePins,
+  what: string,
+): void {
+  const instance = spec.modules?.instances.find(
+    item =>
+      item.path.length === 2 && item.path[0] === module && typeof item.path[1] === 'object' && item.path[1].key === key,
+  );
+  requireValue(instance, `missing module ${module}[${key}]`);
+  const owned = Object.entries(instance.resources.contract ?? {}).map(([name, id]) => ({
+    name,
+    resource: resources.find(item => item.id === id),
+  }));
+  const pinned = owned.filter(
+    item => item.resource?.kind === 'contract' && item.resource.creationProofMode === 'pinned-runtime',
+  );
+  requireValue(pinned.length === Object.keys(pins).length, `${what} has missing or extra runtime pins`);
+  for (const { name, resource } of pinned) {
+    const pin = pins[name];
+    requireValue(pin && resource?.kind === 'contract', `missing runtime pin ${what}.${name}`);
+    requireValue(
+      resource.address.toLowerCase() === pin.address.toLowerCase() &&
+        resource.salt?.toLowerCase() === pin.salt.toLowerCase() &&
+        resource.initcodeHash?.toLowerCase() === pin.initcodeHash.toLowerCase() &&
+        resource.expectedCodeHash?.toLowerCase() === pin.codeHash.toLowerCase(),
+      `${what}.${name} differs from its pin calculation`,
+    );
+    requireValue(
+      resource.createdCode?.length === pin.created.length &&
+        pin.created.every((child, index) => {
+          const actual = resource.createdCode![index]!;
+          return (
+            actual.getter === child.getter &&
+            actual.createNonce === child.createNonce &&
+            actual.address.toLowerCase() === child.address.toLowerCase() &&
+            actual.codeHash.toLowerCase() === child.codeHash.toLowerCase()
+          );
+        }),
+      `${what}.${name} child pins differ`,
+    );
+  }
 }
 
 // prepare_root_inputs SELECTION_JSON BINDINGS_JSON OUTPUT_DIR RELEASES_BUCKET
@@ -338,49 +411,24 @@ export async function prepareRootInputs(args: string[]): Promise<void> {
     contents = ethpvars(prepared.variables);
     writeFileSync(vars, contents, { mode: 0o600 });
     ({ spec, resources } = await rootResources(vars));
-    for (const [key, feature] of Object.entries(prepared.features)) {
-      const instance = spec.modules?.instances.find(
-        item =>
-          item.path.length === 2 &&
-          item.path[0] === feature.project &&
-          typeof item.path[1] === 'object' &&
-          item.path[1].key === key,
+    for (const [key, feature] of Object.entries(prepared.features))
+      requireModulePins(
+        spec,
+        resources,
+        featureModuleCallName(feature.project),
+        key,
+        feature.evidence.pins,
+        `feature ${key}`,
       );
-      requireValue(instance, `missing feature module ${feature.project}[${key}]`);
-      const owned = Object.entries(instance.resources.contract ?? {}).map(([name, id]) => ({
-        name,
-        resource: resources.find(item => item.id === id),
-      }));
-      const pinned = owned.filter(
-        item => item.resource?.kind === 'contract' && item.resource.creationProofMode === 'pinned-runtime',
+    if (prepared.evidence.nameCore)
+      requireModulePins(
+        spec,
+        resources,
+        'nameCore',
+        'main',
+        record(record(prepared.evidence.externalBindings.nameCores ?? {}, 'name-core pins').main ?? {}, 'name-core pins') as FeaturePins,
+        'name-core',
       );
-      const pins = feature.evidence.pins;
-      requireValue(pinned.length === Object.keys(pins).length, `feature ${key} has missing or extra runtime pins`);
-      for (const { name, resource } of pinned) {
-        const pin = pins[name];
-        requireValue(pin && resource?.kind === 'contract', `missing runtime pin ${key}.${name}`);
-        requireValue(
-          resource.address.toLowerCase() === pin.address.toLowerCase() &&
-            resource.salt?.toLowerCase() === pin.salt.toLowerCase() &&
-            resource.initcodeHash?.toLowerCase() === pin.initcodeHash.toLowerCase() &&
-            resource.expectedCodeHash?.toLowerCase() === pin.codeHash.toLowerCase(),
-          `feature ${key}.${name} differs from its pin calculation`,
-        );
-        requireValue(
-          resource.createdCode?.length === pin.created.length &&
-            pin.created.every((child, index) => {
-              const actual = resource.createdCode![index]!;
-              return (
-                actual.getter === child.getter &&
-                actual.createNonce === child.createNonce &&
-                actual.address.toLowerCase() === child.address.toLowerCase() &&
-                actual.codeHash.toLowerCase() === child.codeHash.toLowerCase()
-              );
-            }),
-          `feature ${key}.${name} child pins differ`,
-        );
-      }
-    }
     writeFileSync(path.join(out, 'root.ethpvars'), contents, { mode: 0o600 });
     writeJson(path.join(out, 'inputs.json'), {
       ...prepared.evidence,

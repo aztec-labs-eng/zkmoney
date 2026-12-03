@@ -3,7 +3,7 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, PlatformL1Wallet } from "@obsidion/front-core"
+import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -32,44 +32,35 @@ import {
 } from "@obsidion/passkey-web"
 import { requestLinkOrigin } from "@obsidion/wallet-features/flows/requests/requestLinkCreation"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { toFailure, WalletError } from "@obsidion/core/errors"
 import type { Config } from "wagmi"
 import type { WebWalletConfig } from "../config/env"
 import { registrationAsks } from "./askRules"
 import {
   backupPasskeySettingsEnabled,
   e2ePaylinkGraceSeconds,
-  emailLockedLinksEnabled,
   zkMoneyLinkHostEnabled,
 } from "../config/features"
-import { errorCopy, errorMessage } from "../errors/catalog"
-import { reportEnv, showErrorModal, showReportableError } from "../errors/errorModal"
+import { errorCopy } from "@obsidion/wallet-features/errorCatalog"
+import { errorMessage } from "../errors/catalog"
+import { reportEnv } from "../errors/errorModal"
 import { sendErrorReport } from "../errors/shareErrorReport"
 import { noteBackupSignIn, type BackupSignInFacts } from "../telemetry/backupSignIn"
 import { PasskeyMismatchError } from "../platform/auth/passkeyMismatch"
 import { PHONE_CREATION, signUpSheetOptions } from "../platform/auth/signUpSheetOptions"
 import { desktopBridgeChannel, injectedWalletChannel } from "../session/l1ExitChannels"
-import { backupRefusal, securityKeyWithoutPrf } from "../platform/auth/backupCreation"
-import { SessionChangedError } from "../platform/auth/sessionErrors"
 import {
-  DesktopBridgeUpdateRequiredError,
-  DesktopRecheckTimeoutError,
-  DesktopSendOpenError,
-  DesktopSendUnresolvedError,
-  isDesktopL1SubmitActive,
-  submitViaDesktopBridge,
-} from "../platform/desktopBridge"
+  backupRefusal,
+  sameManagerRefused,
+  securityKeyWithoutPrf,
+} from "../platform/auth/backupCreation"
+import { isDesktopL1SubmitActive, submitViaDesktopBridge } from "../platform/desktopBridge"
 import type { BrowserHost } from "../platform/browserPlatform"
 import { clearSessionEverywhere, NO_SESSION } from "../platform/storage/activeStorage"
 import { stageDeviceKeys } from "../platform/storage/deviceKeys"
 import { platformStorage } from "../platform/storage/platformStorage"
-import {
-  getRequestBroadcaster,
-  getXmtpUiState,
-  xmtpUnavailableCode,
-} from "../platform/xmtp/xmtpLifecycle"
-import { leavePage } from "../platform/storage/walletStorage"
-import { failureCode, lapTimer, type Analytics } from "../lib/analytics"
-import type { DemoMode } from "../dev/demoFlag"
+import { leavePage } from "../platform/storage/pageExit"
+import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
 import {
@@ -82,7 +73,6 @@ import { servesAnotherAccount, stopSession, type CurrentSession } from "../sessi
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"
 import { stillCommitted } from "../session/stillCommitted"
-import { WalletPromptOpenError } from "@obsidion/front-core"
 
 /**
  * The browser's passkey policy, the session holder and the tab's storage, the page's exits, the
@@ -94,7 +84,7 @@ import { WalletPromptOpenError } from "@obsidion/front-core"
 export function browserHost(
   current: CurrentSession,
   analytics: Analytics,
-  demo: Pick<DemoMode, "active">,
+  report: PlatformErrors["report"],
 ): Omit<BrowserHost, "l1Wallet" | "l1" | "provers"> {
   return {
     registrationAsks,
@@ -118,6 +108,7 @@ export function browserHost(
       written: (error) => passkeyWritten(error),
       backupRefusal: (error) => backupRefusal(error),
       securityKeyWithoutPrf: (error) => securityKeyWithoutPrf(error),
+      sameManagerRefused: (error) => sameManagerRefused(error),
       base64Url: (bytes) => bytesToBase64Url(bytes),
       rename: (rpId, userHandle, name) => renamePasskey(rpId, base64UrlToBytes(userHandle), name),
       providerName: (aaguid) => providerNameFor(aaguid),
@@ -149,7 +140,8 @@ export function browserHost(
       stillCommitted: (session) => stillCommitted(session),
       servesAnotherAccount: (device: Parameters<typeof servesAnotherAccount>[1]) =>
         servesAnotherAccount(current, device),
-      saveIdentity: (page, identity, stillOwns) => saveIdentity(page, identity, stillOwns),
+      saveIdentity: (page, identity, stage, stillOwns) =>
+        saveIdentity(page, identity, stage, stillOwns),
       enteredIdentity: (identity, passkeyMap, rpId) => enteredIdentity(identity, passkeyMap, rpId),
       reloadIfSessionSwitched: (session, l2Address) => reloadIfSessionSwitched(session, l2Address),
     },
@@ -157,16 +149,24 @@ export function browserHost(
     storage: platformStorage,
     errors: {
       logoutFailed: (error, retry) =>
-        showReportableError(error, "identity:logout", {
-          message: logoutCopy.failed,
-          ...(retry ? { retry: { label: logoutCopy.retry, run: retry } } : {}),
-        }),
-      sessionChanged: () => new SessionChangedError(),
+        report(
+          new WalletError("identity.logoutFailed", toFailure(error).detail, { cause: error }),
+          "identity:logout",
+          retry ? { retry: { label: logoutCopy.retry, run: retry } } : {},
+        ),
       passkeyMismatch: () => new PasskeyMismatchError(),
-      report: (error, context, options) => showReportableError(error, context, options),
-      notice: (notice) => showErrorModal(notice),
-      send: (report) =>
-        sendErrorReport({ ...report, env: reportEnv(analytics.passkeys.tracker) }, analytics, demo),
+      report,
+      send: ({ passkeyError, ...report }) =>
+        sendErrorReport(
+          {
+            ...report,
+            env: reportEnv(analytics.passkeys.tracker),
+            ...(passkeyError !== undefined && {
+              diagnostics: analytics.passkeys.tracker.diagnostics(passkeyError),
+            }),
+          },
+          analytics,
+        ),
       message: (error) => errorMessage(error),
       words: (error) => errorCopy(error),
     },
@@ -187,16 +187,10 @@ export function browserHost(
       paylinkEvent: (event) => analytics.firePaylinkEvent(event),
       landing: (...args: Parameters<Analytics["reportLanding"]>) =>
         analytics.reportLanding(...args),
-      failureCode: (error) => failureCode(error),
       firstInTab: (name) => analytics.firstInTab(name),
       firstInPage: (key) => analytics.firstInPage(key),
-      lapTimer: () => lapTimer(),
       signingFlow: (flow) => analytics.passkeys.holdSigningFlow(flow),
       backupSignIn: (outcome, facts) => noteBackupSignIn(analytics, outcome, facts),
-    },
-    messaging: {
-      broadcaster: () => getRequestBroadcaster(),
-      unavailableCode: () => xmtpUnavailableCode(getXmtpUiState()),
     },
     links: {
       // Read when a link is built: a suite that stubs `location` does so after the page opens.
@@ -204,7 +198,6 @@ export function browserHost(
         return location.origin
       },
       linkHost: zkMoneyLinkHostEnabled,
-      emailLocked: emailLockedLinksEnabled,
       ...(e2ePaylinkGraceSeconds ? { claimGraceSeconds: BigInt(e2ePaylinkGraceSeconds) } : {}),
       requestOrigin: (network) => requestLinkOrigin(location.origin, network),
     },
@@ -218,28 +211,26 @@ export function browserL1Wallet(wagmi: Config): PlatformL1Wallet {
     isDisconnect: isWalletDisconnect,
     isRejection: isWalletRejection,
     isWrongNetwork,
-    isPromptOpen: (error) => error instanceof WalletPromptOpenError,
+    isPromptOpen: (error) => error instanceof WalletError && error.code === "wallet.promptOpen",
   }
 }
 
 /**
  * The page's L1 exits: the wallet connected over `wagmi` signs, except in the desktop launcher,
  * whose Chrome profile has no wallet extension, where a helper page in the user's browser does.
+ * `page` is the page the exits are built for, read once it exists: the helper page's waits read its
+ * clock.
  */
 export function browserL1Exits(
   config: WebWalletConfig,
   wagmi: Config,
   pace: Pick<Pace, "foreignMs">,
+  page: () => Pick<Page, "now" | "seconds">,
 ): L1Exits {
   return {
     viaHelperPage: () => isDesktopL1SubmitActive(),
     walletChannel: (opts) => injectedWalletChannel(config, { ...opts, wagmi, pace }),
-    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace }),
-    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer),
-    isTransferUnresolved: (error) => error instanceof DesktopSendUnresolvedError,
-    isTransferRefused: (error): error is Error =>
-      error instanceof DesktopRecheckTimeoutError ||
-      error instanceof DesktopBridgeUpdateRequiredError ||
-      error instanceof DesktopSendOpenError,
+    helperPageChannel: (params) => desktopBridgeChannel({ ...params, pace, clock: page() }),
+    helperPageTransfer: (transfer) => submitViaDesktopBridge(transfer, page()),
   }
 }

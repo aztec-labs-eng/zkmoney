@@ -4,11 +4,11 @@
  * the session that commits a record. Collaborators are faked at their boundaries over a real store.
  */
 
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { type Address, type Hex, getAddress, keccak256, recoverAddress } from "viem"
+import { type Address, type Hex, getAddress, hexToBytes, keccak256, recoverAddress } from "viem"
 import { buildR1InstallUserOp } from "@obsidion/l1-contracts/r1_install.js"
 import { computeUserOpHash } from "@obsidion/l1-contracts/entrypoint.js"
 import { decodeRegistrationIntentData } from "@obsidion/l1-contracts/intent.js"
@@ -20,11 +20,29 @@ import {
   consentDigest,
 } from "../../src/oxide/oxideRegistrationData"
 import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
-import { AccountServiceError } from "../../src/oxide/accountServiceClient"
+import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
+import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
+import { recoverySecret, rotationRecoveryEntries } from "../../src/engine/recovery/accountRecovery"
+import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
+import {
+  assembleAccountRecords,
+  backupPointerEntry,
+  credentialListIds,
+  decodeBackupPointer,
+  decodeCredentialList,
+  decodeRecordChunk,
+  NOTICEBOARD_POSTS_PER_CALL,
+  openRecoveryPayload,
+  recoveryEntryToHex,
+  RecoveryEntryKind,
+  recoveryKey,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
 import {
   AMR,
-  BENEFICIARY,
+  BACKUP,
+  BACKUP_CREDENTIAL,
   CLAIM,
   CREDENTIAL_ID,
   DERIVATION,
@@ -37,10 +55,14 @@ import {
   R1KEY,
   RECORD,
   RECORD_DATA,
+  REGISTRATION_SIPA,
   REGISTRY,
   RESOLVER,
   SIPA,
+  TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
+  registrationStore,
   sessionDeps,
 } from "./oxideRegistrationFakes"
 
@@ -51,9 +73,9 @@ describe("registrationData encoding", () => {
     const data = encodeRegistrationData(RECORD)
     // recordData is `owner` + `nameHash` + the 5 static UserRecord words (publicKey is two) => 7.
     expect(RECORD_DATA).toHaveLength(2 + 2 * 32 * 7)
-    // The intent is (bytes recordData, uint256 fee, address beneficiary, bytes32 recipient,
-    // bytes32 namePortalRecipient): 5 head words + a length word + payload.
-    expect(data).toHaveLength(2 + 2 * (32 * 6 + 32 * 7))
+    // The intent is (bytes recordData, uint256 fee, bytes32 recipient, bytes32 namePortalRecipient):
+    // 4 head words + a length word + payload.
+    expect(data).toHaveLength(2 + 2 * (32 * 5 + 32 * 7))
     expect(registrationCommitment(RECORD)).toBe(keccak256(data))
   })
 
@@ -68,11 +90,8 @@ describe("registrationData encoding", () => {
     })
   })
 
-  it("changing the fee or the beneficiary changes the commitment (a different SIPA address)", () => {
+  it("changing the fee changes the commitment (a different SIPA address)", () => {
     expect(registrationCommitment({ ...RECORD, fee: 2n })).not.toBe(registrationCommitment(RECORD))
-    expect(registrationCommitment({ ...RECORD, beneficiary: OWNER })).not.toBe(
-      registrationCommitment(RECORD),
-    )
   })
 
   it("consentDigest binds the chain, the AccountMetadataRegistry and the settling SIPA", () => {
@@ -80,30 +99,31 @@ describe("registrationData encoding", () => {
     expect(consentDigest(RECORD_DATA, 31338, AMR, SIPA)).not.toBe(base)
     expect(consentDigest(RECORD_DATA, 31337, REGISTRY, SIPA)).not.toBe(base)
     // A second blessed clone carrying the same intent hash cannot spend this consent: the
-    // controller recovers a different signer and rejects it.
+    // SIPA checks the signature over a different digest and rejects it.
     expect(consentDigest(RECORD_DATA, 31337, AMR, OTHER_SIPA)).not.toBe(base)
   })
 
-  // A digest the controller does not recover over is unrecoverable at the worst moment: the sweep
+  // A digest the SIPA does not check is unrecoverable at the worst moment: the sweep
   // reverts with the deposit already paid, and nothing before it can tell. Neither side is typed
   // against the other, so pin the preimage against the vendored Solidity itself.
-  it("matches the preimage RegistrationController._consentDigest hashes at the oxide pin", () => {
+  it("matches the preimage RegistrationSIPA._verifyConsent hashes at the oxide pin", () => {
     const solidity = readFileSync(
       join(
         dirname(fileURLToPath(import.meta.url)),
-        "../../../l1-contracts/solidity/src/periphery/RegistrationController.sol",
+        "../../../l1-contracts/solidity/src/periphery/RegistrationSIPA.sol",
       ),
       "utf8",
     )
-    const body =
-      /function _consentDigest\(([^)]*)\)[\s\S]*?abi\.encode\(([^)]*\)?[^)]*)\)\s*\)/.exec(solidity)
-    expect(body, "_consentDigest not found in the vendored RegistrationController").not.toBeNull()
-    const args = body![2].split(",").map((a) => a.trim())
+    const body = /function _verifyConsent\([\s\S]*?abi\.encode\(([\s\S]*?)\)\s*\)\s*;/.exec(
+      solidity,
+    )
+    expect(body, "_verifyConsent not found in the vendored RegistrationSIPA").not.toBeNull()
+    const args = body![1].split(",").map((a) => a.trim())
     expect(args).toEqual([
       "recordData",
       "block.chainid",
       "NAME_REGISTRY.accountMetadataRegistry()",
-      "sipa",
+      "address(this)",
     ])
   })
 })
@@ -232,13 +252,13 @@ describe("startOxideRegistrationSession", () => {
     expect(await at(SIPA)).toMatchObject({ broadcast: false, replaced })
   })
 
-  it("signs the R1 install over the wallet's hash of the op built with the controller's limits", async () => {
+  it("signs the R1 install over the wallet's hash of the op built with the SIPA's limits", async () => {
     const { deps, l1 } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
-    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRY)
+    expect(l1.readR1InstallGas).toHaveBeenCalledWith(REGISTRATION_SIPA)
     const metadata = `0x${Buffer.from(CREDENTIAL_ID, "base64url").toString("hex")}` as Hex
-    const op = buildR1InstallUserOp(OWNER, 0n, R1KEY, metadata, EARLIER_R1_GAS)
+    const op = buildR1InstallUserOp(OWNER, 0n, [{ key: R1KEY, metadata }], EARLIER_R1_GAS)
     expect(
       await recoverAddress({
         hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
@@ -247,18 +267,309 @@ describe("startOxideRegistrationSession", () => {
     ).toBe(deriveBootstrapKey(MSK).address)
   })
 
+  it("installs a backup passkey after the device passkey, in the one signed op", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const { keys } = out.payload.r1Install
+    expect(keys.map((k) => k.key)).toEqual([R1KEY, BACKUP.pubkey])
+    const op = buildR1InstallUserOp(OWNER, 0n, keys, EARLIER_R1_GAS)
+    expect(
+      await recoverAddress({
+        hash: computeUserOpHash(ENV.l1ChainId, ENV.entryPoint as Address, op),
+        signature: out.payload.r1Install.signature,
+      }),
+    ).toBe(deriveBootstrapKey(MSK).address)
+    expect((await at(SIPA))?.backup).toEqual(BACKUP)
+  })
+
+  it.each([
+    [
+      "keeps the saved backup when a re-entry comes without one",
+      BACKUP,
+      undefined,
+      [R1KEY, BACKUP.pubkey],
+    ],
+    [
+      "installs no backup the saved record lacks when a re-entry brings one",
+      undefined,
+      BACKUP,
+      [R1KEY],
+    ],
+  ])("%s", async (_, first, again, installed) => {
+    const { deps, at } = sessionDeps(first ? { backup: first } : {})
+    await startOxideRegistrationSession(deps)
+    Object.assign(deps, { backup: again })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install.keys.map((k) => k.key)).toEqual(installed)
+    expect((await at(SIPA))?.backup).toEqual(first)
+  })
+
+  it("refuses to re-enter a record from before #1643, which pins no passkey", async () => {
+    const legacy = recordAt({ r1Key: undefined, credentialId: undefined })
+    const { registrations, at } = registrationStore([legacy])
+    const { deps } = sessionDeps({ registrations })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({ code: "invariant" })
+    expect(await at(SIPA)).not.toHaveProperty("r1Key")
+  })
+
+  it("installs the saved passkeys when the backup's session re-enters", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const first = await startOxideRegistrationSession(deps)
+    if (first.status !== "awaiting_deposit") throw new Error("unreachable")
+    Object.assign(deps, { r1Key: BACKUP.pubkey, credentialId: BACKUP_CREDENTIAL })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    expect(out.payload.r1Install).toEqual(first.payload.r1Install)
+  })
+
+  it("starts no registration from the backup's session, before the claim", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at, signDomain } = sessionDeps({
+      backup: BACKUP,
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      seedSipaDeposit,
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(signDomain).not.toHaveBeenCalled()
+    expect(
+      (deps as { deriveRegistrationSipa: () => unknown }).deriveRegistrationSipa,
+    ).not.toHaveBeenCalled()
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(SIPA)).toBeNull()
+  })
+
+  it("opens no other address from the backup's session when the fee moved, before the seed", async () => {
+    const seedSipaDeposit = vi.fn(async () => {})
+    const { deps, at } = sessionDeps({ backup: BACKUP, seedSipaDeposit })
+    await startOxideRegistrationSession(deps)
+    seedSipaDeposit.mockClear()
+    Object.assign(deps, {
+      r1Key: BACKUP.pubkey,
+      credentialId: BACKUP_CREDENTIAL,
+      deriveRegistrationSipa: vi.fn(async () => ({ ...DERIVATION, sipaAddress: OTHER_SIPA })),
+    })
+    await expect(startOxideRegistrationSession(deps)).rejects.toMatchObject({
+      code: "account.firstPasskeyRequired",
+    })
+    expect(seedSipaDeposit).not.toHaveBeenCalled()
+    expect(await at(OTHER_SIPA)).toBeNull()
+  })
+
+  it("installs the backup with the envelope a backup opens the wallet with", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const backup = out.payload.r1Install.keys[1]!
+    expect(parseKeyMetadata(backup.metadata)).toMatchObject({
+      kind: "envelope-prefixed",
+      envelope: hexToBytes(BACKUP.envelope),
+      credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
+    })
+  })
+
+  it("writes what the sweep installs to the recovery entries, before it is swept", async () => {
+    const prf = new Uint8Array(32).fill(9)
+    const pointer = recoveryEntryToHex(
+      await backupPointerEntry(prf, {
+        account: OWNER,
+        envelope: BACKUP.envelope,
+        key: BACKUP.pubkey,
+      }),
+    )
+    const { deps, at } = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, pointer, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const opened = async (kind: RecoveryEntryKind, secret: Uint8Array) => {
+      const key = await recoveryKey(kind, secret)
+      return out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+    }
+    const chunks = await opened(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))).toEqual([
+      expect.objectContaining({
+        factory: getAddress(ENV.factory),
+        rollupVersion: ENV.rollupVersion,
+        tag: "alice",
+        fee: 1n,
+        salt: DERIVATION.sharedSecretSalt,
+        keys: out.payload.r1Install.keys,
+      }),
+    ])
+    const [opens] = await opened(RecoveryEntryKind.BackupPointer, prf)
+    expect(decodeBackupPointer(opens!)).toEqual({
+      account: getAddress(OWNER),
+      envelope: BACKUP.envelope,
+      key: BACKUP.pubkey,
+    })
+    const record = await at(SIPA)
+    expect(record).toMatchObject({ nonDiscoverable: true, backup: { pointer } })
+    const [listed] = await opened(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(decodeCredentialList(listed!)).toEqual([
+      credentialIdToMetadata(CREDENTIAL_ID),
+      BACKUP.credentialId,
+    ])
+  })
+
+  it.each([
+    [
+      "a ticket's signed terms and the link that funds it",
+      { ...TICKET_TERMS },
+      {
+        deadline: 9,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+      },
+    ],
+    [
+      "only the deadline of terms that price another fee",
+      { deadline: 9, fee: "2", minDeposit: "3" },
+      { deadline: 9 },
+    ],
+  ])("writes %s to the account record", async (_, terms, recorded) => {
+    const { deps } = sessionDeps({ termsOf: () => terms })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)).toEqual([
+      expect.objectContaining({ fee: 1n, terms: recorded }),
+    ])
+  })
+
+  it("writes where each passkey lives to the account record", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+  })
+
+  describe("with WebAuthn's longest credential id", () => {
+    // WebAuthn's longest credential id on the non-discoverable passkey, and the longest a backup
+    // may carry.
+    const longId = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const backup = { ...BACKUP, credentialId: `0x${"c3".repeat(128)}` as Hex }
+    const pointer = async () =>
+      recoveryEntryToHex(
+        await backupPointerEntry(new Uint8Array(32).fill(9), {
+          account: OWNER,
+          envelope: backup.envelope,
+          key: backup.pubkey,
+        }),
+      )
+
+    it("writes the sign-up's recovery entries in one post call", async () => {
+      const { deps, at } = sessionDeps({
+        credentialId: longId,
+        nonDiscoverable: true,
+        backup: { ...backup, pointer: await pointer(), nonDiscoverable: true },
+        termsOf: () => ({ ...TICKET_TERMS, paylinkDeposit: true }),
+        passkeyFacts: passkeyFactsOf,
+      })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      expect(out.payload.recovery.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+      const record = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+      const [written] = assembleAccountRecords(
+        out.payload.recovery
+          .filter((entry: RecoveryEntry) => entry.tag.equals(record.tag))
+          .map(
+            (entry: RecoveryEntry) =>
+              decodeRecordChunk(openRecoveryPayload(record, entry.payload)!)!,
+          ),
+      )
+      expect(written?.terms?.signed).toBeDefined()
+      expect(written?.terms?.paylink).toEqual({ id: TICKET_TERMS.paylinkId, deposit: true })
+      expect(written?.keys.every((key) => key.facts !== undefined)).toBe(true)
+      const key = await recoveryKey(
+        RecoveryEntryKind.CredentialList,
+        hexToBytes((await at(SIPA))!.nameHash as Hex),
+      )
+      const listed = out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+      expect(credentialListIds(listed)).toEqual([
+        backup.credentialId,
+        credentialIdToMetadata(longId),
+      ])
+    })
+
+    it("writes a backup rotation's recovery entries in one post call", async () => {
+      const { deps } = sessionDeps({ credentialId: longId, nonDiscoverable: true })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      const entries = await rotationRecoveryEntries({
+        masterSecret: MSK,
+        record: {
+          createdAt: 1_764_590_000_000,
+          backup: {
+            credentialId: Buffer.from(backup.credentialId.slice(2), "hex").toString("base64url"),
+            pubkeyHex: "00",
+            userHandle: "aGFuZGxl",
+            prfSlot: 0 as never,
+            securityKey: false,
+            pointer: await pointer(),
+            nonDiscoverable: true,
+          },
+        },
+        rotation: {
+          intent: { rollupVersion: ENV.rollupVersion } as never,
+          nonce: 0n,
+          expectedKeys: out.payload.r1Install.keys,
+          add: backup,
+        },
+        env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+        facts: passkeyFactsOf,
+        tag: "alice",
+      })
+      expect(entries.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+    })
+  })
+
+  it("lists no credential id when every passkey's authenticator stores it", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const record = await at(SIPA)
+    const listKey = await recoveryKey(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(out.payload.recovery.some((entry) => entry.tag.equals(listKey.tag))).toBe(false)
+    expect(out.payload.recovery.length).toBeGreaterThan(0)
+  })
+
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {
     const { deps, at, signDomain } = sessionDeps()
     const out = await startOxideRegistrationSession(deps)
     if (out.status !== "awaiting_deposit") throw new Error("unreachable")
     expect(out).toMatchObject({ sipaAddress: SIPA, depositToken: FEE_TOKEN, broadcastOwed: true })
     expect(out.payload.registrationData).toBe(DERIVATION.registrationData)
-    expect(out.payload.r1Install).toMatchObject({ qx: R1KEY.qx, qy: R1KEY.qy })
+    expect(out.payload.r1Install.keys).toMatchObject([{ key: R1KEY }])
     expect(signDomain).toHaveBeenCalledWith({ nameHash: expect.any(String), userAddress: OWNER })
     expect(await at(SIPA)).toMatchObject({
       phase: "awaiting_deposit",
       fee: "1",
-      beneficiary: BENEFICIARY,
       broadcast: false,
     })
   })
@@ -266,7 +577,9 @@ describe("startOxideRegistrationSession", () => {
   it("writes no record and reports taken when the claim server refuses a reserved name", async () => {
     const { deps, at, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(409, "reserved", { reason: "name_reserved" }),
+      new WalletError("accountService.refused", "reserved", {
+        data: { status: "409", reason: "name_reserved" },
+      }),
     )
     const out = await startOxideRegistrationSession(deps)
     // The refusals lead different places, so which one it was survives the outcome.
@@ -277,26 +590,13 @@ describe("startOxideRegistrationSession", () => {
   it("distinguishes a blocked name from a reserved one", async () => {
     const { deps, signDomain } = sessionDeps()
     signDomain.mockRejectedValue(
-      new AccountServiceError(403, "blocked", { reason: "name_blocked" }),
+      new WalletError("accountService.refused", "blocked", {
+        data: { status: "403", reason: "name_blocked" },
+      }),
     )
     expect(await startOxideRegistrationSession(deps)).toMatchObject({
       status: "taken",
       reason: "blocked",
     })
   })
-})
-
-it("signs the original consent digest for an adopted legacy registration SIPA", async () => {
-  const { recoveryCommitment: _commitment, ...common } =
-    DERIVATION.sipaArgs as import("@obsidion/l1-contracts/sipa_factory.js").SipaDeployArgs
-  const legacy = { ...DERIVATION, sipaArgs: { ...common, recoveryAddress: OWNER } }
-  const { deps } = sessionDeps({ deriveRegistrationSipa: async () => legacy })
-  const result = await startOxideRegistrationSession(deps)
-  if (result.status !== "awaiting_deposit") throw new Error("unreachable")
-  expect(
-    await recoverAddress({
-      hash: consentDigest(RECORD_DATA, ENV.l1ChainId, AMR, SIPA),
-      signature: result.payload.consentSig,
-    }),
-  ).toBe(deriveBootstrapKey(MSK).address)
 })

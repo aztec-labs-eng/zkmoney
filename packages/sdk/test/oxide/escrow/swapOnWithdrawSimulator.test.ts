@@ -21,7 +21,11 @@ import {
   SwapRoute,
   predictSwapEscrowAddressLocally,
 } from "@obsidion/l1-contracts/swap_on_withdraw.js"
-import { ETH_USD_MAX_PRICE_AGE_SECONDS, weiToUSD } from "@obsidion/app-client/eth_usd_price_feed.js"
+import {
+  ETH_USD_MAX_PRICE_AGE_SECONDS,
+  priceFeedForChainId,
+  weiToUSD,
+} from "@obsidion/app-client/eth_usd_price_feed.js"
 import {
   UINT256_EXTRA_CALLDATA_GAS,
   SIMULATED_SENDER_BALANCE,
@@ -38,6 +42,7 @@ import {
   findBalanceOfSlot,
   mappingSlot,
 } from "../../../src/oxide/escrow/swapOnWithdrawSimulator.js"
+import { withMulticall } from "../../utils/withMulticall.js"
 
 const BASE_FEE = parseGwei("10")
 const PRIORITY_FEE = parseGwei("1")
@@ -105,7 +110,6 @@ describe("SwapOnWithdrawSimulator", () => {
   const OPERATION_EXECUTOR = "0x0000000000000000000000000000000000e0e0e0" as Address
   const DAI = "0x6b175474e89094c44da98b954eedeac495271d0f" as Address
   const IMPL = "0x0000000000000000000000000000000000001111" as Address
-  const FEED = "0x000000000000000000000000000000000000feed" as Address
   const USDC = "0x000000000000000000000000000000000000c0c0" as Address
   const USDT = "0x000000000000000000000000000000000000c0c1" as Address
   const RECIPIENT = "0x0000000000000000000000000000000000000b0b" as Address
@@ -144,14 +148,12 @@ describe("SwapOnWithdrawSimulator", () => {
         switch (functionName) {
           case "IMPLEMENTATION":
             return IMPL
-          case "ETH_USD_FEED":
-            return FEED
           case "USDC":
             return USDC
           case "USDT":
             return USDT
           case "decimals":
-            return address === USDC || address === USDT ? 6 : 18
+            return address === USDC || address === USDT ? 6 : address === DAI ? 18 : 8
           case "latestRoundData":
             return [0n, ETH_USD, 0n, opts.feedUpdatedAt ?? NOW, 0n]
           case "balanceOf": {
@@ -164,9 +166,10 @@ describe("SwapOnWithdrawSimulator", () => {
         }
       },
     )
-    const client = {
+    const client = withMulticall({
       readContract,
       getBlock: vi.fn(async () => ({ number: 7n, baseFeePerGas: BASE_FEE, timestamp: NOW })),
+      getChainId: vi.fn(async () => 31337),
       estimateMaxPriorityFeePerGas: vi.fn(async () => PRIORITY_FEE),
       simulateBlocks: vi.fn(async ({ blocks }: { blocks: { calls: { args: unknown[] }[] }[] }) => {
         // The executor dispatches only its own `execute`, and the other shape fails first.
@@ -191,7 +194,7 @@ describe("SwapOnWithdrawSimulator", () => {
           result: [balance(0n), { success: true, returnData: "0x" }, balance(1n)],
         }),
       })),
-    }
+    })
     return client
   }
 
@@ -238,7 +241,7 @@ describe("SwapOnWithdrawSimulator", () => {
     minPayout,
     gasUsed: GAS_USED,
     maxFeePerGas: FEES.maxFeePerGas,
-    usdPerEth: ETH_USD,
+    tokenWeiPerEth: weiToUSD(WEI_PER_ETH, ETH_USD),
     baseFee: BASE_FEE,
     priorityFee: FEES.maxPriorityFeePerGas,
   }
@@ -329,7 +332,7 @@ describe("SwapOnWithdrawSimulator", () => {
     )
   })
 
-  it("prices with the escrow's ETH/USD feed", async () => {
+  it("prices with the relayer's ETH/USD feed for the chain", async () => {
     const client = fakeClient()
     await simulator(client).simulate({
       output: "USDC",
@@ -338,7 +341,10 @@ describe("SwapOnWithdrawSimulator", () => {
       recipient: RECIPIENT,
     })
     expect(client.readContract).toHaveBeenCalledWith(
-      expect.objectContaining({ address: FEED, functionName: "latestRoundData" }),
+      expect.objectContaining({
+        address: priceFeedForChainId(31337n).toString(),
+        functionName: "latestRoundData",
+      }),
     )
   })
 

@@ -192,6 +192,22 @@ describe('readL1Stats', () => {
     ]);
   });
 
+  it('reports no FPC funding for a label whose bridge has no FPC funder', async () => {
+    const manifest = manifestOf([entry(), entry({ portal: PORTAL_B, label: 'v2', fpcFunder: undefined })]);
+    const client = new FakeL1Client({
+      balances: { [PORTAL]: 2_000_000n, [PORTAL_B]: 3_000_000n, [FPC_FUNDER]: 6_000_000n },
+      fpcQuotes: { [FPC_FUNDER]: [6_000_000n, 600_000n] },
+    });
+
+    const result = await readL1Stats(client as unknown as PublicClient, manifest);
+
+    expect(result.tokens).toMatchObject([{ fpcFunderBalance: 6_000_000n, fpcFunderBounty: 600_000n }]);
+    expect(result.labels).toMatchObject([
+      { label: 'v1', fpcFunderBalance: 6_000_000n, fpcFunderBounty: 600_000n },
+      { label: 'v2', fpcFunderBalance: undefined, fpcFunderBounty: undefined },
+    ]);
+  });
+
   it('reports the subsidies of each label apart, so an empty subsidy of one label shows', async () => {
     const manifest = manifestOf([
       entry({ label: 'v6' }),
@@ -334,7 +350,7 @@ describe('readL1Stats', () => {
     const manifest = manifestOf([
       entry(),
       entry({ portal: PORTAL_B, label: 'v2' }),
-      entry({ portal: PORTAL_C, label: 'v3', sipaFactory: SIPA_FACTORY_B, accountFactory: ACCOUNT_FACTORY_B }),
+      entry({ portal: PORTAL_C, label: 'v3', depositSIPAFactory: SIPA_FACTORY_B, accountFactory: ACCOUNT_FACTORY_B }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -348,7 +364,7 @@ describe('readL1Stats', () => {
     const client = new FakeL1Client();
     const manifest = manifestOf([
       entry(),
-      entry({ portal: PORTAL_B, label: 'v2', sipaFactory: undefined, accountFactory: undefined }),
+      entry({ portal: PORTAL_B, label: 'v2', depositSIPAFactory: undefined, accountFactory: undefined }),
     ]);
 
     await expect(readL1Stats(client as unknown as PublicClient, manifest)).resolves.toMatchObject({
@@ -575,7 +591,7 @@ function twoEntryManifest(): DeploymentManifest {
       portal: PORTAL_B,
       label: 'v2',
       nameRegistry: NAME_REGISTRY_B,
-      sipaFactory: SIPA_FACTORY_B,
+      depositSIPAFactory: SIPA_FACTORY_B,
       accountFactory: ACCOUNT_FACTORY_B,
       depositSubsidy: DEPOSIT_SUBSIDY_B,
       withdrawalSubsidy: WITHDRAWAL_SUBSIDY_B,

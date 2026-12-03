@@ -9,10 +9,12 @@ import {
   SectionHeader,
 } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { InviteRow } from "../../invite/InviteRow/InviteRow"
 import { backupPasskeySettingsEnabled } from "../../../config/features"
-import { BackupNudge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { RotationApprovalLine } from "../../backupPasskey/RotationApprovalLine"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
@@ -56,7 +58,14 @@ export function PortfolioScreen() {
 function Portfolio() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, useDemoMode().active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, useDemoMode().active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const { database, device } = session
   const hidden = useStore(device, (s) => s.hideBalances)
   const { feed } = useActivityHost()
@@ -94,7 +103,6 @@ function Portfolio() {
             caption={copy.totalCaption}
           >
             <UpgradeBanner />
-            <BackupNudge />
             {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
             <MovedAccountLine />
           </BalanceHero>

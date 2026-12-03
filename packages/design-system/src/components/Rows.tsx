@@ -55,7 +55,6 @@ export function SettingsRow({
     <>
       {leadingNode}
       {labelNode}
-      <span className="zkm-row-spacer" />
       {trailing}
     </>
   )

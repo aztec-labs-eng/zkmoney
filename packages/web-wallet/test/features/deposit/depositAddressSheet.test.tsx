@@ -56,15 +56,19 @@ vi.mock("../../../../front-core/src/engine/deposits/depositTokens", async (impor
     }),
   )
 })
-vi.mock("../../../src/errors/errorModal", () => ({ showReportableError: vi.fn() }))
 
 const { DepositScreen } = await import("../../../src/ui/deposit/DepositScreen/DepositScreen")
+const { DepositAddressSheet } = await import(
+  "../../../src/ui/deposit/DepositAddressSheet/DepositAddressSheet"
+)
 const { setIdentity } = await import("../../support/identity")
-const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
+const { default: pausedCopy } = await import(
+  "@obsidion/wallet-features/registration/registrationPaused.copy"
+)
 const { default: addressCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 )
@@ -99,7 +103,7 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -210,8 +214,9 @@ describe("DepositScreen with the address sheet", () => {
     )
     expect(sheet()!.textContent).toContain("Waiting for your USDC")
 
-    // The pill spins for a moment after a press before it takes another.
-    await tick(800)
+    // The pill spins for a moment after a press before it takes another: up to 1.7 s on the page's
+    // whole-second clock.
+    await tick(1_700)
     const passes = check.mock.calls.length
     await act(async () => byTestId("deposit-check-again")!.click())
     expect(check).toHaveBeenCalledTimes(passes + 1)
@@ -239,5 +244,123 @@ describe("DepositScreen with the address sheet", () => {
 
     await act(async () => button("Open Activity")!.click())
     expect(navigate).toHaveBeenCalledWith("/activity")
+  })
+})
+
+describe("DepositAddressSheet over a withheld address", () => {
+  const dai = {
+    address: MAINNET_DAI,
+    symbol: "DAI",
+    decimals: 18,
+    settlesIn: MAINNET_DAI,
+    swapped: false,
+  } as const
+  const qr = () => document.querySelector(`[aria-label='${addressCopy.qr}']`)
+
+  it("shows its broadcast's status in place of the address, code, copy, wallet funding and limits until it lands", async () => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    const show = (withheld: boolean) =>
+      act(async () =>
+        root.render(
+          <MemoryRouter>
+            <DepositAddressSheet
+              token={dai}
+              chainId={1}
+              chainName="Ethereum"
+              phase="ready"
+              withheld={withheld}
+              address={ADDRESS}
+              paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+              canCopy
+              copied={false}
+              onCopy={() => {}}
+              balance={0n}
+              checking={false}
+              onCheck={() => {}}
+              limitNow="$1"
+              limits={<span />}
+              capacityNote="capacity"
+              onPayWithWallet={() => {}}
+              onClose={() => {}}
+            />
+          </MemoryRouter>,
+        ),
+      )
+
+    await show(true)
+    expect(byTestId("broadcast-status")).not.toBeNull()
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(byTestId("deposit-copy")).toBeNull()
+    expect(byTestId("deposit-pay-with-wallet")).toBeNull()
+    expect(qr()).toBeNull()
+    // It reads as an address still being made: the creating head, and no limits to fund within.
+    expect(byTestId("deposit-coin-spin")).not.toBeNull()
+    expect(sheet()!.textContent).toContain(addressCopy.title.creating)
+    expect(byTestId("address-limits")).toBeNull()
+    expect(byTestId("deposit-capacity-note")).toBeNull()
+
+    await show(false)
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(byTestId("deposit-address")).not.toBeNull()
+    expect(byTestId("deposit-copy")).not.toBeNull()
+    expect(qr()).not.toBeNull()
+    expect(byTestId("deposit-coin-spin")).toBeNull()
+    expect(byTestId("address-limits")).not.toBeNull()
+    expect(byTestId("deposit-capacity-note")).not.toBeNull()
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+})
+
+describe("DepositAddressSheet over a paused registration", () => {
+  const dai = {
+    address: MAINNET_DAI,
+    symbol: "DAI",
+    decimals: 18,
+    settlesIn: MAINNET_DAI,
+    swapped: false,
+  } as const
+
+  it("shows only that registrations are paused: no address, code, copy or funding", async () => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <DepositAddressSheet
+            token={dai}
+            chainId={1}
+            chainName="Ethereum"
+            phase="ready"
+            paused
+            address={ADDRESS}
+            paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+            canCopy
+            copied={false}
+            onCopy={() => {}}
+            balance={0n}
+            checking={false}
+            onCheck={() => {}}
+            limitNow="$1"
+            limits={<span>limits</span>}
+            onPayWithWallet={() => {}}
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    )
+    const paused = byTestId("deposit-paused")
+    expect(paused?.textContent).toContain(pausedCopy.notice)
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(byTestId("deposit-copy")).toBeNull()
+    expect(byTestId("deposit-pay-with-wallet")).toBeNull()
+    expect(byTestId("address-limits")).toBeNull()
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(document.querySelector(`[aria-label='${addressCopy.qr}']`)).toBeNull()
+    await act(async () => root.unmount())
   })
 })

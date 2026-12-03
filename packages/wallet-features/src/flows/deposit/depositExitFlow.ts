@@ -6,7 +6,6 @@ import {
   serviceStatus,
   sipaSweepAllowed,
   WalletError,
-  WalletPromptOpenError,
   type L1ExitStage,
   type PasskeyAttempt,
   type PlatformErrors,
@@ -16,9 +15,11 @@ import {
   type SipaFundingToken,
   type WalletPrompt,
   type WalletPromptToken,
-  SweepRefusedError,
+  isSweepRefusal,
   registrationRecordForSipa,
+  lapTimer,
 } from "@obsidion/front-core/headless"
+import { actionFailed } from "../../failureCode"
 import type { AskRules } from "../../registration/registrationAsk"
 import copy from "../../deposit/DepositExitModal/DepositExitModal.copy"
 import { isGateCancelled, type AttemptGate } from "../identity/ceremonyGate"
@@ -116,7 +117,9 @@ export const depositExits = {
 
 /** What the sheet says beside the action when an exit was refused. */
 export const refusedNote = (refused: Error, errors: Pick<PlatformErrors, "message">) =>
-  refused instanceof WalletPromptOpenError ? copy.walletPromptOpen : errors.message(refused)
+  refused instanceof WalletError && refused.code === "wallet.promptOpen"
+    ? copy.walletPromptOpen
+    : errors.message(refused)
 
 /** The session the exits run in: what each exit reads of it and of its page, and the page's wallet prompt. */
 export type ExitSession = Session &
@@ -189,9 +192,9 @@ export function openDepositExitFlow(
     const inputs = latest()
     if (!inputs.ready) return
     if (prompt.openElsewhere())
-      return dispatch({ type: "stopped", refused: new WalletPromptOpenError() })
+      return dispatch({ type: "stopped", refused: new WalletError("wallet.promptOpen") })
     dispatch({ type: "run", action: next })
-    const elapsed = platform.telemetry.lapTimer()
+    const elapsed = lapTimer(session.page.now)
     let request: WalletPromptToken | undefined
     const opts = {
       session,
@@ -227,30 +230,22 @@ export function openDepositExitFlow(
         platform.telemetry.event("deposit_self_swept", { duration_ms: elapsed(), reason })
       }
     } catch (e) {
-      if (e instanceof WalletPromptOpenError) return dispatch({ type: "stopped", refused: e })
+      if (e instanceof WalletError && e.code === "wallet.promptOpen")
+        return dispatch({ type: "stopped", refused: e })
       dispatch({ type: "stopped" })
       if (prompt.cancelled(request)) return
       if (isGateCancelled(e) || platform.passkey.isCancelled(e) || platform.l1Wallet.isRejection(e))
         return
       const sweep = next === "sweep"
-      platform.telemetry.event("action_failed", {
-        action: sweep ? "deposit:self-sweep" : "deposit:recover",
-        code: platform.telemetry.failureCode(e),
-      })
+      actionFailed(platform.telemetry.event, sweep ? "deposit:self-sweep" : "deposit:recover", e)
       if (platform.passkey.isRefusal(e)) return dispatch({ type: "stopped", refusal: e })
-      if (e instanceof SweepRefusedError) return dispatch({ type: "stopped", refused: e })
-      if (e instanceof WalletError && e.code === "deposit.alreadySwept") {
-        latest().onClose()
-        return platform.errors.notice({
-          title: copy.errors.alreadySwept,
-          message: platform.errors.message(e),
-        })
-      }
+      if (isSweepRefusal(e)) return dispatch({ type: "stopped", refused: e })
       const scope = !sweep
         ? "deposit:recovery"
         : inputs.registered
         ? "registration:sweep"
         : "deposit:sweep"
+      if (e instanceof WalletError && e.code === "deposit.alreadySwept") latest().onClose()
       platform.errors.report(e, scope, { title: sweep ? copy.errors.sweep : copy.errors.recovery })
     } finally {
       prompt.settle(request)

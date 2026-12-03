@@ -27,19 +27,19 @@ import {
   predictSipaCandidate,
 } from "@obsidion/front-core/headless"
 import {
+  isIntentGeneration,
+  OxideSipaIntent,
   readDepositFee,
   readDepositSIPAImplementation,
   readUserL2AddressHistory,
   resolveSipaAddress,
   SELF_BROADCAST_RESWEEPABLE,
+  isSipaNameUnregistered,
   SipaNameUndepositableError,
+  sipaFactoryOf,
 } from "@obsidion/sdk"
-import { requireTupleField, withTimeout } from "@obsidion/front-core/headless"
-import {
-  RequestDecimalsMismatchError,
-  RequesterNotUpgradedError,
-  requesterMismatch,
-} from "../../requests/accountlessRequestErrors"
+import { requireTupleField, within } from "@obsidion/front-core/headless"
+import { requesterMismatch } from "../../requests/accountlessRequestErrors"
 import type { RequesterMismatch } from "../../requests/accountlessRequestErrors"
 import { buildErc20TransferUri, buildErc20TransferUriWithoutAmount } from "../../eip681"
 
@@ -88,32 +88,34 @@ function predictActiveSipa(
   implementation: Address,
   preimage: SipaLinkPreimage,
 ): Promise<Address> {
-  const sipaFactory = requireTupleField(tuple, "sipaFactory") as Address
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Deposit)
   const common = {
     implementation,
     intentHash: preimage.intentHash as Hex,
-    rollupVersion: BigInt(requireTupleField(tuple, "rollupVersion")),
     resweepable: SELF_BROADCAST_RESWEEPABLE,
   }
+  const rollupVersion = BigInt(requireTupleField(tuple, "rollupVersion"))
   // A 20-byte recovery is a legacy-eoa address; 32 bytes an account commitment.
-  return predictSipaCandidate(
-    publicClient,
-    preimage.recovery.length === 42
+  if (preimage.recovery.length === 42) {
+    return predictSipaCandidate(publicClient, {
+      protocol: "legacy-eoa",
+      sipaFactory,
+      args: { ...common, rollupVersion, recoveryAddress: preimage.recovery as Address },
+    })
+  }
+  const recoveryCommitment = preimage.recovery as Hex
+  return predictSipaCandidate(publicClient, {
+    protocol: "account",
+    sipaFactory,
+    args: isIntentGeneration(tuple)
       ? {
-          protocol: "legacy-eoa",
-          sipaFactory,
-          args: { ...common, recoveryAddress: preimage.recovery as Address },
+          ...common,
+          recoveryCommitment,
+          rollupVersion,
+          forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
         }
-      : {
-          protocol: "account",
-          sipaFactory,
-          args: {
-            ...common,
-            recoveryCommitment: preimage.recovery as Hex,
-            forwardingTable: requireTupleField(tuple, "forwardingTable") as Address,
-          },
-        },
-  )
+      : { ...common, recoveryCommitment },
+  })
 }
 
 export async function resolveAccountlessRequest(
@@ -132,10 +134,7 @@ export async function resolveAccountlessRequest(
   // The payee is a deposit SIPA either way — embedded or CCIP-resolved — so the amount this URI
   // asks for is priced off what its sweep costs: the deployment's deposit row fee.
   const [implementation, feeAtomic, decimals] = await Promise.all([
-    readDepositSIPAImplementation(
-      deps.publicClient,
-      requireTupleField(deps.tuple, "sipaFactory") as Address,
-    ),
+    readDepositSIPAImplementation(deps.publicClient, deps.tuple),
     readDepositFee(deps.publicClient, deploymentSipaRoute(deps.tuple)),
     deps.publicClient.readContract({ address: token, abi: erc20Abi, functionName: "decimals" }),
   ])
@@ -144,24 +143,31 @@ export async function resolveAccountlessRequest(
   // differently would ask for a different amount than it shows. A link without decimals is read
   // as 6, as the codec defines. An any-amount URI carries no amount to scale.
   const declared = packet.tokenDecimals ?? 6
-  if (fixed && declared !== decimals) throw new RequestDecimalsMismatchError(declared, decimals)
+  if (fixed && declared !== decimals)
+    throw new WalletError(
+      "request.decimalsMismatch",
+      `Request link declares ${declared} decimals; the token has ${decimals}`,
+    )
 
   const tagWarning = await pinRequester(packet, deps)
   let sipaAddress = packet.sipaAddress as Address | undefined
   // A failed check leaves the address as unproven as a link without a preimage.
   const activeTag = sipaDeploymentTag({
-    sipaFactory: requireTupleField(deps.tuple, "sipaFactory"),
+    sipaFactory: sipaFactoryOf(deps.tuple, OxideSipaIntent.Deposit),
     implementation,
-    rollupVersion: requireTupleField(deps.tuple, "rollupVersion"),
+    ...(isIntentGeneration(deps.tuple)
+      ? { rollupVersion: requireTupleField(deps.tuple, "rollupVersion") }
+      : {}),
   })
-  let deployment = await linkDeployment(
-    packet,
-    (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
-    activeTag,
-  ).catch((err): LinkDeployment => {
-    console.warn("[request] could not check the link's deployment", err)
-    return "unproven"
-  })
+  let deployment: LinkDeployment =
+    (await bestEffort(
+      "request.deploymentUnread",
+      linkDeployment(
+        packet,
+        (preimage) => predictActiveSipa(deps.publicClient, deps.tuple, implementation, preimage),
+        activeTag,
+      ),
+    )) ?? "unproven"
   // An expired link is shown as expired, never replaced.
   if (
     sipaAddress &&
@@ -175,7 +181,11 @@ export async function resolveAccountlessRequest(
     sipaAddress = undefined
   if (!sipaAddress) {
     // A CCIP address is derived from the live tag, so an unresolvable tag has no payee at all.
-    if (tagWarning === "notUpgraded") throw new RequesterNotUpgradedError(packet.requesterTag)
+    // The requester's tag is still on a retired rollup, so nothing can deposit to it yet.
+    if (tagWarning === "notUpgraded")
+      throw new WalletError("contact.notUpgraded", undefined, {
+        data: { tag: packet.requesterTag },
+      })
     if (tagWarning === "unregistered")
       throw new WalletError("contact.unregistered", undefined, {
         data: { tag: packet.requesterTag },
@@ -237,26 +247,23 @@ async function resolveSipaViaCcip(
 ): Promise<Address> {
   const sipaResolver = requireTupleField(deps.tuple, "sipaResolver") as Address
   const ensDomain = requireTupleField(deps.tuple, "ensDomain")
-  const timeoutMs = deps.timeoutMs ?? 60_000
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      () => reject(new Error("Finding the address timed out. Try again.")),
-      timeoutMs,
-    )
-  })
   try {
-    return await Promise.race([
+    return await within(
       resolveSipaAddress(deps.publicClient, sipaResolver, `${packet.requesterTag}.${ensDomain}`),
-      deadline,
-    ])
+      "address resolution",
+      { ms: deps.timeoutMs ?? 60_000 },
+    )
   } catch (e) {
     if (e instanceof SipaNameUndepositableError)
-      throw new RequesterNotUpgradedError(packet.requesterTag)
+      throw new WalletError("contact.notUpgraded", undefined, {
+        data: { tag: packet.requesterTag },
+      })
+    if (isSipaNameUnregistered(e))
+      throw new WalletError("contact.unregistered", `@${packet.requesterTag}`, {
+        cause: e,
+        data: { tag: packet.requesterTag },
+      })
     throw e
-  } finally {
-    clearTimeout(timer)
   }
 }
 
@@ -312,7 +319,7 @@ async function mismatchReason(
     )
   const history = await bestEffort(
     "contact.requestMismatch",
-    withTimeout(read(), MISMATCH_REASON_TIMEOUT_MS),
+    within(read(), "requester history", { ms: MISMATCH_REASON_TIMEOUT_MS }),
   )
   if (!history) return "unknown"
   return history.some((recorded) => pins(pin, recorded)) ? "moved" : "otherOwner"

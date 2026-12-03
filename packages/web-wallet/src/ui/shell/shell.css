@@ -671,7 +671,7 @@
 /* The padding reserves a lane for the art that bleeds off the right; the chevron belongs to the
    card's edge, not to that lane, so it is pinned rather than left at the padding edge. */
 .ww-shell .ww-banner--activate .ww-banner__chevron {
-  background: rgba(255, 255, 255, 0.3);
+  background: none;
   position: absolute;
   right: 16px;
   top: 50%;
@@ -739,7 +739,6 @@
   overflow-wrap: anywhere;
 }
 .ww-activation__lede {
-  max-width: 440px;
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
@@ -780,25 +779,63 @@
     background: rgba(var(--ink-rgb), 0.18);
   }
 }
+/* A past user's checked-out wallet, under the tag. */
+/* Its address wraps whole to a second line where the column is too narrow for both. */
+.ww-activation__verified {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 4px;
+  color: var(--accent-green);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: normal;
+}
+.ww-activation__verified svg {
+  flex: none;
+  margin-top: 1px;
+}
+/* The parts sit 12px right of a row pulled 12px out of a clipping box: the separator in front of
+   the address shows between the parts, and is cut off where the address wraps to a line start. */
+.ww-activation__verified-text {
+  overflow: hidden;
+}
+.ww-activation__verified-text > span {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -12px;
+}
+.ww-activation__verified-text > span > span {
+  margin-left: 12px;
+}
+.ww-activation__verified-address {
+  white-space: nowrap;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.ww-activation__verified-address::before {
+  content: "·";
+  display: inline-block;
+  width: 12px;
+  margin-left: -12px;
+  text-align: center;
+}
 .ww-activation__list {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-/* A step beside the past-user banner; the hero takes the rest of the row. */
-.ww-activation__pair {
+/* The block, then the past-user banner under it at the same width. */
+.ww-activation-stack {
   display: flex;
-  gap: 8px;
-}
-.ww-activation__pair > .ww-activation__hero,
-.ww-activation__pair > .ww-activation__step {
-  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
   min-width: 0;
+  margin-bottom: 32px;
 }
-@media (max-width: 720px) {
-  .ww-activation__pair {
-    flex-direction: column;
-  }
+.ww-activation-stack > .ww-activation {
+  margin-bottom: 0;
 }
 
 .ww-past-user {
@@ -808,8 +845,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  width: 252px;
-  min-height: 184px;
+  width: 100%;
   padding: 24px;
   box-sizing: border-box;
   overflow: hidden;
@@ -818,19 +854,24 @@
   box-shadow: var(--glow-base);
   color: var(--ink);
 }
-@media (max-width: 720px) {
-  .ww-past-user {
-    width: 100%;
-  }
-}
+/* The art keeps its shape and size at any width, in the right corner with its top above the
+   banner's, and never lifts its bottom edge into a banner its text makes taller. */
 .ww-past-user__art {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: max(-110%, calc(100% - 280px)) 0 auto auto;
+  width: auto;
+  max-width: 100%;
+  height: 280px;
   object-fit: cover;
   object-position: right bottom;
   pointer-events: none;
+}
+/* On a phone the art sits in the bottom corner, as large as it goes clear of the text. */
+@media (max-width: 640px) {
+  .ww-past-user__art {
+    inset: auto 0 0 auto;
+    height: 240px;
+  }
 }
 .ww-past-user > :not(.ww-past-user__art) {
   position: relative;
@@ -841,10 +882,15 @@
   line-height: 1.2;
 }
 .ww-past-user > span {
-  max-width: 170px;
   font-size: 12px;
   line-height: 1.3;
   opacity: 0.75;
+}
+/* A narrow banner keeps its text clear of the art: below 740px a one-line description reaches the coin. */
+@media (max-width: 740px) {
+  .ww-past-user > span {
+    max-width: 170px;
+  }
 }
 .zkm-btn-reset.ww-past-user__verify {
   display: inline-flex;
@@ -902,7 +948,14 @@
 }
 .ww-activation__hero .zkm-hero-card__footer {
   margin-top: auto;
+  padding-right: 20px;
   padding-bottom: 20px;
+}
+@media (max-width: 640px) {
+  .ww-activation__hero .zkm-hero-card__body,
+  .ww-activation__hero .zkm-hero-card__footer {
+    padding-right: 20px;
+  }
 }
 .ww-activation__eyebrow {
   font-size: 11px;
@@ -945,6 +998,43 @@
   inset: 0;
   border-radius: 20px;
 }
+/* Add passkey, and the passkeys help page in the card's bottom right corner, level with the
+   button's bottom. Where the two can't share a line, the link sits above the button, nearer the
+   description. */
+.ww-activation__cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+}
+/* Over the card-wide press area of the button, in the description's color, a size smaller. */
+.ww-activation__docs {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, 0.75);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.ww-activation__docs:hover {
+  text-decoration: underline;
+}
+@container (max-width: 400px) {
+  .ww-activation__hero .zkm-hero-card__footer:has(.ww-activation__cta-row) {
+    padding-top: 8px;
+  }
+  .ww-activation__cta-row {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 20px;
+  }
+}
 .ww-activation__cta:focus-visible {
   outline: 2px solid var(--blue-400);
   outline-offset: 3px;
@@ -962,7 +1052,7 @@
   color: rgba(var(--ink-rgb), 0.6);
 }
 @media (hover: hover) {
-  .ww-past-user:not([data-verified]) {
+  .ww-past-user {
     cursor: pointer;
   }
   .ww-activation__hero:hover .ww-activation__cta svg {
@@ -1002,6 +1092,48 @@
 }
 .ww-activation__step[data-step-done="false"] {
   opacity: 0.7;
+}
+.ww-activation__step .ww-activation__eyebrow {
+  color: var(--text-secondary);
+}
+.ww-activation__keys {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.ww-activation__key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ww-activation__key > svg {
+  flex: none;
+}
+.ww-activation__key > span:first-of-type {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.ww-activation__key[data-missing] > span:first-of-type b {
+  color: var(--text-secondary);
+}
+@media (max-width: 640px) {
+  .ww-activation__key {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .ww-activation__key > span:first-of-type {
+    flex-basis: calc(100% - 36px);
+  }
+  .ww-activation__key > .ww-activation__chip {
+    margin-left: 36px;
+  }
 }
 
 /* Past-user verification sheet and its results. */
@@ -1666,10 +1798,10 @@ dialog.ww-modal-overlay[data-closing] {
      declared later in the file and would silently drop the home-indicator inset. They opt into
      their own base via --sheet-pad-bottom. */
   .ww-modal.ww-modal {
-    --sheet-actions-inset: calc(
+    --sheet-inset-bottom: calc(
       var(--sheet-pad-bottom, var(--space-24)) + var(--ww-safe-area-bottom)
     );
-    padding-bottom: var(--sheet-actions-inset);
+    padding-bottom: var(--sheet-inset-bottom);
   }
   /* A sheet on the bottom edge rounds only its top corners, whatever radius its own class sets. */
   .ww-modal-overlay:not(.ww-modal-overlay--page)
@@ -2134,6 +2266,10 @@ dialog.ww-modal-overlay[data-closing] {
   left: 20px;
   z-index: 1;
 }
+/* The back button's corner is its card's, whatever the card's variant. */
+.ww-modal:has(> .ww-modal__back) {
+  position: relative;
+}
 .ww-modal--narrow {
   width: min(320px, calc(100vw - 32px));
 }
@@ -2141,8 +2277,8 @@ dialog.ww-modal-overlay[data-closing] {
   --modal-pad-y: 40px;
   --modal-pad-x: 64px;
   --sheet-pad-bottom: var(--modal-pad-y);
-  /* SheetShell's actions cover the bottom padding while the card scrolls. */
-  --sheet-actions-inset: var(--sheet-pad-bottom);
+  /* What hangs under a control, such as a picker's menu, clears the bottom padding. */
+  --sheet-inset-bottom: var(--sheet-pad-bottom);
   width: min(500px, calc(100vw - 32px));
   padding: var(--modal-pad-y) var(--modal-pad-x);
   overflow-x: hidden;
@@ -2556,9 +2692,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-invite__content--visitor .ww-paylink-summary {
   padding: var(--space-24);
 }
-.ww-invite__content--landing.ww-invite__content--visitor .ww-paylink-summary__pill {
-  margin-top: calc(-1 * var(--space-8));
-}
 
 @media (max-width: 640px) {
   .ww-invite__topbar {
@@ -2780,22 +2913,6 @@ dialog.ww-modal-overlay[data-closing] {
 }
 .ww-shell .ww-claim-modal__alt:disabled {
   opacity: 0.4;
-}
-.ww-claim-modal__brand-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ww-shell .ww-brand-claim-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 16px;
-  border-radius: 9999px;
-  font-size: 18px;
-  font-weight: 600;
 }
 /* Claim sheet: the beats before the notification row takes over. */
 .ww-claim-proving {
@@ -3464,22 +3581,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-sheet__head .ww-deposit__ask {
   align-self: center;
   text-align: center;
-}
-.zkm-btn-reset.ww-deposit__coin {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 8px;
-  text-align: left;
-}
-.ww-deposit__coin:hover,
-.ww-deposit__coin:focus-visible {
-  background: rgba(var(--ink-rgb), 0.06);
-}
-.ww-deposit__coin:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .ww-deposit__coin-name {
   display: flex;
@@ -5247,13 +5348,6 @@ details[open] .ww-withdraw__warning-chevron {
 .ww-phone-steps__tiprow .ww-tiprow__tip p + p {
   margin-top: 6px;
 }
-/* Beside a sheet link in a picker card: the row spans the card so the tip, padding and all, can. */
-.ww-phone-steps__tiprow--link {
-  align-self: stretch;
-}
-.ww-phone-steps__tiprow--link .ww-tiprow__tip {
-  box-sizing: border-box;
-}
 /* A sentence to act on in the browser's prompt: plain text, so it reads without a press. */
 .ww-phone-steps__note {
   margin: 0;
@@ -5652,16 +5746,6 @@ details[open] .ww-withdraw__warning-chevron {
   line-height: 1.4;
   color: var(--text-secondary);
   text-align: center;
-}
-.zkm-btn-reset.ww-pay__hint-dismiss {
-  color: var(--text-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-.zkm-btn-reset.ww-pay__hint-dismiss:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
 }
 
 /* Transaction detail modal. */
@@ -6513,32 +6597,6 @@ details[open] .ww-withdraw__warning-chevron {
 
 /* ── Paylink external-wallet claim (visitor + signed-in) ────────────────────── */
 
-.ww-invite__content--landing .ww-paylink-summary__pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: max-content;
-  align-self: center;
-  margin-top: -12px;
-  padding: 4px 8px;
-  border-radius: 20px;
-  border: 1px solid rgba(var(--ink-rgb), 0.05);
-  background: rgba(var(--ink-rgb), 0.03);
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 500;
-}
-.ww-paylink-summary__pill::before {
-  content: "";
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-green, #56e79d);
-}
-.ww-paylink-summary__pill b {
-  color: var(--ink);
-  font-weight: 500;
-}
 .ww-claim-l1__caption {
   margin: 0;
   color: var(--text-secondary);
@@ -6559,8 +6617,10 @@ details[open] .ww-withdraw__warning-chevron {
   gap: 12px;
 }
 
-/* On a phone a sheet's main action stays in reach while its content fades under it. The fade
-   ends above a clear gap as tall as the sheet's bottom padding, so the group sits centered. */
+/* On a phone a sheet's main action stays in reach while its content fades under it. The fade fills
+   the whole gap above the action, which no gap in the content reaches, so content that scrolls
+   always shows under it. The gap is the fade plus the sheet's bottom padding, so the group sits
+   centered. */
 @media (max-width: 640px) {
   .ww-sheet__actions {
     --sheet-actions-fade: 16px;
@@ -6578,7 +6638,7 @@ details[open] .ww-withdraw__warning-chevron {
     background: linear-gradient(
       to bottom,
       transparent,
-      var(--surface-sheet) var(--sheet-actions-fade)
+      var(--surface-sheet) calc(var(--sheet-actions-fade) + var(--sheet-actions-pad))
     );
   }
   /* While the keyboard is up the field it scrolled to stays clear: the action waits in place. */

@@ -1,9 +1,3 @@
-/* Settings opens from the account menu, so the backup nudge sits on the account pill or button. */
-.accountBadge {
-  position: absolute;
-  top: calc(-1 * var(--space-4));
-  right: calc(-1 * var(--space-4));
-}
 .topbarActions {
   flex: none;
   display: flex;

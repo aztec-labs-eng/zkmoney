@@ -88,6 +88,8 @@ export interface WordsContext {
   /** The withdrawal recipient's ENS name, once read. */
   ensName?: string
   vaults: VaultFaces
+  /** Today, as `localDay` of the Page's clock. */
+  today: number
 }
 
 const tag = (name: string) => fmt(rowCopy.counterparty.tag, { tag: name })
@@ -172,7 +174,7 @@ function kindWords(item: FeedItem, ctx: WordsContext): EntryWords {
   switch (item.kind) {
     case "tx":
     case "link": {
-      const row = rowView(item)
+      const row = rowView(item, ctx.today)
       const viaLink = item.kind === "link" || !!item.link
       const sending = item.kind === "tx" && item.pending
       return {

@@ -16,7 +16,18 @@ import {
   watchWalletDb,
   type WalletSendOptions,
 } from "../../../support/submitBoundary"
-import { operationRecord, testOperations } from "../../../support/operations"
+import { operationEntry, operationRecord, testOperations } from "../../../support/operations"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
+import catalogCopy from "@obsidion/wallet-features/errorCatalog.copy"
+import { claimWindowRevertCode } from "@obsidion/wallet-features/paylink/claimWindowRevert"
+import {
+  pendingRecord,
+  seedRegistration,
+  seedRegistrationRail,
+  ticketBoundTerms,
+} from "../../../support/registrationFixtures"
+import { forceSipaDeposit } from "../../../support/sipaDeposits"
+import { broadcastOperation } from "@obsidion/wallet-features/flows/broadcasts/broadcastOperation"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -94,9 +105,25 @@ const sends = {
   claimSponsoredPaylink: vi.fn(),
   refundSponsoredPaylink: vi.fn(),
 }
+/**
+ * The link's note read: none to read, one that never answers, none after `failsAfterMs`, or the
+ * `note` it reads.
+ */
+const noteRead: { hangs: boolean; failsAfterMs: number; note?: { amount: bigint } } = {
+  hangs: false,
+  failsAfterMs: 0,
+}
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
+    sync_note = () =>
+      noteRead.note
+        ? Promise.resolve(noteRead.note)
+        : noteRead.hangs
+        ? new Promise<never>(() => {})
+        : new Promise<never>((_, reject) =>
+            setTimeout(() => reject(new Error("no note")), noteRead.failsAfterMs),
+          )
     claimSponsoredPaylinkToL1 = claimToL1
     createSponsoredPaylink = sends.createSponsoredPaylink
     claimSponsoredPaylink = sends.claimSponsoredPaylink
@@ -107,15 +134,25 @@ vi.mock("@obsidion/sdk", async (importOriginal) => ({
     amount: escrowAmount,
     tokenAddress: { toString: () => SWAP_TUPLE.l2Token },
   }),
+  // The link's voucher still pays for one claim.
+  paylinkVoucherUses: async () => 1,
 }))
 
-const { claimLinkToL1, claimSponsoredLink, createSponsoredLink, recoverSponsoredLink } =
-  await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
-const { TxInFlightError, fixed } = await import("@obsidion/front-core")
+const {
+  claimLinkToL1,
+  claimSponsoredLink,
+  createSponsoredLink,
+  recoverSponsoredLink,
+  PUBLISH_SETTLE_MS,
+} = await import("@obsidion/wallet-features/flows/paylink/sponsoredPaylink")
+const { TxInFlightError, fixed, paylinkWindowRevert, registrationPendingError } = await import(
+  "@obsidion/front-core"
+)
 const { activeNamespace, switchSession } = await import("../../../../src/session/session")
 const { openTestSession } = await import("../../../support/session")
 const { pageSessionDeps } = await import("../../../../src/app/sessionDeps")
 const { testAnalytics } = await import("../../../support/analytics")
+const { errorMessage } = await import("../../../../src/errors/catalog")
 beforeEach(() => {
   vi.spyOn(testAnalytics(), "enabled").mockReturnValue(true)
   vi.spyOn(testAnalytics(), "firePaylinkEvent").mockImplementation(() => {})
@@ -252,8 +289,6 @@ describe("claimLinkToL1", () => {
       undefined,
       "DAI",
       undefined,
-      undefined,
-      undefined,
       tip,
     )
     expect(burnArgs().opts.proverTip).toBe(tip)
@@ -276,8 +311,6 @@ describe("claimLinkToL1", () => {
         undefined,
         "DAI",
         undefined,
-        undefined,
-        undefined,
         tip,
       ),
     ).rejects.toMatchObject({ code: "paylink.belowWithdrawalFee" })
@@ -297,9 +330,7 @@ describe("claimLinkToL1", () => {
     escrowAmount = parseUnits(String(LIMIT), 18) + 1n
     const screen = vi.fn(async () => ({ compliant: true }))
     const run = claimLinkToL1(deps(), "frag-over-limit", RECIPIENT, { screen } as never, vi.fn())
-    await expect(run).rejects.toThrow(
-      `This link holds more than the ${LIMIT_USD} withdrawal limit, so it cannot be claimed to an Ethereum wallet.`,
-    )
+    await expect(run).rejects.toMatchObject({ code: "paylink.overPublicLimit" })
     expect(screen).not.toHaveBeenCalled()
     expect(claimToL1).toHaveBeenCalledTimes(1)
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
@@ -353,7 +384,7 @@ describe("claimLinkToL1", () => {
     })
     await expect(
       claimLinkToL1(deps(), "frag-direct", RECIPIENT, screener, vi.fn()),
-    ).rejects.toThrow(/An earlier withdrawal of this money is still pending\./)
+    ).rejects.toMatchObject({ code: "withdraw.earlierPending", data: { txHash: EARLIER } })
     expect([...(await withdrawals().all())].sort((a, b) => b.startTime - a.startTime)).toHaveLength(
       1,
     )
@@ -434,48 +465,6 @@ describe("claimLinkToL1", () => {
     })
   })
 
-  it("burns to a pre-planned leg's escrow without planning again", async () => {
-    const escrow = `0x${"ee".repeat(20)}` as Address
-    const leg = {
-      output: "ETH",
-      source: PORTAL_ONLY,
-      plan: {
-        escrow,
-        escrowArgs: {
-          nonce: `0x${"07".repeat(32)}`,
-          recoveryCommitment: `0x${"c0".repeat(32)}`,
-          relayerTip: RELAYER_TIP,
-        },
-        recovery: { account: ACCOUNT, salt: { toString: () => "0x5a" } },
-      },
-      factory: SWAP_TUPLE.swapEscrowFactoryV2,
-    } as never
-    // No factory in the tuple: planning here would throw, so the leg must be taken as given.
-    const record = await claimLinkToL1(
-      deps(),
-      "frag-planned",
-      RECIPIENT,
-      screener,
-      vi.fn(),
-      undefined,
-      "ETH",
-      SWAP_COMMIT,
-      undefined,
-      leg,
-    )
-    const { recipient, opts } = burnArgs()
-    expect(recipient).toBe(escrow)
-    expect(opts.withdrawal).toEqual({
-      tuple: PORTAL_ONLY,
-      l1: expect.anything(),
-      swap: expect.objectContaining({
-        escrowArgs: expect.objectContaining({ relayerTip: RELAYER_TIP }),
-      }),
-    })
-    expect(record.swapEscrow).toBe(escrow)
-    expect(record.swapOutput).toBe("ETH")
-  })
-
   it("refuses a link that leaves the escrow nothing to swap, before any record exists", async () => {
     mockTuple.mockReturnValue(SWAP_TUPLE)
     escrowAmount = FEE + WITHDRAW_RELAYER_TIP + RELAYER_TIP
@@ -512,12 +501,168 @@ describe("claimLinkToL1", () => {
         undefined,
         "ETH",
         SWAP_COMMIT,
-        undefined,
-        undefined,
         tip,
       ),
     ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
+  })
+})
+
+describe("a sponsored claim's preparation", () => {
+  afterEach(() => {
+    noteRead.hangs = false
+    noteRead.failsAfterMs = 0
+    noteRead.note = undefined
+    vi.useRealTimers()
+  })
+
+  it("gives up once its budget runs out, before anything is sent", async () => {
+    vi.useFakeTimers()
+    noteRead.hangs = true
+    const d = deps()
+    Object.assign((d as unknown as { session: { page: object } }).session.page, {
+      now: () => Date.now(),
+    })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("says the claim took too long once its budget runs out", async () => {
+    vi.useFakeTimers()
+    noteRead.hangs = true
+    const d = deps()
+    Object.assign((d as unknown as { session: { page: object } }).session.page, {
+      now: () => Date.now(),
+    })
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(111_000)
+    const failure = await claim
+    expect(failure).toMatchObject({ code: "paylink.claimTimedOut" })
+    expect(errorMessage(failure)).toBe(catalogCopy["paylink.claimTimedOut"])
+  })
+
+  it("gives every step what is left of one budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => new Promise<never>(() => {}) })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(109_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+  })
+
+  it("starts no step once a slow payout has spent the budget", async () => {
+    vi.useFakeTimers()
+    noteRead.failsAfterMs = 100_000
+    const d = deps()
+    const { session } = d as unknown as { session: { page: object } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session, {
+      token: fixed("token", {
+        fetchTokenInformation: () =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve({ symbol: "DAI", decimals: 18 }), 15_000),
+          ),
+      }),
+    })
+    const claim = claimSponsoredLink(d, "frag").catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(await claim).toMatchObject({ cause: { code: "timeout" } })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("leaves a registration's broadcast to retry once it outlasts the publish wait", async () => {
+    const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    await seedRegistrationRail(registration, { phase: "broadcast" })
+    // An earlier page sent it: its Operation holds the hash.
+    const source = { type: "registration", account: registration.account } as const
+    const operations = testOperations()
+    await operations.begin({
+      operationId: "publish",
+      ...broadcastOperation({ source }),
+      resumable: true,
+    })
+    await operations.apply("publish", { type: "sent", txHash: L2_TX })
+    operations.release("publish")
+    await forceSipaDeposit(registration.sipaAddress, {
+      broadcast: {
+        kind: "registration",
+        source,
+        state: "sent",
+        operationId: "publish",
+        createdAt: 1,
+        failures: 0,
+      },
+    })
+    noteRead.note = { amount: escrowAmount }
+    vi.useFakeTimers()
+    const d = deps()
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+    })
+    let settled = false
+    const claim = claimSponsoredLink(d, "frag", undefined, { fundRegistration: true }).catch(
+      (e: unknown) => e,
+    )
+    void claim.then(() => (settled = true))
+    await vi.advanceTimersByTimeAsync(PUBLISH_SETTLE_MS - 1_000)
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await claim).toMatchObject({ code: "registration.publishUnsettled" })
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("fails with the unpublished registration's words while its broadcast waits for an unlock", async () => {
+    const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
+    await seedRegistration(registration)
+    await seedRegistrationRail(registration, { phase: "broadcast" })
+    noteRead.note = { amount: escrowAmount }
+    const d = deps()
+    const { session } = d as unknown as { session: { page: { sponsors: object } } }
+    Object.assign(session.page, { now: () => Date.now() })
+    Object.assign(session.page.sponsors, {
+      rail: async () => ({ sponsor: { fpcAddress: {}, railId: 1, policy: {} } }),
+    })
+    Object.assign(session, {
+      account: fixed("account", { getAddress: () => ({ toString: () => registration.l2Address }) }),
+      // A locked wallet: the broadcast cannot be built yet.
+      auth: { sessionKeys: async () => undefined },
+    })
+    const failure = await claimSponsoredLink(d, "frag", undefined, {
+      fundRegistration: true,
+    }).catch((e: unknown) => e)
+    expect(failure).toMatchObject({ code: "registration.fundingUnpublished" })
+    expect(errorMessage(failure)).toBe(catalogCopy["registration.fundingUnpublished"])
+    expect(sends.claimSponsoredPaylink).not.toHaveBeenCalled()
+  })
+
+  it("fails with a step's own error inside the budget", async () => {
+    const refused = registrationPendingError({ pending: "message" })
+    const d = deps()
+    const { page } = (d as unknown as { session: { page: { sponsors: object } } }).session
+    Object.assign(page, { now: () => Date.now() })
+    Object.assign(page.sponsors, { context: () => Promise.reject(refused) })
+    expect(await claimSponsoredLink(d, "frag").catch((e: unknown) => e)).toMatchObject({
+      code: "paylink.voucherUnread",
+    })
   })
 })
 
@@ -597,4 +742,32 @@ describe("a link's submit boundary", () => {
     expect(err).toMatchObject({ message: "quota exceeded" })
     expect(err).not.toBeInstanceOf(TxInFlightError)
   })
+})
+
+describe("a claim its link's window refuses", () => {
+  const node = { getTxReceipt: async () => ({ status: TxStatus.PENDING }) }
+
+  it.each([
+    ["Assertion failed: window not open", "paylink.windowNotOpen"],
+    ["Invalid expiration timestamp", "paylink.windowClosed"],
+  ] as const)(
+    "fails with %j as %s, which its record keeps and the bell words",
+    async (text, code) => {
+      sends.claimSponsoredPaylink.mockImplementationOnce(
+        async (_params: unknown, _sponsor: unknown, { operationId }: { operationId: string }) => {
+          await testOperations().apply(operationId, { type: "handedOff", at: Date.now() })
+          throw new Error(text)
+        },
+      )
+      const err = await claimSponsoredLink(deps(node), "frag").catch((e: unknown) => e)
+      expect(err).toMatchObject({ code, message: text })
+      expect(claimWindowRevertCode(paylinkWindowRevert(err))).toBe(code)
+      const { operationId } = sends.claimSponsoredPaylink.mock.lastCall![2] as {
+        operationId: string
+      }
+      const record = operationRecord(operationId)!
+      expect(record).toMatchObject({ flow: "paylink-claim", state: "failed", failure: { code } })
+      expect(operationEntry(record)).toMatchObject({ description: errorCatalog[code].words })
+    },
+  )
 })

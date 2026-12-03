@@ -14,16 +14,12 @@
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { formatUnits, type Address } from "viem"
 import {
+  RAIL_VOUCHER,
   decodePaylinkInline,
   exitPaylinkWithVoucher,
   paylinkVoucherUses,
-  type PaylinkL1Proof,
 } from "@obsidion/sdk"
-import {
-  DEFAULT_CONTRACTS,
-  tokenDecimalsForNetwork,
-  WITHDRAW_RELAYER_TIP,
-} from "@obsidion/core/constants"
+import { tokenDecimalsForNetwork, WITHDRAW_RELAYER_TIP } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import {
   type AddressScreener,
@@ -32,7 +28,6 @@ import {
   type ChainSession,
   owePaylinkClaim,
   paylinkIdentity,
-  RAIL_VOUCHER,
   type Page,
   reportPaylinkClaims,
   type Session,
@@ -138,9 +133,6 @@ export function cashOutLink(
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   /** Live quote at confirm time; persisted so the detail sheet can show the output estimate. */
   quote?: SwapCommit,
-  zkProof?: PaylinkL1Proof,
-  /** A leg planned ahead of the burn (an email proof binds to it); planned here otherwise. */
-  swap?: PlannedLeg,
   /** Land on another chain: the burn pays an Across escrow instead of a swap. */
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
@@ -149,19 +141,7 @@ export function cashOutLink(
     flowCancelled(deps.session.page.platform),
     fragment,
     cashOutSummary(bridge?.chain.name),
-    (op) =>
-      cashOutLinkFlow(
-        op,
-        deps,
-        fragment,
-        recipient,
-        onStage,
-        receiveAsset,
-        quote,
-        zkProof,
-        swap,
-        bridge,
-      ),
+    (op) => cashOutLinkFlow(op, deps, fragment, recipient, onStage, receiveAsset, quote, bridge),
   )
 }
 
@@ -170,7 +150,7 @@ export function cashOutLink(
  * A bearer has no wallet: the leg's recovery commits to the destination, salted from the link's
  * secret, so the destination can take back a swap the route cannot deliver.
  */
-export async function planCashOutSwap(
+async function planCashOutSwap(
   session: ChainSession & {
     page: PaylinkSourcePage & { chain: Pick<WithdrawChain, "oxideTuple" | "withdrawalExecutorAt"> }
   },
@@ -183,8 +163,7 @@ export async function planCashOutSwap(
   const chain = await chainOf(session)
   const reads = session.page.chain
   const { params, note, tuple } = await readPaylinkSource(chain, fragment, session.page)
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (note.amount !== amount) throw new Error("The link balance changed; reopen the withdrawal")
+  if (note.amount !== amount) throw new WalletError("paylink.balanceChanged")
   const recoverer = { account: recipient, secret: params.secret }
   return planPayoutLeg(reads, async () => recoverer, receiveAsset, recipient, amount, quote, tuple)
 }
@@ -197,8 +176,6 @@ async function cashOutLinkFlow(
   onStage?: (stage: WithdrawStage) => void,
   receiveAsset: WithdrawalReceiveAsset = "DAI",
   quote?: SwapCommit,
-  zkProof?: PaylinkL1Proof,
-  planned?: PlannedLeg,
   bridge?: BridgeOutChoice,
 ): Promise<WithdrawalRecord> {
   onStage?.("building")
@@ -208,8 +185,10 @@ async function cashOutLinkFlow(
   // throw (verdict unknown) aborts too — fail closed. A bridge screens on its destination chain.
   const verdict = await deps.screener.screen(recipient, bridge?.chain.chainId)
   if (!verdict.compliant) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error(verdict.reason?.message ?? "This address can't receive withdrawals")
+    const reason = verdict.reason?.message
+    throw reason
+      ? new WalletError("withdraw.addressRefused", reason, { data: { reason } })
+      : new WalletError("withdraw.addressBlocked")
   }
 
   const { params, note, tuple, ...voucher } = await voucherDeps(deps.session, fragment)
@@ -242,8 +221,7 @@ async function cashOutLinkFlow(
   const { swap, stablecoin } = splitLeg(
     bridgeLeg
       ? undefined
-      : planned ??
-          (await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote)),
+      : await planCashOutSwap(deps.session, fragment, amount, recipient, receiveAsset, quote),
   )
   assertPaylinkSwapSource(swap, tuple)
   const payout = burnPayout({ swap, escrow: bridgeLeg })
@@ -262,7 +240,7 @@ async function cashOutLinkFlow(
     await owePaylinkClaim(deps.session.page, deps.session.owedClaims, paylinkId, {
       rollupAddress: deps.rollupAddress,
       secret: params.secret,
-      flavor: params.paylinkType === DEFAULT_CONTRACTS.paylinkEmail ? "email" : "direct",
+      flavor: "direct",
       amount,
       decimals,
     })
@@ -270,8 +248,6 @@ async function cashOutLinkFlow(
   const { record, result } = await runBurn({
     op,
     session: deps.session,
-    // The voucher's one-use allowance never renews, so the account-allowance copy does not apply.
-    reportContext: "paylink:claim",
     record: {
       recipient,
       // Whoever held the link typed this address; no contact in this browser stands behind it.
@@ -302,7 +278,6 @@ async function cashOutLinkFlow(
         l1Recipient: EthAddress.fromString(withdrawalRecipients(seeded).release),
         withdrawal,
         operationId: op.operationId,
-        zkProof,
         onTxHash,
       })
     },

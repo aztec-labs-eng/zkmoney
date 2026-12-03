@@ -1,11 +1,11 @@
-# The sweep gas ceiling of one intent on the deposit subsidy of a row.
+# The sweep gas ceiling of one SIPA factory on the deposit subsidy of a row.
 
 variable "depositSubsidy" {
   type = address
 }
 
-variable "intent" {
-  type = number
+variable "factory" {
+  type = address
 }
 
 variable "gas" {
@@ -13,21 +13,31 @@ variable "gas" {
 }
 
 variable "previous" {
-  type = string
+  type = any
+  description = "Whether the subsidy listed the factory before the call, and its gas then."
 }
 
 resource "call" "setSweepGasCeiling" {
   signer_role = "nameOwner"
   target = var.depositSubsidy
   method = "setSweepGasCeiling"
-  args = [var.intent, var.gas]
+  args = [var.factory, var.gas]
   owner_only = true
 }
 
 resource "check" "setSweepGasCeilingResult" {
   target = calls.setSweepGasCeiling
   getter = "$sweepGasCeilings"
-  args = [var.intent]
+  args = [var.factory]
   before = var.previous
-  equals = var.gas
+  equals = [true, var.gas]
 }
+
+execution_assumptions = [
+  {
+    consumer = calls.setSweepGasCeiling
+    location = "args[0]"
+    reference = var.factory
+    reason = "DepositSubsidy.sol: setSweepGasCeiling stores the address."
+  },
+]

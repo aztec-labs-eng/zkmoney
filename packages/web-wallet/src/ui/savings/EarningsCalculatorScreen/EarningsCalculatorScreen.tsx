@@ -2,7 +2,10 @@ import { useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { atOrBelow, SecondaryPage } from "@obsidion/web-ds"
 import { useStore } from "@obsidion/front-core/react"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
@@ -36,7 +39,14 @@ export function EarningsCalculatorScreen() {
 function Calculator() {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, session.page.demo.active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   const phone = usePhoneLayout()
   // At the compact width the form and the chart no longer fit side by side, so they stack as on a phone.
   const stacked = useMediaQuery(atOrBelow("compact"))

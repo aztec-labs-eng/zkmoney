@@ -226,10 +226,10 @@ const WINDOWS_HELLO_NO_PRF =
 // Proposed copy, pending review.
 const PROTON_NO_PRF = `${PROTON_PASS} didn't give the key a wallet needs on this device. `
 
-/** An assertion names no provider, so an iPhone that returned no key gets this as advice. */
+/** An assertion names no provider, so an iPhone or iPad that returned no key gets this as advice. */
 // Proposed copy, pending review.
 const SIGN_IN_ON_IOS =
-  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone. Sign in ` +
+  ` If this passkey is saved in ${PROTON_PASS}, it can't open the wallet on an iPhone or iPad. Sign in ` +
   "on the computer or Android phone that made it."
 
 function noPrfLead(manager: LocalManager | undefined): string {
@@ -337,6 +337,7 @@ export const BACKUP_REFUSAL_KINDS = [
   "key-no-prf",
   "unverified",
   "other-credential",
+  "same-manager",
 ] as const
 export type BackupRefusalKind = (typeof BACKUP_REFUSAL_KINDS)[number]
 
@@ -446,6 +447,41 @@ function backupRefusalCopy(
         title: "A different passkey answered than the one just made",
         fix: "Try again and pick the new one.",
       }
+    case "same-manager":
+      return {
+        title: "That's where your sign-up passkey already is",
+        fix: "It adds no protection there. Pick somewhere else.",
+        cleanup:
+          "The backup passkey stays on your device but does not open this account. You can delete " +
+          "it from your passkey manager.",
+      }
+  }
+}
+
+/**
+ * Why a backup passkey the account already has was refused: the sign-up passkey itself, a passkey
+ * made for another account, or one without the key material or the user check a backup needs.
+ */
+export const EXISTING_BACKUP_REFUSAL_KINDS = [
+  "sign-up",
+  "other-account",
+  "no-prf",
+  "unverified",
+] as const
+export type ExistingBackupRefusalKind = (typeof EXISTING_BACKUP_REFUSAL_KINDS)[number]
+
+// Proposed copy, pending review: picking the backup a restarted signup first added.
+const SIGN_UP_PASSKEY_PICKED =
+  "That's the passkey you signed up with. Pick your backup passkey instead."
+const NOT_THIS_BACKUP =
+  "That passkey can't be used as your backup. Pick the backup passkey you added when you signed " +
+  "up, and unlock it with your face, fingerprint, or PIN when asked."
+
+/** A backup passkey the account already has, picked to bring back, that can't be its backup. */
+export class ExistingBackupRefusedError extends PasskeyPolicyError {
+  constructor(readonly kind: ExistingBackupRefusalKind) {
+    super(kind === "sign-up" ? SIGN_UP_PASSKEY_PICKED : NOT_THIS_BACKUP)
+    this.name = "ExistingBackupRefusedError"
   }
 }
 

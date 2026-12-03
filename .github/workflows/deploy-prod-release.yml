@@ -29,3 +29,14 @@ jobs:
       bootstrap_generation: ${{ endsWith(github.ref_name, '-bootstrap') }}
       web_wallet: ${{ !endsWith(github.ref_name, '-bootstrap') }}
     secrets: inherit
+
+  desktop:
+    name: Desktop wallet
+    needs: zkmoney
+    if: ${{ vars.WEB_WALLET_DESKTOP_RELEASE_ENABLED == 'true' && !endsWith(github.ref_name, '-bootstrap') }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-web-wallet-desktop.yml
+    with:
+      target: prod
+    secrets: inherit

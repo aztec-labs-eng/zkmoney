@@ -1,5 +1,6 @@
 // @vitest-environment node
 // How a failed passkey step of the signup ends: its card, the sheet again, an error, or nothing.
+import { testErrors } from "../../support/errors"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   LaptopPasskeyRefusedError,
@@ -11,17 +12,18 @@ import {
 } from "@obsidion/passkey-web"
 import {
   classifyCreateFailure,
+  reopenChoiceFor,
   retryChoiceFor,
   type CreateAttempt,
+  type CreateRefusal,
 } from "@obsidion/wallet-features/flows/onboarding/createFailure"
 import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { onePasswordCreate, otherCreate } from "../../support/passkeyExtensionStubs"
 import { testAnalytics } from "../../support/analytics"
-import { testDemo } from "../../support/demo"
 
 const platform = {
-  ...browserHost(currentSession(), testAnalytics(), testDemo()),
+  ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 }
 
@@ -130,5 +132,31 @@ describe("a refusal card", () => {
     })
     expect(portable.failure).toMatchObject({ kind: "refusal", toCreate: true })
     expect(classify(err, onComputer).failure).toMatchObject({ kind: "error" })
+  })
+})
+
+describe("the picker a refusal opens again", () => {
+  const deviceBound = {
+    name: "DeviceBoundPasskeyError",
+    message: "this computer's manager can't back the passkey up",
+    choice: "computer",
+    route: "this-device",
+    reach: "unknown",
+  } as CreateRefusal
+  it.each([
+    ["1Password, where its extension can answer", { extensionAdvice: "use" }, "1password"],
+    ["the phone, where one can take over this computer's refusal", {}, "phone"],
+    [
+      "the sheet's own pick, where this computer reaches no phone",
+      { reach: "no-hybrid" },
+      undefined,
+    ],
+    [
+      "the sheet's own pick, after the phone's route",
+      { choice: "phone", route: "phone" },
+      undefined,
+    ],
+  ] as const)("is %s", (_, over, choice) => {
+    expect(reopenChoiceFor({ ...deviceBound, ...over })).toBe(choice)
   })
 })

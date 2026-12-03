@@ -76,8 +76,8 @@ export function WithdrawChoice(props: {
   route: WithdrawRoute
   onRoute: (route: WithdrawRoute) => void
   onBack: () => void
-  /** The network has no proven checkpoint yet: the zk.money route opens about `until`. */
-  waiting?: { until: string }
+  /** The network has no proven checkpoint yet, so the zk.money route waits. */
+  waiting?: boolean
   /** Called with the route shown, which a low balance or a wait makes the wallet's. */
   onContinue: (route: WithdrawRoute) => void
   onUpgrade: () => void
@@ -129,7 +129,7 @@ export function WithdrawChoice(props: {
             title={choiceCopy.zkMoney.title}
             body={
               waiting
-                ? choiceCopy.zkMoney.waitingBody(waiting.until)
+                ? choiceCopy.zkMoney.waitingBody
                 : low
                 ? choiceCopy.zkMoney.lowBody(fee)
                 : choiceCopy.zkMoney.body(fee)

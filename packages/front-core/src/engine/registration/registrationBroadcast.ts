@@ -26,11 +26,13 @@ import {
   buildSipaSweepBroadcasts,
   claimFpcSponsoredFee,
   encodeRegistrationProofs,
-  encodeLegacyRegistrationProofs,
   BroadcasterContract,
   OxideSipaIntent,
+  noticeboardPostInteractions,
+  sipaFactoryOf,
   type ContractService,
   ensureContractRegisteredInPXE,
+  RAIL_REGISTRATION_BROADCAST,
   type ObsidionAccount,
   type ObsidionWallet,
 } from "@obsidion/sdk"
@@ -42,7 +44,6 @@ import type {
 } from "../../oxide/oxideRegistration"
 
 import type { ClaimSponsorDeps } from "../sponsorship/claimSponsorship"
-import { RAIL_REGISTRATION_BROADCAST } from "../sponsorship/rails"
 import { readSipaDeployed } from "../deposits/sipaSweep"
 import { getSipaSweepRoutes } from "../deposits/sipaSweepRoutes"
 import { bridgeUnderlying } from "@obsidion/core/oxide"
@@ -116,9 +117,9 @@ export async function registeredBroadcaster(
 }
 
 /**
- * The calls that publish a registration SIPA: the `SIPA` event to the account and the sweeps the
- * relayer runs. Its own broadcast sends them, and so does a ticket claim batch that carries them.
- * Refuses an address the subsidy would not sweep.
+ * The calls that publish a registration SIPA: the `SIPA` event to the account, the sweeps the
+ * relayer runs, and the recovery entries. Its own broadcast sends them, and so does a ticket claim
+ * batch that carries them. Refuses an address the subsidy would not sweep.
  */
 export async function registrationBroadcastCalls(
   deps: Omit<RegistrationBroadcasterDeps, "account" | "handle">,
@@ -129,6 +130,7 @@ export async function registrationBroadcastCalls(
   // A registration settles on the fee token's row, so it sweeps through that bridge.
   const tuple = await chain.feeTokenBridgeTuple.read()
   const l1 = chain.l1Client()
+  const sipaFactory = sipaFactoryOf(tuple, OxideSipaIntent.Registration)
   const routes = getSipaSweepRoutes(
     deps.session.page,
     tuple,
@@ -136,12 +138,12 @@ export async function registrationBroadcastCalls(
     "registration",
     bridgeUnderlying(tuple),
   )
-  const [deployed, broadcaster, token, sweepRoutes] = await Promise.all([
+  const [deployed, broadcaster, token, sweepRoutes, recovery] = await Promise.all([
     readSipaDeployed(l1, payload.sipaAddress).then(async (deployed) => {
-      if (!deployed && !("recoveryAddress" in payload.sipaArgs)) {
+      if (!deployed) {
         await assertSubsidySweepsSipa(l1, {
           routes: await routes,
-          sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+          sipaFactory,
           intent: OxideSipaIntent.Registration,
           deployArgs: payload.sipaArgs,
           intentData: payload.registrationData,
@@ -153,21 +155,20 @@ export async function registrationBroadcastCalls(
     registeredBroadcaster(chain, wallet, tuple),
     getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token")),
     routes,
+    noticeboardPostInteractions(wallet, contractService, payload.recovery),
   ])
-  return buildSipaSweepBroadcasts(token, broadcaster, {
+  const sweeps = await buildSipaSweepBroadcasts(token, broadcaster, {
     recipient: AztecAddress.fromStringUnsafe(payload.recipient),
     sharedSecretSalt: Fr.fromString(payload.sharedSecretSalt),
     resweepable: payload.sipaArgs.resweepable,
     intentHash: payload.sipaArgs.intentHash,
     sipa: payload.sipaAddress,
     deployed,
-    sipaFactory: requireTupleField(tuple, "sipaFactory") as Address,
+    sipaFactory,
     intent: OxideSipaIntent.Registration,
     deployArgs: payload.sipaArgs,
     intentData: payload.registrationData,
-    proofs: ("recoveryAddress" in payload.sipaArgs
-      ? encodeLegacyRegistrationProofs
-      : encodeRegistrationProofs)({
+    proofs: encodeRegistrationProofs({
       consentSig: payload.consentSig,
       bootstrap: payload.bootstrap,
       domainAuth: payload.domainAuth,
@@ -178,6 +179,7 @@ export async function registrationBroadcastCalls(
     chainId: BigInt(config.l1ChainId),
     routes: sweepRoutes,
   })
+  return [...sweeps, ...recovery]
 }
 
 /**

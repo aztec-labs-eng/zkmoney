@@ -6,7 +6,7 @@ import {
   type OpenSession,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import type { EndpointKind } from "../../config/endpointOverrides"
-import { reloadPage } from "../../platform/storage/walletStorage"
+import { reloadPage } from "../../platform/storage/pageExit"
 import { EndpointFields, defaultHost, useEndpointEditor } from "./endpointsEditor"
 import { Modal } from "./Modal"
 import copy from "./EndpointsModal.copy"

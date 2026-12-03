@@ -25,7 +25,7 @@ const halted: MetadataMigrationRecord = {
   bootstrapStatus: "included",
   subscriptionTx: HASH,
   subscriptionStatus: "reverted",
-  error: `subscription ${HASH} reverted`,
+  error: { code: "migration.stepUnfinished", detail: `subscription ${HASH} reverted` },
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -46,7 +46,7 @@ describe("a halted upgrade's bug report", () => {
         return new Response(null, { status: 201 })
       }),
     )
-    expect(await sendHaltReport(testAnalytics(), testDemo(), halted)).toBe(true)
+    expect(await sendHaltReport(testAnalytics(), halted)).toBe(true)
     expect(bodies).toHaveLength(1)
     expect(bodies[0]).not.toContain(HASH)
     expect(JSON.parse(bodies[0]!)).toMatchObject({ message: haltId(halted), context: "migration" })

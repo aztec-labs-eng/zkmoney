@@ -32,6 +32,11 @@ import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEth
 import { contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
+import {
+  contactSearchFlowDeps,
+  openContactSearchFlow,
+} from "@obsidion/wallet-features/flows/contacts/contactSearchFlow"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import copy from "./AddContactSheet.copy"
 
 type Added =
@@ -88,7 +93,11 @@ function FriendStep({ onAdded }: { onAdded: (added: Added) => void }) {
   const navigate = useNavigate()
   const { contacts } = useContactDirectory()
   const [query, setQuery] = useState("")
-  const inline = useInlineContactSearch(useSession(), contacts, query)
+  const session = useSession()
+  const search = useScreenFlow({ query }, (latest) =>
+    openContactSearchFlow(contactSearchFlowDeps(session), latest),
+  )
+  const inline = useInlineContactSearch(session, search, contacts, query)
   const tag = normalizeTag(query)
   const saved = tag
     ? contacts.find(
@@ -181,7 +190,7 @@ function WalletStep({ onAdded }: { onAdded: (added: Added) => void }) {
         address: target,
         name: label,
         provider,
-        lastUsedAt: Date.now(),
+        lastUsedAt: session.page.now(),
       })
       stored = (await contacts.all()).some((e) => {
         const w = e.l1Wallet

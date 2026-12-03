@@ -26,6 +26,8 @@ export default {
     sweep: "Registration payment",
   },
   sweepNote: "This registers your name and adds what's left after the fee to this wallet.",
+  retired:
+    "This address belongs to contracts zk.money has since replaced, so no sweep can register the name here. Recover the deposit from its entry in Activity, then register again. Do not send more to this address.",
   admitted: {
     recovered: "This deposit was recovered. Register again at the earned price.",
     recover:
@@ -36,7 +38,6 @@ export default {
     recoverAction: "Recover deposit",
     check: "Check status",
   },
-  limitInfo: "About the deposit limit",
   sweepStage: {
     signing: "Waiting for your wallet…",
     browser: "Finish in your browser…",

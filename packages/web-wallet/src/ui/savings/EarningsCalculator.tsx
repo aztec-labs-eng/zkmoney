@@ -1,6 +1,7 @@
 import { useRef, useState } from "react"
 import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import { RATE_SCALE, projectSavings, projectSavingsMonthly } from "@obsidion/front-core"
+import { useStore } from "@obsidion/front-core/react"
 import {
   PrimaryGradientButton,
   SegmentedControl,
@@ -10,6 +11,7 @@ import {
 import { fmt } from "../../lib/fmt"
 import { decimalInput, floorToCents } from "../parts/format"
 import { useDomLayoutEffect } from "../parts/useDomEffect"
+import { useSession } from "../../session/session"
 import copy from "./EarningsCalculator.copy"
 import styles from "./EarningsCalculator.module.css"
 
@@ -67,7 +69,7 @@ export function calculatorSteps(
   monthly: number,
   horizon: CalculatorHorizon,
   apy: bigint,
-  now = Date.now(),
+  now: number,
 ): CalculatorStep[] {
   if (horizon === 1) {
     const thisMonth = new Date(now).getMonth()
@@ -193,12 +195,13 @@ export function EarningsCalculator({
   phone: boolean
   onAdd?: (amount: number) => void
 }) {
+  const now = useStore(useSession().page.wallClock)
   // A balance read after the page opened still fills the field, until the user has typed in it.
   const [typedStart, setStart] = useState<number>()
   const start = typedStart ?? calculatorStart(balances)
   const [monthly, setMonthly] = useState(50)
   const [horizon, setHorizon] = useState<CalculatorHorizon>(10)
-  const rows = calculatorSteps(start, monthly, horizon, apy ?? 0n)
+  const rows = calculatorSteps(start, monthly, horizon, apy ?? 0n, now)
   // Funds already in Savings are the start, so the next move is a top-up.
   const saved = balances?.savings !== undefined && balances.savings >= CALCULATOR_DUST
   const toAdd = saved ? monthly : start

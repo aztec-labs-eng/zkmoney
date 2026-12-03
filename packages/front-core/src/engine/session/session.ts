@@ -23,9 +23,13 @@ import { createAccountRecord, openAccount, type AccountService } from "../accoun
 import { createIdentity } from "../account/identity"
 import { createNameClaims } from "../account/nameClaims"
 import { createSavedPreviousAccount } from "../account/savedPreviousAccount"
-import { createZkJwtProofs } from "../account/zkJwtProofs"
+import { createRotationMarks } from "../account/rotationMarks"
 import { createBackupFunnel } from "../backup/backupFunnel"
-import { createBackupRotations, type UnreadableRotationRow } from "../backup/backupRotations"
+import {
+  createBackupRotations,
+  unreadableRow,
+  type UnreadableRotationRow,
+} from "../backup/backupRotations"
 import { createBalanceStore, createBalances, type Balances } from "../balances/balances"
 import { savingsHoldingRef } from "../balances/holdings"
 import { createContacts } from "../contacts/contacts"
@@ -35,9 +39,10 @@ import { createXmtpCursors } from "../messaging/xmtpCursors"
 import { createXmtpInbox } from "../messaging/xmtpInbox"
 import { createMoveStore } from "../moves/moves"
 import type { SavingsMoveTimings } from "../moves/savingsMoveTiming"
+import { bestEffort } from "../errors"
 import { createNotifications } from "../notifications/notifications"
-import { createOperations } from "../operations/operations"
-import type { Page } from "../page/page"
+import { createOperations, operationIndex } from "../operations/operations"
+import type { Leaving, Page } from "../page/page"
 import { createPaylinks } from "../paylinks/paylinks"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import type { RegistrationChange } from "../registration/registrationTransition"
@@ -49,11 +54,12 @@ import type { Service } from "../runtime/service"
 import { openTeeSigner, openToken } from "../runtime/token"
 import type { CatchUp } from "../store/catchUp"
 import type { Database } from "../store/database"
-import type { RecordSet } from "../store/persistentStore"
+import { loadRecords, type RecordSet } from "../store/persistentStore"
 import type { Loaded } from "../store/recordSource"
 import { derived, memoryStore, type ReadonlyStore, type Store } from "../store/store"
 import { createOwedClaims } from "../transfers/owedClaims"
 import { createReceiveCodes } from "../transfers/receiveCodes"
+import { createReceiveVisits } from "../transfers/receiveVisit"
 import { createTransfers } from "../transfers/transfers"
 import { createBurnDurations } from "../withdrawals/burnDurations"
 import { createWithdrawFunnel } from "../withdrawals/withdrawFunnel"
@@ -91,7 +97,7 @@ export interface SessionDeps {
   namespace: Namespace
   /** The page's, as are `leaving` and `visible`. */
   database: Database
-  leaving: Store<boolean>
+  leaving: Store<Leaving>
   /** The page's: it outlives every session. */
   wallet: Service<ObsidionWallet>
   /** The page's, over `wallet`. */
@@ -151,8 +157,8 @@ export interface SessionFeatures {
   named: Omit<SessionTasks, "withdrawalTracker">
   /** Each part the session holds, or a getter that builds it on its first read. */
   parts: Omit<SessionParts, "page">
-  /** Called once the session's runtime runs `tasks`. */
-  started(): void
+  /** Called with the built session once its runtime runs `tasks`. */
+  started(session: Session): void
   close(): void
 }
 
@@ -206,7 +212,6 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     legacy: { db: deps.database.scoped(deps.storagePrefixes.root), scope: namespace.id },
     transfers,
   })
-  const zkJwtProofs = createZkJwtProofs({ db, now })
   const opened = deps.openedAddress
   const identity = createIdentity({ db, legacy: deps.database, opened })
   const unresolvedSends = createUnresolvedSends({
@@ -224,8 +229,23 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
   const teeSigner = openTeeSigner(deps.teeSignerSource, assetsWanted.readonly)
   const accountRecord = signIn ? createAccountRecord({ db, now }) : null
   const contacts = signIn ? createContacts({ db, now }) : null
+  const report = signIn?.backupRotationUnreadable
   const backupRotations = signIn
-    ? createBackupRotations({ db, onUnreadable: signIn.backupRotationUnreadable })
+    ? createBackupRotations({
+        db,
+        after: Promise.all([withdrawals.ready, operations.ready]),
+        ...(report && {
+          // The row's latest funding is joined to its Operation once the Operations load.
+          onUnreadable: (read) =>
+            void bestEffort(
+              "unknown",
+              (async () => {
+                const records = await bestEffort("unknown", loadRecords(operations.view))
+                report(unreadableRow(read, records && operationIndex(records)))
+              })(),
+            ),
+        }),
+      })
     : null
   const backupFunnel = signIn ? createBackupFunnel({ db }) : null
   const moves = createMoveStore(db, {
@@ -234,6 +254,7 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
       savingsHoldingRef(await deps.page.chain.holdings.read(), deps.page.config.holdings),
   })
   const receiveCodes = signIn ? createReceiveCodes({ db, legacy: deps.database }) : null
+  const receiveVisits = signIn ? createReceiveVisits() : null
   const xmtpCursors = signIn ? createXmtpCursors({ db }) : null
   const xmtpInbox = signIn ? createXmtpInbox({ db }) : null
   const account: AccountService | null =
@@ -266,17 +287,18 @@ function openCore(deps: SessionDeps, wake: Runtime["wake"], detect: () => void) 
     sipaDeposits,
     registrations,
     nameClaims,
-    zkJwtProofs,
     identity,
     unresolvedSends,
     notifications: createNotifications({ db, now }),
-    savedPreviousAccount: createSavedPreviousAccount(db),
+    savedPreviousAccount: createSavedPreviousAccount({ db, operations }),
+    rotationMarks: createRotationMarks({ db }),
     accountRecord,
     contacts,
     backupRotations,
     backupFunnel,
     moves,
     receiveCodes,
+    receiveVisits,
     xmtpCursors,
     xmtpInbox,
     owedClaims: createOwedClaims({ db }),
@@ -361,7 +383,6 @@ export function openSession(deps: SessionDeps): Session {
     now: deps.page.now,
     sinceLoad: deps.sinceLoad,
   })
-  features.started()
   const session = {
     namespace,
     page: deps.page,
@@ -390,14 +411,14 @@ export function openSession(deps: SessionDeps): Session {
     registrations: core.registrations,
     /** The account's NameClaim artifacts. */
     nameClaims: core.nameClaims,
-    /** The account's sealed zkJWT proofs for email-locked links. */
-    zkJwtProofs: core.zkJwtProofs,
     /** The account's desktop deposit approved with no known hash, if one is held. */
     unresolvedSends: core.unresolvedSends,
     /** The account this namespace entered; the first render reads it loaded. */
     identity: core.identity,
     /** A rotated wallet's previous account as last found; the watcher saves it. */
     savedPreviousAccount: core.savedPreviousAccount,
+    /** The accounts a passkey rotation moved the identity onto here, each with the one it left. */
+    rotationMarks: core.rotationMarks,
     /** Why each deposit waits for its sweep; undefined while L1 cannot be read. */
     get sipaProcessingObserver() {
       return core.sipaProcessingObserver()
@@ -422,6 +443,8 @@ export function openSession(deps: SessionDeps): Session {
     moves: core.moves,
     /** The account's Receive codes; a visitor has none. */
     receiveCodes: core.receiveCodes,
+    /** Receive's showing now: its code and whether it was paid; a visitor has none. */
+    receiveVisits: core.receiveVisits,
     /** The account's inbox cursors; a visitor has none. */
     xmtpCursors: core.xmtpCursors,
     /** The account's XMTP inboxes on this device; a visitor has none. */
@@ -470,7 +493,10 @@ export function openSession(deps: SessionDeps): Session {
   }
   // Copied as descriptors, so a part built on its first read is not built here.
   const parts = Object.getOwnPropertyDescriptors(features.parts)
-  return Object.defineProperties(session, parts) as typeof session & SessionFeatures["parts"]
+  const opened = Object.defineProperties(session, parts) as typeof session &
+    SessionFeatures["parts"]
+  features.started(opened)
+  return opened
 }
 
 export type ChainSession = Pick<Session, "wallet" | "contractService">
@@ -492,8 +518,14 @@ export async function signerKitOf(
 }
 
 /** An account session's wallet, contracts, account and token, once each is ready. */
-export async function accountKitOf(session: ChainSession & Pick<Session, "account" | "token">) {
+export async function accountKitOf(
+  session: ChainSession & Pick<Session, "account" | "token">,
+  signal?: AbortSignal,
+) {
   if (!session.token) throw new WalletError("wallet.notReady", "no account session")
-  return { ...(await signerKitOf(session)), tokenService: await session.token.ready() }
+  return {
+    ...(await signerKitOf(session, signal)),
+    tokenService: await session.token.ready(signal),
+  }
 }
 export type AccountKit = Awaited<ReturnType<typeof accountKitOf>>

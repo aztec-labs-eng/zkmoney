@@ -1,11 +1,11 @@
 /** The backup passkey funnel: each step an attempt reaches is reported once, from its saved record. */
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { testDemo } from "../../support/demo"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   createBackupFunnel,
   memoryBackend,
   openDatabase,
+  operationIndex,
   type BackupRotationRecord,
 } from "@obsidion/front-core"
 import type { AccountHistory } from "@obsidion/wallet-features/flows/backupPasskey/accountHistory"
@@ -19,13 +19,14 @@ vi.stubEnv("VITE_ZKMONEY_API_URL", "https://api.test")
 const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 const { createAnalytics } = await import("../../../src/lib/analytics")
 const { captureLanding } = await import("../../../src/lib/trafficSource")
-const analytics = createAnalytics(captureLanding(), testDemo())
+const analytics = createAnalytics(captureLanding(Date.now()), testDemo())
+const { testErrors } = await import("../../support/errors")
 const { telemetry } = (await import("../../../src/app/browserHost")).browserHost(
   currentSession(),
   analytics,
-  testDemo(),
+  testErrors().report,
 )
-const { backupTransitions, reportAddTapped, reportDelayed, reportMoveEnded, reportNudgeShown } =
+const { backupTransitions, reportAddChecked, reportAddTapped, reportDelayed, reportMoveEnded } =
   await import("@obsidion/wallet-features/flows/backupPasskey/backupFunnel")
 
 /** Each event sent, as `[event, props]`, without the viewport every event carries. */
@@ -44,12 +45,15 @@ beforeEach(() => {
 const at = (phase: BackupRotationRecord["phase"], updatedAt: number, over = {}) =>
   createdRecord({ phase, createdAt: 1_000, updatedAt, ...over })
 
+/** No Operations: the records' fundings read as they are saved. */
+const NONE = operationIndex([])
+
 const phases = (events: ReturnType<typeof backupTransitions>["events"]) =>
   events.map(({ event, props }) => ({ event, ...props }))
 
 describe("backupTransitions", () => {
   it("reports each step once as it is reached, timed from the start and the step before", () => {
-    const signed = backupTransitions([at("signed", 2_000)], {})
+    const signed = backupTransitions([at("signed", 2_000)], {}, NONE)
     expect(phases(signed.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -58,7 +62,7 @@ describe("backupTransitions", () => {
         prev_phase_ms: 1_000,
       },
     ])
-    const published = backupTransitions([at("published", 5_000)], signed.next)
+    const published = backupTransitions([at("published", 5_000)], signed.next, NONE)
     expect(phases(published.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -67,13 +71,14 @@ describe("backupTransitions", () => {
         prev_phase_ms: 3_000,
       },
     ])
-    expect(backupTransitions([at("published", 9_000)], published.next).events).toEqual([])
+    expect(backupTransitions([at("published", 9_000)], published.next, NONE).events).toEqual([])
   })
 
   it("reports the steps a closed tab missed in order, timing only the one it stands at", () => {
     const { events } = backupTransitions(
       [at("moved", 60_000, { installed: { blockHash: "0x" } })],
       {},
+      NONE,
     )
     expect(phases(events)).toEqual([
       { event: "backup_rotation_phase", phase: "signed" },
@@ -85,9 +90,9 @@ describe("backupTransitions", () => {
   })
 
   it("reports an attention once with its reason, and nothing when the attempt returns", () => {
-    const funded = backupTransitions([at("funded", 3_000)], {}).next
+    const funded = backupTransitions([at("funded", 3_000)], {}, NONE).next
     const parked = at("attention", 4_000, { attention: "route", suspended: "funded" })
-    const attention = backupTransitions([parked], funded)
+    const attention = backupTransitions([parked], funded, NONE)
     expect(phases(attention.events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -97,14 +102,14 @@ describe("backupTransitions", () => {
         prev_phase_ms: 1_000,
       },
     ])
-    expect(backupTransitions([at("funded", 5_000)], attention.next).events).toEqual([])
+    expect(backupTransitions([at("funded", 5_000)], attention.next, NONE).events).toEqual([])
   })
 
   it("times the step after an attention from the phase before it", () => {
-    const funded = backupTransitions([at("funded", 3_000)], {}).next
+    const funded = backupTransitions([at("funded", 3_000)], {}, NONE).next
     const parked = at("attention", 4_000, { attention: "route", suspended: "funded" })
-    const paused = backupTransitions([parked], funded).next
-    const { events } = backupTransitions([at("swept", 10_000)], paused)
+    const paused = backupTransitions([parked], funded, NONE).next
+    const { events } = backupTransitions([at("swept", 10_000)], paused, NONE)
     expect(phases(events)).toEqual([
       {
         event: "backup_rotation_phase",
@@ -116,15 +121,15 @@ describe("backupTransitions", () => {
   })
 
   it("reports the steps a side path's saved facts show, though no page saw them", () => {
-    const published = backupTransitions([at("published", 2_000)], {}).next
+    const published = backupTransitions([at("published", 2_000)], {}, NONE).next
     const installed = at("installed", 9_000, { ...funding(), installed: { blockHash: "0x" } })
-    expect(phases(backupTransitions([installed], published).events)).toEqual([
+    expect(phases(backupTransitions([installed], published, NONE).events)).toEqual([
       { event: "backup_rotation_phase", phase: "funded" },
       { event: "backup_rotation_phase", phase: "installed", since_start_ms: 8_000 },
     ])
 
     const recovered = at("recovered", 2_000, { publish: { count: 1, history: [] }, ...funding() })
-    expect(phases(backupTransitions([recovered], {}).events)).toEqual([
+    expect(phases(backupTransitions([recovered], {}, NONE).events)).toEqual([
       { event: "backup_rotation_phase", phase: "signed" },
       { event: "backup_rotation_phase", phase: "published" },
       { event: "backup_rotation_phase", phase: "funded" },
@@ -156,6 +161,13 @@ const savings = open({ id: "savings", done: false, action: "savings" })
 const withdrawal = open({ id: "withdrawal", done: false, action: "activity" })
 
 describe("reportAddTapped", () => {
+  it("reports the tap alone, with nothing about the add", () => {
+    reportAddTapped(telemetry)
+    expect(sent()).toEqual([["backup_add_tapped", {}]])
+  })
+})
+
+describe("reportAddChecked", () => {
   it.each<[string, BackupAddState, Record<string, string> | undefined]>([
     ["checking", { kind: "checking" }, undefined],
     ["ready", { kind: "ready", links: 3 }, { entry: "ready", links: "2+" }],
@@ -180,8 +192,8 @@ describe("reportAddTapped", () => {
       { entry: "unavailable", block: "route", blocks: "2" },
     ],
   ])("%s", (_, add, props) => {
-    reportAddTapped(telemetry, add)
-    expect(sent()).toEqual(props ? [["backup_add_tapped", props]] : [])
+    reportAddChecked(telemetry, add)
+    expect(sent()).toEqual(props ? [["backup_add_checked", props]] : [])
   })
 })
 
@@ -205,16 +217,5 @@ describe("reportMoveEnded", () => {
   ])("%s", (ended, outcome, after) => {
     reportMoveEnded(telemetry, outcome, after, 2)
     expect(sent()).toEqual([["account_history_move_ended", { outcome: ended, approvals: "2-3" }]])
-  })
-})
-
-describe("reportNudgeShown", () => {
-  it("counts a card once per tab, with the balance step it showed at", () => {
-    const threshold = 1_000n * 10n ** BigInt(DEFAULT_DECIMALS)
-    reportNudgeShown(telemetry, "home", { kind: "oneKey", threshold })
-    reportNudgeShown(telemetry, "home", { kind: "oneKey", threshold })
-    expect(sent()).toEqual([
-      ["backup_nudge_shown", { surface: "home", kind: "one_key", threshold: "1k" }],
-    ])
   })
 })

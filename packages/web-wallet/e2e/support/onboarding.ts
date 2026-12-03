@@ -75,36 +75,35 @@ export async function expectRegistrationSheet(
 }
 
 /**
- * Drive the full onboarding flow and land on the wallet home. Each stage transition is an on-chain
- * assertion: the register dialog is reached after a live Registry claim-status read; the claim
- * enters the wallet, whose activation card keeps the tag and opens the deposit screen, which
- * broadcasts the registration address; funding it on L1 is what the relayer sweeps. Confirmation
- * — the sweep writing the Registry — is proven by waiting for the background detection tick to
- * settle the identity and cache the NameClaim artifacts.
- *
- * Returns the account's L2 address from the persisted identity.
- */
-/**
  * How long a page's first screen may take after it loads: its first boot compiles the PXE's
  * WebAssembly, seconds alone and longer on a host running every test at once (scripts/test-all.sh).
  */
 export const FIRST_LOAD_MS = 60_000
 
-export async function onboard(
+/** How a signup goes up to its broadcast. */
+export interface SignUpOptions {
+  posture?: "laptop" | "phone"
+  /** A laptop's pick on its sheet; the default takes the phone route. */
+  route?: "local"
+  /** False when the spec keeps the broadcast off L2: the signup then waits only for the address. */
+  broadcast?: false
+  /** Runs once the passkey is made, before the claim, in place of passing the ready card. */
+  afterPasskey?: (page: Page) => Promise<void>
+}
+
+/**
+ * Drive the signup up to its broadcast and stop there, the registration unfunded. Each stage
+ * transition is an on-chain assertion: the register dialog is reached after a live Registry
+ * claim-status read; the claim enters the wallet, whose activation card keeps the tag and opens the
+ * deposit screen, which broadcasts the registration address.
+ *
+ * Returns the registration record once its broadcast landed.
+ */
+export async function signUpToBroadcast(
   page: Page,
   handle: string,
-  flowTimeout: number,
-  opts?: {
-    consent?: "grant" | "decline"
-    /** Funds the revealed address; the default sends the deployment's standard total. */
-    fund?: (depositAddress: string) => Promise<void>
-    posture?: "laptop" | "phone"
-    /** A laptop's pick on its sheet; the default takes the phone route. */
-    route?: "local"
-    /** False when the spec keeps the broadcast off L2: funding then waits only for the address. */
-    broadcast?: false
-  },
-): Promise<string> {
+  opts?: SignUpOptions,
+): Promise<StoredRegistrationRecord> {
   await page.goto(`/claim/${handle}`)
   await expect(page.getByRole("heading", { name: "You're in" })).toBeVisible({
     timeout: FIRST_LOAD_MS,
@@ -125,9 +124,9 @@ export async function onboard(
       await proceed.click()
     } else await continuePastPhoneSteps(page)
   }
-  // Home's activation card opens the deposit screen, which keeps the claimed tag and broadcasts the
-  // registration address.
-  await page.getByTestId("activation-deposit").click({ timeout: 180_000 })
+  await (opts?.afterPasskey ?? passReadyCard)(page)
+  // Home's deposit screen keeps the claimed tag and broadcasts the registration address.
+  await openActivationDeposit(page)
   // The deferred SIPA broadcast is what the relayer sweeps from — wait for it to land before
   // funding, so a broadcast failure surfaces here instead of as a sweep that never comes.
   await expect
@@ -139,8 +138,29 @@ export async function onboard(
       { timeout: 180_000 },
     )
     .toBe(true)
-  const depositAddress = (await pendingRegistrationRecord(page))!.sipaAddress
-  await (opts?.fund ?? fundRegistrationDeposit)(depositAddress)
+  return (await pendingRegistrationRecord(page))!
+}
+
+/**
+ * Drive the full onboarding flow and land on the wallet home: {@link signUpToBroadcast}, then the
+ * registration address funded on L1, which is what the relayer sweeps. Confirmation — the sweep
+ * writing the Registry — is proven by waiting for the background detection tick to settle the
+ * identity and cache the NameClaim artifacts.
+ *
+ * Returns the account's L2 address from the persisted identity.
+ */
+export async function onboard(
+  page: Page,
+  handle: string,
+  flowTimeout: number,
+  opts?: SignUpOptions & {
+    consent?: "grant" | "decline"
+    /** Funds the revealed address; the default sends the deployment's standard total. */
+    fund?: (depositAddress: string) => Promise<void>
+  },
+): Promise<string> {
+  const { sipaAddress } = await signUpToBroadcast(page, handle, opts)
+  await (opts?.fund ?? fundRegistrationDeposit)(sipaAddress)
   // Once the deposit is seen the deposit screen hands back to Home — before the relayer's sweep.
   // Home's balance label: the word, or the account pill where the profile lists a savings asset.
   await expect(homeScreen(page)).toBeVisible({ timeout: 180_000 })
@@ -173,6 +193,32 @@ export async function onboard(
   // The dialog closes once the answer is stored; a reload before that loses it.
   await expect(consent).toBeHidden()
   return address
+}
+
+/**
+ * Home's deposit screen, from its activation card. A signup hands Home its deposit sheet already
+ * open, which covers the card; the card's button opens it only when no sheet is up.
+ */
+export async function openActivationDeposit(page: Page, timeout = 180_000): Promise<void> {
+  const deposit = page.getByTestId("activation-deposit")
+  await deposit.waitFor({ timeout })
+  if ((await page.locator("dialog[open]").count()) > 0) return
+  await deposit.click({ timeout })
+}
+
+/** The passkey-ready card a new passkey opens on: carry on without a backup, as most people do. */
+export async function passReadyCard(page: Page, timeout = 180_000): Promise<void> {
+  await page.getByTestId("signup-ready-continue").click({ timeout })
+}
+
+/**
+ * The passkey-ready card's other way on: a backup passkey on the same authenticator, made before the
+ * claim, which the registration then installs beside the sign-up passkey.
+ */
+export async function addBackupAtSignUp(page: Page, timeout = 180_000): Promise<void> {
+  await page.getByTestId("signup-ready-backup").click({ timeout })
+  await page.getByTestId("signup-backup-add").click()
+  await page.getByTestId("signup-account-ready-continue").click({ timeout })
 }
 
 /** The name the identity map remembers for the session's passkey, or null. */

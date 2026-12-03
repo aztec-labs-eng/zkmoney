@@ -1,7 +1,11 @@
 import { useState, type ReactNode } from "react"
 import { useNavigate } from "react-router-dom"
 import { BalanceHeroCard, type HomeQuickAction } from "@obsidion/web-ds"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useSession } from "../../../session/session"
@@ -29,7 +33,15 @@ export function BalanceHero(props: {
 }) {
   const navigate = useNavigate()
   const session = useSession()
-  const guard = useActionGuard(session, useDemoMode().active())
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, useDemoMode().active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
+  const openDeposit = useOpenDeposit()
   const savings = useSavings(session)
   const phone = usePhoneLayout()
   const [moving, setMoving] = useState(false)
@@ -38,7 +50,7 @@ export function BalanceHero(props: {
     {
       title: copy.actions.deposit,
       icon: "arrow-down-line",
-      onClick: () => guard("deposit", () => navigate("/deposit")),
+      onClick: () => guard("deposit", () => openDeposit()),
     },
     ...(phone
       ? []

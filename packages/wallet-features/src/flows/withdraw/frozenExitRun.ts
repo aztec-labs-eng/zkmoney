@@ -9,20 +9,11 @@ import {
   type RefundedDeposit,
 } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
-import type { L1ExitChannel, RefundedMoves } from "@obsidion/front-core/headless"
+import { WalletError, type L1ExitChannel, type RefundedMoves } from "@obsidion/front-core/headless"
 
 export type FrozenExitRuntime = Pick<FrozenMigrationRuntime, "candidates" | "build">
 
 export type FrozenExitRead = Awaited<ReturnType<FrozenExitRuntime["candidates"]>>
-
-/** Why a run is refused while another is in flight. */
-export const FROZEN_EXIT_RUNNING = "A withdrawal is already running. Wait for it to finish."
-
-/** Why a run stops at a batch whose refund it already sent, until the portal stops listing it. */
-export const FROZEN_REFUND_FAILED = "The refund didn't go through, so nothing moved. Try again."
-
-export const FROZEN_EXIT_UNCONFIRMED =
-  "A refund already sent is still unconfirmed. Wait a minute and try again."
 
 /** What the frozen portal refunds now, the part of it in payment links, and what waits. */
 export function frozenExitSummary({ candidates, waiting, maxBatchAmount }: FrozenExitRead) {
@@ -86,8 +77,7 @@ export async function runFrozenExit(
   onBatch?: (progress: FrozenExitProgress) => void,
   recipient: Address = channel.target,
 ) {
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (running) throw new Error(FROZEN_EXIT_RUNNING)
+  if (running) throw new WalletError("withdraw.frozenExitRunning")
   running = true
   try {
     if (pending) {
@@ -116,14 +106,12 @@ async function refundAll(
     if (!next.refund) return { ...progress, stranded: next.remaining, waiting: next.waiting }
     const { ids, amount, to, data } = next.refund
     if (ids.some((id) => sent.has(id)))
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      throw new Error(FROZEN_EXIT_UNCONFIRMED)
+      throw new WalletError("withdraw.frozenRefundUnconfirmed", ids.join(","))
     const hash = await channel.sendTransaction(to, data)
     pending = { hash, deposits: next.refund.deposits, to: recipient }
     const ok = await channel.waitForReceipt(hash)
     pending = undefined
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    if (!ok) throw new Error(FROZEN_REFUND_FAILED) // debt-check-ignore: copy sweep AZT-354 reworded an existing message
+    if (!ok) throw new WalletError("withdraw.frozenRefundReverted", undefined, { data: { hash } })
     ids.forEach((id) => sent.add(id))
     progress.refunded += amount
     progress.hashes.push(hash)

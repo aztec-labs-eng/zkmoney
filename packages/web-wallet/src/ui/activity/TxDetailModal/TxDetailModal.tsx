@@ -92,7 +92,7 @@ export function TxDetailModal({
   notice?: string
   onClose: () => void
 }) {
-  const { copied, copy: copyText } = useCopy()
+  const { copied, copy: copyText } = useCopy(useSession().page)
   const phone = usePhoneLayout()
   const navigate = useNavigate()
   const pathname = useLocation().pathname
@@ -109,6 +109,7 @@ export function TxDetailModal({
   // Paylink windows are chain timestamps: the recovery on offer must flip as the tip crosses
   // them while the sheet is open, and stays withheld until the tip has been read.
   const chainNow = usePolledChainSeconds(session, !!deps)
+  const now = useStore(session.page.wallClock)
   const ops = useStore(session.operations.view).records
   // Captured at the tap: the sheet follows its row, and a refund scrubs that row's link as it
   // lands, so the recovery modal must not depend on what the row carries afterwards.
@@ -143,7 +144,7 @@ export function TxDetailModal({
         // A refund that began here, before the link holds its hash.
         refundStarting: !!withOperation(row.paylinkRow, operationIndex(ops)).refunding,
         retired: isOtherRollupLink(row.paylinkRow, networkId),
-        nowSec: chainNow ?? Math.floor(Date.now() / 1000),
+        nowSec: chainNow ?? Math.floor(now / 1000),
       })
     : undefined
   const state = linkView?.state
@@ -197,7 +198,7 @@ export function TxDetailModal({
   const isLink = !!(row.paylink && fragment && linkStatus)
   // An unsettled create is not a send yet.
   const linkTitle = row.status === "success" ? copy.linkTitle.sent : copy.linkTitle.unsettled
-  const nowSec = chainNow ?? Math.floor(Date.now() / 1000)
+  const nowSec = chainNow ?? Math.floor(now / 1000)
   const amountFace = row.amount.replace(/^[+-]/, "")
   const note = noteProp ?? row.note
   const hashLink =

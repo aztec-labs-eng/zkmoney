@@ -1,3 +1,4 @@
+import { bestEffort, type ErrorCode } from "@obsidion/core/errors"
 import type { Contact } from "../../engine/contacts/contacts"
 import type { HandshakeInlinePacket } from "./handshakeInlineCodec"
 import { parseConnectLink, parseUserTagFromQRPayload } from "./connectLink"
@@ -31,20 +32,6 @@ function connectBackContent(version: number, uuid: string, ownTag?: string): Con
  */
 
 /* -------------------------------------------------------------------------- */
-/*  Error copy (distinct, user-facing)                                        */
-/* -------------------------------------------------------------------------- */
-
-/** Malformed packet / decode failure / unknown version or kind → opaque "invalid". */
-export const ERR_INVALID = "Invalid QR code"
-/**
- * The link's tag IS registered, but the connect's claimed address(es) don't
- * match the registry (source of truth) — a spoof/forgery. We reject hard (no
- * contact, no connect-back). A tag the registry doesn't know is NOT a mismatch
- * (that's a non-discoverable user — allowed through unverified).
- */
-export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
-
-/* -------------------------------------------------------------------------- */
 /*  Result types                                                              */
 /* -------------------------------------------------------------------------- */
 
@@ -62,7 +49,7 @@ export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
  *                       address was available from the packet or registry yet.
  *                       `connectBack` was still kicked off fire-and-forget.
  *   • `error`        — clean failure (malformed/tampered packet, unknown
- *                       version/kind); NO partial contact, NO connect-back.
+ *                       version/kind, a failed add); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
@@ -71,7 +58,7 @@ export type QRHandshakeScanResult =
   | { kind: "handshake-pending"; contact: Contact }
   /** The scanned tag was not saved: `contact`, a stored row under another tag, matched the scan. */
   | { kind: "conflict"; contact: Contact }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: ErrorCode }
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
 export interface QRHandshakeScanDeps {
@@ -243,7 +230,7 @@ export type QRHandshakePreviewResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "preview"; preview: QRHandshakePreview }
-  | { kind: "error"; message: string }
+  | { kind: "error"; code: ErrorCode }
 
 export interface QRHandshakePreviewDeps {
   decodeInline: QRHandshakeScanDeps["decodeInline"]
@@ -285,10 +272,10 @@ export async function previewQRHandshake(
     resolved = deps.decodeInline(encoded)
   } catch (err) {
     // Fail-closed: a malformed / tampered packet (or an unknown
-    // format/chain/kind) surfaces as the opaque "Invalid QR code". No add,
+    // format/chain/kind) surfaces as the opaque `connect.invalid`. No add,
     // no connect-back.
     log("[useQRHandshakeScan] inline decode failed", err)
-    return { kind: "error", message: ERR_INVALID }
+    return { kind: "error", code: "connect.invalid" }
   }
 
   // Only the handshake kind is handled today; a known-but-unsupported future
@@ -297,13 +284,13 @@ export async function previewQRHandshake(
   // scanner doesn't yet handle.)
   if (resolved.kind !== "handshake") {
     log("[useQRHandshakeScan] unsupported connect kind", resolved.kind)
-    return { kind: "error", message: ERR_INVALID }
+    return { kind: "error", code: "connect.invalid" }
   }
 
   // Reject an unknown wire format (R2/R11) — no add, no connect-back.
   if (!isSupportedConnectVersion(resolved.version)) {
     log("[useQRHandshakeScan] rejecting unknown connect version", resolved.version)
-    return { kind: "error", message: ERR_INVALID }
+    return { kind: "error", code: "connect.invalid" }
   }
 
   // Self-scan: scanning your own code adds nothing and connects back to nobody.
@@ -321,13 +308,7 @@ export async function previewQRHandshake(
   let verified = false
   let resolvedL2Address = resolved.l2Address
   if (resolved.tag && deps.verifyTag) {
-    let record: { l2Address?: string; xmtpAddress?: string } | null = null
-    try {
-      record = await deps.verifyTag(resolved.tag)
-    } catch (err) {
-      log("[useQRHandshakeScan] tag verify unavailable — proceeding unverified", err)
-      record = null
-    }
+    const record = (await bestEffort("contact.unavailable", deps.verifyTag(resolved.tag))) ?? null
     if (record) {
       const match = matchesRegistry(resolved, record)
       if (match === "mismatch") {
@@ -336,7 +317,7 @@ export async function previewQRHandshake(
           claimedXmtpHandle: resolved.xmtpHandle,
           claimedL2Address: resolved.l2Address,
         })
-        return { kind: "error", message: ERR_TAG_MISMATCH }
+        return { kind: "error", code: "connect.tagMismatch" }
       }
       verified = match === "match"
       resolvedL2Address ??= record.l2Address
@@ -393,9 +374,9 @@ export async function commitQRHandshake(
     contact = await deps.addOrMergeContact(preview.contact)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
-    // it as a generic error so no half-state navigation happens.
+    // it as its own error so no half-state navigation happens.
     log("[useQRHandshakeScan] addOrMergeContact failed", err)
-    return { kind: "error", message: ERR_INVALID }
+    return { kind: "error", code: "contact.unsaved" }
   }
 
   const scannedTag = preview.contact.tag?.toLowerCase()
@@ -420,12 +401,14 @@ export async function commitQRHandshake(
 
   const content = connectBackContent(deps.connectBackVersion, resolved.uuid, deps.ownTag)
   // XMTP mailbox delivery covers an offline sharer, so only a non-`ok` or throwing send is logged.
-  void deps
-    .sendConnectBack?.(resolved.xmtpHandle, content)
-    .then((res) => {
-      if (isUndeliverable(res)) log("[useQRHandshakeScan] connect-back undeliverable", res)
-    })
-    .catch((err) => log("[useQRHandshakeScan] sendConnectBack threw", err))
+  const sent = deps.sendConnectBack?.(resolved.xmtpHandle, content)
+  if (sent)
+    void bestEffort(
+      "messaging.failed",
+      sent.then((res) => {
+        if (isUndeliverable(res)) log("[useQRHandshakeScan] connect-back undeliverable", res)
+      }),
+    )
 
   if ((contact.addressKind as string | undefined) === "pending-handshake") {
     return { kind: "handshake-pending", contact }
@@ -455,43 +438,4 @@ export async function runQRHandshakeScan(
   })
   if (previewed.kind !== "preview") return previewed
   return commitQRHandshake(previewed.preview, deps)
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Synchronous re-entrancy guard                                             */
-/* -------------------------------------------------------------------------- */
-
-/** A 1-cell mutable holder (a `useRef`-like seam, but plain so it's testable). */
-export interface ReentrancyGuard {
-  inFlight: boolean
-}
-
-/** The result a re-entrant (already-in-flight) `scan` returns. */
-export const ERR_SCAN_IN_FLIGHT = "Already processing a scan"
-
-/**
- * Run `body` under a SYNCHRONOUS in-flight guard. A camera scanner can fire
- * `onScanResult` twice in the same event-loop turn (before any `busy`
- * re-render lands), so the gate must flip BEFORE the first `await` — async
- * state can't catch the second call. The guard flips synchronously here and
- * resets in `finally`; a second call while the first is in flight returns the
- * `error` short-circuit without running `body` (no double add / connect-back).
- *
- * Pulled out of the React hook as a pure helper so the same-tick double-fire
- * guarantee is unit-testable without the router / XMTP / crypto import chain
- * the full hook drags in.
- */
-export async function withReentrancyGuard(
-  guard: ReentrancyGuard,
-  body: () => Promise<QRHandshakeScanResult>,
-): Promise<QRHandshakeScanResult> {
-  if (guard.inFlight) {
-    return { kind: "error", message: ERR_SCAN_IN_FLIGHT }
-  }
-  guard.inFlight = true
-  try {
-    return await body()
-  } finally {
-    guard.inFlight = false
-  }
 }

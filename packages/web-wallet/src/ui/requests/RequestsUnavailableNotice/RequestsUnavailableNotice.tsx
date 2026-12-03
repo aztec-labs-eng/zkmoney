@@ -1,5 +1,5 @@
 import { Icon, TextLink } from "@obsidion/web-ds"
-import { reloadPage } from "../../../platform/storage/walletStorage"
+import { reloadPage } from "../../../platform/storage/pageExit"
 import copy from "@obsidion/wallet-features/requests/RequestsUnavailableNotice/RequestsUnavailableNotice.copy"
 
 /**

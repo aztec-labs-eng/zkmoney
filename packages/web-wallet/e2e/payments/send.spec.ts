@@ -6,11 +6,14 @@ import {
   assertionCount,
   continueSignIn,
   FLOW_TIMEOUT,
+  afterOnePrompt,
   forwardBrowserProblems,
   hideL1AccountCode,
   wipeBrowserData,
 } from "../support/browser"
+import { nodeUrl } from "../support/chain"
 import { L1_RPC } from "../support/l1"
+import { cachedMasterSecret, hideAccountRecord } from "../support/recoveryEntries"
 import { onboard, pendingRegistrationRecord } from "../support/onboarding"
 import {
   depositIntoWallet,
@@ -38,8 +41,10 @@ import {
  * passes on that credit alone and proves nothing.
  *
  * The coda wipes the sender's browser and signs back in through /enter with the sender's L1 account
- * hidden, so nothing names the passkey's key and a second assertion recovers it; the recovered
- * signer then sends again. The one-prompt sign-in is claim.spec's.
+ * and its account record hidden, so nothing names the passkey's key and a second assertion recovers
+ * it; the recovered signer then sends again. A last wipe hides the L1 account alone: the account
+ * record the registration broadcast posted names the key, so one assertion signs in. The one-prompt
+ * sign-in from the L1 account is claim.spec's.
  */
 const DEPOSIT_TOKENS = 40n
 const SEND_AMOUNT = 12
@@ -72,6 +77,7 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   baseURL,
   context,
   page,
+  request,
 }) => {
   test.setTimeout(FLOW_TIMEOUT)
 
@@ -105,15 +111,17 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
     timeout: 60_000,
   })
 
-  // Sign back in on a wiped browser with the L1 account hidden: two assertions settle the key, then
-  // the recovered signer sends again.
+  // Sign back in on a wiped browser with the L1 account and the account record hidden: two
+  // assertions settle the key, then the recovered signer sends again.
   const senderAccount = (await pendingRegistrationRecord(page))?.account.toLowerCase()
   expect(senderAccount, "the sender's registration record names its L1 account").toBeTruthy()
+  const masterSecret = await cachedMasterSecret(page)
   await wipeBrowserData(context, page)
   await page.goto("/")
   await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
   const signedBefore = await assertionCount(authenticator)
   const hidden = await hideL1AccountCode(page, L1_RPC)
+  const hiddenRecord = await hideAccountRecord(page, request, nodeUrl(), masterSecret)
   const installedKeyWarnings: string[] = []
   const onConsole = (msg: ConsoleMessage) => {
     if (msg.text().includes("installed passkey key:")) installedKeyWarnings.push(msg.text())
@@ -127,7 +135,9 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   } finally {
     page.off("console", onConsole)
     hidden.restore()
+    hiddenRecord.restore()
   }
+  expect(hiddenRecord.emptied, "the sender's account record was not hidden").not.toHaveLength(0)
   // The fallback came from the hidden account, not from a slow or failed read.
   expect(hidden.deployed, "the sender's L1 account code read was not rewritten").toContain(
     senderAccount,
@@ -141,4 +151,23 @@ test("send: a tag resolved from the registry is paid over the sponsored rail", a
   await sendToTag(page, recipientTag, SEND_AMOUNT)
   await navigateTo(page, "Home")
   await pollBalance(page).toBeLessThanOrEqual(recoveredBefore - SEND_AMOUNT)
+
+  // Again on a wiped browser with only the L1 account hidden: the account record names the key, so
+  // one assertion signs in.
+  await wipeBrowserData(context, page)
+  await page.goto("/")
+  await expect(page.getByTestId("create-wallet")).toBeVisible({ timeout: 180_000 })
+  const recordedBefore = await assertionCount(authenticator)
+  const hiddenAgain = await hideL1AccountCode(page, L1_RPC)
+  try {
+    await page.goto("/enter")
+    await continueSignIn(page, 180_000)
+    await afterOnePrompt(page, home, 180_000)
+  } finally {
+    hiddenAgain.restore()
+  }
+  expect(hiddenAgain.deployed, "the sender's L1 account code read was not rewritten").toContain(
+    senderAccount,
+  )
+  expect((await assertionCount(authenticator)) - recordedBefore).toBe(1)
 })

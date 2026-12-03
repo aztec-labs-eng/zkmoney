@@ -1,6 +1,7 @@
 import {
   AccountPill,
   DropdownMenu,
+  PrimaryGradientButton,
   SideNav,
   SideNavExpandable,
   SideNavFooterCard,
@@ -15,7 +16,10 @@ import { useCallback, useRef, useState, type ReactNode } from "react"
 import { Outlet, matchPath, useLocation, useNavigate } from "react-router-dom"
 import { AnalyticsConsentPrompt } from "../../onboarding/AnalyticsConsentModal/AnalyticsConsentModal"
 import { useRegistrationDepositOwed } from "@obsidion/wallet-features/flows/registration/useOpenRegistration"
-import { useActionGuard } from "@obsidion/wallet-features/flows/useActionGate"
+import { useActionState } from "@obsidion/wallet-features/flows/useActionGate"
+import { openActionGuard } from "@obsidion/wallet-features/flows/actionGuard"
+import { openMigrationDialog } from "@obsidion/wallet-features/flows/migration/useMigrationDialog"
+import { useScreenFlow } from "../../parts/useScreenFlow"
 import type { WalletAction } from "@obsidion/wallet-features/actionGate"
 import { useTagUnpicked } from "@obsidion/wallet-features/flows/onboarding/useTagUnpicked"
 import { TagSearchBar } from "../../contacts/TagSearchBar"
@@ -33,22 +37,26 @@ import { useTagPresentationPending } from "@obsidion/wallet-features/flows/regis
 import { useOpenSession, useSession } from "../../../session/session"
 import { getDesktopL1Bridge } from "../../../platform/desktopBridge"
 import { saveSetting } from "../../../platform/storage/deviceKeys"
-import { ScannerModal } from "../../scan/ScannerModal"
+import { ScannerModal } from "../../scan/ScannerModal/ScannerModal"
 import { scanPayload } from "@obsidion/wallet-features/flows/scan/scanPayload"
 import { useScanNavigation } from "../../scan/ScanNavigation"
 import { useScanShare } from "../../scan/useScanShare"
 import { BrandLockup } from "../../parts/BrandLockup"
 import { FeedbackModal } from "../../parts/FeedbackModals"
-import { BootSplash } from "../PxeBoot"
+import { BootSplash } from "../PxeBoot/PxeBoot"
+import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
+import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
 import { useStore } from "@obsidion/front-core/react"
+import { selectDepositRoute } from "@obsidion/wallet-features/flows/registration/owedRegistration"
+import { useOpenDeposit } from "../../deposit/useOpenDeposit"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useReceivedRequestCount } from "../../requests/receivedRequestCount"
 import { NonContactRequestsBadge } from "../../requests/NonContactRequestsScreen"
-import { BackupNudgeBadge } from "../../backupPasskey/BackupNudge/BackupNudge"
 import { createContext, useContext, useMemo } from "react"
 import {
   ACTIVITY_PATH,
@@ -78,8 +86,31 @@ export function AppShell({ notice }: { notice?: ReactNode }) {
   return (
     <ShellRoot>
       {notice}
-      {open ? <Outlet /> : <BootSplash />}
+      {open ? <LeaveHold /> : <BootSplash />}
     </ShellRoot>
+  )
+}
+
+/**
+ * The routes, off screen from a sign-out's commit to the reload: none may react to it. A shutdown
+ * that gave up shows its own retry, which stays once its report is dismissed.
+ */
+function LeaveHold() {
+  const { leaving } = useSession()
+  const state = useStore(leaving)
+  if (state === "no") return <Outlet />
+  if (state !== "stuck") return <BootSplash />
+  return (
+    <div role="alert" data-testid="leave-stuck" style={BOOT_ERROR_LAYOUT}>
+      <span className="zkm-type-body" style={{ color: "var(--text-secondary)" }}>
+        {errorCatalog["identity.logoutFailed"].words}
+      </span>
+      <PrimaryGradientButton
+        title={logoutCopy.retry}
+        testId="leave-retry"
+        onClick={() => leaving.set("stopping")}
+      />
+    </div>
   )
 }
 
@@ -154,7 +185,17 @@ export function SidebarLayout({
   const { passkeyMap } = useStore(session.device)
   const tagPending = useTagPresentationPending(session)
   const awaitingActivation = useRegistrationDepositOwed(session)
-  const guard = useActionGuard(session, session.page.demo.active())
+  // A route that moves money leads, while the name waits for its deposit, where the deposit does.
+  const depositRoute = useStore(session.owedRegistration, selectDepositRoute)
+  const openDeposit = useOpenDeposit()
+  const guard = useScreenFlow(
+    {
+      state: useActionState(session, session.page.demo.active()),
+      page: session.page,
+      openMigrationDialog,
+    },
+    openActionGuard,
+  ).press
   // An unpicked drawn tag is never shown: no account button and no share.
   const unpicked = useTagUnpicked(session)
   const active = activePath(location.pathname)
@@ -218,11 +259,11 @@ export function SidebarLayout({
   })
   const receive = useCallback(() => {
     setNotificationsOpen(false)
-    if (awaitingActivation) navigate("/deposit")
+    if (awaitingActivation) openDeposit()
     // Locked, nothing can tell yet whether the upgrade comes first: the route asks once unlocked.
     else if (!unlocked) navigate("/receive")
     else guard("receive", () => navigate("/receive"))
-  }, [awaitingActivation, navigate, setNotificationsOpen, guard, unlocked])
+  }, [awaitingActivation, openDeposit, navigate, setNotificationsOpen, guard, unlocked])
   const openReceive = useCallback<ShellAction>(() => receive(), [receive])
   const openScanShare = scanShare.open
   const openScanner = useCallback<ShellAction>(
@@ -232,7 +273,7 @@ export function SidebarLayout({
         event?.currentTarget ??
         (document.activeElement instanceof HTMLElement ? document.activeElement : null)
       setNotificationsOpen(false)
-      openScanShare("scan", opener)
+      openScanShare(opener)
     },
     [scannerAvailable, setNotificationsOpen, openScanShare],
   )
@@ -308,8 +349,8 @@ export function SidebarLayout({
   /** False when the tab stays as it is, so the tab bar does not buzz. */
   const go = (path: string, { replace = false } = {}) => {
     if (awaitingActivation && ACTIVATION_GATED.has(path)) {
-      navigate("/deposit", { replace })
-      return active !== activePath("/deposit")
+      openDeposit({ replace })
+      return active !== activePath(depositRoute)
     }
     const action = NAV_ACTIONS[path]
     if (!action || !unlocked) {
@@ -451,7 +492,6 @@ export function SidebarLayout({
           onClick={() => setAccountMenuOpen(!accountMenuOpen)}
         />
       )}
-      <BackupNudgeBadge className={styles.accountBadge} />
     </DropdownMenu>
   )
 
@@ -524,7 +564,7 @@ export function SidebarLayout({
             onClose={() => setFeedbackOpen(false)}
           />
         )}
-        {scanShare.session?.surface === "scan" && (
+        {scanShare.session && (
           <ScannerModal
             key={scanShare.session.id}
             onClose={() => scanShare.close(scanShare.session!.id)}
