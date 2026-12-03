@@ -44,8 +44,11 @@ function cents(text: string): bigint | undefined {
   return value > 0n ? value : undefined
 }
 
-/** What a typed amount keeps: a keyboard other than the decimal pad types anything. */
-export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "")
+/**
+ * What a typed amount keeps: a keyboard other than the decimal pad types anything. An amount typed
+ * from its separator gets the zero before it, so `.3` reads `0.3`.
+ */
+export const amountText = (typed: string) => typed.replace(/[^\d.,]/g, "").replace(/^[.,]/, "0$&")
 
 /** The amount as the screens show it. */
 export const shownAmount = (text: string) => dollars(String(cents(text) ?? 0n), 2)

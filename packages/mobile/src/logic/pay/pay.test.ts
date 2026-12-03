@@ -92,6 +92,28 @@ test("shows a typed amount as dollars, and keeps only what an amount is written 
   assert.equal(amountText("5@bob.5 "), "5.5")
 })
 
+test("an amount typed from its separator gets the zero before it, and then reads as one", () => {
+  const cases: [string, string, ReturnType<typeof checkAmount>][] = [
+    [".", "0.", "invalid"],
+    [",", "0,", "invalid"],
+    [".3", "0.3", "ok"],
+    [",3", "0,3", "ok"],
+    [".05", "0.05", "ok"],
+    [".345", "0.345", "invalid"],
+  ]
+  for (const [typed, kept, check] of cases) {
+    const amount = amountText(typed)
+    assert.equal(amount, kept, `"${typed}"`)
+    assert.equal(checkAmount(amount, BALANCE), check, `"${typed}"`)
+  }
+  assert.equal(amountProblem(amountText(".")), undefined)
+  assert.equal(shownAmount(amountText(",3")), "$0.30")
+  assert.deepEqual(contactRequest({ amount: amountText(".3"), note: "" }, "alice"), {
+    tag: "alice",
+    amount: "0.30",
+  })
+})
+
 test("a lookup's reply says whether the tag can be paid, and which account it names", () => {
   const replies: [Parameters<typeof afterFindTag>[0], TagCheck][] = [
     [{ ok: true, value: { tag: "bob", payable: true } }, BOB],
