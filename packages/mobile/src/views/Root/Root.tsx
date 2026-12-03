@@ -683,6 +683,7 @@ export function Root({
       !consentAnswered &&
       asksConsent(state, payment, !!engine.demo) && <ConsentSheet onAnswer={onConsent} />
     )
+  const walletOpen = tab === "wallet" && !over && !sheet && !scanning
   return (
     <>
       <Shell
@@ -783,7 +784,7 @@ export function Root({
                           l1Wallets={account?.contacts?.l1Wallets}
                           paused={paused}
                           reports={engine.reports}
-                          open={tab === "wallet" && !over && !sheet && !scanning}
+                          open={walletOpen}
                           onRetry={pay}
                           onClaimAgain={
                             claiming?.carried
@@ -797,6 +798,7 @@ export function Root({
                   receive={page.receive}
                   send={page.send}
                   payment={paymentRow(payment, account?.activity, Date.now())}
+                  open={walletOpen}
                   guest={page.guest}
                   onReceive={onReceive}
                   onSend={() => openSheet({ kind: "send" })}

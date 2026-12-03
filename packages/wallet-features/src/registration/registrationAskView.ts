@@ -11,6 +11,14 @@ import {
 } from "./registrationAsk"
 
 /**
+ * Registrations are paused for the open registration: its terms leave the price to a deployment
+ * that prices none, so nothing can be asked for.
+ */
+export function selectRegistrationsPaused(facts: RegistrationAskFacts): boolean {
+  return signedWithoutSchedule(facts.terms) && facts.chainSchedule === null
+}
+
+/**
  * The ask the registration sheet prices, and what its address already holds. Null without facts,
  * and where the terms leave the price to a deployment that prices no registration.
  */
@@ -21,7 +29,7 @@ export function selectRegistrationAsk(
   if (!facts) return null
   const { record, terms, chainSchedule, deposit } = facts
   const unsignedFallback = signedWithoutSchedule(terms)
-  if (unsignedFallback && chainSchedule === null) return null
+  if (selectRegistrationsPaused(facts)) return null
   const committedFee = record.fee !== undefined ? BigInt(record.fee) : undefined
   const schedule = scheduleForRecord(
     terms,
