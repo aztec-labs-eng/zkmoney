@@ -12,12 +12,7 @@ import { Contract, type ContractFunctionInteraction } from "@aztec-labs/aztec.js
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { poseidon2HashWithSeparator } from "@aztec-labs/foundation/crypto/poseidon"
-import type { ContractArtifact } from "@aztec-labs/stdlib/abi"
 import type { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import {
-  getContractInstanceFromInstantiationParams,
-  type ContractInstanceWithAddress,
-} from "@aztec-labs/stdlib/contract"
 import { computeSiloedPrivateLogFirstField } from "@aztec-labs/stdlib/hash"
 import { SiloedTag } from "@aztec-labs/stdlib/logs"
 import {
@@ -27,7 +22,7 @@ import {
   registerContractInPXE,
 } from "@obsidion/contracts"
 import type { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
-import { escrowInstancesForClasses } from "../escrow/paylinkEscrow.js"
+import { escrowInstancesForClasses, saltZeroInstance } from "../escrow/paylinkEscrow.js"
 
 export const LINK_SEED_BYTES = 16
 
@@ -187,9 +182,7 @@ export function decodeLinkFragment(
 }
 
 /** Salt 0, no initializer, no keys: the locator's address is a function of its class. */
-function locatorInstance(artifact: ContractArtifact): Promise<ContractInstanceWithAddress> {
-  return getContractInstanceFromInstantiationParams(artifact, { salt: new Fr(0n) })
-}
+const locatorInstance = saltZeroInstance
 
 /** The bundled class alone, for a reader with no contract service, such as a browser with no account. */
 export const bundledLinkLocator: LinkLocatorClasses = {

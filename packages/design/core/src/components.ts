@@ -102,6 +102,7 @@ export const components = {
   PageStack: { native: "PageStack" },
   PaymentMethodGrid: { web: "PaymentMethodGrid" },
   Pill: { native: "Pill" },
+  PinnedHead: { native: "PinnedHead" },
   ProfileBackground: { web: "ProfileBackground" },
   ProgressSpinner: { web: "ProgressSpinner" },
   PromoBanner: { web: "PromoBanner" },
