@@ -9,6 +9,7 @@ import {
   KIND_BY_ANY,
   ObsidionWallet,
   buildClaimFpcPolicy,
+  loadClaimFpcMaxFeePerGas,
   serializeClaimFpcPolicyManifest,
   type ContractService,
 } from "@obsidion/sdk"
@@ -68,7 +69,10 @@ describe("highFees", () => {
     const wallet = {
       sponsoredFeesAboveCap: async () => (reads++, true),
     } as unknown as ObsidionWallet
-    const { fees, pace } = feesOver(wallet, contractsPublishing(await manifestAt(FPC_FEE)))
+    const contracts = contractsPublishing(await manifestAt(FPC_FEE))
+    // The first parse hashes the policy tree across many ticks; the poll counts loads, not that.
+    await loadClaimFpcMaxFeePerGas(contracts)
+    const { fees, pace } = feesOver(wallet, contracts)
     const cap = fees.aboveCap
     const off = cap.subscribe(() => {})
     await settle()
