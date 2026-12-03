@@ -1,4 +1,8 @@
-import { nestedWithdrawal, planPayout, type WithdrawalOptions } from "../../withdrawal/plainWithdrawal.js"
+import {
+  nestedWithdrawal,
+  planPayout,
+  type WithdrawalOptions,
+} from "../../withdrawal/plainWithdrawal.js"
 /**
  * A paylink's voucher: the escrow's own single-use subscription on the ClaimFPC voucher rail, gifted
  * by the creator in the create batch and spent by whoever holds the link. These legs take a wallet,
@@ -25,15 +29,14 @@ import {
 import type { PaylinkParams } from "../PaylinkService.js"
 import { buildSponsoredTeeOperation } from "../../tee/sponsoredTeeOperation.js"
 import { buildOperationCall } from "./paylinkClaimSubmit.js"
-import { registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
+import { escrowDepositTx, registerEscrow, sharedNoteRead } from "../escrow/escrowRegistration.js"
 import { paylinkL1ClaimArgs, type PaylinkL1Proof } from "./paylinkL1Claim.js"
 import {
   assertPaylinkTerms,
-  buildPaylinkNoteView,
   claimTermsArgs,
   type PaylinkNoteView,
+  type RawPaylinkNote,
 } from "../escrow/paylinkNoteData.js"
-import { findEscrowDepositTx } from "../escrow/paylinkRecovery.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
 
 export interface PaylinkVoucherDeps {
@@ -54,13 +57,15 @@ export async function readPaylinkEscrowNote(
   params: PaylinkParams,
 ): Promise<PaylinkNoteView> {
   const { instance, artifact } = await registerEscrow(deps, params)
+  // Drops a kept note whose funding a reorg took out of its block.
+  await escrowDepositTx(deps.wallet, instance)
   const note = await sharedNoteRead(deps.wallet, instance.address, async () => {
     const escrow = Contract.at(instance.address, artifact, deps.wallet)
     const sim = await escrow.methods.sync_note!().simulate({
       from: NO_FROM,
       additionalScopes: [instance.address],
     })
-    return buildPaylinkNoteView(sim.result)
+    return sim.result as RawPaylinkNote
   })
   await assertPaylinkTerms(params, note)
   return note
@@ -165,7 +170,7 @@ export async function exitPaylinkWithVoucher(
       resolveSpendMetadata: makePaylinkSpendMetadataResolver(
         instance,
         (
-          await findEscrowDepositTx(args.wallet.node, instance)
+          await escrowDepositTx(args.wallet, instance)
         )?.txHash,
         keys,
       ),

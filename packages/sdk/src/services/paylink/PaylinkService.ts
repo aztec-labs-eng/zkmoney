@@ -103,10 +103,10 @@ import {
 } from "./escrow/paylinkKeys.js"
 import {
   assertPaylinkTerms,
-  buildPaylinkNoteView,
   claimTermsArgs,
   paylinkTerms,
   type PaylinkNoteView,
+  type RawPaylinkNote,
 } from "./escrow/paylinkNoteData.js"
 import {
   escrowInstance,
@@ -116,7 +116,12 @@ import {
   paylinkEscrowInstance,
   paylinkTypeOf,
 } from "./escrow/paylinkEscrow.js"
-import { escrowDepositTx, registerEscrow, sharedNoteRead } from "./escrow/escrowRegistration.js"
+import {
+  escrowDepositMeta,
+  escrowDepositTx,
+  registerEscrow,
+  sharedNoteRead,
+} from "./escrow/escrowRegistration.js"
 import { LinkKind, linkAnnounceInteraction, shortLinksEnabled } from "./link/linkLocator.js"
 import {
   findDepositTxHash,
@@ -1116,7 +1121,8 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Discover the paylink escrow note in the PXE via the contract's `sync_note()` utility.
+   * The escrow's note, read once per wallet through the contract's `sync_note()` utility. Later
+   * calls reuse that note and rebuild its view, so they run no PXE discovery.
    */
   public async sync_note(
     params: PaylinkParams,
@@ -1142,7 +1148,7 @@ export class PaylinkService extends ServiceBase {
         from: from.equals(AztecAddress.ZERO) ? NO_FROM : from,
         additionalScopes: [contract.address],
       })
-      return buildPaylinkNoteView(sim.result)
+      return sim.result as RawPaylinkNote
     })
     await assertPaylinkTerms(link, note)
     return note
@@ -1210,24 +1216,26 @@ export class PaylinkService extends ServiceBase {
     await this.wallet.ensureTokenImmutablesStored(this.contractService, token)
   }
 
-  private async readDepositMetaOf(
+  private readDepositMetaOf(
     instance: ContractInstanceWithAddress,
     txHash: TxHash | undefined,
     token: AztecAddress = this.tokenService.tokenAddress,
   ): Promise<DepositMeta | undefined> {
-    await this.registerToken(token)
-    const events = await this.wallet.getPrivateEvents<TransferEvent>(
-      OxideTokenContract.events.Transfer,
-      {
-        ...(txHash ? { txHash } : {}),
-        contractAddress: token,
-        scopes: [instance.address],
-      },
-    )
-    const hit = events.find(({ event }) => event.to.toString() === instance.address.toString())
-    if (!hit) return undefined
-    const meta = hit.event.meta.map(fieldLikeToFr)
-    return { from: hit.event.from.toString(), meta, ...decodeTransferMeta(meta) }
+    return escrowDepositMeta(this.wallet, instance.address, async () => {
+      await this.registerToken(token)
+      const events = await this.wallet.getPrivateEvents<TransferEvent>(
+        OxideTokenContract.events.Transfer,
+        {
+          ...(txHash ? { txHash } : {}),
+          contractAddress: token,
+          scopes: [instance.address],
+        },
+      )
+      const hit = events.find(({ event }) => event.to.toString() === instance.address.toString())
+      if (!hit) return undefined
+      const meta = hit.event.meta.map(fieldLikeToFr)
+      return { from: hit.event.from.toString(), meta, ...decodeTransferMeta(meta) }
+    })
   }
 
   /**
