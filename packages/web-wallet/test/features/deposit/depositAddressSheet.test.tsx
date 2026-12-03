@@ -61,11 +61,13 @@ const { DepositAddressSheet } = await import(
   "../../../src/ui/deposit/DepositAddressSheet/DepositAddressSheet"
 )
 const { setIdentity } = await import("../../support/identity")
-const noClaim = () => async () => {}
 const { provideFakeDepositRail } = await import("../../support/fakeDepositRail")
 const { openDepositSheet, depositAddressSheet } = await import("../../support/depositFlow")
 const { forceSipaDeposit } = await import("../../support/sipaDeposits")
 const { MAINNET_DAI } = await import("../../support/depositTokens")
+const { default: pausedCopy } = await import(
+  "@obsidion/wallet-features/registration/registrationPaused.copy"
+)
 const { default: addressCopy } = await import(
   "@obsidion/wallet-features/deposit/DepositAddressSheet/DepositAddressSheet.copy"
 )
@@ -100,7 +102,7 @@ describe("DepositScreen with the address sheet", () => {
       root.render(
         <MemoryRouter>
           <ScreeningProvider screenings={testScreenings(passThroughScreener)}>
-            <DepositScreen claimName={noClaim} />
+            <DepositScreen />
           </ScreeningProvider>
         </MemoryRouter>,
       )
@@ -309,5 +311,55 @@ describe("DepositAddressSheet over a withheld address", () => {
 
     await act(async () => root.unmount())
     container.remove()
+  })
+})
+
+describe("DepositAddressSheet over a paused registration", () => {
+  const dai = {
+    address: MAINNET_DAI,
+    symbol: "DAI",
+    decimals: 18,
+    settlesIn: MAINNET_DAI,
+    swapped: false,
+  } as const
+
+  it("shows only that registrations are paused: no address, code, copy or funding", async () => {
+    const container = document.createElement("div")
+    document.body.appendChild(container)
+    const root = pageRoot(container)
+    await act(async () =>
+      root.render(
+        <MemoryRouter>
+          <DepositAddressSheet
+            token={dai}
+            chainId={1}
+            chainName="Ethereum"
+            phase="ready"
+            paused
+            address={ADDRESS}
+            paymentUri={`ethereum:${MAINNET_DAI}/transfer?address=${ADDRESS}`}
+            canCopy
+            copied={false}
+            onCopy={() => {}}
+            balance={0n}
+            checking={false}
+            onCheck={() => {}}
+            limitNow="$1"
+            limits={<span>limits</span>}
+            onPayWithWallet={() => {}}
+            onClose={() => {}}
+          />
+        </MemoryRouter>,
+      ),
+    )
+    const paused = byTestId("deposit-paused")
+    expect(paused?.textContent).toContain(pausedCopy.notice)
+    expect(byTestId("deposit-address")).toBeNull()
+    expect(byTestId("deposit-copy")).toBeNull()
+    expect(byTestId("deposit-pay-with-wallet")).toBeNull()
+    expect(byTestId("address-limits")).toBeNull()
+    expect(byTestId("broadcast-status")).toBeNull()
+    expect(document.querySelector(`[aria-label='${addressCopy.qr}']`)).toBeNull()
+    await act(async () => root.unmount())
   })
 })

@@ -1,12 +1,18 @@
 /**
  * The owed registration runs headless over what its hooks read: only a record still owed its
- * deposit is owed, and the deposit screen hands it to the pending step's check while a ticket
- * signup funds it, its quote expired, its claim signed no schedule, its publish stalled, an admitting
- * deposit reached a funded record, or a refund took the deposit back.
+ * deposit is owed, and the deposit screen hands it to the pending step's check only while it needs
+ * attention: a ticket signup funds it, its publish stalled, an admitting deposit reached a funded
+ * record, or a refund took the deposit back. A lapsed quote, one signed without a schedule, and paused
+ * registrations stay the deposit screen's.
  */
 import { describe, expect, it } from "vitest"
 import type { PendingRegistrationRecord, RegistrationTerms } from "@obsidion/front-core/headless"
-import { owedRecord, owedRegistration } from "../../../src/flows/registration/owedRegistration"
+import {
+  owedRecord,
+  owedRegistration,
+  selectDepositEntry,
+  selectDepositRoute,
+} from "../../../src/flows/registration/owedRegistration"
 
 const NOW_MS = 1_000_000
 const record = { phase: "awaiting_deposit" } as PendingRegistrationRecord
@@ -36,29 +42,84 @@ describe("owedRecord", () => {
 
 describe("owedRegistration", () => {
   it("is null without an owed record", () => {
-    expect(owedRegistration(null, reads, NOW_MS)).toBeNull()
+    expect(owedRegistration(null, reads)).toBeNull()
   })
 
-  it("lets the deposit screen ask for a live, signed, unfunded deposit", () => {
-    expect(owedRegistration(record, reads, NOW_MS)).toEqual({ record, needsCheck: false })
+  it.each([
+    ["a live, signed, unfunded deposit", {}],
+    ["an expired quote", { terms: terms({ deadline: NOW_MS / 1000 - 1 }) }],
+    ["a claim signed without a schedule", { terms: terms({ fee: undefined }) }],
+  ])("lets the deposit screen ask for %s", (_, over) => {
+    expect(owedRegistration(record, { ...reads, ...over })).toEqual({ record, needsCheck: false })
   })
 
   it("leaves an admitting deposit to the screen until the record is funded", () => {
     const admitted = { ...reads, admitted: true }
-    expect(owedRegistration(record, admitted, NOW_MS)).toMatchObject({ needsCheck: false })
+    expect(owedRegistration(record, admitted)).toMatchObject({ needsCheck: false })
     const funded = { ...record, phase: "funded" } as PendingRegistrationRecord
-    expect(owedRegistration(funded, admitted, NOW_MS)).toMatchObject({ needsCheck: true })
+    expect(owedRegistration(funded, admitted)).toMatchObject({ needsCheck: true })
   })
 
   it.each([
     ["a ticket signup", { terms: terms({ paylinkFunded: true, paylinkId: "link" }) }],
-    ["an expired quote", { terms: terms({ deadline: NOW_MS / 1000 - 1 }) }],
-    ["a claim signed without a schedule", { terms: terms({ fee: undefined }) }],
     ["a stalled publish", { stalled: true }],
     ["a refunded deposit", { refunded: true }],
   ])("hands %s to the pending step's check", (_, over) => {
-    expect(owedRegistration(record, { ...reads, ...over }, NOW_MS)).toMatchObject({
+    expect(owedRegistration(record, { ...reads, ...over })).toMatchObject({
       needsCheck: true,
     })
+  })
+})
+
+describe("selectDepositEntry", () => {
+  const open = { ...record, sipaAddress: "0xAbC" } as PendingRegistrationRecord
+  const owed = (needsCheck: boolean) => ({ record: open, needsCheck })
+
+  it("is the deposit sheet's for the owed record that needs no check", () => {
+    expect(selectDepositEntry(owed(false), { ...open, sipaAddress: "0xabc" }, true)).toBe(true)
+  })
+
+  it.each([
+    ["a record that needs a check", owed(true), open],
+    ["nothing owed yet", null, open],
+    ["another record", owed(false), { ...open, sipaAddress: "0xdef" }],
+    ["no record", owed(false), null],
+  ])("is the pending step's for %s", (_, o, r) => {
+    expect(selectDepositEntry(o, r, true)).toBe(false)
+  })
+
+  it("enters the wallet first for a record awaiting its deposit", () => {
+    expect(selectDepositEntry(null, open, false)).toBe(true)
+  })
+
+  it.each([
+    [
+      "a ticket sign-up, whose link funds it",
+      { terms: terms({ paylinkFunded: true, paylinkId: "l" }) },
+    ],
+    ["a record past its deposit", { phase: "funded" }],
+  ])("keeps %s on the pending step before the wallet is entered", (_, over) => {
+    expect(selectDepositEntry(null, { ...open, ...over } as PendingRegistrationRecord, false)).toBe(
+      false,
+    )
+  })
+})
+
+describe("selectDepositRoute", () => {
+  const open = { ...record, tag: "alice", sipaAddress: "0xabc" } as PendingRegistrationRecord
+  it.each([
+    [
+      "Home with its sheet for an owed registration that needs no check",
+      { record: open, needsCheck: false },
+      "/",
+    ],
+    [
+      "the pending step for one that needs a check",
+      { record: open, needsCheck: true },
+      "/claim/alice",
+    ],
+    ["the deposit page with nothing owed", null, "/deposit"],
+  ] as const)("leads to %s", (_, owed, to) => {
+    expect(selectDepositRoute(owed)).toBe(to)
   })
 })

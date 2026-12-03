@@ -168,7 +168,7 @@ Each sign-up step opens directly at `/claim?demo=onboarding&mock=<state>&handle=
 | `backup-refused`            | A backup in the sign-up passkey's own manager                                                   |
 | `account-ready`             | "Your account is ready" with both passkeys                                                      |
 | `draft` (on `/`)            | Home's drawn tag with the passkey made and "Add backup"; needs `VITE_BACKUP_PASSKEY_SIGNUP=true` under `pnpm dev` |
-| `claim`, `claiming`, `deposit`, `deposit-free`, `deposit-expired`, `funded` | The claim and the deposit panel                         |
+| `claim`, `claiming`, `funded` | The claim, and the pending step once the deposit arrived |
 
 Settings › Passkeys' backup passkey screens need the capture server's fixtures. Run `pnpm ui:serve` (port 5499; `--port` picks another). `http://127.0.0.1:5499/__views` links to every sign-up mock and backup passkey fixture. For one fixture, open `http://127.0.0.1:5499/settings?demo=activity&flowFixture=success&backupFixture=<name>` and tap Passkeys. The names are the keys of `BACKUP_FIXTURES` in `scripts/ui-capture/fixtures/backup-passkey.ts`; [the plans](scripts/ui-capture/plans/backup-passkey/README.md) capture each one. The same server serves the `/claim?mock=` states with the sign-up backup flag on.
 

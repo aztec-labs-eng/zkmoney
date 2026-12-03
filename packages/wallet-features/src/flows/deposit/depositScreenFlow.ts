@@ -57,7 +57,7 @@ export interface DepositScreenInputs {
   watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
-  /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
+  /** Leaves Home's sheet: the registration's funds landed, and Home carries its progress. */
   leave: () => void
 }
 
@@ -362,8 +362,8 @@ export function openDepositScreenFlow(
     sender: (saved) => dispatch({ type: "sender", saved }),
     pick: (step) => dispatch({ type: "picking", step }),
     open(sheet) {
-      // A withheld address is never funded: its broadcast lands first.
-      if (sheet.kind === "fund" && shown()?.withheld) return
+      // A withheld address is never funded: its broadcast lands first. Nor is a paused one.
+      if (sheet.kind === "fund" && (shown()?.withheld || shown()?.paused)) return
       dispatch({ type: "open", sheet })
     },
     shut,

@@ -362,7 +362,7 @@ export interface PlatformErrors {
   logoutFailed(error: unknown, retry?: () => void): void
   /** The asserted passkey derives a different account than the one the claim was started with. */
   passkeyMismatch(): Error
-  /** Shows a failure the user can report; `context` names the step, as in "registration:fund". */
+  /** Shows a failure the user can report; `context` names the step, as in "onboarding:identity". */
   report(
     error: unknown,
     context: string,

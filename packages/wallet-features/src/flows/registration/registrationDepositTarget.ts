@@ -5,13 +5,17 @@
 import type { Address } from "viem"
 import {
   derived,
+  registrationPayment,
   selectSipaDeposit,
   type Page,
   type ReadonlyStore,
   type Session,
 } from "@obsidion/front-core/headless"
 import { selectRegistrationAddressWithheld } from "../../registration/registrationAddress"
-import { selectRegistrationAsk } from "../../registration/registrationAskView"
+import {
+  selectRegistrationAsk,
+  selectRegistrationsPaused,
+} from "../../registration/registrationAskView"
 import type { DepositTarget } from "../../sipa/depositTarget"
 
 export type RegistrationTargetReads = Pick<
@@ -29,6 +33,8 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
     a.address.name === b.address.name &&
     a.address.publishing === b.address.publishing &&
     a.address.withheld === b.address.withheld &&
+    a.address.paused === b.address.paused &&
+    a.address.sending === b.address.sending &&
     a.fee === b.fee &&
     a.floor === b.floor &&
     a.ask === b.ask &&
@@ -37,7 +43,8 @@ const sameTarget = (a: DepositTarget | undefined, b: DepositTarget | undefined) 
 /**
  * The registration's target while the owed registration lets the deposit screen ask for it, under
  * the wallet's name. The pending step resolves the rest first. Its address is withheld while it waits
- * on its broadcast.
+ * on its broadcast, paused while registrations are, which price nothing to ask, and sending while
+ * a transfer this wallet saved to it may still land.
  */
 export function registrationDepositTarget(
   session: RegistrationTargetReads,
@@ -62,6 +69,12 @@ export function registrationDepositTarget(
             selectSipaDeposit(deposits, record.sipaAddress),
             deposits.loaded,
           ),
+          paused: selectRegistrationsPaused(facts),
+          // An earlier build's pay block saved its transfer and dropped the send hold before the
+          // receipt: it may still land until the address holds the ask.
+          sending:
+            registrationPayment(record.sipaAddress, record, { status: "none" }) === "check" &&
+            !(ask?.total !== undefined && ask.seen >= ask.total),
         },
         fee: ask?.spent,
         floor: ask?.floor,

@@ -74,6 +74,9 @@ const events: Record<string, RegistrationEvent> = {
   "fundingSubmitted": { type: "fundingSubmitted", tx: { txHash: TX, at: NOW } },
   "sweepSubmitted": { type: "sweepSubmitted", tx: { txHash: TX, at: NOW } },
   "submissionFailed": { type: "submissionFailed", txHash: TX },
+  "fundingLanded": { type: "fundingLanded", txHash: TX },
+  // Only the saved transfer's own hash settles it, never the sweep's.
+  "fundingLandedOther": { type: "fundingLanded", txHash: OTHER_TX },
   "refunded": { type: "refunded", txHash: TX, amount: "10", entry },
   "broadcastSent": { type: "broadcastSent" },
   "predecessorBroadcast": { type: "predecessorBroadcast", sipaAddress: OLD_SIPA },
@@ -105,6 +108,8 @@ const OPEN: Record<string, string> = {
   "fundingSubmitted": "awaiting_deposit submittedFunding",
   "sweepSubmitted": "awaiting_deposit submittedSweep",
   "submissionFailed": "-",
+  "fundingLanded": "-",
+  "fundingLandedOther": "-",
   "refunded": "awaiting_deposit refundedEntry,refunds",
   "broadcastSent": "awaiting_deposit broadcast",
   "predecessorBroadcast": "awaiting_deposit replaced",
@@ -170,6 +175,7 @@ const table: Record<string, Record<string, string>> = {
     // The same hash again rewrites the record as it is.
     fundingSubmitted: "funded ",
     submissionFailed: "funded submittedFunding",
+    fundingLanded: "funded submittedFunding",
     refunded: "awaiting_deposit fundedAt,fundingTxHash,refundedEntry,refunds,submittedFunding",
   },
   confirmed: closed("confirmed", "-"),
