@@ -111,23 +111,14 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Enable Corepack
-        run: corepack enable
+      - uses: ./.github/actions/setup-pnpm
 
-      - name: Cache Aztec installation
-        id: cache-aztec
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: ./.github/actions/setup-aztec
         with:
-          path: ~/.aztec
-          key: aztec-installation-${{ env.AZTEC_VERSION }}
+          version: ${{ env.AZTEC_VERSION }}
 
-      - name: Add Aztec binaries to PATH
-        run: |
-          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
-          .github/scripts/install-noir-compile-guard.sh
+      - name: Install Noir compile guard
+        run: .github/scripts/install-noir-compile-guard.sh
 
       # Same store as ci-sandbox.yml, so a release from a commit
       # CI already built restores instead of recompiling. all-hit replaces the old
@@ -147,36 +138,6 @@ jobs:
       - name: Restore compiled packages
         id: noir
         run: node .github/scripts/noir-cache.mjs restore
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      # Installed on an Aztec cache miss, even when every contract restored.
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run:
-          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
-          env.AZTEC_VERSION }})
 
       # exclude-args names every package restored above, so only the misses compile.
       - name: Build contracts
