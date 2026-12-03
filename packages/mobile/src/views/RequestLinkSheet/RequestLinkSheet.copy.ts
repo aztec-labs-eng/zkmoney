@@ -1,6 +1,6 @@
 /**
- * A request link's sheet. `{amount}` is dollars, `{tag}` a tag without its @, and `{note}` the
- * requester's note. The problems say what the web's pay page says of each, in the app's words.
+ * A request link's sheet. `{amount}` is dollars, and `{tag}` a tag without its @. The problems say
+ * what the web's pay page says of each, in the app's words.
  */
 export const copy = {
   /** The head's title until the request is read. */
@@ -8,8 +8,6 @@ export const copy = {
   /** The head's title for a request link that asks for any amount. */
   anyAmount: "Any amount",
   to: "To @{tag}",
-  /** The requester's note, on a tile under the head. VoiceOver reads it without the quotes. */
-  note: "“{note}”",
   reading: "Checking the request link…",
   send: "Send",
   sendAmount: "Send {amount}",

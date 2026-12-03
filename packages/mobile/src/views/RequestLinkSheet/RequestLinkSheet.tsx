@@ -1,37 +1,17 @@
 import type { RequestProblem } from "@obsidion/mobile-engine/protocol"
-import { StyleSheet, View } from "react-native"
 import { useSyncExternalStore } from "react"
-import {
-  Button,
-  Disc,
-  NoteLine,
-  Notice,
-  Sheet,
-  SheetHead,
-  size,
-  space,
-  Text,
-} from "@obsidion/mobile-ds"
-import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { Button, Notice } from "@obsidion/mobile-ds"
 import { fill } from "../../logic/fill/fill"
-import type { ShownLink } from "../../logic/links/links"
 import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
+import { LinkSheetFrame, type LinkSheetProps } from "../LinkSheetFrame/LinkSheetFrame"
 import type { PaidRequest } from "../PaySheet/PaySheet"
+import { LinkReading, LinkRefused, SignedOutLink } from "../SignedOutLink/SignedOutLink"
 import { copy } from "./RequestLinkSheet.copy"
 
-interface Props {
-  engine: EngineClient
-  /** The request link the sheet shows, by the page's id. */
-  link: ShownLink
-  /** The @tag of the account the phone remembers, which Log in opens. */
-  remembered?: string
-  /** A sign-in runs. */
-  signingIn: boolean
-  onLogIn(): void
+interface Props extends LinkSheetProps {
   /** Opens the pay sheet on the requester's @tag, for the request. */
   onSend(tag: string, request: PaidRequest): void
-  onClose(): void
 }
 
 /**
@@ -57,36 +37,25 @@ export function RequestLinkSheet({
   const tag = view?.tag
 
   return (
-    <Sheet onClose={onClose}>
-      <SheetHead
-        title={amount ?? (tag ? copy.anyAmount : copy.title)}
-        subtitle={tag && fill(copy.to, { tag })}
-        mark={<Disc icon="link" size={size.optionMark} />}
+    <LinkSheetFrame
+      title={amount ?? (tag ? copy.anyAmount : copy.title)}
+      subtitle={tag && fill(copy.to, { tag })}
+      note={view?.note}
+      onClose={onClose}
+    >
+      <Body
+        step={step}
+        amount={amount}
+        tag={tag ?? ""}
+        remembered={remembered ?? ""}
+        signingIn={signingIn}
+        openInBrowser={link.openInBrowser}
+        onSend={onSend}
+        onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
+        onLogIn={onLogIn}
         onClose={onClose}
       />
-      {view?.note && (
-        <NoteLine
-          icon="chat-bubble"
-          label={fill(copy.note, { note: view.note })}
-          spoken={view.note}
-          tile
-        />
-      )}
-      <View style={styles.body}>
-        <Body
-          step={step}
-          amount={amount}
-          tag={tag ?? ""}
-          remembered={remembered ?? ""}
-          signingIn={signingIn}
-          openInBrowser={link.openInBrowser}
-          onSend={onSend}
-          onReadAgain={() => void engine.request("readLinkAgain", { id: link.id })}
-          onLogIn={onLogIn}
-          onClose={onClose}
-        />
-      </View>
-    </Sheet>
+    </LinkSheetFrame>
   )
 }
 
@@ -119,18 +88,15 @@ function Body({
   const close = <Button buttonStyle="secondary" title={copy.close} onPress={onClose} />
   switch (step.kind) {
     case "reading":
-      return <Notice icon="link" title={copy.reading} busy />
+      return <LinkReading title={copy.reading} />
     case "refused":
       return (
-        <>
-          <Notice
-            icon="alert"
-            tone="bad"
-            title={copy.unreadable.title}
-            body={copy.unreadable.body}
-          />
-          {close}
-        </>
+        <LinkRefused
+          title={copy.unreadable.title}
+          body={copy.unreadable.body}
+          close={copy.close}
+          onClose={onClose}
+        />
       )
     case "problem":
       return (
@@ -152,26 +118,16 @@ function Body({
         </>
       )
     case "logIn":
-      return (
-        <>
-          <Text tone="secondary" align="center">
-            {fill(copy.logIn.body, { tag: remembered })}
-          </Text>
-          <Button title={copy.logIn.button} busy={signingIn} onPress={onLogIn} />
-        </>
-      )
     case "noAccount":
-      return openInBrowser ? (
-        <>
-          <Text tone="secondary" align="center">
-            {copy.noAccount.body}
-          </Text>
-          <Button icon="share-box" title={copy.noAccount.button} onPress={openInBrowser} />
-        </>
-      ) : (
-        <Text tone="secondary" align="center">
-          {copy.noAccount.noBrowser}
-        </Text>
+      return (
+        <SignedOutLink
+          step={step}
+          copy={copy}
+          remembered={remembered}
+          signingIn={signingIn}
+          openInBrowser={openInBrowser}
+          onLogIn={onLogIn}
+        />
       )
     case "own":
       return (
@@ -189,7 +145,3 @@ function Body({
       )
   }
 }
-
-const styles = StyleSheet.create({
-  body: { gap: space[16] },
-})

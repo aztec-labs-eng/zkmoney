@@ -1,0 +1,82 @@
+import { Button, Notice, Text } from "@obsidion/mobile-ds"
+import { fill } from "../../logic/fill/fill"
+import type { SignedOutStep } from "../../logic/links/signedOut"
+
+/** A link's sheet's words for a phone with no account signed in. `{tag}` is a tag without its @. */
+export interface SignedOutCopy {
+  logIn: { body: string; button: string }
+  noAccount: {
+    body: string
+    /** Scanned or pasted: there is no link to hand to the browser. */
+    noBrowser: string
+    button: string
+  }
+}
+
+interface Props {
+  step: SignedOutStep
+  copy: SignedOutCopy
+  /** The @tag of the account the phone remembers, which Log in opens. */
+  remembered: string
+  /** A sign-in runs. */
+  signingIn: boolean
+  openInBrowser: (() => void) | undefined
+  onLogIn(): void
+}
+
+/** Log in as the account the phone remembers, else Open in browser, for a link the phone opened. */
+export function SignedOutLink({
+  step,
+  copy,
+  remembered,
+  signingIn,
+  openInBrowser,
+  onLogIn,
+}: Props) {
+  if (step.kind === "logIn")
+    return (
+      <>
+        <Text tone="secondary" align="center">
+          {fill(copy.logIn.body, { tag: remembered })}
+        </Text>
+        <Button title={copy.logIn.button} busy={signingIn} onPress={onLogIn} />
+      </>
+    )
+  return openInBrowser ? (
+    <>
+      <Text tone="secondary" align="center">
+        {copy.noAccount.body}
+      </Text>
+      <Button icon="share-box" title={copy.noAccount.button} onPress={openInBrowser} />
+    </>
+  ) : (
+    <Text tone="secondary" align="center">
+      {copy.noAccount.noBrowser}
+    </Text>
+  )
+}
+
+/** A link's sheet while the page reads the link. */
+export function LinkReading({ title }: { title: string }) {
+  return <Notice icon="link" title={title} busy />
+}
+
+/** A link the page can't take, over Close. */
+export function LinkRefused({
+  title,
+  body,
+  close,
+  onClose,
+}: {
+  title: string
+  body: string
+  close: string
+  onClose(): void
+}) {
+  return (
+    <>
+      <Notice icon="alert" tone="bad" title={title} body={body} />
+      <Button buttonStyle="secondary" title={close} onPress={onClose} />
+    </>
+  )
+}

@@ -1,4 +1,5 @@
 import type { LinkRequest, RequestProblem } from "@obsidion/mobile-engine/protocol"
+import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
 
 /** What a request link's sheet shows of the request the page holds. */
 export type RequestStep =
@@ -10,10 +11,7 @@ export type RequestStep =
   | { kind: "problem"; problem: RequestProblem }
   /** The checks failed for a reason that isn't the request's: Try again checks it again. */
   | { kind: "failed" }
-  /** Log in as the account the phone remembers, then Send. */
-  | { kind: "logIn" }
-  /** No account to send from: the browser pays it, when the link came from one. */
-  | { kind: "noAccount" }
+  | SignedOutStep
   /** It asks for the signed-in account's own @tag. */
   | { kind: "own" }
   /** Send opens the pay sheet on `tag`, for `request`, as a contact's request does. */
@@ -39,7 +37,8 @@ export function requestStep(
   if (view.problem) return { kind: "problem", problem: view.problem }
   if (view.failed) return { kind: "failed" }
   if (view.reading) return { kind: "reading" }
-  if (!view.signedIn) return { kind: remembered ? "logIn" : "noAccount" }
+  const signedOut = signedOutStep(view, remembered)
+  if (signedOut) return signedOut
   if (view.own) return { kind: "own" }
   const { tag, pay } = view
   if (!tag || !pay) return { kind: "reading" }

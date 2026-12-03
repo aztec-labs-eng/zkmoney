@@ -533,30 +533,27 @@ export function Root({
         )
       : undefined
   // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
+  const linkSheet = claiming &&
+    state?.signIn?.step !== "needsTag" && {
+      engine,
+      link: claiming,
+      remembered: last?.tag,
+      signingIn: !!state?.signIn,
+      onLogIn: () => void onSignIn(last?.credentialId),
+      onClose: () => links.close(claiming.id),
+    }
   const sheet =
-    claiming?.kind === "paylink" && state?.signIn?.step !== "needsTag" ? (
-      <ClaimSheet
-        engine={engine}
-        request={claiming}
-        remembered={last?.tag}
-        signingIn={!!state?.signIn}
-        onLogIn={() => void onSignIn(last?.credentialId)}
-        onClose={() => links.close(claiming.id)}
-      />
-    ) : claiming?.kind === "request" && state?.signIn?.step !== "needsTag" ? (
+    linkSheet && linkSheet.link.kind === "paylink" ? (
+      <ClaimSheet {...linkSheet} />
+    ) : linkSheet ? (
       <RequestLinkSheet
-        engine={engine}
-        link={claiming}
-        remembered={last?.tag}
-        signingIn={!!state?.signIn}
-        onLogIn={() => void onSignIn(last?.credentialId)}
+        {...linkSheet}
         onSend={(payee, request) => {
           if (!account) return
           // The pay sheet carries the request from here, so the page no longer holds the link.
-          links.close(claiming.id)
+          links.close(linkSheet.link.id)
           pay({ kind: "tag", tag: payee, request })
         }}
-        onClose={() => links.close(claiming.id)}
       />
     ) : paying ? (
       <PaySheet
