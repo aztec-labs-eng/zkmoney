@@ -7,13 +7,14 @@ import { testPage, testCore, closeTestSession } from "../../support/page"
 import { openTestSession } from "../../support/session"
 import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import type { PaylinkTransaction } from "@obsidion/front-core"
+import type { TxHashCallback } from "@obsidion/sdk"
 
 const ONE_KEY = `0x${"11".repeat(32)}`
 const TWO_KEY = `0x${"22".repeat(32)}`
 const SECRET = `0x${"44".repeat(32)}`
 const NOW = 1_800_000_000
 
-const refund = vi.hoisted(() => vi.fn(async () => `0x${"77".repeat(32)}`))
+const refund = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => `0x${"77".repeat(32)}`))
 vi.mock("@obsidion/sdk", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/sdk")>()),
   PaylinkService: class {
@@ -90,5 +91,46 @@ describe("recoverSponsoredLink", () => {
     })
     expect(refund).not.toHaveBeenCalled()
     expect(await openTestSession().transfers.all()).toHaveLength(1)
+  })
+
+  /** A refund whose hash goes out before it returns, each step noted in `steps`. */
+  const hashing = (steps: string[]) => {
+    const hash = `0x${"77".repeat(32)}`
+    refund.mockImplementationOnce(async (...args: unknown[]) => {
+      steps.push("proved")
+      await (args[2] as { onTxHash: TxHashCallback }).onTxHash(hash, { expiresAtMs: NOW * 1000 })
+      return hash
+    })
+    return hash
+  }
+
+  it("leaves a refund another flow runs to the chain, its Operation begun first and holding the hash", async () => {
+    const steps: string[] = []
+    const hash = hashing(steps)
+    const operations = openTestSession().operations
+    const onTxHash = vi.fn(async () => {
+      steps.push(`hash ${(await operations.get("op-move"))?.state}`)
+    })
+    const run = {
+      operationId: "op-move",
+      background: true,
+      begun: async () => void steps.push("begun"),
+    }
+    await expect(
+      recoverSponsoredLink(deps(ONE_KEY), "frag", undefined, onTxHash, undefined, run),
+    ).resolves.toBe(hash)
+    expect(steps).toEqual(["begun", "proved", "hash sent"])
+    expect(await operations.get("op-move")).toMatchObject({
+      state: "sent",
+      txHash: hash,
+      background: true,
+    })
+  })
+
+  it("settles the creator's own refund once it returns", async () => {
+    const hash = hashing([])
+    await expect(recoverSponsoredLink(deps(ONE_KEY), "frag")).resolves.toBe(hash)
+    const [record] = openTestSession().operations.view.get().records
+    expect(record).toMatchObject({ state: "settled", txHash: hash })
   })
 })

@@ -27,6 +27,7 @@ import {
   ticketBoundTerms,
 } from "../../../support/registrationFixtures"
 import { forceSipaDeposit } from "../../../support/sipaDeposits"
+import { broadcastOperation } from "@obsidion/wallet-features/flows/broadcasts/broadcastOperation"
 
 const RELAYER_TIP = 5n * 10n ** 18n
 const SWAP_COMMIT = { relayerTip: RELAYER_TIP, amountOut: 1n, decimals: 18 }
@@ -586,12 +587,22 @@ describe("a sponsored claim's preparation", () => {
     const registration = pendingRecord({ broadcast: false, terms: ticketBoundTerms() })
     await seedRegistration(registration)
     await seedRegistrationRail(registration, { phase: "broadcast" })
+    // An earlier page sent it: its Operation holds the hash.
+    const source = { type: "registration", account: registration.account } as const
+    const operations = testOperations()
+    await operations.begin({
+      operationId: "publish",
+      ...broadcastOperation({ source }),
+      resumable: true,
+    })
+    await operations.apply("publish", { type: "sent", txHash: L2_TX })
+    operations.release("publish")
     await forceSipaDeposit(registration.sipaAddress, {
       broadcast: {
         kind: "registration",
-        source: { type: "registration", account: registration.account },
+        source,
         state: "sent",
-        txHash: L2_TX,
+        operationId: "publish",
         createdAt: 1,
         failures: 0,
       },

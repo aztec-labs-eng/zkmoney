@@ -61,7 +61,8 @@ describe("the watch", () => {
   })
 
   it("releases an included funding on the portal's word, before its transaction is finalized on L2", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp, fundingsNow } = harness()
+    await payOp(funding(), word(30))
     world.receipts.set(word(30), receipt(TxStatus.PROVEN))
     world.rows.set("wdraw_backup_attempt-1", {
       phase: "done",
@@ -74,7 +75,7 @@ describe("the watch", () => {
     await store.put(finish(signedRecord("done", { fundings: [funding()] })))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "stranded", suspended: "done" })
-    expect(parked.fundings[0]?.outcome).toBe("pending")
+    expect((await fundingsNow(parked.fundings))[0]?.state).toBe("pending")
     world.releaseSettled = true
     const released = (await resumeRotation(deps, parked)).record
     expect(released).toMatchObject({ phase: "done", fundings: [{ outcome: "swept" }] })
@@ -85,7 +86,8 @@ describe("the watch", () => {
   })
 
   it("never releases an included funding that reverted", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp, fundingsNow } = harness()
+    await payOp(funding(), word(30))
     world.receipts.set(word(30), receipt(TxStatus.PROVEN, true))
     world.rows.set("wdraw_backup_attempt-1", {
       phase: "done",
@@ -96,12 +98,19 @@ describe("the watch", () => {
     })
     await store.put(finish(signedRecord("done", { fundings: [funding()] })))
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
-    expect(parked.fundings[0]?.outcome).toBe("pending")
+    expect((await fundingsNow(parked.fundings))[0]?.state).toBe("pending")
     expect(deps.l1.releaseSettled).not.toHaveBeenCalled()
   })
 
   it("judges every release and the balance behind them at one settled block", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp } = harness()
+    const second = funding({
+      attemptId: "attempt-2",
+      localId: "wdraw_backup_attempt-2",
+      operationId: "withdraw-attempt-2",
+    })
+    await payOp(funding(), word(30))
+    await payOp(second, word(31))
     world.receipts.set(word(30), receipt(TxStatus.FINALIZED))
     world.receipts.set(word(31), receipt(TxStatus.FINALIZED))
     for (const [id, hash] of [
@@ -119,14 +128,7 @@ describe("the watch", () => {
     await store.put(
       finish(
         signedRecord("done", {
-          fundings: [
-            funding(),
-            funding({
-              attemptId: "attempt-2",
-              localId: "wdraw_backup_attempt-2",
-              txHash: word(31),
-            }),
-          ],
+          fundings: [funding(), second],
         }),
       ),
     )
@@ -182,7 +184,8 @@ describe("the watch", () => {
   })
 
   it("keeps a mined funding whose withdrawal row names another transaction as corrupt, salt intact", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, payOp } = harness()
+    await payOp(funding(), word(30))
     world.rows.set("wdraw_backup_attempt-1", {
       phase: "done",
       l2TxHash: word(31),
@@ -258,7 +261,7 @@ describe("the watch", () => {
   })
 
   it("reports money at the deposit address after the sweep on the finished attempt, running nothing twice", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, landing } = harness()
     world.sweep = { index: "3", blockNumber: 60, blockHash: word(0x60), credited: 1400n }
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     expect((await watchRotation(deps, (await store.get(OWNER))!)).record.phase).toBe("swept")
@@ -269,7 +272,7 @@ describe("the watch", () => {
     expect(await resumeRotation(deps, parked)).toEqual({ record: parked })
     expect(deps.reroot).not.toHaveBeenCalled()
     expect(deps.move.send).not.toHaveBeenCalled()
-    expect(cancellable(parked)).toBe(false)
+    expect(cancellable(parked, await landing(parked))).toBe(false)
     world.balance = 0n
     const released = (await resumeRotation(deps, parked)).record
     expect(released.phase).toBe("done")

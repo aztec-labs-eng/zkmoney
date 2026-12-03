@@ -1,5 +1,6 @@
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import copy, { links, titles } from "./errorCatalog.copy"
+import type { FailureCode } from "./failureCode"
 
 /** What the wallet does with one error code. */
 export interface ErrorEntry {
@@ -13,13 +14,15 @@ export interface ErrorEntry {
   readonly retry: "step" | "reload" | "none"
   /** The label of a link to the front's docs page on sponsored-fee limits. */
   readonly link?: string
+  /** The label `action_failed` counts it under. null: the person stopped or chose, so nothing failed. */
+  readonly report: FailureCode | null
 }
 
 /** Shown with Copy and Report, and the call site's Try again when it has one. */
-const failure = { severity: "failure", retry: "step" } as const
+const failure = { severity: "failure", retry: "step", report: "unknown" } as const
 
 /** A known refusal: its words alone, with no button. */
-const notice = { severity: "notice", retry: "none" } as const
+const notice = { severity: "notice", retry: "none", report: "unknown" } as const
 
 /** One entry per code, so a code without an entry, or an entry naming no code, fails the typecheck. */
 export const errorCatalog = {
@@ -58,9 +61,13 @@ export const errorCatalog = {
   "sponsorship.unconfirmed": { ...failure, words: copy["sponsorship.unconfirmed"] },
   "sponsorship.unnoted": failure,
   "account.unlockFailed": { ...failure, words: copy["account.unlockFailed"] },
-  "account.creationCancelled": { ...failure, words: copy["account.creationCancelled"] },
+  "account.creationCancelled": {
+    ...failure,
+    words: copy["account.creationCancelled"],
+    report: null,
+  },
   "account.replaceUnconfirmed": { ...failure, words: copy["account.replaceUnconfirmed"] },
-  "account.locked": { ...failure, words: copy["account.locked"] },
+  "account.locked": { ...failure, words: copy["account.locked"], report: "wallet_locked" },
   "account.changed": failure,
   "account.noRecoveryCandidate": failure,
   "account.recoveryUnsynced": { ...failure, words: copy["account.recoveryUnsynced"] },
@@ -70,8 +77,8 @@ export const errorCatalog = {
   "account.passkeyLocked": { ...failure, words: copy["account.passkeyLocked"] },
   "account.assertionUnverified": { ...failure, words: copy["account.assertionUnverified"] },
   "account.firstPasskeyRequired": { ...failure, words: copy["account.firstPasskeyRequired"] },
-  "account.noPasskeySession": failure,
-  "account.sessionChanged": failure,
+  "account.noPasskeySession": { ...failure, report: null },
+  "account.sessionChanged": { ...failure, report: null },
   "accountService.refused": failure,
   "accountService.malformed": failure,
   "identity.ambiguous": failure,
@@ -80,7 +87,7 @@ export const errorCatalog = {
   "identity.logoutFailed": { ...failure, words: copy["identity.logoutFailed"] },
   "wallet.notReady": { ...failure, words: copy["wallet.notReady"] },
   "wallet.missing": { ...failure, words: copy["wallet.missing"] },
-  "wallet.promptOpen": { ...failure, words: copy["wallet.promptOpen"] },
+  "wallet.promptOpen": { ...failure, words: copy["wallet.promptOpen"], report: null },
   "onboarding.signupUnsaved": { ...failure, words: copy["onboarding.signupUnsaved"] },
   "onboarding.linkMissing": { ...failure, words: copy["onboarding.linkMissing"] },
   "onboarding.signupUnreadable": { ...failure, words: copy["onboarding.signupUnreadable"] },
@@ -99,10 +106,14 @@ export const errorCatalog = {
   "registration.replaceWaiting": { ...failure, words: copy["registration.replaceWaiting"] },
   "registration.pending": failure,
   "contact.unavailable": { ...failure, words: copy["contact.unavailable"] },
-  "contact.unregistered": { ...failure, words: copy["contact.unregistered"] },
+  "contact.unregistered": {
+    ...failure,
+    words: copy["contact.unregistered"],
+    report: "user_not_registered",
+  },
   "contact.requestMismatch": { ...failure, words: copy["contact.requestMismatch"] },
   "contact.cannotReceive": { ...failure, words: copy["contact.cannotReceive"] },
-  "contact.notUpgraded": failure,
+  "contact.notUpgraded": { ...failure, report: null },
   "contact.duplicate": failure,
   "contact.nameTaken": failure,
   "contact.unsaved": { ...failure, words: copy["contact.unsaved"] },
@@ -130,7 +141,7 @@ export const errorCatalog = {
   "passkey.cryptoUnavailable": failure,
   "passkey.hintedKeyMismatch": failure,
   "passkey.signerKeyMismatch": { ...failure, words: copy["passkey.signerKeyMismatch"] },
-  "passkey.gateCancelled": failure,
+  "passkey.gateCancelled": { ...failure, report: null },
   "passkey.setUnread": failure,
   "passkey.tabWedged": {
     ...notice,
@@ -327,19 +338,27 @@ export const errorCatalog = {
   "registration.restartWrongWallet": { ...failure, words: copy["registration.restartWrongWallet"] },
   "registration.earnedSameAddress": { ...failure, words: copy["registration.earnedSameAddress"] },
   "registration.fundingUncovered": { ...failure, words: copy["registration.fundingUncovered"] },
-  "registration.fundingExpired": { ...failure, words: copy["registration.fundingExpired"] },
+  "registration.fundingExpired": {
+    ...failure,
+    words: copy["registration.fundingExpired"],
+    report: "reservation_lapsed",
+  },
   "registration.fundingBlocked": { ...failure, words: copy["registration.fundingBlocked"] },
   "registration.fundingUnpublished": { ...failure, words: copy["registration.fundingUnpublished"] },
   "registration.publishUnsettled": { ...failure, words: copy["registration.fundingUnpublished"] },
   "registration.fundingRefused": { ...failure, words: copy["registration.fundingRefused"] },
   "onboarding.alreadyClaimed": { ...failure, words: copy["onboarding.alreadyClaimed"] },
   "onboarding.alreadyClaimedOther": { ...failure, words: copy["onboarding.alreadyClaimedOther"] },
-  "onboarding.tagMismatch": { ...failure, words: copy["onboarding.tagMismatch"] },
+  "onboarding.tagMismatch": {
+    ...failure,
+    words: copy["onboarding.tagMismatch"],
+    report: "tag_mismatch",
+  },
   "name.invalid": failure,
   "name.statusUnread": failure,
-  "name.registered": { ...failure, words: copy["name.registered"] },
-  "name.reserved": { ...failure, words: copy["name.reserved"] },
-  "name.blocked": { ...failure, words: copy["name.blocked"] },
+  "name.registered": { ...failure, words: copy["name.registered"], report: "tag_taken" },
+  "name.reserved": { ...failure, words: copy["name.reserved"], report: "tag_taken" },
+  "name.blocked": { ...failure, words: copy["name.blocked"], report: "tag_taken" },
   "pastUser.unsigned": { ...failure, words: copy["pastUser.unsigned"] },
   "pastUser.unchecked": { ...failure, words: copy["pastUser.unchecked"] },
   "pastUser.notListed": failure,
@@ -449,11 +468,12 @@ export const errorCatalog = {
   "browser.outOfMemory": {
     severity: "failure",
     retry: "reload",
+    report: "unknown",
     title: titles["browser.outOfMemory"],
     words: copy["browser.outOfMemory"],
   },
   "timeout": failure,
-  "aborted": failure,
+  "aborted": { ...failure, report: null },
   "invariant": failure,
   "unknown": { ...failure, words: copy["unknown"] },
 } as const satisfies Record<ErrorCode, ErrorEntry>

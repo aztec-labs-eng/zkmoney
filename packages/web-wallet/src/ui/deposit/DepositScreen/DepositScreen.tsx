@@ -294,7 +294,7 @@ function DepositScreenBody({
   const sheetOpen = openSheetKind?.kind === "address"
   const fundOpen = openSheetKind?.kind === "fund"
   const bridging = openSheetKind?.kind === "bridge"
-  const sent = openSheetKind?.kind === "sent" ? openSheetKind.deposit : undefined
+  const sent = openSheetKind?.kind === "sent" ? openSheetKind : undefined
   const { carried, holdError, token } = screen
   const entry = selectEntry(screen, startKey)
   const step = screen.awaiting ? "awaiting" : "address"
@@ -332,7 +332,7 @@ function DepositScreenBody({
   // Nothing new is offered while the saved holds are still being read.
   const offering = depositsOffered(hold)
   const stored = sent
-    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.address.toLowerCase())
+    ? records.find((r) => r.sipaAddress.toLowerCase() === sent.deposit.address.toLowerCase())
     : undefined
   const shownRecord = useStore(session.sipaDeposits.view, (set) =>
     shown ? selectSipaDeposit(set, shown.address) : undefined,
@@ -368,7 +368,7 @@ function DepositScreenBody({
   const sentFacts =
     facts && target?.fee !== undefined ? { ...facts, sweepFeeAtomic: target.fee } : facts
   const sentRecord = sent
-    ? sentDepositRecord(sent, stored, l1ChainId, sentFacts, session.page.now())
+    ? sentDepositRecord(sent.deposit, stored, l1ChainId, sentFacts, sent.at)
     : undefined
 
   /** Open the funding sheet. Funding needs the address the user is shown, so derive one first. */
@@ -434,7 +434,8 @@ function DepositScreenBody({
   // The address on this screen is derived from the active deployment, so its bucket is the active one.
   const capacity = useTargetCapacity(session, { kind: "active", token: token.settlesIn })
   const arrivalMinutes = useDepositArrivalMinutes(session)
-  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, Date.now())
+  const now = useStore(session.page.wallClock)
+  const capacityEligibility = targetEligibility(capacity, { status: "unknown" }, now)
   const capacityView = fundingCapacityView({
     eligibility: capacityEligibility,
     mode: "address",
@@ -904,7 +905,7 @@ function DepositScreenBody({
         onBack={flow?.onBack}
         onClose={flow?.onClose ?? (() => steps.shut("fund"))}
         onSent={(next) => {
-          steps.open({ kind: "sent", deposit: next })
+          steps.open({ kind: "sent", deposit: next, at: session.page.now() })
           // The address was spent; the next visit derives a fresh one.
           dropAddress()
           // A known hash replaces the hold; if it cannot be removed, the funded record ends it.
@@ -915,7 +916,7 @@ function DepositScreenBody({
         onApproving={(submission) =>
           holds.apply({
             type: "held",
-            send: { address: shown.address, at: Date.now(), submission },
+            send: { address: shown.address, at: session.page.now(), submission },
           })
         }
         onNotApproved={(submission) =>
@@ -924,7 +925,7 @@ function DepositScreenBody({
         }
         onSendUnresolved={() => {
           // The hold was saved before the approval; this page holds even if it is gone now.
-          steps.held({ id: "send", address: shown.address, at: Date.now() })
+          steps.held({ id: "send", address: shown.address, at: session.page.now() })
           steps.shut("fund")
           // That address may already hold the transfer; it is never offered again.
           dropAddress()

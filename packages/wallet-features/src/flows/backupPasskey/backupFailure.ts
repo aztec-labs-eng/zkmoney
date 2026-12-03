@@ -1,7 +1,9 @@
 import { WalletError } from "@obsidion/core/errors"
 import {
-  fundingLanding,
+  fundingInFlight,
+  fundingState,
   RotationFlowError,
+  type OperationIndex,
   type BackupPasskeyRefusal,
   type BackupRotationRecord,
   type PasskeyPolicy,
@@ -114,9 +116,12 @@ const SCREENS: Record<BackupFailureKind, (step: BackupStep, charged: Charged) =>
   "unknown": (step, charged) => (charged === "nothing" && OPENING.has(step) ? "failed" : "inline"),
 }
 
-/** A funding that may still land, or one already swept: money left the balance. */
-export const charged = (record: BackupRotationRecord | undefined): Charged =>
-  record?.fundings.some((f) => fundingLanding(f) || f.outcome === "swept") ? "funding" : "nothing"
+/** A funding that may still land, or one already swept, as `ops` joins it: money left the balance. */
+export const charged = (record: BackupRotationRecord | undefined, ops: OperationIndex): Charged =>
+  record &&
+  (fundingInFlight(record, ops) || record.fundings.some((f) => fundingState(f, ops) === "swept"))
+    ? "funding"
+    : "nothing"
 
 /** Whether `test` holds for `error`; an error whose fields throw when read is still a failure. */
 function holds(test: (error: unknown) => boolean, error: unknown): boolean {
@@ -158,13 +163,13 @@ export function backupFailure(
   error: unknown,
   step: BackupStep,
   passkey: FailurePasskey,
-  record?: BackupRotationRecord,
+  spent: Charged = "nothing",
 ): BackupFailure {
   const refusal = passkey.backupRefusal(error instanceof LeftoverPasskeyError ? error.cause : error)
   return {
     kind: kindOf(error, passkey),
     step,
-    charged: charged(record),
+    charged: spent,
     leftover: written(error, passkey),
     ...(refusal && { refusal }),
     error,
@@ -174,8 +179,8 @@ export function backupFailure(
 /** A failure the record's state is: a conflict, a parked route, a damaged record. */
 export const stateFailure = (
   kind: "changed" | "route" | "corrupt",
-  record: BackupRotationRecord,
-): BackupFailure => ({ kind, charged: charged(record), leftover: false })
+  spent: Charged,
+): BackupFailure => ({ kind, charged: spent, leftover: false })
 
 /** Where `failure` shows; a state failure is always its own sheet. */
 export const failureScreen = (failure: BackupFailure): FailureScreen =>

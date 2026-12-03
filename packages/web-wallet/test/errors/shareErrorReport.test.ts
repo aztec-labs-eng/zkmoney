@@ -16,18 +16,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const STAMPED = Date.UTC(2026, 11, 2, 9, 30)
+
 async function copied(payload: Parameters<typeof copyErrorReport>[0]): Promise<string[]> {
   const writeText = vi.fn(async (_text: string) => {})
   vi.stubGlobal("navigator", { clipboard: { writeText } })
-  await copyErrorReport(payload, defaultConfig.network)
+  await copyErrorReport(payload, defaultConfig.network, STAMPED)
   expect(writeText).toHaveBeenCalledOnce()
   return writeText.mock.calls[0]![0].split("\n")
 }
 
 describe("copyErrorReport", () => {
-  it("writes the title, message, detail, context and network", async () => {
+  it("writes the title, message, detail, context, network and the time it was copied", async () => {
     const lines = await copied({ title: "T1", message: "M1", detail: "D1", context: "C1" })
-    for (const value of ["T1", "M1", "D1", "C1", defaultConfig.network])
+    const at = new Date(STAMPED).toISOString()
+    for (const value of ["T1", "M1", "D1", "C1", defaultConfig.network, at])
       expect(lines.filter((line) => line.endsWith(value))).toHaveLength(1)
     expect(lines).toHaveLength(7)
   })
