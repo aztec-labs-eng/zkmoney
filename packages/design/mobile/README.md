@@ -21,6 +21,12 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
 - Each component has its own file, a story beside it (`<Name>.stories.tsx`) and a doc in
   `docs/<Name>.md`, in the web design system's format.
 - `index.ts` exports them all. The app imports `@obsidion/mobile-ds` and nothing deeper.
+- `haptics.ts` plays the app's haptics: `haptic(kind)` after a tap's action, and
+  `useHaptic(key, kind)` for a moment a Store drives, once for each key. `hapticPlay.ts` gives each
+  haptic one meaning, success, failure, caught or held, plus a switch on Android. iOS plays UIKit's
+  feedback generators and Android its `HapticFeedbackConstants`, so both follow the phone's haptics
+  setting. Android plays nothing below a constant's API level, and neither plays while the app is in
+  the background.
 
 ## Rules
 

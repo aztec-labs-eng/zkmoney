@@ -6,10 +6,11 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer } from "react"
 import { AccessibilityInfo } from "react-native"
-import { Button, Notice, NoteLine } from "@obsidion/mobile-ds"
+import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
 import { fill, sentences } from "../../logic/fill/fill"
 import {
   droppedNotice,
+  noticeHaptic,
   payeeOf,
   paymentNotice,
   retryOf,
@@ -36,6 +37,8 @@ interface Props {
   paused: boolean
   /** The failures the person reported, for Report under a payment that failed. */
   reports: Reports
+  /** Wallet is the page on screen, with no sheet or scanner over it. */
+  open: boolean
   /** Opens the pay sheet again, for a payment that failed. */
   onRetry(to: PayTo): void
   /** How far a proving payment has likely come, from 0 to 1. None, or none known, a spinner. */
@@ -54,16 +57,21 @@ export function PaymentNotice({
   l1Wallets,
   paused,
   reports,
+  open,
   onRetry,
   paymentProgress,
 }: Props) {
   const filling = paymentProgress && payment?.step === "proving" && !paused
   useTick(!!filling)
   const now = useNow(payment?.step === "sent" ? payment.since + SENT_NOTE_MS : undefined)
+  const notice = paymentNotice(payment, activity, paused, now)
+  // Played only while Wallet shows: under a sheet, a page or the scanner it takes the payment silently.
+  const felt = noticeHaptic(payment, notice)
+  useHaptic(felt?.key, open ? felt?.haptic : undefined)
   return (
     <>
       <Tile
-        notice={paymentNotice(payment, activity, paused, now)}
+        notice={notice}
         progress={filling ? paymentProgress(payment, now) : undefined}
         retry={payment && retryOf(payment)}
         l1Wallets={l1Wallets}
