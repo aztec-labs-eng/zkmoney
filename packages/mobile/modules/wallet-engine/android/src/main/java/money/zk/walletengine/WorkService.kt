@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -30,12 +29,6 @@ import androidx.core.os.bundleOf
  * (docs/mobile/android.md, "Leaving the app"). Used on the main thread only.
  */
 class WorkService : Service() {
-  /**
-   * What the notification says of the payment, as the app describes it, and its steps done.
-   * `stalled` is what to say once the app can no longer follow the payment while it is away.
-   */
-  data class Words(val title: String, val subtitle: String, val done: Int, val total: Int, val stalled: String?)
-
   companion object {
     private const val CHANNEL = "work"
     private const val NOTIFICATION = 1
@@ -53,7 +46,7 @@ class WorkService : Service() {
     /** Hears that the service's time ran out, or that it could not come to the foreground. */
     var timedOut: () -> Unit = {}
     /** What the app last described of the payment that runs, until it ended. */
-    private var words: Words? = null
+    private var words: WorkWords? = null
     /** Whether the notification apart from the service's says the payment stalled. */
     private var saidStalled = false
 
@@ -81,7 +74,7 @@ class WorkService : Service() {
      * Says `next` in the notification from now on, or nothing once it is null. A payment the app no
      * longer describes, with no outcome, takes the notification that said it stalled with it.
      */
-    fun describe(context: Context, next: Words?) {
+    fun describe(context: Context, next: WorkWords?) {
       words = next
       if (next == null && saidStalled) {
         saidStalled = false
@@ -95,7 +88,7 @@ class WorkService : Service() {
      * The payment the app described ended. While the app is away, a notification says how, `last`,
      * for a minute: the service's own goes with the service.
      */
-    fun ended(context: Context, last: Words, away: Boolean) {
+    fun ended(context: Context, last: WorkWords, away: Boolean) {
       words = null
       saidStalled = false
       val notifications = NotificationManagerCompat.from(context)
@@ -162,20 +155,6 @@ class WorkService : Service() {
       } catch (e: SecurityException) {
         if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.notificationRefused(e.message))
       }
-    }
-
-    /**
-     * Asks the person once, the first time a payment runs, to let the app post notifications, so
-     * its notification shows while the app is away. From Android 13; Android shows none before.
-     */
-    fun askToNotify(context: Context, activity: Activity?) {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || activity == null) return
-      val preferences = walletPreferences(context)
-      if (preferences.getBoolean(ASKED_TO_NOTIFY, false)) return
-      preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
-      val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
-      if (!allowed) ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
     private fun channel(context: Context): String {
