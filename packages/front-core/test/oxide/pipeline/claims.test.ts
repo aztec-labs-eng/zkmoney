@@ -123,6 +123,31 @@ describe("claims", () => {
     expect(sipaSweepsReceived(await w.get(sipa.address))).toBe(true)
   })
 
+  it("records a sweep credited in three parts with one gross and one fee; its unclaimed parts arrive", async () => {
+    const w = await pipelineWorld()
+    const sipa = await w.announced(1)
+    w.pay(sipa.address, 3n * ONE)
+    w.sweep(sipa, 7n, { parts: [ONE - FEE, ONE, ONE] })
+    const arriving = async () =>
+      arrivingFunds({ deposits: await w.records(), burns: [], moves: [], rows: [] }).main
+    const total = (amounts: (string | undefined)[]) =>
+      amounts.reduce((sum, amount) => sum + BigInt(amount ?? 0), 0n)
+
+    await w.scan()
+    expect(await arriving()).toBe(3n * ONE - FEE)
+
+    w.l2.settle((await w.get(sipa.address))!.pendingSweeps![0]!.messageKey)
+    await w.claim()
+    expect(await arriving()).toBe(2n * ONE)
+
+    await w.pass()
+    const { sweeps } = (await w.get(sipa.address))!
+    expect(sweeps!.map((s) => s.inboxIndex)).toEqual(["7", "8", "9"])
+    expect(total(sweeps!.map((s) => s.grossAmount))).toBe(3n * ONE)
+    expect(total(sweeps!.map((s) => s.fee))).toBe(FEE)
+    expect(await arriving()).toBe(0n)
+  })
+
   it("reads every sweep's readiness at once, before the first claim", async () => {
     const { w } = await twoSweeps()
     const readiness = w.l2.node.getL1ToL2MessageIndex

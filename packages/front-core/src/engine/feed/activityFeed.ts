@@ -31,7 +31,9 @@ import {
   isAccountMoveSipa,
   isSettledSipaPhase,
   isUnfundedSipaDeposit,
+  sipaSweepKey,
   type SipaDeposit,
+  type SIPAPendingSweep,
 } from "../deposits/sipaDeposits"
 import { upgradeRecipients, upgradeRunsOf, type UpgradeRun } from "../../core/migration/upgradeRuns"
 import { chainUpgradeBatches } from "../../core/migration/chainUpgradeBatches"
@@ -948,9 +950,17 @@ export function arrivingFunds(input: {
   // A spent deposit is history the balance already holds or spent.
   const spent = (record: SipaDeposit) =>
     !!record.pendingSweeps?.some((s) => s.inboxIndex === record.inboxIndex && s.spent)
-  // A sweep saved before rows names no portal: it is claimed into Main.
-  const sweepPortal = (record: SipaDeposit) =>
-    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex)?.portal
+  // The part of its sweep the record reads as.
+  const current = (record: SipaDeposit) =>
+    record.pendingSweeps?.find((s) => s.inboxIndex === record.inboxIndex)
+  // A sweep credited in several parts arrives as the sum of its unclaimed parts.
+  const otherParts = (record: SipaDeposit, part: SIPAPendingSweep | undefined) => {
+    if (!part) return 0n
+    const sweep = sipaSweepKey(part.sweepTxHash, part.portal)
+    return (record.pendingSweeps ?? [])
+      .filter((s) => s !== part && !s.spent && sipaSweepKey(s.sweepTxHash, s.portal) === sweep)
+      .reduce((sum, s) => sum + BigInt(s.amount), 0n)
+  }
   const depositBySipa = new Map(deposits.map((d) => [lower(d.sipaAddress), d] as const))
   // A burn still proving has not left its source yet.
   const left = (burn?: WithdrawalRecord) =>
@@ -964,10 +974,12 @@ export function arrivingFunds(input: {
     const upgrade = isAccountMoveSipa(record) || upgrades.has(lower(record.sipaAddress))
     const toPrevious = !!previous && lower(record.recipientL2Address ?? "") === previous
     if (!swept(record) || spent(record) || upgrade || toPrevious || input.savingsUnknown) continue
-    // A swept record lands where its sweep's portal does: a holding's shares, else Main's.
-    const holdingId = input.savingsPortals?.get(lower(sweepPortal(record) ?? ""))
+    // A swept record lands where its sweep's portal does: a holding's shares, else Main's. A sweep
+    // saved before rows names no portal: it is claimed into Main.
+    const part = current(record)
+    const holdingId = input.savingsPortals?.get(lower(part?.portal ?? ""))
     if (held(record, holdingId)) continue
-    const net = BigInt(record.netAmount!)
+    const net = BigInt(record.netAmount!) + otherParts(record, part)
     if (holdingId === undefined) main += net
     else into(holdingId, worth(holdingId, net))
   }

@@ -20,7 +20,8 @@ const deposit = (patch: Partial<SipaDeposit>): SipaDeposit =>
   ({ sipaAddress: SIPA, phase: "broadcast", amount: "800", ...patch } as SipaDeposit)
 
 /** The pending sweep at inbox index 26, through `portal`. */
-const through = (portal: string) => [{ inboxIndex: "26", portal } as SIPAPendingSweep]
+const through = (portal: string) =>
+  [{ inboxIndex: "26", sweepTxHash: `0x${"7e".repeat(32)}`, portal }] as SIPAPendingSweep[]
 
 /** 85 gross, 0.1 tip, 0.3 arrival fee: 84.6 reaches the new balance. */
 const migration = (phase: WithdrawalPhase): WithdrawalRecord =>

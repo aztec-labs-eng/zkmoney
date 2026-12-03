@@ -167,6 +167,13 @@ export interface SIPAPendingSweep {
   spent?: true
 }
 
+/**
+ * The sweep a portal deposit is a part of: its transaction and portal. A portal may credit one sweep
+ * in several parts, each a deposit with an inbox index of its own.
+ */
+export const sipaSweepKey = (txHash: string, portal: string | undefined) =>
+  `${txHash.toLowerCase()}:${portal?.toLowerCase() ?? ""}`
+
 /** One portal deposit the rail tracks: a SIPA's sweep, or a direct (migration) deposit no SIPA made. */
 export interface SipaDeposit {
   /** Counterfactual SIPA address; its lowercase form is the record's id. */
