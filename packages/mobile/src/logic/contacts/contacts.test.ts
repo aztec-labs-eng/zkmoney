@@ -172,6 +172,26 @@ test("a transfer leads to whoever it moved funds with, when the chain verified t
   for (const [item, person] of cases) assert.deepEqual(counterpartyOf(item), person, item.id)
 })
 
+test("a request leads to the contact it was sent to, and a request link to nobody", () => {
+  const request = (id: string, link: boolean, counterparty?: Person): ActivityItem => ({
+    id,
+    ts: Date.now(),
+    direction: "in",
+    pending: true,
+    title: link ? "Request link" : "@ada",
+    amount: "+$5.00",
+    kind: "request",
+    paid: false,
+    link,
+    ...(counterparty && { counterparty }),
+  })
+  assert.deepEqual(counterpartyOf(request("sent", false, { tag: "ada", address: ADA })), {
+    tag: "ada",
+    address: ADA,
+  })
+  assert.equal(counterpartyOf(request("link", true)), undefined)
+})
+
 test("a wallet page's bubbles show the way each payment's money moves the balance", () => {
   const ts = Date.now()
   const withdrawal = (id: string, at: number, state: "success" | "failed") =>

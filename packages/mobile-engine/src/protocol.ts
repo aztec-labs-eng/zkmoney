@@ -82,8 +82,9 @@ export type * from "./protocol/withdraw"
  * Version 23 adds `notifications.requests`, the open requests the account's contacts sent it,
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 24 adds a request notice's `requestId`, and a contact's reminder as its own notice.
+ * Version 25 adds a request's `counterparty` to Activity, the contact it was sent to.
  */
-export type ProtocolVersion = 24
+export type ProtocolVersion = 25
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {

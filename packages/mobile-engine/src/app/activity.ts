@@ -397,6 +397,13 @@ export function activityItems(
             paid: item.kind === "paidLink",
             link: item.kind === "paidLink" || item.role === "outgoingLink",
             ...(item.kind === "request" && item.detected && { detected: true as const }),
+            ...(item.kind === "request" &&
+              item.role === "outgoingContact" && {
+                counterparty: {
+                  tag: item.contact?.tag ?? item.request.contactTag,
+                  ...(item.contact?.tag && { address: item.contact.address }),
+                },
+              }),
           },
         ]
       }
