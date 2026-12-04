@@ -679,8 +679,11 @@ export interface AccountSessionDeps {
   /** The account's @tag, which the scan records as its side of a transfer. */
   tag: string
   sync: AccountSyncDeps
-  /** The passkey that signed in: its credential, its key, and every key the account lists. */
-  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
+  /**
+   * The passkey that signed in: its credential, its key, every key the account lists, and whether
+   * it is a backup the web wallet added.
+   */
+  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[]; backup?: true }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
   /** The XMTP network the config profile names, which the account's client joins. */
@@ -731,9 +734,7 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // TODO(MOB-122): wrong after a backup's sign-in. Nothing the phone runs reads it, but
-        // `previousRootKey` would take a backup's key as root.
-        isMskRoot: true,
+        isMskRoot: !passkey.backup,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),
       }
