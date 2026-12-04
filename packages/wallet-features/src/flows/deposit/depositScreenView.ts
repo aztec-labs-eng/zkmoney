@@ -140,8 +140,8 @@ export interface VerifiedTerms {
 }
 
 /**
- * The limit and deadline of `address` at `now`, ms. Without an address, or one that carries no
- * authorization, the limit is what the account's tier admits, `tierLimit`.
+ * The limit and deadline of `address` at `now`, ms. The limit is `verifiedDepositLimit` of the
+ * address, `tierLimit` without one.
  */
 export function selectVerifiedTerms(
   { records }: Pick<RecordSet<SipaDeposit>, "records">,

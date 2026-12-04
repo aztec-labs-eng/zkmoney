@@ -57,7 +57,7 @@ export function VerifiedDepositScreen({
 }
 
 function VerifiedDepositSheet({
-  deposit: { coin, limit },
+  deposit: { coin, limit, set },
   onClose,
   onOpenActivity,
 }: {
@@ -83,6 +83,7 @@ function VerifiedDepositSheet({
         registrations: session.registrations,
         sipaAddresses: null,
         verifiedAddresses: session.sipaAddresses,
+        verifiedSet: set,
         prover: session.page.prover.state,
         holds: session.unresolvedSends.view,
         initial: depositScreenStart(
@@ -141,7 +142,9 @@ function VerifiedDepositSheet({
       phase={phase}
       address={address?.address}
       paymentUri={paymentUri}
-      creatingNote={selectVerifiedWaiting(selectVerifiedReady({ records }, account ?? "", now))}
+      creatingNote={selectVerifiedWaiting(
+        selectVerifiedReady({ records }, account ?? "", set, now),
+      )}
       canCopy={!!address}
       copied={screen.copied}
       onCopy={() =>

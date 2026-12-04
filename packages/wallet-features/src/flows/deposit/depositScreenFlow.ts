@@ -1,6 +1,7 @@
 /** The deposit screen's flow: its sheets, the wallet steps it holds, and the router's start. */
 import type { Address } from "viem"
 import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isTagPresentationPending,
   memoryStore,
@@ -86,6 +87,8 @@ export interface DepositScreenDeps {
   sipaAddresses: MainRailAddresses | null
   /** The verified rail's address source; a verified screen hands out only through it. */
   verifiedAddresses?: VerifiedRailAddresses | null
+  /** The verified SIPA set the verified rail's addresses are pooled under. */
+  verifiedSet?: OxideEnvTuple
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** The page's proofs: the pool is not read while a user flow runs. */
@@ -155,6 +158,7 @@ export function openDepositScreenFlow(
     registrations,
     sipaAddresses,
     verifiedAddresses,
+    verifiedSet,
     demoDepositAddress,
     prover,
     holds,
@@ -169,7 +173,12 @@ export function openDepositScreenFlow(
     const account = { handle: value?.handle, account: value?.address }
     const settled = !claiming()
     return state.get().rail === "verified"
-      ? { ...account, rail: "verified", addresses: (settled && verifiedAddresses) || undefined }
+      ? {
+          ...account,
+          rail: "verified",
+          addresses: (settled && verifiedAddresses) || undefined,
+          set: verifiedSet,
+        }
       : { ...account, rail: "main", addresses: (settled && sipaAddresses) || undefined }
   }
   const handOut = openDepositHandOutFlow(

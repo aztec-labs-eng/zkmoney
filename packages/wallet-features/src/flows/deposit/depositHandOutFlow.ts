@@ -1,4 +1,5 @@
 /** The deposit screen's address: every caller joins the hand-out in flight or takes the held one. */
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   batch,
   broadcastJobs,
@@ -43,11 +44,12 @@ interface HandOutAccount {
 
 /**
  * The account a hand-out is for and its rail's address source, read when the hand-out runs.
- * `addresses` is unset while no hand-out may run.
+ * `addresses` is unset while no hand-out may run. `set` is the verified SIPA set a verified
+ * address is pooled under.
  */
 export type HandOutSource =
   | (HandOutAccount & { rail?: "main"; addresses?: MainRailAddresses })
-  | (HandOutAccount & { rail: "verified"; addresses?: VerifiedRailAddresses })
+  | (HandOutAccount & { rail: "verified"; addresses?: VerifiedRailAddresses; set?: OxideEnvTuple })
 
 /**
  * One deposit screen's address. On the main rail a derivation waits for the account's keys until
@@ -85,10 +87,11 @@ export function openDepositHandOutFlow(
    * does not take would otherwise be asked for again at once, for ever.
    */
   const retry = () => {
-    const { account } = source()
+    const target = source()
     if (
       !state.get().waiting ||
-      selectVerifiedReady(records.get(), account ?? "", now()).kind !== "ready"
+      target.rail !== "verified" ||
+      selectVerifiedReady(records.get(), target.account ?? "", target.set, now()).kind !== "ready"
     )
       return
     batch(() => {

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hex } from "viem"
 import { WalletError } from "@obsidion/core/errors"
 import type { SipaIntentName } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createProver,
   createUnresolvedSends,
@@ -32,9 +33,10 @@ import {
   type DepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import type {
-  MainRailAddresses,
-  VerifiedRailAddresses,
+import {
+  sipaPoolDeployment,
+  type MainRailAddresses,
+  type VerifiedRailAddresses,
 } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 
 import {
@@ -117,6 +119,7 @@ type WorldOptions = Partial<DepositScreenInputs> & {
   demo?: ShownAddress
   addresses?: MainRailAddresses
   verifiedAddresses?: VerifiedRailAddresses
+  verifiedSet?: OxideEnvTuple
   /** Over a settled name, no user flow and no saved send unless the case says. */
   account?: Partial<Pick<DepositScreenDeps, "registrations" | "prover" | "holds">>
 }
@@ -126,7 +129,7 @@ function world(
   options: WorldOptions = {},
   owing = false,
 ) {
-  const { target, demo, addresses, verifiedAddresses, account, ...inputs } = {
+  const { target, demo, addresses, verifiedAddresses, verifiedSet, account, ...inputs } = {
     demo: SHOWN,
     ...options,
   }
@@ -197,6 +200,7 @@ function world(
       },
       sipaAddresses: addresses ?? null,
       verifiedAddresses: verifiedAddresses ?? null,
+      verifiedSet,
       demoDepositAddress: demo && (() => demo),
       prover: createProver({ now: () => 0 }).state,
       holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
@@ -884,11 +888,17 @@ describe("the pool read on open", () => {
 describe("the deposit screen on the verified rail", () => {
   const start = depositScreenStart({ rail: "verified" }, { picking: "closed", token: DAI, now: 0 })
   const deadline = Math.floor(Date.now() / 1000) + 5 * 86_400
-  /** An address of the account whose authorization admits `maxAmount` and whose broadcast landed. */
+  const set = { rollupVersion: 1, portal: `0x${"ab".repeat(20)}` } as unknown as OxideEnvTuple
+  /** A pooled address of the account whose authorization admits `maxAmount` and whose broadcast landed. */
   const verifiedRecord = (maxAmount = "1000") =>
     ({
       sipaAddress: SIPA,
       recipientL2Address: L2,
+      slot: {
+        day: Math.floor(Date.now() / 86_400_000),
+        nonce: 1,
+        deployment: sipaPoolDeployment(set),
+      },
       verified: {
         authorizations: [
           {
@@ -916,7 +926,7 @@ describe("the deposit screen on the verified rail", () => {
   it("waits for an address while none is ready, shows no plain one, and hands it out once it is", async () => {
     let ready: DepositAddress | null = null
     const verifiedAddresses = { depositAddress: vi.fn(async () => ready) }
-    const { flow, records } = world(start, { verifiedAddresses, watching: true })
+    const { flow, records } = world(start, { verifiedAddresses, verifiedSet: set, watching: true })
     await settled()
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
     expect(flow.handOut.state.get().address).toBeUndefined()
@@ -931,7 +941,7 @@ describe("the deposit screen on the verified rail", () => {
 
   it("asks again only when a record changes, not while a ready address is one the pool does not take", async () => {
     const verifiedAddresses = { depositAddress: vi.fn(async () => null) }
-    const { flow, records } = world(start, { verifiedAddresses })
+    const { flow, records } = world(start, { verifiedAddresses, verifiedSet: set })
     records.set({ records: [verifiedRecord()] })
     await settled()
     const asked = verifiedAddresses.depositAddress.mock.calls.length
@@ -951,10 +961,10 @@ describe("the deposit screen on the verified rail", () => {
     expect(leave).toHaveBeenCalledTimes(1)
   })
 
-  it("measures an address against its authorization's limit, else the tier's", () => {
+  it("measures an address against its tier's limit, whatever its authorization admits", () => {
     const now = Date.now()
     expect(selectVerifiedTerms({ records: [verifiedRecord("1000")] }, SIPA, 5_000n, now)).toEqual({
-      limit: 1000n,
+      limit: 5_000n,
       deadline,
     })
     expect(selectVerifiedTerms({ records: [] }, undefined, 5_000n, now)).toEqual({ limit: 5_000n })
@@ -963,7 +973,7 @@ describe("the deposit screen on the verified rail", () => {
   it("stops saying until when an address takes deposits once its authorization ends", () => {
     const later = (deadline + 1) * 1000
     expect(selectVerifiedTerms({ records: [verifiedRecord("1000")] }, SIPA, 5_000n, later)).toEqual(
-      { limit: 1000n },
+      { limit: 5_000n },
     )
   })
 })
