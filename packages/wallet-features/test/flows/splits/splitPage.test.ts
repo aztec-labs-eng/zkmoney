@@ -95,6 +95,20 @@ it("puts a share its payer says is paid first among those owing, with the way th
   ])
 })
 
+it("lists an open place its payer says is paid among those owing, out of the open places", () => {
+  const requests = [
+    ...sources.requests.filter((r) => r.id !== "r5"),
+    request(5, { claimedPaid: { method: 4, at: 6_000 } }),
+  ]
+  const view = splitPageView(record, { ...sources, requests })
+  expect(view.owing.map((row) => [row.share, row.status, row.who])).toEqual([
+    [2, "claimed", { name: "Sam" }],
+    [5, "claimed", { open: true }],
+    [1, "owed", { tag: "bo" }],
+  ])
+  expect(view.openPlaces).toBe(0)
+})
+
 it("reads a share with no request yet as the split records it", () => {
   const paid = {
     ...record,

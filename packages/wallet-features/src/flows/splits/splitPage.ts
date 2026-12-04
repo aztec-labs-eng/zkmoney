@@ -40,9 +40,12 @@ export interface SplitPageView {
   even: boolean
   /** The paid shares, in the order they were paid. */
   paidRows: readonly SplitShareRow[]
-  /** The named shares still to pay, in the split's order: claimed ones first. */
+  /**
+   * The shares still to pay, in the split's order: claimed ones first. An open place shows here once
+   * its payer says they paid, so the requester can confirm it.
+   */
   owing: readonly SplitShareRow[]
-  /** Open places nobody has paid yet. */
+  /** Open places nobody has paid or said they paid yet. */
   openPlaces: number
   everyonePaid: boolean
 }
@@ -117,7 +120,7 @@ export function splitPageView(record: SplitRecord, sources: SplitPageSources): S
   const isPaid = (row: SplitShareRow) => row.status === "paid" || row.status === "paidOutside"
   const paidRows = rows.filter(isPaid).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
   const unpaid = rows.filter((row) => !isPaid(row))
-  const owing = unpaid.filter((row) => !("open" in row.who))
+  const owing = unpaid.filter((row) => row.status === "claimed" || !("open" in row.who))
   const amounts = record.shares.map((s) => s.amountAtomic)
   return {
     count: rows.length,
