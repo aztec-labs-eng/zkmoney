@@ -168,8 +168,9 @@ const recoveryOwed = (record: PendingRegistrationRecord) =>
   record.notice?.recovery === true && record.notice.acknowledged !== true
 
 /**
- * Whether a surface may show the record's address. Until its broadcast lands nothing sweeps a deposit
- * there. A record whose predecessor spent the rail is never broadcast; only a manual sweep registers it.
+ * Whether the record's address was published: its broadcast was sent, though it may not have landed
+ * yet (the address's broadcast job in `sipaDeposits` says when it does), or its predecessor spent the
+ * rail, so it is never broadcast and only a manual sweep registers it.
  */
 export function registrationAddressPublished(record: PendingRegistrationRecord): boolean {
   return record.broadcast || record.replaced?.broadcastSpent === true

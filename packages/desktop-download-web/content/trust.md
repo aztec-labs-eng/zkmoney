@@ -26,7 +26,8 @@ There is no function that lets any person take your funds out of the portal.
 The last Ethereum step of a deposit and of a withdrawal is open to everyone. zk.money builds that
 transaction for you, and you can send it yourself.
 
-The signing enclave is also open to everyone. Anyone can register an enclave on the portal contract.
+The signing enclave is also open to everyone. Anyone can register an enclave on the enclave registry
+contract.
 See "If every operator stops operating" on [Exiting zk.money](/docs/exit).
 
 The public chain does not show your balance. It does not show the amount of a payment inside
@@ -39,8 +40,8 @@ browser.
 
 **Oxide enclaves.** An enclave is a program running in a sealed server, and it co-signs every token
 operation, so each send and each withdrawal needs a signature from one. There is no single enclave
-and no privileged operator. The portal on Ethereum registers any enclave that proves it runs the
-approved software on AWS Nitro hardware, any number may register, and nobody can stop you
+and no privileged operator. The enclave registry on Ethereum registers any enclave that proves it
+runs the approved software on AWS Nitro hardware, any number may register, and nobody can stop you
 registering yours. You need an AWS account, an Ethereum account with gas, and command-line work, so
 it is not a button in the app, and AWS must still attest honestly. zk.money Desktop then points your
 wallet at your own enclave.

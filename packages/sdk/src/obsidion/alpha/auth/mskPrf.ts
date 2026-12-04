@@ -1,6 +1,7 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import {
   APPLE_ICLOUD_AAGUID,
+  APPLE_ICLOUD_AAGUIDS,
   GPM_AAGUID,
   ONEPASSWORD_AAGUID,
   SECURITY_KEY_AAGUIDS,
@@ -92,7 +93,7 @@ export function normalizeAaguid(aaguid: string): string {
 export function pickPrfSlot(aaguidHex: string): PrfSlot {
   const aaguid = normalizeAaguid(aaguidHex)
   if (aaguid === ZERO_AAGUID) return "first" // iCloud Keychain (zeros on iOS)
-  if (aaguid === APPLE_ICLOUD_AAGUID) return "first"
+  if (APPLE_ICLOUD_AAGUIDS.includes(aaguid)) return "first" // iCloud Keychain, under each of its ids
   if (SECURITY_KEY_AAGUIDS.has(aaguid)) return "first" // Apple security-key path blends
   if (aaguid === ONEPASSWORD_AAGUID) return "first" // 1Password contextualizes K internally on iOS native (like iCloud)
   if (aaguid === GPM_AAGUID) return "second" // GPM does NOT blend

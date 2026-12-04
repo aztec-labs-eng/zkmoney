@@ -7,6 +7,7 @@ import {
   ASSET_TUPLE_TIMEOUT_MS,
   createChainFacts,
   DEPLOYMENT_TABLE_TTL_MS,
+  OUT_OF_DATE_POLL_MS,
   type ChainFactsConfig,
   type PrimedReads,
 } from "../../src/oxide/chainFacts"
@@ -44,10 +45,13 @@ const config: ChainFactsConfig = {
 
 const facts = (primed?: PrimedReads) => createChainFacts(config, chainDeps(L1_RPC_URL), primed)
 
-const served = () => new Response(JSON.stringify(manifest))
+/** What the host serves now: a test republishes by replacing it. */
+let hosted: typeof manifest = manifest
+const served = () => new Response(JSON.stringify(hosted))
 const fetchMock = vi.fn<(...args: unknown[]) => Promise<Response>>(async () => served())
 vi.stubGlobal("fetch", fetchMock)
 afterEach(() => {
+  hosted = manifest
   fetchMock.mockReset().mockImplementation(async () => served())
   vi.useRealTimers()
 })
@@ -140,6 +144,16 @@ describe("createChainFacts", () => {
     ])
   })
 
+  it("times out a stalled deployment fetch, so the tuple's next read fetches again", async () => {
+    vi.useFakeTimers()
+    const reads = facts()
+    fetchMock.mockReturnValueOnce(new Promise(() => {}))
+    const stalled = expect(reads.oxideTuple.read()).rejects.toMatchObject({ code: "timeout" })
+    await vi.advanceTimersByTimeAsync(ASSET_TUPLE_TIMEOUT_MS)
+    await stalled
+    expect((await reads.oxideTuple.read()).portal).toBe(PORTAL)
+  })
+
   it("times out a stalled fetch, and reads it again once per portal", async () => {
     vi.useFakeTimers()
     const reads = facts()
@@ -152,5 +166,84 @@ describe("createChainFacts", () => {
     const tuple = await reads.portalTuple(PORTAL.toUpperCase().replace("0X", "0x")).read()
     expect(await reads.portalTuple(PORTAL).read()).toBe(tuple)
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("outOfDate", () => {
+  /** The manifest republished with `changes` to its one deployment. */
+  const republish = (changes: Record<string, unknown>) => {
+    hosted = { ...manifest, deployments: [{ ...manifest.deployments[0]!, ...changes }] }
+  }
+  /** The page's facts, booted on the hosted manifest, with the live profile pinning `portal`. */
+  const booted = async (portal: () => Promise<string> = async () => PORTAL) => {
+    const reads = createChainFacts(config, { ...chainDeps(L1_RPC_URL), liveProfilePortal: portal })
+    await reads.oxideTuple.read()
+    return reads
+  }
+  const manifestFetches = () =>
+    fetchMock.mock.calls.filter(([url]) => url === config.oxideProfile.manifestUrl).length
+
+  it("answers true once the manifest moves the pinned portal to a new enclave", async () => {
+    const reads = await booted()
+    expect(await reads.outOfDate.read()).toBe(false)
+    republish({ enclaveUrl: "https://fleet-2.example/rpc", updatedAt: "2026-11-01T00:00:00Z" })
+    reads.outOfDate.refresh()
+    expect(await reads.outOfDate.read()).toBe(true)
+    expect((await reads.oxideTuple.read()).enclaveUrl).toBe("https://fleet.example/rpc")
+  })
+
+  it.each([
+    ["only moves its time", {}],
+    ["comes from another commit", { gitSha: "b".repeat(40) }],
+    [
+      "only adds a feature",
+      { features: { migration: { project: "migration", bridges: {}, contracts: {} } } },
+    ],
+  ])("answers false to a republish that %s", async (_, changes) => {
+    const reads = await booted()
+    republish({ ...changes, updatedAt: "2026-11-01T00:00:00Z" })
+    expect(await reads.outOfDate.read()).toBe(false)
+  })
+
+  it("answers false to an older copy of the manifest, whatever it holds", async () => {
+    const reads = await booted()
+    republish({ enclaveUrl: "https://fleet-0.example/rpc", updatedAt: "2026-10-01T00:00:00Z" })
+    expect(await reads.outOfDate.read()).toBe(false)
+  })
+
+  it("answers true once the live profile pins another portal, with no manifest fetch", async () => {
+    const reads = await booted(async () => address("b2"))
+    fetchMock.mockClear()
+    expect(await reads.outOfDate.read()).toBe(true)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("answers from the manifest while the live profile cannot be read", async () => {
+    const reads = await booted(() => Promise.reject(new Error("the config service is down")))
+    expect(await reads.outOfDate.read()).toBe(false)
+    republish({ enclaveUrl: "https://fleet-2.example/rpc", updatedAt: "2026-11-01T00:00:00Z" })
+    reads.outOfDate.refresh()
+    expect(await reads.outOfDate.read()).toBe(true)
+  })
+
+  it("polls while subscribed, and fetches no more once it answers true", async () => {
+    vi.useFakeTimers()
+    const reads = await booted()
+    const off = reads.outOfDate.subscribe(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reads.outOfDate.get()).toMatchObject({ status: "ready", value: false })
+    republish({ enclaveUrl: "https://fleet-2.example/rpc", updatedAt: "2026-11-01T00:00:00Z" })
+    await vi.advanceTimersByTimeAsync(OUT_OF_DATE_POLL_MS)
+    expect(reads.outOfDate.get()).toMatchObject({ status: "ready", value: true })
+    const fetches = manifestFetches()
+    await vi.advanceTimersByTimeAsync(3 * OUT_OF_DATE_POLL_MS)
+    expect(manifestFetches()).toBe(fetches)
+    off()
+  })
+
+  it("answers false on a primed page, with no fetch", async () => {
+    const reads = facts({ tuple: DEPLOYMENT.pinned.tuple, deployment: DEPLOYMENT })
+    expect(await reads.outOfDate.read()).toBe(false)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

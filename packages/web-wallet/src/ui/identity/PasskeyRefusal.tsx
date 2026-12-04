@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import {
   APPLE_FLOOR_COPY,
+  appleRefusedHere,
   CHROME_REFUSAL_COPY,
   type DevicePosture,
   EXTENSION_ADVICE_COPY,
@@ -9,19 +10,20 @@ import {
   isPasskeyCancelled,
   LEFTOVER_PASSKEY_COPY,
   MAC_UPDATE_COPY,
-  MAC_WRONG_KEY_COPY,
-  MISMATCH_COPY,
+  MAC_WRONG_KEY_ROW,
+  MISMATCH_ROWS,
   macUpdateAdviceFor,
   PHONE_STEPS_COPY,
+  REFUSAL_ROWS,
   type RefusalRow,
-  type RefusalState,
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
 import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
+import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
+import copy from "@obsidion/wallet-features/identity/PasskeyRefusal/PasskeyRefusal.copy"
 import { useStore } from "@obsidion/front-core/react"
 import {
-  STORED_ADDRESS_MISMATCH,
   GRANTED_REGISTRATION,
   RESERVED_REGISTRATION,
   PASSKEY_NOT_OFFERED,
@@ -32,18 +34,16 @@ import {
   NOT_REPRODUCED_HERE,
   DIFFERENT_PASSKEY,
   INCONCLUSIVE,
-  BACKUP_ENVELOPE,
-  SET_UNREAD,
+  cardKey,
   type RouteRefusal,
 } from "@obsidion/front-core"
 import { useSession } from "../../session/session"
 import { useReport } from "../../errors/errorModal"
+import { fmt } from "../../lib/fmt"
+import { useAnalytics } from "../../lib/analytics"
 import { PASSKEYS_DOCS_URL } from "../../lib/links"
-import type { MismatchVerdict } from "../../platform/auth/WebAlphaAuthService"
 import { inAppCardScreen } from "../../telemetry/inAppCardTelemetry"
 import { OpenInBrowser } from "./OpenInBrowser/OpenInBrowser"
-
-export type { RefusalState }
 
 export type { RouteRefusal }
 
@@ -105,52 +105,52 @@ function AppleFloorLine() {
 
 export const isPasskeyNotOffered = (error: unknown): boolean =>
   isPasskeyCancelled(error) || isNoCredentialError(error)
-/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed by name like the rest. */
+/** The wallet's own refusals beside the shared rows: raised by onboarding, keyed like the rest. */
 const WALLET_ROWS: Record<string, RefusalRow> = {
   ...IN_APP_BROWSER_ROWS,
-  PasskeyMismatchError: { title: "This passkey opens a different account", retry: true },
+  "passkey.claimMismatch": { retry: true },
   // Reached only when the closed prompt followed a saved passkey; a closed first prompt is no card.
-  NotAllowedError: { title: "The passkey prompt was closed", retry: true },
-  // The screen writes the messages of the by-tag rows: they name the tag and the device.
-  [PASSKEY_NOT_OFFERED]: { title: "Your passkey wasn't offered", retry: true },
-  [NO_PASSKEY_RECORDED]: { title: "No passkey recorded for this tag", retry: false },
-  [PASSKEY_NOT_ON_DEVICE]: { title: "Passkey not on this device", retry: true },
-  [PASSKEY_KEY_MISMATCH]: { title: "This passkey doesn't open this tag", retry: false },
-  [REGISTRY_UNANCHORED]: { title: "Couldn't confirm this tag's record", retry: true },
-  [NOT_REPRODUCED_HERE]: { title: "That didn't open your wallet", retry: true },
+  "NotAllowedError": { retry: true },
+  // The screen writes the bodies of the by-tag cards: they name the tag and the device.
+  [PASSKEY_NOT_OFFERED]: { retry: true },
+  [NO_PASSKEY_RECORDED]: { retry: false },
+  [PASSKEY_NOT_ON_DEVICE]: { retry: true },
+  [PASSKEY_KEY_MISMATCH]: { retry: false },
+  [REGISTRY_UNANCHORED]: { retry: true },
+  [NOT_REPRODUCED_HERE]: { retry: true },
   // Retry reopens the browser's prompt, where the right passkey or another device is picked.
-  [DIFFERENT_PASSKEY]: { title: "This passkey opens a different account", retry: true },
-  [INCONCLUSIVE]: { title: "Couldn't confirm this passkey", retry: true },
-  [BACKUP_ENVELOPE]: {
-    title: "Couldn't open the wallet with this passkey",
-    retry: true,
-    message: "This passkey can't open the wallet on this device. Use another one.",
-  },
-  [SET_UNREAD]: {
-    title: "Sign in with your @tag",
-    retry: false,
-    message:
-      "This passkey's account has more passkeys than this sign-in could read. Type your @tag to sign in with it.",
-  },
-  [GRANTED_REGISTRATION]: {
-    title: "You're through the queue",
-    retry: false,
-    message:
-      "Your turn came up and your tag is held for you. Pick it back up below to finish signing " +
-      "up — a wallet needs its tag before it can send or deposit.",
-  },
-  // No message: the screen writes it, naming the reserved tag.
-  [RESERVED_REGISTRATION]: { title: "Your signup didn't finish", retry: false },
+  [DIFFERENT_PASSKEY]: { retry: true },
+  [INCONCLUSIVE]: { retry: true },
+  "passkey.envelopeUnopened": { retry: true },
+  "passkey.setUnread": { retry: false },
+  [GRANTED_REGISTRATION]: { retry: false },
+  [RESERVED_REGISTRATION]: { retry: false },
 }
 
-export function refusalFor(
-  error: { name: string; macPhone?: boolean },
-  verdict?: MismatchVerdict,
-): RefusalRow {
-  if (error.name === STORED_ADDRESS_MISMATCH && verdict) {
-    return verdict === "wrong-key" && error.macPhone ? MAC_WRONG_KEY_COPY : MISMATCH_COPY[verdict]
+/** A card's title, and its own body where it has one. */
+type CardWords = { readonly title: string; readonly message?: string }
+
+const CARDS: Readonly<Record<string, CardWords>> = copy.cards
+
+/** A refused backup from the signup's provider check: the provider card's title over the backup's fix and cleanup. */
+const BACKUP_PROVIDER_ROW: RefusalRow = {
+  ...REFUSAL_ROWS["passkey.providerUnsupported"]!,
+  part: "body",
+}
+
+/** A card's row and its words. A record mismatch's and a refused backup's vary by their data. */
+export function refusalFor(card: RouteRefusal): RefusalRow & CardWords {
+  if ("code" in card && card.code === "passkey.storedAddressMismatch") {
+    const verdict = card.data?.verdict
+    if (verdict === "wrong-key" && card.macPhone)
+      return { ...MAC_WRONG_KEY_ROW, ...copy.macWrongKey }
+    if (verdict === "wrong-key" || verdict === "not-reproduced")
+      return { ...MISMATCH_ROWS[verdict], ...copy.mismatch[verdict] }
   }
-  return sharedRefusalFor(error, WALLET_ROWS)
+  if ("code" in card && card.code === "passkey.backupRefused" && card.data?.kind === "provider")
+    return { ...BACKUP_PROVIDER_ROW, ...CARDS["passkey.providerUnsupported"]! }
+  const key = cardKey(card)
+  return { ...sharedRefusalFor(key, WALLET_ROWS), ...(CARDS[key] ?? copy.fallback) }
 }
 
 export type PromptCause = { title: string; detail: string }
@@ -161,33 +161,23 @@ export type PromptCause = { title: string; detail: string }
  * device, since the answer on a phone is its default browser and on a laptop the phone scanning the code.
  */
 export function promptCauses(posture: DevicePosture): PromptCause[] {
+  const { synced, unseen, otherTag } = copy.causes
   return [
-    {
-      title: "It hasn't synced yet",
-      detail:
-        "A passkey made minutes ago on another device can take a few minutes to arrive. Wait, then go back and try again.",
-    },
-    {
-      title: "This browser can't see it",
-      detail:
-        posture === "phone"
-          ? "If your password manager shows it, open zk.money in your phone's default browser."
-          : "Go back and choose Show passkeys, then pick the phone that holds it.",
-    },
-    {
-      title: "It's a different tag",
-      detail: "Go back and check the tag, or sign in on the device you registered on.",
-    },
+    synced,
+    { title: unseen.title, detail: posture === "phone" ? unseen.phone : unseen.laptop },
+    otherTag,
   ]
 }
 
-/** The refusal's own error for a report, as an `Error` so the report keeps its message and stack. */
+/**
+ * The refusal's own error for a report, as an `Error` so the report keeps its message and stack.
+ * A card without one is named by its key.
+ */
 function reportableCause(error: RouteRefusal): Error {
   if (error.cause instanceof Error) return error.cause
   const { name, message, stack } = (error.cause ?? {}) as Record<string, unknown>
-  // eslint-disable-next-line local/message-in-state -- ZKM-1895
-  const reported = new Error(typeof message === "string" ? message : error.message)
-  reported.name = typeof name === "string" ? name : error.name
+  const reported = new Error(typeof message === "string" ? message : cardKey(error))
+  reported.name = typeof name === "string" ? name : cardKey(error)
   if (typeof stack === "string") reported.stack = stack
   return reported
 }
@@ -197,14 +187,15 @@ function reportableCause(error: RouteRefusal): Error {
  * phone is the card's bright action.
  */
 export const leadsWithPhone = (error: RouteRefusal): boolean =>
-  error.appleRefusedHere === true && phoneInReach(error)
+  "code" in error && appleRefusedHere(error) && phoneInReach(error)
 
 /**
  * A passkey refusal, rendered in place: title, the reason in plain words, a retry where one can
  * help, and whatever exits the surface offers. `reason` is the error's name for tests and analytics.
  * `causes` are the likely reasons, under one heading, where the wallet cannot tell them apart.
  * `primary` takes the gradient button, and the retry becomes a pill beside the exits. A row whose
- * way out is the phone's browser adds it, and a report link; `escapePath` names the page to open.
+ * way out is the phone's browser adds it; `escapePath` names the page to open. Every refusal ends
+ * with a report link, whose report carries the passkey snapshot of the attempt the refusal ended.
  * `onPhone` is the way out of a refused creation on this computer: offered where the gate said a
  * phone can be reached, and the gradient button where the refusal `leadsWithPhone`.
  */
@@ -216,7 +207,6 @@ export function PasskeyRefusal({
   causes,
   primary,
   exits,
-  verdict,
   escapePath,
   reportContext = "passkey",
   testId = "passkey-refused",
@@ -229,15 +219,31 @@ export function PasskeyRefusal({
   causes?: readonly PromptCause[]
   primary?: { title: string; onClick: () => void; testId?: string }
   exits?: ReactNode
-  /** For a record mismatch, which verdict picks the copy and whether "try again" is offered. */
-  verdict?: MismatchVerdict
   escapePath?: string
   reportContext?: string
   testId?: string
   retryTestId?: string
 }) {
   const report = useReport()
-  const row = refusalFor(error, verdict)
+  const { tracker } = useAnalytics().passkeys
+  const row = refusalFor(error)
+  const body = row.message ?? ("code" in error ? codeCopy(error, row.part) : error.words)
+  const reportLink = (
+    <button
+      type="button"
+      className="zkm-btn-reset ww-invite__link ww-escape__report"
+      data-testid="passkey-report"
+      onClick={() =>
+        report(reportableCause(error), reportContext, {
+          title: fmt(copy.report.title, { name: cardKey(error) }),
+          // Taken as the modal opens, so the capability reads had the sheet's time to answer.
+          diagnostics: tracker.diagnostics(error),
+        })
+      }
+    >
+      {copy.report.link}
+    </button>
+  )
   const canRetry = !!(row.retry && onRetry)
   const phoneLeads = !primary && !!onPhone && leadsWithPhone(error)
   const lead = phoneLeads
@@ -257,11 +263,10 @@ export function PasskeyRefusal({
   if (row.openInBrowser) {
     const cardScreen = inAppCardScreen(reportContext)
     return (
-      <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
+      <div className="ww-invite-spinner" data-testid={testId} data-reason={cardKey(error)}>
         <h2 className="ww-passkey-refusal__title">{row.title}</h2>
         <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
-          {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-          {row.message ?? error.message}
+          {body}
         </p>
         {error.leftover && <LeftoverPasskeyLine />}
         <OpenInBrowser
@@ -270,30 +275,18 @@ export function PasskeyRefusal({
           telemetry={cardScreen ? { when: "after_miss", screen: cardScreen } : undefined}
         />
         {exits}
-        <button
-          type="button"
-          className="zkm-btn-reset ww-invite__link ww-escape__report"
-          data-testid="passkey-report"
-          onClick={() =>
-            report(reportableCause(error), reportContext, {
-              title: `Passkey refused: ${error.name}`,
-            })
-          }
-        >
-          Report this issue
-        </button>
+        {reportLink}
       </div>
     )
   }
   return (
-    <div className="ww-invite-spinner" data-testid={testId} data-reason={error.name}>
+    <div className="ww-invite-spinner" data-testid={testId} data-reason={cardKey(error)}>
       <h2 className="ww-passkey-refusal__title">{row.title}</h2>
       <p role="alert" className="ww-paylink-summary__caption ww-passkey-refusal__message">
-        {/* eslint-disable-next-line local/message-in-state -- ZKM-1895 */}
-        {row.message ?? error.message}
+        {body}
       </p>
       {error.macUpdate && <MacUpdateLine />}
-      {error.appleRefusedHere && <AppleFloorLine />}
+      {"code" in error && appleRefusedHere(error) && <AppleFloorLine />}
       {error.chromeAdvice && (
         <p
           className="ww-paylink-summary__caption ww-passkey-refusal__message"
@@ -313,7 +306,7 @@ export function PasskeyRefusal({
       )}
       {causes && (
         <section className="ww-passkey-causes" data-testid="passkey-causes">
-          <h3 className="ww-passkey-causes__heading">What could have gone wrong?</h3>
+          <h3 className="ww-passkey-causes__heading">{copy.causes.heading}</h3>
           <ul className="ww-passkey-causes__list">
             {causes.map((cause) => (
               <li key={cause.title}>
@@ -334,7 +327,7 @@ export function PasskeyRefusal({
       ) : (
         canRetry && (
           <PrimaryGradientButton
-            title="Try again"
+            title={copy.tryAgain}
             testId={retryTestId}
             isLoading={busy}
             onClick={onRetry}
@@ -349,11 +342,12 @@ export function PasskeyRefusal({
           disabled={busy}
           onClick={onRetry}
         >
-          Try again
+          {copy.tryAgain}
         </button>
       )}
       {phoneExit}
       {exits}
+      {reportLink}
     </div>
   )
 }

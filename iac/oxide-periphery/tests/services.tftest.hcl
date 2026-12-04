@@ -297,7 +297,7 @@ run "prod_names_match_the_backend" {
     error_message = "The target's relayer or observer settings changed."
   }
   assert {
-    condition     = local.global_otel_endpoint == null
+    condition     = local.global_otel_endpoint == "https://otel.aztec-labs.com"
     error_message = "The target's global metrics forwarding changed."
   }
   assert {

@@ -89,7 +89,6 @@ describe("parseDeployment", () => {
       registrationSIPAImplementation: V1.registrationSIPAImplementation,
       depositSubsidy: V1.depositSubsidy,
       withdrawalSubsidy: V1.withdrawalSubsidy,
-      proverSubsidy: V1.proverSubsidy,
       plainWithdrawalExecutor: V1.plainWithdrawalExecutor,
       l2Broadcaster: V1.l2Broadcaster,
       frozenNotesRefundVerifier: V1.frozenNotesRefundVerifier,

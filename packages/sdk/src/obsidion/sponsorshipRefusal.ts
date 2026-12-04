@@ -49,8 +49,11 @@ function refusalIn(error: unknown): SponsorshipRefusalCode | undefined {
   for (let cause = error, depth = 0; cause != null && depth < 5; depth++) {
     const text = cause instanceof Error ? cause.message : String(cause)
     if (/insufficient fee payer balance/i.test(text)) return "sponsorship.paused"
-    // `_assert_fee_within_max` in claim_fpc/src/main.nr.
-    if (/gas settings exceed whitelist max_fee/i.test(text)) return "sponsorship.feesTooHigh"
+    // `_assert_fee_within_max` in claim_fpc/src/main.nr refuses a batch that declares more than the
+    // FPC sponsors at. The node refuses one whose max fees, the FPC's, are under the block's.
+    if (/gas settings exceed whitelist max_fee|insufficient fee per gas/i.test(text)) {
+      return "sponsorship.feesTooHigh"
+    }
     if (/allowance exhausted/i.test(text)) return "sponsorship.allowanceExhausted"
     cause = cause instanceof Error ? cause.cause : undefined
   }

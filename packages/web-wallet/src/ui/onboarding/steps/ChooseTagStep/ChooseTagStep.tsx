@@ -98,6 +98,7 @@ export function ChooseTagStep({
             <span className="ww-invite-field__input">
               <span>{copy.at}</span>
               <input
+                data-testid="choose-tag-field"
                 aria-label={copy.tagLabel}
                 placeholder={copy.tagPlaceholder}
                 value={typed}
