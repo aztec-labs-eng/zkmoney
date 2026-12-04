@@ -3,10 +3,11 @@ import { useStore } from "@obsidion/front-core/react"
 import type { Card, CardPage } from "@obsidion/front-core"
 import type { CardFlow, CardTask } from "@obsidion/wallet-features/flows/card/cardFlow"
 import { useCardVault } from "@obsidion/wallet-features/flows/card/useCard"
-import { vaultFigures } from "@obsidion/wallet-features/card/cardView"
+import { oldVaultView, vaultFigures } from "@obsidion/wallet-features/card/cardView"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import copy from "@obsidion/wallet-features/card/card.copy"
 import { errorMessage } from "../../../errors/catalog"
+import { CardVaultFailed } from "../CardStatus/CardStatus"
 import styles from "../card.module.css"
 
 function Failure({ flow, tasks }: { flow: CardFlow; tasks: readonly CardTask[] }) {
@@ -75,8 +76,8 @@ export function ReplaceProgress({
   vaultSet: boolean
 }) {
   const s = useStore(flow.state)
-  const old = useCardVault(card, from.cardId)
-  const free = old?.set ? old.available : 0n
+  const old = oldVaultView(useCardVault(card, from.cardId))
+  const free = old.kind === "funds" ? old.available : 0n
   const figure = vaultFigures({ available: free, held: 0n }).available
   return (
     <div className={styles.column} data-testid="card-replace-progress">
@@ -119,6 +120,10 @@ export function ReplaceProgress({
           isLoading={s.busy === "setUp"}
           onClick={() => void flow.setUp(to.cardId)}
         />
+      ) : old.kind === "loading" ? (
+        <PrimaryGradientButton title={copy.replace.move} isLoading />
+      ) : old.kind === "failed" ? (
+        <CardVaultFailed card={card} cardId={from.cardId} error={old.error} />
       ) : free > 0n ? (
         <PrimaryGradientButton
           title={fmt(copy.replace.moveAction, { amount: figure })}

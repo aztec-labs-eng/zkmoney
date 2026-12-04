@@ -9,6 +9,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import {
   cardAmount,
+  oldVaultView,
   selectCardDetail,
   selectCardRows,
   selectCardScreen,
@@ -43,6 +44,13 @@ describe("selectCardScreen", () => {
     ["the provider reviews it", ready("pending"), pending, pending, "pending"],
     ["the provider declined it", ready("declined"), pending, pending, "declined"],
     ["the cards read failed", ready("approved"), failed, pending, "failed"],
+    [
+      "a failed refresh beside the cached cards",
+      ready("approved"),
+      { ...ready([card("a-4821")]), error: new Error("down") },
+      ready(set),
+      "failed",
+    ],
     ["approved with no card", ready("approved"), ready([]), pending, "setup"],
     [
       "the only card is cancelled",
@@ -84,6 +92,19 @@ describe("selectCardScreen", () => {
       ready(set),
     )
     expect(screen).toEqual({ kind: "card", card: card("new-9307") })
+  })
+})
+
+describe("oldVaultView", () => {
+  it.each<[string, QueryState<CardVaultState>, string]>([
+    ["the read is out", pending, "loading"],
+    ["the first read failed", failed, "failed"],
+    ["no vault", ready({ set: false }), "empty"],
+    ["nothing left", ready({ set: true, available: 0n, held: 0n }), "empty"],
+    ["only held funds", ready({ set: true, available: 0n, held: 3740n }), "funds"],
+    ["available funds", ready({ set: true, available: 1n, held: 0n }), "funds"],
+  ])("shows %s as %s", (_, state, kind) => {
+    expect(oldVaultView(state).kind).toBe(kind)
   })
 })
 

@@ -58,6 +58,9 @@ export function selectCardScreen(
   if (status !== "approved") return { kind: status }
   const list = settled(cards)
   if (isScreen(list)) return list
+  // The cards Query never polls: after a failed refresh, its value may show a lock or a status
+  // that is no longer true.
+  if (cards.error !== undefined) return { kind: "failed", error: cards.error }
   const card = currentCard(list)
   if (!card) {
     const last = list.at(-1)
@@ -185,6 +188,24 @@ export function vaultFigures(vault: { available: bigint; held: bigint }) {
     held: usd(vault.held),
     total: usd(vault.available + vault.held),
   }
+}
+
+/** What a cancelled card's vault shows while the person moves its funds out. */
+export type OldVaultView =
+  | { kind: "loading" }
+  /** The first read failed: the funds are unknown, never zero. */
+  | { kind: "failed"; error: unknown }
+  /** No funds are left, available or held. */
+  | { kind: "empty" }
+  | { kind: "funds"; available: bigint; held: bigint }
+
+/** A cancelled card's vault, from its read. Held funds keep it on show until they settle. */
+export function oldVaultView(state: QueryState<CardVaultState>): OldVaultView {
+  if (state.status === "pending") return { kind: "loading" }
+  if (state.status === "failed") return { kind: "failed", error: state.error }
+  const vault = state.value
+  if (!vault.set || (vault.available === 0n && vault.held === 0n)) return { kind: "empty" }
+  return { kind: "funds", available: vault.available, held: vault.held }
 }
 
 /** The countries of each waitlist region but OTHER, ISO 3166-1 alpha-2. */

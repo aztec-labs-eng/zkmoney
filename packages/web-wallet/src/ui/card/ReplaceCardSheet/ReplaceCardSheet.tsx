@@ -24,7 +24,8 @@ export function ReplaceCardSheet({
   onClose: () => void
 }) {
   const s = useStore(flow.state)
-  const vault = useCardVault(card, current.cardId)
+  const read = useCardVault(card, current.cardId)
+  const vault = read.status === "ready" ? read.value : undefined
   const figures = vault?.set ? vaultFigures(vault) : undefined
   const busy = s.busy === "replace" || s.busy === "setUp"
   return (

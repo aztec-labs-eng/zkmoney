@@ -132,20 +132,25 @@ export function openCardFlow({ card }: CardFlowDeps) {
   let screen: AbortSignal | undefined
   const gone = () => screen?.aborted === true
 
-  /** Runs `work` as `task`: nothing when another command is out, and its answer only while the screen shows. */
+  /**
+   * Runs `work` as `task`: nothing when another command is out, and its answer only while the screen
+   * shows. True when `work` ran and succeeded.
+   */
   async function run<T>(
     task: CardTask,
     work: (signal: AbortSignal | undefined) => Promise<T>,
     answer: (value: T) => CardFlowEvent = () => ({ type: "done", task }),
-  ): Promise<void> {
+  ): Promise<boolean> {
     const before = state.get()
     dispatch({ type: "start", task })
-    if (state.get() === before) return
+    if (state.get() === before) return false
     try {
       const value = await work(screen)
       if (!gone()) dispatch(answer(value))
+      return true
     } catch (error) {
       if (!gone()) dispatch({ type: "failed", task, error })
+      return false
     }
   }
   const cardholder = (signal?: AbortSignal) => card.cardholder.ready(signal)

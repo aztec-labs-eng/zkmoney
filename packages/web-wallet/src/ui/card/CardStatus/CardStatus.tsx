@@ -42,6 +42,31 @@ export function CardLoadFailed({ card, error }: { card: CardPage; error: unknown
   )
 }
 
+/** A vault read failed: its funds are unknown. Try again reads the vault again. */
+export function CardVaultFailed({
+  card,
+  cardId,
+  error,
+}: {
+  card: CardPage
+  cardId: string
+  error: unknown
+}) {
+  return (
+    <>
+      <p className={styles.error} role="alert" data-testid="card-vault-failed">
+        {errorMessage(error)}
+      </p>
+      <PrimaryGradientButton
+        title={copy.tryAgain}
+        buttonStyle="secondary"
+        testId="card-vault-retry"
+        onClick={() => card.vault(cardId).refresh()}
+      />
+    </>
+  )
+}
+
 /** The provider reviews the application. The application's poll moves the screen on. */
 export function CardPending() {
   return (

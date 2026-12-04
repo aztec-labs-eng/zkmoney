@@ -13,6 +13,7 @@ import type { Card, CardPage } from "@obsidion/front-core"
 import type { CardFlow } from "@obsidion/wallet-features/flows/card/cardFlow"
 import { useCardVault } from "@obsidion/wallet-features/flows/card/useCard"
 import {
+  oldVaultView,
   selectCardRows,
   vaultFigures,
   type CardRowView,
@@ -23,6 +24,7 @@ import { errorMessage } from "../../../errors/catalog"
 import { useSession } from "../../../session/session"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { CardFundsModal } from "../CardFundsModal/CardFundsModal"
+import { CardVaultFailed } from "../CardStatus/CardStatus"
 import { CardTransactionModal } from "../CardTransactionModal/CardTransactionModal"
 import { ReplaceCardSheet } from "../ReplaceCardSheet/ReplaceCardSheet"
 import styles from "../card.module.css"
@@ -41,7 +43,8 @@ export function CardView({
 }) {
   const phone = usePhoneLayout()
   const [sheet, setSheet] = useState<Sheet>()
-  const vault = useCardVault(card, current.cardId)
+  const read = useCardVault(card, current.cardId)
+  const vault = read.status === "ready" ? read.value : undefined
   const figures = vault?.set ? vaultFigures(vault) : undefined
   const close = () => setSheet(undefined)
   const head = (
@@ -296,15 +299,28 @@ function OldVault({
   always?: boolean
 }) {
   const s = useStore(flow.state)
-  const vault = useCardVault(card, old.cardId)
-  const available = vault?.set ? vault.available : 0n
-  if (!always && available === 0n) return null
+  const view = oldVaultView(useCardVault(card, old.cardId))
+  if (!always && view.kind === "empty") return null
+  const available = view.kind === "funds" ? view.available : 0n
+  const figures = vaultFigures({ available, held: view.kind === "funds" ? view.held : 0n })
   return (
     <div className={styles.box} data-testid="card-old-vault">
       <div className={styles.row}>
         <b>{fmt(copy.cancelled.oldVaultLast4, { last4: old.last4 })}</b>
-        <span>{vaultFigures({ available, held: 0n }).available}</span>
+        {view.kind === "loading" ? (
+          <SkeletonBlock width={72} height={18} radius={6} />
+        ) : (
+          view.kind !== "failed" && <span>{figures.available}</span>
+        )}
       </div>
+      {view.kind === "funds" && view.held > 0n && (
+        <span className={styles.small}>
+          {copy.view.held} <span className={styles.held}>{figures.held}</span>
+        </span>
+      )}
+      {view.kind === "failed" && (
+        <CardVaultFailed card={card} cardId={old.cardId} error={view.error} />
+      )}
       {s.failure?.task === "withdraw" && (
         <p className={styles.error} role="alert">
           {errorMessage(s.failure.error)}

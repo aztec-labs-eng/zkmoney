@@ -121,6 +121,20 @@ describe("openCardFlow", () => {
     expect(await card.vault(OLD.cardId).read()).toEqual({ set: true, available: 0n, held: 0n })
   })
 
+  it("reports a move as done only when it ran, so a form never closes on a skipped one", async () => {
+    let locked!: (card: Card) => void
+    const { card, flow } = world({ lock: () => new Promise((resolve) => (locked = resolve)) })
+    const locking = flow.setLock(OLD.cardId, true)
+    await vi.waitFor(() => expect(locked).toBeTypeOf("function"))
+    // The lock is out: the move does not run.
+    expect(await flow.withdraw(OLD.cardId, 100n)).toBe(false)
+    expect(await card.vault(OLD.cardId).read()).toMatchObject({ available: 500n })
+    locked({ ...OLD, locked: true })
+    await locking
+    expect(await flow.withdraw(OLD.cardId, 100n)).toBe(true)
+    expect(await card.vault(OLD.cardId).read()).toMatchObject({ available: 400n })
+  })
+
   it("drops an answer that lands after the screen went", async () => {
     let answer!: (supported: boolean) => void
     const { flow, screen } = world({

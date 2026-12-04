@@ -41,7 +41,8 @@ export function CardFundsModal({
 }) {
   const s = useStore(flow.state)
   const balance = useStore(useSession().balances.view)
-  const vault = useCardVault(card, current.cardId)
+  const read = useCardVault(card, current.cardId)
+  const vault = read.status === "ready" ? read.value : undefined
   const [amount, setAmount] = useState("")
   const atomic = atomicOf(amount)
   const primary = balance.main?.atomic ?? 0n
@@ -58,12 +59,14 @@ export function CardFundsModal({
   const [from, to] = direction === "deposit" ? [balanceSide, vaultSide] : [vaultSide, balanceSide]
   const task = direction
   const busy = s.busy === task
+  // The flow runs one command at a time: while a lock or another move is out, this form waits.
+  const blocked = s.busy !== undefined && !busy
   const submit = async () => {
     if (atomic === undefined) return
-    await (direction === "deposit"
+    const moved = await (direction === "deposit"
       ? flow.deposit(current.cardId, atomic)
       : flow.withdraw(current.cardId, atomic))
-    if (flow.state.get().failure === undefined) onClose()
+    if (moved) onClose()
   }
   return (
     <Modal
@@ -102,7 +105,7 @@ export function CardFundsModal({
                 : atomic === undefined
                 ? copy.addFunds.addEmpty
                 : fmt(copy.addFunds.add, { amount: usd(atomic) }),
-            disabled: atomic === undefined || over,
+            disabled: atomic === undefined || over || blocked,
             loading: busy,
             onClick: () => void submit(),
             testId: "card-funds-submit",

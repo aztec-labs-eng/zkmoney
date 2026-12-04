@@ -1,5 +1,10 @@
 /** The Card screen's reads, for its views. */
-import { UNREAD, type CardPage, type CardVaultState } from "@obsidion/front-core/headless"
+import {
+  UNREAD,
+  type CardPage,
+  type CardVaultState,
+  type QueryState,
+} from "@obsidion/front-core/headless"
 import { useStore } from "@obsidion/front-core/react"
 import { currentCard, selectCardScreen, type CardScreen } from "../../card/cardView"
 
@@ -16,7 +21,7 @@ export function useCardScreen(card: CardPage): CardScreen {
   return selectCardScreen(application, cards, vault)
 }
 
-/** A card's vault, once read. Undefined while it loads or after a failed first read. */
-export function useCardVault(card: CardPage, cardId: string): CardVaultState | undefined {
-  return useStore(card.vault(cardId), (s) => (s.status === "ready" ? s.value : undefined))
+/** The read of a card's vault, so a view tells a load from a failure. */
+export function useCardVault(card: CardPage, cardId: string): QueryState<CardVaultState> {
+  return useStore(card.vault(cardId))
 }
