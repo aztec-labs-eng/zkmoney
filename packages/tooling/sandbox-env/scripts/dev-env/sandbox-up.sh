@@ -642,46 +642,56 @@ fi
 # (corepack pnpm 12, Node type stripping) and never join this workspace. One process runs all of them, so the ports
 # CARD_PORTS (lib.sh) stop them. card-build.sh (also `pnpm build:card`) builds the checkout. SANDBOX_CARD_DIR names
 # another checkout, for work on a branch of that repository.
-CARD_DIR="${SANDBOX_CARD_DIR:-$REPO_ROOT/vendor/zkmoney-card}"
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  CARD_DIR=$(card_dir) || { echo "SANDBOX_CARD_DIR ${SANDBOX_CARD_DIR:-} is not a directory"; exit 1; }
+  # card-build.sh gets the same checkout, whatever directory it runs in.
+  [ -z "${SANDBOX_CARD_DIR:-}" ] || export SANDBOX_CARD_DIR="$CARD_DIR"
+fi
 CARD_HEALTH="http://127.0.0.1:5110/health"
 CARD_JSON="$LOG_DIR/card-sandbox.json"
-# The card commit that the running card process started from.
-CARD_COMMIT="$LOG_DIR/card-sandbox.commit"
-# True when the card process of this sandbox answers, it runs the commit of the checkout, and its registry is on
-# this chain. After a
-# redeploy of the chain, the registry of an older process is gone.
+# The card source (card_source_key of lib.sh) that the running card process started from.
+CARD_SOURCE="$LOG_DIR/card-sandbox.source"
+# True when the card process of this sandbox answers, it runs the card source of now (a new pin, a new commit or new
+# uncommitted changes make it old), and its registry is on this chain. After a redeploy of the chain, the registry of
+# an older process is gone.
 card_current() {
   local registry found
   [ "$CHAIN_DEPLOYED" = 0 ] || return 1
   [ -n "$(card_own_pid)" ] || return 1
-  [ "$(cat "$CARD_COMMIT" 2>/dev/null)" = "$(git -C "$CARD_DIR" rev-parse HEAD 2>/dev/null)" ] || return 1
+  [ "$(cat "$CARD_SOURCE" 2>/dev/null)" = "$(card_source_key "$CARD_DIR" 2>/dev/null)" ] || return 1
   curl -sf -m 3 "$CARD_HEALTH" > /dev/null 2>&1 || return 1
   registry=$(node -p "require('$CARD_JSON').addresses.registry" 2>/dev/null) || return 1
   found=$(curl -sf -m 5 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' \
     -d "{\"jsonrpc\":\"2.0\",\"method\":\"node_getContract\",\"params\":[\"$registry\"],\"id\":1}") || return 1
   [ -n "$found" ] && ! echo "$found" | grep -q '"result":null'
 }
-# The card process that a run of this script started: the PID of card-sandbox.pid, when that process is alive,
-# listens on the control port, and runs the card start file with the output file of this log directory. No output:
-# no such process.
+# The card process that a run of this script started: the PID of card-sandbox.pid, when that process is alive and
+# runs the card start file with the output file of this log directory. It can still be starting. No output: no such
+# process.
 CARD_CONTROL_PORT=5110
-card_own_pid() {
+card_recorded_pid() {
   local pid
   pid=$(cat "$LOG_DIR/card-sandbox.pid" 2>/dev/null) || return 0
   [[ "$pid" =~ ^[0-9]+$ ]] || return 0
   kill -0 "$pid" 2>/dev/null || return 0
-  listeners_on "$CARD_CONTROL_PORT" | grep -qx "$pid" || return 0
   case "$(ps -o args= -p "$pid" 2>/dev/null)" in
     *"node e2e/sandbox/start.ts"*"--out $CARD_JSON"*) echo "$pid" ;;
   esac
 }
-# Stops the card process of card_own_pid. SIGTERM lets it stop its wallets, which have directories to delete. Then each
+# The card process of card_recorded_pid, when it also listens on the control port: it is up.
+card_own_pid() {
+  local pid
+  pid=$(card_recorded_pid)
+  [ -n "$pid" ] && listeners_on "$CARD_CONTROL_PORT" | grep -qx "$pid" && echo "$pid"
+  return 0
+}
+# Stops the card process of card_recorded_pid, up or still starting. SIGTERM lets it stop its wallets, which have directories to delete. Then each
 # card port must be free: the step stops no other process, and it fails when another process holds a card port.
 card_stop() {
   local pid port holders
-  pid=$(card_own_pid)
+  pid=$(card_recorded_pid)
   if [ -n "$pid" ]; then
-    say "stopping the card services of an older chain or commit (pid $pid)"
+    say "stopping the card services of an older chain or source (pid $pid)"
     kill "$pid" 2>/dev/null || true
     for _ in $(seq 1 60); do
       kill -0 "$pid" 2>/dev/null || break
@@ -707,15 +717,17 @@ if [ "${SANDBOX_CARD:-0}" = "1" ]; then
     say "building the card services of $CARD_DIR (idempotent)"
     "$HERE/card-build.sh" > "$LOG_DIR/card-build.log" 2>&1 || { echo "card build failed (see $LOG_DIR/card-build.log)"; exit 1; }
     say "starting the card services (registry, signer, services; 1-3 min)"
-    git -C "$CARD_DIR" rev-parse HEAD > "$CARD_COMMIT"
+    card_source_key "$CARD_DIR" > "$CARD_SOURCE"
     (cd "$CARD_DIR" && {
       "${DETACH[@]}" node e2e/sandbox/start.ts --manifest "$MANIFEST" --out "$CARD_JSON" \
         > "$LOG_DIR/card-sandbox.log" 2>&1 &
       echo $! > "$LOG_DIR/card-sandbox.pid"
     })
-    wait_until_pid "$(cat "$LOG_DIR/card-sandbox.pid")" 600 curl -sf -m 3 "$CARD_HEALTH" || {
+    wait_until_pid "$(cat "$LOG_DIR/card-sandbox.pid")" "${CARD_START_SECS:-600}" curl -sf -m 3 "$CARD_HEALTH" || {
+      # A start that is still running when the wait ends would stay as an orphan.
+      card_stop > /dev/null || true
       echo "the card services did not come up — the end of $LOG_DIR/card-sandbox.log:"
-      grep -v '^\[' "$LOG_DIR/card-sandbox.log" | tail -30
+      grep -v '^\[' "$LOG_DIR/card-sandbox.log" | tail -30 || true
       exit 1
     }
   fi
