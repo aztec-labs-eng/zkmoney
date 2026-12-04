@@ -142,7 +142,7 @@ describe("resolveRoute", () => {
       expect(resolveRoute("/", environment.download)).toEqual({ kind: "download" })
     }
     expect(resolveRoute("/", "localhost")).toEqual({ kind: "download" })
-    expect(resolveRoute("/", "desktop-download-web-pr-1-zkpassport.vercel.app")).toEqual({
+    expect(resolveRoute("/", "d111111abcdef8.cloudfront.net")).toEqual({
       kind: "download",
     })
   })
@@ -201,7 +201,7 @@ describe("downloadPageHref", () => {
       expect(downloadPageHref(environment.download)).toBe("/")
     }
     expect(downloadPageHref("localhost")).toBe("/")
-    expect(downloadPageHref("desktop-download-web-pr-1-zkpassport.vercel.app")).toBe("/")
+    expect(downloadPageHref("d111111abcdef8.cloudfront.net")).toBe("/")
   })
 })
 

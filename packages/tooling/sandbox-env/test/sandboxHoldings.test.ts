@@ -162,7 +162,6 @@ describe("a deployment with a vault", () => {
     l2Token: L2(n),
     depositSubsidy: A(`${n}2`),
     withdrawalSubsidy: A(`${n}3`),
-    proverSubsidy: A(`${n}4`),
     plainWithdrawalExecutor: A(`${n}5`),
   })
   const outputs: OxideSandboxOutputs = {
@@ -182,7 +181,6 @@ describe("a deployment with a vault", () => {
     feeToken: L1("2"),
     depositSubsidy: L1("9"),
     withdrawalSubsidy: L1("b"),
-    proverSubsidy: L1("a"),
     plainWithdrawalExecutor: L1("7"),
     operationExecutor: L1("1"),
     l2Token: L2("1"),

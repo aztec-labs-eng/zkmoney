@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Prints the branch below HEAD in a stack: the closest remote branch that HEAD builds on and the
+# trunk lacks. Prints nothing when HEAD sits on the trunk.
+set -eu
+trunk=$(git symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
+own=$(git branch --show-current)
+git for-each-ref --format='%(refname:short)' --merged HEAD --no-merged "$trunk" refs/remotes/origin |
+  while read -r ref; do
+    [ "$ref" = "origin/$own" ] || [ "$ref" = origin ] || echo "$(git rev-list --count "$ref..HEAD") ${ref#origin/}"
+  done | sort -n | head -1 | cut -d' ' -f2-

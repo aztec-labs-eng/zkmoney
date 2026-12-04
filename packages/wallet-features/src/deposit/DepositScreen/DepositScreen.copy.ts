@@ -1,19 +1,14 @@
 export default {
   info: {
-    head: "Important information",
     lossTitle: "Risk of loss",
     lossBody:
       "Send only supported tokens on Ethereum. Other tokens won't be credited and must be recovered manually.",
-    rotatesTitle: "Each deposit gets a new address",
-    rotatesBody:
-      "Addresses you already shared keep working. Use each one only once for the best privacy.",
   },
   /** The Fee row while the quote is still being read. */
   quotePending: "Checking…",
   /** What to do when the fee read failed and the funding controls are held. */
   feeUnavailableNote: "Use Retry to load the fee and continue.",
   titleActivate: "Deposit to activate your account",
-  title: "Deposit funds",
   limits: {
     minimum: "Minimum deposit",
     aboutLimit: "About the deposit limit",
@@ -34,7 +29,6 @@ export default {
   walletFallback: "wallet",
   fromBrowser: "Or deposit from your browser",
   connectWallet: "Or connect a wallet to fund",
-  disconnect: "Disconnect",
   claiming: {
     checkTitle: "Registration needs a check",
     title: "Claiming {tag}",
@@ -56,13 +50,6 @@ export default {
     checkAgain: "Check again",
     restart: "Start a new deposit",
   },
-  yourName: "Your name",
-  chooseOwn: "Choose your own",
-  keepOrChoose:
-    "Keep @{tag} or choose your own. Once you confirm, your name can't change while it registers.",
-  keep: "Keep @{tag}",
-  whichToken: "Which token are you sending?",
-  network: "Network",
   coinSubtitle: "Pick the token you are sending on {chain}.",
   coinList: {
     separator: ", ",

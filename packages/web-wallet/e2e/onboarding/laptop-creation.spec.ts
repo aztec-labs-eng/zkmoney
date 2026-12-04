@@ -104,7 +104,7 @@ test.describe("laptop creation", () => {
 
     const card = page.getByTestId("create-refused")
     await expect(card).toBeVisible({ timeout: 120_000 })
-    await expect(card).toHaveAttribute("data-reason", "DeviceBoundPasskeyError")
+    await expect(card).toHaveAttribute("data-reason", "passkey.deviceBound")
     await expect(card).toContainText("Google Password Manager")
     await expect(card.getByTestId("passkey-leftover")).toBeVisible()
     // The one way out: the picker again, on the phone or a key, with this computer a pick away.

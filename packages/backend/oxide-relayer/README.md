@@ -57,14 +57,14 @@ A withdrawal can only be finalized once the epoch that contains it is proven. Wa
 
 A partial epoch proof covers the epoch from its first checkpoint to the most recent one, and not the full epoch. The withdrawals in those checkpoints are then finalized before the epoch closes.
 
-In this mode, the relayer does not prove. It runs next to a prover node, which does the proving. The relayer watches the prover tips that accumulate in the current epoch. When the tips plus the subsidy pay for the proving and the `submitEpochProof` gas, the relayer asks the prover node to prove those checkpoints now. The user gets paid earlier, and the prover node becomes the first prover of those checkpoints.
+In this mode, the relayer does not prove. It runs next to a prover node, which does the proving. The relayer watches the prover tips that accumulate in the current epoch. When the tips pay for the proving and the `submitEpochProof` gas, the relayer asks the prover node to prove those checkpoints now. The user gets paid earlier, and the prover node becomes the first prover of those checkpoints.
 
 The relayer then claims the prover tips. The rollup records the prover id of the proof that moves the proven tip as the first prover, and the Portal pays a claim only to that address. Thus the prover id must be the relayer signer address. Set these prover node settings:
 
 - `PROVER_ID`: the relayer signer address. If you do not set it, the prover id is the address that publishes the proofs, and the relayer cannot claim the tips.
 - `PROVER_NODE_PROOF_SUBMISSION_TARGET_ADDRESS`: the `firstProverProofSubmitter` of the pinned manifest entry. It reverts a partial proof whose end checkpoint is already proven, so the prover node does not pay for a proof that records no first prover.
 
-This mode also requires `--prover-node-url`, a nonzero `proverSubsidy`, and an enclave URL in each selected manifest entry. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
+This mode also requires `--prover-node-url` and an enclave URL in each selected manifest entry. If the prover node's admin API requires an API key, which `aztec start` enables by default, set `OXIDE_RELAYER_PROVER_NODE_API_KEY` to it.
 
 This mode is temporary. When the Aztec protocol enshrines early epoch proofs, we remove the mode. All of its code is in `src/prover/`.
 
@@ -84,7 +84,7 @@ The caller of `broadcast` chooses the `payoutToken` of each operation. Thus the 
 
 The read RPC must answer `eth_simulateV1` with validation on; the mode probes `eth_simulateV1` at startup. Without validation, the simulated block can run at a base fee of 0, and the subsidies, which price the base fee and the gas price, then quote less than they pay on chain. The screen sees only what the simulation logs: a contract that emits nothing, a non-standard token, or a recipient that state changes before inclusion is not seen.
 
-See [Relayer](../../engineering-design-docs/relayer.md).
+See [Relayer](../../../docs/oxide-periphery/relayer.md).
 
 ### Priority fee
 
@@ -102,7 +102,7 @@ The relayer pays for gas in ETH and gets paid in tokens, for example DAI or sUSD
 
 ### L1 Operations
 
-The payout model and its formulas are in [the relayer design doc](../../engineering-design-docs/relayer.md#payout-and-profit).
+The payout model and its formulas are in [the relayer design doc](../../../docs/oxide-periphery/relayer.md#payout-and-profit).
 
 The gas limit is 3/2 of the gas that an `eth_simulateV1` run uses, and a second run at that limit confirms it. If that run fails, the relayer doubles the gas limit until a run passes, up to 15M gas, and then requires a payout that covers at least 2/3 of the gas limit. The relayer does not use `eth_estimateGas`, because it runs on a different block than `eth_simulateV1`, because it starts above the gas cap of a transaction (2^24, EIP-7825), where a subsidy can pay a different amount, and because the target controls the limit that it returns.
 The gas limit is more than the gas the transaction pays for: it includes gas that is refunded at the end of the transaction, and gas that a call must hold but does not use (EIP-150).
@@ -117,12 +117,12 @@ We don't have the guarantee of knowing the payout ahead of time, because the ope
 
 In the case of early epoch proofs the spend happens before the relayer can be paid.
 A partial epoch proof costs off-chain compute, and the prover claim that pays for it is a later, separate transaction.
-There is no on-chain `minPayout` that can make that spend conditional, so the relayer starts a partial epoch proof only when the accumulated prover tips plus the subsidy cover the gas of the proof submission, which grows with the checkpoints the prefix covers, the gas of the claim transactions, the modelled proving cost per checkpoint (`--early-proof-proving-cost-per-checkpoint`), `--early-proof-min-profit`, and a profit margin (`--early-proof-min-profit-margin-bps`).
+There is no on-chain `minPayout` that can make that spend conditional, so the relayer starts a partial epoch proof only when the accumulated prover tips cover the gas of the proof submission, which grows with the checkpoints the prefix covers, the gas of the claim transactions, the modelled proving cost per checkpoint (`--early-proof-proving-cost-per-checkpoint`), `--early-proof-min-profit`, and a profit margin (`--early-proof-min-profit-margin-bps`).
 The relayer counts one claim transaction for each portal with claims, and its gas grows with the number of claims. A claim must land while the rollup still holds the checkpoint log that the claim verifies against, so the relayer cannot wait long for cheaper gas, and it prices the claims at the same gas price as the proof submission.
 The margin covers what can change after that decision: L1 gas can get more expensive before the claim transaction is sent, and another prover can advance the proven tip to those checkpoints first, in which case the relayer paid for compute it will never be recorded as first prover for.
 
 By default, the relayer collects prover tips from the pinned portal only. Set `--prover-payout-tokens` (`OXIDE_RELAYER_PROVER_PAYOUT_TOKENS`) to a comma-separated list of tokens to collect from more portals. The relayer then selects each entry whose portal underlying is in the list, from the pinned entry and the other `l1-operation` entries of the same `rollupVersion`. The list applies to the pinned entry too: if its underlying is not in the list, the relayer does not collect from the pinned portal. The relayer selects the entries at startup only, so restart it to add an entry that the manifest publishes later. The prover can prove only the rollup that the Aztec node follows, so the relayer does not start when the `rollupVersion` of the pinned entry is not the version of that rollup. The rollup records one first prover for each checkpoint, and every selected portal pays its claims to that prover. Thus one proof through the `firstProverProofSubmitter` of the pinned entry lets the relayer claim the tips on every selected portal.
 
-The prover tips and the subsidy are paid in the underlying of each portal, and the relayer values them in USD, as in [Economic model](#economic-model), before it compares them with the gas. So a prover that is paid in sUSDS runs with `--prover-payout-tokens` set to sUSDS, or with `--portal` set to the sUSDS portal.
+The prover tips are paid in the underlying of each portal, and the relayer values them in USD, as in [Economic model](#economic-model), before it compares them with the gas. So a prover that is paid in sUSDS runs with `--prover-payout-tokens` set to sUSDS, or with `--portal` set to the sUSDS portal.
 
-The prover claim batch itself is priced the same way as every other batch: tips plus subsidy against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.
+The prover claim batch itself is priced the same way as every other batch: tips against `gasLimit * maxFeePerGas`, quoted with one gas price for the whole selection, with the lowest-tip claim dropped until the batch clears the floor.

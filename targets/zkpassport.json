@@ -9,6 +9,7 @@
   "l1ChainId": 11155111,
   "domain": "zkpassport.dev.zk.money",
   "zkmoneyApi": false,
+  "claimFpcMaxFeePerGas": "1000000000000000",
   "oxidePeriphery": {
     "oxideEnvironment": "zkpassport",
     "awsCliProfile": "zkmoney-dev",

@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §11, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -77,6 +77,7 @@ Lint checks every source file in web-wallet, front-core and passkey-web: each pa
 | Tests never mock the wallet's own modules, the design system or the router (`vi.mock`) | lint + `debt-check` |
 | Components never run their own timers or loops, a pace's polls included | lint on every file but tests in web-wallet, front-core and passkey-web: each `setTimeout`, `setInterval` or pace `every`/`after`/`wait` in a component, a `use*.ts` file or a file that defines a hook (`local/timer-in-view`). Each existing case carries a disable that names its owning issue |
 | The engine has no React and no event emitters, and it floats no promise | lint |
+| No listener sets or custom `subscribe` functions | lint debt rule on all of `src/` in web-wallet, front-core, wallet-features and passkey-web: each `Set` of functions or of `…Listener`s, each `Set` held under a `…listeners` name, and each `subscribe` member that takes one listener (`local/listener-set`). The Store primitive (`store.ts` and `liveStore.ts`), the Database (`database.ts`) and the Query (`query.ts`) are exempt. Each existing site carries a disable that names its owning issue |
 | Hooks rules | lint |
 | Prettier format | lint |
 | The strict TypeScript config every package extends | `@obsidion/lint-config/tsconfig.strict.json`, every package (ZKM-1665) |
@@ -125,7 +126,6 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 
 **Slice scope and size**
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
-- The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
 - Three numbers are measured at the slice's start and end:
   - The open issues in the refactor's Linear project, sub-issues included, counted before the slice's PR sub-issues exist and after they close. It must fall.

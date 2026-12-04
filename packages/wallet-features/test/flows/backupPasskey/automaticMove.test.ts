@@ -24,7 +24,6 @@ import {
 const PASSKEY: BackupScreenPasskey = {
   isCancelled: () => false,
   written: () => false,
-  backupRefusal: () => undefined,
   providerName: () => undefined,
 }
 /** The funding the pay sent: still landing, or `swept` as the driver last read it. */
@@ -70,7 +69,6 @@ const screenOf = (
     drive: { record, resume: wait ? { wait } : {}, approving: false },
     deps: "ready",
     passkey: PASSKEY,
-    addable: true,
     laptop: false,
     busy: false,
     cancelled: false,

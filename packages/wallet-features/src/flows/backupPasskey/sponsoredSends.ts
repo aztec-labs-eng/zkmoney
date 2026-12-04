@@ -1,4 +1,5 @@
 import { TxHash } from "@aztec-labs/aztec.js/tx"
+import { WalletError } from "@obsidion/core/errors"
 import type { OutcomeNode, TokenServices } from "@obsidion/front-core/headless"
 import type { ObsidionAccount, ObsidionWallet, RegisteredTeeSigner } from "@obsidion/sdk"
 import { l2TokenService } from "../../token/l2TokenService"
@@ -38,8 +39,7 @@ export function walletOutcomeNode(wallet: ObsidionWallet): OutcomeNode {
     },
     finalizedTimestampMs: async () => {
       const block = await wallet.node.getBlockData("finalized")
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-      if (!block) throw new Error("no finalized block")
+      if (!block) throw new WalletError("node.blockUnread", "no finalized block")
       return Number(block.header.globalVariables.timestamp) * 1000
     },
   }

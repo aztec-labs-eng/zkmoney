@@ -319,6 +319,7 @@ Refunds an unclaimed link.
 | `hyperEvm` | USDC, USDT | USDC |
 | `ink` | USDC, USDT | USDC |
 | `linea` | USDC, USDT | USDC |
+| `megaEth` | USDT | none |
 | `monad` | USDC, USDT | USDC |
 | `opMainnet` | USDC, USDT | USDC |
 | `plasma` | USDT | none |
@@ -326,6 +327,7 @@ Refunds an unclaimed link.
 | `polygon` | USDC, USDT | USDC |
 | `sei` | none | USDC |
 | `sonic` | none | USDC |
+| `tempo` | USDC (bridged USDC.e) | none |
 | `unichain` | USDC, USDT | USDC |
 | `worldChain` | USDC | USDC |
 | `xdc` | none | USDC |

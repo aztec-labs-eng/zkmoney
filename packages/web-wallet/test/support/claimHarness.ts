@@ -136,6 +136,7 @@ export function claimHarness(session: Session, tag = "demo") {
       }),
       r1Key: { qx: HASH, qy: HASH },
       credentialId: "Y3JlZC1pZC0wMDE",
+      passkeyFacts: () => undefined,
       registrations: session.registrations,
       onStage,
     }),

@@ -255,7 +255,9 @@ describe("the watch", () => {
       ),
     ]) {
       await store.put(parked)
-      await expect(watchRotation(deps, parked)).rejects.toMatchObject({ code: "phase" })
+      await expect(watchRotation(deps, parked)).rejects.toMatchObject({
+        code: "backupPasskey.recordMoved",
+      })
       expect(await store.get(OWNER)).toEqual(parked)
     }
   })

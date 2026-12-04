@@ -79,13 +79,19 @@ export function passkeySetRecords(input: {
       l2Address: address,
       pubkey: backup.pubkeyHex,
       isMskRoot: false,
-      backup: { account: owner, envelope: hex0x(backup.envelopeHex) },
+      backup: {
+        account: owner,
+        envelope: hex0x(backup.envelopeHex),
+        ...(backup.pointer && { pointer: backup.pointer }),
+      },
       passkeySet: set,
       prfSlot: backup.prfSlot,
       ...(backup.prfAaguid ? { prfAaguid: backup.prfAaguid } : {}),
       authenticatorType: backup.securityKey ? "security-key" : "platform",
       ...(backup.securityKey ? { securityKey: true } : {}),
+      ...(backup.backupEligible !== undefined && { backupEligible: backup.backupEligible }),
       ...(backup.transports ? { transports: backup.transports } : {}),
+      ...(backup.nonDiscoverable && { nonDiscoverable: true }),
       userHandle: backup.userHandle,
     },
   ]
@@ -113,8 +119,10 @@ export async function moveToPasskeySet(
   const set = [deps.root.pubkeyHex, backup.pubkeyHex]
   const address = await deps.derive(set)
   if (input.address !== undefined && !sameHex(address, input.address)) {
-    // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    throw new Error("the two-key address does not match the signed change")
+    throw new WalletError(
+      "backupPasskey.changeMismatch",
+      "the two-key address does not match the signed change",
+    )
   }
 
   const records = passkeySetRecords({
@@ -151,8 +159,8 @@ export async function rerootToPasskeySet(
   checkpoint: (fields: RerootCheckpoints) => Promise<void>,
 ): Promise<RerootCheckpoints> {
   const { plan, backup } = record
-  // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-  if (!plan || !backup.envelopeHex) throw new Error("nothing signed to install")
+  if (!plan || !backup.envelopeHex)
+    throw new WalletError("backupPasskey.changeUnsigned", "nothing signed to install")
   // A backup-passkey session would pair the backup with itself and derive the wrong address.
   const signed = record.rotation?.expectedKeys[0]?.key
   if (signed && !sameHex(`${signed.qx.slice(2)}${signed.qy.slice(2)}`, deps.root.pubkeyHex)) {
