@@ -2,12 +2,10 @@ import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
 
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
 import { OxidePortalContract } from '@oxide/l1-contracts';
-import { VerifiedOxidePortalAbi } from '@oxide/l1-contracts/abis/VerifiedOxidePortal.js';
 
 import type { SentAuthorization, VerifiedSipa } from '@obsidion/app-client/verified_sipa.js';
-import { VerifiedDepositSIPAFactoryAbi } from '@obsidion/l1-contracts/artifacts.js';
 import type { BroadcastL1Operation } from '@obsidion/l1-contracts/l1_operation_calldata.js';
-import { type Address, type Hex, bytesToHex, decodeFunctionData } from 'viem';
+import type { Address, Hex } from 'viem';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { findSweepReceipts } from '../test_utils/deposit/deposit_l1.js';
@@ -18,9 +16,6 @@ const TIMEOUT = 1_200_000;
 
 /** A deposit of two parts: above the portal's cap for one transaction, below the limit of the tier. */
 const DEPOSIT_AMOUNT = 2n * TX_AMOUNT_CAP;
-
-/** The factory's errors and the portal's, which pass through the SIPA, so a revert is named. */
-const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
 
 // The cases share one chain and run in declaration order. The first sweeps with a checkpoint log witness before the
 // epoch is proven. The second proves the epoch, and the later cases sweep with an Outbox witness.
@@ -52,22 +47,6 @@ describe('e2e_verified_deposit/sweep', () => {
 
   const token = () => setup.plain.token;
   const provenCheckpoint = () => setup.verified.checkpointLog.getProvenCheckpointNumber();
-
-  /** Simulates the `deployAndSweep` call of `operation`, which must revert with `error`. */
-  const expectSweepReverts = async (operation: BroadcastL1Operation, error: RegExp) => {
-    const call = decodeFunctionData({ abi: VerifiedDepositSIPAFactoryAbi, data: bytesToHex(operation.calldata) });
-    if (call.functionName !== 'deployAndSweep') {
-      throw new Error(`the sweep broadcast calls ${call.functionName}`);
-    }
-    await expect(
-      setup.l1Client.simulateContract({
-        address: setup.verifiedSIPAFactory,
-        abi: FACTORY_ABI,
-        functionName: 'deployAndSweep',
-        args: call.args,
-      }),
-    ).rejects.toThrow(error);
-  };
 
   /** What the verified portal credited to the recipient of `sipa`, over every sweep of it. */
   const creditedTo = async (sipa: VerifiedSipa) => {
@@ -147,7 +126,7 @@ describe('e2e_verified_deposit/sweep', () => {
     expect(await provenCheckpoint()).toBeGreaterThanOrEqual(witness.checkpointNumber);
     await setup.fund(sipa.sipa, TX_AMOUNT_CAP);
 
-    await expectSweepReverts(operation, /MessageRoot__UseOutbox/);
+    await expect(setup.simulateSweep(operation)).rejects.toThrow(/MessageRoot__UseOutbox/);
 
     // The relayer simulates the operation again on each check, and each reverting simulation charges an attempt.
     const row = await relayer.waitForOperation(
@@ -194,7 +173,7 @@ describe('e2e_verified_deposit/sweep', () => {
     const { operation } = await setup.sweepOperation(foreign, stale.sent);
     foreignOperationId = await setup.broadcast(operation);
 
-    await expectSweepReverts(operation, /MerkleLib__InvalidRoot/);
+    await expect(setup.simulateSweep(operation)).rejects.toThrow(/MerkleLib__InvalidRoot/);
     await relayer.waitForOperation(
       foreignOperationId,
       ({ status, lastReason, attempts }) =>

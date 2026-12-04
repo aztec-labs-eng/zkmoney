@@ -4,6 +4,8 @@
 import type { AztecAddress } from '@aztec-labs/aztec.js/addresses';
 import { Fr } from '@aztec-labs/aztec.js/fields';
 import { L1_DIRECT_WRITE_ACCOUNT_INDEX } from '@aztec-labs/end-to-end/fixtures/fixtures.js';
+import { getLogger } from '@aztec-labs/end-to-end/fixtures/utils.js';
+import { deployMulticall3 } from '@aztec-labs/ethereum/contracts';
 import type { ExtendedViemWalletClient } from '@aztec-labs/ethereum/types';
 import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import { retryUntil } from '@aztec-labs/foundation/retry';
@@ -11,6 +13,7 @@ import { retryUntil } from '@aztec-labs/foundation/retry';
 import { getL1RpcUrl } from '@oxide/end-to-end/dest/src/test_utils/l1/l1.js';
 import { TX_AMOUNT_CAP } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
 import { VERIFIED_TIER, type VerifiedPortal } from '@oxide/end-to-end/dest/src/test_utils/portal/verified_portal.js';
+import { VerifiedOxidePortalAbi } from '@oxide/l1-contracts/abis/VerifiedOxidePortal.js';
 import { authorize } from '@oxide/oxide-client/verified_deposit.js';
 
 import { broadcastL1Operation } from '@obsidion/app-client/broadcaster.js';
@@ -20,15 +23,25 @@ import {
   type VerifiedSweepOperation,
   buildVerifiedSweepOperation,
   prepareVerifiedSipa,
+  recoverVerifiedSipa,
 } from '@obsidion/app-client/verified_sipa.js';
 import { BroadcasterContract, getBroadcasterArtifact } from '@obsidion/contracts';
 import { NameRegistryAbi } from '@obsidion/l1-contracts/abis/NameRegistry.js';
+import { accountPersonalSignHash } from '@obsidion/l1-contracts/account.js';
 import { VerifiedDepositSIPAFactoryAbi, VerifiedDepositSIPAFactoryBytecode } from '@obsidion/l1-contracts/artifacts.js';
 import { deployContract } from '@obsidion/l1-contracts/deploy/deploy_contract.js';
 import { DEPOSIT_SWEEP_FEE } from '@obsidion/l1-contracts/deploy/deploy_forwarding_table.js';
 import { type BroadcastL1Operation, computeL1OperationId } from '@obsidion/l1-contracts/l1_operation_calldata.js';
 import { DEFAULT_FLASHBOTS_BLOCK_RANGE } from '@obsidion/oxide-relayer/index.js';
-import { type Address, type Hex, type PublicClient, createPublicClient, http } from 'viem';
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  bytesToHex,
+  createPublicClient,
+  decodeFunctionData,
+  http,
+} from 'viem';
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
 
@@ -44,6 +57,8 @@ import { RollupSetup } from '../test_utils/rollup/rollup_setup.js';
 const DAY = 24n * 60n * 60n;
 /** What the suite's L1 account holds to fund the SIPAs. */
 const FUNDS = 20n * TX_AMOUNT_CAP;
+/** The factory's errors and the portal's, which pass through the SIPA, so a revert is named. */
+const FACTORY_ABI = [...VerifiedDepositSIPAFactoryAbi, ...VerifiedOxidePortalAbi.filter(item => item.type === 'error')];
 
 export interface VerifiedDepositSetup {
   rollupSetup: RollupSetup;
@@ -75,8 +90,12 @@ export interface VerifiedDepositSetup {
   sweepOperation(sipa: VerifiedSipa, sent: SentAuthorization): Promise<VerifiedSweepOperation>;
   /** The user broadcasts `operation` on the deployment's Broadcaster and returns its ID. */
   broadcast(operation: BroadcastL1Operation): Promise<Hex>;
+  /** Simulates the factory call of `operation` on L1. */
+  simulateSweep(operation: BroadcastL1Operation): Promise<unknown>;
   /** Sends `amount` of the token to `sipa`, as a depositor does. */
   fund(sipa: Address, amount: bigint): Promise<void>;
+  /** The recovery account moves the token that `sipa` holds to `target`. */
+  recover(sipa: VerifiedSipa & { salt: Fr }, target: Address): Promise<void>;
   teardown(): Promise<void>;
 }
 
@@ -126,6 +145,9 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
     nonce: new DomainNonces().take(),
     name: 'verified-recovery.oxide.eth',
   });
+
+  // A clone that has no code is recovered through Multicall3.
+  await deployMulticall3(l1Client, getLogger());
 
   const deadline = (await l1PublicClient.getBlock()).timestamp + DAY;
   await verified.credentials.methods.issue(0, deadline + 30n * DAY).send({ from: user });
@@ -214,7 +236,33 @@ export async function setupVerifiedDeposit(): Promise<VerifiedDepositSetup> {
       await broadcastL1Operation(broadcaster, operation).send({ from: user });
       return computeL1OperationId(operation);
     },
+    simulateSweep: operation => {
+      const call = decodeFunctionData({ abi: VerifiedDepositSIPAFactoryAbi, data: bytesToHex(operation.calldata) });
+      if (call.functionName !== 'deployAndSweep') {
+        throw new Error(`the sweep broadcast calls ${call.functionName}`);
+      }
+      return l1Client.simulateContract({
+        address: verifiedSIPAFactory,
+        abi: FACTORY_ABI,
+        functionName: 'deployAndSweep',
+        args: call.args,
+      });
+    },
     fund: async (sipa, amount) => waitForL1(l1Client, await plain.token.write.transfer([sipa, amount])),
+    recover: async (sipa, target) => {
+      const chainId = await l1PublicClient.getChainId();
+      const call = await recoverVerifiedSipa({
+        client: l1PublicClient,
+        sipa,
+        salt: sipa.salt,
+        recoveryAccount: EthAddress.fromString(recovery.owner),
+        token,
+        target,
+        nonce: Fr.random().toString() as Hex,
+        sign: digest => recovery.bootstrap.sign({ hash: accountPersonalSignHash(recovery.owner, chainId, digest) }),
+      });
+      await waitForL1(l1Client, await l1Client.sendTransaction(call));
+    },
     teardown: async () => {
       await relayer.stop();
       await rollupSetup.teardown();
