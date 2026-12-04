@@ -140,8 +140,12 @@ Output only a fenced ```json array. Each finding:
   "body": <one or two sentences: what is wrong here and what to change>,
   "suggestion": { "before": <lines copied exactly from the current file, as
                              few as needed, unique in the file>,
-                  "after": <replacement lines> } | null }
-Use a suggestion only for a concrete code change.
+                  "after": <replacement lines> } | null,
+  "worktree": <in a stack review, the worktree that the finding's `### PR`
+               section names; otherwise null> }
+Use a suggestion only for a concrete code change. In a stack review, the diff
+has one `### PR` section per worktree. Read each section's files in the
+worktree it names, and give "file" relative to that worktree.
 ```
 
 ### 5. Merge + sort
