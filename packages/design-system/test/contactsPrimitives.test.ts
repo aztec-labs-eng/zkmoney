@@ -118,10 +118,9 @@ describe("MenuListRow", () => {
     const onOpen = vi.fn()
     const onExplain = vi.fn()
     const el = mount(
-      createElement(
-        MenuList,
-        { ariaLabel: "Contacts" },
-        createElement(MenuListRow, {
+      createElement(MenuList, {
+        ariaLabel: "Contacts",
+        children: createElement(MenuListRow, {
           title: "Ada",
           onClick: onOpen,
           action: createElement(PrivacyRating, {
@@ -130,7 +129,7 @@ describe("MenuListRow", () => {
             onClick: onExplain,
           }),
         }),
-      ),
+      }),
     )
     const [open, explain] = [...el.querySelectorAll<HTMLButtonElement>("button")]
     act(() => explain.click())
