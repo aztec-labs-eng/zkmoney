@@ -68,6 +68,10 @@ async function seeded(node: Node) {
   const db = openDatabase(memoryBackend())
   const payDetails = createPayDetails({ db })
   const operations = createOperations({ db, now: () => 0 })
+  const prover = {
+    runUserFlow: vi.fn(() => new Promise(() => {})),
+    runBackground: vi.fn(() => new Promise(() => {})),
+  }
   const wallet = later<unknown>("wallet")
   const contractService = later<unknown>("contractService")
   const account = later<unknown>("account")
@@ -85,13 +89,13 @@ async function seeded(node: Node) {
     page: {
       now: () => 0,
       platform: { passkey: { isCancelled: () => false } },
-      prover: { runUserFlow: () => new Promise(() => {}) },
+      prover,
     },
   } as unknown as PayDetailsSession
   await Promise.all([payDetails.ready, operations.ready])
   await payDetails.apply({ type: "saved", version: 1, operationId: "pay-details_1", ...HERE })
   ends.push(payDetails.view.subscribe(() => {}))
-  return { session, payDetails, operations }
+  return { session, payDetails, operations, prover }
 }
 
 /**
@@ -133,6 +137,24 @@ it("publishes the details again when the tab closed before their publish was sen
       methods: [{ id: 1 }, { id: 2, handle: "@joeandrews" }],
     },
   ])
+})
+
+it("publishes for the Task as a background Operation, behind the user's and out of the bell", async () => {
+  const seededSession = await seeded(nothing)
+  const { payDetails, operations, prover } = seededSession
+  await savedThenReloaded(seededSession)
+  const [saved] = operations.ended.get()
+
+  await vi.waitFor(() => expect(prover.runBackground).toHaveBeenCalledOnce())
+  const published = payDetails.view.get().records[0]
+  expect(published?.version).toBe(3)
+  expect(prover.runUserFlow).toHaveBeenCalledOnce()
+  expect(
+    operations.view.get().records.find((r) => r.operationId === published?.operationId),
+  ).toMatchObject({ background: true, state: "local" })
+  expect(operations.running.get()).toEqual([])
+  expect(operations.ended.get()).toEqual([saved])
+  expect(saved).toMatchObject({ operationId: expect.stringMatching(/^pay-details_2_/) })
 })
 
 it("takes another device's newer version instead of publishing a failed one again", async () => {

@@ -107,17 +107,26 @@ export function runOperation<T>(
   })
 }
 
+/** How a begun operation is sent: a `background` one is a Task's, begun as background. */
+export interface BegunOptions {
+  background?: boolean
+}
+
 /**
- * Run `run` as a user operation its caller already began, behind the single-flight gate, such as a
- * link's publish begun in the write that saved it. It ends as {@link runOperation}'s does.
+ * Run `run` as an operation its caller already began, such as a link's publish begun in the write
+ * that saved it. A user's runs behind the single-flight gate. A `background` one waits its turn on
+ * the background proving reservation, behind the user's. It ends as {@link runOperation}'s does.
  */
 export function runBegunOperation<T>(
   session: RunSession,
   cancelled: FlowCancelled,
   operationId: string,
   run: (op: OperationHandle) => Promise<T>,
+  { background = false }: BegunOptions = {},
 ): Promise<T> {
-  return session.page.prover.runUserFlow(() => operate(session, cancelled, operationId, run))
+  const { prover } = session.page
+  const send = () => operate(session, cancelled, operationId, run)
+  return background ? prover.runBackground(send) : prover.runUserFlow(send)
 }
 
 /**

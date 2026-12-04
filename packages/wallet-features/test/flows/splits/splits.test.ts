@@ -83,6 +83,10 @@ async function seeded(node: Node = noSplits) {
   const contractService = later<unknown>("contractService")
   const account = later<unknown>("account")
   const operations = createOperations({ db, now: () => 0 })
+  const prover = {
+    runUserFlow: vi.fn(() => new Promise(() => {})),
+    runBackground: vi.fn(() => new Promise(() => {})),
+  }
   wallet.ready({ node, networkId: NET })
   contractService.ready(bundledLinkLocator)
   account.ready({})
@@ -98,7 +102,7 @@ async function seeded(node: Node = noSplits) {
     page: {
       now: () => 0,
       platform: { passkey: { isCancelled: () => false } },
-      prover: { runUserFlow: () => new Promise(() => {}) },
+      prover,
     },
   } as unknown as SplitSession
   await Promise.all([requests.ready, splits.ready, operations.ready])
@@ -113,7 +117,7 @@ async function seeded(node: Node = noSplits) {
     requests.view.subscribe(() => {}),
     splits.view.subscribe(() => {}),
   )
-  return { session, requests, splits, operations }
+  return { session, requests, splits, operations, prover }
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50))
@@ -244,6 +248,43 @@ it("publishes a cancel again when the tab closed before its publish was sent", a
     { version: 3, cancelled: true, operationId: expect.stringMatching(/^split_0_3_/) },
   ])
 })
+
+it.each([
+  {
+    what: "a cancel the tab closed on",
+    before: async ({ session, operations }: Awaited<ReturnType<typeof seeded>>) => {
+      await cancelSplit(session, 0)
+      await reload(operations)
+    },
+    version: 3,
+    userFlows: 1,
+  },
+  {
+    what: "a share confirmed paid",
+    before: ({ session }: Awaited<ReturnType<typeof seeded>>) => confirmSharePaid(session, 0, 1),
+    version: 2,
+    userFlows: 0,
+  },
+])(
+  "publishes $what for the Task as a background Operation, behind the user's and out of the bell",
+  async ({ before, version, userFlows }) => {
+    const seededSession = await seeded()
+    const { session, splits, operations, prover } = seededSession
+    await before(seededSession)
+    const listed = operations.ended.get().map((r) => r.operationId)
+    run(session, "splitsPublish")
+
+    await vi.waitFor(() => expect(prover.runBackground).toHaveBeenCalledOnce())
+    const published = splits.view.get().records[0]
+    expect(published?.version).toBe(version)
+    expect(prover.runUserFlow).toHaveBeenCalledTimes(userFlows)
+    expect(
+      operations.view.get().records.find((r) => r.operationId === published?.operationId),
+    ).toMatchObject({ background: true, state: "local" })
+    expect(operations.running.get()).toEqual([])
+    expect(operations.ended.get().map((r) => r.operationId)).toEqual(listed)
+  },
+)
 
 it("publishes every other split when one split's publish fails again, then backs off", async () => {
   let reads = 0

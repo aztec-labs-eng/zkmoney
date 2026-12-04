@@ -30,10 +30,10 @@ import {
   type ContractClasses,
 } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { runBegunOperation } from "../../operations/operations"
+import { runBegunOperation, type BegunOptions } from "../../operations/operations"
 import copy from "../../payDetails/payDetails.copy"
 import type { ShortLinkSession } from "../requests/shortLinks"
-import { announceLink, beginPublish } from "../requests/shortRequest"
+import { announceLink, beginPublish, BY_TASK } from "../requests/shortRequest"
 import type { PayWaySave } from "./payWays"
 
 /** What publishing reads of the session: its signer, its operations and the account's secret. */
@@ -78,16 +78,20 @@ const storeOf = (session: Pick<PayDetailsSession, "payDetails">): PayDetailsStor
 
 /**
  * Saves `details` as version `version` of the account's details, beginning their publish in the
- * same write.
+ * same write, `background` when a Task saves them.
  */
 const save = (
   session: PayDetailsSession,
   version: number,
   details: PayDetails,
   operationId: string,
+  options?: BegunOptions,
 ) =>
-  beginPublish(session, { operationId, flow: "pay-details", summary: copy.summary }, (w) =>
-    storeOf(session).apply({ type: "saved", version, operationId, ...details }, w),
+  beginPublish(
+    session,
+    { operationId, flow: "pay-details", summary: copy.summary },
+    (w) => storeOf(session).apply({ type: "saved", version, operationId, ...details }, w),
+    options,
   )
 
 /**
@@ -101,10 +105,15 @@ function publish(
   version: number,
   details: PayDetails,
   operationId: string,
+  options?: BegunOptions,
 ): Promise<void> {
   const payloads = linkRecordPayloads({ version, bytes: encodePayDetails(details) })
-  return runBegunOperation(session, flowCancelled(session.page.platform), operationId, (op) =>
-    announceLink({ session, ...kit }, LinkKind.PayDetails, key, payloads, op),
+  return runBegunOperation(
+    session,
+    flowCancelled(session.page.platform),
+    operationId,
+    (op) => announceLink({ session, ...kit }, LinkKind.PayDetails, key, payloads, op),
+    options,
   )
 }
 
@@ -147,9 +156,9 @@ export async function savePayDetails(
 }
 
 /**
- * Publishes the account's details again as their next version, and resolves once it is sent. When
- * the chain holds a newer version, another device published it: this device takes it instead and
- * publishes nothing.
+ * Publishes the account's details again as their next version, as `payDetailsPublish`'s background
+ * Operation, and resolves once it is sent. When the chain holds a newer version, another device
+ * published it: this device takes it instead and publishes nothing.
  */
 async function republish(session: PayDetailsSession, kit: SignerKit): Promise<void> {
   const key = await accountKey(session.auth)
@@ -160,8 +169,8 @@ async function republish(session: PayDetailsSession, kit: SignerKit): Promise<vo
   }
   if (!held) return
   const details = { lastId: held.lastId, methods: held.methods }
-  await save(session, version, details, operationId)
-  await publish(session, kit, key, version, details, operationId)
+  await save(session, version, details, operationId, BY_TASK)
+  await publish(session, kit, key, version, details, operationId, BY_TASK)
 }
 
 /** A failed read or publish tries again after a minute, backing off to an hour. */

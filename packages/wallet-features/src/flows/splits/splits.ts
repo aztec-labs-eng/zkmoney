@@ -31,7 +31,7 @@ import {
 import type { AztecNode } from "@aztec-labs/aztec.js/node"
 import { bundledLinkLocator, linkRecordPayloads, LinkKind, type LinkKey } from "@obsidion/sdk"
 import { flowCancelled } from "../../operations/flowCancelled"
-import { runBegunOperation } from "../../operations/operations"
+import { runBegunOperation, type BegunOptions } from "../../operations/operations"
 import { CODE_ADDRESS_MAX_AGE_MS } from "../../receive/receiveCode"
 import copy from "../../splits/splits.copy"
 import { requestBroadcaster } from "../contacts/inbox"
@@ -40,7 +40,7 @@ import { resolveXmtpAddress } from "../contacts/requestActions"
 import { announceOutgoingRequest } from "../contacts/requestFlow"
 import type { SipaAddresses } from "../deposit/sipaAddresses"
 import { payDetailsRef, type PayDetailsSession } from "../payDetails/payDetails"
-import { announceLink, beginPublish } from "../requests/shortRequest"
+import { announceLink, beginPublish, BY_TASK } from "../requests/shortRequest"
 import { shortSplitUrl } from "../shortLinks"
 
 /** What the split flows read of the session. */
@@ -104,17 +104,23 @@ interface Saved {
 }
 
 /**
- * Publishes a saved version of a split as the Operation its save began. Resolves once it is sent,
- * and throws when it fails: `splitsPublish` publishes a failed one again.
+ * Publishes a saved version of a split as the Operation its save began, `background` when a Task
+ * began it. Resolves once it is sent, and throws when it fails: `splitsPublish` publishes a failed
+ * one again.
  */
 function publish(
   session: SplitSession,
   kit: SignerKit,
   { key, version, split, operationId }: Saved,
+  options?: BegunOptions,
 ): Promise<void> {
   const payloads = linkRecordPayloads({ version, bytes: encodeSplit(split) })
-  return runBegunOperation(session, flowCancelled(session.page.platform), operationId, (op) =>
-    announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op),
+  return runBegunOperation(
+    session,
+    flowCancelled(session.page.platform),
+    operationId,
+    (op) => announceLink({ session, ...kit }, LinkKind.Split, key, payloads, op),
+    options,
   )
 }
 
@@ -291,10 +297,10 @@ const save = (session: SplitSession, next: NextVersion, w: Write) =>
   )
 
 /**
- * Publishes split `index` again as its next version, with `change` applied, and resolves once it is
- * sent. When the chain holds a newer version, another device published it: this device takes it
- * instead and publishes nothing, and `splitsPublish` publishes again from the requests that leaves,
- * so nothing done there is undone.
+ * Publishes split `index` again as its next version, with `change` applied, as `splitsPublish`'s
+ * background Operation, and resolves once it is sent. When the chain holds a newer version, another
+ * device published it: this device takes it instead and publishes nothing, and `splitsPublish`
+ * publishes again from the requests that leaves, so nothing done there is undone.
  */
 async function republish(
   session: SplitSession,
@@ -310,8 +316,8 @@ async function republish(
     )
     return
   }
-  await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w))
-  await publish(session, kit, next)
+  await beginPublish(session, publishing(next.operationId), (w) => save(session, next, w), BY_TASK)
+  await publish(session, kit, next, BY_TASK)
 }
 
 /**
@@ -333,7 +339,12 @@ export async function confirmSharePaid(
  * cancelled split, a newer version another device published, and the cancels of its owed shares'
  * requests commit in one write, with the publish its caller sends.
  */
-async function saveCancel(session: SplitSession, kit: SignerKit, index: number) {
+async function saveCancel(
+  session: SplitSession,
+  kit: SignerKit,
+  index: number,
+  options?: BegunOptions,
+) {
   const read = await nextVersion(session, kit, index, (split) => split)
   const requests = await session.requests.all()
   const next = {
@@ -343,14 +354,20 @@ async function saveCancel(session: SplitSession, kit: SignerKit, index: number) 
       cancelled: true,
     },
   }
-  await beginPublish(session, publishing(next.operationId), async (w) => {
-    if (next.ahead) await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
-    if (!(await save(session, next, w))) return false
-    for (const [share, s] of next.split.shares.entries())
-      if (s.state === "owed")
-        await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
-    return true
-  })
+  await beginPublish(
+    session,
+    publishing(next.operationId),
+    async (w) => {
+      if (next.ahead)
+        await adopt(session, index, next.key.seed, next.ahead, kit.wallet.networkId, w)
+      if (!(await save(session, next, w))) return false
+      for (const [share, s] of next.split.shares.entries())
+        if (s.state === "owed")
+          await session.requests.cancel(splitShareRequestId(next.key.seed, share), w)
+      return true
+    },
+    options,
+  )
   return next
 }
 
@@ -391,8 +408,8 @@ const BACKOFF = { baseMs: 60_000, maxMs: 3_600_000 }
  * seen, a split another device made since, and what another device did to a held one.
  * `splitsPublish` publishes a split's next version whenever a share's request reads paid, or unpaid
  * after a reorg, so payers see it. It also publishes again a version whose publish failed, a tab
- * that closed before it was sent included, and a cancelled split stays cancelled. It tries every
- * split in a pass, then backs off when any of them failed.
+ * that closed before it was sent included, and a cancelled split stays cancelled. Its publishes
+ * are background. It tries every split in a pass, then backs off when any of them failed.
  */
 export function splitTasks(session: SplitSession): Task[] {
   const store = session.splits
@@ -448,7 +465,9 @@ export function splitTasks(session: SplitSession): Task[] {
         const changed = !cancelled && !!splitWithRequestStates(record, index, requests)
         if (!unpublished && !changed) continue
         const sent = cancelled
-          ? saveCancel(session, kit, index).then((next) => publish(session, kit, next))
+          ? saveCancel(session, kit, index, BY_TASK).then((next) =>
+              publish(session, kit, next, BY_TASK),
+            )
           : republish(
               session,
               kit,

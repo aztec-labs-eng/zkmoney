@@ -27,6 +27,7 @@ import {
 import { requestAmountLabel } from "../../format"
 import {
   runOperation,
+  type BegunOptions,
   type OperationHandle,
   type OperationInput,
   type RunSession,
@@ -47,17 +48,22 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 /** The sponsor's deps, with the prover the announce tx reports its progress to. */
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
+/** A Task's publish: it waits behind the user's transactions, and the bell never lists it. */
+export const BY_TASK: BegunOptions = { background: true }
+
 /**
  * Commits `save`, a link record's next version, and begins `input`, its publish, in one write. The
- * publish is handed off at once: no screen waits on it, so the bell reports how it ends, and a tab
- * that closes before it proves fails it rather than dropping it, so its owner publishes it again.
- * `runBegunOperation` then sends it. When `save` resolves false, another save took the version
+ * publish is handed off at once: no screen waits on it, so the bell reports how a user's ends, and a
+ * tab that closes before it proves fails it rather than dropping it, so its owner publishes it
+ * again. A Task's publish is `background`: the bell never lists it, and `runBegunOperation` sends
+ * it behind the user's transactions. When `save` resolves false, another save took the version
  * first, and nothing commits.
  */
 export async function beginPublish(
   session: Pick<Session, "db" | "operations"> & { page: Pick<Page, "now"> },
   input: OperationInput,
   save: (w: Write) => Promise<boolean>,
+  { background = false }: BegunOptions = {},
 ): Promise<void> {
   const { db, operations, page } = session
   const at = page.now()
@@ -67,7 +73,7 @@ export async function beginPublish(
     await db.write(async (w) => {
       if (!(await save(w)))
         throw new WalletError("unknown", `${input.operationId}: its version was saved first`)
-      await operations.begin(input, at, w)
+      await operations.begin(background ? { ...input, background } : input, at, w)
       await operations.apply(input.operationId, { type: "handedOff", at }, w)
     })
   } catch (e) {
