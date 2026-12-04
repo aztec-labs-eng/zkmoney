@@ -128,4 +128,63 @@ describe("ObsidionWallet anchor pin", () => {
     await wallet.executeUtility({} as never, {} as never)
     expect(stubPxe.sync).toHaveBeenCalledTimes(1)
   })
+  it("prepares inside the snapshot, so the preparation syncs nothing and the events read follows it", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    const calls: string[] = []
+    vi.spyOn(BaseWallet.prototype, "getPrivateEvents").mockImplementation(async () => {
+      calls.push("events")
+      return []
+    })
+    const snapshot = await wallet.getPrivateEventsSnapshot(
+      {} as never,
+      {} as never,
+      async () => 3n,
+      {
+        prepare: async () => {
+          await wallet.executeUtility({} as never, {} as never)
+          calls.push("prepare")
+        },
+      },
+    )
+    expect(snapshot).toEqual({ events: [], projection: 3n, anchorBlock: 0 })
+    expect(calls).toEqual(["prepare", "events"])
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+  })
+
+  it("a failed preparation reads no events", async () => {
+    const { wallet } = makeStubWallet()
+    const events = vi.spyOn(BaseWallet.prototype, "getPrivateEvents")
+    await expect(
+      wallet.getPrivateEventsSnapshot({} as never, {} as never, async () => 3n, {
+        prepare: () => Promise.reject(new Error("portal unreachable")),
+      }),
+    ).rejects.toThrow("portal unreachable")
+    expect(events).not.toHaveBeenCalled()
+  })
+})
+
+describe("ObsidionWallet early sync", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("serves reads at its anchor while it is fresh, then they sync again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    const { wallet, stubPxe } = makeStubWallet()
+    wallet.syncAhead()
+    await wallet.executeUtility({} as never, {} as never)
+    await wallet.getSnapshot(async () => 1n)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(5_001)
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
+
+  it("a failed early sync leaves each read its own sync", async () => {
+    const { wallet, stubPxe } = makeStubWallet()
+    stubPxe.sync.mockRejectedValueOnce(new Error("node unreachable"))
+    wallet.syncAhead()
+    await wallet.executeUtility({} as never, {} as never)
+    expect(stubPxe.sync).toHaveBeenCalledTimes(2)
+  })
 })

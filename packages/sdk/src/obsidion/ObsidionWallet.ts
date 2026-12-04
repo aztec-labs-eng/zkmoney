@@ -31,6 +31,7 @@ import {
   getStubEcdsaAccountContractArtifact,
 } from "@aztec-labs/accounts/ecdsa/stub/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec-labs/pxe/config"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   createPXE as createPXELazy,
   type NotesFilter,
@@ -256,6 +257,8 @@ export async function readNetworkId(
 
 /** Reads of one snapshot before it gives up on an anchor that keeps moving. */
 const SNAPSHOT_READ_ATTEMPTS = 3
+/** How long an early sync's anchor serves reads: the transfer scan's own cadence. */
+const EARLY_SYNC_FRESH_MS = 5_000
 
 /** The longest a send waits for the last send's tx. If it lands later, the chain rejects the send. */
 const LAST_SEND_WAIT_CAP_MS = 5 * 60_000
@@ -314,12 +317,14 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Stores `token`'s immutables in this PXE, once per token, from the artifact `contractService` finds
-   * on this wallet's rollup. A failed store is not kept. Without a source, nothing is stored.
+   * Stores `token`'s immutables in this PXE, once per token, from `artifact`, else the artifact
+   * `contractService` finds on this wallet's rollup. A failed store is not kept. Without a source,
+   * nothing is stored.
    */
   async ensureTokenImmutablesStored(
     contractService: ContractService,
     token: AztecAddress,
+    artifact?: ContractArtifact,
   ): Promise<void> {
     const source = this.tokenImmutables
     if (!source) return
@@ -327,12 +332,10 @@ export class ObsidionWallet extends BaseWallet {
     let stored = this.storedTokenImmutables.get(key)
     if (!stored) {
       const pending = (async () => {
-        const artifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.oxideToken,
-          token,
-          this,
-        )
-        await registerOxideTokenWithArtifact(this, artifact, await source(token), token)
+        const tokenArtifact =
+          artifact ??
+          (await contractService.getArtifactForContract(DEFAULT_CONTRACTS.oxideToken, token, this))
+        await registerOxideTokenWithArtifact(this, tokenArtifact, await source(token), token)
       })()
       this.storedTokenImmutables.set(key, pending)
       pending.catch(() => {
@@ -386,7 +389,12 @@ export class ObsidionWallet extends BaseWallet {
     // Rollup-keyed default so restarts reuse the cache; tests pass their own for isolation.
     pxeConfig.dataDirectory ??= `pxe-${networkId}`
 
-    const pxe = await createPXELazy(node, pxeConfig, options)
+    // The simulator's wasm loads while the PXE opens, not at the first simulation after it.
+    const simulator = options.simulator ? undefined : new WASMSimulator()
+    const [pxe] = await Promise.all([
+      createPXELazy(node, pxeConfig, simulator ? { ...options, simulator } : options),
+      simulator?.init(),
+    ])
     return new ObsidionWallet(pxe, node, networkId, walletOpts)
   }
 
@@ -738,7 +746,8 @@ export class ObsidionWallet extends BaseWallet {
   //   - `sendTx`: one sync covering pre-simulation, finalize and proving.
   //   - `simulateTx` and the read paths below: one sync on entry, unless a send is in flight.
   //   - proves outside `sendTx` (test wallets): `proveTxWithProgress`'s `sync` flag.
-  // No boot-time sync.
+  //   - boot: one early sync (`syncAhead`), whose anchor the boot's reads run at while it is
+  //     fresh, so the block sync runs while the rest of the boot does.
   //
   // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync cache and forces the
   // next execution to re-run full note discovery (tens of seconds on a populated account). It
@@ -753,12 +762,32 @@ export class ObsidionWallet extends BaseWallet {
   /** A snapshot is reading. Unlike a send's pin, it never blocks a send. */
   private snapshotHeld = false
   private snapshots: Promise<unknown> = Promise.resolve()
+  /** When the early sync landed, or undefined if it failed. */
+  private earlySync?: Promise<number | undefined>
+
+  /**
+   * Starts a PXE sync now. Until {@link EARLY_SYNC_FRESH_MS} after it lands, reads run at its anchor
+   * instead of syncing again; a failed one leaves each read its own sync.
+   */
+  syncAhead(): void {
+    this.earlySync = this.pxe.sync().then(
+      () => Date.now(),
+      () => undefined,
+    )
+  }
+
+  /** A read's entry sync: none while the early sync runs or is fresh. */
+  private async syncForRead(): Promise<void> {
+    const landedAt = await this.earlySync
+    if (landedAt !== undefined && Date.now() - landedAt <= EARLY_SYNC_FRESH_MS) return
+    await this.pxe.sync()
+  }
 
   private async syncPXEUnlessPinned(): Promise<void> {
     if (this.anchorPinDepth > 0 || this.snapshotHeld) {
       return
     }
-    await this.pxe.sync()
+    await this.syncForRead()
   }
 
   override async executeUtility(
@@ -781,14 +810,16 @@ export class ObsidionWallet extends BaseWallet {
    * Events plus a projection on one sync. Throws if the anchor moved in between (a send's entry
    * sync can advance PXE); callers retry rather than publish mixed state. `assumeSynced` skips the
    * entry sync, for a caller reading several ranges at the anchor its first read adopted.
+   * `prepare` runs first, at the same anchor, so the PXE work it does syncs nothing of its own.
    */
   async getPrivateEventsSnapshot<T, P>(
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
     readProjection: () => Promise<P>,
-    opts: { assumeSynced?: boolean } = {},
+    opts: { assumeSynced?: boolean; prepare?: () => Promise<void> } = {},
   ): Promise<{ events: PrivateEvent<T>[]; projection: P; anchorBlock: number }> {
     const { value, anchorBlock } = await this.readAtOneAnchor(async () => {
+      await opts.prepare?.()
       const events = await super.getPrivateEvents<T>(eventDef, eventFilter)
       return { events, projection: await readProjection() }
     }, opts)
@@ -827,7 +858,7 @@ export class ObsidionWallet extends BaseWallet {
     // Held before the entry sync: a sync queued earlier lands before it, none can start after it.
     this.snapshotHeld = true
     try {
-      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.pxe.sync()
+      if (!opts.assumeSynced && this.anchorPinDepth === 0) await this.syncForRead()
       // A sync that started before the hold can still land mid-read: read again at its anchor, a few times.
       for (let attempt = 1; ; attempt++) {
         const before = await this.pxe.getSyncedBlockHeader()
