@@ -35,8 +35,9 @@ runs:
           vendor/oxide/noir-projects/frozen_notes_refund/target
           vendor/oxide/noir-projects/frozen_deposits_refund/target
           vendor/oxide/noir-projects/unprocessed_deposit_refund/target
+          vendor/zkmoney-card/packages/wallet/dist
         key:
-          web-wallet-preview-deps-v3-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
+          web-wallet-preview-deps-v4-${{ runner.os }}-${{ hashFiles( 'pnpm-lock.yaml',
           'packages/core/src/**', 'packages/core/package.json', 'packages/core/tsconfig.json',
           'packages/config-client/src/**', 'packages/config-client/package.json',
           'packages/config-client/tsconfig.json', 'packages/config-client/tsconfig.build.json', 'packages/passkey-web/src/**',
@@ -56,7 +57,8 @@ runs:
           'packages/wallet-features/tsconfig.json', 'packages/wallet-features/tsconfig.build.json',
           'packages/oxide-build/package.json',
           'packages/oxide-build/scripts/build-oxide-tee.mjs', 'tsconfig.json',
-          'packages/lint-config/tsconfig.strict.json', 'vendor/oxide/**' ) }}
+          'packages/lint-config/tsconfig.strict.json', 'vendor/oxide/**',
+          'packages/card-build/package.json', 'packages/card-build/scripts/**', 'vendor/zkmoney-card/**' ) }}
 
     # The per-package Noir cache the CI build writes. A package that misses is
     # compiled here rather than failing the run: this action is the preview's only

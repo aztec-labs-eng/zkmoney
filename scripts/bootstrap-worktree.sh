@@ -7,7 +7,8 @@
 #
 # usage: pnpm bootstrap [build-target ...]     e.g. pnpm bootstrap build:sdk
 # env:   OBSIDION_BUILD_CACHE=<dir>            cache root (default ~/.cache/obsidion-wallet); "off" disables
-#        OXIDE_PAT=<token>                     check out Oxide over HTTPS with this token (CI has no SSH key)
+#        OXIDE_PAT=<token>                     check out Oxide and the card repository over HTTPS with this token
+#                                              (CI has no SSH key)
 #        OXIDE_REFUND_CIRCUITS=required        extract Oxide's pinned refund circuits; fail without the pins
 #        REQUIRE_SOURCE_GENERATIONS=true       fetch the v5 bundle (GH_TOKEN), building it when none is published
 set -euo pipefail
@@ -43,16 +44,23 @@ if [ -n "${OXIDE_PAT:-}" ]; then
   # A header, not the URL: git drops URL credentials on a libcurl with the CVE-2026-94266 fix.
   auth=$(printf 'x-access-token:%s' "$OXIDE_PAT" | base64 | tr -d '\n')
   [ -z "${GITHUB_ACTIONS:-}" ] || echo "::add-mask::$auth"
-  oxide_git=(env GIT_CONFIG_COUNT=2
+  oxide_git=(env GIT_CONFIG_COUNT=3
     GIT_CONFIG_KEY_0=url.https://github.com/aztec-labs-eng/.insteadOf GIT_CONFIG_VALUE_0=git@github.com:aztec-labs-eng/
     GIT_CONFIG_KEY_1=http.https://github.com/aztec-labs-eng/oxide.git.extraheader
-    GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth")
+    GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth"
+    GIT_CONFIG_KEY_2=http.https://github.com/aztec-labs-eng/zkmoney-card.git.extraheader
+    GIT_CONFIG_VALUE_2="AUTHORIZATION: basic $auth")
 fi
 export -n OXIDE_PAT GH_TOKEN GITHUB_TOKEN
 
-# The submodule must exist before install: pnpm links vendor/oxide workspace members only if they are on disk, and the
-# root `prepare` that checks it out runs after linking.
+# The submodules must exist before install: pnpm links the vendor/oxide and vendor/zkmoney-card workspace members only if
+# they are on disk, and the root `prepare` that checks them out runs after linking. The recursion also checks out the
+# card repository's own vendor/oxide, which its vault contract compiles against (@obsidion/card-build).
 step "submodules"
+# An earlier .gitmodules gave vendor/zkmoney-card `update = none`, and `git submodule init` copied it into .git/config.
+if [ "$(git config --get submodule.vendor/zkmoney-card.update)" = none ]; then
+  git config --unset submodule.vendor/zkmoney-card.update
+fi
 ${oxide_git[@]+"${oxide_git[@]}"} git submodule update --init --recursive
 step "pnpm install"
 pnpm install --frozen-lockfile

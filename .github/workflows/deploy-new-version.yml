@@ -240,10 +240,10 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Init oxide submodule
+      - name: Init oxide and card submodules
         env:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
-        run: .github/scripts/init-oxide-submodule.sh
+        run: .github/scripts/init-oxide-submodule.sh vendor/zkmoney-card
 
       # On main this job writes the store of the self-hosted runners. A deploy from another ref reads
       # main's store.

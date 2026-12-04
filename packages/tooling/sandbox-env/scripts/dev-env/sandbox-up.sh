@@ -640,7 +640,7 @@ fi
 # The card services of vendor/zkmoney-card run on this network, with its oxide token and its mock enclave
 # (vendor/zkmoney-card/design-notes/wallet-integration.md, "Sandbox"). They use the toolchain of that repository
 # (corepack pnpm 12, Node type stripping) and never join this workspace. One process runs all of them, so the ports
-# CARD_PORTS (lib.sh) stop them. card-build.sh (also `pnpm build:card`) builds the checkout. SANDBOX_CARD_DIR names
+# CARD_PORTS (lib.sh) stop them. card-build.sh builds the checkout. SANDBOX_CARD_DIR names
 # another checkout, for work on a branch of that repository.
 if [ "${SANDBOX_CARD:-0}" = "1" ]; then
   CARD_DIR=$(card_dir) || { echo "SANDBOX_CARD_DIR ${SANDBOX_CARD_DIR:-} is not a directory"; exit 1; }

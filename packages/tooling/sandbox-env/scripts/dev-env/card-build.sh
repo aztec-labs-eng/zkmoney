@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Builds the card repository (vendor/zkmoney-card) with its own toolchain: corepack pnpm 12 and the aztec of the pinned
-# SDK. It installs the card workspace, does the pool build, compiles the contracts, and builds @zkmoney-card/wallet,
-# the browser package that the workspace member vendor/zkmoney-card/packages/wallet exports from its dist/. `pnpm
-# build:card` and the SANDBOX_CARD=1 step of sandbox-up.sh run it.
+# Builds the card repository (vendor/zkmoney-card) for the card services, with its own toolchain: corepack pnpm 12 and
+# the aztec of the pinned SDK. It installs the card workspace, does the pool build and compiles the contracts. The
+# SANDBOX_CARD=1 step of sandbox-up.sh runs it. The browser package @zkmoney-card/wallet is not built here:
+# @obsidion/card-build alone writes its dist/ (docs/conventions/package-graph.md).
 #
 # SANDBOX_CARD_DIR names another checkout of the card repository; the script then does not touch the submodule. A
 # relative path counts from the directory of the command. A stamp in <checkout>/target/wallet-sandbox.stamp names the
 # card source (card_source_key of lib.sh: the commit and the uncommitted changes), the oxide commit and the lockfile.
-# With a current stamp and a built dist/, the script does nothing.
+# With a current stamp, the script does nothing.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,8 +28,7 @@ card_pinned() {
 }
 
 if [ -z "${SANDBOX_CARD_DIR:-}" ]; then
-  # .gitmodules says `update = none`, so a plain submodule update skips this private repository.
-  git -C "$REPO_ROOT" -c submodule.vendor/zkmoney-card.update=checkout submodule update --init vendor/zkmoney-card
+  git -C "$REPO_ROOT" submodule update --init vendor/zkmoney-card
   card_pinned "$CARD_DIR" "$(git -C "$REPO_ROOT" rev-parse :vendor/zkmoney-card)"
 fi
 git -C "$CARD_DIR" submodule update --init vendor/oxide
@@ -40,7 +39,7 @@ source_key=$(card_source_key "$CARD_DIR")
 oxide_head=$(git -C "$CARD_DIR/vendor/oxide" rev-parse HEAD)
 lock=$(cksum < "$CARD_DIR/pnpm-lock.yaml")
 key="$source_key $oxide_head $lock"
-if [ "$(cat "$stamp" 2>/dev/null)" = "$key" ] && [ -f "$CARD_DIR/packages/wallet/dist/index.js" ]; then
+if [ "$(cat "$stamp" 2>/dev/null)" = "$key" ]; then
   echo "card build is current"
   exit 0
 fi
@@ -51,6 +50,5 @@ export PATH="$AZTEC_BIN_DIR:$PATH"
 corepack pnpm install --frozen-lockfile
 corepack pnpm build-pool
 corepack pnpm --dir e2e compile
-corepack pnpm --filter @zkmoney-card/wallet build
 mkdir -p target
 echo "$key" > "$stamp"

@@ -21,7 +21,7 @@ Never copy, port, inline or patch `@oxide/*` or `@aztec/*` logic to get around a
 
 ## Bootstrap a worktree
 
-A new checkout has no `vendor/oxide` submodule, no `node_modules` and no contract artifacts. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and wait for its completion notice, not a `pgrep` loop. It builds `build:web-deps`, or the root target you pass, such as `pnpm bootstrap build:sdk`. Do not copy artifacts from another worktree.
+A new checkout has no `vendor/oxide` or `vendor/zkmoney-card` submodule, no `node_modules` and no contract artifacts. Run `pnpm bootstrap` once before the first build or test. Start it as a background task and wait for its completion notice, not a `pgrep` loop. It builds `build:web-deps`, or the root target you pass, such as `pnpm bootstrap build:sdk`. Do not copy artifacts from another worktree.
 
 ## Tests
 
@@ -63,6 +63,7 @@ All under `packages/`:
 - The chain and its two leaves, above.
 - `service-runtime`: backend boot-time secrets and retries. `metrics-policy`: analytics target stamping and audit.
 - `oxide-build`: the build-only adapter for the vendored Oxide workspace.
+- `card-build`: the build-only adapter for the vendored card repository.
 - `l1-contracts`: zk.money's L1 Solidity and the TypeScript that deploys and calls it.
 - `app-client`: the app half of Oxide's client.
 - `watcher-lib`, `resolver-lib`, `resolver-proof`, `migration-lib`: libraries of the relayer, the resolver and the migration tests.
