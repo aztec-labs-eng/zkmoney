@@ -379,23 +379,41 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
-test("Notifications lists the open request a contact sent, until it is seen, answered or cleared", async () => {
+test("Notifications lists the open request a contact sent and their reminder, until seen, answered or cleared", async () => {
   const { client, account } = demo()
   const requests = () => account().notifications!.requests
-  const [cleo] = requests()
+  const [reminder, cleo] = requests()
   assert.deepEqual(
-    requests().map(({ tag, amount, read }) => ({ tag, amount, read })),
-    [{ tag: "cleo-park", amount: "$18.00", read: false }],
+    requests().map(({ tag, amount, reminder, read }) => ({ tag, amount, reminder, read })),
+    [
+      { tag: "cleo-park", amount: "$18.00", reminder: true, read: false },
+      { tag: "cleo-park", amount: "$18.00", reminder: undefined, read: false },
+    ],
   )
+  assert.equal(reminder?.requestId, cleo?.id)
   await client.request("notificationsAction", { action: "show" })
   await client.request("notificationsAction", { action: "hide" })
-  assert.equal(requests()[0]?.read, true)
+  assert.deepEqual(
+    requests().map(({ read }) => read),
+    [true, true],
+  )
+  await client.request("notificationsAction", { action: "dismissRequest", id: reminder!.id })
+  assert.deepEqual(
+    requests().map(({ id }) => id),
+    [cleo!.id],
+  )
   await client.request("notificationsAction", { action: "dismissRequest", id: cleo!.id })
   assert.deepEqual(requests(), [])
 
   const next = demo()
-  await next.client.request("declineRequest", { id: next.account().notifications!.requests[0]!.id })
-  assert.deepEqual(next.account().notifications!.requests, [])
+  const opened = () => next.account().notifications!.requests
+  await next.client.request("notificationsAction", { action: "openRequest", id: cleo!.id })
+  assert.deepEqual(
+    opened().map(({ read }) => read),
+    [true, true],
+  )
+  await next.client.request("declineRequest", { id: cleo!.id })
+  assert.deepEqual(opened(), [])
 })
 
 test("a request the user sends shows in their chat, open, on the user's side", async () => {

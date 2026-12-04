@@ -106,5 +106,7 @@ export function createRequestStoreWrites(store: Requests, now: () => number): Re
     addIncomingRequest: (input: IncomingRequestInput) =>
       store.addIfAbsent(incomingRequestToRow(input, now())),
     decline: (requestId) => store.decline(requestId),
+    remind: (requestId, requesterTag, sentAt) =>
+      store.markReminderReceived(requestId, { from: requesterTag, sentAt, now: now() }),
   }
 }

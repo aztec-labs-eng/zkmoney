@@ -528,13 +528,15 @@ export function createDemoEngineClient(
     }),
     // The demo's bell lists no entry of its own, only the requests contacts sent.
     async notificationsAction(params) {
-      const listed = demoNotices(asks, marks).map(({ id }) => id)
+      const notices = demoNotices(asks, marks)
+      const listed = notices.map(({ id }) => id)
       if (params.action === "show" || params.action === "hide") {
         if (notificationsShown && params.action === "hide")
           for (const id of listed) marks.read.add(id)
         notificationsShown = params.action === "show"
-      } else if (params.action === "openRequest") marks.read.add(params.id)
-      else if (params.action === "dismissRequest") marks.cleared.add(params.id)
+      } else if (params.action === "openRequest") {
+        for (const { id, requestId } of notices) if (requestId === params.id) marks.read.add(id)
+      } else if (params.action === "dismissRequest") marks.cleared.add(params.id)
       else if (params.action === "clear") for (const id of listed) marks.cleared.add(id)
       setAccount((current) => current)
       return null

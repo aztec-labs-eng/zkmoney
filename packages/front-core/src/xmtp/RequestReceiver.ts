@@ -98,7 +98,11 @@ export class RequestReceiver {
           expiresAt: content.expiresAt,
           sentAt,
         })
-        return inserted ? { status: "accepted", kind: "request" } : { status: "duplicate" }
+        if (inserted) return { status: "accepted", kind: "request" }
+        // Remind sends the same request again, so a later copy is a reminder.
+        if (sentAt !== undefined)
+          await this.store.remind(content.requestId, content.requesterTag, sentAt)
+        return { status: "duplicate" }
       }
       case "request-declined": {
         const gate = await this.flipGate(content.requestId, senderXmtpAddresses)

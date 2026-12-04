@@ -688,16 +688,17 @@ describe("openActivity", () => {
     off()
   })
 
-  it("lists the open requests the contacts sent, newest first, for the bell, once it has read the book and the requests' payments", async () => {
+  it("lists the open requests the contacts sent and their latest reminders, newest first, for the bell, once it has read the book and the requests' payments", async () => {
     const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
+    const reminded = (nowSec - 5) * 1000
     const feed = memoryStore({
       ...sources([]),
       requests: [
-        asked("from-ada", "ada", 60, { note: "Dinner" }),
+        asked("from-ada", "ada", 60, { note: "Dinner", remindedAt: reminded }),
         asked("from-ada-again", "ada", 30, { amount: 4.5 }),
         asked("from-bob", "bob", 20),
         asked("declined-by-me", "ada", 10, { status: "declined" }),
-        asked("to-ada", "ada", 10, { direction: "outgoing" }),
+        asked("to-ada", "ada", 10, { direction: "outgoing", remindedAt: reminded }),
       ],
     } as FeedSources)
     const activity = openActivity({
@@ -717,13 +718,27 @@ describe("openActivity", () => {
 
     await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
     await contacts.addEntry({ name: "bob", tag: "bob", address: ZERO, autoAdded: true })
+    const ada = { requestId: "from-ada", tag: "ada", amount: "$10.00", note: "Dinner" }
     const listed = [
-      { id: "from-ada-again", tag: "ada", amount: "$4.50", ts: (nowSec - 30) * 1000 },
-      { id: "from-ada", tag: "ada", amount: "$10.00", note: "Dinner", ts: (nowSec - 60) * 1000 },
+      { ...ada, id: `from-ada:reminder:${reminded}`, reminder: true, ts: reminded },
+      {
+        id: "from-ada-again",
+        requestId: "from-ada-again",
+        tag: "ada",
+        amount: "$4.50",
+        ts: (nowSec - 30) * 1000,
+      },
+      { ...ada, id: "from-ada", ts: (nowSec - 60) * 1000 },
     ]
     expect(activity.asks.get()).toEqual(listed)
-    // The bell keeps its marks for every open request sent to the account, a stranger's too.
-    expect(activity.asked.get()).toEqual(["from-ada", "from-ada-again", "from-bob"])
+    // The bell keeps its marks for every open request sent to the account, a stranger's too, and
+    // for its latest reminder.
+    expect(activity.asked.get()).toEqual([
+      "from-ada",
+      `from-ada:reminder:${reminded}`,
+      "from-ada-again",
+      "from-bob",
+    ])
 
     feed.set({ ...feed.get(), requestsLoaded: false })
     expect(activity.asks.get()).toEqual([])

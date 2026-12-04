@@ -18,18 +18,22 @@ export interface NotificationItem {
 }
 
 /**
- * An open request one of the account's contacts sent it over XMTP. The web's bell lists no request,
- * so the app words it.
+ * An open request one of the account's contacts sent it over XMTP, or their reminder of it. The web's
+ * bell lists neither, so the app words them.
  */
 export interface RequestNotice {
-  /** The request's id, which its bubble in the sender's chat carries. */
+  /** The entry's own id: the request's, or for a reminder, the request's and the reminder's time. */
   id: string
+  /** The request's id, which its bubble in the sender's chat carries. */
+  requestId: string
+  /** The sender sent the request again, as a reminder, at `ts`. */
+  reminder?: true
   /** Who sent it, without the @. */
   tag: string
   /** What it asks for, in dollars and cents: "$25.00". */
   amount: string
   note?: string
-  /** When its sender sent it, in ms since 1970. */
+  /** When its sender sent it, or the reminder, in ms since 1970. */
   ts: number
   read: boolean
 }
@@ -38,9 +42,9 @@ export interface RequestNotice {
 export interface EngineNotifications {
   items: NotificationItem[]
   /**
-   * The open requests the account's contacts sent it, newest first, which the bell lists beside its
-   * entries until each is answered or cleared. A request from someone outside the contact book stays
-   * under Contacts, as on the web.
+   * The open requests the account's contacts sent it and their latest reminders, newest first, which
+   * the bell lists beside its entries until each is answered or cleared. A request from someone
+   * outside the contact book stays under Contacts, as on the web.
    */
   requests: RequestNotice[]
 }
@@ -54,9 +58,9 @@ export type NotificationsAction =
   | { action: "dismiss"; id: string }
   /** Clears every entry whose work has ended, and every request. */
   | { action: "clear" }
-  /** The person opened a request, which marks it read. */
+  /** The person opened the request `id`, which marks it and its reminder read. */
   | { action: "openRequest"; id: string }
-  /** Clears a request from the list. It stays open in its sender's chat. */
+  /** Clears a request or reminder from the list by its own id. It stays open in its sender's chat. */
   | { action: "dismissRequest"; id: string }
 
 export interface NotificationRequests {

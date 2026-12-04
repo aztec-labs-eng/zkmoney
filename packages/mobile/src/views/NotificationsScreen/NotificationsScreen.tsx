@@ -12,6 +12,7 @@ import { NotificationRow, Pill, ScreenHeader, space, Text, TextButton } from "@o
 import {
   listed,
   notificationMark,
+  REMINDER_MARK,
   REQUEST_MARK,
   requestWords,
   unreadCount,
@@ -75,7 +76,7 @@ export function NotificationsScreen({
                   key={`request:${notice.id}`}
                   {...requestWords(notice, contacts)}
                   timestamp={rowTime(notice.ts, now)}
-                  mark={REQUEST_MARK}
+                  mark={notice.reminder ? REMINDER_MARK : REQUEST_MARK}
                   unread={notice.read ? undefined : copy.panel.unread}
                   onPress={() => onRequest(notice)}
                   dismiss={{ label: copy.panel.dismiss, action: () => onDismissRequest(notice) }}

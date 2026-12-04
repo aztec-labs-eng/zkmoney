@@ -11,6 +11,7 @@ import { openRequestNotices, type ContactAsk } from "../src/app/requestNotices"
 
 const ask = (id: string, ts: number, over: Partial<ContactAsk> = {}): ContactAsk => ({
   id,
+  requestId: id,
   tag: "ada",
   amount: "$10.00",
   ts,

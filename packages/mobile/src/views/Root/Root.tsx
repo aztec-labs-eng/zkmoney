@@ -7,12 +7,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import {
-  contactOf,
-  counterpartyOf,
-  requestParty,
-  type Person,
-} from "../../logic/contacts/contacts"
+import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
 import { unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
@@ -894,8 +889,8 @@ export function Root({
                       openDetail(row)
                     }
                   }}
-                  onRequest={({ id, tag }) =>
-                    openAsked({ id, ...requestParty(account.contacts, { tag }) })
+                  onRequest={({ requestId, tag }) =>
+                    openAsked({ id: requestId, ...requestParty(account.contacts, { tag }) })
                   }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })

@@ -192,9 +192,11 @@ export interface DemoAsk {
   incoming: boolean
   status: "open" | "paid" | "declined"
   reminded: boolean
+  /** When the contact sent it again as a reminder, for one they asked the user. */
+  remindedAt?: number
 }
 
-/** The sample requests at `now`: one a contact sent the user, and one the user sent. */
+/** The sample requests at `now`: one a contact sent the user and reminded them of, and one the user sent. */
 export function demoAsks(now: number): DemoAsk[] {
   return [
     {
@@ -206,6 +208,7 @@ export function demoAsks(now: number): DemoAsk[] {
       incoming: true,
       status: "open",
       reminded: false,
+      remindedAt: now - 20 * MINUTE_MS,
     },
     {
       id: "demo-ask-2",
@@ -220,28 +223,38 @@ export function demoAsks(now: number): DemoAsk[] {
   ]
 }
 
-/** The demo's requests the person has seen in Notifications, and the ones they cleared there. */
+/** The demo's requests and reminders the person has seen in Notifications, and the ones they cleared there. */
 export interface DemoMarks {
   read: ReadonlySet<string>
   cleared: ReadonlySet<string>
 }
 
-/** The open requests contacts sent the user, newest first, as the page's bell lists them. */
+/** The open requests contacts sent the user and their reminders, newest first, as the page's bell lists them. */
 export function demoNotices(
   asks: readonly DemoAsk[],
   marks: DemoMarks = { read: new Set(), cleared: new Set() },
 ): RequestNotice[] {
   return asks
-    .filter((ask) => ask.incoming && ask.status === "open" && !marks.cleared.has(ask.id))
+    .filter((ask) => ask.incoming && ask.status === "open")
+    .flatMap(({ id, tag, amount, note, ts, remindedAt }) => {
+      const notice = { requestId: id, tag, amount: dollarsOf(amount), ...(note && { note }) }
+      return [
+        { ...notice, id, ts },
+        ...(remindedAt
+          ? [
+              {
+                ...notice,
+                id: `${id}:reminder:${remindedAt}`,
+                reminder: true as const,
+                ts: remindedAt,
+              },
+            ]
+          : []),
+      ]
+    })
+    .filter(({ id }) => !marks.cleared.has(id))
     .sort((a, b) => b.ts - a.ts)
-    .map(({ id, tag, amount, note, ts }) => ({
-      id,
-      tag,
-      amount: dollarsOf(amount),
-      ...(note && { note }),
-      ts,
-      read: marks.read.has(id),
-    }))
+    .map((notice) => ({ ...notice, read: marks.read.has(notice.id) }))
 }
 
 /**

@@ -71,11 +71,11 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
-  /** The open requests the account's contacts sent it, newest first, which the bell lists. */
+  /** The open requests the account's contacts sent it and their reminders, newest first. */
   asks: ReadonlyStore<ContactAsk[]>
   /**
-   * The ids of every open request someone sent the account, from a contact or not, once the requests
-   * are read. The bell keeps its marks for these.
+   * The notice ids of every open request someone sent the account, from a contact or not, and of its
+   * latest reminder, once the requests are read. The bell keeps its marks for these.
    */
   asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
@@ -83,6 +83,9 @@ export interface AccountActivity {
 }
 
 const sameJson = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A reminder's notice id, which carries its time, so a newer reminder is a new notice. */
+const reminderId = (requestId: string, remindedAt: number) => `${requestId}:reminder:${remindedAt}`
 
 /** The account's feed, in the words the app lists. */
 export function openActivity(deps: ActivityDeps): AccountActivity {
@@ -152,19 +155,31 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     ({ sources, feed }): ContactAsk[] =>
       sources.requestsLoaded === false
         ? []
-        : feed.items.flatMap((item) =>
-            item.kind === "request" && item.role === "incoming"
-              ? [
-                  {
-                    id: item.id,
-                    tag: item.request.contactTag,
-                    amount: usdCents(item.amount),
-                    ...(item.request.note && { note: item.request.note }),
-                    ts: item.ts,
-                  },
-                ]
-              : [],
-          ),
+        : feed.items
+            .flatMap((item): ContactAsk[] => {
+              if (item.kind !== "request" || item.role !== "incoming") return []
+              const { contactTag: tag, note, remindedAt } = item.request
+              const ask = {
+                requestId: item.id,
+                tag,
+                amount: usdCents(item.amount),
+                ...(note && { note }),
+              }
+              return [
+                { ...ask, id: item.id, ts: item.ts },
+                ...(remindedAt
+                  ? [
+                      {
+                        ...ask,
+                        id: reminderId(item.id, remindedAt),
+                        reminder: true as const,
+                        ts: remindedAt,
+                      },
+                    ]
+                  : []),
+              ]
+            })
+            .sort((a, b) => b.ts - a.ts),
     sameJson,
   )
 
@@ -175,7 +190,9 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         ? undefined
         : sources.requests
             .filter((r) => r.direction === "incoming" && r.status === "pending")
-            .map(({ id }) => id),
+            .flatMap(({ id, remindedAt }) =>
+              remindedAt ? [id, reminderId(id, remindedAt)] : [id],
+            ),
     sameJson,
   )
 

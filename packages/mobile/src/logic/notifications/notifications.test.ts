@@ -27,6 +27,7 @@ const item = (over: Partial<NotificationItem> = {}): NotificationItem => ({
 
 const notice = (over: Partial<RequestNotice> = {}): RequestNotice => ({
   id: "r",
+  requestId: "r",
   tag: "ada",
   amount: "$25.00",
   ts: 1,
@@ -55,12 +56,15 @@ test("the bell counts the entries and the requests not yet seen", () => {
   )
 })
 
-test("only a request Notifications lists unseen is marked seen when it opens", () => {
-  const notifications = { items: [], requests: [notice(), notice({ id: "s", read: true })] }
+test("only a request Notifications lists unseen, or with an unseen reminder, is marked seen when it opens", () => {
+  const seen = notice({ id: "s", requestId: "s", read: true })
+  const notifications = { items: [], requests: [notice(), seen] }
   assert.equal(unseenRequest(notifications, notice().id), true)
   assert.equal(unseenRequest(notifications, "s"), false)
   assert.equal(unseenRequest(notifications, "from-a-stranger"), false)
   assert.equal(unseenRequest(undefined, notice().id), false)
+  const reminder = notice({ id: "s:reminder:2", requestId: "s", reminder: true, ts: 2 })
+  assert.equal(unseenRequest({ items: [], requests: [reminder, seen] }, "s"), true)
 })
 
 test("lists the contacts' requests among the bell's entries by time, the bell's order kept", () => {
@@ -101,6 +105,10 @@ test("words a request with the name the person saved its sender under, else thei
     requestWords(notice({ tag: "cleo" }), undefined).description,
     "@cleo asked you for $25.00",
   )
+  assert.deepEqual(requestWords(notice({ reminder: true, note: "Dinner" }), contacts), {
+    title: "Reminder",
+    description: "Ada sent a reminder for $25.00",
+  })
   // The page matches a sender to the book whatever the case of their tag, and so does the row.
   assert.equal(
     requestWords(notice({ tag: "Ada" }), contacts).description,

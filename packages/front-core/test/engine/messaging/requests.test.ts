@@ -208,6 +208,42 @@ describe("requestTransition", () => {
       if (next) expect(requestTransition(next, approved, resolved)).toBeUndefined()
     }
   })
+
+  it("records a reminder only on a pending incoming request, sent after it and any earlier one", () => {
+    const reminder = (at: number) =>
+      ({ type: "reminderReceived", from: "alice", sentAt: at, now: 100 } as const)
+    const incoming = request({ direction: "incoming", contactTag: "alice", createdAt: 10 })
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition({ ...incoming, status }, reminder(20), resolved)
+      expect(next?.remindedAt, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? 20 : undefined,
+      )
+    }
+    expect(requestTransition(request({ createdAt: 10 }), reminder(20), "pending")).toBeUndefined()
+    expect(requestTransition(incoming, reminder(10), "pending")).toBeUndefined()
+    const reminded = { ...incoming, remindedAt: 20 }
+    expect(requestTransition(reminded, reminder(20), "pending")).toBeUndefined()
+    expect(requestTransition(reminded, reminder(30), "pending")?.remindedAt).toBe(30)
+    expect(
+      requestTransition(incoming, { ...reminder(20), from: "mallory" }, "pending"),
+    ).toBeUndefined()
+  })
+
+  it("records no reminder for a replay of the request, though the device's clock was behind when it came", () => {
+    const reminder = (sentAt: number, now: number) =>
+      ({ type: "reminderReceived", from: "Alice", sentAt, now } as const)
+    // Sent at 50 by the requester's time, and saved at 10, the device's time then.
+    const incoming = request({
+      direction: "incoming",
+      contactTag: "alice",
+      createdAt: 10,
+      sentAt: 50,
+    })
+    expect(requestTransition(incoming, reminder(50, 100), "pending")).toBeUndefined()
+    const reminded = requestTransition(incoming, reminder(70, 60), "pending")
+    expect(reminded).toMatchObject({ remindedAt: 60, sentAt: 70 })
+    expect(requestTransition(reminded!, reminder(70, 200), "pending")).toBeUndefined()
+  })
 })
 
 describe("a payment racing a cancel", () => {

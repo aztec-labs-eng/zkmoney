@@ -85,9 +85,15 @@ describe("openNotifications", () => {
     loaded: true,
   }
   const NOW = 1_800_000_000_000
-  const ask = (id: string, ts: number): ContactAsk => ({ id, tag: "ada", amount: "$10.00", ts })
+  const ask = (id: string, ts: number): ContactAsk => ({
+    id,
+    requestId: id,
+    tag: "ada",
+    amount: "$10.00",
+    ts,
+  })
 
-  it("lists the contacts' requests beside the bell's entries, and marks or clears them as the person acts", async () => {
+  it("lists the contacts' requests and reminders beside the bell's entries, and marks or clears them as the person acts", async () => {
     const db = openDatabase(memoryBackend())
     const notifications = createNotifications({ db, now: () => NOW })
     const operations = createOperations({ db, now: () => NOW })
@@ -99,12 +105,16 @@ describe("openNotifications", () => {
       operations,
       db,
     }
-    const asks = memoryStore([ask("from-ada", NOW - 1), ask("from-bo", NOW - 2)])
+    const asks = memoryStore([
+      { ...ask("from-bo", NOW), id: "from-bo:reminder", reminder: true as const },
+      ask("from-ada", NOW - 1),
+      ask("from-bo", NOW - 2),
+    ])
     const list = openNotifications(
       session,
       { now: () => NOW, seconds: seconds.readonly },
       asks.readonly,
-      memoryStore(["from-ada", "from-bo"]).readonly,
+      memoryStore(["from-ada", "from-bo", "from-bo:reminder"]).readonly,
     )
     const off = list.list.subscribe(() => {})
     const added = {
@@ -117,12 +127,13 @@ describe("openNotifications", () => {
     await notifications.observe([{ id: added.id }], [], NOW, true)
     await vi.waitFor(() => {
       expect(list.list.get().items).toHaveLength(1)
-      expect(list.list.get().requests).toHaveLength(2)
+      expect(list.list.get().requests).toHaveLength(3)
     })
     const requests = () => list.list.get().requests.map(({ id, read }) => [id, read])
 
     list.action({ action: "hide" })
     expect(requests()).toEqual([
+      ["from-bo:reminder", false],
       ["from-ada", false],
       ["from-bo", false],
     ])
@@ -130,17 +141,20 @@ describe("openNotifications", () => {
     list.action({ action: "show" })
     list.action({ action: "openRequest", id: "from-bo" })
     expect(requests()).toEqual([
+      ["from-bo:reminder", true],
       ["from-ada", false],
       ["from-bo", true],
     ])
 
     list.action({ action: "hide" })
     expect(requests()).toEqual([
+      ["from-bo:reminder", true],
       ["from-ada", true],
       ["from-bo", true],
     ])
 
     list.action({ action: "dismissRequest", id: "from-ada" })
+    list.action({ action: "dismissRequest", id: "from-bo:reminder" })
     expect(requests()).toEqual([["from-bo", true]])
 
     list.action({ action: "clear" })

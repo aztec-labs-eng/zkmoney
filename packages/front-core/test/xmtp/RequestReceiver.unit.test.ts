@@ -33,6 +33,13 @@ class FakeStore implements RequestStoreWrites {
     this.declined.push(requestId)
     return { applied: this.applyResult }
   }
+
+  reminded: [string, string, number][] = []
+
+  async remind(requestId: string, requesterTag: string, at: number): Promise<{ applied: boolean }> {
+    this.reminded.push([requestId, requesterTag, at])
+    return { applied: this.applyResult }
+  }
 }
 
 const TOKEN = "0x" + "aa".repeat(32)
@@ -82,6 +89,23 @@ describe("RequestReceiver", () => {
     store.insertResult = false
     const result = await new RequestReceiver(store).process({ content: requestContent })
     expect(result).toEqual({ status: "duplicate" })
+  })
+
+  it("passes a request sent again to the store as a reminder, at its send time", async () => {
+    const store = new FakeStore()
+    store.insertResult = false
+    const receiver = new RequestReceiver(store)
+    expect(await receiver.process({ content: requestContent, sentAt: 50 })).toEqual({
+      status: "duplicate",
+    })
+    await receiver.process({ content: requestContent })
+    expect(store.reminded).toEqual([["req-1", "alice", 50]])
+  })
+
+  it("records no reminder for a request it inserts", async () => {
+    const store = new FakeStore()
+    await new RequestReceiver(store).process({ content: requestContent, sentAt: 50 })
+    expect(store.reminded).toEqual([])
   })
 
   it("applies a declined signal", async () => {
