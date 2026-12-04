@@ -30,8 +30,8 @@ const SPLASH_MAX_WAIT_MS = 3_000
 
 export function createBootScreen(): BootScreen {
   const mounted: BootHold[] = []
-  const label = document.getElementById("boot-splash-label")
-  const painted = label?.textContent ?? ""
+  // The line index.html painted, read at the first hold.
+  let painted: string | undefined
   let shown = false
   const firstScreen = memoryStore(false)
   // A log-out's reload says so until the signed-out page shows its first screen.
@@ -53,8 +53,11 @@ export function createBootScreen(): BootScreen {
     document.body.dataset.booting = full ? "full" : "shell"
     if (mounted.some((copy) => copy.covers)) document.body.dataset.bootCovers = ""
     else delete document.body.dataset.bootCovers
-    if (label)
+    const label = document.getElementById("boot-splash-label")
+    if (label) {
+      painted ??= label.textContent ?? ""
       label.textContent = [...mounted].reverse().find((copy) => copy.label)?.label ?? painted
+    }
   }
 
   /**
