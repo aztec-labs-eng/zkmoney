@@ -91,6 +91,10 @@ paylink-refunds.json
 CLAUDE.md
 .mcp.json
 .claude/settings.local.json
+.claude/worktrees/
+.vscode/local-reviews/
+packages/tooling/local-review-vscode/out/
+packages/tooling/local-review-vscode/*.vsix
 res
 .context/
 
@@ -109,7 +113,7 @@ res
 *grants*.json
 
 # obsidian
-docs/.obsidian/workspace.json
+docs/.obsidian/
 .vercel
 .env*
 !**/.env.example

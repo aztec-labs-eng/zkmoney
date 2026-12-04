@@ -175,6 +175,20 @@ test('the forwarding table pays the jar of the fees, which pays the FeePool', as
   assert.ok(row.after?.includes(`call:${tableId('setBeneficiary')}`));
 });
 
+test('a bridge without a ClaimFPC deploys no FPC funder, and its withdrawal executors still pay the jar', async () => {
+  const fees = (inputs.fees as Record<string, Json>).main!;
+  const bridges = inputs.bridges as Record<string, Json>;
+  const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'), {
+    bridges: { ...bridges, susds: { ...bridges.susds, fpcBeneficiary: null } },
+  });
+  const contracts = new Set(spec.contracts.map(contract => contract.id));
+  assert.ok(contracts.has(resourceId('bridge', 'dai', 'fpcFunder')));
+  // Nothing in the root names the funder: its contract, its checks and its output are gone.
+  assert.ok(!JSON.stringify(spec).includes(resourceId('bridge', 'susds', 'fpcFunder')));
+  for (const name of ['plainWithdrawalExecutor', 'stablecoinWithdrawalExecutor'])
+    assert.equal(spec.contracts.find(item => item.id === resourceId('bridge', 'susds', name))?.args?.[2], fees.feeJar);
+});
+
 test("each bridge's withdrawal executors pay the jar of the fees once the factory has created it", async () => {
   const fees = (inputs.fees as Record<string, Json>).main!;
   const spec = await loadRoot(path.join(root, 'etherplan/deployment/main.ethp'));

@@ -7,10 +7,12 @@ Run: python3 -I test_subsidies.py (check.sh runs it).
 
 import copy
 import functools
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[3] / "vendor" / "oxide" / "l1-contracts" / "subsidy-check"))
@@ -155,6 +157,34 @@ class Flows(unittest.TestCase):
         flow = flows.Flow("v6-prod", "dai", "deposit", "fixtureVariant", 1, 1, 1, 1, 1, 1)
         assert_refused(self, gen.problems([flow, flow], [], {}), "v6-prod/dai/deposit/fixtureVariant")
         self.assertFalse([p for p in gen.problems([flow], [], {}) if flow.id in p])
+
+    def deposit_flows(self, cap: str):
+        """The deposit flows of a mainnet environment whose name core routes deposits on a row that gas.json lacks."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "profiles").mkdir()
+            (root / "profiles" / "fixture.json").write_text(json.dumps({"chain": {"chainId": 1}}))
+            cores = root / "seeds" / "fixture" / "name-cores"
+            cores.mkdir(parents=True)
+            deployment = {
+                "sweepGasCeilings": {"deposit": "1"},
+                "sweepFees": {"deposit": {"weth": {"sweepTip": "1", "beneficiaryFee": "0"}}},
+                "depositConfigs": {
+                    "weth": {"targetRelayerProfit": "1", "maxSubsidyPerOperation": cap, "minCreditedAmount": "1"}
+                },
+            }
+            (cores / "nc-fixture.json").write_text(json.dumps({"deployment": deployment}))
+            with (
+                mock.patch.object(flows, "PROFILES", root / "profiles"),
+                mock.patch.object(flows, "SEEDS", root / "seeds"),
+            ):
+                return flows.flows()
+
+    def test_a_row_needs_a_gas_row_unless_its_cap_pays_nothing(self):
+        found, problems, notes = self.deposit_flows("0")
+        self.assertEqual((found, problems), ([], []))
+        self.assertIn("fixture nc-fixture.json row weth: no subsidy (maxSubsidyPerOperation 0)", notes)
+        assert_refused(self, self.deposit_flows("1")[1], "row weth deposit", "no gas row")
 
 
 if __name__ == "__main__":

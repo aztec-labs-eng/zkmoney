@@ -33,7 +33,7 @@ variable "operationExecutorCodeHash" {
 
 variable "bridges" {
   type = any
-  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, and nullable fpcInputToken. The pinned runtimes are those of executors that pay the jar of the fees."
+  description = "One field for each bridge key, with the variables of the bridge module: mixer, the underlying token, the withdrawal price feed, the pinned runtimes, the Portal address with its runtime hash from Oxide's bridges file, plainWithdrawalExecutorFee, fpcBeneficiary, which is null for a bridge without an FPC funder, and nullable fpcInputToken. The pinned runtimes are those of executors that pay the jar of the fees."
 }
 
 variable "channels" {

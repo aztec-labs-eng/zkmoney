@@ -353,11 +353,12 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Whether network fees are above `maxFeePerGas`, the fee-per-gas the current ClaimFPC sponsors at,
-   * so every sponsored tx would fail now.
+   * Whether the node would refuse a batch that declares `maxFeePerGas`, the fee-per-gas the current
+   * ClaimFPC sponsors at. The node admits a tx only when its max fees cover the block's, so this
+   * reads the fee a tx must cover now and not a prediction of later slots.
    */
   async sponsoredFeesAboveCap(maxFeePerGas: bigint): Promise<boolean> {
-    const fees = await this.getMinFees()
+    const fees = await getBlockBaseMaxFees(this.node)
     return fees.feePerDaGas > maxFeePerGas || fees.feePerL2Gas > maxFeePerGas
   }
 

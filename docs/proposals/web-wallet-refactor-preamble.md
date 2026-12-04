@@ -10,7 +10,7 @@ Paste everything below the line at the top of every prompt that builds part of t
 
 ---
 
-You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §10, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
+You are working on the in-place refactor of the zk.money web wallet (`packages/web-wallet`, `packages/wallet-features`, `packages/front-core`, `packages/passkey-web`). Before writing code, read [the wallet architecture and coding guidelines](../conventions/wallet-architecture.md) and then `docs/proposals/web-wallet-rewrite.md` (§3, §4, §11, §12). The guidelines are the rules for all wallet code, and they win over this preamble. This preamble holds the refactor's process. The task below this preamble names the slice, its scope and the behavior changes that are approved. The goal is better code with the same product, and no change alters behavior beyond what the task approves.
 
 ## Stop and report instead of guessing
 
@@ -125,7 +125,6 @@ Run `eslint --fix`, then `pnpm typecheck`. Never weaken a rule or exclude a migr
 
 **Slice scope and size**
 - A slice removes one shared layer, or finishes removing one, such as `IStorageAdapter`, `walletStorage`'s synchronous copy, module state or the `session()` accessor. It does not convert one domain while that layer stays alive for the others.
-- The slice order is the "Roadmap after ZKM-1631" document in the refactor's Linear project. It replaces the domain-by-domain order in §10 of the rewrite plan.
 - A slice has at most about 8 PRs. Split a larger scope into two slices.
 - Three numbers are measured at the slice's start and end:
   - The open issues in the refactor's Linear project, sub-issues included, counted before the slice's PR sub-issues exist and after they close. It must fall.

@@ -21,9 +21,11 @@ resource "external" "portal" {
   code_hash = var.portalCodeHash
 }
 
-# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it.
+# FPC funding: the Portal does not bind the funder, so a new bridge revision may replace it. A bridge without a ClaimFPC
+# has no funder.
 
 resource "contract" "fpcFunder" {
+  enabled = var.fpcBeneficiary != null
   artifact = var.chainId == 1 ? "../../../../../l1-contracts/solidity/out/FPCFunderDAI.sol/FPCFunderDAI.json" : "../../../../../l1-contracts/solidity/out/fpc_funder/FPCFunderTestnet.sol/FPCFunderTestnet.json"
   source = var.chainId == 1 ? "src/periphery/fpc_funder/FPCFunderDAI.sol" : "src/periphery/fpc_funder/FPCFunderTestnet.sol"
   name = var.chainId == 1 ? "FPCFunderDAI" : "FPCFunderTestnet"
@@ -110,7 +112,7 @@ resource "check" "stablecoinWithdrawalExecutorFee" {
 # Outputs
 
 output "fpcFunder" {
-  value = contracts.fpcFunder.address
+  value = var.fpcBeneficiary != null ? contracts.fpcFunder.address : null
 }
 
 output "portal" {

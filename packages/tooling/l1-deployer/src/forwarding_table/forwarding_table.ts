@@ -48,9 +48,13 @@ export function parseForwardingTableSeedDocument(value: unknown): ForwardingTabl
   return { beneficiaryRow: stringField(document.beneficiaryRow, 'forwarding-table beneficiaryRow', rowKeyPattern) };
 }
 
-// The first beneficiary of a new table: the FPC funder of the beneficiary row's bridge. Lowercase, as the record gives
-// it: Etherplan hashes the text of an input.
-export function forwardingTableBeneficiary(bridge: Pick<BridgeReceipt, 'fpcFunder'>): string {
+// The first beneficiary of a new table: the FPC funder of the beneficiary row's bridge, which must have one. Lowercase,
+// as the record gives it: Etherplan hashes the text of an input.
+export function forwardingTableBeneficiary(bridge: { id: string; fpcFunder?: string | null }): string {
+  requireValue(
+    bridge.fpcFunder,
+    `the beneficiary row's bridge ${bridge.id} has no FPC funder, so it cannot be a new table's first beneficiary`,
+  );
   return bridge.fpcFunder.toLowerCase();
 }
 
