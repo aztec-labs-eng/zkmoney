@@ -355,6 +355,8 @@ export const errorCatalog = {
   "card.notAllowed": { ...notice, words: copy["card.notAllowed"] },
   "card.notFound": { ...notice, words: copy["card.notFound"] },
   "card.vaultTaken": { ...failure, words: copy["card.vaultTaken"] },
+  "card.vaultsUnavailable": { ...notice, words: copy["card.vaultsUnavailable"] },
+  "card.identityUnavailable": { ...notice, words: copy["card.identityUnavailable"] },
   "withdraw.notSubmitted": { ...failure, words: copy["withdraw.notSubmitted"] },
   "withdraw.alreadyReleased": { ...failure, words: copy["withdraw.alreadyReleased"] },
   "withdraw.notFinalizable": { ...failure, words: copy["withdraw.notFinalizable"] },

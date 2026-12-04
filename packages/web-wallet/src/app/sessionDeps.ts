@@ -151,6 +151,7 @@ import { pageNoirWasm } from "../platform/noirWasmStart"
 import type { ShownAddress } from "@obsidion/wallet-features/sipa/depositTarget"
 import { createWalletPrompt, type WalletPrompt } from "@obsidion/front-core"
 import { signInDeps } from "./signInDeps"
+import { httpCardPorts } from "./cardPorts"
 import { signupFront } from "./signupFront"
 import type { L1Wallet } from "@obsidion/front-core"
 
@@ -310,10 +311,7 @@ export function openPage(
     teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
-    /**
-     * A demo page's card ports. The HTTP adapter over `@zkmoney-card/wallet` fills them for
-     * `config.card` in a later change; until then only a demo page has the Card section.
-     */
+    /** A demo page's card ports in place of the HTTP adapter's. */
     cardPorts?: (deps: { now: () => number }) => CardPorts
   },
 ): Page {
@@ -410,7 +408,16 @@ export function openPage(
     noirWasm,
     preparedTicket: createPreparedTicket(platform.provers.goldenTicket),
     ticketOffer: pageTicketOffer(query, config.accountServiceUrl),
-    card: config.card && cardPorts ? openCard(query, cardPorts({ now })) : undefined,
+    card: config.card
+      ? openCard(
+          query,
+          cardPorts?.({ now }) ??
+            httpCardPorts(config.card, () => {
+              const { passkeyMap, credentialId } = core.device.get()
+              return credentialId ? recordAddress(passkeyMap, config.rpId, credentialId) : undefined
+            }),
+        )
+      : undefined,
     theme: platform.theme,
     platform,
     switchTo: (namespace, handoff) => switchSession(namespace, sessions, handoff),

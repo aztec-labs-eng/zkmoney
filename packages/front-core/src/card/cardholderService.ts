@@ -5,6 +5,7 @@
  * contract is the cardholder client of the card repo (`packages/cardholder-client/src/client.ts`)
  * and the cardholder API README.
  */
+import { WalletError } from "@obsidion/core/errors"
 
 /** A card's status at the provider. A locked card is `active` with `locked`. */
 export type CardStatus = "active" | "blocked" | "expired" | "cancelled"
@@ -48,6 +49,8 @@ export interface CardTransactionRow {
   /** The time of the purchase, ISO 8601. */
   date: string
   merchantName?: string
+  /** The statement description, for example `AMZN MKTP MX`, when the provider sends one. */
+  description?: string
 }
 
 export interface CardTransactionDetails extends CardTransactionRow {
@@ -84,6 +87,10 @@ export interface VaultRegistration {
   salt: string
 }
 
+/** The regions of the waitlist form. The waitlist service refuses any other. */
+export const WAITLIST_REGIONS = ["EU", "US", "UK", "LATAM", "OTHER"] as const
+export type WaitlistRegion = (typeof WAITLIST_REGIONS)[number]
+
 /**
  * The calls of the card flows. Every method needs a caller but `isEligible` and `joinWaitlist`. A
  * refusal throws a `WalletError` with a `card.*` code. A card call of a caller with no approved
@@ -92,8 +99,8 @@ export interface VaultRegistration {
 export interface CardholderService {
   /** True: the program issues cards in `country` (ISO 3166-1 alpha-2). */
   isEligible(country: string): Promise<boolean>
-  /** Puts the email on the waitlist of `region` (ISO 3166-1 alpha-2). */
-  joinWaitlist(email: string, region: string): Promise<void>
+  /** Puts the email on the waitlist of `region`. */
+  joinWaitlist(email: string, region: WaitlistRegion): Promise<void>
   /** Sends the caller's application. Its status is then `pending`. */
   apply(application: CardApplication): Promise<void>
   applicationStatus(): Promise<CardApplicationStatus>
@@ -152,4 +159,18 @@ export interface CardVaults {
   deposit(cardId: string, amount: bigint): Promise<void>
   /** Moves `amount` from the card's vault to the primary balance. */
   withdraw(cardId: string, amount: bigint): Promise<void>
+}
+
+/**
+ * The vault port of a build with no vault calls: each call fails with `card.vaultsUnavailable`, so
+ * the screens show why the vault step stops.
+ */
+export function unavailableCardVaults(): CardVaults {
+  const refuse = () => Promise.reject(new WalletError("card.vaultsUnavailable"))
+  return { read: refuse, setUp: refuse, deposit: refuse, withdraw: refuse }
+}
+
+/** The identity port of a build with no zkPassport step: a proof request fails with `card.identityUnavailable`. */
+export function unavailableCardIdentity(): CardIdentity {
+  return { proof: () => Promise.reject(new WalletError("card.identityUnavailable")) }
 }

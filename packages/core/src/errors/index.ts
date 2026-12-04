@@ -348,6 +348,10 @@ export type ErrorCode =
   | "card.notFound"
   /** The card service serves a different vault for this card. */
   | "card.vaultTaken"
+  /** This build has no vault calls for a card yet. */
+  | "card.vaultsUnavailable"
+  /** This build has no zkPassport step yet. */
+  | "card.identityUnavailable"
   /** A withdrawal has no burn hash, so nothing finalizes it; `detail` names the record. */
   | "withdraw.notSubmitted"
   /** The portal already released a withdrawal this wallet would finalize. */

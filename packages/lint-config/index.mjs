@@ -204,7 +204,8 @@ const DEBT_SYNTAX = [
   // `globalThis.x`, `globalThis.a.b` or `(globalThis as T).x`.
   moduleState("AssignmentExpression > MemberExpression.left:has(Identifier[name='globalThis'])"),
   {
-    selector: `ImportExpression[source.value=/\\/(${["env", "oxideTuple", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
+    // A module of this repository through a relative path; a package of the same name is another module.
+    selector: `ImportExpression[source.value=/^\\.\\.?\\/(.*\\/)?(${["env", "oxideTuple", "rollupStorage", "wallet", "activeTabSince", "oxideToken"].join("|")})(\\.[jt]sx?)?$/]`,
     message: SINGLETON,
   },
 ]

@@ -317,6 +317,9 @@ export default {
   "card.notAllowed": "This card can't do that anymore.",
   "card.notFound": "This card isn't on your account.",
   "card.vaultTaken": "This card already has a different vault.",
+  "card.vaultsUnavailable": "Card vaults aren't available in this version of zk.money yet.",
+  "card.identityUnavailable":
+    "Identity verification isn't available in this version of zk.money yet.",
   "withdraw.notSubmitted":
     "This withdrawal hasn't been submitted to Aztec yet, so there is nothing to finalize.",
   "withdraw.alreadyReleased":
