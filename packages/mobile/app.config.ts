@@ -80,11 +80,53 @@ const config: ExpoConfig = {
       CFBundleURLTypes: [],
       // The words under iOS's question the first time the app asks for Face ID.
       NSFaceIDUsageDescription: "zk.money uses Face ID to open your wallet on this phone.",
+      // On iOS 26 and later a payment runs on past the background time as a continued processing
+      // task, one identifier each. The mode may be unneeded, which a phone has yet to show
+      // (docs/mobile/README.md, "Leaving the app").
+      UIBackgroundModes: ["processing"],
+      BGTaskSchedulerPermittedIdentifiers: [`${bundleIdentifier}.work.*`],
     },
     privacyManifests: {
       NSPrivacyTracking: false,
       NSPrivacyTrackingDomains: [],
-      NSPrivacyCollectedDataTypes: [],
+      NSPrivacyCollectedDataTypes: [
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherFinancialInfo",
+          NSPrivacyCollectedDataTypeLinked: false,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeCoarseLocation",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeDeviceID",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeAnalytics",
+            "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+          ],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeProductInteraction",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: ["NSPrivacyCollectedDataTypePurposeAnalytics"],
+        },
+        {
+          NSPrivacyCollectedDataType: "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+          NSPrivacyCollectedDataTypeLinked: true,
+          NSPrivacyCollectedDataTypeTracking: false,
+          NSPrivacyCollectedDataTypePurposes: [
+            "NSPrivacyCollectedDataTypePurposeAnalytics",
+            "NSPrivacyCollectedDataTypePurposeAppFunctionality",
+          ],
+        },
+      ],
       NSPrivacyAccessedAPITypes: [
         {
           NSPrivacyAccessedAPIType: "NSPrivacyAccessedAPICategoryDiskSpace",
@@ -148,6 +190,9 @@ const config: ExpoConfig = {
     "./plugins/withLaunchScreen",
     ["./plugins/withAndroidRelease", { uploadCertificate }],
     "./plugins/withAndroidLargeScreens",
+    // Before expo-widgets, so its Xcode edit runs after expo-widgets made the widget's target.
+    ["./plugins/withLiveActivityIcon", { icon: icons.light }],
+    "expo-widgets",
   ],
 }
 

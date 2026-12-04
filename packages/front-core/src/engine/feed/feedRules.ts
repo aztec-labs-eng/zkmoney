@@ -28,6 +28,7 @@ import {
   type SipaDeposit,
 } from "../deposits/sipaDeposits"
 import { sipaPaymentIndex } from "../../core/services/deposits/sipaCredits"
+import type { OperationIndex } from "../operations/operations"
 import type { PendingRegistrationRecord } from "../registration/registrationRecord"
 import { recoveryState, type RecoveryState } from "../../core/rotation/backupRotationFlow"
 import type { BackupFundingSplit } from "../backup/backupAddQuote"
@@ -410,6 +411,7 @@ export function fundingRecovery(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): FundingRecovery | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase !== "done") return undefined
   const rotation = attemptOf(record, rotations)
@@ -425,7 +427,7 @@ export function fundingRecovery(
         ...(recovered ? { recoveryTxHash: recovered.txHash } : {}),
       }
     }
-    const state = recoveryState(rotation)
+    const state = recoveryState(rotation, ops)
     if (!state) return undefined
     // An attempt that ended without `recovered` kept its recovery in `recovery`.
     const tx = state === "recovered" ? recovered ?? recovery : recovery
@@ -510,9 +512,10 @@ export function backupFee(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): BackupFee | undefined {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return undefined
-  if (fundingRecovery(record, rotations, deposit)) return undefined
+  if (fundingRecovery(record, rotations, deposit, ops)) return undefined
   const released = withdrawalAmounts(record)
   const sent = released.grossAtomic
   // The claimed sweep keeps the credit's figures: money paid to the address later rewrites the
@@ -547,10 +550,11 @@ export function backupAddRunning(
   record: WithdrawalRecord,
   rotations: readonly BackupRotationRecord[] | "unread",
   deposit: SipaDeposit | undefined,
+  ops: OperationIndex,
 ): boolean {
   if (withdrawalIntent(record, deposit) !== "backup" || record.phase === "failed") return false
   const rotation = attemptOf(record, rotations)
-  if (!rotation || fundingRecovery(record, rotations, deposit)) return false
+  if (!rotation || fundingRecovery(record, rotations, deposit, ops)) return false
   const phase = rotation.phase === "attention" ? rotation.suspended : rotation.phase
   return phase !== "done" && phase !== "recovered"
 }

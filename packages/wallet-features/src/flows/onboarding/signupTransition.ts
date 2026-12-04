@@ -1,7 +1,6 @@
 import type {
   ChosenTag,
   OnboardingKeys,
-  PasskeyRefusalState,
   RouteRefusal,
   TicketSignupAttempt,
 } from "@obsidion/front-core/headless"
@@ -27,8 +26,8 @@ export interface SignupPasskey {
   /** The authenticator's id, which names its password manager where it reports one. */
   aaguid?: string
   securityKey: boolean
-  /** It lives on one device: no copy syncs anywhere. */
-  deviceBound: boolean
+  /** It lives on one device: no copy syncs anywhere. Absent where nothing recorded says. */
+  deviceBound?: boolean
 }
 
 /** Why the invitation shows a notice: the copy is the view's. */
@@ -67,7 +66,7 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   busyStage?: "checking" | "passkey" | "claiming"
   retrying: boolean
   note?: PendingNote
-  pendingRefusal?: PasskeyRefusalState
+  pendingRefusal?: RouteRefusal
   checkedAt?: number
   reading: boolean
   /** An identity save failed: only the user's retry enters. */
@@ -91,7 +90,10 @@ export interface SignupState<P extends CreateTypes = CreateTypes> {
   backupBusy?: boolean
   /** Why the backup the user just made was refused; the picker shows it. */
   backupRefused?: SignupBackupRefusal
-  /** The backup the user just made was refused for anything else: the refusal card shows. */
+  /**
+   * The backup the user just made was refused for anything else: the refusal card shows. On the
+   * passkey-ready card, why the backup the account already has was refused.
+   */
   backupRefusal?: RouteRefusal
 }
 
@@ -127,7 +129,7 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "busyStage"; stage?: SignupState["busyStage"] }
   | { type: "retrying"; on: boolean }
   | { type: "note"; note?: PendingNote }
-  | { type: "pendingRefusal"; refusal?: PasskeyRefusalState }
+  | { type: "pendingRefusal"; refusal?: RouteRefusal }
   | { type: "checkedAt"; at: number }
   | { type: "reading"; on: boolean }
   | { type: "entry"; failed: boolean }
@@ -139,6 +141,8 @@ export type SignupEvent<P extends CreateTypes = CreateTypes> =
   | { type: "backupAdded"; passkey: SignupPasskey }
   | { type: "backupFailed"; error: unknown }
   | { type: "backupRefusal"; refusal: RouteRefusal }
+  /** A backup the account already has was refused: the passkey-ready card shows why. */
+  | { type: "existingBackupRefused"; refusal: RouteRefusal }
   /** `step` is where the screen goes next, so a sheet that stays up never closes between. */
   | { type: "accountDropped"; step?: Step }
 
@@ -277,6 +281,8 @@ export function signupTransition<P extends CreateTypes>(
       return { ...s, step: "backup", backupRefused: e.refusal }
     case "backupRefusal":
       return { ...s, step: "backup", backupRefusal: e.refusal }
+    case "existingBackupRefused":
+      return { ...s, backupRefusal: e.refusal }
     case "backupAdded":
       return { ...s, step: "accountReady", backupPasskey: e.passkey }
     case "backupFailed":
