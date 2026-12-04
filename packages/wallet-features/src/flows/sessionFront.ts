@@ -96,6 +96,7 @@ import {
   NO_VERIFIED,
   savingsLine,
   selectVerifiedRoutes,
+  verifiedCredential,
   verifiedLine,
   type Page,
   type QueryEntry,
@@ -112,6 +113,7 @@ import {
   PaylinkService,
   createTransferEventSource,
   encodePaylinkInline,
+  type HeldCredential,
   type ObsidionWallet,
   type TokenService,
 } from "@obsidion/sdk"
@@ -128,6 +130,7 @@ import { backupChainReads } from "./backupPasskey/backupPasskeyFacts"
 import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
+import { readCredentialOnIssue } from "./verified/verifyFlow"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -420,6 +423,7 @@ interface ReadParts extends RegistrationParts {
   moveCommands: ReturnType<typeof openMoves> | null
   savingsLine: ReadonlyStore<SavingsLine>
   verifiedLine: ReadonlyStore<VerifiedLine | null>
+  credential: QueryEntry<HeldCredential | null> | null
 }
 
 /** The Tasks, named Tasks and parts `sessionFront` builds; the front adds its page's parts. */
@@ -671,6 +675,8 @@ export function sessionFront(
     const settle = settleMoves({ ...movesDeps, refreshBalance: () => scan.refreshBalance() })
     const holding = savingsLine(session, account, balanceStore)
     const verified = verifiedLine(page, account, balanceStore)
+    const credential = verifiedCredential(page, { wallet, account })
+    stops.push(readCredentialOnIssue(credential, session.operations.view))
     const bound = boundRails(ports)
     const rails = {
       recoverable: derived([bound], recoverableRails),
@@ -860,7 +866,7 @@ export function sessionFront(
         ]),
       )
     }
-    return { scan, ports, rails, moves, settle, holding, verified, claim, tasks }
+    return { scan, ports, rails, moves, settle, holding, verified, credential, claim, tasks }
   }
   const work =
     signIn && account && token && contacts && balanceStore
@@ -1208,6 +1214,8 @@ export function sessionFront(
       savingsLine: work?.holding ?? NO_SAVINGS,
       /** The Verified account's balance line; a visitor holds none. */
       verifiedLine: work?.verified ?? NO_VERIFIED,
+      /** The account's zkPassport credential; null for a visitor. */
+      credential: work?.credential ?? null,
       /** What values an upgrade run: the tokens it credits and the Savings share price. */
       upgradePricing: runPricing,
       /** The account's sponsored-transaction allowance; null for a visitor. */

@@ -414,6 +414,8 @@ export const FORWARDED_PROPS: Readonly<Record<string, ForwardedPropSpec>> = {
     "registry_unanchored",
     "passkey_key_mismatch",
     "backup_envelope_failed",
+    // A failed zkPassport request for a credential.
+    "verified_scan_failed",
     "unknown",
     // campaign_reserve_failed (launch-campaign-web, closed set — never free text).
     "taken",

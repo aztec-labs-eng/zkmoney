@@ -137,6 +137,10 @@ export type ErrorCode =
   | "receive.addressUnread"
   /** The printable code's image couldn't be drawn or downloaded, so no file was saved. */
   | "receive.cardUnsaved"
+  /** The user declined the zkPassport request on their phone. */
+  | "verified.scanDeclined"
+  /** The zkPassport request failed, or its proof can't be verified on Aztec. */
+  | "verified.scanFailed"
   /** Neither the share sheet nor a copy took a link, so nothing was shared. */
   | "share.linkUncopied"
   /** A positive amount that rounds to zero at its token's decimals. */
