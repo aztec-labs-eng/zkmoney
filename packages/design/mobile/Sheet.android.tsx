@@ -8,7 +8,7 @@ import {
   size,
 } from "@expo/ui/jetpack-compose/modifiers"
 import { useRef, type ReactNode } from "react"
-import { Animated, StyleSheet } from "react-native"
+import { Animated, StyleSheet, useWindowDimensions } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
 import { useSheetContentHeight } from "./sheetHeight"
@@ -25,6 +25,10 @@ export function Sheet({ children, onClose }: SheetProps) {
   const { color } = usePalette()
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
+  // Yoga lays the content out once before Compose reports the sheet's width. Laid out with no width,
+  // a row's `flex: 1` words, such as a Notice's line, keep the width of one line of them, since Yoga
+  // keeps the flex basis it measured then. A sheet spans the window, up to Material's widest sheet.
+  const width = Math.min(useWindowDimensions().width, SHEET_MAX_WIDTH)
   const scrolled = useRef(new Animated.Value(0)).current
   return (
     <Host style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -52,7 +56,7 @@ export function Sheet({ children, onClose }: SheetProps) {
         )}
         <RNHostView matchContents={{ vertical: true }}>
           <Animated.ScrollView
-            style={{ maxHeight }}
+            style={{ maxHeight, width }}
             keyboardShouldPersistTaps="handled"
             onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
               useNativeDriver: true,
@@ -74,6 +78,9 @@ function Presence({ children }: { children?: ReactNode }) {
 }
 
 Sheet.Presence = Presence
+
+/** Material's widest modal bottom sheet, `BottomSheetDefaults.SheetMaxWidth`, which @expo/ui keeps. */
+const SHEET_MAX_WIDTH = 640
 
 /** Material's room above its drag handle, kept so the handle sits where Material puts it. */
 const HANDLE_ABOVE = 22

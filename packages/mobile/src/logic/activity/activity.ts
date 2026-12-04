@@ -1,5 +1,6 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
@@ -82,8 +83,14 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
   return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
 }
 
-/** The figure without its sign, as a detail sheet shows it and as the web shares a link's. */
+/** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
+
+/**
+ * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
+ * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04).
+ */
+export const signedFigure = (item: ActivityItem): string => signed(item.amount, item.direction)
 
 export interface RowView {
   counterparty: string
@@ -116,7 +123,8 @@ const registered: Badge = { label: copy.registration, tone: "paid" }
 
 /** What an item's row shows: the redesign's activity row, in the web wallet's words. */
 export function rowView(item: ActivityItem): RowView {
-  const { title: counterparty, amount } = item
+  const counterparty = item.title
+  const amount = signedFigure(item)
   const view = ((): Omit<RowView, "mark"> => {
     switch (item.kind) {
       case "transfer":

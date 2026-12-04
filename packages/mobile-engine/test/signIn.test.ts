@@ -120,6 +120,7 @@ describe("signIn with a backup passkey added on the web", () => {
       pubkeyHex: backup.pubkey,
       passkeys: [root.pubkey, backup.pubkey],
       tag: "ada",
+      backup: true,
       name: expect.any(Function),
     })
   })
@@ -129,6 +130,7 @@ describe("signIn with a backup passkey added on the web", () => {
     const account = await backedUpAccountOf(root, passkey())
     const found = await signIn(chain(account), root.assert())
     expect(found).toMatchObject({ address: account.l2Address, pubkeyHex: root.pubkey })
+    expect(found.backup).toBeUndefined()
   })
 
   it("refuses a backup whose PRF does not open its envelope", async () => {

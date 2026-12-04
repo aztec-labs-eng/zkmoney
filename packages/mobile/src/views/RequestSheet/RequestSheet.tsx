@@ -15,6 +15,7 @@ import {
   size,
   space,
 } from "@obsidion/mobile-ds"
+import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
@@ -115,7 +116,7 @@ export function RequestSheet({
       ? "sent"
       : "idle"
   const rows: DetailItem[] = [
-    [requestCopy.rows.amount, line.amount],
+    [requestCopy.rows.amount, bubbleFigure(line)],
     ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
     [requestCopy.rows.date, `${line.day}, ${line.time}`],
     [requestCopy.rows.status, requestCopy.status.pending],
