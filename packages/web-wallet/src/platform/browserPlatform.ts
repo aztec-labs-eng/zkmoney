@@ -47,6 +47,7 @@ import { opfsBackend } from "./storage/walletStorage"
 /** Whether the tab is shown: the page's polls pause while it is not. */
 export const documentVisible: ReadonlyStore<boolean> = {
   get: () => document.visibilityState === "visible",
+  // eslint-disable-next-line local/listener-set -- ZKM-2317
   subscribe(listener) {
     document.addEventListener("visibilitychange", listener)
     return () => document.removeEventListener("visibilitychange", listener)

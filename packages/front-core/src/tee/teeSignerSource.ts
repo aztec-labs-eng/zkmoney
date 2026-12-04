@@ -96,6 +96,7 @@ export function createOxideTeeSignerSource(options: OxideTeeSignerSourceOptions)
       const resolvedEnclaveUrl = transformEnclaveUrl ? transformEnclaveUrl(enclaveUrl) : enclaveUrl
       return await connect(resolvedEnclaveUrl, portal as Hex)
     },
+    // eslint-disable-next-line local/listener-set -- ZKM-2317
     subscribe(onChange) {
       const client = getTuple ? undefined : oxideClient()
       if (!client) return () => {}
