@@ -9,6 +9,7 @@ import {
   isTicketSignupCreating,
   loadedRegistrations,
   loadTicketSignupAttempt,
+  pastUserClaimLink,
   peekClaimStash,
   peekTicketSignup,
   type Page,
@@ -163,9 +164,9 @@ export function unfundedRegistration(
 }
 
 /** The link pays the registration's deposit, with the tip its review committed: Home's claim of it
- *  burns that slice to the deposit address. */
+ *  burns that slice to the deposit address. The past-user check's link marks the terms. */
 export function bindLinkDeposit(
-  session: Pick<Session, "registrations">,
+  session: Pick<Session, "registrations"> & { page: Pick<Page, "platform"> },
   record: Pick<PendingRegistrationRecord, "sipaAddress" | "terms">,
   link: { fragment: string; amount?: bigint; senderTag?: string },
   proverTip: bigint,
@@ -177,6 +178,9 @@ export function bindLinkDeposit(
     paylinkFunded: true,
     paylinkDeposit: true,
     paylinkId: linkIdentity(link.fragment),
+    ...(pastUserClaimLink(session.page.platform.storage.tabStash, link.fragment)
+      ? { paylinkPastUser: true }
+      : {}),
     ...(link.amount !== undefined ? { paylinkAmount: link.amount.toString() } : {}),
     ...(link.senderTag ? { paylinkSender: link.senderTag } : {}),
     proverTip: proverTip.toString(),

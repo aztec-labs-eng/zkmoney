@@ -1,9 +1,12 @@
 import type { Hex } from "viem"
 import {
+  AccountServiceClient,
   accountServiceFor,
   collectOnboardingKeys,
   memoryStore,
+  offerClaimLink,
   readStash,
+  type Claims,
   type KeyedSession,
   type PageIdentityConfig,
   type PlatformL1Wallet,
@@ -20,6 +23,7 @@ import {
 } from "../../registration/pastUser"
 import {
   claimPastUser,
+  pastUserLink,
   type PastUserClaimDeps,
   type PastUserListing,
   type PastUserProof,
@@ -49,6 +53,7 @@ export function createPastUser(
   config: Pick<PageIdentityConfig, "accountServiceUrl" | "accountServiceTestMode">,
   now: () => number,
   l1Wallet: Pick<PlatformL1Wallet, "isRejection">,
+  claims: Pick<Claims, "request">,
 ): PastUser {
   const state = memoryStore({
     check: undefined as (PastUserState & { owner?: string }) | undefined,
@@ -60,12 +65,19 @@ export function createPastUser(
     state.set({ ...state.get(), ...next })
   // Without tab storage the page keeps the check.
   const tryStash = (write: () => void) => bestEffortSync("storage.unavailable", write, undefined)
-  /** `owner`'s check as the tab remembers it: only a passed one survives a reload. */
+  /**
+   * `owner`'s check as the tab remembers it: only a passed one survives a reload. A proof spent
+   * before any tag took it earned only its paylink.
+   */
   const recall = (owner: string | undefined): PastUserState => {
-    const saved = owner
-      ? readStash<PastUserState>(stash, checkKey(owner), JSON.parse)
-      : state.get().verified
-    return saved && (!owner || (saved as PastUserState).step === "confirmed")
+    if (!owner) {
+      const verified = state.get().verified
+      if (!verified) return { step: "connect" }
+      const linked = verified.spent && verified.tag === undefined
+      return { step: linked ? "linked" : "confirmed", account: verified.account }
+    }
+    const saved = readStash<PastUserState>(stash, checkKey(owner), JSON.parse)
+    return saved?.step === "confirmed"
       ? { step: "confirmed", account: saved.account }
       : { step: "connect" }
   }
@@ -100,21 +112,56 @@ export function createPastUser(
       try {
         const signature = await sign(account)
         dispatch(owner, { type: "signed" })
-        let listed: boolean
         if (obsidionAccount) {
           const keys = await collectOnboardingKeys({ auth }, obsidionAccount)
-          listed = await claimPastUser(signature, {
+          const claimed = await claimPastUser(signature, {
             keys,
             accountService: accountServiceFor(config, keys, now),
             prove: prover.prove,
           })
+          // Home's claim review opens on the link, unless another link waits there already.
+          if (claimed.listed && claimed.fragment && offerClaimLink(stash, claimed.fragment))
+            claims.request(claimed.fragment)
+          dispatch(
+            owner,
+            !claimed.listed
+              ? { type: "ended", step: "not_found" }
+              : claimed.spent
+              ? { type: "ended", step: "linked" }
+              : { type: "confirmed" },
+          )
         } else {
-          const proven = await prover.proveForGrant(signature)
-          if (proven.listed)
-            setVerified({ account, proof: proven.proof, publicInputs: proven.publicInputs })
-          listed = proven.listed
+          const accountService = new AccountServiceClient(config.accountServiceUrl, {
+            readOnly: true,
+          })
+          // The paylink is read with the plain signature while the tag's proof is made. A signer
+          // off the list ends as not found even when the proof fails.
+          const read = pastUserLink(accountService, signature)
+          const proven = await prover.proveForGrant(signature).catch(async (err: unknown) => {
+            if (!(await read).listed) return { listed: false as const }
+            throw err
+          })
+          const linked = await read
+          if (!proven.listed || !linked.listed)
+            dispatch(owner, { type: "ended", step: "not_found" })
+          else {
+            const { proof, publicInputs } = proven
+            const { fragment, spent, linkUnread } = linked
+            if (linkUnread) dispatch(owner, { type: "failed", error: "pastUser.unchecked" })
+            // A proof spent before earns no free tag: only the paylink, when the address holds one.
+            else if (spent && !fragment) dispatch(owner, { type: "ended", step: "claimed" })
+            else {
+              setVerified({
+                account,
+                proof,
+                publicInputs,
+                ...(fragment ? { fragment } : {}),
+                ...(spent ? { spent } : {}),
+              })
+              dispatch(owner, spent ? { type: "ended", step: "linked" } : { type: "confirmed" })
+            }
+          }
         }
-        dispatch(owner, listed ? { type: "confirmed" } : { type: "ended", step: "not_found" })
       } catch (err) {
         if (err instanceof WalletError && err.code === "pastUser.alreadyUsed")
           dispatch(owner, { type: "ended", step: "claimed" })
@@ -132,10 +179,21 @@ export function createPastUser(
       if (!state.get().running && current(owner).step !== "confirmed")
         dispatch(owner, { type: "reset" })
     },
-    /** A grant refused the owner-less proof as spent: the check ends as claimed and says so. */
+    /**
+     * A grant refused the owner-less proof as spent: the check ends on its paylink, which still pays
+     * the signup's deposit, or as claimed without one.
+     */
     claimedAtGrant() {
-      setVerified(undefined)
-      dispatch(undefined, { type: "ended", step: "claimed" })
+      const verified = state.get().verified
+      if (verified?.fragment) {
+        // No tag holds the proof's grant now, so the pass earns only the paylink.
+        const { tag, ...kept } = verified
+        setVerified({ ...kept, spent: true })
+        dispatch(undefined, { type: "ended", step: "linked" })
+      } else {
+        setVerified(undefined)
+        dispatch(undefined, { type: "ended", step: "claimed" })
+      }
       patch({ open: true })
     },
   }

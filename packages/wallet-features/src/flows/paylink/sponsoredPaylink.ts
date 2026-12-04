@@ -2033,6 +2033,7 @@ export async function viewLink(
           ...link,
           status: "unclaimed",
           amount: formatUnits(resolved.note.amount, decimals),
+          baseUnits: resolved.note.amount,
           tokenAddress: resolved.note.tokenAddress.toString(),
           claimableFrom: resolved.note.claimableFrom,
           claimableUntil: resolved.note.claimableUntil,

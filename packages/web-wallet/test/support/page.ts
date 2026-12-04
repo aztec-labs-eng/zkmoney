@@ -275,6 +275,7 @@ export function testPage(
   const theme = pageTheme({ dataset: {} })
   const chain = testPageChain(config, { query, database: testCore().database, now }, primed)
   const leaving = memoryStore<Leaving>("no")
+  const claims = createClaims()
   const page: Page = {
     ...testCore(),
     config,
@@ -316,8 +317,9 @@ export function testPage(
       config,
       now,
       { isRejection: isWalletRejection },
+      claims,
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(webStorage),
     prover: createProver({ now: () => Date.now() }),

@@ -136,6 +136,20 @@ export function VerifyPastUserModal(props: {
     )
   }
 
+  if (state.step === "linked") {
+    return (
+      <Result
+        label={copy.linked.title}
+        art={<img className="ww-verify__badge" src={badgeArt} alt="" />}
+        body={copy.linked.body}
+        onClose={close}
+        closeButton
+      >
+        <PrimaryGradientButton title={copy.close} testId="past-user-linked" onClick={close} />
+      </Result>
+    )
+  }
+
   if (state.step === "claimed") {
     return (
       <Result

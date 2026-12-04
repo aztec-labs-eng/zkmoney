@@ -388,6 +388,7 @@ export function openPage(
   // The page's own node client, for reads a view starts before or without the wallet.
   let node: AztecNode | undefined
   const pageNode = () => (node ??= createNode(config.nodeUrl, config.nodeApiKey))
+  const claims = createClaims()
   const page: Page = {
     ...engine,
     config,
@@ -410,8 +411,9 @@ export function openPage(
       config,
       now,
       platform.l1Wallet,
+      claims,
     ),
-    claims: createClaims(),
+    claims,
     verifyTag: (tag) => verifyTag(page, tag),
     rollup: rollupMigrationStores(platform.storage.account),
     walletPrompt: createWalletPrompt(),
