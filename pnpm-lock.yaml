@@ -143,7 +143,7 @@ importers:
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/end-to-end':
         specifier: 6.0.0-nightly.20260924
-        version: 6.0.0-nightly.20260924(@swc/helpers@0.5.23)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(utf-8-validate@5.0.10)(webpack@5.113.0(esbuild@0.28.2))
+        version: 6.0.0-nightly.20260924(@swc/helpers@0.5.23)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(utf-8-validate@5.0.10)(webpack@5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2))
       '@aztec-labs/ethereum':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -1409,6 +1409,9 @@ importers:
       '@xmtp/content-type-primitives':
         specifier: ^2.0.2
         version: 2.0.3
+      '@zkpassport/aztec':
+        specifier: 0.1.0-beta.2
+        version: 0.1.0-beta.2(@aztec-labs/aztec.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@aztec-labs/stdlib@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
@@ -2341,7 +2344,7 @@ importers:
         version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
       jest-extended:
         specifier: ^6.0.0
-        version: 6.0.0(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
+        version: 6.0.0(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -7688,6 +7691,12 @@ packages:
   '@zk-kit/utils@1.3.0':
     resolution: {integrity: sha512-Gqsq5KLDf2WPuZSsNc2KZy25XeK5d5UV9hwLaPEM5wq+GD2qCi1ZBFzNs0OptiJ9GRGtP2J/xptrszWri+pRqQ==}
 
+  '@zkpassport/aztec@0.1.0-beta.2':
+    resolution: {integrity: sha512-FqoqdXaxd3bNmKaqkDl4rOWFuBgDRVXZ8VLznhkFaB5+DukGVobhFENrwN0gAYFdyLRSd4PTgjEUO6mbr+5Nvw==}
+    peerDependencies:
+      '@aztec-labs/aztec.js': 6.0.x
+      '@aztec-labs/stdlib': 6.0.x
+
   '@zkpassport/poseidon2@0.6.2':
     resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
 
@@ -7699,6 +7708,9 @@ packages:
 
   '@zkpassport/utils@0.42.0':
     resolution: {integrity: sha512-9xL1GDQybzWVxXH7dp31OocdY36lpEZTZdovmTc+Gw1JL/ooN+cwoqXtSX8JM923TzQBsnuumUx7s/2Biq0iew==}
+
+  '@zkpassport/utils@0.42.0-beta.0':
+    resolution: {integrity: sha512-bmBsR96bAZ6h5bSG23h1fx7trteTD1zDMtj9ICoEjd6UXUDyEva7jPXDA7zYjPKo4X2sSmXkYMXsaIyCpsp1mQ==}
 
   '@zkpassport/utils@0.43.0-beta.0':
     resolution: {integrity: sha512-pnj4UQ5zZh99SCCYb7vhjaWiSTYm/DolYMWZrl6FbKtNrwo0nepTtEih429srsth2z4f5kn7BrmvZUWMRoPX0g==}
@@ -14201,13 +14213,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/archiver@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/archiver@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/l1-artifacts': 6.0.0
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -14318,31 +14330,31 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/aztec-node@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/aztec-node@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/node-keystore': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/validator-ha-signer': 6.0.0(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/world-state': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       koa: 2.16.4
@@ -14464,35 +14476,35 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/aztec@6.0.0(patch_hash=jxi4vapylpdxvb4k55opswmlra)(@aztec-foundation/l1-artifacts@6.0.0)(@aztec-labs/bb-prover@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(@aztec-labs/noir-test-contracts.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/aztec@6.0.0(patch_hash=jxi4vapylpdxvb4k55opswmlra)(@aztec-foundation/l1-artifacts@6.0.0)(@aztec-labs/bb-prover@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(@aztec-labs/noir-test-contracts.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bot': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/builder': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/cli': 6.0.0(v5tyepyyhzwlpggos6nlj5ksm4)
+      '@aztec-labs/cli': 6.0.0(5uz6d7ycnmwo5j3ko7v4kf6asy)
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/entrypoints': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/noir-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-protocol-circuits-types': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/pxe': 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/txe': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/txe': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/validator-ha-signer': 6.0.0(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/wallets': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/world-state': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -14524,27 +14536,27 @@ snapshots:
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bot': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/builder': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/cli': 6.0.0(v5tyepyyhzwlpggos6nlj5ksm4)
+      '@aztec-labs/cli': 6.0.0(wp6hr5ijxx6jyihydi2op5w72i)
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/entrypoints': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/noir-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-protocol-circuits-types': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/pxe': 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -14674,11 +14686,11 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/cli@6.0.0(v5tyepyyhzwlpggos6nlj5ksm4)':
+  '@aztec-labs/cli@6.0.0(5uz6d7ycnmwo5j3ko7v4kf6asy)':
     dependencies:
       '@aztec-foundation/l1-artifacts': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/constants': 6.0.0
@@ -14688,7 +14700,7 @@ snapshots:
       '@aztec-labs/noir-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-protocol-circuits-types': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-test-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/wallets': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -14820,7 +14832,7 @@ snapshots:
       get-port: 7.2.0
       glob: 10.5.0
       jest: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
-      jest-extended: 6.0.0(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
+      jest-extended: 6.0.0(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
       jest-mock-extended: 4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
       koa: 2.16.4
       koa-static: 5.0.0
@@ -14857,23 +14869,23 @@ snapshots:
       - utf-8-validate
       - webpack
 
-  '@aztec-labs/end-to-end@6.0.0-nightly.20260924(@swc/helpers@0.5.23)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(utf-8-validate@5.0.10)(webpack@5.113.0(esbuild@0.28.2))':
+  '@aztec-labs/end-to-end@6.0.0-nightly.20260924(@swc/helpers@0.5.23)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(utf-8-validate@5.0.10)(webpack@5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2))':
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-foundation/l1-artifacts': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec': 6.0.0(patch_hash=jxi4vapylpdxvb4k55opswmlra)(@aztec-foundation/l1-artifacts@6.0.0)(@aztec-labs/bb-prover@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(@aztec-labs/noir-test-contracts.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec': 6.0.0(patch_hash=jxi4vapylpdxvb4k55opswmlra)(@aztec-foundation/l1-artifacts@6.0.0)(@aztec-labs/bb-prover@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3))(@aztec-labs/noir-test-contracts.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/bot': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/cli': 6.0.0(v5tyepyyhzwlpggos6nlj5ksm4)
+      '@aztec-labs/cli': 6.0.0(5uz6d7ycnmwo5j3ko7v4kf6asy)
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/entrypoints': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -14881,18 +14893,18 @@ snapshots:
       '@aztec-labs/noir-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-protocol-circuits-types': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/noir-test-contracts.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/prover-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/pxe': 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/standard-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/validator-ha-signer': 6.0.0(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/wallet-sdk': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/wallets': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -14913,9 +14925,9 @@ snapshots:
       fs-extra: 11.4.1
       get-port: 7.2.0
       glob: 10.5.0
-      jest: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
-      jest-extended: 6.0.0(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
-      jest-mock-extended: 4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
+      jest: 30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      jest-extended: 6.0.0(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)
+      jest-mock-extended: 4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)
       koa: 2.16.4
       koa-static: 5.0.0
       lodash.chunk: 4.2.0
@@ -14928,7 +14940,7 @@ snapshots:
       snappy: 7.2.2
       stream-browserify: 3.0.0
       string-argv: 0.3.2
-      ts-loader: 9.6.2(typescript@5.7.3)(webpack@5.113.0(esbuild@0.28.2))
+      ts-loader: 9.6.2(typescript@5.7.3)(webpack@5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2))
       ts-node: 10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)
       tslib: 2.8.1
       typescript: 5.7.3
@@ -15025,14 +15037,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/epoch-cache@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/epoch-cache@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       dotenv: 16.6.1
       get-port: 7.2.0
-      jest-mock-extended: 4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)
+      jest-mock-extended: 4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)
       tslib: 2.8.1
       viem: 2.57.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       zod: 4.4.3
@@ -15202,15 +15214,15 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/node-lib@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/node-lib@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/world-state': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -15367,11 +15379,11 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/p2p@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/p2p@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -15552,23 +15564,23 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/prover-node@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/prover-node@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
       '@aztec-foundation/l1-artifacts': 6.0.0
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/node-keystore': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/node-lib': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/noir-protocol-circuits-types': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/protocol-contracts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/sequencer-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
@@ -15692,24 +15704,24 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/sequencer-client@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/sequencer-client@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/l1-artifacts': 6.0.0
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/node-keystore': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/validator-client': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/validator-ha-signer': 6.0.0(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       lodash.chunk: 4.2.0
       tslib: 2.8.1
@@ -15800,9 +15812,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/slasher@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/slasher@6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/kv-store': 6.0.0(patch_hash=ud5hv65twfrg6enwfedphclafq)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -15972,12 +15984,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec-labs/txe@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec-labs/txe@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/foundation': 6.0.0
@@ -16007,8 +16019,8 @@ snapshots:
     dependencies:
       '@aztec-foundation/bb.js': 6.0.0
       '@aztec-labs/accounts': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/aztec-node': 6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/bb-prover': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/constants': 6.0.0
       '@aztec-labs/foundation': 6.0.0
@@ -16104,20 +16116,20 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec-labs/validator-client@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
+  '@aztec-labs/validator-client@6.0.0(@jest/globals@30.4.1)(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)':
     dependencies:
-      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/archiver': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/blob-lib': 6.0.0
       '@aztec-labs/constants': 6.0.0
-      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/epoch-cache': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/ethereum': 6.0.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/foundation': 6.0.0
       '@aztec-labs/node-keystore': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/p2p': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/prover-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/simulator': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
-      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/slasher': 6.0.0(@jest/globals@30.4.1)(bufferutil@4.1.0)(encoding@0.1.14)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/telemetry-client': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/validator-ha-signer': 6.0.0(@types/pg@8.20.0)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -17739,6 +17751,42 @@ snapshots:
       - ts-node
 
   '@jest/core@30.4.2(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))':
+    dependencies:
+      '@jest/console': 30.4.1
+      '@jest/pattern': 30.4.0
+      '@jest/reporters': 30.4.1
+      '@jest/test-result': 30.4.1
+      '@jest/transform': 30.4.1
+      '@jest/types': 30.4.1
+      '@types/node': 22.19.20
+      ansi-escapes: 4.3.2
+      chalk: 4.1.2
+      ci-info: 4.4.0
+      exit-x: 0.2.2
+      fast-json-stable-stringify: 2.1.0
+      graceful-fs: 4.2.11
+      jest-changed-files: 30.4.1
+      jest-config: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      jest-haste-map: 30.4.1
+      jest-message-util: 30.4.1
+      jest-regex-util: 30.4.0
+      jest-resolve: 30.4.1
+      jest-resolve-dependencies: 30.4.2
+      jest-runner: 30.4.2
+      jest-runtime: 30.4.2
+      jest-snapshot: 30.4.1
+      jest-util: 30.4.1
+      jest-validate: 30.4.1
+      jest-watcher: 30.4.1
+      pretty-format: 30.4.1
+      slash: 3.0.0
+    transitivePeerDependencies:
+      - babel-plugin-macros
+      - esbuild-register
+      - supports-color
+      - ts-node
+
+  '@jest/core@30.4.2(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))':
     dependencies:
       '@jest/console': 30.4.1
       '@jest/pattern': 30.4.0
@@ -21192,7 +21240,7 @@ snapshots:
       obug: 2.2.1
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@18.19.130)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@18.19.130)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))
+      vitest: 4.1.12(@edge-runtime/vm@3.2.0)(@opentelemetry/api@1.9.1)(@types/node@22.19.20)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(vite@8.3.7(@types/node@22.19.20)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.22.4))
 
   '@vitest/expect@3.2.4':
     dependencies:
@@ -22054,6 +22102,12 @@ snapshots:
     dependencies:
       buffer: 6.0.3
 
+  '@zkpassport/aztec@0.1.0-beta.2(@aztec-labs/aztec.js@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))(@aztec-labs/stdlib@6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10))':
+    dependencies:
+      '@aztec-labs/aztec.js': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/stdlib': 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@zkpassport/utils': 0.42.0-beta.0
+
   '@zkpassport/poseidon2@0.6.2': {}
 
   '@zkpassport/registry@0.17.0':
@@ -22090,6 +22144,28 @@ snapshots:
       - zod
 
   '@zkpassport/utils@0.42.0':
+    dependencies:
+      '@lapo/asn1js': 2.1.3
+      '@noble/ciphers': 1.3.0
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      '@noble/secp256k1': 2.3.0
+      '@peculiar/asn1-cms': 2.11.1
+      '@peculiar/asn1-ecc': 2.11.1
+      '@peculiar/asn1-rsa': 2.11.1
+      '@peculiar/asn1-schema': 2.11.1
+      '@peculiar/asn1-x509': 2.11.1
+      '@peculiar/x509': 1.14.3
+      '@taceo/oprf-client': 0.9.2
+      '@taceo/oprf-core': 0.4.2
+      '@zk-kit/utils': 1.3.0
+      '@zkpassport/poseidon2': 0.6.2
+      date-fns: 4.4.0
+      fflate: 0.8.3
+      i18n-iso-countries: 7.14.0
+      tslib: 2.8.1
+
+  '@zkpassport/utils@0.42.0-beta.0':
     dependencies:
       '@lapo/asn1js': 2.1.3
       '@noble/ciphers': 1.3.0
@@ -24445,7 +24521,7 @@ snapshots:
     dependencies:
       ws: 8.20.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
-  isows@1.0.7(ws@8.21.0):
+  isows@1.0.7(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
     dependencies:
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
@@ -24660,6 +24736,25 @@ snapshots:
       - supports-color
       - ts-node
 
+  jest-cli@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)):
+    dependencies:
+      '@jest/core': 30.4.2(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      '@jest/test-result': 30.4.1
+      '@jest/types': 30.4.1
+      chalk: 4.1.2
+      exit-x: 0.2.2
+      import-local: 3.2.0
+      jest-config: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      jest-util: 30.4.1
+      jest-validate: 30.4.1
+      yargs: 17.7.2
+    transitivePeerDependencies:
+      - '@types/node'
+      - babel-plugin-macros
+      - esbuild-register
+      - supports-color
+      - ts-node
+
   jest-config@30.4.2(@types/node@18.19.130)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@18.19.130)(typescript@5.7.3)):
     dependencies:
       '@babel/core': 7.29.7
@@ -24795,12 +24890,19 @@ snapshots:
       jest-util: 30.4.1
       jest-validate: 30.4.1
 
-  jest-extended@6.0.0(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3):
+  jest-extended@6.0.0(jest@30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3):
     dependencies:
       jest-diff: 29.7.0
       typescript: 5.7.3
     optionalDependencies:
       jest: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+
+  jest-extended@6.0.0(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3):
+    dependencies:
+      jest-diff: 29.7.0
+      typescript: 5.7.3
+    optionalDependencies:
+      jest: 30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
 
   jest-get-type@29.6.3: {}
 
@@ -24860,10 +24962,10 @@ snapshots:
       ts-essentials: 10.2.1(typescript@5.7.3)
       typescript: 5.7.3
 
-  jest-mock-extended@4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)))(typescript@5.7.3):
+  jest-mock-extended@4.0.1(@jest/globals@30.4.1)(jest@30.4.2(@types/node@22.19.20))(typescript@5.7.3):
     dependencies:
       '@jest/globals': 30.4.1
-      jest: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      jest: 30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
       lodash.isequal: 4.5.0
       ts-essentials: 10.2.1(typescript@5.7.3)
       typescript: 5.7.3
@@ -25065,6 +25167,19 @@ snapshots:
       '@jest/types': 30.4.1
       import-local: 3.2.0
       jest-cli: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.2))(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+    transitivePeerDependencies:
+      - '@types/node'
+      - babel-plugin-macros
+      - esbuild-register
+      - supports-color
+      - ts-node
+
+  jest@30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3)):
+    dependencies:
+      '@jest/core': 30.4.2(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
+      '@jest/types': 30.4.1
+      import-local: 3.2.0
+      jest-cli: 30.4.2(@types/node@22.19.20)(ts-node@10.9.2(@swc/core@1.15.40(@swc/helpers@0.5.23))(@types/node@22.19.20)(typescript@5.7.3))
     transitivePeerDependencies:
       - '@types/node'
       - babel-plugin-macros
@@ -25821,15 +25936,6 @@ snapshots:
       esbuild: 0.28.2
       lightningcss: 1.33.0
     optional: true
-
-  minimizer-webpack-plugin@5.14.1(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2)):
-    dependencies:
-      jest-worker: 27.5.1
-      schema-utils: 4.8.5(webpack@5.113.0(esbuild@0.28.2))
-      terser: 5.51.4
-      webpack: 5.113.0(esbuild@0.28.2)
-    optionalDependencies:
-      esbuild: 0.28.2
 
   minipass-collect@1.0.2:
     dependencies:
@@ -27126,15 +27232,6 @@ snapshots:
       webpack: 5.113.0(esbuild@0.28.2)(lightningcss@1.33.0)
     optional: true
 
-  schema-utils@4.8.5(webpack@5.113.0(esbuild@0.28.2)):
-    dependencies:
-      '@types/json-schema': 7.0.15
-      ajv: 8.20.0
-      ajv-formats: 3.0.1(ajv@8.20.0)
-      ajv-keywords: 5.1.0(ajv@8.20.0)
-    optionalDependencies:
-      webpack: 5.113.0(esbuild@0.28.2)
-
   scrypt-js@3.0.1: {}
 
   secp256k1@5.0.1:
@@ -27685,14 +27782,6 @@ snapshots:
       typescript: 5.7.3
       webpack: 5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2)
 
-  ts-loader@9.6.2(typescript@5.7.3)(webpack@5.113.0(esbuild@0.28.2)):
-    dependencies:
-      chalk: 4.1.2
-      picomatch: 4.0.7
-      source-map: 0.7.6
-      typescript: 5.7.3
-      webpack: 5.113.0(esbuild@0.28.2)
-
   ts-morph@12.0.0:
     dependencies:
       '@ts-morph/common': 0.11.1
@@ -28091,7 +28180,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@4.4.3)
-      isows: 1.0.7(ws@8.21.0)
+      isows: 1.0.7(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.14.45(typescript@5.7.3)(zod@4.4.3)
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -28108,7 +28197,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@4.4.3)
-      isows: 1.0.7(ws@8.21.0)
+      isows: 1.0.7(ws@8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.14.45(typescript@5.7.3)(zod@4.4.3)
       ws: 8.21.0(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -28504,42 +28593,6 @@ snapshots:
       mime-db: 1.54.0
       minimizer-webpack-plugin: 5.14.1(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2)(webpack@5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2))
       schema-utils: 4.8.5(webpack@5.113.0(@swc/core@1.15.40(@swc/helpers@0.5.23))(esbuild@0.28.2))
-      tapable: 2.3.4
-      watchpack: 2.6.4
-      webpack-sources: 3.7.1
-    transitivePeerDependencies:
-      - '@minify-html/node'
-      - '@napi-rs/image'
-      - '@swc/core'
-      - '@swc/css'
-      - '@swc/html'
-      - clean-css
-      - cssnano
-      - csso
-      - esbuild
-      - html-minifier-terser
-      - imagemin
-      - lightningcss
-      - postcss
-      - sharp
-      - svgo
-      - uglify-js
-
-  webpack@5.113.0(esbuild@0.28.2):
-    dependencies:
-      '@types/estree': 1.0.9
-      '@types/json-schema': 7.0.15
-      '@webassemblyjs/ast': 1.14.1
-      '@webassemblyjs/wasm-edit': 1.14.1
-      '@webassemblyjs/wasm-parser': 1.14.1
-      browserslist: 4.29.6
-      chrome-trace-event: 1.0.4
-      enhanced-resolve: 5.27.0
-      events: 3.3.0
-      graceful-fs: 4.2.11
-      mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.14.1(esbuild@0.28.2)(webpack@5.113.0(esbuild@0.28.2))
-      schema-utils: 4.8.5(webpack@5.113.0(esbuild@0.28.2))
       tapable: 2.3.4
       watchpack: 2.6.4
       webpack-sources: 3.7.1

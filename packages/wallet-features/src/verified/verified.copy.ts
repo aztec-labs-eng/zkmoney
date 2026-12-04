@@ -4,4 +4,6 @@ export default {
     name: "zk.money",
     purpose: "Verify your ID to use your Verified account",
   },
+  /** The `issue` Operation's line, after its verb ("Verifying"). */
+  summary: "your ID",
 } as const

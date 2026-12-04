@@ -6,12 +6,8 @@
  */
 import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  memoryStore,
-  type CredentialProof,
-  type PhoneStage,
-  type PlatformZkPassport,
-} from "@obsidion/front-core"
+import { memoryStore, type PhoneStage, type PlatformZkPassport } from "@obsidion/front-core"
+import type { CredentialProof } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/verified/verified.copy"
 import type { IDCredentialValue } from "@zkpassport/sdk"
 import { bytesToHex, hexToBytes, type Hex } from "viem"
