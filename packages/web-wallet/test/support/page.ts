@@ -272,7 +272,6 @@ export function testPage(
     chain,
     demo: testDemo(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
-    liveProfilePortal: async () => config.oxideProfile.portal,
     auth: pageAuth,
     visible,
     pace,
@@ -293,6 +292,7 @@ export function testPage(
     activeSince: memoryStore(performance.timeOrigin),
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(

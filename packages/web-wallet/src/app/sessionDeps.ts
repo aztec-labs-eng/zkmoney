@@ -156,7 +156,6 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   /** The resolved config ContractService was built from. */
   config: WebWalletConfig
   chain: PageChain
-  liveProfilePortal: WebBootConfig["liveProfilePortal"]
   auth: WebAlphaAuthService
   /** Loaded once the wallet database opens (`ActiveTabGate`, the demo seed). */
   device: Device
@@ -167,6 +166,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   signup: SignupStash
   /** Home's deposit sheet is asked for: the page's overlay waits on it until the sheet mounts. */
   depositSheet: Store<boolean>
+  /** Later was chosen on the Reload prompt: no screen shows it again until the page reloads. */
+  reloadLater: Store<boolean>
   /** What a sign-in takes of the session it starts in. */
   signInDeps: typeof signInDeps
   /** What this build hands a signup on a page that no platform member answers. */
@@ -310,7 +311,11 @@ export function openPage(
     }),
     ...(demoNow && { now: demoNow }),
   }
-  const engine = openEnginePage(platform, { ...config, contractServiceOptions }, primed)
+  const engine = openEnginePage(
+    platform,
+    { ...config, contractServiceOptions, liveProfilePortal },
+    primed,
+  )
   const { database, prover, query, now, contractService } = engine
   bindTestDatabase(database)
   const core = {
@@ -347,11 +352,11 @@ export function openPage(
     ...engine,
     config,
     chain,
-    liveProfilePortal,
     ...core,
     auth,
     signup: createSignupStash(tabStash),
     depositSheet: memoryStore(false),
+    reloadLater: memoryStore(false),
     signInDeps,
     signupFront,
     pastUser: createPastUser(
