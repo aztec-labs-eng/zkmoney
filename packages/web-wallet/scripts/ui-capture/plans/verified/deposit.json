@@ -1,0 +1,134 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty&credentialFixture=none",
+  "ready": {
+    "testId": "credential-row"
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "home-no-credential.png",
+      "state": "Verified home with no credential: no Deposit funds action"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded&credentialFixture=renew"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "screenshot",
+      "file": "home-renew.png",
+      "state": "Verified home with a credential that ends tomorrow: no Deposit funds action"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "screenshot",
+      "file": "home-valid.png",
+      "state": "Verified home with a valid credential: Deposit funds"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=ready&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit funds",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-verified-limit"
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-ready.png",
+      "state": "Deposit sheet with a ready address: its limit and deadline"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=publishing&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit funds",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-coin-spin"
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-publishing.png",
+      "state": "Deposit sheet while the address is being published"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=authorizing&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit funds",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-coin-spin"
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-authorizing.png",
+      "state": "Deposit sheet while the address is being authorized"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=shown&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "credential-row"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Deposit funds",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "testId": "deposit-coin-spin"
+    },
+    {
+      "action": "screenshot",
+      "file": "sheet-shown.png",
+      "state": "Deposit sheet when the only address was handed out already: it is not offered again"
+    }
+  ],
+  "finalScreenshot": false
+}

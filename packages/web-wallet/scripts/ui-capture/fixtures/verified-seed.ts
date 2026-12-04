@@ -16,6 +16,7 @@ import {
   type SIPASweep,
   type VerifiedReadiness,
 } from "@obsidion/front-core"
+import { sipaPoolDeployment } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import {
   DEMO_COMPLETE_ADDRESS,
   DEMO_L2_ADDRESS,
@@ -95,8 +96,11 @@ interface Fixture {
   held: bigint
   /** Deposits to the verified table's addresses, newest last. */
   deposits: readonly Deposit[]
-  /** One more address that no deposit reached, `readiness` along its way and `deadline` ms away. */
-  address?: { readiness: Readiness | undefined; deadline: number }
+  /**
+   * One more address that no deposit reached, `readiness` along its way and `deadline` ms away,
+   * and `shown` once a view handed it out.
+   */
+  address?: { readiness: Readiness | undefined; deadline: number; shown?: true }
 }
 
 const FIXTURES = {
@@ -108,6 +112,11 @@ const FIXTURES = {
   publishing: { held: 0n, deposits: [], address: { readiness: "publishing", deadline: 5 * DAY } },
   ready: { held: 0n, deposits: [], address: { readiness: "ready", deadline: 5 * DAY } },
   expiring: { held: 0n, deposits: [], address: { readiness: "ready", deadline: 3 * HOUR } },
+  shown: {
+    held: 0n,
+    deposits: [],
+    address: { readiness: "ready", deadline: 5 * DAY, shown: true },
+  },
 } as const satisfies Record<string, Fixture>
 
 type VerifiedFixture = keyof typeof FIXTURES
@@ -145,7 +154,7 @@ const AMOUNT = { claimed: "250", sweeping: "75", pendingClaim: "50" } as const
 
 const sipaAddress = (position: number) => l1(`a${position}`)
 
-/** A verified address no funds have reached, as the wallet derives one. */
+/** A verified address no funds have reached, as the wallet derives one into its pool. */
 function derived(position: number, startTime: number, l1ChainId: number): SipaDepositFields {
   return {
     sipaAddress: sipaAddress(position),
@@ -162,6 +171,11 @@ function derived(position: number, startTime: number, l1ChainId: number): SipaDe
     tokenDecimals: 18,
     phase: "resolved",
     startTime,
+    slot: {
+      day: Math.floor(startTime / DAY),
+      nonce: position,
+      deployment: sipaPoolDeployment(TUPLE),
+    },
     verified: { authorizations: [] },
   }
 }
@@ -261,12 +275,13 @@ export async function seedVerified(session: Session, name: VerifiedFixture): Pro
       ...funds(phase, position, startTime),
     ])
   }
-  if (address)
-    await seed(
-      deposits.length,
-      now - 20 * MINUTE,
-      address.readiness
-        ? authorizing(deposits.length, address.readiness, now + address.deadline)
-        : [],
-    )
+  if (!address) return
+  await seed(
+    deposits.length,
+    now - 20 * MINUTE,
+    address.readiness
+      ? authorizing(deposits.length, address.readiness, now + address.deadline)
+      : [],
+  )
+  if (address.shown) await sipaDeposits.handOut([sipaAddress(deposits.length)], now)
 }

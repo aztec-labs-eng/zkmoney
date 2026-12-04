@@ -70,18 +70,6 @@ export function openDepositHandOutFlow(
   /** Uncaps once the limit frees, and hands out at once when the sheet waits for it. */
   const release = () => {
     const all = records.get().records
-    const { account, rail } = source()
-    if (rail === "verified") {
-      if (
-        !state.get().waiting ||
-        selectVerifiedReady({ records: all }, account ?? "", now()).kind !== "ready"
-      )
-        return
-      return batch(() => {
-        set({ waiting: false })
-        void handOut()
-      })
-    }
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
       unpublishedSlots(all, source().account ?? "", now()) >= SELF_SLOTS.lookahead
@@ -89,6 +77,23 @@ export function openDepositHandOutFlow(
     batch(() => {
       set({ capped: false })
       if (latest().sheetOpen) void handOut()
+    })
+  }
+
+  /**
+   * Asks again once a change of `records` shows an address ready, and only then: one that the pool
+   * does not take would otherwise be asked for again at once, for ever.
+   */
+  const retry = () => {
+    const { account } = source()
+    if (
+      !state.get().waiting ||
+      selectVerifiedReady(records.get(), account ?? "", now()).kind !== "ready"
+    )
+      return
+    batch(() => {
+      set({ waiting: false })
+      void handOut()
     })
   }
 
@@ -206,7 +211,10 @@ export function openDepositHandOutFlow(
     drop: () => set({ address: undefined }),
     start(signal: AbortSignal) {
       screen = signal
-      signal.addEventListener("abort", records.subscribe(release))
+      signal.addEventListener(
+        "abort",
+        records.subscribe(() => (source().rail === "verified" ? retry() : release())),
+      )
     },
   }
 }

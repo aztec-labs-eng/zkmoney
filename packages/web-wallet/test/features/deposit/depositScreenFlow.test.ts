@@ -929,6 +929,20 @@ describe("the deposit screen on the verified rail", () => {
     expect(flow.watched()).toBe(SIPA)
   })
 
+  it("asks again only when a record changes, not while a ready address is one the pool does not take", async () => {
+    const verifiedAddresses = { depositAddress: vi.fn(async () => null) }
+    const { flow, records } = world(start, { verifiedAddresses })
+    records.set({ records: [verifiedRecord()] })
+    await settled()
+    const asked = verifiedAddresses.depositAddress.mock.calls.length
+    await settled()
+    expect(verifiedAddresses.depositAddress).toHaveBeenCalledTimes(asked)
+    records.set({ records: [verifiedRecord("2000")] })
+    await settled()
+    expect(verifiedAddresses.depositAddress).toHaveBeenCalledTimes(asked + 1)
+    expect(flow.handOut.state.get().address).toBeUndefined()
+  })
+
   it("leaves the screen when its address sheet closes, as nothing lies under it", async () => {
     const verifiedAddresses = { depositAddress: vi.fn(async () => poolAddress) }
     const { flow, leave } = world(start, { verifiedAddresses })

@@ -15,7 +15,6 @@ import {
   selectVerifiedTerms,
   selectVerifiedWaiting,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
-import { useDepositArrivalMinutes } from "@obsidion/wallet-features/flows/deposit/useDepositArrivalMinutes"
 import {
   useVerifiedDeposit,
   type VerifiedDeposit,
@@ -109,7 +108,6 @@ function VerifiedDepositSheet({
   const account = useStore(session.identity, (s) => s.value?.address)
   const now = useStore(session.page.wallClock)
   const watched = useDepositWatch(session, (steps.watched() as Address | undefined) ?? null)
-  const arrivalMinutes = useDepositArrivalMinutes(session)
   if (screen.sheet?.kind !== "address") return null
   const terms = selectVerifiedTerms({ records }, address?.address, limit, now)
   const { funded, awaiting } = screen
@@ -155,7 +153,6 @@ function VerifiedDepositSheet({
       onCheck={refresh}
       funded={funded}
       limitNow={selectVerifiedLimitFigure(terms, coin.decimals)}
-      arrivalMinutes={arrivalMinutes}
       readError={screen.readError}
       problem={selectVerifiedProblem(funded, terms)}
       limitLabel={selectVerifiedLimitFigure(terms, coin.decimals)}
