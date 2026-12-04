@@ -353,8 +353,12 @@ export function testPage(
     switchTo: () => {
       throw new Error("testPage switches no session")
     },
-    // A suite's page reaches no fleet signer and builds no contract service.
-    teeSignerSource: { label: "test", load: async () => undefined },
+    // A suite's page reaches no fleet signer: a connect waits until the service drops it.
+    teeSignerSource: {
+      label: "test",
+      load: (signal) =>
+        new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    },
     wagmi: testWagmi,
     l1Wallet: openL1Wallet({ wagmi: testWagmi, report: testErrors().report }),
     ...wallet,

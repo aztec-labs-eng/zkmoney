@@ -13,20 +13,8 @@ const signer = (registry: string) =>
 const SIGNER = signer("0xtee-registry")
 const TOKEN = "0xtoken"
 
-function fakeSource(overrides: Partial<TeeSignerSource> = {}) {
-  const listeners = new Set<() => void>()
-  const source = {
-    label: "fake-source",
-    load: vi.fn(async (): Promise<RegisteredTeeSigner | undefined> => SIGNER),
-    subscribe: vi.fn((cb: () => void) => {
-      listeners.add(cb)
-      return () => listeners.delete(cb)
-    }),
-    refresh: vi.fn(),
-    ...overrides,
-  }
-  // Iterates the live set, as the manifest client does: a listener added during the call runs too.
-  return { source, emit: () => listeners.forEach((l) => l()) }
+function fakeSource(load = vi.fn(async (_signal: AbortSignal) => SIGNER)) {
+  return { label: "fake-source", load } satisfies TeeSignerSource
 }
 
 function fakeToken() {
@@ -70,7 +58,7 @@ fakeClock()
 describe("openTeeSigner", () => {
   it("connects nothing before `when` holds, then logs the connect with the source's label", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {})
-    const { source } = fakeSource()
+    const source = fakeSource()
     const tee = openTeeSigner(source, wanted)
     await flush()
     expect(source.load).not.toHaveBeenCalled()
@@ -83,79 +71,30 @@ describe("openTeeSigner", () => {
     )
   })
 
-  it("stays pending when the source has nothing to connect, asking no refresh", async () => {
-    const { source } = fakeSource({ load: vi.fn(async () => undefined) })
-    const tee = openTeeSigner(source, wanted)
-    start()
-    await flush()
-    expect(tee.get().status).toBe("pending")
-    expect(source.refresh).not.toHaveBeenCalled()
-  })
-
-  it("fails with the error, asks the source to refresh, and connects on the retry", async () => {
+  it("fails with the error, and connects on the retry", async () => {
     const failure = new Error("enclave hiccup")
     const load = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(SIGNER)
-    const { source } = fakeSource({ load, subscribe: undefined })
-    const tee = openTeeSigner(source, wanted)
+    const tee = openTeeSigner(fakeSource(load), wanted)
     start()
     await flush()
     expect(tee.get()).toMatchObject({ status: "failed", error: failure })
-    expect(source.refresh).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(4_000)
     expect(load).toHaveBeenCalledTimes(2)
     expect(valueOf(tee)).toBe(SIGNER)
   })
 
-  it("bounds a hung connect at 60 s, then retries", async () => {
-    const load = vi
-      .fn()
-      .mockImplementationOnce(() => new Promise(() => {}))
-      .mockResolvedValue(SIGNER)
-    const tee = openTeeSigner(fakeSource({ load, subscribe: undefined }).source, wanted)
-    start()
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(tee.get()).toMatchObject({
-      status: "failed",
-      error: expect.objectContaining({ code: "timeout" }),
-    })
-    await vi.advanceTimersByTimeAsync(4_000)
-    expect(valueOf(tee)).toBe(SIGNER)
-  })
-
-  it("reconnects on a manifest roll, clearing the signer from the token first", async () => {
-    const B = signer("0xtee-registry-B")
-    const { source, emit } = fakeSource()
-    const tee = openTeeSigner(source, wanted)
-    const { tokens } = setup(tee)
-    start()
-    await flush()
-    expect(tokens[0].setTeeSigner).toHaveBeenLastCalledWith(SIGNER)
-    vi.mocked(source.load).mockResolvedValueOnce(B)
-    emit()
-    expect(tokens[0].setTeeSigner).toHaveBeenLastCalledWith(undefined)
-    await flush()
-    expect(valueOf(tee)).toBe(B)
-    expect(source.load).toHaveBeenCalledTimes(2)
-    expect(tokens[0].setTeeSigner).toHaveBeenLastCalledWith(B)
-  })
-
-  it("stops its retry and its subscription on close", async () => {
-    const unsubscribe = vi.fn()
+  it("stops its retry on close", async () => {
     const load = vi.fn().mockRejectedValue(new Error("down"))
-    const tee = openTeeSigner(
-      fakeSource({ load, subscribe: vi.fn(() => unsubscribe) }).source,
-      wanted,
-    )
+    const tee = openTeeSigner(fakeSource(load), wanted)
     start()
     await flush()
     tee.close()
-    expect(unsubscribe).toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(300_000)
     expect(load).toHaveBeenCalledTimes(1)
   })
 
   it("connects with no account behind it: a link's visitor cashing out", async () => {
-    const tee = openTeeSigner(fakeSource().source, wanted)
+    const tee = openTeeSigner(fakeSource(), wanted)
     const { create } = setup(tee, later<object>("account").service)
     start()
     await flush()

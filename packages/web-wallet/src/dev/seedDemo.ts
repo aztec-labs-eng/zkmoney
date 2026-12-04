@@ -33,7 +33,12 @@ import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
-import { STAGE_NOTHING, type PrimedReads, type ReadonlyStore } from "@obsidion/front-core"
+import {
+  STAGE_NOTHING,
+  type PrimedReads,
+  type ReadonlyStore,
+  type TeeSignerSource,
+} from "@obsidion/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
@@ -256,6 +261,13 @@ function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefine
   return payMock(name, query, config, now)
 }
 
+/** The demo tuple names no enclave, so its signer never connects: a load waits until aborted. */
+const demoTeeSigner: TeeSignerSource = {
+  label: "demo",
+  load: (signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+}
+
 /**
  * Seeds the scenario on a page it builds over the boot's `pace` and `visible`, its reads `primed`,
  * the entry's `analytics` and `errors`, a test's clock `now` in place of the browser's, and a
@@ -295,6 +307,7 @@ export async function seedDemo(
     errors,
     now: testNow,
     ...(mock && { screens }),
+    teeSignerSource: demoTeeSigner,
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),
