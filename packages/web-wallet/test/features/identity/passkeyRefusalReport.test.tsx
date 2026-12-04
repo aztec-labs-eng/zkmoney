@@ -2,7 +2,7 @@
  * Guards: a passkey refusal's Report this issue opens the error modal with the passkey snapshot of
  * the attempt the refusal ended, before any account exists.
  */
-import { NoPrfError } from "@obsidion/passkey-web"
+import { backupRefused, noPrf } from "@obsidion/passkey-web"
 import { classifyEntryFailure } from "@obsidion/wallet-features/flows/onboarding/signInSettle"
 import { act } from "react"
 import type { Root } from "react-dom/client"
@@ -37,12 +37,12 @@ afterEach(() => {
 })
 
 /** A refusal before the account exists: the browser closed the prompt on a first creation. */
-const refusal = (): RouteRefusal => {
+const refusal = () => {
   const cause = new DOMException(
     "The operation either timed out or was not allowed.",
     "NotAllowedError",
   )
-  return { name: cause.name, message: cause.message, cause }
+  return { name: cause.name, words: cause.message, cause } satisfies RouteRefusal
 }
 
 describe("a passkey refusal's report", () => {
@@ -69,7 +69,7 @@ describe("a passkey refusal's report", () => {
 
   it.each([
     ["a closed prompt's", () => new DOMException("closed", "NotAllowedError")],
-    ["a passkey without PRF's", () => new NoPrfError()],
+    ["a passkey without PRF's", () => noPrf()],
   ])("carries %s snapshot of the very attempt the sign-in's sheet shows", async (_case, refuse) => {
     const { tracker } = testAnalytics().passkeys
     const fake = new FakePasskeyCeremony({ onRequest: tracker.requestHook })
@@ -93,5 +93,20 @@ describe("a passkey refusal's report", () => {
     )
 
     expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({ sameError: true })
+  })
+
+  it("counts the sign-up's card for a backup its provider refused as a refusal", async () => {
+    const cause = backupRefused("provider", { providerName: "Proton Pass" })
+    const card = { code: cause.code, data: cause.data, cause } satisfies RouteRefusal
+    await act(async () => root.render(<PasskeyRefusal error={card} onRetry={() => {}} />))
+
+    await act(async () =>
+      container.querySelector<HTMLElement>('[data-testid="passkey-report"]')!.click(),
+    )
+
+    expect(testErrors().shown.get()[0]?.diagnostics?.outcome).toMatchObject({
+      outcome: "refused",
+      reason: "provider_not_supported",
+    })
   })
 })

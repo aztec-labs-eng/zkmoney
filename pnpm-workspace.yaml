@@ -21,7 +21,6 @@ packages:
   - packages/backend/resolver-service
   - packages/backend/zkmoney-api
   - packages/cli/xmtp-bot
-  - packages/web-faucet
   - packages/web-wallet
   - packages/marketing-web
   - packages/auth-web

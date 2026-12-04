@@ -48,7 +48,7 @@ Done when the push prints `pushed <commit>` and you have the image link.
 
 **Title.** Conventional-commit style, under 70 characters, ending with the sub-issue ID: `fix(web-wallet): keep the balance during a resync (ZKM-1234)`. If `$ARGUMENTS` holds a title, use it. Name the sub-issue, never the umbrella: Linear closes the issue that a merged PR's title names.
 
-**Body.** Exactly these sections, at most 400 words not counting code, images and the `Part of` line:
+**Body.** Exactly these sections, at most 400 words not counting code, images and the closing links:
 
 ```markdown
 ## Motivation
@@ -65,15 +65,18 @@ How it works, in concepts and subsystems, not files. Two to four sentences.
 
 - **<package or area>**: what changed and why.
 
-Part of ZKM-<umbrella>
+Closes https://linear.app/aztec-labs/issue/ZKM-<n>
+Part of https://linear.app/aztec-labs/issue/ZKM-<umbrella>
 ```
+
+`Closes` names the sub-issue, and Linear closes it when the PR merges. `Part of` names the umbrella, which stays open. Linear reads a magic word followed by a bare ID or URL, not a Markdown link.
 
 The body describes what the code is. Decisions, history and test inventories belong in Linear. Leave out a footer, a checklist and a test plan.
 
 Count the words:
 
 ````bash
-awk '/^```/{c=!c; next} !c && !/^!\[/ && !/^Part of /' body.md | wc -w
+awk '/^```/{c=!c; next} !c && !/^!\[/ && !/^(Closes|Part of) [^ ]*ZKM-[0-9]+[^ ]*$/' body.md | wc -w
 ````
 
 Then run a `writing-well` pass over the title and every sentence of the body.

@@ -30,15 +30,15 @@ import { type Evidence, evidenceOf, isComplete, prfOutputFor } from "./rules/evi
 import type { LocalManager } from "./rules/laptopCreation.js"
 import { mislabelledAssertion, mislabelledCreation } from "./browser/passkeyCapabilities.js"
 import {
-  BackupPasskeyRefusedError,
-  ExistingBackupRefusedError,
-  IncompleteCreationError,
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  RelatedOriginPasskeyError,
-  SecurityKeyNoPrfError,
-  UnsupportedProviderError,
+  type Advice,
+  backupRefused,
+  creationIncomplete,
+  existingBackupRefused,
+  laptopRefused,
   markPasskeyWritten,
+  noPrf,
+  providerUnsupported,
+  relatedOrigin,
 } from "./refusals/passkeyErrors.js"
 import {
   type CreationRoute,
@@ -52,7 +52,6 @@ import {
   refusalKindFor,
 } from "./rules/passkeyProviders.js"
 import { creationProvenanceFor } from "./rules/provenance.js"
-import { SAMSUNG_PASS_PHONE_COPY, bitwardenLineFor } from "./refusals/refusalCopy.js"
 import {
   LAPTOP_CREATION_HINTS,
   LAPTOP_LOCAL_HINTS,
@@ -168,25 +167,30 @@ function answeringProvider(
  * field, so only its excluded domains keep it out of the retry. Keyed by id, since a refusal may
  * drop the name.
  */
-function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): string | undefined {
+function bitwardenAdvice(posture: DevicePosture, bitwarden: boolean): Advice | undefined {
   if (posture !== "laptop" || !bitwarden || !extensionAnswersPasskeys("create")) return undefined
   const host = globalThis.location?.hostname
-  return host ? bitwardenLineFor(host) : undefined
+  return host ? { advice: "bitwarden", host } : undefined
 }
 
 /** Samsung Pass works only on its own phone, so a laptop's QR refusal points there. */
-function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): string | undefined {
+function samsungPassAdvice(route: CreationRoute, aaguid: string | undefined): Advice | undefined {
   if (providerSlugFor(aaguid) !== "samsung_pass") return undefined
   return route.posture === "laptop" && route.attachment === "cross-platform"
-    ? SAMSUNG_PASS_PHONE_COPY
+    ? { advice: "samsungPass" }
     : undefined
 }
 
 /** On a related origin Bitwarden refuses before it creates anything; that refusal keeps the line. */
 function withBitwardenAdvice(error: unknown, posture: DevicePosture): unknown {
-  if (!(error instanceof RelatedOriginPasskeyError) || !error.bitwarden) return error
+  if (
+    !(error instanceof WalletError) ||
+    error.code !== "passkey.relatedOrigin" ||
+    error.data?.bitwarden !== "true"
+  )
+    return error
   const advice = bitwardenAdvice(posture, true)
-  return advice ? new RelatedOriginPasskeyError(error.cause, { bitwarden: true, advice }) : error
+  return advice ? relatedOrigin(error.cause, { bitwarden: true, advice }) : error
 }
 
 /** The same response, read as another device's. */
@@ -279,9 +283,8 @@ export async function runPasskeyCreation(
       !proton &&
       !providerAllowed(created.aaguid, securityKey, options.extraProviders, route)
     ) {
-      throw new UnsupportedProviderError(refusalKindFor(created.aaguid, securityKey), {
+      throw providerUnsupported(refusalKindFor(created.aaguid, securityKey), {
         providerName: providerNameFor(created.aaguid),
-        keyOfferable: true,
         localManagers,
         advice: advice ?? samsungPassAdvice(route, created.aaguid),
         userAgent: options.userAgent,
@@ -292,24 +295,24 @@ export async function runPasskeyCreation(
     if (localManagers && !securityKey) {
       const verdict = localProviderVerdict(created.aaguid, localManagers, options.extraProviders)
       if (verdict === "apple") {
-        throw new LaptopPasskeyRefusedError("apple", localManagers, {
-          appleWithdrawn: options.localCreation?.appleWithdrawn,
-        })
+        throw laptopRefused(
+          options.localCreation?.appleWithdrawn ? "apple-withdrawn" : "apple",
+          localManagers,
+        )
       }
       if (verdict === "unnamed") {
         // On a row admitting Windows Hello, a Hello without TPM backing is the one admitted
         // manager measured to withhold its id, so the retry names the row's other managers.
         throw localManagers.includes("windows_hello")
-          ? new LaptopPasskeyRefusedError(
+          ? laptopRefused(
               "windows-hello",
               localManagers.filter((m) => m !== "windows_hello"),
             )
-          : new LaptopPasskeyRefusedError("unnamed", localManagers)
+          : laptopRefused("unnamed", localManagers)
       }
       if (verdict === "unsupported") {
-        throw new UnsupportedProviderError("manager", {
+        throw providerUnsupported("manager", {
           providerName: providerNameFor(created.aaguid),
-          keyOfferable: true,
           localManagers,
           advice,
         })
@@ -323,7 +326,7 @@ export async function runPasskeyCreation(
     if (!isComplete(evidence, slot)) {
       // The follow-up names the credential but not the device, and a corrected answer's passkey may
       // already have synced to this one, so nothing can keep the follow-up on the phone.
-      if (corrected) throw new IncompleteCreationError()
+      if (corrected) throw creationIncomplete("mislabelled")
       // Likewise on this computer's route where the label can't be trusted, or for Apple where the
       // row says so: a phone may have made the passkey, and the copy just synced here could answer
       // with this Mac's wrong key.
@@ -331,8 +334,8 @@ export async function runPasskeyCreation(
       const apple = manager === "apple"
       const appleNeedsKey = apple && options.localCreation?.appleKeyAtCreation === true
       if (localManagers && !securityKey && (labelUntrusted || appleNeedsKey)) {
-        if (!apple) throw new IncompleteCreationError("unverified")
-        throw new LaptopPasskeyRefusedError(
+        if (!apple) throw creationIncomplete("unverified")
+        throw laptopRefused(
           "apple",
           localManagers.filter((m) => m !== "apple"),
         )
@@ -362,7 +365,7 @@ export async function runPasskeyCreation(
       // The request named one credential, but the browser returns whichever answered: a different
       // passkey's key material must never be bound to the public key of the one just made.
       if (chained.credentialId !== created.credentialId) {
-        throw new IncompleteCreationError("other-credential")
+        throw creationIncomplete("other-credential")
       }
       checkCreationRoute(
         posture,
@@ -403,7 +406,7 @@ export async function runPasskeyCreation(
  * The key material, or a refusal the user can act on. Only a total absence is translated: an
  * unreadable backup flag and a value in the wrong slot keep their own refusals. A key gets its own
  * refusal; on this computer's route Apple Passwords gets the Apple refusal, whose retry offers the
- * row's other managers; any other platform passkey keeps `NoPrfError`, naming the laptop manager
+ * row's other managers; any other platform passkey keeps `passkey.noPrf`, naming the laptop manager
  * the creation reported, and Windows Hello's and Proton Pass's name the row's others.
  */
 function readPrfOrRefuseKey(
@@ -421,11 +424,11 @@ function readPrfOrRefuseKey(
   try {
     return prfOutputFor(evidence, slot, securityKey || windowsHello, localManagers)
   } catch (err) {
-    if (!(err instanceof NoPrfError)) throw err
-    if (securityKey) throw new SecurityKeyNoPrfError()
+    if (!(err instanceof WalletError) || err.code !== "passkey.noPrf") throw err
+    if (securityKey) throw new WalletError("passkey.securityKeyNoPrf")
     const manager = localManagerFor(answer.createdAaguid)
     if (localManagers && manager === "apple") {
-      throw new LaptopPasskeyRefusedError(
+      throw laptopRefused(
         "apple",
         localManagers.filter((m) => m !== "apple"),
       )
@@ -434,7 +437,7 @@ function readPrfOrRefuseKey(
       windowsHello || manager === "proton"
         ? localManagers?.filter((m) => m !== manager)
         : localManagers
-    throw new NoPrfError({ localManagers: others, manager })
+    throw noPrf({ localManagers: others, manager })
   }
 }
 
@@ -557,14 +560,14 @@ export async function runBackupPasskeyCreation(
         options.candidates ?? BACKUP_CANDIDATES,
         providerSlugFor(created.aaguid),
       )
-      throw new BackupPasskeyRefusedError("provider", {
+      throw backupRefused("provider", {
         ...refusal,
         overQr: candidate && created.authenticatorAttachment === "cross-platform",
       })
     }
 
     if (sameBackupManager(options.signUpAaguid, { aaguid: created.aaguid, securityKey })) {
-      throw new BackupPasskeyRefusedError("same-manager", refusal)
+      throw backupRefused("same-manager", refusal)
     }
 
     let read = backupPrfFrom(created)
@@ -588,13 +591,13 @@ export async function runBackupPasskeyCreation(
       })
       await options.observe?.({ phase: "chained", result: chained })
       if (chained.credentialId !== created.credentialId) {
-        throw new BackupPasskeyRefusedError("other-credential")
+        throw backupRefused("other-credential")
       }
       read = backupPrfFrom(chained)
-      if (!read) throw new BackupPasskeyRefusedError(securityKey ? "key-no-prf" : "no-prf", refusal)
+      if (!read) throw backupRefused(securityKey ? "key-no-prf" : "no-prf", refusal)
       userVerified = chained.userVerified
     }
-    if (userVerified !== true) throw new BackupPasskeyRefusedError("unverified")
+    if (userVerified !== true) throw backupRefused("unverified")
 
     options.signal?.throwIfAborted()
     return {
@@ -656,13 +659,12 @@ export async function runExistingBackupAssertion(
     ...(await prfSalts()),
   })
   await options.observe?.({ phase: "asserted", result: asserted })
-  if (asserted.credentialId === options.signUpCredentialId)
-    throw new ExistingBackupRefusedError("sign-up")
+  if (asserted.credentialId === options.signUpCredentialId) throw existingBackupRefused("sign-up")
   if (decodeUserHandle(asserted.userHandle) !== options.tag)
-    throw new ExistingBackupRefusedError("other-account")
+    throw existingBackupRefused("other-account")
   const read = backupPrfFrom(asserted)
-  if (!read) throw new ExistingBackupRefusedError("no-prf")
-  if (asserted.userVerified !== true) throw new ExistingBackupRefusedError("unverified")
+  if (!read) throw existingBackupRefused("no-prf")
+  if (asserted.userVerified !== true) throw existingBackupRefused("unverified")
   const settled = await ceremony.assert({
     rpId,
     challenge: await options.challenge(),

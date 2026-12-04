@@ -11,7 +11,7 @@ import {
 } from "@obsidion/front-core"
 import {
   backupAddOptionsFor,
-  BackupPasskeyRefusedError,
+  backupRefused,
   markPasskeyWritten,
   type BackupAddOptions,
   type UserAgentInfo,
@@ -676,7 +676,7 @@ export const BACKUP_FIXTURES = {
       picked: "key",
       failure: {
         step: "add",
-        error: new BackupPasskeyRefusedError("key-no-prf", { userAgent: DEVICE }),
+        error: backupRefused("key-no-prf", { userAgent: DEVICE }),
       },
     }),
   },
@@ -689,7 +689,7 @@ export const BACKUP_FIXTURES = {
       failure: {
         step: "add",
         error: markPasskeyWritten(
-          new BackupPasskeyRefusedError("same-manager", { providerName: "Apple Passwords" }),
+          backupRefused("same-manager", { providerName: "Apple Passwords" }),
         ),
       },
     }),
