@@ -1,5 +1,4 @@
 import * as vscode from "vscode";
-import { reviewRoot } from "../reviewRoot";
 import { FileChange, CommitInfo } from "../types";
 import { GitService, DiffHunk } from "../git/gitService";
 import { StorageService } from "../storage/storageService";
@@ -51,6 +50,7 @@ export class ChangedFilesProvider
     private gitService: GitService,
     private storageService: StorageService,
     private localPrManager: LocalPrManager,
+    readonly root: vscode.Uri,
   ) {
     this.reviewedFiles = new Set(localPrManager.getReviewedFiles());
     this.reviewedHashes = new Map(
@@ -173,6 +173,7 @@ export class ChangedFilesProvider
     const partial = this.incrementBases.has(file.filePath);
     const item = new FileChangeItem(
       file,
+      this.root,
       commentCounts.get(file.filePath) || 0,
       partial,
       this.partialHunkCounts.get(file.filePath),
@@ -696,7 +697,7 @@ export class ChangedFilesProvider
       (a, b) => (rank[a.stage ?? ""] ?? 3) - (rank[b.stage ?? ""] ?? 3),
     )[0];
     const count = this.getCommentCounts().get(filePath) || 0;
-    return new FileChangeItem(chosen, count);
+    return new FileChangeItem(chosen, this.root, count);
   }
 
   clear(): void {
@@ -759,6 +760,7 @@ export class SectionItem extends vscode.TreeItem {
 export class FileChangeItem extends vscode.TreeItem {
   constructor(
     public readonly fileChange: FileChange,
+    public readonly root: vscode.Uri,
     public readonly commentCount: number = 0,
     partial: boolean = false,
     hunksLeft?: number,
@@ -778,10 +780,7 @@ export class FileChangeItem extends vscode.TreeItem {
     // resourceUri + no iconPath → the active file icon theme renders the
     // file-type icon (the VS Code SCM look). Status is shown by the
     // FileDecorationProvider (letter + colour), comments by its badge.
-    const workspaceRoot = reviewRoot();
-    if (workspaceRoot) {
-      this.resourceUri = vscode.Uri.joinPath(workspaceRoot, fp);
-    }
+    this.resourceUri = vscode.Uri.joinPath(root, fp);
     // A file deleted on the branch has no working-tree path, so the built-in Git
     // decorator (which only marks working-tree changes) can't badge it and the
     // file-icon theme renders nothing. Mark the deletion explicitly.

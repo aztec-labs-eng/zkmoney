@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { reviewRoot, relativeToRoot, setReviewRoot } from "./reviewRoot";
+import { relativeToRoot } from "./reviewRoot";
 import { GitService } from "./git/gitService";
 import { GitFileContentProvider } from "./git/gitFileContentProvider";
 import { LocalPrManager } from "./services/localPrManager";
@@ -45,13 +45,15 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.Disposable.from(...session).dispose();
     session = [];
   };
+  // The root the running session reviews.
+  let current = folder.fsPath;
   let starting: Promise<void> = Promise.resolve();
   const start = () => {
     starting = starting.then(async () => {
       endSession();
       const saved = context.workspaceState.get<string>(REVIEW_ROOT_KEY);
       const root = saved && fs.existsSync(saved) ? vscode.Uri.file(saved) : folder;
-      setReviewRoot(root);
+      current = root.fsPath;
       const label = root.fsPath === folder.fsPath ? undefined : path.basename(root.fsPath);
       await startSession(context, session, root.fsPath, label);
     });
@@ -60,7 +62,6 @@ export async function activate(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.commands.registerCommand("localPrReview.setReviewWorktree", async () => {
-      const current = reviewRoot()?.fsPath;
       const worktrees = listWorktrees(folder.fsPath);
       const items: (vscode.QuickPickItem & { root: string })[] = [
         {
@@ -150,9 +151,10 @@ async function startSession(
   workspaceRoot: string,
   worktreeLabel: string | undefined,
 ) {
+  const rootUri = vscode.Uri.file(workspaceRoot);
 
   // Initialize git service
-  const gitService = new GitService(context);
+  const gitService = new GitService(context, workspaceRoot);
   subs.push(gitService);
 
   // Initialize services (will work once git is ready)
@@ -174,6 +176,7 @@ async function startSession(
     gitService,
     storageService,
     localPrManager,
+    rootUri,
   );
   const localPrsProvider = new LocalPrsProvider(localPrManager);
   const localCommentsProvider = new LocalCommentsProvider(storageService);
@@ -185,14 +188,14 @@ async function startSession(
   const reviewScm = vscode.scm.createSourceControl(
     "localPrReview",
     "Local Review",
-    reviewRoot(),
+    rootUri,
   );
   reviewScm.quickDiffProvider = {
     provideOriginalResource(uri) {
       if (uri.scheme !== "file") {
         return undefined;
       }
-      const filePath = relativeToRoot(uri);
+      const filePath = relativeToRoot(rootUri, uri);
       if (!changedFilesProvider.getAllFilePaths().includes(filePath)) {
         return undefined;
       }
@@ -227,11 +230,13 @@ async function startSession(
   const commentController = new ReviewCommentController(
     storageService,
     context.globalStorageUri,
+    rootUri,
   );
 
   // Initialize file decoration provider (shows to-do comment badges in explorer)
   const fileDecorationProvider = new ReviewFileDecorationProvider(
     storageService,
+    rootUri,
   );
   subs.push(
     vscode.window.registerFileDecorationProvider(fileDecorationProvider),
@@ -333,7 +338,7 @@ async function startSession(
       if (uri.scheme === "file") {
         ok = changedFilesProvider
           .getAllFilePaths()
-          .includes(relativeToRoot(uri));
+          .includes(relativeToRoot(rootUri, uri));
       } else if (
         uri.scheme === "git-local-review" &&
         new URLSearchParams(uri.query).get("snapshot")
@@ -423,10 +428,7 @@ async function startSession(
   //   Reviewed copy:   base ↔ reviewed snapshot     — what you've already blessed.
   const computeDiffUris = (item: FileChangeItem) => {
     const filePath = item.fileChange.filePath;
-    const workspaceUri = reviewRoot();
-    const workingUri = workspaceUri
-      ? vscode.Uri.joinPath(workspaceUri, filePath)
-      : undefined;
+    const workingUri = vscode.Uri.joinPath(rootUri, filePath);
     const gitUri = (ref: string) =>
       vscode.Uri.parse(
         `git-local-review://authority/${filePath}?ref=${encodeURIComponent(ref)}`,
@@ -457,7 +459,7 @@ async function startSession(
         ? vscode.Uri.parse(
             `git-local-review://authority/${filePath}?blob=${sha}`,
           )
-        : (workingUri ?? gitUri("HEAD"));
+        : workingUri;
       return {
         left: gitUri(base),
         right,
@@ -470,22 +472,13 @@ async function startSession(
     // recognizes the diff as a quick-diff and overlays the `scm/change/title`
     // "Mark reviewed" action on each hunk — the staged/unstaged-style full diff with
     // per-hunk buttons. The snapshot content shrinks the diff as you mark.
-    if (workingUri) {
-      const left = vscode.Uri.parse(
-        `git-local-review://authority/${filePath}?snapshot=1`,
-      );
-      return {
-        left,
-        right: workingUri,
-        title: `${filePath} (reviewed ↔ working)`,
-      };
-    }
-
-    // No workspace folder (shouldn't happen): fall back to base ↔ HEAD.
+    const left = vscode.Uri.parse(
+      `git-local-review://authority/${filePath}?snapshot=1`,
+    );
     return {
-      left: gitUri(base),
-      right: gitUri("HEAD"),
-      title: `${filePath} (base ↔ working)`,
+      left,
+      right: workingUri,
+      title: `${filePath} (reviewed ↔ working)`,
     };
   };
 
@@ -763,7 +756,7 @@ async function startSession(
         if (!uri || !changes?.[index]) {
           return;
         }
-        const filePath = relativeToRoot(uri);
+        const filePath = relativeToRoot(rootUri, uri);
         const line =
           changes[index].modifiedStartLineNumber ??
           changes[index].originalStartLineNumber ??
@@ -789,7 +782,7 @@ async function startSession(
         let filePath: string;
         let side: "new" | "old";
         if (uri.scheme === "file") {
-          filePath = relativeToRoot(uri);
+          filePath = relativeToRoot(rootUri, uri);
           if (!changedFilesProvider.getAllFilePaths().includes(filePath)) {
             return;
           }
@@ -970,14 +963,11 @@ async function startSession(
     vscode.commands.registerCommand(
       "localPrReview.openFile",
       async (item: FileChangeItem) => {
-        const workspaceRoot = reviewRoot();
-        if (workspaceRoot) {
-          const fileUri = vscode.Uri.joinPath(
-            workspaceRoot,
-            item.fileChange.filePath,
-          );
-          await vscode.window.showTextDocument(fileUri);
-        }
+        const fileUri = vscode.Uri.joinPath(
+          item.root,
+          item.fileChange.filePath,
+        );
+        await vscode.window.showTextDocument(fileUri);
       },
     ),
   );
@@ -1031,14 +1021,11 @@ async function startSession(
         }
         // Not in the current change set (e.g. committed while in the
         // uncommitted view) — fall back to the working file at the line.
-        const workspaceUri = reviewRoot();
-        if (workspaceUri) {
-          const fileUri = vscode.Uri.joinPath(workspaceUri, arg.filePath);
-          const pos = new vscode.Position(arg.startLine, 0);
-          await vscode.window.showTextDocument(fileUri, {
-            selection: new vscode.Range(pos, pos),
-          });
-        }
+        const fileUri = vscode.Uri.joinPath(rootUri, arg.filePath);
+        const pos = new vscode.Position(arg.startLine, 0);
+        await vscode.window.showTextDocument(fileUri, {
+          selection: new vscode.Range(pos, pos),
+        });
       },
     ),
   );
@@ -1050,7 +1037,7 @@ async function startSession(
       (reply: vscode.CommentReply) => {
         try {
           const thread = reply.thread;
-          const filePath = extractFilePath(thread.uri);
+          const filePath = extractFilePath(rootUri, thread.uri);
 
           if (thread.comments.length === 0) {
             commentController.createThread(
@@ -1081,7 +1068,7 @@ async function startSession(
       (reply: vscode.CommentReply) => {
         try {
           const thread = reply.thread;
-          const filePath = extractFilePath(thread.uri);
+          const filePath = extractFilePath(rootUri, thread.uri);
 
           if (thread.comments.length === 0) {
             commentController.createThread(
@@ -1179,6 +1166,7 @@ async function startSession(
       await runStepThrough(
         storageService,
         commentController,
+        rootUri,
         refreshNavViews,
         os.userInfo().username,
       );
@@ -1286,7 +1274,7 @@ async function startSession(
             return;
           }
           const doc = await vscode.workspace.openTextDocument(thread.uri);
-          const filePath = extractFilePath(thread.uri);
+          const filePath = extractFilePath(rootUri, thread.uri);
 
           // Get the full lines covered by the selection
           const normalizedRange = new vscode.Range(
@@ -1346,14 +1334,14 @@ async function startSession(
   );
 }
 
-function extractFilePath(uri: vscode.Uri): string {
+function extractFilePath(root: vscode.Uri, uri: vscode.Uri): string {
   if (uri.scheme === "file") {
-    return relativeToRoot(uri);
+    return relativeToRoot(root, uri);
   }
   // VS Code's `git:` document (native diff index/HEAD pane): its path is the
-  // absolute fs path, so resolve it relative to the workspace.
+  // absolute fs path, so resolve it relative to the root.
   if (uri.scheme === "git") {
-    return relativeToRoot(vscode.Uri.file(uri.path));
+    return relativeToRoot(root, vscode.Uri.file(uri.path));
   }
   const path = uri.path;
   return path.startsWith("/") ? path.slice(1) : path;

@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { reviewRoot, relativeToRoot } from '../reviewRoot';
+import { relativeToRoot } from '../reviewRoot';
 import { StorageService } from '../storage/storageService';
 import { ApplyRequest, ReviewThread, ReviewComment, ThreadStage } from '../types';
 import { GitService } from '../git/gitService';
@@ -27,7 +27,8 @@ export class ReviewCommentController {
 
     constructor(
         private storageService: StorageService,
-        private avatarDir: vscode.Uri
+        private avatarDir: vscode.Uri,
+        private root: vscode.Uri
     ) {
         this.controller = vscode.comments.createCommentController(
             'localPrReview',
@@ -53,7 +54,7 @@ export class ReviewCommentController {
                 // files) so a comment about deleted code can sit on the red removed
                 // lines there — without giving up the native diff's stage arrows.
                 if (document.uri.scheme === 'git') {
-                    const relativePath = gitUriToRelPath(document.uri);
+                    const relativePath = gitUriToRelPath(self.root, document.uri);
                     if (relativePath && (self.reviewableFiles.has(relativePath) || self.hasThreadsForFile(relativePath))) {
                         const lastLine = Math.max(document.lineCount - 1, 100000);
                         return [new vscode.Range(0, 0, lastLine, 0)];
@@ -61,7 +62,7 @@ export class ReviewCommentController {
                 }
                 // Allow comments on working-tree files that are part of the active review
                 if (document.uri.scheme === 'file') {
-                    const relativePath = relativeToRoot(document.uri);
+                    const relativePath = relativeToRoot(self.root, document.uri);
                     // Check both the explicit set and whether this file has existing threads
                     if (self.reviewableFiles.has(relativePath) || self.hasThreadsForFile(relativePath)) {
                         const lastLine = Math.max(document.lineCount - 1, 0);
@@ -243,14 +244,13 @@ export class ReviewCommentController {
             this.styleThread(thread, stored);
         }
 
-        const workspaceUri = reviewRoot();
         for (const t of comments?.threads ?? []) {
             // Skip detached threads (anchor code gone from the working tree): they have
             // no working-file home, so re-creating one here would float them on an
             // unrelated line — exactly what recomputeOutdated just disposed.
             if (t.onWorkingTree !== false && !this.detachedIds.has(t.id)
-                && !this.threads.has(t.id) && workspaceUri) {
-                this.createVscodeThread(vscode.Uri.joinPath(workspaceUri, t.filePath), t, t.id);
+                && !this.threads.has(t.id)) {
+                this.createVscodeThread(vscode.Uri.joinPath(this.root, t.filePath), t, t.id);
             }
         }
     }
@@ -268,8 +268,7 @@ export class ReviewCommentController {
      */
     async recomputeOutdated(): Promise<void> {
         const comments = this.storageService.loadComments();
-        const workspaceUri = reviewRoot();
-        if (!comments || !workspaceUri) {
+        if (!comments) {
             this.storageService.outdatedThreadIds = new Set();
             this.detachedIds = new Set();
             return;
@@ -285,7 +284,7 @@ export class ReviewCommentController {
         const detached = new Set<string>();
         let migrated = false;
         for (const [filePath, threads] of byFile) {
-            const fileUri = vscode.Uri.joinPath(workspaceUri, filePath);
+            const fileUri = vscode.Uri.joinPath(this.root, filePath);
             let doc: vscode.TextDocument | undefined;
             try {
                 doc = await vscode.workspace.openTextDocument(fileUri);
@@ -448,14 +447,11 @@ export class ReviewCommentController {
             fileThreads.get(thread.filePath)!.push(thread);
         }
 
-        const workspaceUri = reviewRoot();
-        if (!workspaceUri) { return; }
-
         // Workspace file:// instances (Comments panel + working/right pane) for
         // after-side threads. Before-side threads materialize on the diff's before
         // pane when it opens; here they'd only float on the working file.
         for (const [filePath, fileSpecificThreads] of fileThreads) {
-            const fileUri = vscode.Uri.joinPath(workspaceUri, filePath);
+            const fileUri = vscode.Uri.joinPath(this.root, filePath);
 
             for (const thread of fileSpecificThreads) {
                 if (thread.onWorkingTree !== false && !this.threads.has(thread.id)) {
@@ -499,11 +495,8 @@ export class ReviewCommentController {
                 this.createVscodeThread(uri, savedThread, `${savedThread.id}::${uri.toString()}`);
             }
             // Also create a file:// thread so it appears in the Comments panel
-            const workspaceUri = reviewRoot();
-            if (workspaceUri) {
-                const fileUri = vscode.Uri.joinPath(workspaceUri, filePath);
-                this.createVscodeThread(fileUri, savedThread, savedThread.id);
-            }
+            const fileUri = vscode.Uri.joinPath(this.root, filePath);
+            this.createVscodeThread(fileUri, savedThread, savedThread.id);
         } else {
             // For file:// URIs, repurpose the existing thread directly
             if (existingThread) {
@@ -759,13 +752,13 @@ export class ReviewCommentController {
 }
 
 /**
- * Workspace-relative path for a VS Code `git:` document URI. Its `.path` is the
+ * Root-relative path for a VS Code `git:` document URI. Its `.path` is the
  * file's absolute fs path (the `?{…ref…}` query just selects index/HEAD), so we
  * derive the relative path from that rather than parsing the query JSON.
  */
-function gitUriToRelPath(uri: vscode.Uri): string | undefined {
+function gitUriToRelPath(root: vscode.Uri, uri: vscode.Uri): string | undefined {
     try {
-        return relativeToRoot(vscode.Uri.file(uri.path));
+        return relativeToRoot(root, vscode.Uri.file(uri.path));
     } catch {
         return undefined;
     }
