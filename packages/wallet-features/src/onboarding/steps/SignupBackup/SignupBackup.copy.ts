@@ -9,6 +9,8 @@ export default {
     backup: "Backup passkey",
     backupFree: "Free now during setup.\nAdding it later has a fee.",
     add: "Add",
+    // Proposed copy, pending review: a restarted signup brings back the backup it first added.
+    useExisting: "Use existing backup",
     goodBackup: "If you lose access to {manager}, a backup passkey still opens your wallet.",
     // Proposed copy, pending review: a synced passkey whose manager the browser didn't name.
     goodBackupUnknown:
@@ -26,6 +28,8 @@ export default {
     manager: "Password manager",
     synced: "Syncs to your devices",
     apple: "Syncs to your Apple devices",
+    // Proposed copy, pending review: a passkey nothing recorded places, such as a restored one.
+    unknown: "Passkey",
   },
   backup: {
     /** After the tag in the phone sheet's pill. */

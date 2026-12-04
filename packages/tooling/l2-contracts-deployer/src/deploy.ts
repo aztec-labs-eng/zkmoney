@@ -68,6 +68,7 @@ import type { Hex } from "viem"
 import {
   buildClaimFpcConfig,
   assertClaimFpcConfigMatches,
+  claimFpcMaxFeePerGas,
   hashClaimFpcConfig,
   loadOxideTupleForDeploy,
   resolveClaimFpcPerCallPins,
@@ -275,6 +276,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     DEFAULT_CONTRACTS.paylinkEmail,
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     DEFAULT_CONTRACTS.linkLocator,
+    DEFAULT_CONTRACTS.noticeboard,
   ] as const
   const artifactByContract = Object.fromEntries(
     await Promise.all(
@@ -362,6 +364,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
       factory: accountFactory as Hex,
       chainId: env.l1ChainId,
       domainOwnerPubKey,
+      maxFeePerGas: claimFpcMaxFeePerGas(),
     })
   const claimFpcConfigHash = hashClaimFpcConfig(claimFpcConfig)
   const claimFpcPwHash = await claimFpcPasswordHash(claimFpcPassword)
@@ -457,7 +460,7 @@ async function resolveDeployment(options: DeployOptions): Promise<ResolvedDeploy
     "fund:claimFpc": {
       kind: "fund",
       recipient: (r) => r.contract("claimFpc"),
-      threshold: CLAIM_FPC_FUNDING[network].refuelBelow,
+      threshold: CLAIM_FPC_FUNDING[network].bridgeBelow,
       amount: CLAIM_FPC_FUNDING[network].initial,
       from: (r) => r.account("admin"),
       ...l1,

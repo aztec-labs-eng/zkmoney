@@ -7,6 +7,7 @@
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import { credentialListEntries } from "@obsidion/sdk"
 import { getContractAddress } from "viem"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WebSignIn } from "../../../src/app/signInDeps"
@@ -15,6 +16,7 @@ import { testPage, pageOver, testCore, testPlatform, closeTestSession } from "..
 import { openTestSession } from "../../support/session"
 import { commitSecret, handOffAccount } from "../../../src/session/session"
 import { recordingAccounts } from "../../support/accountRecord"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 import { opfsBackend, walletStorage } from "../../../src/platform/storage/walletStorage"
 import { WebAlphaAuthService } from "../../../src/platform/auth/WebAlphaAuthService"
 import {
@@ -80,7 +82,6 @@ const { enterWithPasskey } = await import(
 const { isCommittedFailure } = await import(
   "@obsidion/wallet-features/flows/identity/passkeyAccount"
 )
-const { PasskeyMismatchError } = await import("../../../src/platform/auth/passkeyMismatch")
 const { collectOnboardingKeys } = await import("../../../src/session/account")
 const byTag = await import("@obsidion/wallet-features/flows/onboarding/findPasskeyByTag")
 const { diagnoseUnknown } = byTag
@@ -88,6 +89,7 @@ const {
   composeWireNameHash,
   credentialIdHash,
   credentialIdToMetadata,
+  credentialsListedUnder,
   deriveBootstrapKey,
   MAX_PASSKEY_CANDIDATES,
   parseKeyMetadata,
@@ -134,6 +136,7 @@ const page = {
   oxideGenerations: loadOxideGenerations,
   platform: testPlatform(),
   ...l1Reads,
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 const account = {
   getAddress: () => ({ toString: () => ADDR }),
@@ -400,7 +403,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
+    ).rejects.toMatchObject({ code: "passkey.claimMismatch" })
     nothingAdopted(wallet)
     expect(await service.rootCredentialId()).toBeUndefined()
     expect(service.isUnlocked()).toBe(false)
@@ -459,7 +462,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a, [rootKey(a), backupKey(b, envelope)]),
       }),
-    ).rejects.toMatchObject({ name: "PasskeyEnvelopeError", reason: "decrypt" })
+    ).rejects.toMatchObject({ code: "passkey.envelopeUnopened", data: { reason: "decrypt" } })
     nothingAdopted(wallet)
     expect(service.isUnlocked()).toBe(false)
   })
@@ -542,12 +545,12 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toBeInstanceOf(PasskeyMismatchError)
+    ).rejects.toMatchObject({ code: "passkey.claimMismatch" })
     nothingAdopted(wallet)
     expect(service.isUnlocked()).toBe(false)
   })
 
-  it("the service's other refusals keep their class, and a cancelled attempt reads as the cancel", async () => {
+  it("the service's other refusals keep their code, and a cancelled attempt reads as the cancel", async () => {
     const { service, ceremony } = phone()
     const a = await service.createPasskey("@alice")
     ceremony.opts.prfAtAssert = false
@@ -559,7 +562,7 @@ describe("enterWithPasskey under a credential hint", () => {
         tiers: registry,
         hints: hint(a),
       }),
-    ).rejects.toMatchObject({ name: "NoPrfError" })
+    ).rejects.toMatchObject({ code: "passkey.noPrf" })
     ceremony.opts.prfAtAssert = true
     const { gate, controller } = gateFor()
     controller.abort()
@@ -1777,6 +1780,37 @@ describe("lookupPasskeyByTag", () => {
     expect(await lookup("alice")).toEqual({ kind: "noKeyInstalled", account: ACCOUNT })
     h.readAuthKeysCounted.mockRejectedValue(new Error("rpc down"))
     await expect(lookup("alice")).rejects.toThrow(/rpc down/)
+  })
+
+  it("a tag no account holds yet carries the ids its credential list names; an account's tag reads no list", async () => {
+    const listed = vi.fn(async (tag: string) => (tag === "dana" ? [id(7)] : []))
+    const withList = (tag: string) => byTag.lookupPasskeyByTag(tag, { page: registryPage, listed })
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(await withList("dana")).toEqual({ kind: "notFound", listed: [id(7)] })
+    expect(await withList("nobody")).toEqual({ kind: "notFound" })
+    listed.mockClear()
+    resolved()
+    h.readAuthKeysCounted.mockResolvedValue({
+      entries: [{ key: key(0x10), metadata: credentialIdToMetadata(id(1)) }],
+      authKeyCount: 1,
+    })
+    expect(await withList("alice")).toMatchObject({ kind: "resolved" })
+    expect(listed).not.toHaveBeenCalled()
+  })
+
+  it("a tag's credential list names a passkey whose id is WebAuthn's longest, whole", async () => {
+    const longest = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const nameHash = `0x${"cd".repeat(32)}` as const
+    const logs = recoveryLogsHolding(
+      await credentialListEntries(nameHash, [credentialIdToMetadata(longest)]),
+    )
+    h.resolveSignInTagForCommit.mockResolvedValue({ status: "notFound" })
+    expect(
+      await byTag.lookupPasskeyByTag("dana", {
+        page: registryPage,
+        listed: () => credentialsListedUnder(logs, nameHash),
+      }),
+    ).toEqual({ kind: "notFound", listed: [longest] })
   })
 })
 

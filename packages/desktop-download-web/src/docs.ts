@@ -179,8 +179,8 @@ export const DOC_PAGES: Record<string, DocPage> = buildDocPages(parseFaq(docsFaq
 })
 
 /**
- * The site's whole route table. `vercel.json` hands every unmatched path to not-found.html, so this
- * function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
+ * The site's whole route table. The CDN serves not-found.html for any path without a prerendered
+ * file, so this function — not the CDN — decides what a path renders, and an unknown path says so. One deploy
  * serves an environment's download host and its docs host; the docs host puts the docs index at
  * its root.
  */

@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PageBoot } from "../../src/app/sessionDeps"
 import type { WebBootConfig } from "../../src/config/env"
 import { ACTIVE_TAB_LOCK } from "../../src/platform/storage/activeTabLifecycle"
+import { RESET_PATH } from "../../src/ui/shell/ResetScreen"
 import { sandboxProfile } from "../fixtures/sandboxProfile"
 import { FakeLocks } from "../support/fakeLocks"
 
@@ -24,6 +25,7 @@ const h = vi.hoisted(() => {
     nodeDigest: undefined as string | undefined,
     readPortal: vi.fn(),
     reload: vi.fn(async () => {}),
+    leave: vi.fn(async () => {}),
   }
 })
 vi.mock("../../src/App", () => ({
@@ -55,6 +57,7 @@ vi.mock("../../src/config/oxideTuple", async (importOriginal) => ({
 vi.mock("../../src/platform/storage/pageExit", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   reloadPage: h.reload,
+  leavePage: h.leave,
 }))
 
 const ROLLUP = sandboxProfile().shared.rollupVersion
@@ -273,6 +276,36 @@ describe("BootGate", () => {
     await render()
     await vi.waitFor(() => expect(button("Clear wallet data")).toBeDefined(), { timeout: 10_000 })
     expect(button("Retry")).toBeUndefined()
+  }, 20_000)
+
+  it("copies a refused PXE store's worker words, and offers to clear the wallet data over the page", async () => {
+    stubLocks(new FakeLocks())
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const copied: string[] = []
+    Object.assign(navigator, {
+      clipboard: { writeText: async (text: string) => void copied.push(text) },
+    })
+    // As Firefox's SQLite worker refuses: its words alone, under a stack that does not repeat them.
+    h.createPxeStore.mockRejectedValue(
+      Object.assign(new Error("Unknown failure"), {
+        stack: `resolve@${location.origin}/assets/sqlite-opfs-CRag29ta.js:6:3701\n`,
+      }),
+    )
+    await render()
+    const dialog = await vi.waitFor(
+      () => document.querySelector<HTMLElement>('[role="alertdialog"]') ?? expect.fail("no modal"),
+      { timeout: 10_000 },
+    )
+    const action = (label: string) =>
+      [...dialog.querySelectorAll<HTMLElement>('button, [role="button"]')].find((b) =>
+        b.textContent?.includes(label),
+      )
+    await act(async () => action("Copy")!.click())
+    expect(copied[0]?.split("\n")).toEqual(
+      expect.arrayContaining(["Thrown: Error: Unknown failure", "Context: pxe:boot"]),
+    )
+    await act(async () => action("Clear wallet data")!.click())
+    expect(h.leave).toHaveBeenCalledWith(RESET_PATH, true)
   }, 20_000)
 
   it("refuses a node L1 disagrees with before the PXE store opens, and offers the editor", async () => {
