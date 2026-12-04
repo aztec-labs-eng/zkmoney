@@ -7,7 +7,8 @@
  *  2. `refuel`: a FeeJuicePortal deposit to the FPC with the config's PUBLIC claim secret is
  *     claimable by a bare NO_FROM tx, fee-paid by the claimed juice itself.
  *  3. `FpcRefuelService`: reads the claim secret, names the nullifier a claim leaves, and tops
- *     the FPC up end to end. Finding the deposit is front-core's scan.
+ *     the FPC up end to end, also from a deposit too small for the FPC's fee-per-gas. Finding the
+ *     deposit is front-core's scan.
  */
 import { beforeAll, describe, expect, it } from "vitest"
 import { NO_FROM, type BaseAccount } from "@aztec-labs/aztec.js/account"
@@ -29,11 +30,16 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { ClaimFPCContract, claimFpcRefuelGas } from "@obsidion/contracts"
 import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import type { TxHash } from "@aztec-labs/stdlib/tx"
-import { claimFpcRefuelFee, type ClaimFpcMeasuredTx } from "../../src/feePaymentMethod/index.js"
+import {
+  claimFpcRefuelFee,
+  claimFpcRefuelFees,
+  claimFpcRefuelMaxFee,
+  type ClaimFpcMeasuredTx,
+} from "../../src/feePaymentMethod/index.js"
 import type { PayloadFinalizer } from "../../src/obsidion/stagedExecution.js"
 import { FpcRefuelService } from "../../src/services/claimFpc/FpcRefuelService.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
+import { getBlockBaseMaxFees, waitForSandboxL1ToL2Message } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { TIMEOUT } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
@@ -92,15 +98,17 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
 
   /** Mint + approve + deposit through the canonical portal with the CONFIG's public secret,
    * i.e. exactly what oxide's skim pool does; returns the claim coordinates and ripens the
-   * message (sandbox mines only on txs). */
-  async function depositSkim(): Promise<{ amount: bigint; leafIndex: bigint; messageHash: Fr }> {
+   * message (sandbox mines only on txs). Deposits the whole mint unless given a smaller `part`. */
+  async function depositSkim(
+    part?: bigint,
+  ): Promise<{ amount: bigint; leafIndex: bigint; messageHash: Fr }> {
     const portalManager = await L1FeeJuicePortalManager.new(
       wallet.node,
       l1Client,
       createLogger("FeeJuiceRefuelTest"),
     )
     const tokenManager = portalManager.getTokenManager()
-    const amount = await tokenManager.getMintAmount()
+    const amount = part ?? (await tokenManager.getMintAmount())
     await tokenManager.mint(l1Client.account.address)
 
     const portalAddress = (await wallet.node.getNodeInfo()).l1ContractAddresses
@@ -129,6 +137,17 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
     const messageHash = Fr.fromHexString(event.args.key)
     await waitForSandboxL1ToL2Message(wallet.node, messageHash, { timeoutSeconds: 120 })
     return { amount, leafIndex: event.args.index, messageHash }
+  }
+
+  /** The FPC's balance once a claim lifts it above `before`, or `before` after two minutes. */
+  async function balanceAfterClaim(before: bigint): Promise<bigint> {
+    let after = before
+    const deadline = Date.now() + 120_000
+    while (after <= before && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 2_000))
+      after = await feeJuiceBalance(fpc.fpcAddress)
+    }
+    return after
   }
 
   /** Whether the chain holds `nullifier` at the latest block. */
@@ -194,7 +213,14 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
         finalize?: PayloadFinalizer
       } = {
         from: NO_FROM,
-        fee: claimFpcRefuelFee(),
+        fee: claimFpcRefuelFee(
+          (
+            await new FpcRefuelService(wallet, wallet.node).refuelConfig({
+              address: fpc.fpcAddress,
+              artifact: fpc.fpcArtifact,
+            })
+          ).maxFeesPerGas,
+        ),
       }
       const sent = await wallet.sendTx(
         payload,
@@ -250,25 +276,44 @@ describe("ClaimFPC: configure gate + skim refuel (e2e)", () => {
       const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
       const service = new FpcRefuelService(wallet, wallet.node)
       // A wrong claim secret or nullifier derivation names a nullifier the claim never leaves.
-      const [nullifier] = await service.claimNullifiers(await service.claimSecret(target), [
-        messageHash,
-      ])
+      const { claimSecret, maxFeesPerGas } = await service.refuelConfig(target)
+      const [nullifier] = await service.claimNullifiers(claimSecret, [messageHash])
       expect(await held(nullifier!)).toBe(false)
       const before = await feeJuiceBalance(fpc.fpcAddress)
 
       // The refuel send itself is NO_WAIT.
-      await service.refuel(target, { amount, leafIndex })
+      await service.refuel(target, { amount, leafIndex, maxFeesPerGas })
 
-      let after = before
-      const deadline = Date.now() + 120_000
-      while (after <= before && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 2_000))
-        after = await feeJuiceBalance(fpc.fpcAddress)
-      }
+      const after = await balanceAfterClaim(before)
       expect(after).toBeGreaterThan(before)
       expect(after - before).toBeLessThanOrEqual(amount)
       expect(await service.feeJuiceBalance(fpc.fpcAddress)).toBe(after)
       expect(await held(nullifier!)).toBe(true)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "the service claims a deposit too small for the FPC's fee-per-gas, at the fee the deposit can pay",
+    async () => {
+      const target = { address: fpc.fpcAddress, artifact: fpc.fpcArtifact }
+      const service = new FpcRefuelService(wallet, wallet.node)
+      const { maxFeesPerGas: fpcFees } = await service.refuelConfig(target)
+      // Half of what a refuel declares at the FPC's fee-per-gas, which the circuit caps at the deposit.
+      const { amount, leafIndex } = await depositSkim(claimFpcRefuelMaxFee(fpcFees) / 2n)
+      const maxFeesPerGas = claimFpcRefuelFees(
+        amount,
+        fpcFees,
+        await getBlockBaseMaxFees(wallet.node),
+      )
+      expect(maxFeesPerGas, "the sandbox base fee is too high for this deposit").toBeDefined()
+      const before = await feeJuiceBalance(fpc.fpcAddress)
+
+      await service.refuel(target, { amount, leafIndex, maxFeesPerGas: maxFeesPerGas! })
+
+      const after = await balanceAfterClaim(before)
+      expect(after).toBeGreaterThan(before)
+      expect(after - before).toBeLessThanOrEqual(amount)
     },
     TIMEOUT,
   )

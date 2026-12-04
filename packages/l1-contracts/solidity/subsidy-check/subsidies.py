@@ -37,6 +37,7 @@ MIGRATION_OUTSIDE = (
     "check."
 )
 PLAIN_WITHDRAWAL_OUTSIDE = "PlainWithdrawalSubsidy is exempt: OX-2456 removes it and these tests."
+V5_PORTAL_COPY = "The frozen v5 portal's copy of the prover subsidy interface that it calls. It holds no test."
 ALLOWED_OUTSIDE = {
     "test/periphery/migration/MigrationSubsidy.t.sol": MIGRATION_OUTSIDE,
     "test/periphery/migration/MigrationSubsidy.farmSafety.t.sol": MIGRATION_OUTSIDE,
@@ -44,6 +45,7 @@ ALLOWED_OUTSIDE = {
     "test/periphery/PlainWithdrawalSubsidy.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
     "test/periphery/PlainWithdrawalSubsidy.modeledTxGas.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
     "test/periphery/PlainWithdrawalSubsidy.relayedExit.t.sol": PLAIN_WITHDRAWAL_OUTSIDE,
+    "test/periphery/migration/v5/IV5ProverSubsidy.sol": V5_PORTAL_COPY,
 }
 FORGE_MATCH = registry.forge_match(ALLOWED_OUTSIDE)
 

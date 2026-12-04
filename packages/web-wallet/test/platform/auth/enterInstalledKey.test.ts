@@ -115,7 +115,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
         tiers: masterKeyOnly(created.secretKey),
         chooser: true,
       }),
-    ).rejects.toMatchObject({ name: "AmbiguousPasskeyError" })
+    ).rejects.toMatchObject({ code: "passkey.ambiguous" })
     expect(ceremony.asserts).toHaveLength(1)
     expect(gate).toHaveBeenCalledTimes(1)
     expect(createObsidionAccount).not.toHaveBeenCalled()
@@ -355,7 +355,7 @@ describe("a sign-in anchored only by the master key adopts the credential's real
       const before = held()
       const both: CandidateProbe = async () => "anchored"
       await expect(signIn(wallet, [{ name: "campaign", probes: [both] }])).rejects.toMatchObject({
-        name: "AmbiguousPasskeyError",
+        code: "passkey.ambiguous",
       })
       const down: CandidateProbe = async () => {
         throw new Error("campaign unreachable")

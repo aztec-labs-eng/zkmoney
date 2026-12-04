@@ -2,14 +2,27 @@
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import {
+  devicePasskeyFacts,
   memoryBackend,
+  memoryStore,
   openDatabase,
+  pubkeyToR1KeyArg,
+  recoverySecret,
+  registrationRecoveryEntries,
   TICKET_SIGNUP_PREFIX,
   type OnboardingKeys,
   type StoredRecoveryMetadata,
   type Write,
 } from "@obsidion/front-core/headless"
-import { BackupCredentialIdLengthError, type ObsidionAccount } from "@obsidion/sdk"
+import {
+  assembleAccountRecords,
+  BackupCredentialIdLengthError,
+  decodeRecordChunk,
+  openRecoveryPayload,
+  recoveryKey,
+  RecoveryEntryKind,
+  type ObsidionAccount,
+} from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import type { RerootSession } from "../../../src/flows/backupPasskey/backupFlowDeps"
 import { addSignupBackup } from "../../../src/flows/backupPasskey/signupBackupAdd"
@@ -30,7 +43,9 @@ const recordKey = (credentialId: string) => `records/${credentialId}`
  * credential, and the saved account under the session's namespace. The wallet stubs the two-key
  * address and account at the boundary.
  */
-function harness(opts: { credentialIdBytes?: number; signOutDuringWrite?: boolean } = {}) {
+function harness(
+  opts: { credentialIdBytes?: number; signOutDuringWrite?: boolean; backupEligible?: boolean } = {},
+) {
   const database = openDatabase(memoryBackend())
   const commits: string[][] = []
   database.onCommit((ops) => void commits.push(ops.map(([key]) => key)))
@@ -111,6 +126,7 @@ function harness(opts: { credentialIdBytes?: number; signOutDuringWrite?: boolea
             pubkey: new Uint8Array(64).fill(0xbb),
             userHandle: new Uint8Array([1, 2, 3]),
             transports: ["internal"],
+            ...(opts.backupEligible !== undefined && { backupEligible: opts.backupEligible }),
           },
           slot: "first",
           prfOutput: new Uint8Array(32).fill(1),
@@ -142,6 +158,49 @@ describe("a sign-up's backup passkey", () => {
     expect(
       JSON.parse((await h.database.get(`${TICKET_SIGNUP_PREFIX}${RP_ID}:${TICKET}`))!),
     ).toEqual({ credentialId: ROOT_CREDENTIAL, l2Address: TWO_KEY, tag: "alice" })
+  })
+
+  it("records where the backup lives as its creation reported it, which the registration's record names for its key", async () => {
+    const h = harness({ backupEligible: false })
+    await h.add()
+    const records: StoredRecoveryMetadata[] = await Promise.all(
+      [ROOT_CREDENTIAL, h.backupCredential].map(
+        async (id) => JSON.parse((await h.database.get(recordKey(id)))!) as StoredRecoveryMetadata,
+      ),
+    )
+    const backup = records[1]!
+    expect(backup.backupEligible).toBe(false)
+
+    const page = {
+      platform: {
+        identityMap: {
+          authenticatorFor: (_map: string | null, pubkeyHex: string) =>
+            records.find((record) => record.pubkey === pubkeyHex),
+        },
+      },
+    } as never
+    const device = memoryStore({ passkeyMap: null as string | null }).readonly
+    const keys = [ROOT, backup.pubkey].map((pubkey) => ({
+      key: pubkeyToR1KeyArg(pubkey),
+      metadata: "0x" as const,
+    }))
+    const masterSecret = new Fr(7n)
+    const entries = await registrationRecoveryEntries({
+      masterSecret,
+      record: { tag: "alice", nameHash: `0x${"33".repeat(32)}`, fee: "0", startTime: 1 },
+      env: { factory: `0x${"22".repeat(20)}`, rollupVersion: 1n },
+      keys,
+      facts: (key) => devicePasskeyFacts(page, device, key),
+      salt: `0x${"11".repeat(32)}`,
+    })
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(masterSecret))
+    const chunks = entries
+      .filter((entry) => entry.tag.equals(key.tag))
+      .map((entry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys).toEqual([
+      { ...keys[0], facts: { securityKey: false } },
+      { ...keys[1], facts: { securityKey: false, backupEligible: false } },
+    ])
   })
 
   it("saves nothing and commits no signer once a sign-out lands during the write", async () => {

@@ -204,6 +204,24 @@ describe("activity: pages", () => {
     expect(seen.slice(seen.indexOf(2))).not.toContain(0)
     stop()
   })
+
+  it("follows its page only while subscribed, and reads it afresh on the next subscribe", async () => {
+    const transfers = open()
+    await transfers.record(scanned({ txHash: "0x1", timestamp: 1 }))
+    const pages = transferPages(transfers, 2)
+    const timestamps = () => pages.rows.get().records.map((r) => r.timestamp)
+    const stop = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([1])
+    stop()
+    await transfers.record(scanned({ txHash: "0x2", timestamp: 2 }))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([1])
+    const again = pages.rows.subscribe(() => {})
+    await new Promise((r) => setTimeout(r, 0))
+    expect(timestamps()).toEqual([2, 1])
+    again()
+  })
 })
 
 describe("activity: pages failing", () => {

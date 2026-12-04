@@ -1,4 +1,4 @@
-import { bestEffortSync, toFailure, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -135,6 +135,7 @@ import {
   sessionSwapRecoverer,
   runBurn,
   swapRecordFields,
+  withdrawalFailure,
   withdrawalOptions,
   type SwapCommit,
   type PlannedLeg,
@@ -408,11 +409,11 @@ export type PaylinkSession = Pick<
   | "withdrawalTracker"
 > &
   Pick<Session, "wallet" | "contractService" | "account" | "token" | "teeSigner"> &
-  RegistrationBroadcastStores & {
+  Omit<RegistrationBroadcastStores, "device"> & {
     page: PaylinkPage
     auth: WithdrawAuth
     database: Database
-    device: ReadonlyStore<PendingDepositsDevice>
+    device: ReadonlyStore<PendingDepositsDevice & { passkeyMap: string | null }>
     holdBroadcast(address: string): () => void
     /** What a ticket's claim rebuilds its registration's broadcast with: the build's asks and detection deps. */
     registrationFront: RegistrationRebuildFront
@@ -1263,6 +1264,11 @@ async function registrationPublish(
       { cause: err },
     )
   }
+  if ("deferred" in built)
+    throw new WalletError(
+      "registration.fundingUnpublished",
+      "the registration's deposit address cannot be published yet: its broadcast was deferred",
+    )
   const sender = {
     wallet: deps.wallet,
     account: built.account,
@@ -1382,7 +1388,7 @@ async function seedRegistrationBurn(
         if (flowCancelled(deps.session.page.platform)(err)) {
           await bestEffort("unknown", store.remove(localId))
         } else {
-          const failed = { phase: "failed", failure: toFailure(err, "withdrawal.failed") } as const
+          const failed = { phase: "failed", failure: withdrawalFailure(err) } as const
           await bestEffort("unknown", store.apply(localId, { type: "patch", fields: failed }))
         }
         return null
