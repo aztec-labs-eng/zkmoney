@@ -15,6 +15,7 @@ import {
 } from "@obsidion/mobile-ds"
 import {
   bubbleFigure,
+  bubbleLabel,
   givenName,
   headWords,
   personOf,
@@ -174,7 +175,7 @@ export function ContactScreen({
               )}
               <ChatBubble
                 side={line.side}
-                label={line.label}
+                label={bubbleLabel(line)}
                 icon={line.icon}
                 tone={toneOf(line)}
                 struck={line.struck}
