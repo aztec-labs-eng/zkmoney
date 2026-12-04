@@ -43,6 +43,7 @@ export function flowFixturePlugin(walletDir) {
       ["config/features.ts", "features.ts"],
       ["../../front-core/src/engine/balances/savingsLine.ts", "savings.ts"],
       ["../../front-core/src/engine/balances/verifiedLine.ts", "verified.ts"],
+      ["../../front-core/src/engine/verified/verifiedCredential.ts", "credential.ts"],
       ["../../front-core/src/engine/paylinks/ticketOffer.ts", "golden-ticket-offer.ts"],
     ].map(([source, fixture]) => [
       path.join(walletDir, "src", source),
@@ -99,6 +100,13 @@ export function flowFixturePlugin(walletDir) {
         owner === path.join(walletDir, "../wallet-features/src/flows/backupPasskey/accountKeys.ts")
       ) {
         return path.join(fixtures, "passkey-keys.ts")
+      }
+      // The credential Query reads the chain through the credential fixture's `readCredential`.
+      if (
+        source === "@obsidion/sdk" &&
+        owner === path.join(walletDir, "../front-core/src/engine/verified/verifiedCredential.ts")
+      ) {
+        return path.join(fixtures, "credential-read.ts")
       }
       // The session's front prices a move and a swap through the savings fixture, and the bell reads
       // the backup fixture's saved attempt through the account's rotation records.

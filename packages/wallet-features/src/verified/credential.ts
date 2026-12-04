@@ -1,4 +1,7 @@
 import type { HeldCredential } from "@obsidion/sdk"
+import { formatDateLabel } from "../dateLabels"
+import { fmt } from "../fmt"
+import copy from "./verified.copy"
 
 const DAY_SECONDS = 24 * 60 * 60
 
@@ -26,4 +29,11 @@ export function selectCredential(
   return validUntil - now < REAUTHORIZE_SECONDS
     ? { kind: "renew", validUntil }
     : { kind: "valid", validUntil }
+}
+
+/** What the Verified account's credential row says of `standing`; `today` is any moment of today. */
+export function selectCredentialDetail(standing: CredentialStanding, today: number): string {
+  if (standing.kind === "none") return copy.credential.none
+  const date = formatDateLabel(standing.validUntil * 1000, today)
+  return fmt(copy.credential[standing.kind], { date })
 }

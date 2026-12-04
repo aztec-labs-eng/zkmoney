@@ -1,6 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
-import { REAUTHORIZE_SECONDS, selectCredential } from "../../src/verified/credential"
+import { formatDateLabel } from "../../src/dateLabels"
+import {
+  REAUTHORIZE_SECONDS,
+  selectCredential,
+  selectCredentialDetail,
+} from "../../src/verified/credential"
 
 const NOW = 1_800_000_000
 
@@ -13,5 +18,14 @@ describe("selectCredential", () => {
   ])("asks for a scan by the credential's expiry: %s", (_, validUntil, standing) => {
     const held = validUntil === null ? null : { validUntil }
     expect(selectCredential(held, NOW)).toMatchObject(standing)
+  })
+})
+
+describe("selectCredentialDetail", () => {
+  it.each(["valid", "renew"] as const)("names the day a %s credential ends", (kind) => {
+    const validUntil = NOW + 3 * 86_400
+    expect(selectCredentialDetail({ kind, validUntil }, NOW * 1000)).toContain(
+      formatDateLabel(validUntil * 1000, NOW * 1000),
+    )
   })
 })

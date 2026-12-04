@@ -3,6 +3,12 @@ export default {
   accountNote: "Verified deposits · private",
   nav: "Verified",
   activityTitle: "Verified activity",
+  credential: {
+    title: "ID verification",
+    none: "Not verified yet",
+    valid: "Valid until {date}",
+    renew: "Valid until {date}. Verify again to keep depositing.",
+  },
   /** What the user's phone shows of a credential request. */
   request: {
     name: "zk.money",

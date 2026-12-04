@@ -70,6 +70,7 @@ import { BalanceSkeleton } from "../../parts/Skeletons"
 import { customEndpointsLabel } from "../../parts/EndpointsModal"
 import { HomeActions, type HomeAction } from "../HomeActions"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
+import { CredentialRow } from "../../verified/CredentialRow/CredentialRow"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -586,12 +587,15 @@ function Home() {
       <MovedAccountLine />
       {actions.length > 0 && <HomeActions actions={actions} phone={phone} />}
       {onVerified ? (
-        <HomeTransactions
-          items={verifiedItems}
-          hydrated={verifiedHydrated}
-          row={(item) => <ActivityRow item={item} />}
-          onViewAll={() => navigate(activityPath("verified"))}
-        />
+        <>
+          <CredentialRow />
+          <HomeTransactions
+            items={verifiedItems}
+            hydrated={verifiedHydrated}
+            row={(item) => <ActivityRow item={item} />}
+            onViewAll={() => navigate(activityPath("verified"))}
+          />
+        </>
       ) : onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
           <div className={styles.homeCta}>
