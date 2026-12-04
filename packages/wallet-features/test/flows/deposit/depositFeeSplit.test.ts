@@ -29,6 +29,12 @@ describe("selectDepositFeeSplit", () => {
       { tagPrice: 0n, fee: SWEEP_FEE + TAG_PRICE },
     ],
     ["a registration's first payment", first, "ada", { tagPrice: TAG_PRICE, fee: SWEEP_FEE }],
+    [
+      "a first payment still waiting for its claim",
+      { ...first, phase: "pendingClaim", sweeps: undefined } as SipaDeposit,
+      "ada",
+      { tagPrice: TAG_PRICE, fee: SWEEP_FEE },
+    ],
     ["a fee not known yet", { ...first, fee: undefined } as SipaDeposit, "ada", undefined],
     ["a later payment to the same address", later, "ada", { tagPrice: 0n, fee: SWEEP_FEE }],
   ])("splits %s", (_, record, tag, split) => {
