@@ -211,6 +211,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
         direction: "incoming",
         status: "pending",
         createdAt: Date.now(),
+        ...(input.sentAt !== undefined && input.sentAt > 0 && { sentAt: input.sentAt }),
         kind: "contact",
         tokenAddress: input.tokenAddress,
         amountAtomic: input.amountAtomic,
@@ -223,6 +224,8 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    remind: (requestId, requesterTag, sentAt) =>
+      requests.markReminderReceived(requestId, { from: requesterTag, sentAt, now: Date.now() }),
   }
 
   const driver = new XmtpInboxReceiverDriver({
