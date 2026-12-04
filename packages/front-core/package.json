@@ -27,6 +27,11 @@
       "source": "./src/opfs/index.ts",
       "types": "./dist/opfs/index.d.ts",
       "default": "./dist/opfs/index.js"
+    },
+    "./card-vault": {
+      "source": "./src/card/vault/index.ts",
+      "types": "./dist/card/vault/index.d.ts",
+      "default": "./dist/card/vault/index.js"
     }
   },
   "private": true,
