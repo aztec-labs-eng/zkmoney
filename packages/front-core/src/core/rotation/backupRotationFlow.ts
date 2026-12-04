@@ -17,8 +17,16 @@ import {
   type TxHashCallback,
   TxRejectedError,
 } from "@obsidion/sdk"
+import { nextOperationId } from "@obsidion/sdk"
 import type { Address, Hex } from "viem"
 import { WalletError } from "../../engine/errors"
+import {
+  operationIndex,
+  withOperation,
+  type OperationIndex,
+  type Operations,
+} from "../../engine/operations/operations"
+import { loadRecords } from "../../engine/store/persistentStore"
 import { INCLUDED_TIERS, type ReorgTxReceiptLike } from "../services/chain/receiptTypes"
 import {
   fundingLocalId,
@@ -30,12 +38,14 @@ import {
   type BackupRotationPlan,
   type BackupRotationRecord,
   type BackupRotations,
+  type LinkRefundRecord,
   type MovePreauth,
   type MoveSend,
   type TokenAmount,
 } from "../../engine/backup/backupRotations"
 import { bestEffort, toFailure, type Failure } from "../../engine/errors"
 import {
+  moveSendState,
   moveSendTransition,
   type MoveSendAt,
   type MoveSendEvent,
@@ -44,7 +54,9 @@ import {
   cancellable,
   fundingInFlight,
   fundingLanding,
+  fundingSent,
   fundingStarted,
+  fundingState,
   moveDeclined,
   moveSendLanded,
   recoverable,
@@ -95,7 +107,7 @@ export interface OutcomeNode {
  * that fails answers `unknown` and moves nothing.
  */
 export async function txOutcome(
-  node: OutcomeNode,
+  node: Pick<OutcomeNode, "getTxReceipt" | "finalizedTimestampMs">,
   txHash: string,
   expiresAtMs: number | undefined,
   nowMs: number,
@@ -188,6 +200,24 @@ export interface SendAuth {
   witness?: Hex
 }
 
+/**
+ * One try of a move send, run as its Operation `operationId`: the user's while `prompt` is on,
+ * which only the user's tap sets, else on the background reservation. The try hands its hash to the
+ * chain, so its Operation stays `sent` until the chain decides it.
+ */
+export interface MoveAttempt {
+  operationId: string
+  prompt: boolean
+  /** Takes the send for this try once its Operation began; a throw stops the try before its proof. */
+  claim(): Promise<void>
+  /** Saves the try's expiry once the hash is on its Operation, before the node takes it. */
+  onTxHash: TxHashCallback
+  /** Once it aborts, the root key is not asked and the send rejects with its reason. */
+  signal?: AbortSignal
+  /** What a send the pay's approval covers carries; the root key signs any other. */
+  auth?: SendAuth
+}
+
 export interface MoveDeps {
   tokens(): Promise<string[]>
   /** The one-key account's shape on `token`, read while no chunk is in flight. */
@@ -196,17 +226,8 @@ export interface MoveDeps {
   /** The most one transfer of `token` moves: its own portal caps its notes. */
   cap(token: string): Promise<bigint>
   usesLeft(): Promise<boolean>
-  /**
-   * One sponsored transfer of `amount` to the two-key account; the root key signs it, unless `auth`
-   * covers it. Once `signal` aborts, the root key is not asked and the send rejects with its reason.
-   */
-  send(
-    token: string,
-    amount: bigint,
-    onTxHash: TxHashCallback,
-    signal?: AbortSignal,
-    auth?: SendAuth,
-  ): Promise<void>
+  /** One sponsored transfer of the chunk's amount to the two-key account, as `attempt`'s try. */
+  send(chunk: TokenAmount, attempt: MoveAttempt): Promise<void>
   /** The open paylinks the one-key account made, which the move takes back first. */
   links(): Promise<string[]>
   /**
@@ -215,13 +236,8 @@ export interface MoveDeps {
    * L1 checkpoint holds yet, which a reorg can still undo.
    */
   refundable(link: string): Promise<"now" | "later" | "spending" | "spent">
-  /** One sponsored refund of the link to the one-key account, signed and aborted as `send` is. */
-  refund(
-    link: string,
-    onTxHash: TxHashCallback,
-    signal?: AbortSignal,
-    auth?: SendAuth,
-  ): Promise<void>
+  /** One sponsored refund of the link to the one-key account, as `attempt`'s try. */
+  refund(link: string, attempt: MoveAttempt): Promise<void>
   /** Whether `send` or `refund` failed because the user closed the root key's prompt. */
   declined(err: unknown): boolean
 }
@@ -232,8 +248,10 @@ export interface RotationFlowDeps {
   mintAttemptId(): string
   /** When this tab became the active one; a row seeded before it belongs to no live burn. */
   activeSince: number
-  /** An id for this life of the wallet; a funding seeded or a chunk claimed under another has no send behind it. */
+  /** An id for this life of the wallet; a funding seeded under another has no send behind it. */
   session: string
+  /** The session's Operations, which hold each move send's tries. */
+  operations: Pick<Operations, "view">
   /** The structural check: the sdk's verification plus the signer's decode, over this device's truth. */
   verify(rotation: PersistedRotation): Promise<PersistedRotationVerdict>
   /** Whether the signed change can still run. Throws `BackupSetConflictError`. */
@@ -299,8 +317,6 @@ export interface FlowResult {
   soon?: true
 }
 
-export type FlowRefusal = "gone" | "phase" | "funding-open" | "not-cancellable"
-
 export interface RunOptions {
   /** Whether a step may ask for the root passkey: set only for a run the user's tap started. */
   prompt?: boolean
@@ -308,25 +324,14 @@ export interface RunOptions {
   signal?: AbortSignal
 }
 
-/** A step the record's state refuses. */
-export class RotationFlowError extends Error {
-  constructor(readonly code: FlowRefusal, message: string) {
-    super(`backup rotation: ${message}`)
-    this.name = "RotationFlowError"
-  }
-}
-
 /** A refusal because the record changed under the step; the store's change already shows the outcome. */
 export const recordMoved = (error: unknown): boolean =>
-  error instanceof RotationFlowError && (error.code === "phase" || error.code === "gone")
+  error instanceof WalletError &&
+  (error.code === "backupPasskey.recordMoved" || error.code === "backupPasskey.attemptGone")
 
 /** A funding's hash could not be written durably; the send is aborted before the node takes it. */
-export class FundingCheckpointError extends Error {
-  constructor(cause: unknown) {
-    super("backup rotation: the funding's hash was not saved", { cause })
-    this.name = "FundingCheckpointError"
-  }
-}
+const fundingUnsaved = (cause: unknown) =>
+  new WalletError("backupPasskey.fundingUnsaved", "the funding's hash was not saved", { cause })
 
 // ---------------------------------------------------------------------------------------------
 // Record writes.
@@ -340,8 +345,8 @@ const rotationEvent = (
 
 /**
  * Applies `step` to the attempt through the record's Transition. A replaced or removed attempt
- * throws `gone`; a step the stored record declines throws `phase`, so no step goes on over a record
- * that moved.
+ * throws `backupPasskey.attemptGone`; a step the stored record declines throws
+ * `backupPasskey.recordMoved`, so no step goes on over a record that moved.
  */
 async function save(
   deps: Pick<RotationFlowDeps, "store" | "now">,
@@ -349,8 +354,9 @@ async function save(
   step: RotationStep,
 ): Promise<BackupRotationRecord> {
   const { held, applied } = await deps.store.apply(record.owner, rotationEvent(deps, record, step))
-  if (held?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
-  if (!applied) throw new RotationFlowError("phase", "the record moved on")
+  if (held?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
+  if (!applied) throw new WalletError("backupPasskey.recordMoved", "the record moved on")
   return held
 }
 
@@ -449,7 +455,8 @@ export async function signRotation(
   record: BackupRotationRecord,
   input: SignInput,
 ): Promise<BackupRotationRecord> {
-  if (record.phase !== "created") throw new RotationFlowError("phase", "already signed")
+  if (record.phase !== "created")
+    throw new WalletError("backupPasskey.recordMoved", "already signed")
   const signature = await deps.sign(input.prepared)
   return save(deps, record, {
     type: "signed",
@@ -508,7 +515,8 @@ export async function publishRotation(
   record: BackupRotationRecord,
 ): Promise<FlowResult> {
   const rotation = whole(record)
-  if (!rotation || record.phase !== "signed") throw new RotationFlowError("phase", "not signed")
+  if (!rotation || record.phase !== "signed")
+    throw new WalletError("backupPasskey.recordMoved", "not signed")
   const stop = await preconditions(deps, record, rotation)
   if (stop) return { record: await save(deps, record, stop.step), wait: stop.wait }
   await deps.publish(record, rotation)
@@ -516,12 +524,14 @@ export async function publishRotation(
 }
 
 /**
- * `published` → `funded`: one funding send, its entry appended before it goes out, with the prover
- * tip it carries written on the plan in the same write. The hash is written to the record, with the
- * moves its approval also authorized, and to the tracker's row before the node takes the transaction; a write that fails aborts the send, as does
- * a record a resume parked meanwhile. A throw before the hash marks the entry `never-sent`; the
- * phase moves on the hash alone. A deposit address that already holds the funding, settled, moves
- * on with no send.
+ * `published` → `funded`: one funding send, its entry appended before it goes out under the
+ * withdraw Operation it names, with the prover tip it carries written on the plan in the same write.
+ * The hash's expiry is written to the record, with the moves its approval also authorized, and the
+ * hash to the tracker's row and the Operation before the node takes the transaction; a write that
+ * fails aborts the send, as does a record a resume parked meanwhile. A throw before the hash, with
+ * none on its Operation or its row, drops the entry's session, so it reads `never-sent` once its
+ * Operation runs no more; the phase moves on the hash alone. A deposit address that already holds
+ * the funding, settled, moves on with no send.
  */
 export async function fundRotation(
   deps: RotationFlowDeps,
@@ -530,9 +540,9 @@ export async function fundRotation(
 ): Promise<FlowResult> {
   const rotation = whole(record)
   if (!rotation || record.phase !== "published")
-    throw new RotationFlowError("phase", "not published")
-  if (fundingInFlight(record))
-    throw new RotationFlowError("funding-open", "a funding may still land")
+    throw new WalletError("backupPasskey.recordMoved", "not published")
+  if (fundingInFlight(record, await operationsNow(deps)))
+    throw new WalletError("backupPasskey.fundingOpen", "a funding may still land")
   const stop = await preconditions(deps, record, rotation)
   if (stop) return { record: await save(deps, record, stop.step), wait: stop.wait }
   if (await depositFunded(deps, record)) {
@@ -542,9 +552,8 @@ export async function fundRotation(
   const entry: BackupFunding = {
     attemptId,
     localId: fundingLocalId(attemptId),
-    sentAt: deps.now(),
+    operationId: nextOperationId("withdraw"),
     session: deps.session,
-    outcome: "pending",
   }
   const seeded = await save(deps, record, {
     type: "fundingSeeded",
@@ -554,41 +563,39 @@ export async function fundRotation(
   })
   const onTxHash: FundingTxHash = async (txHash, { expiresAtMs }, preauth) => {
     try {
-      await save(deps, seeded, {
-        type: "fundingHashed",
-        funding: attemptId,
-        txHash: txHash as Hex,
-        expiresAtMs,
-        preauth,
-      })
+      await save(deps, seeded, { type: "fundingHashed", funding: attemptId, expiresAtMs, preauth })
     } catch (err) {
-      throw new FundingCheckpointError(err)
+      throw fundingUnsaved(err)
     }
     try {
       await deps.tracker.stamp(entry.localId, txHash)
     } catch (err) {
-      await save(
-        deps,
-        seeded,
-        { type: "fundingUnstamped", funding: attemptId },
-        // eslint-disable-next-line local/no-swallow -- ZKM-1671
-      ).catch(() => undefined)
-      throw new FundingCheckpointError(err)
+      await bestEffort(
+        "backupPasskey.recordUnsaved",
+        save(deps, seeded, { type: "fundingUnstamped", funding: attemptId }),
+      )
+      throw fundingUnsaved(err)
     }
   }
   try {
     await deps.fund(seeded, entry, onTxHash)
   } catch (err) {
-    try {
-      await save(deps, seeded, { type: "fundingUnsent", funding: attemptId })
-      // eslint-disable-next-line no-restricted-syntax -- ZKM-1671
-    } catch {
-      // The entry keeps its hash, or stays pending for a resume to end.
-    }
+    // A write that fails leaves the entry its session, for a resume to end.
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      (async () => {
+        const { op } = withOperation(entry, await operationsNow(deps))
+        const sent =
+          (!!op && (op.state !== "failed" || !!op.txHash)) ||
+          !!(await deps.tracker.row(entry.localId))?.l2TxHash
+        await save(deps, seeded, { type: "fundingUnsent", funding: attemptId, sent })
+      })(),
+    )
     throw err
   }
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return { record: after }
 }
 
@@ -611,11 +618,11 @@ export async function watchRotation(
       record.suspended !== "recovered")
   const sipa = record.rotation?.sipa
   if (!watching || !sipa || record.fromBlock === undefined)
-    throw new RotationFlowError("phase", "nothing to watch")
+    throw new WalletError("backupPasskey.recordMoved", "nothing to watch")
   const sweep = await deps.l1.sweep(sipa, record.fromBlock)
   if (sweep) {
     if (!(await deps.l1.isSettled(sweep))) return { record, wait: "sweep", soon: true }
-    const { fundings, corrupt } = await reconcileFundings(deps, record)
+    const { fundings, corrupt } = await reconcileFundings(deps, record, await operationsNow(deps))
     const step: RotationStep = corrupt
       ? { type: "parked", reason: "corrupt", basis: record, fundings }
       : { type: "swept", basis: record, fundings, sweep: sweepKept(sweep) }
@@ -653,7 +660,7 @@ export async function rerootRotation(
   record: BackupRotationRecord,
 ): Promise<BackupRotationRecord> {
   if (record.phase !== "swept" && record.phase !== "installed") {
-    throw new RotationFlowError("phase", "not swept")
+    throw new WalletError("backupPasskey.recordMoved", "not swept")
   }
   const from = record.phase
   const checkpoint = async (fields: RerootCheckpoints) => {
@@ -672,11 +679,11 @@ export async function rerootRotation(
 export async function readOneKeyBalances(
   move: Pick<MoveDeps, "tokens" | "shape">,
 ): Promise<TokenAmount[]> {
-  const tokens = (await bestEffort("unknown", move.tokens())) ?? []
+  const tokens = (await bestEffort("balance.unread", move.tokens())) ?? []
   const read = await Promise.all(
     tokens.map((token) =>
       bestEffort(
-        "unknown",
+        "balance.unread",
         move.shape(token).then(({ balance }) => ({ token, amount: `${balance}` })),
       ),
     ),
@@ -684,26 +691,37 @@ export async function readOneKeyBalances(
   return read.filter((balance) => balance !== undefined)
 }
 
-/** A send a claim holds or the node still decides: claimed, submitted, or included with its transaction reverted and not checkpointed. */
-const sendOpen = (c: MoveSend<string>) =>
-  c.state === "claimed" ||
-  c.state === "submitted" ||
-  (c.state === "included" && c.effect === "reverted")
+/** The operations as they read now, which each move send joins for its latest try. */
+const operationsNow = async (deps: Pick<RotationFlowDeps, "operations">) =>
+  operationIndex(await loadRecords(deps.operations.view))
+
+/** A send a try holds or the node still decides: claimed, submitted, or included with its transaction reverted and not checkpointed. */
+const sendOpen = (send: MoveSend, ops: OperationIndex) => {
+  const state = moveSendState(send, ops)
+  return (
+    state === "claimed" ||
+    state === "submitted" ||
+    (state === "included" && send.effect === "reverted")
+  )
+}
 
 /**
- * What the node shows of a send's transaction now, as the send's event; nothing is read for a send
- * with no hash, and one saved with no expiry ends by receipt alone. A claim reads as released,
- * which plans it again when it is from another life of the wallet.
+ * What the node shows now of a send's latest try, as the send's event; nothing is read for a send
+ * with no try out, and a try saved with no expiry ends by receipt alone.
  */
 async function sendRead(
   deps: RotationFlowDeps,
-  send: MoveSend<string>,
+  send: MoveSend,
   at: MoveSendAt,
+  ops: OperationIndex,
 ): Promise<MoveSendEvent | undefined> {
-  if (send.state === "claimed") return { type: "released", send: at, session: deps.session }
-  if (!send.txHash || send.state === "mined") return undefined
-  const outcome = await txOutcome(deps.node, send.txHash, send.expiresAtMs, deps.now())
-  const read = { send: at, txHash: send.txHash }
+  const { operationId } = send
+  if (!operationId || send.checkpointed) return undefined
+  const read = { send: at, operationId }
+  const state = moveSendState(send, ops)
+  const txHash = withOperation(send, ops).op?.txHash
+  if ((state !== "submitted" && state !== "included") || !txHash) return undefined
+  const outcome = await txOutcome(deps.node, txHash, send.expiresAtMs, deps.now())
   switch (outcome.kind) {
     case "included":
       return {
@@ -730,16 +748,19 @@ async function readSends(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
   sends: "chunks" | "refunds",
+  ops: OperationIndex,
 ): Promise<MoveSendEvent[]> {
   const list =
     sends === "chunks" ? record.move?.runs.at(-1)?.chunks ?? [] : record.refunds?.links ?? []
   const events = await Promise.all(
-    list.map((send, i) => sendRead(deps, send, sends === "chunks" ? { chunk: i } : { refund: i })),
+    list.map((send, i) =>
+      sendRead(deps, send, sends === "chunks" ? { chunk: i } : { refund: i }, ops),
+    ),
   )
   return events.filter((event) => event !== undefined)
 }
 
-type Covered = MoveSend<string> & { preauth?: number }
+type Covered = MoveSend & { preauth?: number }
 
 /** Every send of the move that rides a covered send. */
 const coveredSends = (record: BackupRotationRecord): Covered[] => [
@@ -766,9 +787,12 @@ async function batchWritten(
     return true
   const funding = batch === 0 && record.fundings.find((f) => f.attemptId === preauth.funding)
   if (!funding) return false
-  if (funding.outcome === "mined" || funding.outcome === "swept") return true
-  if (funding.outcome !== "pending" || !funding.txHash) return false
-  const outcome = await txOutcome(deps.node, funding.txHash, funding.expiresAtMs, deps.now())
+  const ops = await operationsNow(deps)
+  const state = fundingState(funding, ops)
+  if (state === "mined" || state === "swept") return true
+  const txHash = withOperation(funding, ops).op?.txHash
+  if (state !== "pending" || !txHash) return false
+  const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
   return outcome.kind === "mined" || (outcome.kind === "included" && outcome.effect === "success")
 }
 
@@ -879,7 +903,7 @@ export async function moveRotation(
   { prompt = true, signal }: RunOptions = {},
 ): Promise<FlowResult> {
   if (record.phase !== "rerooted" && record.phase !== "moved") {
-    throw new RotationFlowError("phase", "not rerooted")
+    throw new WalletError("backupPasskey.recordMoved", "not rerooted")
   }
   let run = record.move?.runs.at(-1)
   let current = record
@@ -889,29 +913,39 @@ export async function moveRotation(
     current = links.settled
   }
   if (run) {
-    const events = await readSends(deps, current, "chunks")
+    const ops = await operationsNow(deps)
+    const events = await readSends(deps, current, "chunks", ops)
     current = await save(deps, current, { type: "chunksRead", basis: current, events })
     run = current.move!.runs.at(-1)!
     const chunks = run.chunks
-    if (chunks.some(sendOpen)) return { record: current, wait: "chunk" }
-    const planned = chunks.filter((c) => c.state === "planned" && c.preauth === undefined)
+    if (chunks.some((c) => sendOpen(c, ops))) return { record: current, wait: "chunk" }
+    const planned = chunks.flatMap((c, i) =>
+      moveSendState(c, ops) === "planned" && c.preauth === undefined ? [i] : [],
+    )
     if (planned.length > 0) {
+      const owing = planned.map((i) => chunks[i]!)
       const recut: TokenAmount[] = []
       let depositBound = false
-      for (const token of new Set(planned.map((c) => c.token))) {
-        const owed = planned
+      for (const token of new Set(owing.map((c) => c.token))) {
+        const owed = owing
           .filter((c) => c.token === token)
           .reduce((t, c) => t + BigInt(c.amount), 0n)
         const fresh = await cut(deps, token, owed)
         depositBound ||= fresh.bound === "upper"
         recut.push(...fresh.chunks.map((c) => ({ token, amount: c.amount.toString() })))
       }
-      current = await save(deps, current, { type: "runRecut", basis: current, recut, depositBound })
+      current = await save(deps, current, {
+        type: "runRecut",
+        basis: current,
+        planned,
+        recut,
+        depositBound,
+      })
       run = current.move!.runs.at(-1)!
     }
   }
   if (!run || run.chunks.every(moveSendLanded)) {
-    if (run && !run.chunks.every((c) => c.state === "mined")) {
+    if (run && !run.chunks.every((c) => c.checkpointed)) {
       // Nothing new until the run is checkpointed: a chunk that drops out is resent in this run.
       return { record: await save(deps, current, { type: "runIncluded" }), wait: "chunk" }
     }
@@ -940,43 +974,27 @@ async function sendNextChunk(
 ): Promise<FlowResult> {
   const runs = record.move!.runs
   const run = runs.at(-1)!
-  const at = run.chunks.findIndex((c) => c.state === "planned")
+  const ops = await operationsNow(deps)
+  const at = run.chunks.findIndex((c) => moveSendState(c, ops) === "planned")
   if (at < 0) return { record, wait: "chunk" }
   const chunk = run.chunks[at]!
   const auth = await sendAuth(deps, record, chunk.preauth)
   if (run.declined && !auth) return { record, wait: "declined" }
   if (!(await deps.move.usesLeft())) return { record, wait: "uses" }
   if (!auth && (!prompt || signal?.aborted)) return { record, wait: "approval" }
-  // The claim is the send's ownership: a second send of the same chunk finds it taken and stops here.
-  const claim = { id: deps.mintAttemptId(), session: deps.session }
   const send = { chunk: at }
-  const claimed = await save(deps, record, {
-    type: "moveSend",
-    basis: record,
-    event: { type: "claimed", send, claim },
-  })
-  /** Applies `event` over the record as it reads now; it declines once the send lost the chunk. */
-  const apply = (event: HeldSendEvent) => save(deps, claimed, { type: "heldSend", event })
-  let sent: Hex | undefined
-  const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await apply({
-      type: "sent",
-      send,
-      claim: claim.id,
-      txHash: txHash as Hex,
-      expiresAtMs,
-    })
-    sent = txHash as Hex
-  }
+  const operationId = nextOperationId("send")
+  const attempt = moveAttempt(deps, record, send, chunk, operationId, { prompt, signal }, auth)
   let withdrawn = false
   try {
-    if (auth) await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, undefined, auth)
-    else await deps.move.send(chunk.token, BigInt(chunk.amount), onTxHash, signal)
+    await deps.move.send(chunk, attempt)
   } catch (err) {
+    if (!attempt.claimed) throw err
     // The screen the tap came from closed before the passkey answered: the chunk waits for the next tap.
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    const refusal = sent === undefined ? undefined : nodeRefusal(err)
+    const refusal = attempt.sent ? nodeRefusal(err) : undefined
+    const apply = attempt.apply
     const spent = spentCover(auth, err)
     const envelope = envelopeRefused(err)
     // A chunk that got its hash is past the claim; the write over it declines, unless the node
@@ -984,19 +1002,21 @@ async function sendNextChunk(
     // the refusal kept on the cover's send. A covered chunk the node turned away for its envelope,
     // such as a balance spent elsewhere since the run was planned, gives its cover up so the retry
     // cuts it again over the live balance.
-    await apply({
-      type: "failed",
-      send,
-      claim: claim.id,
-      ...(spent && { refused: spent }),
-      ...(auth && envelope && !spent && { recut: true as const }),
-      ...(declined && { declined: true as const }),
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    }).catch(() => undefined)
-    if (sent && refusal) {
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      apply({
+        type: "failed",
+        send,
+        operationId,
+        ...(spent && { refused: spent }),
+        ...(auth && envelope && !spent && { recut: true as const }),
+        ...(declined && { declined: true as const }),
+      }),
+    )
+    if (refusal) {
       await bestEffort(
-        "unknown",
-        apply({ type: "rejected", send, txHash: sent, ...(spent && { refused: spent }) }),
+        "backupPasskey.recordUnsaved",
+        apply({ type: "rejected", send, operationId, ...(spent && { refused: spent }) }),
       )
     }
     if (envelope || (await refusedForGood(refusal))) {
@@ -1008,7 +1028,8 @@ async function sendNextChunk(
   }
   await readSentChunk(deps, record, at)
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return {
     record: after,
     wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : "chunk",
@@ -1022,16 +1043,16 @@ async function sendNextChunk(
 async function readSentChunk(deps: RotationFlowDeps, record: BackupRotationRecord, at: number) {
   const stored = await deps.store.get(record.owner)
   const sent = stored?.move?.runs.at(-1)?.chunks[at]
-  if (!stored || sent?.state !== "submitted" || !sent.txHash) return
-  const event = await sendRead(deps, sent, { chunk: at })
+  if (!stored || !sent) return
+  const ops = await operationsNow(deps)
+  if (moveSendState(sent, ops) !== "submitted") return
+  const event = await sendRead(deps, sent, { chunk: at }, ops)
   const seen = event && moveSendTransition(stored, event)?.move?.runs.at(-1)?.chunks[at]
   if (!seen || !moveSendLanded(seen)) return
-  await save(
-    deps,
-    stored,
-    { type: "chunksRead", basis: stored, events: [event] },
-    // eslint-disable-next-line local/no-swallow -- ZKM-1671
-  ).catch(() => undefined)
+  await bestEffort(
+    "backupPasskey.recordUnsaved",
+    save(deps, stored, { type: "chunksRead", basis: stored, events: [event] }),
+  )
 }
 
 /**
@@ -1050,12 +1071,15 @@ async function takeBackLinks(
     const links = await deps.move.links()
     current = await save(deps, current, { type: "refundsListed", basis: current, links })
   }
-  const events = await readSends(deps, current, "refunds")
-  current = await save(deps, current, { type: "refundsRead", basis: current, events })
+  const ops = await operationsNow(deps)
+  const events = await readSends(deps, current, "refunds", ops)
+  const read = events.reduce((r, event) => moveSendTransition(r, event) ?? r, current)
+  const planned = (l: LinkRefundRecord) => moveSendState(l, ops) === "planned"
+  const left = (read.refunds?.links ?? []).some(planned)
+  current = await save(deps, current, { type: "refundsRead", basis: current, events, left })
   const links = current.refunds!.links
-  const left = links.some((l) => l.state === "planned")
-  if (links.every((l) => l.state === "mined" || l.state === "skipped")) return { settled: current }
-  if (links.some(sendOpen)) return { stop: { record: current, wait: "chunk" } }
+  if (links.every((l) => l.checkpointed || l.skipped)) return { settled: current }
+  if (links.some((l) => sendOpen(l, ops))) return { stop: { record: current, wait: "chunk" } }
   if (left) return { stop: await sendNextRefund(deps, current, options) }
   return { stop: { record: current, wait: "chunk" } }
 }
@@ -1071,7 +1095,9 @@ async function sendNextRefund(
   record: BackupRotationRecord,
   { prompt, signal }: RunOptions,
 ): Promise<FlowResult> {
-  const next = record.refunds!.links.find((l) => l.state === "planned")
+  const ops = await operationsNow(deps)
+  const planned = (l: LinkRefundRecord) => moveSendState(l, ops) === "planned"
+  const next = record.refunds!.links.find(planned)
   if (record.refunds!.declined && !(await sendAuth(deps, record, next?.preauth)))
     return { record, wait: "declined" }
   let current = record
@@ -1079,11 +1105,15 @@ async function sendNextRefund(
     save(deps, snapshot, {
       type: "moveSend",
       basis: snapshot,
-      event: { type: "skipped", send: { refund: at } },
+      event: {
+        type: "skipped",
+        send: { refund: at },
+        read: snapshot.refunds!.links[at]!.operationId,
+      },
     })
   let at: number
   for (;;) {
-    at = current.refunds!.links.findIndex((l) => l.state === "planned")
+    at = current.refunds!.links.findIndex(planned)
     if (at < 0) return { record: current, wait: "chunk" }
     const refundable = await deps.move.refundable(current.refunds!.links[at]!.link)
     if (refundable === "later") return { record: current, wait: "link" }
@@ -1091,60 +1121,49 @@ async function sendNextRefund(
     if (refundable === "now") break
     current = await skip(current, at)
   }
-  const { link, preauth } = current.refunds!.links[at]!
+  const refund = current.refunds!.links[at]!
+  const { link, preauth } = refund
   const auth = await sendAuth(deps, current, preauth)
   if (!(await deps.move.usesLeft())) return { record: current, wait: "uses" }
   if (!auth && (!prompt || signal?.aborted)) return { record: current, wait: "approval" }
-  const claim = { id: deps.mintAttemptId(), session: deps.session }
   const send = { refund: at }
-  const claimed = await save(deps, current, {
-    type: "moveSend",
-    basis: current,
-    event: { type: "claimed", send, claim },
-  })
-  /** Applies `event` over the record as it reads now; it declines once the send lost the link. */
-  const apply = (event: HeldSendEvent) => save(deps, claimed, { type: "heldSend", event })
-  let sent: Hex | undefined
-  const onTxHash: TxHashCallback = async (txHash, { expiresAtMs }) => {
-    await apply({
-      type: "sent",
-      send,
-      claim: claim.id,
-      txHash: txHash as Hex,
-      expiresAtMs,
-    })
-    sent = txHash as Hex
-  }
+  const operationId = nextOperationId("paylink-refund")
+  const attempt = moveAttempt(deps, current, send, refund, operationId, { prompt, signal }, auth)
   let withdrawn = false
   let later = false
   try {
-    if (auth) await deps.move.refund(link, onTxHash, undefined, auth)
-    else await deps.move.refund(link, onTxHash, signal)
+    await deps.move.refund(link, attempt)
   } catch (err) {
+    if (!attempt.claimed) throw err
     withdrawn = !auth && !!signal?.aborted && err === signal.reason
     const declined = !auth && !withdrawn && deps.move.declined(err)
-    const refusal = sent === undefined ? undefined : nodeRefusal(err)
+    const refusal = attempt.sent ? nodeRefusal(err) : undefined
+    const apply = attempt.apply
     const refundable =
-      withdrawn || declined ? "now" : await deps.move.refundable(link).catch(() => "now" as const)
+      withdrawn || declined
+        ? "now"
+        : (await bestEffort("paylink.statusUnread", deps.move.refundable(link))) ?? "now"
     later = refundable === "later"
     const spent = spentCover(auth, err)
     const skipped = refundable === "spent" && { skipped: true as const }
-    await apply({
-      type: "failed",
-      send,
-      claim: claim.id,
-      ...skipped,
-      ...(spent && { refused: spent }),
-      ...(declined && { declined: true as const }),
-      // eslint-disable-next-line local/no-swallow -- ZKM-1671
-    }).catch(() => undefined)
-    if (sent && refusal) {
+    await bestEffort(
+      "backupPasskey.recordUnsaved",
+      apply({
+        type: "failed",
+        send,
+        operationId,
+        ...skipped,
+        ...(spent && { refused: spent }),
+        ...(declined && { declined: true as const }),
+      }),
+    )
+    if (refusal) {
       await bestEffort(
-        "unknown",
+        "backupPasskey.recordUnsaved",
         apply({
           type: "rejected",
           send,
-          txHash: sent,
+          operationId,
           ...skipped,
           ...(spent && { refused: spent }),
         }),
@@ -1158,11 +1177,51 @@ async function sendNextRefund(
     if (!declined && !withdrawn && !spent && !refusal && refundable === "now") throw err
   }
   const after = await deps.store.get(record.owner)
-  if (after?.attemptId !== record.attemptId) throw new RotationFlowError("gone", "attempt is gone")
+  if (after?.attemptId !== record.attemptId)
+    throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
   return {
     record: after,
     wait: withdrawn ? "approval" : moveDeclined(after) ? "declined" : later ? "link" : "chunk",
   }
+}
+
+/**
+ * One try of move send `send`, run as its Operation `operationId`: the user's for a run that may
+ * prompt, else on the background reservation. Once the Operation began it claims the send over
+ * `read`, the try the flow read last, and once the hash is on the Operation it saves the try's
+ * expiry. `apply` writes what the try learns, and declines once the try lost the send.
+ */
+function moveAttempt(
+  deps: RotationFlowDeps,
+  record: BackupRotationRecord,
+  send: MoveSendAt,
+  read: MoveSend,
+  operationId: string,
+  { prompt, signal }: RunOptions,
+  auth: SendAuth | undefined,
+) {
+  const apply = (event: HeldSendEvent) => save(deps, record, { type: "heldSend", event })
+  const attempt = {
+    operationId,
+    prompt: !!prompt,
+    ...(auth ? { auth } : { signal }),
+    apply,
+    claimed: false,
+    sent: false,
+    async claim() {
+      await save(deps, record, {
+        type: "moveSend",
+        basis: record,
+        event: { type: "claimed", send, operationId, read: read.operationId },
+      })
+      attempt.claimed = true
+    },
+    async onTxHash(_txHash: string, { expiresAtMs }: { expiresAtMs: number }) {
+      await apply({ type: "sent", send, operationId, expiresAtMs })
+      attempt.sent = true
+    },
+  }
+  return attempt
 }
 
 /**
@@ -1177,7 +1236,8 @@ export async function finishRotation(
 ): Promise<BackupRotationRecord> {
   const sipa = record.rotation?.sipa
   const held = !!sipa && !sweepGone(record) && (await depositHeld(deps, sipa))
-  return save(deps, record, { type: "finished", basis: record, held })
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  return save(deps, record, { type: "finished", basis: record, held, landing })
 }
 
 /**
@@ -1196,7 +1256,7 @@ export async function retryMove(
     })
   }
   if (record.attention !== "move" || !record.suspended)
-    throw new RotationFlowError("phase", "not a paused move")
+    throw new WalletError("backupPasskey.recordMoved", "not a paused move")
   return resumeRotation(deps, await save(deps, record, { type: "lifted", basis: record }), {
     prompt: true,
     signal,
@@ -1208,11 +1268,11 @@ export async function retryMove(
 
 /** Whether anything shows a funding may have gone out for this record. */
 export async function fundingEvidence(
-  deps: Pick<RotationFlowDeps, "tracker" | "l1">,
+  deps: Pick<RotationFlowDeps, "tracker" | "l1" | "operations">,
   record: BackupRotationRecord,
 ): Promise<boolean> {
-  if (record.fundings.some((f) => f.txHash || f.outcome === "mined" || f.outcome === "swept"))
-    return true
+  const ops = await operationsNow(deps)
+  if (record.fundings.some((f) => f.outcome !== undefined || fundingSent(f, ops))) return true
   for (const funding of record.fundings) {
     const row = await deps.tracker.row(funding.localId)
     if (row?.l2TxHash) return true
@@ -1283,34 +1343,49 @@ async function depositSeen(
 }
 
 /**
- * The fundings as the tracker and the node show them now. A funding on L2 is swept once the portal
- * shows its withdrawal spent at the settled block (its money reached the deposit address) and
- * nothing is held there at that same block; before that the sweep may have taken someone else's
- * money and left this one to land later. A funding on L2 whose row is misfiled is never released:
- * `stuck`.
+ * The fundings as the tracker, the node and `ops` show them now. Only a chain fact is kept: a
+ * funding finalized on L2 is `mined`, one finalized reverted is `reverted`, and one the node still
+ * misses once the chain passed its expiry is `dead`. A failed Operation ends nothing: the settle
+ * Task fails it on one dropped receipt, and the send can still land. A funding on L2 is swept once
+ * the portal shows its withdrawal spent at the settled block (its money reached the deposit
+ * address) and nothing is held there at that same block; before that the sweep may have taken
+ * someone else's money and left this one to land later. A funding on L2 whose row is misfiled is
+ * never released: `stuck`. A funding with no hash anywhere that no send of this life may still hold
+ * loses its session and its expiry: the node takes a send only once its row holds the hash, so it
+ * was never sent. `landed` while a funding whose hash went out, as its Operation or its row holds
+ * it, may still land.
  */
 async function reconcileFundings(
   deps: RotationFlowDeps,
   record: BackupRotationRecord,
-): Promise<{ fundings: BackupFunding[]; corrupt: boolean; stuck: boolean; burn: boolean }> {
+  ops: OperationIndex,
+): Promise<{
+  fundings: BackupFunding[]
+  corrupt: boolean
+  stuck: boolean
+  burn: boolean
+  landed: boolean
+}> {
   const sipa = record.rotation?.sipa
   let corrupt = false
   let stuck = false
   let burn = false
   const released = new Set<string>()
+  const hashed = new Set<string>()
   // One settled block for every release read and the balance read that judges them together.
   let settledAt: Promise<SettledBlock> | undefined
   const settled = () => (settledAt ??= deps.l1.settledBlock())
   const judged = await Promise.all(
     record.fundings.map(async (funding): Promise<BackupFunding> => {
-      if (!fundingLanding(funding)) return funding
+      if (!fundingLanding(funding, ops)) return funding
       const row = await deps.tracker.row(funding.localId)
+      const { op } = withOperation(funding, ops)
       const misfiled =
         row !== undefined &&
         ((sipa !== undefined && row.recipient.toLowerCase() !== sipa.toLowerCase()) ||
           (row.l2TxHash !== undefined &&
-            funding.txHash !== undefined &&
-            row.l2TxHash.toLowerCase() !== funding.txHash.toLowerCase()))
+            op?.txHash !== undefined &&
+            row.l2TxHash.toLowerCase() !== op.txHash.toLowerCase()))
       if (misfiled) corrupt = true
       /** A funding on L2 (`onL2`) whose withdrawal is spent at the settled block had its money at the address. */
       const judge = async (f: BackupFunding, onL2: boolean) => {
@@ -1322,43 +1397,51 @@ async function reconcileFundings(
         }
         return f
       }
-      if (funding.outcome === "mined") return judge(funding, true)
-      // A hash only the row holds comes with no expiry: a receipt alone ends that funding.
-      const txHash = funding.txHash ?? (row?.l2TxHash as Hex | undefined)
+      if (funding.outcome === "mined") {
+        hashed.add(funding.attemptId)
+        return judge(funding, true)
+      }
+      // The Operation's hash, else the row's once the Operation is gone.
+      const txHash = op?.txHash ?? row?.l2TxHash
       if (txHash) {
+        hashed.add(funding.attemptId)
         const outcome = await txOutcome(deps.node, txHash, funding.expiresAtMs, deps.now())
-        const next =
+        const final =
           outcome.kind === "mined" || outcome.kind === "reverted" || outcome.kind === "dead"
             ? outcome.kind
-            : "pending"
-        // An included funding is still `pending` on the record, but its withdrawal can already be released.
+            : undefined
+        // An included funding is still pending, but its withdrawal can already be released.
         const onL2 =
-          next === "mined" || (outcome.kind === "included" && outcome.effect === "success")
-        return judge({ ...funding, txHash, outcome: next }, onL2)
+          final === "mined" || (outcome.kind === "included" && outcome.effect === "success")
+        return judge(final ? { ...funding, outcome: final } : funding, onL2)
       }
       // A send this life of the wallet started may still be between its entry and its row.
       const seededHere = funding.session === deps.session
       const burning = row?.phase === "submitting" && row.startTime >= deps.activeSince
-      if (seededHere || burning) {
+      if (seededHere || burning || op?.state === "local") {
         burn = true
         return funding
       }
-      return { ...funding, outcome: "never-sent" }
+      const { session: _session, expiresAtMs: _expiresAtMs, ...unsent } = funding
+      return unsent
     }),
   )
-  if (released.size === 0 || !sipa) return { fundings: judged, corrupt, stuck, burn }
+  const landed = judged.some(
+    (f) => (hashed.has(f.attemptId) || fundingSent(f, ops)) && fundingLanding(f, ops),
+  )
+  if (released.size === 0 || !sipa) return { fundings: judged, corrupt, stuck, burn, landed }
   const at = await settled()
   // The reads above went by number: a block replaced under them is judged again next time.
   if (
     (await readDeposit(deps, sipa, 1n, at)).settled ||
     !(await deps.l1.isSettled({ blockNumber: at.number, blockHash: at.hash }))
   ) {
-    return { fundings: judged, corrupt, stuck, burn }
+    return { fundings: judged, corrupt, stuck, burn, landed }
   }
   const fundings = judged.map((f) =>
     released.has(f.attemptId) ? { ...f, outcome: "swept" as const } : f,
   )
-  return { fundings, corrupt, stuck, burn }
+  return { fundings, corrupt, stuck, burn, landed }
 }
 
 /**
@@ -1377,7 +1460,7 @@ export async function resumeRotation(
     if (result !== MOVED) return result
     const fresh = await deps.store.get(record.owner)
     if (fresh?.attemptId !== record.attemptId)
-      throw new RotationFlowError("gone", "attempt is gone")
+      throw new WalletError("backupPasskey.attemptGone", "attempt is gone")
     if (reads >= RESUME_READS) return { record: fresh }
     current = fresh
   }
@@ -1419,7 +1502,8 @@ async function resumeOnce(
     const snapshot = current
     const sipa = current.rotation.sipa
     const fromBlock = current.fromBlock
-    const { fundings, corrupt, stuck, burn } = await reconcileFundings(deps, snapshot)
+    const ops = await operationsNow(deps)
+    const { fundings, corrupt, stuck, burn, landed } = await reconcileFundings(deps, snapshot, ops)
     let wait: FlowWait | undefined
     let soon: true | undefined
     let sweep = snapshot.sweep
@@ -1433,7 +1517,6 @@ async function resumeOnce(
       const phase = acting(snapshot)
       const awaitingFunds = phase === "published" || phase === "funded"
       const beforeSweep = awaitingFunds || phase === "signed"
-      const landed = fundings.some((f) => f.txHash && fundingLanding(f))
       const funded = beforeSweep && !landed && !burn && (await depositFunded(deps, snapshot))
       to =
         phase === "funded" && !landed && !burn && !funded
@@ -1448,7 +1531,10 @@ async function resumeOnce(
       const rechecking = !!under && AFTER_SWEEP.includes(under) && sweepWatched(snapshot)
       // A read that fails changes nothing, and the step runs.
       rechecked = rechecking
-        ? await bestEffort("unknown", recheckSweep(deps, snapshot, sipa, fromBlock))
+        ? await bestEffort(
+            "backupPasskey.depositUnread",
+            recheckSweep(deps, snapshot, sipa, fromBlock),
+          )
         : undefined
       sweep = rechecked ?? sweep
       watched = rechecking && sweepWatched({ sweep })
@@ -1495,9 +1581,10 @@ async function resumeOnce(
         sweep: rechecked,
         outcome,
         held,
+        landing: fundingInFlight({ fundings }, ops),
       })
     } catch (err) {
-      if (err instanceof RotationFlowError && err.code === "phase") return MOVED
+      if (err instanceof WalletError && err.code === "backupPasskey.recordMoved") return MOVED
       throw err
     }
     const watching = (result: FlowResult): FlowResult =>
@@ -1585,8 +1672,14 @@ async function resumeAttention(
           const rotation = whole(record)
           const live = rotation ? await readFundability(deps, rotation) : undefined
           if (live !== "applied" && live !== "applied-pending") {
+            const landing = fundingInFlight(record, await operationsNow(deps))
             return {
-              record: await save(deps, record, { type: "recovered", basis: record, recovery }),
+              record: await save(deps, record, {
+                type: "recovered",
+                basis: record,
+                recovery,
+                landing,
+              }),
             }
           }
         }
@@ -1625,7 +1718,10 @@ async function resumeAttention(
       if (!emptied || !(await recoverySettled(deps, recovery))) {
         return awaitRecovery(deps, record, recovery, emptied)
       }
-      return { record: await save(deps, record, { type: "recovered", basis: record, recovery }) }
+      const landing = fundingInFlight(record, await operationsNow(deps))
+      return {
+        record: await save(deps, record, { type: "recovered", basis: record, recovery, landing }),
+      }
     }
     default:
       return { record }
@@ -1688,7 +1784,8 @@ async function awaitRecovery(
 ): Promise<FlowResult> {
   const saved = record.recovery
   const kept = saved && (!emptied || saved.txHash.toLowerCase() === recovery.txHash.toLowerCase())
-  if (kept || !recoverable(record)) return { record, wait: "recovery" }
+  if (kept || !recoverable(record, fundingInFlight(record, await operationsNow(deps))))
+    return { record, wait: "recovery" }
   const noted = await save(deps, record, { type: "recoverySeen", basis: record, recovery })
   return { record: noted, wait: "recovery" }
 }
@@ -1699,8 +1796,8 @@ async function nothingLanding(
   record: BackupRotationRecord,
 ): Promise<boolean> {
   const sipa = record.rotation?.sipa
-  if (!sipa || record.fromBlock === undefined || fundingInFlight(record) || record.sweep)
-    return false
+  if (!sipa || record.fromBlock === undefined || record.sweep) return false
+  if (fundingInFlight(record, await operationsNow(deps))) return false
   if (await deps.l1.sweep(sipa, record.fromBlock)) return false
   return !(await depositHeld(deps, sipa))
 }
@@ -1717,12 +1814,13 @@ async function strandedStanding(
   const sipa = record.rotation?.sipa
   if (!sipa) return { record }
   const gone = sweepGone(record)
-  if (!gone && (fundingInFlight(record) || (await depositHeld(deps, sipa)))) return { record }
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  if (!gone && (landing || (await depositHeld(deps, sipa)))) return { record }
   const recovery = gone ? undefined : await currentRecovery(deps, record)
   if (recovery && !(await recoverySettled(deps, recovery))) {
     return awaitRecovery(deps, record, recovery, true)
   }
-  return { record: await save(deps, record, { type: "unstranded", basis: record }) }
+  return { record: await save(deps, record, { type: "unstranded", basis: record, landing }) }
 }
 
 /**
@@ -1736,7 +1834,10 @@ async function lateFunding(
 ): Promise<FlowResult> {
   const sipa = record.rotation?.sipa
   if (!sipa || sweepGone(record)) return { record }
-  const held = fundingInFlight(record) || record.unswept || (await depositHeld(deps, sipa))
+  const held =
+    fundingInFlight(record, await operationsNow(deps)) ||
+    record.unswept ||
+    (await depositHeld(deps, sipa))
   if (!held) return { record }
   return { record: await save(deps, record, { type: "lateFunding", basis: record }) }
 }
@@ -1747,9 +1848,12 @@ async function lateFunding(
  */
 export type RecoveryState = "held" | "sent" | "recovered"
 
-export function recoveryState(record: BackupRotationRecord): RecoveryState | undefined {
+export function recoveryState(
+  record: BackupRotationRecord,
+  ops: OperationIndex,
+): RecoveryState | undefined {
   if (record.phase === "recovered") return "recovered"
-  if (!recoverable(record)) return undefined
+  if (!recoverable(record, fundingInFlight(record, ops))) return undefined
   return record.recovery ? "sent" : "held"
 }
 
@@ -1759,11 +1863,12 @@ export function recoveryState(record: BackupRotationRecord): RecoveryState | und
  * address holds nothing.
  */
 export async function noteRecovery(
-  deps: Pick<RotationFlowDeps, "store" | "now">,
+  deps: Pick<RotationFlowDeps, "store" | "now" | "operations">,
   record: BackupRotationRecord,
   txHash: Hex,
 ): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "recoveryNoted", txHash })
+  const landing = fundingInFlight(record, await operationsNow(deps))
+  return save(deps, record, { type: "recoveryNoted", txHash, landing })
 }
 
 /**
@@ -1790,30 +1895,33 @@ export async function dismissRotation(
  * not trusted, stays over any trace of a funding.
  */
 export async function cancelRotation(
-  deps: Pick<RotationFlowDeps, "store" | "now" | "tracker" | "l1">,
+  deps: Pick<RotationFlowDeps, "store" | "now" | "tracker" | "l1" | "operations">,
   record: BackupRotationRecord,
 ): Promise<void> {
   const current = await deps.store.get(record.owner)
   if (!current) return
   if (current.attemptId !== record.attemptId)
-    throw new RotationFlowError("gone", "the attempt moved on")
-  if (fundingInFlight(current))
-    throw new RotationFlowError("funding-open", "a funding may still land")
-  if (!cancellable(current))
-    throw new RotationFlowError("not-cancellable", `${current.phase} cannot be cancelled`)
+    throw new WalletError("backupPasskey.attemptGone", "the attempt moved on")
+  const landing = fundingInFlight(current, await operationsNow(deps))
+  if (landing) throw new WalletError("backupPasskey.fundingOpen", "a funding may still land")
+  if (!cancellable(current, landing))
+    throw new WalletError("backupPasskey.notCancellable", `${current.phase} cannot be cancelled`)
   const seen =
     current.attention === "corrupt"
       ? fundingEvidence(deps, current)
       : depositSeen(deps, current, fundingFloor(current.plan))
   if (await seen) {
-    throw new RotationFlowError("not-cancellable", "money may have reached the deposit address")
+    throw new WalletError(
+      "backupPasskey.notCancellable",
+      "money may have reached the deposit address",
+    )
   }
   const { held, applied } = await deps.store.apply(
     record.owner,
-    rotationEvent(deps, current, { type: "cancelled", basis: current }),
+    rotationEvent(deps, current, { type: "cancelled", basis: current, landing }),
   )
   if (applied || !held) return
-  throw new RotationFlowError("phase", "the record moved on")
+  throw new WalletError("backupPasskey.recordMoved", "the record moved on")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1838,20 +1946,12 @@ export async function recordPublishSend(
   return save(deps, record, { type: "publishSent", sipa: record.rotation?.sipa })
 }
 
-export async function recordPublishHash(
-  deps: Pick<RotationFlowDeps, "store" | "now">,
-  record: BackupRotationRecord,
-  txHash: Hex,
-): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "publishHashed", sipa: record.rotation?.sipa, txHash })
-}
-
 export async function recordPublishLanded(
   deps: Pick<RotationFlowDeps, "store" | "now">,
   record: BackupRotationRecord,
-  landed: { txHash: Hex; l2Block: number },
+  l2Block: number,
 ): Promise<BackupRotationRecord> {
-  return save(deps, record, { type: "publishLanded", sipa: record.rotation?.sipa, ...landed })
+  return save(deps, record, { type: "publishLanded", sipa: record.rotation?.sipa, l2Block })
 }
 
 /** Whether a publication landed at or past `since`, the scheduler's floor for the job. */

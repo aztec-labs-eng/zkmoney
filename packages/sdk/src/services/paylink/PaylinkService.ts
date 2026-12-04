@@ -97,9 +97,9 @@ import {
   type PaylinkNoteView,
   type RawPaylinkNote,
 } from "./escrow/paylinkNoteData.js"
+import { instanceUnderClasses } from "../helpers/contractClasses.js"
 import {
   escrowInstance,
-  escrowInstancesForClasses,
   escrowInstancesForKnownClasses,
   linkEscrow,
   paylinkEscrowInstance,
@@ -934,7 +934,7 @@ export class PaylinkService extends ServiceBase {
             paylinkType,
           )
           const instance = await escrowInstance(artifact, keys.publicKeys)
-          return { keys, escrows: await escrowInstancesForClasses(instance, classIds) }
+          return { keys, escrows: await instanceUnderClasses(instance, classIds) }
         }),
       )
       const taken = await this.escrowsTaken(slots.flatMap((slot) => slot.escrows))

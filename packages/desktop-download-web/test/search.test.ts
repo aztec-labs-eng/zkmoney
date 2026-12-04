@@ -50,8 +50,8 @@ describe("a query of several words", () => {
   })
 
   it("does not swallow the underscores in an environment variable", () => {
-    const hit = searchDocs("OXIDE_RELAYER_SDN_URL")[0]
-    expect(hit?.snippet).toContain("OXIDE_RELAYER_SDN_URL")
+    const hit = searchDocs("ZKMONEY_L1_PRIVATE_KEY")[0]
+    expect(hit?.snippet).toContain("ZKMONEY_L1_PRIVATE_KEY")
   })
 })
 

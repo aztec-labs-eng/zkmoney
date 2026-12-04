@@ -1,4 +1,4 @@
-import { Linking, StyleSheet, View } from "react-native"
+import { Linking, Platform, StyleSheet, View } from "react-native"
 import {
   Avatar,
   backgrounds,
@@ -8,10 +8,11 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import type { ReactNode } from "react"
+import { useSyncExternalStore, type ReactNode } from "react"
 import type { AppearanceChoice, ThemeChoice } from "../../logic/appearance/appearance"
 import type { UnlockMethod } from "../../logic/engineClient/engineClient"
 import { PRIVACY_URL, TERMS_URL } from "../../logic/legal/legal"
+import type { ShowingWork } from "../../logic/payment/showingWork"
 import { copy } from "./SettingsScreen.copy"
 
 /** The web wallet's links, as its Settings names them. */
@@ -21,9 +22,10 @@ const X_URL = "https://x.com/zk_money"
 const THEMES: readonly ThemeChoice[] = ["system", "light", "dark"]
 
 /**
- * Settings: the account's @tag, then the look, Hide balance, the usage data the phone shares and
- * whether Face ID or a fingerprint opens the wallet, and what the app and the network are, with the
- * web's links, the Terms and the Privacy Policy.
+ * Settings: the account's @tag, then the look, whether the phone shows a payment while the person is
+ * away, Hide balance, the usage data the phone shares and whether Face ID or a fingerprint opens the
+ * wallet, and what the app and the network are, with the web's links, the Terms and the Privacy
+ * Policy.
  */
 export function SettingsScreen({
   tag,
@@ -36,6 +38,7 @@ export function SettingsScreen({
   unlock,
   unlockOn,
   onUnlock,
+  showingWork,
   network,
   app,
   pageBuild,
@@ -57,6 +60,8 @@ export function SettingsScreen({
   /** Face ID or a fingerprint opens the wallet at launch, as the person set it. */
   unlockOn: boolean
   onUnlock(on: boolean): void
+  /** Whether the phone shows a payment while the person is away, which only its settings change. */
+  showingWork?: ShowingWork
   /** The network the wallet page runs on, once it has said. */
   network?: string
   /** The app's version and build number. */
@@ -65,6 +70,7 @@ export function SettingsScreen({
   pageBuild?: string
   onBack(): void
 }) {
+  const platform = Platform.OS === "ios" ? "ios" : "android"
   return (
     <>
       <ScreenHeader title={copy.title} backLabel={copy.back} onBack={onBack} />
@@ -96,6 +102,7 @@ export function SettingsScreen({
           }))}
         />
       </Section>
+      {showingWork && <ShowingWorkSection showingWork={showingWork} platform={platform} />}
       <Section label={copy.privacy}>
         <SettingsGroup
           rows={[
@@ -137,6 +144,34 @@ export function SettingsScreen({
         />
       </Section>
     </>
+  )
+}
+
+/** Whether the phone shows a payment while the person is away, on a phone that can say. */
+function ShowingWorkSection({
+  showingWork,
+  platform,
+}: {
+  showingWork: ShowingWork
+  platform: "ios" | "android"
+}) {
+  const shown = useSyncExternalStore(showingWork.subscribe, showingWork.get)
+  return (
+    <Section label={copy.notifications}>
+      <SettingsGroup
+        rows={[
+          {
+            kind: "switch",
+            label: copy.showingWork[platform],
+            on: shown,
+            onChange: () => showingWork.change(),
+          },
+        ]}
+      />
+      <Text variant="caption" tone="secondary">
+        {copy.showingWorkNote[platform]}
+      </Text>
+    </Section>
   )
 }
 
