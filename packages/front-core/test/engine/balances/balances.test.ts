@@ -173,8 +173,21 @@ describe("selectVerifiedLine", () => {
     expect(selectVerifiedLine(selectVerifiedRoutes(deployment), records, SCOPE)).toEqual({
       token: VERIFIED,
       atomic: 3n,
+      decimals: 18,
     })
     expect(selectBalanceView(records, wallet(MAIN), SETTLED, START).main).toEqual({ atomic: 7n })
+  })
+
+  it("carries the decimals its bridge publishes", () => {
+    const [bridge] = deployment.verifiedBridges!
+    const published = {
+      ...deployment,
+      verifiedBridges: [
+        { ...bridge!, tuple: { l2TokenImmutables: { decimals: 6 } } as OxideEnvTuple },
+      ],
+    }
+    const records = { records: [entry(VERIFIED, 3n)], loaded: true, failed: false }
+    expect(selectVerifiedLine(selectVerifiedRoutes(published), records, SCOPE)?.decimals).toBe(6)
   })
 })
 

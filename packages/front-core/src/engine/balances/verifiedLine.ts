@@ -1,3 +1,4 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   VERIFIED_PROJECT,
   verifiedRoutes,
@@ -22,6 +23,8 @@ export interface VerifiedLine {
   token: string
   /** What the account holds of it; undefined until the balance store reads it. */
   atomic: bigint | undefined
+  /** The token's decimals, as its bridge publishes them. */
+  decimals: number
 }
 
 /** A visitor's: it holds no Verified account. */
@@ -49,11 +52,15 @@ export function selectVerifiedLine(
 ): VerifiedLine | null {
   if (!routes || scope === undefined) return null
   const token = routes.bridge.l2Token
-  return { token, atomic: heldShares(balances, scope, token) }
+  return {
+    token,
+    atomic: heldShares(balances, scope, token),
+    decimals: routes.bridge.tuple.l2TokenImmutables?.decimals ?? DEFAULT_DECIMALS,
+  }
 }
 
 const sameLine = (a: VerifiedLine | null, b: VerifiedLine | null) =>
-  a?.token === b?.token && a?.atomic === b?.atomic
+  a?.token === b?.token && a?.atomic === b?.atomic && a?.decimals === b?.decimals
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
