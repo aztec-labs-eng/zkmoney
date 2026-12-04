@@ -53,7 +53,8 @@ export function startDemo(
   const engine = createDemoEngineClient(clock, unlockMethod)
   return {
     engine,
-    sends: followSends(engine.payment),
+    // The demo's passkey is no phone's, so its payments need not wait for the app in front.
+    sends: followSends(engine, { inFront: () => true, subscribe: () => () => undefined }),
     appearance: createAppearance(
       { appearance: () => JSON.stringify(look), setAppearance: () => undefined },
       show,
