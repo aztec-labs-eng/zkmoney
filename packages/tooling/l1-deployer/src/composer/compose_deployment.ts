@@ -106,7 +106,6 @@ export type BridgeFields = {
   fpcFunder?: string;
   fpcBeneficiary?: string;
   fpcBeneficiarySalt?: string;
-  proverSubsidy: string;
   withdrawalSubsidy: string;
   // The Portal's default executor: withdrawals with the plain payload, the refunds and the withdrawal fee use it.
   plainWithdrawalExecutor: string;
@@ -557,7 +556,6 @@ function bridgeFields(records: Records, item: BridgeRecords): BridgeFields {
           fpcBeneficiarySalt: bridge.claimFpc.salt,
         }
       : {}),
-    proverSubsidy: bridge.proverSubsidy,
     withdrawalSubsidy: bridge.withdrawalSubsidy,
     plainWithdrawalExecutor: bridge.plainWithdrawalExecutor,
     stablecoinWithdrawalExecutor: bridge.stablecoinWithdrawalExecutor,

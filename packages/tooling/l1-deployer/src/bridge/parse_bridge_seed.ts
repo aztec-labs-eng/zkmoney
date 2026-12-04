@@ -41,9 +41,10 @@ export type BridgeGadgetFields = {
   withdrawalFee: string;
 };
 
-// The subsidy pricing of the bridge. A seed can leave out any field, which is then "0": that subsidy pays nothing. A seed
-// that turns the withdrawal subsidy on must give every field. A seed can also carry the deposit policy of a seed from before the split; the deployer does not read it, because the
-// name-core seed gives the config of each row's deposit subsidy.
+// The subsidy pricing of the bridge. A seed can leave out any field, or its policies, and a missing field is "0": that
+// subsidy pays nothing. A seed that turns the withdrawal subsidy on must give every field. A seed can also carry the
+// deposit policy of a seed from before the split; the deployer does not read it, because the name-core seed gives the
+// config of each row's deposit subsidy.
 export type BridgePolicies = {
   pricing: {
     withdrawalSubsidyStartPriceWei: string;
@@ -52,7 +53,6 @@ export type BridgePolicies = {
     maxSubsidyPerWithdrawal: string;
     maxSubsidyPerStablecoinWithdrawal: string;
     maxSubsidyPerRefund: string;
-    subsidyPerProverClaim: string;
   };
 };
 
@@ -81,7 +81,6 @@ const pricingFields = [
   'maxSubsidyPerWithdrawal',
   'maxSubsidyPerStablecoinWithdrawal',
   'maxSubsidyPerRefund',
-  'subsidyPerProverClaim',
 ] as const satisfies readonly (keyof BridgePolicies['pricing'])[];
 
 const seedFields: readonly string[] = [
@@ -185,8 +184,8 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     section => !['deployment', 'policies', 'token', 'claimFpc'].includes(section),
   );
   requireValue(
-    unknown.length === 0 && ['deployment', 'policies', 'token'].every(section => section in document),
-    'bridge seed document must contain deployment, policies and token, and can contain claimFpc',
+    unknown.length === 0 && ['deployment', 'token'].every(section => section in document),
+    'bridge seed document must contain deployment and token, and can contain policies and claimFpc',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -207,7 +206,7 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     Number.isInteger(token.decimals) && (token.decimals as number) >= 0 && (token.decimals as number) <= 255,
     'bridge token decimals must be an integer from 0 to 255',
   );
-  const policies = record(document.policies, 'policies');
+  const policies = record(document.policies ?? { pricing: {} }, 'policies');
   requireValue(
     'pricing' in policies && Object.keys(policies).every(policy => policy === 'pricing' || policy === 'deposits'),
     'policies must contain pricing, and can contain deposits',

@@ -105,7 +105,6 @@ type LocalBridge = {
   underlying: string;
   portal: string;
   l2Token: string;
-  proverSubsidy: string;
   firstProverProofSubmitter: string;
 };
 
@@ -249,7 +248,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
           underlying: stringField(bridge.underlying, `${key} underlying`, address),
           portal: stringField(bridge.portal, `${key} Portal`, address),
           l2Token: stringField(bridge.l2Token, `${key} L2 token`, bytes32),
-          proverSubsidy: stringField(bridge.proverSubsidy, `${key} ProverSubsidy`, address),
           firstProverProofSubmitter: stringField(
             bridge.firstProverProofSubmitter,
             `${key} FirstProverProofSubmitter`,
@@ -377,7 +375,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
           maxSubsidyPerWithdrawal: '0',
           maxSubsidyPerStablecoinWithdrawal: '0',
           maxSubsidyPerRefund: '0',
-          subsidyPerProverClaim: '0',
         },
       },
       token: { name: symbol, symbol, decimals: 18 },
@@ -393,7 +390,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
       portalCodeHash: liveCodeHash(fact.portal, rpc),
       l2Token: fact.l2Token,
       l2TokenImmutables: { maxNoteAmount: txAmountCap },
-      proverSubsidy: fact.proverSubsidy,
       firstProverProofSubmitter: fact.firstProverProofSubmitter,
       frozenNotesRefundVerifier: factory.frozenNotesVerifier,
       frozenDepositsRefundVerifier: factory.frozenDepositsVerifier,

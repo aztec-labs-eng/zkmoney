@@ -49,7 +49,6 @@ export type SandboxBridgeOutputs = {
   deployedAtBlock?: string
   depositSubsidy: string
   withdrawalSubsidy: string
-  proverSubsidy: string
   plainWithdrawalExecutor: string
   /** The Portal's second executor and the subsidy that relays its withdrawals: the fee token's bridge has them. */
   stablecoinWithdrawalExecutor?: string
@@ -125,7 +124,6 @@ export type OxideSandboxOutputs = {
   addPasskeySIPAImplementation?: string
   depositSubsidy: string
   withdrawalSubsidy: string
-  proverSubsidy: string
   plainWithdrawalExecutor: string
   stablecoinWithdrawalExecutor?: string
   stablecoinWithdrawalSubsidy?: string
@@ -179,7 +177,6 @@ const isZero = (value: unknown): boolean => typeof value !== "string" || /^(0x)?
 type BridgeContract =
   | "depositSubsidy"
   | "withdrawalSubsidy"
-  | "proverSubsidy"
   | "plainWithdrawalExecutor"
   | "stablecoinWithdrawalExecutor"
   | "stablecoinWithdrawalSubsidy"
@@ -217,7 +214,6 @@ const feeTokenBridgeOf = (outputs: OxideSandboxOutputs): SandboxBridgeOutputs =>
   l2Token: outputs.l2Token,
   depositSubsidy: outputs.depositSubsidy,
   withdrawalSubsidy: outputs.withdrawalSubsidy,
-  proverSubsidy: outputs.proverSubsidy,
   plainWithdrawalExecutor: outputs.plainWithdrawalExecutor,
   stablecoinWithdrawalExecutor: outputs.stablecoinWithdrawalExecutor,
   stablecoinWithdrawalSubsidy: outputs.stablecoinWithdrawalSubsidy,
@@ -328,7 +324,6 @@ export function sandboxDeployment(
       unprocessedDepositRefundVkSha256: bareHex(meta.unprocessedDepositRefundVkSha256, 64),
       depositSubsidy: requireContract(bridge, "depositSubsidy"),
       withdrawalSubsidy: requireContract(bridge, "withdrawalSubsidy"),
-      proverSubsidy: requireContract(bridge, "proverSubsidy"),
       plainWithdrawalExecutor: requireContract(bridge, "plainWithdrawalExecutor"),
       ...stablecoinContracts(bridge),
       ...optional("firstProverProofSubmitter", bridge.firstProverProofSubmitter),

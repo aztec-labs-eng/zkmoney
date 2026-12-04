@@ -253,7 +253,6 @@ export function bridgeCandidate(_id: string, seedRef: CatalogRef, overrides: Jso
     teeRegistry: hex('7', 40),
     portalFactory: hex('6', 40),
     portalOwner: hex('4', 40),
-    proverSubsidy: hex('9', 40),
     firstProverProofSubmitter: hex('8', 40),
     frozenNotesRefundVerifier: hex('e', 40),
     frozenDepositsRefundVerifier: hex('f', 40),
