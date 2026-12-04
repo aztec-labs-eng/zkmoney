@@ -40,11 +40,12 @@ tests:
     retry: true
     channel: *ci_channel
     owners: [*Thunkar]
-  # ZKM-2391: the Passkeys dialog's "Check again" button kept re-rendering, so its click in addBackup timed out after
-  # 60 s, on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e. Remove this entry
-  # once the deflake finds why the dialog re-renders the button.
+  # ZKM-2391: addBackup's step loop times out on a Passkeys dialog button that re-renders or goes away: clicking "Check
+  # again" on one ci-full run of #4891 (CI3 6d15e0fc51971bac), which changes only packages/app-e2e, and isEnabled on
+  # "Approve and pay" after isVisible had seen it, on #4990 (CI3 6fe0dd585e55d047), whose failing commit changes only
+  # packages/tooling/l2-contracts-deployer. Remove this entry once the deflake finds why the dialog's step buttons move.
   - regex: 'web-wallet e2e/onboarding/backup-recovery\.spec\.ts'
-    error_regex: 'getByRole\(''button'', \{ name: ''Check again'' \}\)'
+    error_regex: 'getByRole\(''dialog'', \{ name: ''Passkeys'' \}\)\.getByRole\(''button'''
     retry: true
     channel: *ci_channel
     owners: [*sirasistant]

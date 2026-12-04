@@ -106,7 +106,9 @@ describe("rerootToPasskeySet", () => {
   it("refuses a two-key address that is not the signed one, writing nothing", async () => {
     const h = harness()
     const record = signedRecord({ phase: "swept", plan: { ...PLAN, address: OWNER } })
-    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toThrow("does not match")
+    await expect(rerootToPasskeySet(h.deps, record, h.checkpoint)).rejects.toMatchObject({
+      code: "backupPasskey.changeMismatch",
+    })
     expect(h.calls).toEqual([])
   })
 
@@ -123,9 +125,9 @@ describe("rerootToPasskeySet", () => {
     const h = harness()
     const record = signedRecord({ phase: "swept" })
     const { envelopeHex: _, ...backup } = record.backup
-    await expect(rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint)).rejects.toThrow(
-      "nothing signed",
-    )
+    await expect(
+      rerootToPasskeySet(h.deps, { ...record, backup }, h.checkpoint),
+    ).rejects.toMatchObject({ code: "backupPasskey.changeUnsigned" })
     expect(h.calls).toEqual([])
   })
 

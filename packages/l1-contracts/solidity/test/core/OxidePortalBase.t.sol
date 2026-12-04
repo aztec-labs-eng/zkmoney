@@ -22,7 +22,6 @@ import {DepositSubsidy} from "@periphery/DepositSubsidy.sol";
 import {OperationExecutor} from "@periphery/OperationExecutor.sol";
 import {IOperationExecutor} from "@periphery/interfaces/IOperationExecutor.sol";
 import {PlainWithdrawalSubsidy} from "@periphery/PlainWithdrawalSubsidy.sol";
-import {ProverSubsidy} from "@periphery/ProverSubsidy.sol";
 import {PlainWithdrawalExecutor} from "@periphery/PlainWithdrawalExecutor.sol";
 import {StablecoinWithdrawalExecutor} from "@periphery/StablecoinWithdrawalExecutor.sol";
 import {StablecoinWithdrawalSubsidy} from "@periphery/StablecoinWithdrawalSubsidy.sol";
@@ -71,7 +70,6 @@ abstract contract OxidePortalBase is Test {
   OperationExecutor internal operationExecutor;
   AggregatorV3Interface internal ethUsdFeed;
   PlainWithdrawalSubsidy internal plainWithdrawalSubsidy;
-  ProverSubsidy internal proverSubsidy;
   PlainWithdrawalExecutor internal plainWithdrawalExecutor;
   StablecoinWithdrawalExecutor internal stablecoinWithdrawalExecutor;
   StablecoinWithdrawalSubsidy internal stablecoinWithdrawalSubsidy;
@@ -227,7 +225,6 @@ abstract contract OxidePortalBase is Test {
       SweepGasCeilings.initial(sipaFactories)
     );
     plainWithdrawalSubsidy = plainWithdrawalExecutor.SUBSIDY();
-    proverSubsidy = new ProverSubsidy(OWNER, address(portal));
     stablecoinWithdrawalExecutor = new StablecoinWithdrawalExecutor(
       address(portal),
       stablecoinWithdrawalFee,

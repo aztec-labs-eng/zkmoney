@@ -133,7 +133,6 @@ import {
   deployFrozenDepositsRefundVerifier,
   deployFrozenNotesRefundVerifier,
   deployPortalFactory,
-  deployProverSubsidy,
   deployTeeRegistry,
   deployUnprocessedDepositRefundVerifier,
 } from "@oxide/l1-contracts/deploy/index.js"
@@ -301,7 +300,6 @@ const REQUIRED: RequiredSpec[] = [
   { env: "OXIDE_SANDBOX_FORWARDING_TABLE", field: "forwardingTable", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_DEPOSIT_SUBSIDY", field: "depositSubsidy", pattern: L1_ADDRESS },
   { env: "OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY", field: "withdrawalSubsidy", pattern: L1_ADDRESS },
-  { env: "OXIDE_SANDBOX_PROVER_SUBSIDY", field: "proverSubsidy", pattern: L1_ADDRESS },
   {
     env: "OXIDE_SANDBOX_PLAIN_WITHDRAWAL_EXECUTOR",
     field: "plainWithdrawalExecutor",
@@ -538,7 +536,6 @@ function envOutputs(): OxideSandboxOutputs {
     feeToken: req("OXIDE_SANDBOX_TOKEN"),
     depositSubsidy: req("OXIDE_SANDBOX_DEPOSIT_SUBSIDY"),
     withdrawalSubsidy: req("OXIDE_SANDBOX_WITHDRAWAL_SUBSIDY"),
-    proverSubsidy: req("OXIDE_SANDBOX_PROVER_SUBSIDY"),
     plainWithdrawalExecutor: req("OXIDE_SANDBOX_PLAIN_WITHDRAWAL_EXECUTOR"),
     stablecoinWithdrawalExecutor: req("OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_EXECUTOR"),
     stablecoinWithdrawalSubsidy: req("OXIDE_SANDBOX_STABLECOIN_WITHDRAWAL_SUBSIDY"),
@@ -1595,7 +1592,6 @@ export async function deploySandboxOnRoots(params: {
             deployedAtBlock: sky.deployedAtBlock,
             depositSubsidy: (await depositSubsidyOf(EthAddress.fromString(sky.portal))).toString(),
             withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
-            proverSubsidy: sky.proverSubsidy,
             plainWithdrawalExecutor: plain.executor.toString(),
           },
           skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
@@ -1630,7 +1626,6 @@ export async function deploySandboxOnRoots(params: {
       addPasskeySIPAImplementation: root.nameCore["addPasskeySIPAFactory.IMPLEMENTATION"],
       depositSubsidy: depositSubsidy.toString(),
       withdrawalSubsidy: dai["plainWithdrawalExecutor.SUBSIDY"]!,
-      proverSubsidy: dai.proverSubsidy!,
       plainWithdrawalExecutor: dai.plainWithdrawalExecutor!,
       stablecoinWithdrawalExecutor: dai.stablecoinWithdrawalExecutor,
       stablecoinWithdrawalSubsidy: dai.stablecoinWithdrawalSubsidy,
@@ -1971,7 +1966,6 @@ export async function deployLocalOxideSandbox(params: {
       subsidy: stablecoinWithdrawalSubsidy,
       token: token as Address,
     })
-    const proverSubsidy = await deployProverSubsidy(extendedClient, owner, portalContract.address)
     const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(
       extendedClient,
       publicClient,
@@ -2012,7 +2006,6 @@ export async function deployLocalOxideSandbox(params: {
                 await depositSubsidyOf(EthAddress.fromString(sky.portal))
               ).toString(),
               withdrawalSubsidy: sUsdsPlain.withdrawalSubsidy.toString(),
-              proverSubsidy: sky.proverSubsidy,
               plainWithdrawalExecutor: sUsdsPlain.executor.toString(),
             },
             skyWithdrawalExecutor: sky.skyWithdrawalExecutor,
@@ -2041,7 +2034,6 @@ export async function deployLocalOxideSandbox(params: {
         deployedAtBlock: vault.deployedAtBlock,
         depositSubsidy: (await depositSubsidyOf(portal)).toString(),
         withdrawalSubsidy: plain.withdrawalSubsidy.toString(),
-        proverSubsidy: (await deployProverSubsidy(extendedClient, owner, portal)).toString(),
         plainWithdrawalExecutor: plain.executor.toString(),
       })
     }
@@ -2098,7 +2090,6 @@ export async function deployLocalOxideSandbox(params: {
       addPasskeySIPAImplementation,
       depositSubsidy: depositSubsidy.toString(),
       withdrawalSubsidy: withdrawalSubsidy.toString(),
-      proverSubsidy: proverSubsidy.toString(),
       plainWithdrawalExecutor: plainWithdrawalExecutor.toString(),
       stablecoinWithdrawalExecutor: stablecoinWithdrawalExecutor.toString(),
       stablecoinWithdrawalSubsidy: stablecoinWithdrawalSubsidy.toString(),

@@ -18,7 +18,7 @@ const VERDICTS: Partial<Record<NameAvailability, string>> = {
 
 export interface TagPickDeps {
   page: ProbePage
-  screen: "activation" | "deposit" | "settings"
+  screen: "activation" | "settings"
   /** The tag already held, which a pick must differ from; only this sheet's pick changes it. */
   current?: string
   /** Keeps what is typed for the tab; a sheet without it keeps its own. */

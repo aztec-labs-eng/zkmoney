@@ -35,6 +35,5 @@
 /packages/sdk/
 /packages/tooling/
 /packages/tooling/deployctl/ @randyquaye
-/packages/web-faucet/ @michaelelliot
 /packages/web-wallet/ @Thunkar @Cheetah0x @madztheo
 /packages/web-wallet-desktop/ @LeilaWang

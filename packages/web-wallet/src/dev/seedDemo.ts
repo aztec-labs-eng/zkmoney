@@ -33,7 +33,12 @@ import { WEB_STORAGE_PREFIX } from "../platform/storage/WebStorageAdapter"
 import { walletStorage } from "../platform/storage/walletStorage"
 import { openPage, type Page, type PageScreens } from "../app/sessionDeps"
 import { devMockRoute } from "../app/devRoutes"
-import { STAGE_NOTHING, type PrimedReads } from "@obsidion/front-core"
+import {
+  STAGE_NOTHING,
+  type PrimedReads,
+  type ReadonlyStore,
+  type TeeSignerSource,
+} from "@obsidion/front-core"
 import { activeNamespace, commitSecret, sessionLoaded, signedInAccount } from "../session/session"
 import { DEMO_DEFAULT_SCENARIO, DEMO_SCENARIOS, type DemoMode, type DemoScenario } from "./demoFlag"
 import { acrossBridge } from "@obsidion/wallet-features/flows/walletChains"
@@ -78,6 +83,7 @@ import { homeMock } from "./mockHome"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
+import type { DialogLayers } from "../app/dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 
 /**
@@ -256,10 +262,18 @@ function urlMock(config: WebWalletConfig, page: () => Page): DemoMock | undefine
   return payMock(name, query, config, now)
 }
 
+/** The demo tuple names no enclave, so its signer never connects: a load waits until aborted. */
+const demoTeeSigner: TeeSignerSource = {
+  label: "demo",
+  load: (signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+}
+
 /**
- * Seeds the scenario on a page it builds over the boot's `pace`, its reads `primed`, the entry's
- * `analytics` and `errors`, a test's clock `now` in place of the browser's, and a `/dev/mock/` URL's
- * mock over it; null when this origin holds a real wallet and was left untouched.
+ * Seeds the scenario on a page it builds over the boot's `pace` and `visible`, its reads `primed`,
+ * the entry's `analytics`, `dialogs` and `errors`, a test's clock `now` in place of the browser's,
+ * and a `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left
+ * untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
@@ -269,9 +283,18 @@ export async function seedDemo(
   {
     primed = { tuple: DEMO_OXIDE_TUPLE, deployment: DEMO_OXIDE_DEPLOYMENT },
     pace,
+    visible,
     analytics,
+    dialogs,
     now: testNow,
-  }: { primed?: PrimedReads; pace?: Pace; analytics?: Analytics; now?: () => number } = {},
+  }: {
+    primed?: PrimedReads
+    pace?: Pace
+    visible?: ReadonlyStore<boolean>
+    analytics?: Analytics
+    dialogs?: DialogLayers
+    now?: () => number
+  } = {},
 ): Promise<Page | null> {
   const { config } = boot
   const mock = urlMock(config, () => page)
@@ -279,14 +302,17 @@ export async function seedDemo(
   const screens: PageScreens = {}
   const page = openPage(boot, {
     onboardingMock,
-    demoDepositAddress,
+    demoDepositAddress: mock?.demoDepositAddress ?? demoDepositAddress,
     primed,
     pace,
+    visible,
     demo,
     analytics,
+    dialogs,
     errors,
     now: testNow,
     ...(mock && { screens }),
+    teeSignerSource: demoTeeSigner,
     bridgeInProvider: mock?.bridgeInProvider ?? demoBridgeIn(() => page.now()),
     loaders: {
       bridgeOutQuote: (_facts, ask) => mockQuoteBridgeOut(ask, page),

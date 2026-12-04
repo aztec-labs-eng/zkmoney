@@ -120,7 +120,7 @@ module "app_tier" {
   # The mobile app build that opens the tier's wallet links as universal links.
   web_wallet_ios_link_apps = var.environment == "prod" ? ["YL5MS3Z639.money.zk.mobile"] : var.environment == "staging" ? ["YL5MS3Z639.money.zk.mobile.staging"] : []
   # The same build on Android, with the keys that sign it: Google Play's three app signing keys for
-  # the store build (as iac/apex lists them), the team's staging key for the staging build.
+  # the store build (as iac/websites lists them), the team's staging key for the staging build.
   web_wallet_android_link_apps = var.environment == "prod" ? [
     {
       package_name = "money.zk.mobile"
