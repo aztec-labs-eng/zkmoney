@@ -1,18 +1,12 @@
-import * as Clipboard from "expo-clipboard"
-import { useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
-import { haptic, Icon, opacity, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
+import { Icon, opacity, radius, space, Text, usePalette } from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
 import { copy } from "./ShareTag.copy"
 
 /** The account's tag on a chip that copies `<tag>.zk.money`. */
 export function ShareTag({ tag }: { tag: string }) {
-  const [copied, setCopied] = useState(false)
+  const { copied, copyText } = useCopy()
   const { color } = usePalette()
-  const onCopy = async () => {
-    await Clipboard.setStringAsync(`${tag}${copy.tagDomain}`)
-    haptic("success")
-    setCopied(true)
-  }
   return (
     <View style={styles.row}>
       <Text variant="caption" tone="secondary">
@@ -21,7 +15,7 @@ export function ShareTag({ tag }: { tag: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.copyTag}
-        onPress={() => void onCopy()}
+        onPress={() => void copyText("tag", `${tag}${copy.tagDomain}`)}
         style={({ pressed }) => [styles.shrink, pressed && styles.pressed]}
       >
         <View style={[styles.chip, { backgroundColor: color.control, borderColor: color.divider }]}>
