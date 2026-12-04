@@ -17,6 +17,7 @@ import { useSession } from "../../../session/session"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { AppMarks } from "../../parts/AppMarks/AppMarks"
 import { PAYMENTS_PATH } from "../../shell/navPaths"
+import { useActivationFirst } from "../../shell/useActivationFirst"
 import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
 import copy from "./PaymentsScreen.copy"
 import styles from "./PaymentsScreen.module.css"
@@ -34,6 +35,7 @@ export function PaymentsScreen() {
     openActionGuard,
   ).press
   const open = (action: WalletAction, path: string) => () => guard(action, () => navigate(path))
+  const activationFirst = useActivationFirst()
   return (
     <div className={styles.page} data-testid="payments">
       <PageHeader title={copy.title} />
@@ -76,7 +78,7 @@ export function PaymentsScreen() {
             icon="arrow-left-down-line"
             title={copy.request.title}
             subtitle={copy.request.subtitle}
-            onClick={open("receive", "/receive")}
+            onClick={() => activationFirst(open("receive", "/receive"))}
           />
           <MenuListRow
             iconTone="brand"
