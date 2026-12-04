@@ -168,14 +168,36 @@ describe("selectVerifiedLine", () => {
     ],
   }
 
+  const PORTAL = { oxide: { verified: "fea-verified" } }
+
   it("shows verified funds on their own line, out of Main's", () => {
     const records = { records: [entry(MAIN, 7n), entry(VERIFIED, 3n)], loaded: true, failed: false }
-    expect(selectVerifiedLine(selectVerifiedRoutes(deployment), records, SCOPE)).toEqual({
+    expect(selectVerifiedLine(selectVerifiedRoutes(deployment, PORTAL), records, SCOPE)).toEqual({
       token: VERIFIED,
       atomic: 3n,
       readAt: START - 1,
+      decimals: 18,
     })
     expect(selectBalanceView(records, wallet(MAIN), SETTLED, START).main).toEqual({ atomic: 7n })
+  })
+
+  it("has no line without the document's portal, or for one that binds another feature", () => {
+    expect(selectVerifiedRoutes(deployment, undefined)).toBeUndefined()
+    expect(selectVerifiedRoutes(deployment, { oxide: { verified: "fea-other" } })).toBeUndefined()
+  })
+
+  it("carries the decimals its bridge publishes", () => {
+    const [bridge] = deployment.verifiedBridges!
+    const published = {
+      ...deployment,
+      verifiedBridges: [
+        { ...bridge!, tuple: { l2TokenImmutables: { decimals: 6 } } as OxideEnvTuple },
+      ],
+    }
+    const records = { records: [entry(VERIFIED, 3n)], loaded: true, failed: false }
+    expect(
+      selectVerifiedLine(selectVerifiedRoutes(published, PORTAL), records, SCOPE)?.decimals,
+    ).toBe(6)
   })
 })
 

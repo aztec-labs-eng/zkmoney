@@ -1,5 +1,5 @@
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
-  VERIFIED_PROJECT,
   verifiedRoutes,
   type OxideDeployment,
   type PinnedOxideDeployment,
@@ -23,6 +23,8 @@ export interface VerifiedLine {
   atomic: bigint | undefined
   /** When that read resolved, ms. */
   readAt?: number
+  /** The token's decimals, as its bridge publishes them. */
+  decimals: number
 }
 
 /** A visitor's: it holds no Verified account. */
@@ -30,12 +32,21 @@ export const NO_VERIFIED: ReadonlyStore<VerifiedLine | null> = memoryStore<Verif
   null,
 ).readonly
 
+/** What the features document's `verifiedPortal` says of the Verified account: the feature it binds. */
+export interface VerifiedPortalProfile {
+  oxide: { verified: string }
+}
+
 /**
- * The verified bridge the deployment's `verified` feature binds. None while the deployment lists no
- * such feature, and for a malformed one, which never hides the rest of the wallet.
+ * The verified bridge that `portal` binds in the deployment. None while the document has no portal
+ * or the deployment lists no such feature, and for a malformed one, which never hides the rest of
+ * the wallet.
  */
-export function selectVerifiedRoutes(deployment: OxideDeployment): VerifiedRoutes | undefined {
-  const feature = deployment.features?.find(({ project }) => project === VERIFIED_PROJECT)
+export function selectVerifiedRoutes(
+  deployment: OxideDeployment,
+  portal: VerifiedPortalProfile | undefined,
+): VerifiedRoutes | undefined {
+  const feature = portal && deployment.features?.find(({ id }) => id === portal.oxide.verified)
   return (
     feature &&
     bestEffortSync("config.invalid", () => verifiedRoutes(deployment, feature), undefined)
@@ -53,17 +64,27 @@ export function selectVerifiedLine(
   const entry = balances.records.find(
     (e) => e.scope === scope && e.token.toLowerCase() === token.toLowerCase(),
   )
-  return { token, atomic: entry?.atomic, readAt: entry?.readAt }
+  return {
+    token,
+    atomic: entry?.atomic,
+    readAt: entry?.readAt,
+    decimals: routes.bridge.tuple.l2TokenImmutables?.decimals ?? DEFAULT_DECIMALS,
+  }
 }
 
 const sameLine = (a: VerifiedLine | null, b: VerifiedLine | null) =>
-  a?.token === b?.token && a?.atomic === b?.atomic && a?.readAt === b?.readAt
+  a?.token === b?.token &&
+  a?.atomic === b?.atomic &&
+  a?.readAt === b?.readAt &&
+  a?.decimals === b?.decimals
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 
 /** What the Verified line reads of its page. */
 export interface VerifiedPage {
-  config: Pick<CorePage["config"], "network">
+  config: Pick<CorePage["config"], "network"> & {
+    features: { verifiedPortal?: VerifiedPortalProfile }
+  }
   chain: Pick<ChainFacts, "oxideDeployment">
 }
 
@@ -77,7 +98,7 @@ export function verifiedLine(
     [page.chain.oxideDeployment],
     (state: QueryState<PinnedOxideDeployment>) => {
       const pinned = ready(state)
-      return pinned && selectVerifiedRoutes(pinned.deployment)
+      return pinned && selectVerifiedRoutes(pinned.deployment, page.config.features.verifiedPortal)
     },
   )
   return derived(
