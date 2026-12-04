@@ -1,7 +1,7 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
 import { useEffect, useReducer, useState, useSyncExternalStore } from "react"
 import { Button, Notice, NoteLine, useHaptic } from "@obsidion/mobile-ds"
-import { exactDollars } from "../../logic/amount/amount"
+import { exactDollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { claimStep, type ClaimStep } from "../../logic/links/claimSheet"
@@ -70,7 +70,7 @@ export function ClaimSheet({
 
   return (
     <LinkSheetFrame
-      title={amount ?? copy.title}
+      title={amount ? signed(amount, "in") : copy.title}
       subtitle={view?.senderTag && fill(copy.from, { tag: view.senderTag })}
       note={view?.memo}
       onClose={onClose}

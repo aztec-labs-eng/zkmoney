@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 import { Share } from "react-native"
 import { Button, Notice } from "@obsidion/mobile-ds"
 import landing from "@obsidion/wallet-features/requests/RequestLandingScreen/RequestLandingScreen.copy"
+import { signed } from "../../logic/amount/amount"
 import { fill } from "../../logic/fill/fill"
 import { requestStep, type RequestStep } from "../../logic/links/requestSheet"
 import { shownAmount } from "../../logic/pay/pay"
@@ -58,7 +59,7 @@ export function RequestLinkSheet({
 
   return (
     <LinkSheetFrame
-      title={amount ?? (tag ? landing.anyAmount : landing.title)}
+      title={amount ? signed(amount, "out") : tag ? landing.anyAmount : landing.title}
       subtitle={tag && fill(landing.payTag, { tag })}
       note={view?.note}
       onClose={onClose}
