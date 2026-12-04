@@ -17,6 +17,7 @@ import {
 } from "./sandboxManifest.js"
 import {
   SANDBOX_GOLDEN_TICKET_THRESHOLD,
+  SANDBOX_LINK_FUNDER,
   accountServiceSandboxEnv,
   envFile,
 } from "./sandboxEnvFiles.js"
@@ -101,6 +102,7 @@ import {
   MockWETH9Bytecode,
   deploySwapEscrowFactory,
 } from "@obsidion/l1-contracts/swap_on_withdraw.js"
+import { deployLinkSipaFactory } from "@obsidion/l1-contracts/link_sipa.js"
 import {
   ADD_PASSKEY_SWEEP_FEE,
   DEPOSIT_SWEEP_FEE,
@@ -549,6 +551,7 @@ function envOutputs(): OxideSandboxOutputs {
     sipaResolver: requiredNonZero(spec("OXIDE_SANDBOX_SIPA_RESOLVER")),
     accountMetadataRegistry: requiredNonZero(spec("OXIDE_SANDBOX_ACCOUNT_METADATA_REGISTRY")),
     swapEscrowFactoryV2: optionalAddress("OXIDE_SANDBOX_SWAP_ESCROW_FACTORY_V2"),
+    linkSipaFactory: optionalAddress("OXIDE_SANDBOX_LINK_SIPA_FACTORY"),
     zkTranscriptLib: optionalAddress("OXIDE_SANDBOX_ZK_TRANSCRIPT_LIB"),
     certManager: optionalAddress("OXIDE_SANDBOX_CERT_MANAGER"),
     namePortal: optionalAddress("OXIDE_SANDBOX_NAME_PORTAL"),
@@ -1516,6 +1519,10 @@ export async function deploySandboxOnRoots(params: {
     addPasskeySIPAFactory: factories.addPasskeySIPAFactory,
   })
   const swapEscrowFactoryV2 = await deploySwapOnWithdrawStack(extendedClient, publicClient, token)
+  const linkSipaFactory = await deployLinkSipaFactory(
+    extendedClient,
+    publicClient as Parameters<typeof deployLinkSipaFactory>[1],
+  )
 
   const {
     node: deployNode,
@@ -1638,6 +1645,7 @@ export async function deploySandboxOnRoots(params: {
       firstProverProofSubmitter: dai.firstProverProofSubmitter,
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
+      linkSipaFactory,
       l2Token: dai.l2Token!,
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
@@ -1977,6 +1985,10 @@ export async function deployLocalOxideSandbox(params: {
       publicClient,
       token as Address,
     )
+    const linkSipaFactory = await deployLinkSipaFactory(
+      extendedClient,
+      publicClient as Parameters<typeof deployLinkSipaFactory>[1],
+    )
 
     console.log("Deploying the L2 Broadcaster...")
     const { contract: l2Broadcaster } = await BroadcasterContract.deploy(
@@ -2104,6 +2116,7 @@ export async function deployLocalOxideSandbox(params: {
       stablecoinWithdrawalSubsidy: stablecoinWithdrawalSubsidy.toString(),
       operationExecutor: operationExecutor.toString(),
       swapEscrowFactoryV2,
+      linkSipaFactory,
       l2Token: l2Token.toString(),
       l2Broadcaster: l2Broadcaster.address.toString(),
       rollupVersion: String(nodeInfo.rollupVersion),
@@ -2303,6 +2316,17 @@ for the DAI bridge from those supplied addresses.`)
             "OXIDE_SANDBOX_GOLDEN_TICKET_THRESHOLD",
             SANDBOX_GOLDEN_TICKET_THRESHOLD,
           ),
+          linkTicket: outputs.linkSipaFactory
+            ? {
+                factory: outputs.linkSipaFactory,
+                token: outputs.feeToken,
+                threshold: env(
+                  "OXIDE_SANDBOX_LINK_TICKET_THRESHOLD",
+                  SANDBOX_GOLDEN_TICKET_THRESHOLD,
+                ),
+                funders: env("OXIDE_SANDBOX_LINK_TICKET_FUNDERS", SANDBOX_LINK_FUNDER),
+              }
+            : undefined,
         }),
       ),
     )

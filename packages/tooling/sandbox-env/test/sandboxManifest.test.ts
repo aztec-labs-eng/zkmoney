@@ -202,7 +202,7 @@ describe("sandboxDeployment", () => {
 
   it("parses with the wallet reader", () => {
     const deployment = sandboxDeployment(
-      { ...outputs("1"), swapEscrowFactoryV2: L1("5") },
+      { ...outputs("1"), swapEscrowFactoryV2: L1("5"), linkSipaFactory: L1("6") },
       { ...META, gitSha: "A".repeat(40) },
     )
     const { tuple } = extractPinnedOxideEnvTuple(sandboxManifest([deployment]), {
@@ -211,6 +211,7 @@ describe("sandboxDeployment", () => {
     expect(tuple.version).toBe("sandbox")
     expect(tuple.registry).toBe(L1("3"))
     expect(tuple.swapEscrowFactoryV2).toBe(L1("5"))
+    expect(tuple.linkSipaFactory).toBe(L1("6"))
     expect(tuple.gitSha).toBe("a".repeat(40))
     expect(tuple.sipaRecoveryProtocol).toBe("account")
     expect(tuple.plainWithdrawalExecutor).toBe(L1("7"))

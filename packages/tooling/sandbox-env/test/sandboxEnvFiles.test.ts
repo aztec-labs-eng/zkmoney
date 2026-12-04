@@ -100,6 +100,18 @@ describe("accountServiceSandboxEnv", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_FEE")
   })
 
+  it("turns link tickets on only when the stack deployed a link SIPA factory", () => {
+    expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_LINK_TICKET_THRESHOLD")
+
+    const linkTicket = { factory: "0xfa", token: "0xda", threshold: "10", funders: "0xf1,0xf2" }
+    expect(accountServiceSandboxEnv({ ...values, linkTicket })).toMatchObject({
+      ACCOUNT_LINK_SIPA_FACTORY: "0xfa",
+      ACCOUNT_LINK_TICKET_TOKEN: "0xda",
+      ACCOUNT_LINK_TICKET_THRESHOLD: "10",
+      ACCOUNT_LINK_TICKET_FUNDERS: "0xf1,0xf2",
+    })
+  })
+
   it("writes only the ticket threshold, leaving the token, node and class ids to the profile", () => {
     expect(accountServiceSandboxEnv(values)).not.toHaveProperty("ACCOUNT_GOLDEN_TICKET_THRESHOLD")
 

@@ -13,6 +13,9 @@ import type { SandboxRegistrationAmounts } from "./sandboxRegistration.js"
  */
 export const SANDBOX_GOLDEN_TICKET_THRESHOLD = "3000000000000000000"
 
+/** Who funds the sandbox's link SIPAs: anvil's first account. Only its links buy a ticket. */
+export const SANDBOX_LINK_FUNDER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+
 export function envFile(entries: Record<string, string | undefined>): string {
   return (
     Object.entries(entries)
@@ -33,6 +36,8 @@ export function accountServiceSandboxEnv(values: {
    * and node from the sandbox profile.
    */
   goldenTicketThreshold?: string
+  /** Link SIPA tickets; unset leaves the route unmounted. `funders` is a comma-separated list. */
+  linkTicket?: { factory: string; token: string; threshold: string; funders: string }
 }): Record<string, string> {
   return {
     // The claim server mounts only the "domain" sub-service; unknown names fail config at boot.
@@ -59,6 +64,14 @@ export function accountServiceSandboxEnv(values: {
       : {}),
     ...(values.goldenTicketThreshold
       ? { ACCOUNT_GOLDEN_TICKET_THRESHOLD: values.goldenTicketThreshold }
+      : {}),
+    ...(values.linkTicket
+      ? {
+          ACCOUNT_LINK_SIPA_FACTORY: values.linkTicket.factory,
+          ACCOUNT_LINK_TICKET_TOKEN: values.linkTicket.token,
+          ACCOUNT_LINK_TICKET_THRESHOLD: values.linkTicket.threshold,
+          ACCOUNT_LINK_TICKET_FUNDERS: values.linkTicket.funders,
+        }
       : {}),
   }
 }

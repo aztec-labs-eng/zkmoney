@@ -287,6 +287,9 @@ export interface OxideEnvTuple {
    *  `swapEscrowFactory` key names a factory with another layout and is never read. Without this key the wallet offers
    *  no swap routes. */
   swapEscrowFactoryV2?: string
+  /** L1 LinkSIPAFactory: makes the addresses that pay whoever holds a link's key. Without this key the wallet claims
+   *  no link SIPA. */
+  linkSipaFactory?: string
   /**
    * L1 SkyEscrowFactory published beside the deployment's fields, on a manifest that lists no Sky feature. A deployment
    * that lists one names its factory in {@link OxideEnvTuple.features}.

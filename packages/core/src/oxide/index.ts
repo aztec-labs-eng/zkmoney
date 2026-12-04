@@ -155,6 +155,9 @@ export function assertProdOxideTuple(
     if (tuple.swapEscrowFactoryV2 !== undefined) {
       requireNonZeroL1Address(tuple.swapEscrowFactoryV2, "swapEscrowFactoryV2")
     }
+    if (tuple.linkSipaFactory !== undefined) {
+      requireNonZeroL1Address(tuple.linkSipaFactory, "linkSipaFactory")
+    }
     if (tuple.skyEscrowFactory !== undefined) {
       requireNonZeroL1Address(tuple.skyEscrowFactory, "skyEscrowFactory")
     }
@@ -343,6 +346,7 @@ export function parseDeployment(entry: Record<string, unknown>): {
     swapEscrowFactoryV2:
       optionalString(entry.swapEscrowFactoryV2) ??
       featureFactory(entry.features, entry.bridgeId, "swap", "swapEscrowFactory"),
+    linkSipaFactory: optionalString(entry.linkSipaFactory),
     skyEscrowFactory: optionalString(entry.skyEscrowFactory),
     acrossBridgeEscrowFactory:
       optionalString(entry.acrossBridgeEscrowFactory) ??
