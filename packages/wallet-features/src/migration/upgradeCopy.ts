@@ -5,7 +5,7 @@ import type {
 } from "@obsidion/front-core/headless"
 import type { WalletAction } from "../actionGate"
 import type { UpgradeStatus } from "./upgradeState"
-import { errorCatalog, type ErrorEntry } from "../errorCatalog"
+import { codeCopy } from "../errorCatalog"
 import { usdBalance } from "../format"
 
 /** Where a run stands, as the upgrade dialog says it. */
@@ -26,10 +26,8 @@ export const upgradePhaseLabel: Record<MetadataMigrationPhase, string> = {
 export function upgradeWaitText(record: MetadataMigrationRecord | null): string | undefined {
   if (record?.phase !== "waiting" || !record.waitReason?.length) return undefined
   return record.waitReason
-    .map((code) => {
-      const entry: ErrorEntry = errorCatalog[code]
-      return entry.words
-    })
+    .map((code) => codeCopy({ code }))
+    .filter(Boolean)
     .join(" ")
 }
 

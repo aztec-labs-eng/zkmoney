@@ -24,7 +24,10 @@ const h = vi.hoisted(() => ({
   report: vi.fn(),
   probe: vi.fn(),
   reconcile: vi.fn(),
-  live: vi.fn(),
+  /** The page's Reload check: whether the live profile or manifest moved on. */
+  outOfDate: undefined as unknown as Store<{ status: "ready"; value: boolean; refreshing: false }>,
+  /** The page's Later on the Reload prompt. */
+  reloadLater: undefined as unknown as Store<boolean>,
   config: { oxideProfile: { portal: "0x" + "AA".repeat(20) } } as never,
   metadataSession: vi.fn(),
   runMetadata: vi.fn(),
@@ -162,7 +165,6 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
       now: () => Date.now(),
       config: h.config,
       demo: (await import("../../support/demo")).testDemo(),
-      liveProfilePortal: h.live,
       // Read at each render, so a test sets whether the network has proven a checkpoint.
       networkReady: {
         get: () => ({ status: "ready" as const, refreshing: false, value: h.networkReady }),
@@ -179,8 +181,14 @@ vi.mock("../../../src/session/session", async (importOriginal) => {
         now: () => Date.now(),
       },
       pace: (await import("@obsidion/core/cadence")).createPace(),
+      reloadLater: (h.reloadLater = core.memoryStore(false)),
       // Savings held at the portals sUSDS sources move into; one sUSDS is worth 1.2 DAI.
       chain: {
+        outOfDate: (h.outOfDate = core.memoryStore({
+          status: "ready" as const,
+          value: false,
+          refreshing: false as const,
+        })),
         holdings: {
           read: async () => ({
             holdings: ["03", "05"].map((byte) => ({ held: { portal: "0x" + byte.repeat(20) } })),
@@ -350,7 +358,7 @@ const residualsWrites = () =>
   [...upsert.mock.calls.map(([row]) => row.id), ...remove.mock.calls.map(([id]) => id)].filter(
     (id) => id === "migration:residuals",
   )
-const { MigrationDetectionMount, PROFILE_REPOINT_POLL_MS, RECORD_CHECK_WAIT_MS } = await import(
+const { MigrationDetectionMount, RECORD_CHECK_WAIT_MS } = await import(
   "../../../src/ui/migration/MigrationDetectionMount/MigrationDetectionMount"
 )
 const { openMigrationDialog, useUpgradeStatus } = await import(
@@ -418,7 +426,8 @@ beforeEach(() => {
   sessionStorage.setItem("zkm:upgrade-moving-shown", "1")
   sessionStorage.setItem("zkm:upgrade-reopen-shown", "1")
   h.reconcile.mockResolvedValue(undefined)
-  h.live.mockResolvedValue(BOOTED_PORTAL.toLowerCase())
+  h.outOfDate.set({ status: "ready", value: false, refreshing: false })
+  h.reloadLater.set(false)
   h.asset.current = { tokenService: undefined, loadAssets: async () => {} }
   client = new QueryClient()
   container = document.createElement("div")
@@ -456,11 +465,9 @@ async function render({ request = true } = {}) {
   if (request) await act(async () => openMigrationDialog())
 }
 
-async function poll() {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(PROFILE_REPOINT_POLL_MS)
-    await vi.advanceTimersByTimeAsync(50)
-  })
+/** The live profile or manifest moves on. */
+async function repoint() {
+  await act(async () => h.outOfDate.set({ status: "ready", value: true, refreshing: false }))
 }
 
 const repointModal = () => container.querySelector('[data-testid="migration-repoint-modal"]')
@@ -3068,8 +3075,7 @@ describe("MigrationDetectionMount — old-version holdings", () => {
       await reboot()
       expect(choose()).not.toBeNull()
 
-      h.live.mockResolvedValue("0x" + "bb".repeat(20))
-      await poll()
+      await repoint()
       expect(repointModal()).not.toBeNull()
       await act(async () => button("Later")!.click())
 
@@ -3316,27 +3322,23 @@ describe("MigrationDetectionMount — one L1 scan per mount", () => {
 })
 
 describe("MigrationDetectionMount — profile repoint", () => {
-  it("never prompts on a document the boot policy rejects, and prompts on the next good poll", async () => {
-    h.live.mockRejectedValueOnce(new Error('identifies as "other"'))
-    h.live.mockRejectedValueOnce(new Error('identifies as "other"'))
-    h.live.mockResolvedValue("0x" + "bb".repeat(20))
-    await render()
-    await poll()
-    await poll()
-    expect(h.live).toHaveBeenCalledTimes(2)
-    expect(repointModal()).toBeNull()
-    await poll()
-    expect(repointModal()?.textContent).toContain("Reload")
-  })
-
   it("holds the prompt while its Reload would lose a running proof", async () => {
-    h.live.mockResolvedValue("0x" + "bb".repeat(20))
     const end = await startTabBoundOperation()
     await render()
-    await poll()
+    await repoint()
     expect(repointModal()).toBeNull()
     await act(async () => end())
     expect(repointModal()?.textContent).toContain("Reload")
+  })
+
+  it("keeps Later after the screen mounts again", async () => {
+    await render({ request: false })
+    await repoint()
+    await act(async () => button("Later")!.click())
+    act(() => root.unmount())
+    root = pageRoot(container)
+    await render({ request: false })
+    expect(repointModal()).toBeNull()
   })
 })
 

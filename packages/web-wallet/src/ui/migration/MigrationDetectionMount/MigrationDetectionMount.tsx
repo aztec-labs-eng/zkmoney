@@ -7,11 +7,9 @@ import {
   backgroundSend,
   runGatedMigrationQueue,
 } from "@obsidion/wallet-features/flows/migration/gatedMigration"
-import { walletStoreIsPersistent } from "../../../platform/storage/walletStorage"
-import { reloadPage } from "../../../platform/storage/pageExit"
 import { sinceLoad } from "../../../platform/wallClock"
-import type { WebAlphaAuthService } from "../../../platform/auth/WebAlphaAuthService"
 import { Modal } from "../../parts/Modal"
+import { ReloadPrompt } from "../../shell/ReloadPrompt/ReloadPrompt"
 /**
  * Boot-time migration detection: derives where the signed-in account's upgrade stands from what it
  * still holds on a retired oxide deployment (`probeAccountResiduals`), its saved runs, the sponsored
@@ -27,7 +25,6 @@ import { Modal } from "../../parts/Modal"
  * once more. Residuals with nothing to do right now become a notification.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   bestEffort,
@@ -44,7 +41,6 @@ import {
   type MetadataMigrationSummary,
   paylinkRefundEligibility,
   type ResidualItem,
-  type Session,
 } from "@obsidion/front-core"
 import { useStore, useResource } from "@obsidion/front-core/react"
 import type { OxideEnvTuple } from "@obsidion/core/types"
@@ -97,6 +93,7 @@ import { runListedOperation } from "@obsidion/wallet-features/operations/operati
 import {
   useCurrentOperation,
   useLeavingLosesTransaction,
+  useReloadAsked,
   useUserFlowActive,
 } from "@obsidion/wallet-features/flows/operations/useOperations"
 import { flowCancelled } from "@obsidion/wallet-features/operations/flowCancelled"
@@ -195,7 +192,6 @@ import styles from "./MigrationDetectionMount.module.css"
 import copy from "@obsidion/wallet-features/migration/MigrationDetectionMount/MigrationDetectionMount.copy"
 import { fmt } from "../../../lib/fmt"
 
-export const PROFILE_REPOINT_POLL_MS = 5 * 60_000
 /** The probe of old versions waits for the v6 balance. */
 const PROBE_AFTER: After = { firstBalance: true }
 /** How long boot waits for the record check before it shows Home. */
@@ -206,24 +202,6 @@ const LOCK_RETRY_MS = 12_000
 const RESIDUALS_NOTIFICATION_ID = "migration:residuals"
 const RUN_NOTIFICATION_ID = "migration:run"
 const NO_DESTINATIONS: ReadonlyMap<string, ResidualDestination> = new Map()
-
-function useProfileRepoint({ config, liveProfilePortal }: Session["page"]): boolean {
-  const booted = config.oxideProfile.portal.toLowerCase()
-  const { data } = useQuery({
-    queryKey: ["profile-portal", booted],
-    queryFn: () => liveProfilePortal(),
-    initialData: booted,
-    staleTime: PROFILE_REPOINT_POLL_MS,
-    refetchInterval: PROFILE_REPOINT_POLL_MS,
-    refetchOnWindowFocus: true,
-    retry: false,
-  })
-  return data.toLowerCase() !== booted
-}
-
-/** The new version signs this session in from its cached key, which only a persistent store keeps. */
-const reloadKeepsSession = (auth: WebAlphaAuthService) =>
-  walletStoreIsPersistent() && auth.keyCached()
 
 /** A frozen paylink the upgrade refunds: its escrow still holds funds. */
 function escrowed(row: HistoricResidualSummary["frozenLinks"][number]): boolean {
@@ -277,8 +255,7 @@ export function MigrationDetectionMount({
   const [residualsAsked, setResidualsAsked] = useState(false)
   // An action asked: the sheet is titled for it, and a held one starts once no upgrade is needed.
   const [actionAsked, setActionAsked] = useState<Exclude<MigrationDialogReason, string>>()
-  const repointed = useProfileRepoint(session.page)
-  const [repointDismissed, setRepointDismissed] = useState(false)
+  const reload = useReloadAsked(session.page, useOpenSession())
   // Its Reload would end a running proof, so the prompt waits for the transaction to settle.
   const losesTransaction = useLeavingLosesTransaction(useOpenSession())
   const busy = useUserFlowActive(useSession())
@@ -1515,8 +1492,7 @@ export function MigrationDetectionMount({
     !manifestUnread &&
     lock.state !== "held" &&
     (!probed || (metadataFlow && residuals.some((r) => movableState(r) !== false)))
-  const repointAsked = repointed && !repointDismissed && !losesTransaction
-  const onScreen = expected && !withdrawing && !repointAsked
+  const onScreen = expected && !withdrawing && !reload.asked
   // eslint-disable-next-line local/effect-hook -- ZKM-1625
   useEffect(() => {
     if (account && chooseFirst && !(onScreen && !actionAsked))
@@ -1938,33 +1914,7 @@ export function MigrationDetectionMount({
 
   // The boot screen covers the wallet until boot decides.
   if (account !== undefined && chooseFirst === undefined) return <BootSplash covers />
-  if (repointAsked) {
-    return (
-      <Modal
-        variant="bare"
-        label={copy.repoint.label}
-        className="ww-modal--create ww-logout"
-        onClose={() => setRepointDismissed(true)}
-      >
-        <div data-testid="migration-repoint-modal" className={styles.migration}>
-          <GradientText gradient="title" size={24} weight={700} style={{ textAlign: "center" }}>
-            {copy.repoint.title}
-          </GradientText>
-          <p className="ww-logout__body">
-            {reloadKeepsSession(auth) ? copy.repoint.reload : copy.repoint.reloadSignIn}
-          </p>
-          <div className="ww-logout__actions">
-            <PrimaryGradientButton
-              title={copy.repoint.later}
-              buttonStyle="secondary"
-              onClick={() => setRepointDismissed(true)}
-            />
-            <PrimaryGradientButton title={copy.repoint.action} onClick={() => void reloadPage()} />
-          </div>
-        </div>
-      </Modal>
-    )
-  }
+  if (reload.asked) return <ReloadPrompt onLater={reload.later} />
 
   // Savings the upgrade already moved count too: the old holdings no longer show them. While the
   // lock is held, its figure stands: arrivals land before the old holdings are read again.

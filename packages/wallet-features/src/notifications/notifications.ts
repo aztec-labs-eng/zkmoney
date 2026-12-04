@@ -5,6 +5,7 @@ import {
   NOTIFICATION_WINDOW_MS,
   timeKey,
   derived,
+  liveStore,
   memoryStore,
   mergedRows,
 } from "@obsidion/front-core/headless"
@@ -67,52 +68,39 @@ export function bellRows(
   open: ReadonlyStore<RecordSet<PaylinkRecord>>,
   now: () => number,
 ): ReadonlyStore<BellRows> {
-  const shown = memoryStore(UNREAD_ROWS)
-  let rows: ReadonlyStore<BellRows> | undefined
-  let offs: (() => void)[] = []
-  let watchers = 0
-  const settle = () => {
-    if (rows) return shown.set(rows.get())
-    const unread = notifications.unread.get()
-    if (unread.failed) return shown.set({ ...UNREAD_ROWS, failed: true })
-    if (!unread.loaded) return
-    let since = now()
-    for (const { id, state } of unread.records) {
-      if (state && ROW_ENTRIES.some((prefix) => id.startsWith(prefix)))
-        since = Math.min(since, state.firstSeenAt)
-    }
-    const after = timeKey(since - NOTIFICATION_WINDOW_MS)
-    const links = mergedRows([open, paylinks.where("claimed", { after })])
-    rows = derived([transfers.where("time", { after }), links] as const, (rows, links) => ({
-      ...rows,
-      links: links.records,
-      loaded: rows.loaded && links.loaded,
-      failed: rows.failed || links.failed,
-    }))
-    offs.push(rows.subscribe(settle))
-    settle()
-  }
-  return {
-    get: shown.get,
-    subscribe(listener) {
-      const off = shown.subscribe(listener)
-      if (watchers++ === 0) {
-        offs.push(notifications.unread.subscribe(settle))
+  return liveStore(UNREAD_ROWS, {
+    whileSubscribed(set) {
+      let rows: ReadonlyStore<BellRows> | undefined
+      const offs: (() => void)[] = []
+      const settle = () => {
+        if (rows) return set(rows.get())
+        const unread = notifications.unread.get()
+        if (unread.failed) return set({ ...UNREAD_ROWS, failed: true })
+        if (!unread.loaded) return
+        let since = now()
+        for (const { id, state } of unread.records) {
+          if (state && ROW_ENTRIES.some((prefix) => id.startsWith(prefix)))
+            since = Math.min(since, state.firstSeenAt)
+        }
+        const after = timeKey(since - NOTIFICATION_WINDOW_MS)
+        const links = mergedRows([open, paylinks.where("claimed", { after })])
+        rows = derived([transfers.where("time", { after }), links] as const, (rows, links) => ({
+          ...rows,
+          links: links.records,
+          loaded: rows.loaded && links.loaded,
+          failed: rows.failed || links.failed,
+        }))
+        offs.push(rows.subscribe(settle))
         settle()
       }
-      let done = false
+      offs.push(notifications.unread.subscribe(settle))
+      settle()
       return () => {
-        if (done) return
-        done = true
-        off()
-        if (--watchers > 0) return
         offs.forEach((stop) => stop())
-        offs = []
-        rows = undefined
-        shown.set(UNREAD_ROWS)
+        set(UNREAD_ROWS)
       }
     },
-  }
+  })
 }
 
 /** The records the bell's entries are read from: `rows` are the activity rows and links read. */

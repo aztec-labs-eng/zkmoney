@@ -3,7 +3,6 @@ import {
   fundingInFlight,
   fundingState,
   type OperationIndex,
-  type BackupPasskeyRefusal,
   type BackupRotationRecord,
   type PasskeyPolicy,
 } from "@obsidion/front-core/headless"
@@ -75,13 +74,11 @@ export interface BackupFailure {
   charged: Charged
   /** A passkey was saved on the device before the failure; the account never lists it. */
   leftover: boolean
-  /** The device's refusal of the new passkey, in the front's words. */
-  refusal?: BackupPasskeyRefusal
   error?: unknown
 }
 
 /** The front's passkey reads a step's failure is classified by. */
-export type FailurePasskey = Pick<PasskeyPolicy, "isCancelled" | "written" | "backupRefusal">
+export type FailurePasskey = Pick<PasskeyPolicy, "isCancelled" | "written">
 
 /** The steps that open an attempt or take its funds; an unknown failure before paying ends them. */
 const OPENING: ReadonlySet<BackupStep> = new Set(["add", "approve", "fund"])
@@ -124,7 +121,7 @@ function kindOf(error: unknown, passkey: FailurePasskey): BackupFailureKind {
   if (error instanceof WalletError && error.code === "recovery.depositUnread") return "deposit-read"
   if (error instanceof RotationRouteNotLiveError) return "route-not-live"
   if (error instanceof BackupCredentialIdLengthError) return "credential-too-long"
-  if (passkey.backupRefusal(error)) return "refused"
+  if (error instanceof WalletError && error.code === "passkey.backupRefused") return "refused"
   if (error instanceof AccountRecordMismatchError || error instanceof BackupSetConflictError)
     return "changed"
   if (
@@ -153,13 +150,11 @@ export function backupFailure(
   passkey: FailurePasskey,
   spent: Charged = "nothing",
 ): BackupFailure {
-  const refusal = passkey.backupRefusal(passkeyLeftover(error) ? error.cause : error)
   return {
     kind: kindOf(error, passkey),
     step,
     charged: spent,
     leftover: written(error, passkey),
-    ...(refusal && { refusal }),
     error,
   }
 }
@@ -199,14 +194,15 @@ const LINES: Partial<Record<BackupFailureKind, string>> = {
  * unless a refusal already says where to remove it.
  */
 export function failureLine(failure: BackupFailure): string {
-  const { error, refusal } = failure
+  const { error } = failure
   const cause = passkeyLeftover(error) ? error.cause : error
+  const refused = cause instanceof WalletError && cause.code === "passkey.backupRefused"
   // A refusal's and a deposit read's own words are written for the user.
-  const line =
-    refusal?.words ??
-    (cause instanceof WalletError && cause.code === "recovery.depositUnread"
-      ? errorCopy(cause.cause) ?? errorCatalog.unknown.words
-      : LINES[failure.kind] ?? panelCopy.unverifiable)
-  if (!failure.leftover || refusal?.removalAdvice) return line
+  const line = refused
+    ? errorCopy(cause) ?? errorCatalog.unknown.words
+    : cause instanceof WalletError && cause.code === "recovery.depositUnread"
+    ? errorCopy(cause.cause) ?? errorCatalog.unknown.words
+    : LINES[failure.kind] ?? panelCopy.unverifiable
+  if (!failure.leftover || (refused && errorCopy(cause, "cleanup") !== undefined)) return line
   return `${/[.!?…]$/.test(line) ? line : `${line}.`} ${panelCopy.leftoverPasskey}`
 }

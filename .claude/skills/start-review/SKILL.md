@@ -7,7 +7,7 @@ argument-hint: "[PR-number | branch-name | uncommitted] [claude-model] [codex-mo
 # Start Review
 
 Starts a fresh review: the previous review's threads are archived, then up to
-five independent passes run over one scope. All findings are posted as To do threads
+six independent passes run over one scope. All findings are posted as To do threads
 in the Local Review extension (author names below); the user decides in VS Code
 what happens to each, and `/address-review` carries it out:
 
@@ -23,9 +23,14 @@ what happens to each, and `/address-review` carries it out:
    Runs only when the diff touches `packages/web-wallet`, `wallet-features`,
    `front-core` or `passkey-web`:
    `grep -qE '^diff --git a/.* b/packages/(web-wallet|wallet-features|front-core|passkey-web)/' <diff>`.
-4. **claude** — a general review by a fresh Claude agent, given the same prompt
+4. **scope** — the diff checked against the Linear sub-issue the branch names,
+   the comment rules in `<repo_root>/CLAUDE.md` and the test rules. It flags
+   changes the sub-issue does not ask for (**scope creep**), comments that break
+   the rules, and tests that only restate the code. Always runs. Without a
+   sub-issue it skips the scope-creep check.
+5. **claude** — a general review by a fresh Claude agent, given the same prompt
    as Codex.
-5. **codex** — independent external review (the `review-as-codex` skill).
+6. **codex** — independent external review (the `review-as-codex` skill).
 
 `<repo_root>` is `git rev-parse --show-toplevel`. Do NOT read the learnings
 files, the team rules, the guideline docs or diff content into main context;
@@ -57,6 +62,10 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
 - Archive the previous review. This moves every thread to the review's
   `archive/` directory and clears its Reviewed marks:
   `python3 "$(git rev-parse --show-toplevel)/.claude/scripts/local-review-post.py" archive`
+- Find the sub-issue: the `zkm-<n>` in the branch name, or the `ZKM-<n>` in the
+  PR title. Read it with the Linear tools, and write its identifier, title and
+  description to a fresh file (`mktemp -t review-issue.XXXXXX`). That path is
+  `<issue>` below. Without a sub-issue, `<issue>` is `none`.
 - Write the diff once, to a fresh file created as in review-as-team step 3, using
   its commands for the chosen scope. That path is `<diff>` below. Decide which
   passes run from the rules in the list above.
@@ -124,6 +133,33 @@ Set "rule" to the heading of the section whose rule is broken, and
 "flagged_by" to ["guidelines"].
 ```
 
+**Scope agent** — one Agent call (`code-reviewer`, step-1 model and effort).
+Its prompt is this template, with `<diff>`, `<repo_root>`, `<issue>` and
+review-as-team's step-4 output spec filled in:
+
+```text
+Review the diff in <diff> for three kinds of problem, and nothing else:
+
+1. Scope creep: a change that the Linear sub-issue in <issue> does not ask
+   for. Skip this check when <issue> is "none".
+2. Comments that break the "Code comments" rules in <repo_root>/CLAUDE.md,
+   such as a comment that restates the code or narrates the change.
+3. Tests that break <repo_root>/.claude/skills/write-tests/SKILL.md, or that
+   only restate the implementation, check a constant, or duplicate another
+   test's case. Near-identical cases that one table could hold count too.
+
+Read <issue> and both rule files in full. The repository is checked out at
+<repo_root>; paths in the diff are relative to it. Read the changed files
+there when a finding depends on the surrounding code.
+
+Leave out matches you are unsure of. An empty result is fine. Never edit any
+file.
+
+<output spec>
+Set "rule" to "scope creep", "comments" or "tests", and "flagged_by" to
+["scope"].
+```
+
 **Team pass** — invoke `review-as-team` entering at its step 4 (reviewer agent,
 step-1 model and effort, the same `<diff>`), and collect its findings instead of
 letting it post.
@@ -136,14 +172,14 @@ second opinion rather than a re-read of Claude's own work.
 
 ## 4. Merge and post
 
-Merge the learnings, team and guidelines results per review-as-team step 5
-(same file/line + equivalent issue → one finding, union `flagged_by`), then
-post them per its step 6. Author is `learnings` or `guidelines` when only that
-pass flagged it, with a body starting
+Merge the learnings, team, guidelines and scope results per review-as-team
+step 5 (same file/line + equivalent issue → one finding, union `flagged_by`),
+then post them per its step 6. Author is `learnings`, `guidelines` or `scope`
+when only that pass flagged it, with a body starting
 `"[<category>] (<author>: <rule>)\n\n<body>"`; `team` otherwise. Give each
 finding `"passes"`: `"learnings"` when its `flagged_by` includes `learnings`,
-`"guidelines"` when it includes `guidelines`, and `"team"` when it includes
-anyone else.
+`"guidelines"` when it includes `guidelines`, `"scope"` when it includes
+`scope`, and `"team"` when it includes anyone else.
 Keep the `ids` that `post` prints (each finding's thread, in input order) for
 step 5.
 
@@ -181,6 +217,7 @@ Archived 12 threads → <archive_file>
   learnings       9   6 (67%)    1m 52s
   team           11   6 (55%)    3m 05s
   guidelines      4   3 (75%)    2m 10s
+  scope           2   2 (100%)   1m 30s
   claude          7   5 (71%)    2m 41s
   codex           1   1 (100%)   7m 18s
 
