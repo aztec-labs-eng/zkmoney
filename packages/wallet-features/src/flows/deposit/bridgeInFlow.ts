@@ -163,6 +163,7 @@ export function openBridgeInFlow(deps: BridgeInDeps, latest: () => BridgeInInput
       return {
         name: entry.name,
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe: (listener) => entry.subscribe(listener),
         refresh: () => entry.refresh(),
         async read(signal) {

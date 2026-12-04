@@ -1,6 +1,6 @@
 /**
- * A verified SIPA: derived on the verified factory, swept by the broadcast of its authorization,
- * and recovered through its recovery account when it cannot be swept.
+ * A verified SIPA: derived on the verified factory and swept by the broadcast of its authorization.
+ * One that cannot be swept is recovered as a plain one is, with `buildSipaRecoverCall`.
  */
 
 import type { AztecAddress } from "@aztec-labs/aztec.js/addresses"
@@ -15,7 +15,6 @@ import { buildSipaBroadcast, type SipaOperationBroadcaster } from "../sipa/sipaI
 export {
   buildVerifiedSweepOperation,
   prepareVerifiedSipa,
-  recoverVerifiedSipa,
   type VerifiedSipa,
 } from "@obsidion/app-client/verified_sipa.js"
 

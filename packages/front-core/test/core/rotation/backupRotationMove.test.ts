@@ -1,17 +1,17 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxRejectedError } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   moveRotation,
   rerootRotation,
   resumeRotation,
   retryMove,
-  RotationFlowError,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { moveProgress, type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
-import { DAI, harness, receipt } from "./rotationFlowHarness"
+import { DAI, harness, heldSendEnded, receipt, refuseWrites } from "./rotationFlowHarness"
 
 describe("the re-root", () => {
   it("keeps each checkpoint as it is written, so a failed re-root resumes past it", async () => {
@@ -150,7 +150,7 @@ describe("the move", () => {
       txHash: word(0x102),
     })
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
@@ -175,7 +175,7 @@ describe("the move", () => {
       txHash: word(0x101),
     })
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
     // Both moves reach the try, and the slow one loses the claim before its send: one send, one hash.
     expect(world.hashes).toBe(1)
     expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
@@ -282,6 +282,48 @@ describe("the move", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(2)
   })
 
+  it("parks a refused chunk when neither write over its claim saves, and logs both writes", async () => {
+    const { deps, store, asSend } = harness()
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asSend(async (_t, _a, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        throw new TxRejectedError(word(0x1ff), new Error("Invalid tx: Invalid proof"), [
+          "Invalid proof",
+        ])
+      }),
+    )
+    refuseWrites(deps, diskFull, heldSendEnded)
+    await store.put(signedRecord("rerooted"))
+    const parked = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "move" })
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
+  })
+
+  it("returns a chunk that landed at once when its block does not save, and logs that write", async () => {
+    const { deps, store, world, asSend } = harness()
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asSend(async (_t, _a, onTxHash) => {
+        world.receipts.set(word(0x1a), receipt(TxStatus.CHECKPOINTED))
+        await onTxHash(word(0x1a), { expiresAtMs: 5000 })
+      }),
+    )
+    refuseWrites(deps, diskFull, (event) => event.type === "chunksRead")
+    await store.put(signedRecord("rerooted"))
+    expect((await moveRotation(deps, (await store.get(OWNER))!)).wait).toBe("chunk")
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
+  })
+
   it("waits for the user after a declined prompt, sending nothing until they try again", async () => {
     const { deps, store, joined, failing } = harness()
     const send = deps.move.send as ReturnType<typeof vi.fn>
@@ -306,7 +348,9 @@ describe("the move", () => {
       state: "submitted",
     })
     expect(send).toHaveBeenCalledTimes(2)
-    await expect(retryMove(deps, retried.record)).rejects.toThrow(RotationFlowError)
+    await expect(retryMove(deps, retried.record)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
   })
 
   it("drops a decline once a re-cut leaves nothing to send", async () => {
@@ -501,7 +545,9 @@ describe("the move", () => {
     const { deps, store } = harness()
     await store.put(signedRecord("attention", { attention: "route", suspended: "signed" }))
     const parked = (await store.get(OWNER))!
-    await expect(retryMove(deps, parked)).rejects.toMatchObject({ code: "phase" })
+    await expect(retryMove(deps, parked)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect(await store.get(OWNER)).toEqual(parked)
   })
 

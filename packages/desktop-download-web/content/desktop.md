@@ -54,7 +54,7 @@ Your passkey has to be reachable from this computer, but it does not have to be 
 app's Chrome starts signed out of Google and without extensions. Pick the option that matches where
 your passkey lives.
 
-- **iCloud Keychain.** On a Mac it is offered automatically. Allow Chrome to use iCloud Keychain
+- **Apple Passwords.** On a Mac it is offered automatically. Allow Chrome to use Apple Passwords
   the first time it asks, then confirm with Touch ID. On any other computer, choose the QR code
   option and scan it with your iPhone. If Touch ID does not open your wallet, see
   [Your Mac's passkey does not open your wallet](/docs/passkeys#mac-wrong-key).

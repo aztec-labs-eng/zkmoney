@@ -79,23 +79,40 @@ export async function loadClaimFpcPolicy(
   contractService: ContractService,
   railName: string,
 ): Promise<{ rail: ClaimFpcRailPolicy; fpcAddress: AztecAddress | undefined }> {
+  const { rails, fpcAddress } = await loadClaimFpcRails(contractService)
+  return { rail: railByName(rails, railName), fpcAddress }
+}
+
+/**
+ * The fee-per-gas the current ClaimFPC sponsors at, from the same parse that prices its batches: a
+ * profile whose manifest every batch would refuse has no fee either.
+ */
+export async function loadClaimFpcMaxFeePerGas(contractService: ContractService): Promise<bigint> {
+  const { rails } = await loadClaimFpcRails(contractService)
+  return rails[0]!.policy.maxFeePerGas
+}
+
+/** The current ClaimFPC's address and its parsed rails, parsed once per published manifest. */
+async function loadClaimFpcRails(
+  contractService: ContractService,
+): Promise<{ rails: ClaimFpcRailPolicy[]; fpcAddress: AztecAddress | undefined }> {
   const { meta, address: fpcAddress } = await contractService.getContractRecord(
     DEFAULT_CONTRACTS.claimFpc,
   )
   const manifest = meta?.policyManifest
   if (!manifest || typeof manifest !== "object") {
-    return { rail: railByName(await parseClaimFpcPolicyManifest(manifest), railName), fpcAddress }
+    return { rails: await parseClaimFpcPolicyManifest(manifest), fpcAddress }
   }
 
   const cached = railsCache.get(manifest)
-  if (cached) return { rail: railByName(await cached, railName), fpcAddress }
+  if (cached) return { rails: await cached, fpcAddress }
 
   const rails = parseClaimFpcPolicyManifest(manifest).catch((error) => {
     railsCache.delete(manifest)
     throw error
   })
   railsCache.set(manifest, rails)
-  return { rail: railByName(await rails, railName), fpcAddress }
+  return { rails: await rails, fpcAddress }
 }
 
 /**

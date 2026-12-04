@@ -17,7 +17,7 @@ import { PickerList } from "../../parts/PickerList/PickerList"
 import { ChainIcon } from "../../parts/ChainIcon/ChainIcon"
 import { amountError, floorAtomic, floorTo, shortL1Addr, usdFigure } from "../../parts/format"
 import { fixedCents } from "@obsidion/wallet-features/money"
-import { coinFigure, displayDecimals } from "@obsidion/wallet-features/format"
+import { coinFigure, displayDecimals, tokenLabel } from "@obsidion/wallet-features/format"
 import { groupedCents } from "@obsidion/wallet-features/groupedCents"
 import { useSession } from "../../../session/session"
 import { CoinIcon, OriginTokenIcon } from "../../parts/CoinIcon/CoinIcon"
@@ -201,6 +201,7 @@ export function BridgeInModal({
   const origin = route?.tokens.find((t) => t.symbol === symbol && !t.comingSoon)
   const originCoin = coins.find((c) => c.symbol === symbol)
   const landing = bridgeLanding(coins, origin?.symbol)
+  const originLabel = origin ? tokenLabel(origin) : symbol ?? ""
   // The sheet names what is credited; quotes, limits and the send stay in the landing coin.
   const credit = bridgeCredit(coins, landing)
   const settlement = credit?.coin
@@ -418,7 +419,7 @@ export function BridgeInModal({
   }
 
   const inFigure = (atomic: bigint) =>
-    inDecimals === undefined ? undefined : coinFigure(atomic, inDecimals, symbol ?? "")
+    inDecimals === undefined ? undefined : coinFigure(atomic, inDecimals, symbol ?? "", originLabel)
   // A dollar coin reads in dollars; ETH or BTC reads in its own units.
   const dollars = coins.some((c) => c.symbol === symbol)
   /** The bridge's fee in dollars, decimal: a dollar coin's loss to what lands, else its price. */
@@ -515,6 +516,7 @@ export function BridgeInModal({
           outDecimals,
           rate: lastQuote?.quote,
           symbol: symbol ?? "",
+          label: originLabel,
           depositFee: depositFee ?? "0",
         })
   // The amount cannot cover the whole fee: nothing reaches the private funds, or Across says so.
@@ -559,8 +561,9 @@ export function BridgeInModal({
                       floorAtomic(balance, inDecimals, fromPlaces),
                       inDecimals,
                       symbol ?? "",
+                      originLabel,
                     )
-                  : coinFigure(0n, 0, symbol ?? ""),
+                  : coinFigure(0n, 0, symbol ?? "", originLabel),
               loading: balance === undefined || inDecimals === undefined,
             }
           : undefined,
@@ -584,7 +587,7 @@ export function BridgeInModal({
               chain={{ id: route.chain.chainId, name: chainName }}
             />
           ),
-          symbol: origin.symbol,
+          symbol: originLabel,
           detail: chainName,
           onPick: onChangeOrigin ?? (() => flow.go("chain")),
         },
@@ -673,7 +676,7 @@ export function BridgeInModal({
       toDetail={!toLabel && handle ? copy.toFallback : undefined}
       token={[
         {
-          label: origin.symbol,
+          label: originLabel,
           icon: <OriginTokenIcon symbol={origin.symbol} coins={coins} size={16} />,
         },
         ...(origin.symbol === (settlement ?? landing).symbol
@@ -812,7 +815,7 @@ export function BridgeInModal({
                 id: token.symbol,
                 icon: <OriginTokenIcon symbol={token.symbol} coins={coins} />,
                 title: tokenName(token.symbol),
-                tag: token.symbol,
+                tag: tokenLabel(token),
                 detail: fmt(bridgeCopy.token.detail, {
                   chain: route.chain.name,
                   token: isNativeToken(address) ? bridgeCopy.token.native : shortL1Addr(address),
