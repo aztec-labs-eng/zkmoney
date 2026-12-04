@@ -400,6 +400,14 @@ describe("selectFeed", () => {
       }
     })
 
+    it("files a bridge-in to a verified address in the Verified account's rows", () => {
+      const row = `bridgeIn:bridge-in:0x${"b1".repeat(32)}`
+      const verified = { ...unfunded, verified: { authorizations: [] } }
+      const feed = feedOf({ bridgeIns: [bridged("pending")], deposits: [verified] })
+      expect(kinds(feed.items)).toEqual([])
+      expect(kinds(feed.verified.items)).toEqual([row])
+    })
+
     it("names the bridge-in on the funded deposit it paid, once, on one row", () => {
       // Funds can reach the address before the provider reports the fill.
       for (const status of ["pending", "filled"] as const) {
@@ -582,9 +590,36 @@ describe("selectFeed", () => {
     expect(ids({ account })).toEqual(["0xmove", "0xpaid"])
   })
 
+  it.each<SIPADepositPhase>(["pendingClaim", "claimed"])(
+    "files a verified address's deposit of Main's token in the Verified account's rows and export, not Main's, %s",
+    (phase) => {
+      const plain = deposit({ phase, tokenAddress: addr("da") as SipaDeposit["tokenAddress"] })
+      const verified = deposit({
+        ...plain,
+        sipaAddress: addr("d2") as SipaDeposit["sipaAddress"],
+        verified: { authorizations: [] },
+      })
+      const feed = feedOf({ deposits: [plain, verified] })
+      const addresses = (items: readonly FeedItem[]) =>
+        items.flatMap((i) => (i.kind === "deposit" ? [i.record.sipaAddress] : []))
+      const bridged = (items: typeof feed.csv.items) =>
+        items.flatMap((i) => (i.kind === "bridge.sipaDeposit" ? [i.record.sipaAddress] : []))
+      expect(addresses(selectHome(feed).feed)).toEqual([plain.sipaAddress])
+      expect(addresses(feed.verified.items)).toEqual([verified.sipaAddress])
+      expect(bridged(feed.csv.items)).toEqual([plain.sipaAddress])
+      expect(bridged(feed.verifiedCsv.items)).toEqual([verified.sipaAddress])
+    },
+  )
+
   it("holds the skeleton while a chain scan rebuilds history", () => {
     expect(feedOf({ catchingUp: true }).hydrated).toBe(false)
     expect(feedOf().hydrated).toBe(true)
+  })
+
+  it("holds the Verified account's skeleton until its deposits and bridge-ins are read", () => {
+    expect(feedOf({ catchingUp: true }).verified.hydrated).toBe(false)
+    expect(feedOf({ bridgeInsHydrated: false }).verified.hydrated).toBe(false)
+    expect(feedOf().verified.hydrated).toBe(true)
   })
 })
 

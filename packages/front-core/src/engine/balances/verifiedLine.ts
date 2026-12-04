@@ -14,7 +14,6 @@ import type { CorePage } from "../session/session"
 import type { RecordSet } from "../store/persistentStore"
 import { derived, memoryStore, type ReadonlyStore } from "../store/store"
 import { balanceScope, type BalanceEntry } from "./balances"
-import { heldShares } from "./holdings"
 
 /** The Verified account: the same account's funds in the verified bridge's L2 token. */
 export interface VerifiedLine {
@@ -22,6 +21,8 @@ export interface VerifiedLine {
   token: string
   /** What the account holds of it; undefined until the balance store reads it. */
   atomic: bigint | undefined
+  /** When that read resolved, ms. */
+  readAt?: number
 }
 
 /** A visitor's: it holds no Verified account. */
@@ -49,11 +50,14 @@ export function selectVerifiedLine(
 ): VerifiedLine | null {
   if (!routes || scope === undefined) return null
   const token = routes.bridge.l2Token
-  return { token, atomic: heldShares(balances, scope, token) }
+  const entry = balances.records.find(
+    (e) => e.scope === scope && e.token.toLowerCase() === token.toLowerCase(),
+  )
+  return { token, atomic: entry?.atomic, readAt: entry?.readAt }
 }
 
 const sameLine = (a: VerifiedLine | null, b: VerifiedLine | null) =>
-  a?.token === b?.token && a?.atomic === b?.atomic
+  a?.token === b?.token && a?.atomic === b?.atomic && a?.readAt === b?.readAt
 
 const ready = <T>(state: QueryState<T>) => (state.status === "ready" ? state.value : undefined)
 

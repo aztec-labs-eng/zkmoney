@@ -173,6 +173,7 @@ describe("selectVerifiedLine", () => {
     expect(selectVerifiedLine(selectVerifiedRoutes(deployment), records, SCOPE)).toEqual({
       token: VERIFIED,
       atomic: 3n,
+      readAt: START - 1,
     })
     expect(selectBalanceView(records, wallet(MAIN), SETTLED, START).main).toEqual({ atomic: 7n })
   })

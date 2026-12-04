@@ -25,6 +25,8 @@ import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+// Declares the Session's `verifiedLine`.
+import type {} from "@obsidion/wallet-features/flows/verified/verifiedParts"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
@@ -73,6 +75,7 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
+  const verifiedReadAt = useStore(session.verifiedLine, (line) => line?.readAt)
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
   const savingsPortals = useSavingsPortals(session)
@@ -106,7 +109,7 @@ export function useFeed({
       chainNowSec: chainNow,
       activeNetworkId,
       account: account ?? address,
-      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
+      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt, verified: verifiedReadAt },
       holdingPrices,
       savingsPortals,
       savingsUnknown,
@@ -126,6 +129,7 @@ export function useFeed({
     chainNow,
     mainReadAt,
     sharesReadAt,
+    verifiedReadAt,
     holdingPrices,
     savingsPortals,
     savingsUnknown,
