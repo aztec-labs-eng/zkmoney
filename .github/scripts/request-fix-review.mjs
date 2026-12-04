@@ -15,7 +15,7 @@ export const fixedIssues = (body) => [
   ...new Set(
     [
       ...(body ?? "").matchAll(
-        /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|complete[sd]?)\s+\[?(ZKM-\d+)\b/gi,
+        /\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|complete[sd]?)\s+(?:https:\/\/linear\.app\/[\w-]+\/issue\/)?(ZKM-\d+)\b/gi,
       ),
     ].map((match) => match[1].toUpperCase()),
   ),

@@ -65,18 +65,18 @@ How it works, in concepts and subsystems, not files. Two to four sentences.
 
 - **<package or area>**: what changed and why.
 
-Closes [ZKM-<n>](https://linear.app/aztec-labs/issue/ZKM-<n>)
-Part of [ZKM-<umbrella>](https://linear.app/aztec-labs/issue/ZKM-<umbrella>)
+Closes https://linear.app/aztec-labs/issue/ZKM-<n>
+Part of https://linear.app/aztec-labs/issue/ZKM-<umbrella>
 ```
 
-`Closes` names the sub-issue, and Linear closes it when the PR merges. `Part of` names the umbrella, which stays open.
+`Closes` names the sub-issue, and Linear closes it when the PR merges. `Part of` names the umbrella, which stays open. Linear reads a magic word followed by a bare ID or URL, not a Markdown link.
 
 The body describes what the code is. Decisions, history and test inventories belong in Linear. Leave out a footer, a checklist and a test plan.
 
 Count the words:
 
 ````bash
-awk '/^```/{c=!c; next} !c && !/^!\[/ && !/^(Closes|Part of) /' body.md | wc -w
+awk '/^```/{c=!c; next} !c && !/^!\[/ && !/^(Closes|Part of) [^ ]*ZKM-[0-9]+[^ ]*$/' body.md | wc -w
 ````
 
 Then run a `writing-well` pass over the title and every sentence of the body.

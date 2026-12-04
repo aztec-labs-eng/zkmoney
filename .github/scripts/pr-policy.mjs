@@ -27,7 +27,7 @@ const verdict = (rule, ok, reason) => ({ rule, ok, reason })
 /** Body text without fenced code, comments, inline code, images, tags, URLs and issue links. */
 function prose(markdown) {
   return (markdown ?? "")
-    .replace(/^(?:closes|part of) .*$/gim, " ")
+    .replace(/^(?:closes|part of) \S*ZKM-\d+\S*[ \t]*$/gim, " ")
     .replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/`[^`\n]*`/g, " ")

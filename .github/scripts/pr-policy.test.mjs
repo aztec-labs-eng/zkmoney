@@ -204,8 +204,9 @@ test("prose words skip code, images, tags, URLs and issue links", () => {
     "```ts\nconst a = b\n```",
     "![alt words](https://x/a.png) <!-- hidden words --> [six](https://x/y) https://x/z",
     DIAGRAM,
-    "Closes [ZKM-1](https://linear.app/x/issue/ZKM-1)",
-    "Part of [ZKM-2](https://linear.app/x/issue/ZKM-2)",
+    "Closes https://linear.app/x/issue/ZKM-1",
+    "Part of ZKM-2",
+    "Part of the boot path reads.",
   ].join("\n")
-  assert.equal(proseWords(body), 5)
+  assert.equal(proseWords(body), 11)
 })

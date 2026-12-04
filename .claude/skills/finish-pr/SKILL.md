@@ -29,11 +29,11 @@ Read the full branch diff again. Rewrite in new commits:
 
 Run the touched test files, then the affected packages' tests and typecheck once, as `CLAUDE.md` describes.
 
-Done when they pass and no comment or test breaks the rules above.
+Done when they pass, every change outside the sub-issue is reverted or was asked for, and no comment or test breaks the rules above.
 
 ## 2. Check the title and body
 
-Hold the title and body to the [create-pr rules](../create-pr/SKILL.md#3-write-the-title-and-body): the sub-issue ID in the title, Motivation, Approach and Changes in at most 400 words, at least one Excalidraw diagram, and a writing-well pass. Rewrite what the branch changed since the PR opened. Update the body with `gh pr edit --body-file`.
+Hold the title and body to the [create-pr rules](../create-pr/SKILL.md#4-write-the-title-and-body): the sub-issue ID in the title, Motivation, Approach and Changes in at most 400 words, at least one Excalidraw diagram, the `Closes` and `Part of` lines, and a writing-well pass. Rewrite what the branch changed since the PR opened. Update the body with `gh pr edit --body-file`.
 
 Done when the rendered body meets every rule and shows its diagram.
 
