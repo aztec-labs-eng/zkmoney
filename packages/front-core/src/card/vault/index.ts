@@ -7,3 +7,6 @@ export {
   type VaultSendAttempt,
   createCardVaultService,
 } from "./cardVaultService"
+export { type CardVaultsDeps, createCardVaults } from "./cardVaults"
+/** The record element of a Reap card: `CardVaultDeps.cardOf` of the card program. */
+export { hashReapCard } from "@zkmoney-card/wallet"

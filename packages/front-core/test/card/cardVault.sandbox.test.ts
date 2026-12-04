@@ -1,7 +1,8 @@
 /**
  * The card vault of a real alpha account, on the local wallet sandbox with the card services
  * (`SANDBOX_CARD=1 pnpm sandbox:up`): make, register, deposit, a purchase hold, a withdrawal after
- * the delay, and a second session of the same account that finds the vault.
+ * the delay, and a second session of the same account that finds the vault. A second person's
+ * account runs the `CardVaults` contract on the port over the service.
  *
  * The account is the alpha account with a K256 signer (`ObsidionAccountAlphaTest`): node has no
  * passkey. The enclave is the sandbox's mock oxide enclave.
@@ -53,7 +54,15 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { EcdsaK256AlphaAuthProvider } from "../../../sdk/src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
-import { type CardVaultService, createCardVaultService } from "@obsidion/front-core/card-vault"
+import {
+  type CardVaultService,
+  createCardVaults,
+  createCardVaultService,
+} from "@obsidion/front-core/card-vault"
+import { httpCardholderService } from "../../src/card/httpCardholder"
+import { openDatabase } from "../../src/engine/store/database"
+import { memoryBackend } from "../../src/engine/store/memoryBackend"
+import { cardVaultsContract } from "./cardVaultsContract"
 
 const card = JSON.parse(
   readFileSync(
@@ -61,7 +70,7 @@ const card = JSON.parse(
     "utf8",
   ),
 ) as {
-  origins: Record<"control" | "cardholderApi" | "vaults", string>
+  origins: Record<"control" | "cardholderApi" | "vaults" | "waitlist", string>
   addresses: Record<"token" | "portal" | "registry" | "cardServiceAccount", string>
 }
 const NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
@@ -86,16 +95,19 @@ const l1 = () =>
 const portal = new OxidePortalContract(l1(), card.addresses.portal as Hex)
 const token = AztecAddress.fromStringUnsafe(card.addresses.token)
 
-/** The person: one master secret and one signer, on every device. */
-const msk = Fr.random()
-const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+/** A person: one master secret and one signer, on every device. */
+const newPerson = () => ({
+  msk: Fr.random(),
+  signingKey: new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+})
+const person = newPerson()
 
 type Session = Awaited<ReturnType<typeof openSession>>
 const directories: string[] = []
 const sessions: Session[] = []
 
 /** A wallet over a new PXE, with the person's alpha account and a card vault service. */
-async function openSession(teeSigner: RegisteredTeeSigner) {
+async function openSession(teeSigner: RegisteredTeeSigner, { msk, signingKey } = person) {
   const dataDirectory = join(tmpdir(), `card-vault-pxe-${Math.random().toString(16).slice(2)}`)
   directories.push(dataDirectory)
   const wallet = await ObsidionWalletTest.create(node, { dataDirectory }, undefined, {
@@ -327,4 +339,43 @@ describe("card vault of an alpha account", () => {
     const balances = await balancesWhen(second.service, found, ({ held }) => held === HELD, 10)
     expect(balances).toMatchObject({ available: 0n, held: HELD })
   })
+})
+
+describe("the card vaults port over the vault service", () => {
+  cardVaultsContract(async () => {
+    const teeSigner = await loadTeeSigner(ENCLAVE_URL, card.addresses.portal as Hex, l1())
+    const session = await openSession(teeSigner, newPerson())
+    await fundPrimaryBalance(session, PRIMARY)
+    const caller = session.account.getAddress().toString()
+    const cardholder = httpCardholderService(
+      {
+        cardholderApiUrl: card.origins.cardholderApi,
+        cardVaultsUrl: card.origins.vaults,
+        waitlistUrl: card.origins.waitlist,
+        sandbox: true,
+      },
+      { fetch, caller: () => caller },
+    )
+    const run = Date.now()
+    await cardholder.apply({
+      proof: PROOF,
+      address: { country: "MX", town: "Ciudad de México", formattedAddress: "Calle Falsa 123" },
+      email: `card-vaults-${run}@example.com`,
+      phoneNumber: `+52155${String(run).slice(-8)}`,
+    })
+    await control("/sandbox/decide", { cardholderId: caller, approved: true })
+    expect(await cardholder.applicationStatus()).toBe("approved")
+    const { cardId } = await cardholder.issueCard()
+    return {
+      vaults: createCardVaults({
+        service: session.service,
+        cardholder: async () => cardholder,
+        db: openDatabase(memoryBackend()),
+      }),
+      cardId,
+      async passDelay(withdrawableAt) {
+        await warpSandboxTimeTo(node, Math.ceil(withdrawableAt / 1000) + 1, { nodeUrl: NODE_URL })
+      },
+    }
+  }, 900_000)
 })

@@ -26,6 +26,7 @@ import {
   vaultKeysOf,
   vaultRegistration,
   vaultSpendData,
+  WITHDRAW_DELAY,
   withdrawalCall,
   withdrawalRequestCall,
 } from "@zkmoney-card/wallet"
@@ -57,12 +58,20 @@ export interface CardVaultService {
   /** Moves `amount` token units from the primary balance into the vault, in one transaction. */
   deposit(vault: CardVault, amount: bigint, attempt?: VaultSendAttempt): Promise<{ txHash: string }>
   balances(vault: CardVault): Promise<VaultBalances>
-  /** `blockNumber` is the request's block: `withdraw` takes it once `WITHDRAW_DELAY` seconds passed. */
+  /**
+   * `blockNumber` is the request's block: `withdraw` takes it once `WITHDRAW_DELAY` seconds passed.
+   * `withdrawableAt` is that time in milliseconds since the Unix epoch, from the block's timestamp.
+   */
   requestWithdrawal(
     vault: CardVault,
     amount: bigint,
     attempt?: VaultSendAttempt,
-  ): Promise<{ txHash: string; blockNumber: BlockNumber }>
+  ): Promise<{ txHash: string; blockNumber: BlockNumber; withdrawableAt: number }>
+  /**
+   * The time of the latest block, in milliseconds since the Unix epoch. The vault checks the
+   * withdrawal delay against the time of the block that a transaction reads, and that is this block.
+   */
+  chainTime(): Promise<number>
   /** Moves the requested amount from the vault to the primary balance. */
   withdraw(
     vault: CardVault,
@@ -109,6 +118,12 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
   const { wallet, account, tokenService } = deps
   const from = account.getAddress()
   const fee = { paymentMethod: deps.feePaymentMethod }
+
+  const blockTime = async (block: BlockNumber | "latest") => {
+    const header = (await wallet.node.getBlockData(block))?.header
+    if (!header) throw new WalletError("invariant", `no L2 block ${block}`)
+    return Number(header.globalVariables.timestamp) * 1000
+  }
 
   const sendPlain = async (
     { interaction, authWitnesses, additionalScopes }: VaultCall,
@@ -178,10 +193,17 @@ export function createCardVaultService(deps: CardVaultDeps): CardVaultService {
 
     async requestWithdrawal(vault, amount, attempt) {
       const receipt = await sendPlain(withdrawalRequestCall(vault, amount), attempt)
-      if (receipt.blockNumber === undefined)
+      const { blockNumber } = receipt
+      if (blockNumber === undefined)
         throw new WalletError("invariant", "a mined withdrawal request has no block number")
-      return { txHash: receipt.txHash.toString(), blockNumber: receipt.blockNumber }
+      return {
+        txHash: receipt.txHash.toString(),
+        blockNumber,
+        withdrawableAt: (await blockTime(blockNumber)) + Number(WITHDRAW_DELAY) * 1000,
+      }
     },
+
+    chainTime: () => blockTime("latest"),
 
     withdraw: (vault, requestBlockNumber, attempt) =>
       sendMovingTokens(vault, withdrawalCall(vault, requestBlockNumber), attempt),
