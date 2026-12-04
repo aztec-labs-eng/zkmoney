@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createPace } from "@obsidion/core/cadence"
 import {
   createClock,
+  createFpcRefuelCursors,
   createProver,
   fixed,
+  type FpcRefuelCursor,
   memoryBackend,
   memoryStore,
   openDatabase,
@@ -40,30 +42,34 @@ afterEach(() => {
 
 /**
  * A started session's refuel task, owed nothing yet, over a fake check that ends when `checked`
- * resolves; `failing` fails once.
+ * resolves; `failing` fails once. Each check moves its FPC's cursor one block on.
  */
 async function refuels(failing = new Set<string>()) {
   const prover = createProver({ now: () => Date.now() })
   const owed = memoryStore<ReadonlyMap<string, FpcRefuelTarget>>(new Map())
+  const db = openDatabase(memoryBackend())
+  const cursors = createFpcRefuelCursors({ db })
   const checked = deferred()
   const log: string[] = []
   const refuel = {
-    async refuel(target: FpcRefuelTarget) {
+    async refuel(target: FpcRefuelTarget, cursor?: FpcRefuelCursor) {
       const address = target.address.toString()
       log.push(address)
       await checked.promise
       if (failing.delete(address)) throw new Error("rpc down")
+      return { portal: "0xaa", block: (cursor?.block ?? 0n) + 1n }
     },
   }
   const task = fpcRefuels({
     owed,
     refuel: fixed("fpcRefuel", refuel),
+    cursors,
     prover,
     now: () => Date.now(),
     seconds: createClock(1000, () => Date.now()),
   })
   const started = startRuntime([task], {
-    db: openDatabase(memoryBackend()),
+    db,
     milestones: { after: async () => true, reached: () => false },
     visible: memoryStore(true).readonly,
     pace: createPace(),
@@ -75,7 +81,7 @@ async function refuels(failing = new Set<string>()) {
   const owe = (target = fpc("0xa")) =>
     owed.set(new Map(owed.get()).set(target.address.toString(), target))
   await settle()
-  return { prover, log, owe, checked, started }
+  return { prover, log, owe, checked, started, cursors }
 }
 
 describe("the FPC refuel task", () => {
@@ -180,6 +186,20 @@ describe("the FPC refuel task", () => {
     owe(fpc("0xc"))
     await settle()
     expect(log).toEqual(["0xa", "0xa", "0xb", "0xc"])
+  })
+
+  it("starts each check of an FPC at the cursor its last check saved", async () => {
+    const { log, owe, checked, cursors } = await refuels(new Set(["0xa"]))
+    checked.resolve()
+    owe()
+    await settle()
+    expect(await cursors.get("0xa")).toBeUndefined()
+    owe()
+    await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS)
+    owe()
+    await vi.advanceTimersByTimeAsync(COOLDOWN_ENDS)
+    expect(log).toEqual(["0xa", "0xa", "0xa"])
+    expect(await cursors.get("0xa")).toEqual({ portal: "0xaa", block: 2n })
   })
 
   it("proves nothing for a session stopped while its check waited for a user flow", async () => {

@@ -1,8 +1,8 @@
 import type * as Haptics from "expo-haptics"
 
 /**
- * The app's haptics, one meaning each. `success`: something the person asked for is done.
- * `failure`: it failed. `caught`: the scanner locked on a code. `held`: a press and hold
+ * The app's haptics, one meaning each. `success`: something the person asked for is done, or money
+ * arrived. `failure`: it failed. `caught`: the scanner locked on a code. `held`: a press and hold
  * registered. `toggleOn` and `toggleOff`: a switch changed, on Android only, since iOS's switch
  * plays its own.
  */

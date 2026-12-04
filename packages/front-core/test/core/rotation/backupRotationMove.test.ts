@@ -1,17 +1,17 @@
 import { TxStatus } from "@aztec-labs/stdlib/tx"
+import { TxRejectedError } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import {
   moveRotation,
   rerootRotation,
   resumeRotation,
   retryMove,
-  RotationFlowError,
 } from "../../../src/core/rotation/backupRotationFlow"
 import { moveProgress, type BackupRotationRecord } from "../../../src/engine/backup/backupRotations"
 import { moveDeclined } from "../../../src/engine/backup/rotationTransition"
 import { WalletError } from "../../../src/engine/errors"
 import { OWNER, signedRecord, word } from "../../__test-helpers__/backupRotation"
-import { DAI, harness, receipt } from "./rotationFlowHarness"
+import { DAI, harness, heldSendEnded, receipt, refuseWrites } from "./rotationFlowHarness"
 
 describe("the re-root", () => {
   it("keeps each checkpoint as it is written, so a failed re-root resumes past it", async () => {
@@ -44,22 +44,22 @@ describe("the move", () => {
   })
 
   it("settles a chunk once an L1 checkpoint holds it, re-reading one the sequencer alone holds", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
     const proposed = await moveRotation(deps, first.record)
-    expect(proposed.record.move?.runs[0]?.chunks[0]?.state).toBe("included")
+    expect((await joined(proposed.record.move!.runs[0]!.chunks[0]!)).state).toBe("included")
     world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
     const settled = await moveRotation(deps, proposed.record)
-    expect(settled.record.move?.runs[0]?.chunks[0]?.state).toBe("mined")
+    expect((await joined(settled.record.move!.runs[0]!.chunks[0]!)).state).toBe("mined")
   })
 
   it("re-cuts and resends a dead chunk, never while the node still holds it", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(first.record.move?.runs[0]?.chunks[0]?.txHash).toBe(word(0x101))
+    expect((await joined(first.record.move!.runs[0]!.chunks[0]!)).txHash).toBe(word(0x101))
     world.receipts.delete(word(0x101))
     world.clock.t = 5001
     world.finalizedAt = 4999
@@ -68,7 +68,7 @@ describe("the move", () => {
     world.finalizedAt = 5001
     const resent = await moveRotation(deps, first.record)
     expect(deps.move.send).toHaveBeenCalledTimes(2)
-    expect(resent.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(resent.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
     })
@@ -76,7 +76,7 @@ describe("the move", () => {
   })
 
   it("waits on a saved chunk whose expiry is unknown until a receipt ends it, sending nothing new", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = (await moveRotation(deps, (await store.get(OWNER))!)).record
     const run = first.move!.runs[0]!
@@ -93,36 +93,36 @@ describe("the move", () => {
     world.finalizedAt = 6000
     const waited = await moveRotation(deps, saved)
     expect(waited.wait).toBe("chunk")
-    expect(waited.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(waited.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x101),
     })
     expect(deps.move.send).toHaveBeenCalledTimes(1)
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     const mined = await moveRotation(deps, waited.record)
-    expect(mined.record.move?.runs[0]?.chunks[0]?.state).toBe("mined")
+    expect((await joined(mined.record.move!.runs[0]!.chunks[0]!)).state).toBe("mined")
   })
 
   it("marks a chunk mined that was still submitted, and demotes an included one that dropped", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined, statesOf } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     const second = await moveRotation(deps, first.record)
-    expect(second.record.move?.runs[0]?.chunks.map((c) => c.state)).toEqual(["mined", "submitted"])
+    expect(await statesOf(second.record.move!.runs[0]!.chunks)).toEqual(["mined", "submitted"])
     world.receipts.set(word(0x102), receipt(TxStatus.PROPOSED))
     world.shape = { notes: [], depositTotal: 0n, balance: 0n }
     const included = await moveRotation(deps, second.record)
     expect(included.record.phase).toBe("moved")
-    expect(included.record.move?.runs[0]?.chunks[1]).toMatchObject({
+    expect(await joined(included.record.move!.runs[0]!.chunks[1]!)).toMatchObject({
       state: "included",
       inclusion: { blockNumber: 9 },
     })
     world.receipts.delete(word(0x102))
     const demoted = await moveRotation(deps, included.record)
     expect(demoted).toMatchObject({ wait: "chunk" })
-    expect(demoted.record.move?.runs[0]?.chunks[1]).toMatchObject({
+    expect(await joined(demoted.record.move!.runs[0]!.chunks[1]!)).toMatchObject({
       state: "submitted",
       inclusion: undefined,
     })
@@ -130,7 +130,7 @@ describe("the move", () => {
   })
 
   it("keeps a chunk submitted while another move was still cutting", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.delete(word(0x101))
@@ -145,13 +145,13 @@ describe("the move", () => {
     const slow = moveRotation(deps, first.record)
     await new Promise((r) => setTimeout(r, 0))
     const fast = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(fast.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(fast.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
     })
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks[0]).toMatchObject({
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
+    expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
     })
@@ -159,7 +159,7 @@ describe("the move", () => {
   })
 
   it("sends a chunk once when two moves reach it together", async () => {
-    const { deps, store } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     let release!: () => void
     const checking = new Promise<void>((r) => (release = r))
@@ -170,41 +170,42 @@ describe("the move", () => {
     const slow = moveRotation(deps, (await store.get(OWNER))!)
     await new Promise((r) => setTimeout(r, 0))
     const fast = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(fast.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(fast.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x101),
     })
     release()
-    await expect(slow).rejects.toMatchObject({ code: "phase" })
-    expect(deps.move.send).toHaveBeenCalledTimes(1)
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks[0]).toMatchObject({
+    await expect(slow).rejects.toMatchObject({ code: "backupPasskey.recordMoved" })
+    // Both moves reach the try, and the slow one loses the claim before its send: one send, one hash.
+    expect(world.hashes).toBe(1)
+    expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x101),
     })
   })
 
   it("waits on a chunk another send holds, and releases a claim from an earlier life of the wallet", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined, asSend } = harness()
     await store.put(signedRecord("rerooted"))
     let release!: () => void
     const proving = new Promise<void>((r) => (release = r))
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      async (_t: string, _a: bigint, onTxHash) => {
+      asSend(async (_t, _a, onTxHash) => {
         await proving
         world.receipts.set(word(0x101), receipt(TxStatus.PENDING))
         await onTxHash(word(0x101), { expiresAtMs: 5000 })
-      },
+      }),
     )
     const slow = moveRotation(deps, (await store.get(OWNER))!)
     await new Promise((r) => setTimeout(r, 0))
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "claimed",
-      claim: { id: expect.any(String), session: "life-1" },
+      operationId: expect.any(String),
     })
     expect(await moveRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "chunk" })
     expect(deps.move.send).toHaveBeenCalledTimes(1)
     release()
-    expect((await slow).record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined((await slow).record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x101),
     })
@@ -216,20 +217,13 @@ describe("the move", () => {
         runs: [
           {
             ...run,
-            chunks: [
-              {
-                token: "tok",
-                amount: run.chunks[0]!.amount,
-                state: "claimed",
-                claim: { id: "send-0", session: "life-0" },
-              },
-            ],
+            chunks: [{ token: "tok", amount: run.chunks[0]!.amount, operationId: "send-0" }],
           },
         ],
       },
     })
     const resent = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(resent.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(resent.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x101),
     })
@@ -237,33 +231,33 @@ describe("the move", () => {
   })
 
   it("keeps a claim while another move finalizes an earlier chunk, and lands its hash over that read", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, statesOf, asSend, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
     let release!: () => void
     const proving = new Promise<void>((r) => (release = r))
     ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
-      async (_t: string, _a: bigint, onTxHash) => {
+      asSend(async (_t, _a, onTxHash) => {
         await proving
         world.receipts.set(word(0x102), receipt(TxStatus.PENDING))
         await onTxHash(word(0x102), { expiresAtMs: 5000 })
-      },
+      }),
     )
     const slow = moveRotation(deps, first.record)
     await new Promise((r) => setTimeout(r, 0))
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks.map((c) => c.state)).toEqual([
+    expect(await statesOf((await store.get(OWNER))!.move!.runs[0]!.chunks)).toEqual([
       "included",
       "claimed",
     ])
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     expect(await moveRotation(deps, (await store.get(OWNER))!)).toMatchObject({ wait: "chunk" })
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks.map((c) => c.state)).toEqual([
+    expect(await statesOf((await store.get(OWNER))!.move!.runs[0]!.chunks)).toEqual([
       "mined",
       "claimed",
     ])
     release()
-    expect((await slow).record.move?.runs[0]?.chunks).toMatchObject([
+    expect(await Promise.all((await slow).record.move!.runs[0]!.chunks.map(joined))).toMatchObject([
       { state: "mined" },
       { state: "submitted", txHash: word(0x102) },
     ])
@@ -271,30 +265,74 @@ describe("the move", () => {
   })
 
   it("releases the claim when the send fails before its hash", async () => {
-    const { deps, store } = harness()
+    const { deps, store, joined, failing } = harness()
     const proofFailed = new Error("proof failed")
-    ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(proofFailed)
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(failing(proofFailed))
     await store.put(signedRecord("rerooted"))
     await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toBe(proofFailed)
-    expect((await store.get(OWNER))?.move?.runs[0]?.chunks[0]).toEqual({
+    expect(await joined((await store.get(OWNER))!.move!.runs[0]!.chunks[0]!)).toEqual({
       token: "tok",
       amount: expect.any(String),
       state: "planned",
     })
     const resent = await moveRotation(deps, (await store.get(OWNER))!)
-    expect(resent.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
+    expect(await joined(resent.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
+      state: "submitted",
+    })
     expect(deps.move.send).toHaveBeenCalledTimes(2)
   })
 
+  it("parks a refused chunk when neither write over its claim saves, and logs both writes", async () => {
+    const { deps, store, asSend } = harness()
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asSend(async (_t, _a, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        throw new TxRejectedError(word(0x1ff), new Error("Invalid tx: Invalid proof"), [
+          "Invalid proof",
+        ])
+      }),
+    )
+    refuseWrites(deps, diskFull, heldSendEnded)
+    await store.put(signedRecord("rerooted"))
+    const parked = await moveRotation(deps, (await store.get(OWNER))!)
+    expect(parked.record).toMatchObject({ phase: "attention", attention: "move" })
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
+  })
+
+  it("returns a chunk that landed at once when its block does not save, and logs that write", async () => {
+    const { deps, store, world, asSend } = harness()
+    const diskFull = new Error("disk full")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asSend(async (_t, _a, onTxHash) => {
+        world.receipts.set(word(0x1a), receipt(TxStatus.CHECKPOINTED))
+        await onTxHash(word(0x1a), { expiresAtMs: 5000 })
+      }),
+    )
+    refuseWrites(deps, diskFull, (event) => event.type === "chunksRead")
+    await store.put(signedRecord("rerooted"))
+    expect((await moveRotation(deps, (await store.get(OWNER))!)).wait).toBe("chunk")
+    expect(warn.mock.calls.filter(([, err]) => err === diskFull)).toEqual([
+      ["[backupPasskey.recordUnsaved]", diskFull],
+    ])
+    warn.mockRestore()
+  })
+
   it("waits for the user after a declined prompt, sending nothing until they try again", async () => {
-    const { deps, store } = harness()
+    const { deps, store, joined, failing } = harness()
     const send = deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     await store.put(signedRecord("rerooted"))
     const declined = await moveRotation(deps, (await store.get(OWNER))!)
     expect(declined.wait).toBe("declined")
     expect(moveDeclined(declined.record)).toBe(true)
-    expect(declined.record.move?.runs[0]?.chunks[0]).toEqual({
+    expect(await joined(declined.record.move!.runs[0]!.chunks[0]!)).toEqual({
       token: "tok",
       amount: expect.any(String),
       state: "planned",
@@ -306,18 +344,22 @@ describe("the move", () => {
     const retried = await retryMove(deps, resumed.record)
     expect(retried.wait).toBe("chunk")
     expect(moveDeclined(retried.record)).toBe(false)
-    expect(retried.record.move?.runs[0]?.chunks[0]).toMatchObject({ state: "submitted" })
+    expect(await joined(retried.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
+      state: "submitted",
+    })
     expect(send).toHaveBeenCalledTimes(2)
-    await expect(retryMove(deps, retried.record)).rejects.toThrow(RotationFlowError)
+    await expect(retryMove(deps, retried.record)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
   })
 
   it("drops a decline once a re-cut leaves nothing to send", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, failing } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED))
-    ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new DOMException("closed", "NotAllowedError"),
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      failing(new DOMException("closed", "NotAllowedError")),
     )
     const declined = await moveRotation(deps, first.record)
     expect(moveDeclined(declined.record)).toBe(true)
@@ -329,13 +371,13 @@ describe("the move", () => {
   })
 
   it("waits on an included chunk that reverted, moving nothing, and re-cuts it once checkpointed", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.PROPOSED, true))
     const reverted = await moveRotation(deps, first.record)
     expect(reverted).toMatchObject({ wait: "chunk", record: { phase: "rerooted" } })
-    expect(reverted.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(reverted.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "included",
       effect: "reverted",
     })
@@ -343,15 +385,47 @@ describe("the move", () => {
     expect(deps.move.send).toHaveBeenCalledTimes(1)
     world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED, true))
     const recut = await moveRotation(deps, reverted.record)
-    expect(recut.record.move?.runs[0]?.chunks[0]).toMatchObject({
+    expect(await joined(recut.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
       state: "submitted",
       txHash: word(0x102),
     })
     expect(deps.move.send).toHaveBeenCalledTimes(2)
   })
 
+  it("waits on a try that failed after its hash, re-cutting it only once its revert is checkpointed", async () => {
+    const { deps, store, world, asSend, joined } = harness()
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      asSend(async (_t, _a, onTxHash) => {
+        await onTxHash(word(0x1ff), { expiresAtMs: 5000 })
+        world.receipts.set(word(0x1ff), receipt(TxStatus.PROPOSED, true))
+        throw new Error("reverted")
+      }),
+    )
+    await store.put(signedRecord("rerooted"))
+    await expect(moveRotation(deps, (await store.get(OWNER))!)).rejects.toThrow("reverted")
+    const failed = (await store.get(OWNER))!
+    expect(await joined(failed.move!.runs[0]!.chunks[0]!)).toMatchObject({
+      state: "submitted",
+      txHash: word(0x1ff),
+    })
+    const waiting = await moveRotation(deps, failed)
+    expect(waiting.wait).toBe("chunk")
+    expect(await joined(waiting.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
+      state: "included",
+      effect: "reverted",
+    })
+    expect(deps.move.send).toHaveBeenCalledTimes(1)
+    world.receipts.set(word(0x1ff), receipt(TxStatus.CHECKPOINTED, true))
+    const recut = await moveRotation(deps, waiting.record)
+    expect(await joined(recut.record.move!.runs[0]!.chunks[0]!)).toMatchObject({
+      state: "submitted",
+      txHash: word(0x101),
+    })
+    expect(deps.move.send).toHaveBeenCalledTimes(2)
+  })
+
   it("revises the plan when the same total needs more chunks, keeping what was mined", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, statesOf } = harness()
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
@@ -359,11 +433,11 @@ describe("the move", () => {
     const revised = await moveRotation(deps, first.record)
     const run = revised.record.move?.runs[0]
     expect(run?.m).toBe(3)
-    expect(run?.chunks.map((c) => c.state)).toEqual(["mined", "submitted", "planned"])
+    expect(await statesOf(run!.chunks)).toEqual(["mined", "submitted", "planned"])
   })
 
   it("ends a run at its count and starts a new one for what arrives later, once the run is checkpointed", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined, statesOf } = harness()
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     await store.put(signedRecord("rerooted"))
     const first = await moveRotation(deps, (await store.get(OWNER))!)
@@ -375,12 +449,13 @@ describe("the move", () => {
     world.receipts.set(word(0x101), receipt(TxStatus.CHECKPOINTED))
     const next = await moveRotation(deps, waiting.record)
     expect(next.record.move?.runs).toHaveLength(2)
-    expect(next.record.move?.runs[0]?.chunks[0]?.state).toBe("mined")
-    expect(next.record.move?.runs[1]).toMatchObject({ m: 1, chunks: [{ state: "submitted" }] })
+    expect((await joined(next.record.move!.runs[0]!.chunks[0]!)).state).toBe("mined")
+    expect(next.record.move?.runs[1]?.m).toBe(1)
+    expect(await statesOf(next.record.move!.runs[1]!.chunks)).toEqual(["submitted"])
   })
 
   it("re-cuts a dead chunk on its own token", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, joined } = harness()
     ;(deps.move.tokens as ReturnType<typeof vi.fn>).mockResolvedValue(["tok", "tok2"])
     world.shape = { notes: [DAI], depositTotal: 0n, balance: DAI }
     await store.put(signedRecord("rerooted"))
@@ -388,15 +463,21 @@ describe("the move", () => {
     expect(first.record.move?.runs[0]?.chunks.map((c) => c.token)).toEqual(["tok", "tok2"])
     world.receipts.set(word(0x101), receipt(TxStatus.FINALIZED))
     const second = await moveRotation(deps, first.record)
-    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function), undefined)
+    expect(deps.move.send).toHaveBeenLastCalledWith(
+      { token: "tok2", amount: `${DAI}` },
+      expect.objectContaining({ signal: undefined }),
+    )
     world.receipts.delete(word(0x102))
     world.finalizedAt = 5001
     const resent = await moveRotation(deps, second.record)
-    expect(resent.record.move?.runs[0]?.chunks[1]).toMatchObject({
+    expect(await joined(resent.record.move!.runs[0]!.chunks[1]!)).toMatchObject({
       token: "tok2",
       state: "submitted",
     })
-    expect(deps.move.send).toHaveBeenLastCalledWith("tok2", DAI, expect.any(Function), undefined)
+    expect(deps.move.send).toHaveBeenLastCalledWith(
+      { token: "tok2", amount: `${DAI}` },
+      expect.objectContaining({ signal: undefined }),
+    )
     expect(deps.move.shape).toHaveBeenLastCalledWith("tok2")
   })
 
@@ -434,13 +515,16 @@ describe("the move", () => {
     await store.put(signedRecord("rerooted"))
     const { record } = await moveRotation(deps, (await store.get(OWNER))!)
     expect(planned(record)).toEqual([["savings", 1n]])
-    expect(deps.move.send).toHaveBeenCalledWith("savings", 1n, expect.any(Function), undefined)
+    expect(deps.move.send).toHaveBeenCalledWith(
+      { token: "savings", amount: "1" },
+      expect.objectContaining({ signal: undefined }),
+    )
   })
 
   it("stops on a refused envelope as attention until the user tries again, and pauses when the sponsored uses ran out", async () => {
-    const { deps, store } = harness()
-    ;(deps.move.send as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-      new WalletError("backupPasskey.envelopeRefused", "Balance too low"),
+    const { deps, store, failing } = harness()
+    ;(deps.move.send as ReturnType<typeof vi.fn>).mockImplementationOnce(
+      failing(new WalletError("backupPasskey.envelopeRefused", "Balance too low")),
     )
     await store.put(signedRecord("rerooted"))
     const parked = (await moveRotation(deps, (await store.get(OWNER))!)).record
@@ -461,7 +545,9 @@ describe("the move", () => {
     const { deps, store } = harness()
     await store.put(signedRecord("attention", { attention: "route", suspended: "signed" }))
     const parked = (await store.get(OWNER))!
-    await expect(retryMove(deps, parked)).rejects.toMatchObject({ code: "phase" })
+    await expect(retryMove(deps, parked)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect(await store.get(OWNER)).toEqual(parked)
   })
 

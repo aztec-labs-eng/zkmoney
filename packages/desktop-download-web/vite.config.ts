@@ -3,18 +3,21 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { defineConfig, type Plugin } from "vite"
 import { prerender } from "./src/prerenderPlugin"
-import { findReviewComments, reviewGuardApplies, reviewGuardMessage } from "./src/reviewComments"
+import { buildTarget } from "./src/buildTarget"
+import { findReviewComments, reviewGuardMessage } from "./src/reviewComments"
+
+const production = buildTarget(process.env) === "production"
 
 /**
  * Refuses a production build while any content file still carries a review comment. See
- * src/reviewComments.ts for what counts and when the guard applies.
+ * src/reviewComments.ts for what counts.
  */
 function reviewCommentGuard(): Plugin {
   return {
     name: "docs-review-comment-guard",
     apply: "build",
     buildStart() {
-      if (!reviewGuardApplies(process.env)) return
+      if (!production) return
       const dir = join(__dirname, "content")
       const files = readdirSync(dir)
         .filter((name) => name.endsWith(".md") || name.endsWith(".json"))
@@ -29,8 +32,7 @@ function reviewCommentGuard(): Plugin {
 export default defineConfig({
   plugins: [react(), reviewCommentGuard(), prerender()],
   define: {
-    // The network the enclave-images table reads (src/enclaveImages.ts). Same signal as the review
-    // guard: only the production slot's `vercel build --target=production` reads mainnet.
-    __ENCLAVE_NETWORK__: JSON.stringify(reviewGuardApplies(process.env) ? "mainnet" : "testnet"),
+    // The network the enclave-images table reads (src/enclaveImages.ts).
+    __ENCLAVE_NETWORK__: JSON.stringify(production ? "mainnet" : "testnet"),
   },
 })

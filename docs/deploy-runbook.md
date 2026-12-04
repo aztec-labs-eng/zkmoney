@@ -86,8 +86,10 @@ export OXIDE_PORTAL=0x...             # the pinned deployment's portal in that m
 > carries no chain id — same artifact + salt + password hash → the same address on every network —
 > so mainnet reuses staging's password but keeps its OWN deploy salt, or every staging redeploy
 > would move mainnet's counterfactual too. Each network therefore has its own address, resolved
-> from oxide's published `(fpcBeneficiary, fpcBeneficiarySalt)` pair. A different password moves
-> the counterfactual and the divergence guard refuses to deploy.
+> from the `(fpcBeneficiary, fpcBeneficiarySalt)` pair the app manifest publishes. The periphery
+> derives that pair from the bridge's ClaimFPC seed
+> (`packages/tooling/l1-deployer/environments/deployments/seeds/<environment>/claim-fpcs/`). A
+> different password moves the counterfactual and the divergence guard refuses to deploy.
 
 The admin account is an initializerless Schnorr account — no deploy tx; its address derives from
 `ADMIN_SECRET_KEY` (salt 0, message-signing key).
@@ -174,8 +176,9 @@ Two failure modes stop a deploy by design:
   `configure` bakes it in (`packages/tooling/l2-contracts-deployer/src/accountFactory.ts`: chain id, code at the factory
   and its implementation, derivation check). If a configured ClaimFPC's bound factory differs from
   the manifest — oxide moved the factory — the deploy FAILS naming both addresses; the remediation
-  is a coordinated roll: a fresh ClaimFPC salt from oxide, an FPCFunderDAI redeploy, and a new
-  ClaimFPC instance. There is no adoption input and no tiebreaker.
+  is a coordinated roll: a fresh salt in the bridge's ClaimFPC seed, the periphery root deploy
+  (a new FPC funder), and the contracts deploy (a new ClaimFPC instance). There is no adoption
+  input and no tiebreaker.
 
 ---
 

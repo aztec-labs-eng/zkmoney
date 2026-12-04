@@ -29,7 +29,7 @@ const flush = async (rounds = 1) => {
 const rerooted = (): BackupRotationRecord =>
   signedRecord({
     phase: "rerooted",
-    ...sent(5, { outcome: "swept" }),
+    ...sent({ outcome: "swept" }),
     sweep: { index: "1", blockHash: word(0x90), credited: "1400" },
   })
 
@@ -62,12 +62,14 @@ describe("a retried backup move", () => {
     const made = makeFlowDeps()
     const send = vi.mocked(made.deps.move.send)
     const late = word(0x1f0)
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    send.mockImplementationOnce(async (_token, _amount, onTxHash) => {
-      await onTxHash(late, { expiresAtMs: 5000 })
-      made.world.receipts.set(late, receipt(TxStatus.PENDING))
-      throw new Error("wait timed out")
-    })
+    send.mockImplementationOnce(made.failing(new DOMException("closed", "NotAllowedError")))
+    send.mockImplementationOnce(
+      made.asSend(async (_token, _amount, onTxHash) => {
+        await onTxHash(late, { expiresAtMs: 5000 })
+        made.world.receipts.set(late, receipt(TxStatus.PENDING))
+        throw new Error("wait timed out")
+      }),
+    )
     await made.store.put(rerooted())
     const work = start(made)
     await flush(5)
