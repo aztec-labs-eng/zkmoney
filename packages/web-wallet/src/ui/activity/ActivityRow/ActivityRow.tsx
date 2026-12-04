@@ -32,6 +32,7 @@ import remindCopy from "@obsidion/wallet-features/contacts/remind.copy"
 import { contactDisplayName } from "@obsidion/wallet-features/contacts/contactsView"
 import { SavingsMoveRow } from "../../savings/SavingsMoveRow/SavingsMoveRow"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
+import { tagPurchaseAmount } from "@obsidion/wallet-features/flows/activity/activityRows"
 import { upgradeRunTitle } from "@obsidion/wallet-features/migration/upgradeCopy"
 import { bridgeInPaid } from "@obsidion/wallet-features/deposit/bridgeInView"
 import { upgradeRunAccount } from "@obsidion/wallet-features/flows/migration/upgradeRunAccount"
@@ -588,7 +589,7 @@ export function ActivityRow({ item, compact = false }: { item: FeedItem; compact
           counterparty={copy.counterparty.tagPurchase}
           counterpartyBadge={fmt(copy.counterparty.tag, { tag: item.tag })}
           timestamp={rowTimestamp(item.ts + 1, today)}
-          amount={`-${usdFigure(formatUnits(item.price, DEFAULT_DECIMALS))}`}
+          amount={tagPurchaseAmount(item)}
           avatarIcon="at"
           onClick={() => host.open({ kind: "tag", address: depositDetailId(item) })}
           ariaLabel={copy.aria.tagPurchase}
