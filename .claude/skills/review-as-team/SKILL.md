@@ -45,7 +45,7 @@ one scope has content, use it automatically and announce the selection.
 
 Model and effort for step 4, without asking the user:
 
-- `<model>` is `fable`, unless the user names a Claude model in the arguments
+- `<model>` is `opus`, unless the user names a Claude model in the arguments
   (`fable`, `opus`, `sonnet`, `haiku`).
 - `<effort>` is `xhigh`, unless the user names an effort level (`low`,
   `medium`, `high`, `xhigh`, `max`).
