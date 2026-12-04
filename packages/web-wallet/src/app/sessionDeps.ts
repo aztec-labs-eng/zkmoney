@@ -26,7 +26,6 @@ import {
   type Service,
   type TeeSignerSource,
   type WithdrawalSpeedupEstimator,
-  valueOf,
   createSignupStash,
   type SignupStash,
   type TokenServices,
@@ -342,7 +341,8 @@ export function openPage(
     l1Chain: config.l1Chain,
     transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
     connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
-    oxideClient: () => valueOf(contractService)?.getOxideClient(),
+    tuple: chain.oxideTuple,
+    outOfDate: chain.outOfDate,
   })
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine

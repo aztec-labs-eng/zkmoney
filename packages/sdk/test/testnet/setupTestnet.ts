@@ -362,21 +362,13 @@ export async function setupTestnet(options?: SetupTestnetOptions): Promise<Testn
 
   // Optional: wire the real testnet oxide TEE signer (mirrors the app's
   // createOxideTeeSignerSource path). oxide-token / paylink ops won't
-  // validate without it. The oxide env-registry client must fetch its
-  // manifest tuple before the signer can load — the same lifecycle the
-  // app's manifest gate drives via client.initialize().
+  // validate without it. The signer loads from the oxide manifest tuple, so
+  // fetch the tuple first.
   let teeSigner: RegisteredTeeSigner | undefined
   let resolveSpendMetadata: SpendMetadataResolver | undefined
   if (options?.attachTeeSigner) {
-    const oxide = contractService.getOxideClient()
-    if (!oxide) {
-      throw new Error("[setupTestnet] attachTeeSigner: no oxide client for this network")
-    }
-    await oxide.initialize()
-    if (!oxide.getCurrentTuple()) {
-      throw new Error(
-        "[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable after initialize()",
-      )
+    if (!(await contractService.oxideTuple())) {
+      throw new Error("[setupTestnet] attachTeeSigner: oxide manifest tuple unavailable")
     }
     const l1RpcUrl = process.env.TESTNET_L1_RPC_URL
     if (!l1RpcUrl) {
