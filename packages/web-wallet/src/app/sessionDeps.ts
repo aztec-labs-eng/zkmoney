@@ -269,6 +269,7 @@ export function openPage(
     analytics = createAnalytics(captureLanding(wallNow()), demo),
     errors,
     l1Wallet: devL1Wallet,
+    teeSignerSource: devTeeSigner,
     bridgeInProvider,
     loaders,
     now: demoNow,
@@ -293,6 +294,8 @@ export function openPage(
     loaders?: Partial<PageLoaders>
     /** A demo page's fake wallet, built over the page's pace and wagmi config. */
     l1Wallet?: (page: Pick<Page, "pace" | "wagmi">) => L1Wallet
+    /** A demo page's TEE signer source in place of the enclave's. */
+    teeSignerSource?: TeeSignerSource
     /** A demo test's clock in place of this browser's. */
     now?: () => number
   },
@@ -336,14 +339,16 @@ export function openPage(
     loaders?.resolveTag ? { ...engine.chain, resolveTag: loaders.resolveTag } : engine.chain,
   )
   // The Main token's co-signer; it shares every token's fleet signers.
-  const teeSignerSource = createOxideTeeSignerSource({
-    l1RpcUrl: config.l1RpcUrl,
-    l1Chain: config.l1Chain,
-    transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
-    connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
-    tuple: chain.oxideTuple,
-    outOfDate: chain.outOfDate,
-  })
+  const teeSignerSource =
+    devTeeSigner ??
+    createOxideTeeSignerSource({
+      l1RpcUrl: config.l1RpcUrl,
+      l1Chain: config.l1Chain,
+      transformEnclaveUrl: (url) => fleetUrl(config, { enclaveUrl: url }),
+      connect: (fleet, portal) => chain.connectFleetSigner(fleet, portal).ready(),
+      tuple: chain.oxideTuple,
+      outOfDate: chain.outOfDate,
+    })
   const tabState = memoryStore<TabState>("pending")
   const { wallet } = engine
   // The page's own node client, for reads a view starts before or without the wallet.
