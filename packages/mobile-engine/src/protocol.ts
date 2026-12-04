@@ -68,9 +68,11 @@ export type * from "./protocol/withdraw"
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
- * Version 18 adds `chats.nonContact`, the open requests from people outside the contact book.
+ * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
+ * tag cost apart from it as a `tagPurchase`, as the web's activity does.
+ * Version 19 adds `chats.nonContact`, the open requests from people outside the contact book.
  */
-export type ProtocolVersion = 18
+export type ProtocolVersion = 19
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
