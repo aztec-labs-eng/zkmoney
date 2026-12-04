@@ -5,6 +5,7 @@ import type {
   ShortLinkStatus,
 } from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
+import { copy } from "./receive.copy.ts"
 
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
 const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
@@ -75,6 +76,14 @@ export const OTHER_NETWORKS = process.env.EXPO_PUBLIC_OTHER_NETWORKS === "true"
 export const NETWORKS = ["ethereum", "arbitrum", "base", "optimism", "polygon"] as const
 
 export type Network = (typeof NETWORKS)[number]
+
+/**
+ * The test network the page's L1 is, by the network the page reports, or none on mainnet and in the
+ * demo. Add money names it, and its tokens as test tokens, where it would say Ethereum.
+ */
+export function testNetworkName(network: string | undefined): string | undefined {
+  return network === "testnet" || network === "sandbox" ? copy.testNetworks[network] : undefined
+}
 
 /** The tokens whose symbol or name holds the search, in either case. */
 export function searchTokens<T extends { symbol: string; name: string }>(

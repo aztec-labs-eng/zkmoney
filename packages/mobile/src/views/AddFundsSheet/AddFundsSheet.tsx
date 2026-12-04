@@ -28,6 +28,7 @@ import {
   searchTokens,
   type Network,
 } from "../../logic/receive/receive"
+import { copy as receiveCopy } from "../../logic/receive/receive.copy"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import { copy } from "./AddFundsSheet.copy"
 
@@ -40,10 +41,19 @@ interface Props {
   /** Absent while the account has no money yet, when Receive opens this sheet itself. */
   onBack?(): void
   onClose(): void
+  /** The test network a test build takes deposits on, named where Ethereum would be. */
+  testNetwork?: string
 }
 
 /** Add money: the network, and the token a deposit address on Ethereum takes. */
-export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose }: Props) {
+export function AddFundsSheet({
+  engine,
+  onPick,
+  onConnectWallet,
+  onBack,
+  onClose,
+  testNetwork,
+}: Props) {
   const [tokens, setTokens] = useState<DepositToken[]>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
@@ -64,7 +74,8 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
   }, [engine, attempt])
   const { color } = usePalette()
   const shown = tokens && searchTokens(tokens, query)
-  const name = copy.networks[network]
+  const test = network === "ethereum" ? testNetwork : undefined
+  const name = test ?? copy.networks[network]
   const pickNetwork = (next: Network) => {
     setNetwork(next)
     setChoosing(false)
@@ -126,7 +137,11 @@ export function AddFundsSheet({ engine, onPick, onConnectWallet, onBack, onClose
           <ListRow
             key={token.address}
             leading={<CoinIcon symbol={token.symbol} chain={network} />}
-            title={`${token.name} ${token.symbol}`}
+            title={
+              test
+                ? fill(receiveCopy.testTokenTitle, { symbol: token.symbol })
+                : `${token.name} ${token.symbol}`
+            }
             subtitle={name}
             onPress={network === "ethereum" ? () => onPick(token) : undefined}
           />

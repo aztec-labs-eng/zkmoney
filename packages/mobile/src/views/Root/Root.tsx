@@ -24,7 +24,7 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
-import { funded, unfunded } from "../../logic/receive/receive"
+import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
 import {
@@ -669,6 +669,7 @@ export function Root({
         }}
         onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
         onClose={() => closeSheet(pageSheet)}
+        testNetwork={testNetworkName(state?.network)}
       />
     ) : !account && signUp ? (
       <SignUpSheet
@@ -874,6 +875,7 @@ export function Root({
                   engine={engine}
                   token={depositToken}
                   onBack={() => open("wallet")}
+                  testNetwork={testNetworkName(state?.network)}
                 />
               )}
               {holds === "notifications" && account && (
