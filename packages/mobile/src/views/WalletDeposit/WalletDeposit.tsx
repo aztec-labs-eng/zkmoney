@@ -12,7 +12,7 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { dollars } from "../../logic/amount/amount"
+import { dollars, signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import type { Connected } from "../../logic/l1Wallet/walletConnect"
@@ -185,9 +185,9 @@ export function WalletDeposit({
             ...(to ? [[copy.review.to, to] as const] : []),
             "divider",
             [copy.review.youSend, `${sentAmount(amount)} ${symbol}`],
-            [copy.review.fee, offer.fee],
+            [copy.review.fee, signed(offer.fee, "out")],
             [copy.review.arrivesIn, fill(copy.review.minutes, { minutes: String(offer.minutes) })],
-            [copy.review.youGet, get ? `≈ ${figure(get)}` : "—"],
+            [copy.review.youGet, get ? `≈ ${signed(figure(get), "in")}` : "—"],
           ]}
         />
         {failure && <FailureMessage failure={failure} reports={engine.reports} />}
