@@ -95,6 +95,8 @@ export interface PastUser {
   /** The check `owner` sees: the running one, else its own. */
   current(owner: string | undefined, recalled?: PastUserState): PastUserState
   setOpen(open: boolean): void
+  /** Opens the check when `url` carries `?welcome-back`, and returns `url` without it; else undefined. */
+  openFromUrl(url: URL): URL | undefined
   setVerified(verified: PastUserVerified | undefined): void
   /** "Used zk.money before": the old wallet signs, this browser proves. */
   check(account: Hex, obsidionAccount: ObsidionAccount | undefined): Promise<void>

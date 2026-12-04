@@ -31,6 +31,8 @@ import {
 
 const VERIFIED_KEY = "zkm.pastUserVerified"
 const checkKey = (owner: string) => `zkm.pastUserCheck.${owner}`
+/** The query a link to the past-user check carries, as the site's Verify wallet sends it. */
+const PAST_USER_PARAM = "welcome-back"
 
 /** The front's past-user prover: a wallet off the list comes back `listed: false`. */
 export interface PastUserProver {
@@ -103,6 +105,13 @@ export function createPastUser(
     recall,
     current,
     setOpen: (open: boolean) => patch({ open }),
+    openFromUrl(url: URL): URL | undefined {
+      if (!url.searchParams.has(PAST_USER_PARAM)) return undefined
+      patch({ open: true })
+      const bare = new URL(url)
+      bare.searchParams.delete(PAST_USER_PARAM)
+      return bare
+    },
     setVerified,
     /** "Used zk.money before": the old wallet signs, this browser proves. */
     async check(account: Hex, obsidionAccount: ObsidionAccount | undefined) {

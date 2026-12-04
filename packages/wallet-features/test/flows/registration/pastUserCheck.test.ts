@@ -67,6 +67,15 @@ describe("past-user check", () => {
     })
   })
 
+  it("opens from a link that asks for it, and hands back the link without the ask", () => {
+    const pastUser = pastUserOf()
+    expect(pastUser.openFromUrl(new URL("https://wallet.zk.money/?invite=abcd"))).toBeUndefined()
+    expect(pastUser.state.get().open).toBe(false)
+    const bare = pastUser.openFromUrl(new URL("https://wallet.zk.money/?welcome-back&invite=abcd"))
+    expect(bare?.href).toBe("https://wallet.zk.money/?invite=abcd")
+    expect(pastUser.state.get().open).toBe(true)
+  })
+
   it.each([
     [
       "keeps a listed wallet's owner-less proof, with its address's paylink",

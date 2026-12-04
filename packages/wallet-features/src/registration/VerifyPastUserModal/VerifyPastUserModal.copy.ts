@@ -1,6 +1,8 @@
 export default {
+  // The note makes no unlinkability claim: during the offer the account service keeps the old
+  // address with the account.
   signNote:
-    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds. The signature is checked in ZK, so your address is never linked to your tag and we never see it.",
+    "You'll sign a message to prove the wallet is yours, no gas, no transaction, and we can never move your funds.",
   close: "Close",
   confirmed: {
     title: "Welcome back",
@@ -22,7 +24,7 @@ export default {
   },
   notFound: {
     title: "No zk.money account found",
-    body: "This wallet never had a zk.money account. Try the wallet you signed in with back then, or continue with a random tag for free.",
+    body: "This wallet never had a zk.money account. Try a wallet you deposited from or withdrew to back then, or continue with a random tag for free.",
   },
   checking: {
     title: "Checking your wallet",
@@ -30,9 +32,10 @@ export default {
     button: "Checking…",
   },
   title: "Verify your old wallet",
+  // Proposed, from the offer's spec: what verifying stores, and until when.
   privacy:
-    "Your wallet address stays on your device. It is never sent to zk.money and never linked to your tag.",
-  lede: "Sign a message with the Ethereum wallet you used on zk.money. You can choose your own tag for free.",
+    "You can verify with any wallet you deposited from or withdrew to. We keep that address with your zk.money account until the offer ends, so each wallet claims once, and then delete it.",
+  lede: "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money. You can choose your own tag for free.",
   connect: {
     use: "Use {address}",
     title: "Connect the wallet you used",
