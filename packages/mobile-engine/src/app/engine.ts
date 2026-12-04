@@ -209,7 +209,7 @@ export interface Engine {
   close(): void
 }
 
-const PROTOCOL: ProtocolVersion = 18
+const PROTOCOL: ProtocolVersion = 19
 
 // A phone loses its network often, so a failed boot tries again without the app asking.
 const BOOT_RETRY: Backoff = { baseMs: 2_000, maxMs: 30_000 }
@@ -597,6 +597,7 @@ export function createEngine(deps: EngineDeps): Engine {
             contacts: held.contacts.list,
             chats: held.activity.chats,
             deposits: held.deposits.list,
+            requestLink: held.requestLink,
           },
           actions: {
             send: payment(held, "send", held.bridged.payments.send),
@@ -888,6 +889,27 @@ export function createEngine(deps: EngineDeps): Engine {
     remindRequest: async (request) => signedIn().requests.remindRequest(request),
     renameL1Wallet: async (name) => signedIn().contacts.renameL1Wallet(name),
     createRequestLink: async (request) => signedIn().createRequestLink(request),
+    async shareRequestLink({ id }) {
+      const held = signedIn()
+      const startedAt = deps.now()
+      const { url, publishing } = held.shareRequestLink(id)
+      // Whoever shares a link leaves the app at once, so its publish holds background time as a
+      // payment does: until its Operation holds the transaction's hash, or it ends before that.
+      if (publishing) {
+        const sent = derived(
+          [held.bridged.stores.operations, publishing] as const,
+          ({ records }, running) =>
+            !running ||
+            records.some(
+              (r) => r.flow === "request-link" && r.startedAt >= startedAt && r.state !== "local",
+            ),
+        )
+        void deps.lifecycle.backgroundWork("shareRequestLink", () =>
+          until(sent, (done) => done || undefined),
+        )
+      }
+      return { url }
+    },
     async requestFromContact(request) {
       const asked = new AbortController()
       asking = asked

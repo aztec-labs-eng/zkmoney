@@ -113,6 +113,24 @@ export interface QueuedPayment {
   address?: string
 }
 
+/**
+ * Where a request link's short form stands: `idle` until its first hand-out, `publishing` while
+ * its one sponsored transaction runs, `ready` once a block holds it, and `failed`, after which the
+ * next hand-out shares and publishes a fresh short link.
+ */
+export type ShortLinkStatus = "idle" | "publishing" | "ready" | "failed"
+
+/** The request link Receive shows, as the web's Receive shows its code. */
+export interface RequestLinkShare {
+  /** Its Activity item's, as `createRequestLink` replied. */
+  id: string
+  /** What Copy and Share hand out: its short form while the page can publish one, else the link. */
+  url: string
+  /** What the code holds: the link itself until its short form is published. */
+  qrUrl: string
+  status: ShortLinkStatus
+}
+
 export interface PaymentRequests {
   /** Reads the account a name is registered to. It sends nothing. */
   findTag: { params: TagQuery; result: FoundTag }
@@ -121,6 +139,12 @@ export interface PaymentRequests {
    * its Activity item's.
    */
   createRequestLink: { params: Payment; result: { url: string; id: string } }
+  /**
+   * Hands out the request link `createRequestLink` made last, as `id` names it, and replies with
+   * the URL to copy or share. The first hand-out publishes the link's short form: one sponsored
+   * transaction with no passkey, which the bell lists. `requestLink` follows it.
+   */
+  shareRequestLink: { params: { id: string }; result: { url: string } }
   /**
    * Sends the contact a request over XMTP, as the web wallet's, and lists it as an outgoing
    * request once it reached them. It fails while the account's XMTP client is not running.

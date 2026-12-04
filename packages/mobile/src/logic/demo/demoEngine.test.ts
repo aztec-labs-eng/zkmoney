@@ -237,6 +237,18 @@ test("a request link is a fresh demo link each time, for an amount or for any", 
   urls.forEach(assertDemoLink)
 })
 
+test("a hand-out gives the demo request link as it was made, and only one it made", async () => {
+  const { client } = demo()
+  const made = await client.request("createRequestLink", { amount: "12.50" })
+  assert.ok(made.ok)
+  assert.deepEqual(await client.request("shareRequestLink", { id: made.value.id }), {
+    ok: true,
+    value: { url: made.value.url },
+  })
+  const unknown = await client.request("shareRequestLink", { id: "demo-request-0" })
+  assert.equal(!unknown.ok && unknown.failure.code, "invariant")
+})
+
 test("every link the demo shows or makes is a demo link, and no item carries a transaction", async () => {
   const { client, tick, account } = demo()
   const paylink = client.requestSigned("createPaylink", { amount: "4.00" })

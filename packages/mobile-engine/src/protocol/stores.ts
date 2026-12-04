@@ -4,7 +4,7 @@ import type { EngineChats, EngineContacts } from "./contacts"
 import type { EngineDeposit } from "./deposits"
 import type { LinkClaim } from "./links"
 import type { EngineNotifications } from "./notifications"
-import type { Payment, PaymentRun, Sent, TagQuery } from "./payments"
+import type { Payment, PaymentRun, RequestLinkShare, Sent, TagQuery } from "./payments"
 import type { WithdrawTo } from "./withdraw"
 
 /**
@@ -42,6 +42,11 @@ export interface BridgedStores {
   notifications: EngineNotifications
   contacts: EngineContacts
   chats: EngineChats
+  /**
+   * The request link `createRequestLink` made last, with what its hand-out shares and its code
+   * holds. Undefined until the first.
+   */
+  requestLink: RequestLinkShare | undefined
   /** The account's deposit addresses. While the app subscribes, the page reads L1 every few seconds. */
   deposits: RecordsView<EngineDeposit>
   /**
