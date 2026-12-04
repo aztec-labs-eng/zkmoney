@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { BrowserPasskeyCeremony } from "@obsidion/passkey-web"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@obsidion/passkey-web"
 import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
@@ -199,8 +199,17 @@ export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
     ...options,
   })
 
-/** The browser's ceremony on a clock like the page's, as the page's auth service builds one. */
-export const testCeremony = () => new BrowserPasskeyCeremony(ceremonyClock(testClock))
+/**
+ * The browser's ceremony on a clock like the page's, reporting to the suite's dialog layers, as the
+ * page's auth service builds one.
+ */
+export const testCeremony = () =>
+  new BrowserPasskeyCeremony(
+    ceremonyClock(testClock),
+    DEFAULT_CEREMONY_TIMING,
+    undefined,
+    testDialogs().passkeyRequest,
+  )
 
 /** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
