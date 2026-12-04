@@ -643,7 +643,6 @@ describe("openActivity", () => {
     const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
     const feed = memoryStore({
       ...sources([]),
-      requestsLoaded: false,
       requests: [
         asked("from-ada", "ada", 60, { note: "Dinner" }),
         asked("from-ada-again", "ada", 30, { amount: 4.5 }),
@@ -669,13 +668,16 @@ describe("openActivity", () => {
 
     await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
     await contacts.addEntry({ name: "bob", tag: "bob", address: ZERO, autoAdded: true })
-    expect(activity.asks.get()).toEqual([])
-
-    feed.set({ ...feed.get(), requestsLoaded: true })
-    expect(activity.asks.get()).toEqual([
+    const listed = [
       { id: "from-ada-again", tag: "ada", amount: "$4.50", ts: (nowSec - 30) * 1000 },
       { id: "from-ada", tag: "ada", amount: "$10.00", note: "Dinner", ts: (nowSec - 60) * 1000 },
-    ])
+    ]
+    expect(activity.asks.get()).toEqual(listed)
+
+    feed.set({ ...feed.get(), requestsLoaded: false })
+    expect(activity.asks.get()).toEqual([])
+    feed.set({ ...feed.get(), requestsLoaded: true })
+    expect(activity.asks.get()).toEqual(listed)
     off()
   })
 })

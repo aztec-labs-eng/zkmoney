@@ -40,6 +40,10 @@ export const unreadCount = (notifications: EngineNotifications | undefined) =>
     ? [...notifications.items, ...notifications.requests].filter((entry) => !entry.read).length
     : 0
 
+/** Whether Notifications lists request `id` as not yet seen, so opening it should mark it seen. */
+export const unseenRequest = (notifications: EngineNotifications | undefined, id: string) =>
+  !!notifications?.requests.some((r) => r.id === id && !r.read)
+
 /** A row of the list: a bell entry, or a request a contact sent. */
 export type Listed =
   | { kind: "entry"; item: NotificationItem }

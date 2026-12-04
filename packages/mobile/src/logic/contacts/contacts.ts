@@ -166,7 +166,7 @@ export function contactOf(contacts: EngineContacts | undefined, tag: string) {
   return contacts?.all.find((c) => c.tag.toLowerCase() === lower)
 }
 
-/** Whom a request's sheet names, and whether Send can pay them, wherever the request opens. */
+/** Whom a request's sheet names, and whether Send can pay them, from Notifications or their chat. */
 export function requestParty(contacts: EngineContacts | undefined, person: Person) {
   const contact = contactOf(contacts, person.tag)
   const tag = contact?.tag ?? person.tag

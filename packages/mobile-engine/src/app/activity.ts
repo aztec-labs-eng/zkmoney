@@ -318,8 +318,8 @@ export function activityItems(
       }
       case "request":
       case "paidLink": {
-        // Activity lists the requests the account made. One a contact sent shows in their chat, and in
-        // Notifications (`asks`).
+        // Activity lists the requests the account made. One a contact sent shows in their chat,
+        // and in Notifications (`asks`).
         if (item.kind === "request" && item.role === "incoming") return []
         // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
         const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)

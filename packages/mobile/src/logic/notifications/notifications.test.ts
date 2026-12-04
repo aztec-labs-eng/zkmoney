@@ -5,7 +5,13 @@ import type {
   NotificationItem,
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
-import { listed, notificationMark, requestWords, unreadCount } from "./notifications.ts"
+import {
+  listed,
+  notificationMark,
+  requestWords,
+  unreadCount,
+  unseenRequest,
+} from "./notifications.ts"
 
 const item = (over: Partial<NotificationItem> = {}): NotificationItem => ({
   id: "a",
@@ -47,6 +53,14 @@ test("the bell counts the entries and the requests not yet seen", () => {
     }),
     3,
   )
+})
+
+test("only a request Notifications lists unseen is marked seen when it opens", () => {
+  const notifications = { items: [], requests: [notice(), notice({ id: "s", read: true })] }
+  assert.equal(unseenRequest(notifications, notice().id), true)
+  assert.equal(unseenRequest(notifications, "s"), false)
+  assert.equal(unseenRequest(notifications, "from-a-stranger"), false)
+  assert.equal(unseenRequest(undefined, notice().id), false)
 })
 
 test("lists the contacts' requests among the bell's entries by time, the bell's order kept", () => {
