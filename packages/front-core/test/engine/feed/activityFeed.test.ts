@@ -241,33 +241,16 @@ describe("selectFeed", () => {
     expect(feed.items[0]).toMatchObject({ pending: true, direction: "out", unsent: false })
   })
 
-  it("files a registration's tag price as its own row, under the claimed deposit", () => {
-    const record = deposit({ registrationFee: (3n * E18).toString() } as never)
-    const feed = feedOf(
-      { deposits: [record] },
-      {
-        registrations: {
-          records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
-        },
-      },
-    )
-    const [row, tag] = feed.items
-    expect(row).toMatchObject({ kind: "deposit", intent: "registration", tag: "ada" })
-    expect(tag).toMatchObject({ kind: "tagPurchase", ts: row.ts - 1, direction: "out" })
-  })
-
-  // Activity adds up to the balance: the registration row reads what landed plus the tag's price.
-  it("gives a registration row the price its tag purchase row takes back off", () => {
+  // Activity adds up to the balance: the tag's price is part of the one row's fee.
+  it("files a registration as one row that carries its tag price, from the deposit on", () => {
     const record = deposit({ registrationFee: (3n * E18).toString() } as never)
     const registrations = {
       records: [{ sipaAddress: record.sipaAddress, tag: "ada", phase: "confirmed" } as never],
     }
     const items = (d: SipaDeposit) => feedOf({ deposits: [d] }, { registrations }).items
-    const [row, tag] = items(record)
-    expect(tag).toMatchObject({ kind: "tagPurchase", price: (5n * E18) / 2n })
-    expect(row).toMatchObject({ kind: "deposit", tagPrice: (5n * E18) / 2n })
-    // No purchase row until the deposit is claimed, so nothing to add back.
-    expect(items({ ...record, phase: "pendingClaim" })[0]).not.toHaveProperty("tagPrice")
+    const row = { kind: "deposit", intent: "registration", tag: "ada", tagPrice: (5n * E18) / 2n }
+    expect(items(record)).toEqual([expect.objectContaining(row)])
+    expect(items({ ...record, phase: "pendingClaim" })).toEqual([expect.objectContaining(row)])
   })
 
   it("keeps the registration row unless a burn from this wallet paid it", () => {

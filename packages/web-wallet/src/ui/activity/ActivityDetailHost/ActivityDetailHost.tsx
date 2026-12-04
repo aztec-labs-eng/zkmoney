@@ -9,8 +9,8 @@ import {
 import type { Network } from "@obsidion/sdk"
 import { useLocation, useNavigate } from "react-router-dom"
 import { formatUnits } from "viem"
-import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
+  depositDetailId,
   depositDetailItem,
   depositDetailOffer,
   isWithdrawalDelayed,
@@ -21,7 +21,6 @@ import {
   findMoveItem,
   moveExitOffer,
   selectMoveRecoverable,
-  tagPriceOf,
   withdrawalExit,
   worstWithdrawalPhase,
   type CreatorLinkAction,
@@ -88,10 +87,7 @@ import { writeClipboard } from "../../parts/hooks"
 import { useScreenFlow } from "../../parts/useScreenFlow"
 import { usdFigure } from "../../parts/format"
 import { PasskeysSheet } from "../../backupPasskey/PasskeysSheet/PasskeysSheet"
-import {
-  DepositDetailModal,
-  TagPurchaseModal,
-} from "../../parts/DepositDetailModal/DepositDetailModal"
+import { DepositDetailModal } from "../../parts/DepositDetailModal/DepositDetailModal"
 import { FreshWithdrawalDetailModal } from "../../withdraw/FreshWithdrawalDetailModal"
 import { TxDetailModal } from "../TxDetailModal/TxDetailModal"
 import { UpgradeBatchDetailModal } from "../../migration/UpgradeBatchDetailModal"
@@ -565,6 +561,11 @@ export function ActivityDetailHost({
             ? [i.bridgeIn]
             : [],
         )[0]
+        const tagPrice = feed.items.flatMap((i) =>
+          i.kind === "deposit" && depositDetailId(i) === depositDetailId(item) && i.tagPrice
+            ? [i.tagPrice]
+            : [],
+        )[0]
         const funder =
           bridgeIn &&
           savedWallets.find((w) => w.address.toLowerCase() === bridgeIn.depositor.toLowerCase())
@@ -589,6 +590,7 @@ export function ActivityDetailHost({
               }
             }
             registrationTag={registrationTagForDeposit(regs, record)}
+            tagPrice={tagPrice}
             exit={
               offer
                 ? {
@@ -603,19 +605,6 @@ export function ActivityDetailHost({
             onClose={close}
           />
         )
-      }
-      case "tag": {
-        const record = depositItem(detail.address)?.record
-        const tag = record && registrationTagForDeposit(regs, record)
-        return record && tag ? (
-          <TagPurchaseModal
-            record={record}
-            now={now}
-            tag={tag}
-            price={formatUnits(tagPriceOf(record), DEFAULT_DECIMALS)}
-            onClose={close}
-          />
-        ) : null
       }
       case "savings": {
         const item = moveItem(detail.id)

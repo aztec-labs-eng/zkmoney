@@ -91,7 +91,7 @@ describe("depositStatus", () => {
 })
 
 describe("depositRowAmount", () => {
-  it("adds back the price a tag purchase row lists, so the two rows net what landed", () => {
+  it("reads what landed for a registration, its tag price and fee taken", () => {
     const E16 = 10n ** 16n
     const registered = {
       ...deposit("claimed"),
@@ -99,7 +99,6 @@ describe("depositRowAmount", () => {
       fee: (425n * E16).toString(),
     }
     expect(depositRowAmount(registered, false)).toBe("+$0.75")
-    expect(depositRowAmount(registered, false, 18, 375n * E16)).toBe("+$4.50")
   })
 })
 

@@ -2,8 +2,10 @@
  * Deposit detail — the SIPA-deposit counterpart of the activity TxDetail modal: source wallet over
  * a facts card (amounts, deposit address, and every on-chain leg). The exit it offers is the row's
  * own, handed back so the exit sheet keeps one owner. A registration deposit additionally names the
- * identity it claimed (`registrationTag`).
+ * identity it claimed (`registrationTag`) and lists the tag's price apart from the fee.
  */
+import { formatUnits } from "viem"
+import { DEFAULT_DECIMALS } from "@obsidion/core/constants"
 import {
   depositAmounts,
   fundingUnread,
@@ -17,7 +19,7 @@ import {
   settlementSymbol as settledSymbol,
   settlementToken,
 } from "@obsidion/front-core"
-import { GradientText, Icon, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
+import { GradientText, PrimaryGradientButton, type StatusBadgeStyle } from "@obsidion/web-ds"
 import walletLineIcon from "../../../assets/deposit/wallet-line.svg"
 import ethIcon from "../../../assets/deposit/ethereum.webp"
 import { addDollars, bridgeFeeUsd } from "@obsidion/wallet-features/flows/deposit/bridgeChains"
@@ -75,6 +77,7 @@ export function DepositDetailModal({
   record,
   readsFills,
   registrationTag,
+  tagPrice = 0n,
   bridgeIn,
   exit,
   notice,
@@ -91,6 +94,8 @@ export function DepositDetailModal({
   readsFills: boolean
   /** Set when this SIPA registered a name: the detail names the registration identity. */
   registrationTag?: string
+  /** The tag price the deposit's fee carries, in the record's units. */
+  tagPrice?: bigint
   /** The bridge-in that paid this deposit: the user sent on its origin chain, not on Ethereum. */
   bridgeIn?: {
     record: BridgeInRecord
@@ -148,9 +153,17 @@ export function DepositDetailModal({
       },
       bridged.outputDecimals,
     )
+  // The tag's price came out of the deposit's fee; the sheet lists it on its own line.
+  const tagFigure =
+    showBreakdown && tagPrice > 0n
+      ? usdFigure(formatUnits(tagPrice, rowDecimals ?? DEFAULT_DECIMALS))
+      : undefined
+  const depositFee = tagFigure
+    ? formatUnits(amounts.feeAtomic - tagPrice, rowDecimals ?? DEFAULT_DECIMALS)
+    : amounts.feeDisplay
   // One fee in dollars: the bridge's and the deposit's, whichever are known. The settlement coin
   // is a dollar coin.
-  const feeParts = [bridgedUsd, showBreakdown ? amounts.feeDisplay : undefined].filter(
+  const feeParts = [bridgedUsd, showBreakdown ? depositFee : undefined].filter(
     (part): part is string => part !== undefined,
   )
   const fee = feeParts.length > 0 ? feeParts.reduce(addDollars) : undefined
@@ -286,6 +299,11 @@ export function DepositDetailModal({
         <DepositFact label="Sent">
           <b>{bridged ? bridgedFigure(bridged.inputAmount) : sentFigure}</b>
         </DepositFact>
+        {tagFigure && (
+          <DepositFact label={copy.tagPrice}>
+            <b data-testid="deposit-detail-tag-price">-{tagFigure}</b>
+          </DepositFact>
+        )}
         {fee !== undefined && (
           <DepositFact label="Fee">
             <b data-testid="deposit-detail-fee">-{usdFigure(fee)}</b>
@@ -344,56 +362,6 @@ export function DepositDetailModal({
           onClick={exit.onStart}
         />
       )}
-    </Modal>
-  )
-}
-
-/** The tag a registration deposit paid for, apart from the deposit that carried the payment. */
-export function TagPurchaseModal({
-  record,
-  tag,
-  price,
-  now,
-  onClose,
-}: {
-  record: SipaDeposit
-  tag: string
-  /** Which day reads as today. */
-  now: number
-  /** Display units. */
-  price: string
-  onClose: () => void
-}) {
-  const { l1AddressUrl } = useL1Links()
-  return (
-    <Modal
-      variant="create"
-      label="Tag purchase details"
-      className="ww-sheet ww-sheet--detail"
-      onClose={onClose}
-    >
-      <span className="ww-deposit__connect-icon ww-sheet__icon">
-        <Icon name="at" size={32} color="#fff" />
-      </span>
-      <div className="ww-sheet__title">
-        <GradientText size={32} weight={700}>
-          -{usdFigure(price)}
-        </GradientText>
-        <small>{whenLabel(record.endTime ?? record.startTime, now)}</small>
-      </div>
-      <div className="ww-sheet__facts">
-        <DepositFact label="Status">
-          <DepositStatusValue {...depositStatus(record)} />
-        </DepositFact>
-        <DepositFact label="Name">
-          <b>{tag}.zk.money</b>
-        </DepositFact>
-        <DepositHashFact
-          label="Paid from deposit"
-          hash={record.sipaAddress}
-          url={l1AddressUrl(record.sipaAddress)}
-        />
-      </div>
     </Modal>
   )
 }

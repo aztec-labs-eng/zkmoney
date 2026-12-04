@@ -278,10 +278,7 @@ export type FeedItem = Base &
         /** A backup passkey's deposit that was swept: the add ran. */
         added?: true
         tag?: string
-        /**
-         * The price its tag purchase row lists, in the record's units. The row's figure adds it to
-         * what landed, so the two rows net what the balance gained.
-         */
+        /** The tag price its fee carries, in the record's units: a registration's first payment. */
         tagPrice?: bigint
         offer: DepositOffer | null
         /** What the timestamp slot says instead of the time. */
@@ -291,7 +288,6 @@ export type FeedItem = Base &
         /** The bridge-in that paid the address from another chain. */
         bridgeIn?: BridgeInRecord
       }
-    | { kind: "tagPurchase"; record: SipaDeposit; tag: string; price: bigint }
     | { kind: "registration" }
     | { kind: "oldVersionWithdrawal"; record: OldVersionWithdrawal }
     | {
@@ -790,26 +786,9 @@ function depositItems(
     : offer?.waiting
     ? ("stuck" as const)
     : undefined
-  // The tag's price came out of the address's first payment before it reached L2; its own row says
-  // where it went.
-  const price = tagPriceOf(record)
-  const purchase: FeedItem[] =
-    tag && price && record.phase === "claimed" && isFirstSipaPayment(record)
-      ? [
-          {
-            kind: "tagPurchase",
-            id: `${record.sipaAddress}:tag`,
-            ts: ts - 1,
-            direction: "out",
-            pending: false,
-            record,
-            tag,
-            price,
-          },
-        ]
-      : []
+  // The tag's price came out of the address's first payment before it reached L2.
+  const tagPrice = tag && isFirstSipaPayment(record) ? tagPriceOf(record) : 0n
   return [
-    ...purchase,
     {
       kind: "deposit",
       // A past payment to the address is a row of its own.
@@ -833,7 +812,7 @@ function depositItems(
         ? { added: true as const }
         : {}),
       tag,
-      ...(purchase.length ? { tagPrice: price } : {}),
+      ...(tagPrice ? { tagPrice } : {}),
       offer,
       subline,
       arriving: arriving ? { net: burn && migrationAmounts(burn)?.netAtomic } : undefined,
