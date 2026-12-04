@@ -27,6 +27,14 @@ export interface CredentialRequest {
   account: string
   /** The nationalities the credentials policy excludes, as ISO alpha-3 codes. */
   excluded: readonly string[]
+  /** The service domain the proof binds, which the credentials contract was deployed with. */
+  domain: string
+  /** The request accepts zkPassport's mock documents. */
+  devMode: boolean
+  /** Who asks, as the phone shows it. */
+  name: string
+  /** Why, as the phone shows it. */
+  purpose: string
   /** A request a reload left open, as its `resume`. */
   resume?: string
 }

@@ -8,7 +8,6 @@ import { Network } from "@obsidion/core/constants"
 import { WalletError } from "@obsidion/core/errors"
 import { memoryStore, type PhoneStage, type PlatformZkPassport } from "@obsidion/front-core"
 import type { CredentialProof } from "@obsidion/sdk"
-import copy from "@obsidion/wallet-features/verified/verified.copy"
 import type { IDCredentialValue } from "@zkpassport/sdk"
 import { bytesToHex, hexToBytes, type Hex } from "viem"
 
@@ -43,16 +42,18 @@ function keyPairOf(resume: string | undefined, account: string): KeyPair | undef
 
 export function browserZkPassport(network: Network): PlatformZkPassport {
   return {
-    async open({ account, excluded, resume }, signal) {
+    async open({ account, excluded, domain, devMode, name, purpose, resume }, signal) {
       const chain = AZTEC_NETWORKS[network]
       if (!chain)
         throw new WalletError("verified.scanFailed", `no zkPassport registry on ${network}`)
       const { ZKPassport, NullifierType, VerificationMethod } = await import("@zkpassport/sdk")
-      const zk = new ZKPassport()
+      const zk = new ZKPassport(domain)
       const resumed = keyPairOf(resume, account)
       const builder = await zk
         .request({
-          ...copy.request,
+          name,
+          purpose,
+          devMode,
           scope: SCOPE,
           mode: "compressed",
           uniqueIdentifierType: NullifierType.SALTED,
