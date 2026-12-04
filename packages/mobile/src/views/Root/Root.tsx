@@ -55,6 +55,7 @@ import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
@@ -446,7 +447,7 @@ export function Root({
     open("request")
   }
   const openContacts = () => {
-    if (tab !== "contacts") setContactsFrom(tab)
+    if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
@@ -896,6 +897,15 @@ export function Root({
                   account={account}
                   onBack={() => open(contactsFrom)}
                   onOpen={openPerson}
+                  onRequests={() => open("requests")}
+                />
+              )}
+              {holds === "requests" && account && (
+                <NonContactRequestsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("contacts")}
+                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
                 />
               )}
             </>

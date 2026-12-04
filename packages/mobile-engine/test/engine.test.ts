@@ -95,7 +95,7 @@ const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: t
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
-  chats: memoryStore({ byTag: {}, complete: true }).readonly,
+  chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
   madeLink: () => undefined,
 })
 
@@ -223,7 +223,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 20, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 21, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"

@@ -76,8 +76,9 @@ export type * from "./protocol/withdraw"
  * Version 20 opens a request link in the page: `openLink` and `readScan` hold it and answer its id,
  * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
  * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.
+ * Version 21 adds `chats.nonContact`, the open requests from people outside the contact book.
  */
-export type ProtocolVersion = 20
+export type ProtocolVersion = 21
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
