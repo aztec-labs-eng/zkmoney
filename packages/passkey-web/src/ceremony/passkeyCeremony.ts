@@ -309,7 +309,6 @@ export function extensionAnswersPasskeys(call: CredentialCall = "get"): boolean 
 }
 
 function announce(sink: TabRequestSink | undefined, request: TabPasskeyRequest | undefined): void {
-  // A sink never fails a ceremony.
   if (sink) bestEffortSync("unknown", () => sink(request), undefined)
 }
 
