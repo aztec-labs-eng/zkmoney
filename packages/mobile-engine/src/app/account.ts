@@ -252,6 +252,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
     const activity = openActivity({
       // Every row, where the Session's own feed lists Home's newest.
       feed: feedSources(session.feedBase, session.accountSync.transactions),
+      registrations: session.registrations.view,
       wallet,
       account,
       tag,

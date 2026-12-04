@@ -68,11 +68,13 @@ export type * from "./protocol/withdraw"
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
  * a queued payment keep the `requestId` their send pays.
- * Version 18 gives a request link its short form, as the web's Receive does: Copy and Share call
+ * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
+ * tag cost apart from it as a `tagPurchase`, as the web's activity does.
+ * Version 19 gives a request link its short form, as the web's Receive does: Copy and Share call
  * `shareRequestLink`, whose first hand-out publishes it, and the `requestLink` Store says what the
  * code holds and how the publish stands.
  */
-export type ProtocolVersion = 18
+export type ProtocolVersion = 19
 
 /** Why something failed: a `WalletError` code, and debug text only a development build shows. */
 export interface EngineFailure {
