@@ -1,5 +1,4 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
 import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
@@ -8,7 +7,6 @@ import {
   type DetailItem,
   DetailRows,
   Disc,
-  haptic,
   HashLink,
   Icon,
   Sheet,
@@ -24,6 +22,7 @@ import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logi
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
+import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
 import { copy } from "./TxDetailSheet.copy"
@@ -31,7 +30,7 @@ import { copy } from "./TxDetailSheet.copy"
 /**
  * A transaction's detail, as the web wallet's sheet shows it: what moved, when, its hash, its status.
  * A paylink the account can still cancel offers Cancel link, whose confirmation takes the sheet's
- * place.
+ * place. A deposit no sweep can move says so, and sends the person to the web wallet's Recover.
  */
 export function TxDetailSheet({
   engine,
@@ -46,6 +45,7 @@ export function TxDetailSheet({
   contact?: { name: string; open(): void }
 }) {
   const [cancelling, setCancelling] = useState(false)
+  const { copied, copyText } = useCopy()
   const run = useCancelLink(engine, item)
   // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
   if (cancelling) {
@@ -108,10 +108,9 @@ export function TxDetailSheet({
       : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
+  const recovery = item.kind === "deposit" ? item.recovery : undefined
   const copyLink = async (link: string) => {
-    await Clipboard.setStringAsync(link)
-    haptic("success")
-    onClose()
+    if (await copyText("link", link)) onClose()
   }
   return (
     <Sheet onClose={onClose}>
@@ -146,6 +145,33 @@ export function TxDetailSheet({
       {cancellable && (
         <Button buttonStyle="danger" title={copy.cancelLink} onPress={() => setCancelling(true)} />
       )}
+      {recovery && (
+        <>
+          <View style={styles.stack}>
+            <Text tone="secondary">
+              <Text variant="bodyBold">{fill(copy.recovery.lead, { amount })}</Text>{" "}
+              {copy.recovery.body}
+            </Text>
+            <Text tone="secondary">
+              {"address" in recovery ? copy.recovery.next : copy.recovery.pending}
+            </Text>
+          </View>
+          {"address" in recovery && (
+            <View style={styles.stack}>
+              <Button
+                title={copy.recovery.open}
+                onPress={() => void Linking.openURL(recovery.url)}
+              />
+              <Button
+                buttonStyle="secondary"
+                icon={copied === "address" ? "check" : "copy"}
+                title={copied === "address" ? copy.recovery.copied : copy.recovery.copyAddress}
+                onPress={() => void copyText("address", recovery.address)}
+              />
+            </View>
+          )}
+        </>
+      )}
     </Sheet>
   )
 }
@@ -164,5 +190,6 @@ function Mark({ item }: { item: ActivityItem }) {
 const styles = StyleSheet.create({
   buttons: { flexDirection: "row", gap: space[12] },
   half: { flex: 1 },
+  stack: { gap: space[12] },
   reason: { alignItems: "flex-end", gap: space[4], flexShrink: 1 },
 })

@@ -77,7 +77,9 @@ export type * from "./protocol/withdraw"
  * which a `pay` reading no longer carries as a fragment, and the `linkRequest` Store holds what the
  * web's checks of it found. `send` and the `paymentRun` carry the link's `requesterPin`.
  * Version 21 adds `chats.nonContact`, the open requests from people outside the contact book.
- * Version 22 adds `notifications.requests`, the open requests the account's contacts sent it,
+ * Version 22 adds a deposit's `recovery`: the address a deposit no sweep can move sits at, and the
+ * web wallet that recovers it, or `pending` while the page lacks the deposit's recovery details.
+ * Version 23 adds `notifications.requests`, the open requests the account's contacts sent it,
  * which `notificationsAction` marks read with `openRequest` and clears with `dismissRequest`.
  * Version 23 adds a request notice's `requestId`, and a contact's reminder as its own notice.
  */

@@ -44,11 +44,14 @@ export interface RequestNotices {
 
 /**
  * The requests in `asks` with the marks kept in `db`, the account's records. Each save keeps the
- * marks of the requests still open and drops the rest. A mark that fails to save holds for this page
- * alone. When the kept marks fail to read, the page starts with none and saves nothing over them.
+ * marks of the requests `asked` holds, every open request sent to the account, and drops the rest. So
+ * a request whose sender left the contacts comes back as it was if they return. A mark that fails to
+ * save holds for this page alone. When the kept marks fail to read, the page starts with none and
+ * saves nothing over them.
  */
 export function openRequestNotices(
   asks: ReadonlyStore<readonly ContactAsk[]>,
+  asked: ReadonlyStore<readonly string[] | undefined>,
   db: Database,
 ): RequestNotices {
   const marks = memoryStore<Marks | undefined>(undefined)
@@ -77,10 +80,9 @@ export function openRequestNotices(
       (id) => !current[which].includes(id),
     )
     if (more.length === 0) return
-    // While the requests are being read again, `asks` is empty, and every mark still holds.
-    const open = new Set(asks.get().map(({ id }) => id))
-    const kept = (ids: readonly string[]) =>
-      open.size === 0 ? ids : ids.filter((id) => open.has(id))
+    // Until the requests are read, every mark holds.
+    const open = asked.get()
+    const kept = (ids: readonly string[]) => (open ? ids.filter((id) => open.includes(id)) : ids)
     const next = {
       read: kept(current.read),
       cleared: kept(current.cleared),

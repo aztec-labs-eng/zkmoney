@@ -73,6 +73,11 @@ export interface AccountActivity {
   chats: ReadonlyStore<EngineChats>
   /** The open requests the account's contacts sent it and their reminders, newest first. */
   asks: ReadonlyStore<ContactAsk[]>
+  /**
+   * The ids of every open request someone sent the account, from a contact or not, once the requests
+   * are read. The bell keeps its marks for these.
+   */
+  asked: ReadonlyStore<string[] | undefined>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
 }
@@ -102,6 +107,7 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         (hash) => `${explorer}${hash}`,
         { rows: sources.rows.records, contacts },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+        deps.links.origin,
       )
       const current = hydrated && !failed ? contacts : undefined
       return { sources, book: book.records, contacts: current, feed, items }
@@ -174,10 +180,22 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     sameJson,
   )
 
+  const asked = derived(
+    [read],
+    ({ sources }): string[] | undefined =>
+      sources.requestsLoaded === false
+        ? undefined
+        : sources.requests
+            .filter((r) => r.direction === "incoming" && r.status === "pending")
+            .map(({ id }) => id),
+    sameJson,
+  )
+
   return {
     list,
     chats,
     asks,
+    asked,
     madeLink(id) {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
@@ -223,6 +241,8 @@ export function activityItems(
   },
   /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
   shareUrl: (stored: string) => string = (stored) => stored,
+  /** The web wallet, which recovers a deposit no sweep can move. */
+  webWallet?: string,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -283,6 +303,15 @@ export function activityItems(
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),
             ...(tag && { tag }),
+            // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message
+            // secret is half the recovery key, so without it the web can't recover the deposit yet.
+            ...(record.phase === "recoverable" &&
+              !record.direct &&
+              webWallet && {
+                recovery: record.messageSecret
+                  ? { address: record.sipaAddress, url: webWallet }
+                  : ({ pending: true } as const),
+              }),
           },
         ]
       }
