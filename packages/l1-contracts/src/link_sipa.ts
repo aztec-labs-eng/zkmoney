@@ -54,6 +54,16 @@ export function linkSipaTransferClaim(token: Address, target: Address, relayerTi
   return { token, action: LinkSipaAction.Transfer, target, recipientCommitment: zeroHash, relayerTip };
 }
 
+/** A claim that deposits the link's balance of `token` in `portal` for the L2 recipient behind `recipientCommitment`. */
+export function linkSipaPortalDepositClaim(
+  token: Address,
+  portal: Address,
+  recipientCommitment: Hex,
+  relayerTip: bigint,
+): LinkSipaClaim {
+  return { token, action: LinkSipaAction.PortalDeposit, target: portal, recipientCommitment, relayerTip };
+}
+
 const ARGS_INPUTS = getAbiItem({ abi: LinkSIPAFactoryAbi, name: 'predictLinkSIPA' }).inputs;
 const CLAIM_INPUT = getAbiItem({ abi: LinkSIPAAbi, name: 'claimDigest' }).inputs[0];
 

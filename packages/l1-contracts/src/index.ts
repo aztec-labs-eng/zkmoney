@@ -303,3 +303,4 @@ export {
 } from './deposit_tokens.js';
 
 export { ADD_PASSKEY_SWEEP_FEE } from './deploy/deploy_forwarding_table.js';
+export * from './link_sipa_operation.js';
