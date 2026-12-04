@@ -91,7 +91,13 @@ export function featureInputs(
     const name = `${role}Underlying`;
     if (declared.has(name)) variables[name] = bridges[key]!.variables.underlyingAddress;
     const fpc = `${role}FpcBeneficiary`;
-    if (declared.has(fpc)) variables[fpc] = bridges[key]!.variables.fpcBeneficiary;
+    if (declared.has(fpc)) {
+      requireValue(
+        bridges[key]!.variables.fpcBeneficiary,
+        `feature ${id} binds bridge ${key} as ${role}, which has no ClaimFPC`,
+      );
+      variables[fpc] = bridges[key]!.variables.fpcBeneficiary;
+    }
   }
   if (seed.project === 'migration') {
     requireValue(Object.keys(file.bridges).join(',') === 'destination', 'migration must bind the destination bridge');

@@ -1985,7 +1985,7 @@ order by week`,
   {
     name: "Campaign — waitlist funnel",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only. See docs/analytics/campaign-dashboards.md §6.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Browser events from the launch campaign site. They carry no identifier and share one distinct_id, so panels count events, not people or per-person paths; a reload counts again. Wallet outcomes are on the Onboarding and Registration deposit dashboards, from browsers with analytics consent only.",
     insights: [
       {
         name: "Waitlist funnel",
@@ -2244,7 +2244,7 @@ group by day order by day desc`,
   {
     name: "Campaign — queue mechanics",
     description:
-      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes. See docs/analytics/campaign-dashboards.md §7.",
+      "Retired: the launch campaign has closed, so these panels show its history and receive no new events. Daily facts copied from the campaign database. They are dated to the day, share one distinct_id and have a fixed set of properties, so they show counts, not people. Ask per-user questions in Postgres. Facts carry no platform, so a platform filter hides them. Earned tags, paid entries and operator grants are separate routes.",
     insights: [
       {
         name: "Daily campaign signups by source",

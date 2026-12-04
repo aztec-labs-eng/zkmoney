@@ -140,8 +140,8 @@ function deployOnce(rpc: string, name: string, args: unknown[]): string {
 
 // The local environment of the chain: a profile with its L1 and Registry, and the app seeds of its bridges. The name
 // core lists every bridge on the forwarding table, and the bridge `feeKey` pays name fees. The name-core seed takes
-// v6-dev's terms and sweep gas ceilings, and fees for tokens with 18 decimals, unless the overrides give its terms, and
-// it takes that bridge's token as its fee token.
+// v6-dev's terms and sweep gas ceilings, fees for tokens with 18 decimals, and a deposit config of 0 for each row,
+// unless the overrides give its terms, and it takes that bridge's token as its fee token.
 function writeLocalEnvironment(
   directory: string,
   ids: UnitIds,
@@ -184,6 +184,11 @@ function writeLocalEnvironment(
         registration: { [feeKey]: fees('500000000000000000') },
         add_passkey: { [feeKey]: fees('350000000000000000') },
       },
+      depositConfigs: Object.fromEntries(
+        Object.keys(bridges)
+          .sort()
+          .map(key => [key, { targetRelayerProfit: '0', maxSubsidyPerOperation: '0', minCreditedAmount: '0' }]),
+      ),
       ...(overrides.registrationMin && { registrationMin: overrides.registrationMin }),
       ...(overrides.registrationFee && { registrationFee: overrides.registrationFee }),
     },
@@ -365,7 +370,6 @@ export async function runLocalRoot(args: string[]): Promise<void> {
         withdrawalFee: '0',
       },
       policies: {
-        deposits: { targetRelayerProfit: '0', maxSubsidyPerOperation: '0', minCreditedAmount: '0' },
         pricing: {
           withdrawalSubsidyStartPriceWei: '0',
           stablecoinWithdrawalSubsidyStartPriceWei: '0',

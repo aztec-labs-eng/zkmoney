@@ -106,7 +106,12 @@ function testPageChain(
   return createPageChain(
     pageConfig,
     { ...deps, acrossExit: () => undefined, acrossEscrowFactory: () => undefined },
-    openPageChain(pageConfig, { ...deps, client }, undefined, primed),
+    openPageChain(
+      pageConfig,
+      { ...deps, client, liveProfilePortal: async () => pageConfig.oxideProfile.portal },
+      undefined,
+      primed,
+    ),
   )
 }
 
@@ -235,8 +240,8 @@ describe("createPageChain", () => {
       connectFleetSigner: reads.connectFleetSigner("https://fleet.example/rpc", PORTAL),
     }
     const every = {
-      manifest: reads.manifest(config.oxideProfile.manifestUrl),
       oxideTuple: reads.oxideTuple,
+      outOfDate: reads.outOfDate,
       oxideDeployment: reads.oxideDeployment,
       feeTokenBridgeTuple: reads.feeTokenBridgeTuple,
       deploymentTable: reads.deploymentTable,

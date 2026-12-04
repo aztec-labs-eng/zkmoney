@@ -5,8 +5,7 @@
  *
  * Onboarding's account-service gate accepts a synthetic keyId against an `IS_TEST_MODE`
  * deployment (sandbox, the e2e); a real deployment still needs a credential provider wired
- * into `claimTag`'s `AccountServiceClient` before its gated routes will pass (tracked
- * alongside the registration-by-deposit rewrite — see docs/proposals/registration-fee.md).
+ * into `claimTag`'s `AccountServiceClient` before its gated routes will pass.
  */
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import { bytesToHex, type Address, type Hex } from "viem"
@@ -25,6 +24,7 @@ import {
   generationAddresses,
   generationFactories,
   isUnsettled,
+  judgedMismatch,
   type MismatchVerdict,
   type Observation,
   envelopeSlot,
@@ -40,7 +40,6 @@ import {
   type KeyedSession,
   type PageChainCore,
   type PageIdentityConfig,
-  PasskeyEnvelopeError,
   type RegistrationConfig,
   type PendingRegistrationRecord,
   type ReadonlyStore,
@@ -53,7 +52,6 @@ import {
   type SignInAuth,
   type SignInChain,
   type SignInStep,
-  StoredAddressMismatchError,
   type SignupStash,
   type TicketDeviceKeys,
   type TicketSignupStash,
@@ -306,7 +304,7 @@ async function adoptedUnlessRefused(
     return await recovered.adopt(account)
   } catch (err) {
     const refusal =
-      err instanceof PasskeyEnvelopeError
+      err instanceof WalletError && err.code === "passkey.envelopeUnopened"
         ? "envelope"
         : err instanceof WalletError && err.code === "passkey.hintedKeyMismatch"
         ? "key-mismatch"
@@ -482,7 +480,6 @@ function recordedPasskeys(
  * ends it as unread, both before any second prompt. A cancel is reported by the caller's own check.
  */
 async function installedKeyFor(
-  passkey: Pick<WalletPlatform["passkey"], "ambiguousPasskey">,
   recovered: UnsettledRecovery,
   page: Pick<Page, "readInstalledPasskeyKey">,
   registry: Hex,
@@ -505,7 +502,7 @@ async function installedKeyFor(
   if (outcome.kind === "value") {
     const read = outcome.value
     if (read.kind === "found") return { pubkeyHex: read.pubkeyHex, passkeys: read.passkeys }
-    if (read.kind === "ambiguous") throw passkey.ambiguousPasskey()
+    if (read.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
     if (read.kind === "incomplete") throw setUnread()
     return "none"
   }
@@ -790,7 +787,6 @@ async function enterOnce(
   if (isUnsettled(begun)) {
     throwIfEnded()
     const installed = await installedKeyFor(
-      platform.passkey,
       begun,
       page,
       generations.registry,
@@ -874,10 +870,10 @@ async function enterOnce(
     step = await signIn(chain, { ...recovered, names }, active)
   } catch (err) {
     // This browser's own record for the credential no longer reproduces from the passkey.
-    if (!(err instanceof StoredAddressMismatchError)) throw err
+    if (!(err instanceof WalletError && err.code === "passkey.storedAddressMismatch")) throw err
     verdict = auth.mismatchVerdict(recovered)
     // The plain path shows the card from the thrown error; the hinted path from the result.
-    if (!options.hints) throw Object.assign(err, { verdict, observed })
+    if (!options.hints) throw judgedMismatch(err, verdict, observed)
     step = { kind: "unknown" }
     storedAddressMismatch = true
   }
@@ -894,7 +890,7 @@ async function enterOnce(
     if (!options.hints) return { entered: false, reason: "unknown", ...evidence() }
     return { entered: false, reason: "unknown", ...evidence(), storedAddressMismatch, verdict }
   }
-  if (step.kind === "ambiguous") throw platform.passkey.ambiguousPasskey()
+  if (step.kind === "ambiguous") throw new WalletError("passkey.ambiguous")
   const { msk, slot } = step.key
   const cancel = attemptFrom(attempt)
 

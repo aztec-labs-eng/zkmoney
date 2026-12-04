@@ -2,8 +2,6 @@
 // counts as unset): `BASIC_AUTH_USER=… BASIC_AUTH_PASS=… pnpm preview` rehearses the challenge the
 // deployed CDN applies in its viewer-request function (credential in the distribution's
 // KeyValueStore — see iac/modules/app-tier/modules/web-wallet).
-//
-// packages/web-faucet carries its own copy of the same primitive (independent Vercel project).
 import { createHash } from "node:crypto"
 import { PAY_PAGE_PATH } from "./socialPreview"
 import { STARTUP_IMAGE_PATH } from "./startupImages"

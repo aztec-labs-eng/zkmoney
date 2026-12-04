@@ -1,0 +1,50 @@
+# Sets the greptile-gate commit status on a PR's head from Greptile's latest summary and open
+# threads (.github/scripts/greptile-gate.mjs). Report-only until ENFORCE is "true": a verdict that
+# would fail is a success status whose description names it. Greptile edits its summary comment in
+# place, so comment edits rerun the gate. Resolving a thread fires no workflow event: a rerun of the
+# job reads the PR afresh. Nothing from the PR runs with the write token on
+# issue_comment, which runs the default branch's workflow.
+name: greptile-gate
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  pull_request_review_comment:
+    types: [created, edited]
+
+permissions: {}
+
+concurrency:
+  group: greptile-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  greptile-gate:
+    if:
+      github.event_name != 'issue_comment' || (github.event.issue.pull_request &&
+      github.event.comment.user.login == 'greptile-apps[bot]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Set the status
+        env:
+          ENFORCE: "false"
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: node .github/scripts/greptile-gate.mjs

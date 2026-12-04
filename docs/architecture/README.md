@@ -140,4 +140,3 @@ Services check the profile at boot and refuse to start if its id or network does
 - [Package layering](../../CLAUDE.md#package-layering): which package owns which kind of code.
 - [SIPA deposits](../bridge/sipa-deposits.md) and [Withdrawals](../bridge/withdrawals.md): the bridge protocols in depth.
 - [Custom endpoints](../web-wallet/custom-endpoints.md): how users can point the wallet at their own node or RPC.
-- [Metrics environments](../analytics/environments.md): where analytics go per tier.

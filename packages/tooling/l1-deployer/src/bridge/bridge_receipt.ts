@@ -67,16 +67,16 @@ export type BridgeBody = {
   plainWithdrawalExecutor: string;
   stablecoinWithdrawalExecutor: string;
   stablecoinWithdrawalSubsidy: string;
-  fpcFunder: string;
-  // The ClaimFPC that the FPC funder pays.
-  claimFpc: { beneficiary: string; classId: string; salt: string; passwordHash: string };
+  // The FPC funder and the ClaimFPC that it pays. A bridge without a ClaimFPC seed has neither.
+  fpcFunder?: string;
+  claimFpc?: { beneficiary: string; classId: string; salt: string; passwordHash: string };
   gadgetDeployment: {
     plainWithdrawalExecutor: DeploymentProof;
     // The executor's creation transaction, with the runtime hash of the subsidy that it created.
     withdrawalSubsidy: DeploymentProof;
     stablecoinWithdrawalExecutor: DeploymentProof;
     stablecoinWithdrawalSubsidy: DeploymentProof;
-    fpcFunder: DeploymentProof;
+    fpcFunder?: DeploymentProof;
   };
 };
 
@@ -133,8 +133,13 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
   const r = record(value, 'bridge record');
   const field = (name: string, pattern: RegExp) => stringField(r[name], name, pattern);
   const file = record(r.bridgesFile, 'bridgesFile');
-  const claim = record(r.claimFpc, 'claimFpc');
   const gadgets = record(r.gadgetDeployment, 'gadgetDeployment');
+  const funded = r.fpcFunder !== undefined;
+  requireValue(
+    funded === (r.claimFpc !== undefined) && funded === (gadgets.fpcFunder !== undefined),
+    'a bridge record has an FPC funder, its ClaimFPC and its creation proof, or none of them',
+  );
+  const claim = funded ? record(r.claimFpc, 'claimFpc') : {};
   requireValue(Number.isSafeInteger(r.l1ChainId) && (r.l1ChainId as number) > 0, 'invalid L1 chain ID');
   const seed = parseCatalogRef(r.seed, environment, `deployments/seeds/bridges/${bridgeId}/`);
   requireValue(
@@ -182,19 +187,23 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     plainWithdrawalExecutor: field('plainWithdrawalExecutor', address),
     stablecoinWithdrawalExecutor: field('stablecoinWithdrawalExecutor', address),
     stablecoinWithdrawalSubsidy: field('stablecoinWithdrawalSubsidy', address),
-    fpcFunder: field('fpcFunder', address),
-    claimFpc: {
-      beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
-      classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
-      salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
-      passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32),
-    },
+    ...(funded
+      ? {
+          fpcFunder: field('fpcFunder', address),
+          claimFpc: {
+            beneficiary: stringField(claim.beneficiary, 'claimFpc.beneficiary', bytes32),
+            classId: stringField(claim.classId, 'claimFpc.classId', bytes32),
+            salt: stringField(claim.salt, 'claimFpc.salt', bytes32),
+            passwordHash: stringField(claim.passwordHash, 'claimFpc.passwordHash', bytes32),
+          },
+        }
+      : {}),
     gadgetDeployment: {
       plainWithdrawalExecutor: proof('plainWithdrawalExecutor'),
       withdrawalSubsidy: proof('withdrawalSubsidy'),
       stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
       stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      fpcFunder: proof('fpcFunder'),
+      ...(funded ? { fpcFunder: proof('fpcFunder') } : {}),
     },
   };
 }
@@ -255,7 +264,7 @@ export function bridgeFacts(input: {
     unitResource(unit, 'external', 'portal').address.toLowerCase() === bridge.portal.toLowerCase(),
     `the root result has another Portal for ${bridge.key} than the bridges file`,
   );
-  const claimFpc = record(evidence.claimFpc, 'ClaimFPC evidence');
+  const claimFpc = evidence.claimFpc === null ? null : record(evidence.claimFpc, 'ClaimFPC evidence');
   return {
     workspace: common.environment,
     sourceCommit: common.sourceCommit,
@@ -290,19 +299,23 @@ export function bridgeFacts(input: {
     plainWithdrawalExecutor: executor.address,
     stablecoinWithdrawalExecutor: contract('stablecoinWithdrawalExecutor').address,
     stablecoinWithdrawalSubsidy: contract('stablecoinWithdrawalSubsidy').address,
-    fpcFunder: contract('fpcFunder').address,
-    claimFpc: {
-      beneficiary: String(record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary),
-      classId: String(claimFpc.classId),
-      salt: String(claimFpc.salt),
-      passwordHash: String(claimFpc.passwordHash),
-    },
+    ...(claimFpc
+      ? {
+          fpcFunder: contract('fpcFunder').address,
+          claimFpc: {
+            beneficiary: String(record(evidence.fpcFunder, 'FPC funder evidence').l2Beneficiary),
+            classId: String(claimFpc.classId),
+            salt: String(claimFpc.salt),
+            passwordHash: String(claimFpc.passwordHash),
+          },
+        }
+      : {}),
     gadgetDeployment: {
       plainWithdrawalExecutor: executorProof,
       withdrawalSubsidy: { ...executorProof, codeHash: subsidy[0]!.codeHash },
       stablecoinWithdrawalExecutor: proof('stablecoinWithdrawalExecutor'),
       stablecoinWithdrawalSubsidy: proof('stablecoinWithdrawalSubsidy'),
-      fpcFunder: proof('fpcFunder'),
+      ...(claimFpc ? { fpcFunder: proof('fpcFunder') } : {}),
     },
   };
 }

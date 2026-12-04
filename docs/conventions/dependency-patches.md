@@ -6,7 +6,7 @@ title: Local patches to dependencies
 
 The workspace patches six dependencies through pnpm (`pnpm.patchedDependencies` in the root
 `package.json`, the diffs under `patches/`). Patching `@aztec-labs/*` is the exception the
-[boundary rule (CLAUDE.md)](../../CLAUDE.md#workflow-rule-dont-copy-oxideaztec-logic-to-work-around-a-boundary)
+[boundary rule (CLAUDE.md)](../../CLAUDE.md#dont-copy-oxideaztec-logic-to-work-around-a-boundary)
 allows only with a rationale, an upstream issue or fix, a test that fails when the patch stops
 applying, and an owner who closes the gap. This page records each of them.
 
