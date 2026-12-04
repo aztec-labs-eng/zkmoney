@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tear down the local sandbox stack brought up by sandbox-up.sh: the service launcher,
-# backend services, oxide relayer, block ticker, aztec local network, anvil, and the wallet
-# dev server when --wallet started it. Safe to run anytime — every step is a no-op when its
+# backend services, oxide relayer, block ticker, aztec local network, anvil, the card services
+# (CARD_PORTS), and the wallet dev server when --wallet started it. Safe to run anytime — every step is a no-op when its
 # target is already gone.
 #
 # Kills LISTENERS only (see kill_port in lib.sh): a plain port kill would also

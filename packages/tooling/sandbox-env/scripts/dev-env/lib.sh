@@ -91,6 +91,12 @@ start_resolver_service() (
 # 8881 are the second rollup destinationRollup.sh starts.
 SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
 
+# The card services that SANDBOX_CARD=1 starts (vendor/zkmoney-card, e2e/sandbox/start.ts): the health and
+# control port, the cardholder API, the card service, the vault registration, the waitlist and the false Reap
+# server. One process listens on all of them.
+CARD_PORTS=(5110 5111 5112 5113 5114 5115)
+SANDBOX_PORTS+=("${CARD_PORTS[@]}")
+
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
 # tab talking to the aztec node on 8080 or the dev server — so killing that list

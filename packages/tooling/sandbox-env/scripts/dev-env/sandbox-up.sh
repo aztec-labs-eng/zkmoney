@@ -27,6 +27,9 @@
 #       UTC midnight mid-run and trips the FPC's day-freshness check.
 #   5c. A fresh sandbox config profile (the document expires 24h after
 #       generation; the server re-reads per request).
+#   5d. (SANDBOX_CARD=1) The card services of vendor/zkmoney-card on this network and its oxide token:
+#       a build with a stamp, then the start file of that repository (ports 5110-5115).
+#       SANDBOX_CARD_DIR names another checkout of that repository.
 #   6. (--wallet) The web wallet dev server on 5173, unless something already answers there. Behind
 #      a tunnel or proxy, SANDBOX_PUBLIC_ORIGIN in its .env.local names the public URL
 #      (.claude/skills/run/public-url.md).
@@ -630,9 +633,51 @@ if [ -n "${DISK_FREE_PID:-}" ]; then
   df -h / || true
 fi
 
+# ── 5d. Card services (SANDBOX_CARD=1) ──────────────────────────────────────
+# The card services of vendor/zkmoney-card run on this network, with its oxide token and its mock enclave
+# (vendor/zkmoney-card/design-notes/wallet-integration.md, "Sandbox"). They use the toolchain of that repository
+# (corepack pnpm 12, Node type stripping) and never join this workspace. One process runs all of them, so the ports
+# CARD_PORTS (lib.sh) stop them. The build runs again only when the commit, the oxide pin or the lockfile of the
+# checkout changes. SANDBOX_CARD_DIR names another checkout, for work on a branch of that repository.
+CARD_DIR="${SANDBOX_CARD_DIR:-$REPO_ROOT/vendor/zkmoney-card}"
+CARD_HEALTH="http://127.0.0.1:5110/health"
+card_build() {
+  [ -n "${SANDBOX_CARD_DIR:-}" ] || git -C "$REPO_ROOT" submodule update --init vendor/zkmoney-card
+  git -C "$CARD_DIR" submodule update --init vendor/oxide
+  local stamp="$CARD_DIR/target/wallet-sandbox.stamp" key
+  key="$(git -C "$CARD_DIR" rev-parse HEAD) $(git -C "$CARD_DIR/vendor/oxide" rev-parse HEAD) $(cksum < "$CARD_DIR/pnpm-lock.yaml")"
+  if [ "$(cat "$stamp" 2>/dev/null)" = "$key" ]; then echo "card build is current"; return 0; fi
+  # The pool build prefers aztec-forge, and the contract build needs the aztec of the pinned SDK.
+  (cd "$CARD_DIR" && export PATH="$AZTEC_BIN_DIR:$PATH" &&
+    corepack pnpm install --frozen-lockfile && corepack pnpm build-pool && corepack pnpm --dir e2e compile) || return 1
+  mkdir -p "$CARD_DIR/target" && echo "$key" > "$stamp"
+}
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  if curl -sf -m 3 "$CARD_HEALTH" > /dev/null 2>&1; then
+    say "card services already on 5110"
+  else
+    say "building the card services of $CARD_DIR (idempotent)"
+    card_build > "$LOG_DIR/card-build.log" 2>&1 || { echo "card build failed (see $LOG_DIR/card-build.log)"; exit 1; }
+    say "starting the card services (registry, signer, services; 1-3 min)"
+    (cd "$CARD_DIR" && {
+      "${DETACH[@]}" node e2e/sandbox/start.ts --manifest "$MANIFEST" --out "$LOG_DIR/card-sandbox.json" \
+        > "$LOG_DIR/card-sandbox.log" 2>&1 &
+      echo $! > "$LOG_DIR/card-sandbox.pid"
+    })
+    wait_until_pid "$(cat "$LOG_DIR/card-sandbox.pid")" 600 curl -sf -m 3 "$CARD_HEALTH" || {
+      echo "the card services did not come up — the end of $LOG_DIR/card-sandbox.log:"
+      grep -v '^\[' "$LOG_DIR/card-sandbox.log" | tail -30
+      exit 1
+    }
+  fi
+  say "card services OK (ports and addresses: $LOG_DIR/card-sandbox.json)"
+fi
+
 say "endpoint summary"
 UNHEALTHY=""
-for p in "8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health"; do
+SUMMARY=("8083/health" "8083/profiles/sandbox.json" "8083/oxide/sandbox.json" "$ACCOUNT_PORT/health" "$RESOLVER_PORT/health" "5090/health")
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then SUMMARY+=("5110/health" "5111/eligibility?country=MX"); fi
+for p in "${SUMMARY[@]}"; do
   code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://localhost:$p" || true)
   printf "  %-30s %s\n" "$p" "$code"
   [ "$code" = "200" ] || UNHEALTHY="$UNHEALTHY $p"
@@ -661,6 +706,14 @@ WALLET_ENV=(
   "VITE_CONFIG_PROFILE_URL=http://localhost:8083/profiles/sandbox.json"
   "VITE_CONFIG_EXPECTED_PROFILE_ID=sandbox"
 )
+if [ "${SANDBOX_CARD:-0}" = "1" ]; then
+  WALLET_ENV+=(
+    "CARDHOLDER_API_TARGET=http://localhost:5111"
+    "CARD_VAULTS_TARGET=http://localhost:5113"
+    "WAITLIST_TARGET=http://localhost:5114"
+    "VITE_CARD_ENABLED=true"
+  )
+fi
 if [ "$WALLET" = 0 ]; then
   echo "Stack is up. Next (or rerun with --wallet):"
   echo "  cd packages/web-wallet"

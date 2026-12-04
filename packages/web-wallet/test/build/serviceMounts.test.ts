@@ -39,6 +39,7 @@ describe("a page served at a public origin", () => {
     ["http://[::1]:8083/profiles/sandbox.json?v=1", "/svc/config/profiles/sandbox.json?v=1"],
     [new URL("http://localhost:8083/oxide/sandbox.json"), "/svc/config/oxide/sandbox.json"],
     ["http://localhost:5060/claims", "/svc/account/claims"],
+    ["http://localhost:5113/vaults", "/svc/card-vaults/vaults"],
   ])("sends a request for %s to its mount on the page's origin", async (input, path) => {
     const { fetch, sent } = pageFetch()
     await fetch(input, { method: "POST", body: "{}" })
@@ -90,6 +91,10 @@ describe("mount proxies", () => {
     ["/svc/node?x=1", "/?x=1"],
     ["/svc/resolver/0xab/0xcd.json", "/0xab/0xcd.json"],
     ["/svc/enclave", "/"],
+    // The first mount whose path starts the URL takes it, as in vite's proxy.
+    ["/svc/card/cards", "/cards"],
+    ["/svc/card-vaults/vaults", "/vaults"],
+    ["/svc/waitlist/waitlist", "/waitlist"],
   ])("forward %s to %s on the target", (url, forwarded) => {
     const mount = Object.keys(mounts).find((path) => url.startsWith(path))!
     expect(mountProxies(mounts)[mount]!.rewrite!(url)).toBe(forwarded)
