@@ -14,7 +14,10 @@ import type {
 
 /** While a view shows it, the application's status is read again this often: the provider decides it. */
 export const CARD_APPLICATION_POLL_MS = 10_000
-/** While a view shows them, card transactions and vault balances are read again this often. */
+/**
+ * While a view shows them, card transactions, a transaction's details and vault balances are read
+ * again this often: a pending transaction settles at the provider.
+ */
 export const CARD_ACTIVITY_POLL_MS = 15_000
 /** The transactions the card view lists: the provider's first page. */
 export const CARD_TRANSACTIONS_LIMIT = 50
@@ -63,7 +66,7 @@ export function openCard(query: QueryFactory, ports: CardPorts): CardPage {
     transaction: query<[string, string], CardTransactionDetails | undefined>("cardTransaction", {
       load: async (cardId, transactionId, signal) =>
         (await cardholder.ready(signal)).readTransaction(cardId, transactionId),
-      stale: 0,
+      poll: CARD_ACTIVITY_POLL_MS,
     }),
     vault: query<[string], CardVaultState>("cardVault", {
       load: async (cardId, signal) => (await vaults.ready(signal)).read(cardId),
