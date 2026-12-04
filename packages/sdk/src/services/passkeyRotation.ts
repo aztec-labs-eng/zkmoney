@@ -70,7 +70,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem"
-import { RevertingSweepError, UnprofitableSweepError } from "../oxide/tip/l1OperationQuote.js"
+import { RevertingSweepError } from "../oxide/tip/l1OperationQuote.js"
 import { isIntentDeployArgs } from "./sipa/sipaGeneration.js"
 import {
   assertSubsidySweepsSipa,
@@ -220,8 +220,7 @@ export class RotationRouteNotLiveError extends Error {
 export const backupSweepRefused = (err: unknown): boolean =>
   err instanceof RotationRouteNotLiveError ||
   err instanceof SupersededImplementationError ||
-  err instanceof RevertingSweepError ||
-  err instanceof UnprofitableSweepError
+  err instanceof RevertingSweepError
 
 /** A read the structural check needs did not complete. Not a mismatch: the record is unjudged. */
 export class VerificationUnavailableError extends Error {
