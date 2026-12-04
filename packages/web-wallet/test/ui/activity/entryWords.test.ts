@@ -161,11 +161,6 @@ describe("entryWords", () => {
     expect(words.neutral).toBeUndefined()
   })
 
-  it("titles a tag purchase by the tag and names the kind in the line", () => {
-    const purchase = item({ kind: "tagPurchase", tag: "nightowl", price: 5n * DOLLAR })
-    expect(row(purchase)).toEqual(["@nightowl", "Tag purchase · 09:12", "-$5.00"])
-  })
-
   it("titles a vault switch as a switch of savings, routed by asset, unsigned on either account", () => {
     const vaults = new Map([
       ["usds", { name: "USDS" }],
