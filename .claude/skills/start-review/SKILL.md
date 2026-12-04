@@ -46,8 +46,8 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
   description to a fresh file (`mktemp -t review-issue.XXXXXX`). That path is
   `<issue>` below. Without a sub-issue, `<issue>` is `none`.
 - Find the stack: when the sub-issue has a parent umbrella, list the
-  umbrella's sub-issues and run
-  `node "<repo_root>/.claude/scripts/review-stack.mjs" find --umbrella <ID> --title "<umbrella title>" --issues <sub-issue IDs, comma-separated>`.
+  umbrella's open sub-issues (not Done or Canceled) and run
+  `node "<repo_root>/.claude/scripts/review-stack.mjs" find --umbrella <ID> --title "<umbrella title>" --issues <open sub-issue IDs, comma-separated>`.
   It writes the stack file and prints its path and its worktrees: each local
   worktree whose branch names one of the sub-issues, bottom PR first, with the
   base its PR diffs against. With more than one worktree, the review is a
