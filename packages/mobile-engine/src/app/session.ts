@@ -107,6 +107,7 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -603,6 +604,8 @@ const mobileFront =
         subscriptionChecks,
         device: NO_DEVICE,
         requests,
+        // Each request link's short link, which its first hand-out publishes, as the web's Receive.
+        shortLinks: sessionShortLinks(sponsored, requests),
         claims: createClaims(),
         linkStatus: page.linkStatus,
         // The app's claim funds no registration, so no claim holds its broadcast.
@@ -688,8 +691,11 @@ export interface AccountSessionDeps {
   /** The account's @tag, which the scan records as its side of a transfer. */
   tag: string
   sync: AccountSyncDeps
-  /** The passkey that signed in: its credential, its key, and every key the account lists. */
-  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
+  /**
+   * The passkey that signed in: its credential, its key, every key the account lists, and whether
+   * it is a backup the web wallet added.
+   */
+  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[]; backup?: true }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
   /** The XMTP network the config profile names, which the account's client joins. */
@@ -740,9 +746,7 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // TODO(MOB-122): wrong after a backup's sign-in. Nothing the phone runs reads it, but
-        // `previousRootKey` would take a backup's key as root.
-        isMskRoot: true,
+        isMskRoot: !passkey.backup,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),
       }

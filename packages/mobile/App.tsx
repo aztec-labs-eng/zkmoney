@@ -37,9 +37,12 @@ import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
 
-// The paylink the claim sheet shows, by the page's id. A link the phone opened the app with comes in
-// through `links.claim`, as a scanned one does (src/logic/links/links.ts).
-const links = createLinks((id) => void engine.request("closeLink", { id }))
+// The paylink or request link whose sheet shows, by the page's id. A link the phone opened the app
+// with comes in through `links.show`, as a scanned one does (src/logic/links/links.ts).
+const links = createLinks(
+  (id) => void engine.request("closeLink", { id }),
+  (id) => void engine.request("showLink", { id }),
+)
 
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
@@ -96,8 +99,19 @@ const showingWork = followShowingWork(WalletEngine, AppState)
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
 
-// The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts).
-const sends = followSends(engine.payment)
+// The pay sheet's payment, which Wallet carries (src/logic/payment/sends.ts). Its passkey asks only
+// in front, and not under the claim sheet, where it would seem to be the claim's.
+const sends = followSends(engine, {
+  inFront: () => AppState.currentState === "active" && (!links.get() || !!links.get()?.carried),
+  subscribe(listener) {
+    const heard = AppState.addEventListener("change", listener)
+    const off = links.subscribe(listener)
+    return () => {
+      heard.remove()
+      off()
+    }
+  },
+})
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.

@@ -8,7 +8,8 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { contactOf, counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
+import { unseenRequest } from "../../logic/notifications/notifications"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -19,7 +20,7 @@ import {
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow, type EnginePayment } from "../../logic/payment/payment"
 import type { ShowingWork } from "../../logic/payment/showingWork"
-import { funded, unfunded } from "../../logic/receive/receive"
+import { funded, testNetworkName, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
 import {
@@ -56,6 +57,7 @@ import { ClaimSheet } from "../ClaimSheet/ClaimSheet"
 import { ConsentSheet } from "../ConsentSheet/ConsentSheet"
 import { ContactScreen } from "../ContactScreen/ContactScreen"
 import { ContactsScreen } from "../ContactsScreen/ContactsScreen"
+import { NonContactRequestsScreen } from "../NonContactRequests/NonContactRequests"
 import { DemoNotice } from "../DemoNotice/DemoNotice"
 import { FeesNotice } from "../FeesNotice/FeesNotice"
 import { HomeScreen } from "../HomeScreen/HomeScreen"
@@ -68,6 +70,7 @@ import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
 import { DepositScreen } from "../DepositScreen/DepositScreen"
 import { ReceiveSheet } from "../ReceiveSheet/ReceiveSheet"
+import { RequestLinkSheet } from "../RequestLinkSheet/RequestLinkSheet"
 import { RequestScreen } from "../RequestScreen/RequestScreen"
 import { ScanScreen } from "../ScanScreen/ScanScreen"
 import { SendScreen } from "../SendScreen/SendScreen"
@@ -89,7 +92,7 @@ import { useConnectedWallet, useWalletRequests } from "../../logic/l1Wallet/useW
 
 interface Props {
   engine: EngineClient
-  /** The paylink whose claim sheet shows, over whatever shows. */
+  /** The paylink or the request link whose sheet shows, over whatever shows. */
   links: Links
   /** Where the link the phone opened the app with takes it, when not to the claim sheet. */
   openedLinks: OpenedLinks
@@ -426,6 +429,11 @@ export function Root({
     // A pay sheet that closed, or that a sheet opened in its place, leaves no send to prepare.
     return () => void engine.request("prepareSend", {})
   }, [engine, payOpen])
+  useEffect(() => {
+    if (!paying) return
+    // A link that came while this pay sheet held a payment waits for it to close, however it closes.
+    return () => links.hold(false)
+  }, [paying, links])
   const closePay = useCallback(() => {
     if (paying) changeSheet({ close: paying })
   }, [paying])
@@ -440,7 +448,9 @@ export function Root({
   // Wallet carries a claim or a send once its passkey answered (src/logic/links/claims.ts,
   // src/logic/payment/sends.ts), and a send's sheet closes on it.
   useWhenTrue(!!claiming?.carried, () => open("wallet"))
-  useWhenTrue(!!sent?.carried, () => {
+  // A payment that stopped while its sheet was away, on a sign-out, leaves nothing to show.
+  useWhenTrue(sent?.step !== "asked" && !!sent?.stopped, closePay)
+  useWhenTrue(sent?.step === "asked" && !!sent.carried, () => {
     closePay()
     open("wallet")
   })
@@ -453,12 +463,19 @@ export function Root({
     open("request")
   }
   const openContacts = () => {
-    if (tab !== "contacts") setContactsFrom(tab)
+    if (tab !== "contacts" && tab !== "requests") setContactsFrom(tab)
     open("contacts")
   }
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
+  const openAsked = (request: OpenedRequest) => {
+    const { id } = request
+    if (unseenRequest(account?.notifications, id))
+      void engine.request("notificationsAction", { action: "openRequest", id })
+    openSheet({ kind: "request", request })
+  }
   // The request's sheet follows its bubble, and goes once the request is no longer open.
   const askedLine =
     asked &&
@@ -520,8 +537,8 @@ export function Root({
   // The sheet follows its item as the page updates it.
   const opened =
     detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
-  // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
-  // its page is already open.
+  // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
+  // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
   const l1Wallet =
     opened?.kind === "withdrawal"
@@ -532,7 +549,7 @@ export function Root({
   const theirPage = (name: string, next: Over) => ({
     name,
     open: () => {
-      closeSheet(detail)
+      closeSheet(pageSheet)
       setOver(next)
     },
   })
@@ -553,16 +570,39 @@ export function Root({
       : undefined
   const recovery =
     recovering && (account?.activity?.items.find(({ id }) => id === recovering.id) ?? recovering)
-  // A sign-in that asks for a tag needs the way in's sheet, which the claim sheet waits under.
+  // A request's mark opens its contact's chat, unless that chat is already open. A stranger's page
+  // has no account to show, so their request's mark opens nothing.
+  const askedContact = asked && contactOf(account?.contacts, asked.tag)
+  const askedChat =
+    askedContact && askedContact.tag !== person?.tag
+      ? theirPage(`@${askedContact.tag}`, {
+          kind: "person",
+          person: { tag: askedContact.tag, address: askedContact.address },
+        })
+      : undefined
+  // A sign-in that asks for a tag needs the way in's sheet, which a link's sheet waits under.
+  const linkSheet = claiming &&
+    !claiming.carried &&
+    state?.signIn?.step !== "needsTag" && {
+      engine,
+      link: claiming,
+      remembered: last?.tag,
+      signingIn: !!state?.signIn,
+      onLogIn: () => void onSignIn(last?.credentialId),
+      onClose: () => links.close(claiming.id),
+    }
   const sheet =
-    claiming && !claiming.carried && state?.signIn?.step !== "needsTag" ? (
-      <ClaimSheet
-        engine={engine}
-        request={claiming}
-        remembered={last?.tag}
-        signingIn={!!state?.signIn}
-        onLogIn={() => void onSignIn(last?.credentialId)}
-        onClose={() => links.close(claiming.id)}
+    linkSheet && linkSheet.link.kind === "paylink" ? (
+      <ClaimSheet {...linkSheet} />
+    ) : linkSheet ? (
+      <RequestLinkSheet
+        {...linkSheet}
+        onSend={(payee, request) => {
+          if (!account) return
+          // The pay sheet carries the request from here, so the page no longer holds the link.
+          links.close(linkSheet.link.id)
+          pay({ kind: "tag", tag: payee, request })
+        }}
       />
     ) : paying ? (
       <PaySheet
@@ -574,6 +614,7 @@ export function Root({
         paused={paused}
         onClose={closePay}
         sends={sends}
+        onConfirmed={() => links.hold(true)}
       />
     ) : link?.kind === "missing" ? (
       <LinkSheet
@@ -600,6 +641,7 @@ export function Root({
         request={askedLine.request}
         who={asked.who}
         canPay={asked.canPay}
+        contact={askedChat}
         onPay={(request) => pay({ kind: "tag", tag: asked.tag, request })}
         onClose={() => closeSheet(askedSheet)}
       />
@@ -638,6 +680,7 @@ export function Root({
             onConnectWallet={() => connectWallet("addFunds")}
             onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
             onClose={() => closeSheet(pageSheet)}
+            testNetwork={testNetworkName(state?.network)}
           />
         ) : (
           <WalletPickerSheet
@@ -712,7 +755,7 @@ export function Root({
         }
         onOpen={openPerson}
         onSend={openSend}
-        onPaylink={(id) => links.claim({ id })}
+        onPaylink={(id) => links.show({ kind: "paylink", id })}
         onPay={pay}
         onRequest={openRequest}
         onDetail={openDetail}
@@ -765,7 +808,7 @@ export function Root({
                   onRequest={(tag) => openSheet({ kind: "ask", tag })}
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
-                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
+                  onOpenRequest={openAsked}
                 />
               )
             )
@@ -805,7 +848,7 @@ export function Root({
                           paymentProgress={paymentProgress}
                           onClaimAgain={
                             claiming?.carried
-                              ? () => links.claim({ ...claiming, carried: undefined })
+                              ? () => links.show({ ...claiming, carried: undefined })
                               : undefined
                           }
                         />
@@ -870,6 +913,7 @@ export function Root({
                   to={account.tag}
                   onConnectWallet={() => connectWallet()}
                   onBack={() => open("wallet")}
+                  testNetwork={testNetworkName(state?.network)}
                 />
               )}
               {holds === "recover" && account && recovery?.kind === "deposit" && (
@@ -885,6 +929,7 @@ export function Root({
               {holds === "notifications" && account && (
                 <NotificationsScreen
                   notifications={account.notifications}
+                  contacts={account.contacts}
                   onShown={onNotificationsShown}
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row opens is opened.
@@ -897,8 +942,14 @@ export function Root({
                       openDetail(row)
                     }
                   }}
+                  onRequest={({ requestId, tag }) =>
+                    openAsked({ id: requestId, ...requestParty(account.contacts, { tag }) })
+                  }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })
+                  }
+                  onDismissRequest={({ id }) =>
+                    void engine.request("notificationsAction", { action: "dismissRequest", id })
                   }
                   onClear={() => void engine.request("notificationsAction", { action: "clear" })}
                   onBack={() => open("wallet")}
@@ -929,6 +980,15 @@ export function Root({
                   account={account}
                   onBack={() => open(contactsFrom)}
                   onOpen={openPerson}
+                  onRequests={() => open("requests")}
+                />
+              )}
+              {holds === "requests" && account && (
+                <NonContactRequestsScreen
+                  engine={engine}
+                  account={account}
+                  onBack={() => open("contacts")}
+                  onOpenRequest={openAsked}
                 />
               )}
             </>
@@ -948,9 +1008,9 @@ export function Root({
             setScanning(false)
             openPerson({ tag, address })
           }}
-          onPaylink={(id) => {
+          onLink={(link) => {
             setScanning(false)
-            links.claim({ id })
+            links.show(link)
           }}
         />
       )}

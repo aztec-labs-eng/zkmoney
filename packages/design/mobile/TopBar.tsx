@@ -17,7 +17,8 @@ const UNDER = layout.pageInset - layout.topBarInset - size.iconButton - space[16
  * a side rail.
  *
  * From iOS 26, the page's content blurs and fades as it scrolls under the bar, in UIKit's scroll edge
- * effect for `scrollView`, so the bar's glass shows what lies under it. Elsewhere the bar fills in as
+ * effect for `scrollView` in its soft style, with no fill and no line, so the bar's glass shows what
+ * lies under it and the bar reads as the page. Elsewhere the bar fills in as
  * the page scrolls under it, with the page's color and grain and a hairline along its lower edge.
  * `scroll` is the page's scroll offset, which a native-driver `Animated.event` sets, so the fill
  * follows the page on the UI thread and a fling can't outrun it.
@@ -43,7 +44,7 @@ export function TopBar({
   return (
     <>
       {liquidGlass ? (
-        <ScrollEdgeEffect scrollView={scrollView} style={[styles.edgeEffect, { height }]} />
+        <ScrollEdgeEffect scrollView={scrollView} soft style={[styles.edgeEffect, { height }]} />
       ) : (
         <>
           {/* Always filled, for a fixed page, which scrolls itself without moving `scroll`. At rest it matches the page. */}
