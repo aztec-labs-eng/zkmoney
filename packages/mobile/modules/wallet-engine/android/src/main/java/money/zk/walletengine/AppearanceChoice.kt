@@ -16,16 +16,15 @@ internal object AppearanceChoice {
   /** A theme the choice forces in place of the phone's. */
   enum class Theme { LIGHT, DARK }
 
-  private const val FILE = "money.zk.walletengine"
   private const val KEY = "appearance"
 
   /** The choice the app last wrote, as JSON, or null. */
-  fun read(context: Context): String? = prefs(context).getString(KEY, null)
+  fun read(context: Context): String? = walletPreferences(context).getString(KEY, null)
 
   /** Keeps `json`, the app's choice. False, keeping nothing, when it is not a JSON object. */
   fun write(context: Context, json: String): Boolean {
     if (runCatching { JSONObject(json) }.isFailure) return false
-    prefs(context).edit().putString(KEY, json).apply()
+    walletPreferences(context).edit().putString(KEY, json).apply()
     return true
   }
 
@@ -61,6 +60,4 @@ internal object AppearanceChoice {
       )
     }
   }
-
-  private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 }

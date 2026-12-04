@@ -8,8 +8,14 @@
  * settled and the anchor named.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import type { RecoverPasskeyResult } from "@obsidion/sdk"
-import type { AnchorTier, CandidateProbe, Page } from "@obsidion/front-core"
+import { accountRecordEntries, type AccountRecord, type RecoverPasskeyResult } from "@obsidion/sdk"
+import {
+  recoverySecret,
+  type AnchorTier,
+  type CandidateProbe,
+  type Page,
+  type RecoveryLogs,
+} from "@obsidion/front-core"
 import { PhoneUnreachableError } from "@obsidion/passkey-web"
 import { predictAccountAddressLocally } from "@obsidion/l1-contracts/account.js"
 import { BaseError, RpcRequestError, getContractAddress } from "viem"
@@ -19,6 +25,11 @@ import { fakeReads } from "../../support/fakeReads"
 import { openTestSession, type SessionValues } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
+import {
+  recoveryLogsHolding,
+  stalledRecoveryLogs,
+  unreadRecoveryLogs,
+} from "../../support/recoveryLogs"
 
 const h = vi.hoisted(() => ({
   beginRecovery: vi.fn(),
@@ -45,6 +56,7 @@ const fakeAuth = () => ({
   sessionHeld: () => true,
   sessionAddress: async () => undefined,
   markRecordsStale: () => {},
+  recordsStale: () => false,
   recordRecoveryMetadata: h.recordRecoveryMetadata,
 })
 const FACTORY = `0x${"11".repeat(20)}` as const
@@ -132,8 +144,11 @@ const pageFields = {
   readAuthKeys: (account: string) =>
     installedReader.readAuthKeysCounted(account, MAX_PASSKEY_CANDIDATES),
   readInstalledPasskeyKey: h.readInstalledPasskeyKey,
+  recoveryLogs: (...key: Parameters<RecoveryLogs>) => recovery(...key),
 }
 const page = pageFields as never
+/** The recovery entries the chain holds for this suite's sign-ins. */
+let recovery: RecoveryLogs = recoveryLogsHolding()
 
 const anchoring: CandidateProbe = async (_msk, address) =>
   address === ADDR ? "anchored" : "absent"
@@ -307,6 +322,7 @@ beforeEach(() => {
   h.getCode.mockReset().mockResolvedValue(undefined)
   h.readAuthKeys.mockReset().mockResolvedValue([])
   warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  recovery = recoveryLogsHolding()
 })
 
 afterEach(() => {
@@ -547,6 +563,100 @@ describe("enterWithPasskey settles the key from the L1 accounts", () => {
     expect(h.getCode).toHaveBeenCalledTimes(1)
     expect(h.readAuthKeys).not.toHaveBeenCalled()
     expect(warn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("a passkey L1 does not hold yet settles from the account record its broadcast wrote", () => {
+  const recordOf = (keys: readonly string[]): AccountRecord => ({
+    sequence: 1n,
+    rollupVersion: 1n,
+    factory: FACTORY,
+    tag: "alice",
+    fee: 0n,
+    keys: keys.map(authKey) as AccountRecord["keys"],
+  })
+  /** The chain holds `record` under the real master key only. */
+  const recorded = async (record: AccountRecord): Promise<RecoveryLogs> =>
+    recoveryLogsHolding(await accountRecordEntries(recoverySecret(msk), record))
+
+  it("one prompt, settled with the recorded key and set, and the result names the recorded tag", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = await recorded(recordOf([REAL, OTHER]))
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed", recordTag: "alice" })
+    expect(gate).toHaveBeenCalledTimes(1)
+    expect(begun.settle).toHaveBeenCalledWith(REAL, undefined, [REAL, OTHER])
+    expect(keysDerivedUnder()).toEqual(new Set([REAL, OTHER]))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it("a record naming neither possible key: asked again", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = await recorded(recordOf([OTHER]))
+    const { gate, controller } = gateFor()
+    await enter(gate)
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(begun.settle).toHaveBeenCalledWith(undefined, controller.signal)
+  })
+
+  it("a failed record read: asked again, and the warning carries no error text", async () => {
+    const begun = unsettled()
+    h.beginRecovery.mockResolvedValue(begun)
+    recovery = unreadRecoveryLogs(new Error("node down at 10.0.0.1"))
+    const { gate } = gateFor()
+    const result = await enter(gate)
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("10.0.0.1")
+  })
+
+  /** Runs the fake clock a second at a time until `entering` settles; false if a minute passes first. */
+  async function settlesWithinAMinute(entering: Promise<unknown>) {
+    let settled = false
+    void entering.then(
+      () => (settled = true),
+      () => (settled = true),
+    )
+    for (let second = 0; second < 60 && !settled; second++) {
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    return settled
+  }
+
+  it("a record read that never answers: asked again, and the recorded tag is given up within the budget", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enter(gate)
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    const result = await entering
+    expect(result).toMatchObject({ entered: false, reason: "unclaimed" })
+    expect(result).not.toHaveProperty("recordTag")
+    expect(gate).toHaveBeenCalledTimes(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("the record anchor's read that never answers ends the sign-in within the budget, never as absent", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    h.beginRecovery.mockResolvedValue(unsettled())
+    recovery = stalledRecoveryLogs()
+    const { gate } = gateFor()
+    const entering = enterWithPasskey(
+      wallet,
+      { ...pageFields, config: { rpId: "localhost", accountServiceTestMode: true } } as never,
+      undefined,
+      { signIn: signInDeps, contractService: {} as never, gate, chooser: true },
+    )
+    expect(await settlesWithinAMinute(entering)).toBe(true)
+    await expect(entering).rejects.toMatchObject({ code: "timeout" })
+    expect(gate).toHaveBeenCalledTimes(2)
+    expectNothingAdopted()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 

@@ -8,7 +8,7 @@ import { ManualExitSheet } from "./ManualExitSheet"
 import { selfRefundOldVersion } from "@obsidion/wallet-features/flows/withdraw/oldVersionSelfRefund"
 import { useSession } from "../../session/session"
 import { refundedMoves } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { fmt } from "../../lib/fmt"
 import recovery from "@obsidion/wallet-features/withdraw/withdrawalRecovery.copy"
 import copy from "@obsidion/wallet-features/withdraw/OldVersionRefundExitModal.copy"
@@ -47,10 +47,7 @@ export function OldVersionRefundExitModal({
       buttonTitle={copy.button}
       run={(opts) => selfRefundOldVersion(page, refundedMoves(session), record, refund, opts)}
       onError={(e) => {
-        analytics.fireEvent("action_failed", {
-          action: "withdraw:old-version-self-refund",
-          code: failureCode(e),
-        })
+        actionFailed(analytics.fireEvent, "withdraw:old-version-self-refund", e)
         session.page.platform.errors.report(e, "withdraw:old-version-self-refund", {
           title: copy.failed,
         })

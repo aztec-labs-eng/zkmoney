@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { JSDOM } from "jsdom"
-import { describe, expect, it } from "vitest"
-import { ingestUrl, trafficSource, walletHref } from "../src/metrics"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { ingestUrl, mountMetrics, trafficSource, walletHref } from "../src/metrics"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const html = readFileSync(join(root, "index.html"), "utf-8")
@@ -68,6 +68,35 @@ describe("trafficSource", () => {
     expect(trafficSource("https://zk.money/", "https://news.ycombinator.com/")).toBe("other")
     expect(trafficSource("https://zk.money/", "https://docs.zk.money/docs")).toBe("direct")
     expect(trafficSource("https://zk.money/", "")).toBe("direct")
+  })
+})
+
+describe("marketing landing ping", () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    [
+      "Mobile/23H128 Twitter for iPhone/12.39",
+      "?utm_source=x-ads",
+      { source: "x-ads", in_app: "ios_x" },
+    ],
+    ["Mobile Safari/537.36 TwitterAndroid/12.45", "", { source: "direct", in_app: "android_x" }],
+    ["Mobile Safari/537.36", "?utm_source=x-ads", { source: "x-ads" }],
+    ["Twitterbot/1.0", "", { source: "direct" }],
+  ] as const)("classifies %s without sending the user agent", (userAgent, query, props) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response())
+    vi.stubGlobal("fetch", fetch)
+    vi.stubGlobal("navigator", { userAgent })
+    vi.stubGlobal("location", new URL(`https://zk.money/${query}`))
+
+    mountMetrics(new JSDOM("").window.document)
+
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      event: "marketing_landing_view",
+      platform: "marketing-web",
+      app_version: "1",
+      props,
+    })
   })
 })
 

@@ -5,7 +5,6 @@ import {
   dismissRotation,
   resumeRotation,
   retryMove,
-  RotationFlowError,
   watchRotation,
   type SweepSeen,
 } from "../../../src/core/rotation/backupRotationFlow"
@@ -94,14 +93,14 @@ describe("the sweep re-check", () => {
   })
 
   it("keeps the watch open through a declined move and its retry", async () => {
-    const { deps, store, world } = harness()
+    const { deps, store, world, failing } = harness()
     world.sweep = seen()
     const send = deps.move.send as ReturnType<typeof vi.fn>
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     await store.put(rerooted())
     const declined = await resumeRotation(deps, (await store.get(OWNER))!, { prompt: true })
     expect(declined).toMatchObject({ wait: "declined", watch: true })
-    send.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
+    send.mockImplementationOnce(failing(new DOMException("closed", "NotAllowedError")))
     const again = await retryMove(deps, declined.record)
     expect(again).toMatchObject({ wait: "declined", watch: true })
     const retried = await retryMove(deps, again.record)
@@ -167,13 +166,15 @@ describe("the sweep re-check", () => {
     for (const read of ["sweep", "isSettled", "settledBlock"] as const) {
       const failing = harness()
       failing.world.sweep = seen()
-      ;(failing.deps.l1[read] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("rpc"))
+      const rpc = new Error("rpc")
+      ;(failing.deps.l1[read] as ReturnType<typeof vi.fn>).mockRejectedValueOnce(rpc)
       await failing.store.put(rerooted())
       const record = (await failing.store.get(OWNER))!
       const result = await resumeRotation(failing.deps, record, { prompt: true })
       expect(result).toMatchObject({ wait: "chunk", watch: true })
       expect(result.record.sweep).toEqual(SAVED)
       expect(failing.deps.move.send).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledWith("[backupPasskey.depositUnread]", rpc)
     }
     warn.mockRestore()
   })
@@ -308,7 +309,9 @@ describe("the sweep re-check", () => {
     const { deps, store } = harness()
     const shown = done()
     await store.put({ ...shown, sweep: { ...SAVED, recheck: "gone" } })
-    await expect(dismissRotation(deps, shown)).rejects.toThrow(RotationFlowError)
+    await expect(dismissRotation(deps, shown)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect((await store.get(OWNER))?.dismissed).toBeUndefined()
   })
 

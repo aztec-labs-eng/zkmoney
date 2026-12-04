@@ -224,6 +224,16 @@ describe("task runtime", () => {
     expect(runs).toHaveLength(2)
   })
 
+  it("runs again once the due time a clean run returns passes, though its signalled cadence never wakes", async () => {
+    const run = vi.fn(async () => ({ dueMs: 30_000 }))
+    start([t({ every: 5_000, run })], { pace: createPace({ signalled: true }) })
+    await flush()
+    await vi.advanceTimersByTimeAsync(29_999)
+    expect(run).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
   it("backs off a failed run, however short the delay the clean ones return", async () => {
     let failing = false
     const run = vi.fn(async () => {
@@ -765,6 +775,20 @@ describe("task runtime", () => {
       expect(run).toHaveBeenCalledTimes(3)
       await vi.advanceTimersByTimeAsync(60_000)
       expect(run).toHaveBeenCalledTimes(3)
+    })
+
+    it("signalled: a change to its store's interval keeps the due time a clean run returned", async () => {
+      const pace = createPace({ signalled: true })
+      const interval = memoryStore(5_000)
+      const run = vi.fn(async () => ({ dueMs: 30_000 }))
+      start([t({ every: interval.readonly, run })], { pace })
+      await flush()
+      await vi.advanceTimersByTimeAsync(10_000)
+      interval.set(8_000)
+      await vi.advanceTimersByTimeAsync(19_999)
+      expect(run).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(run).toHaveBeenCalledTimes(2)
     })
 
     it("signalled: a passed interval from its store waits for a wake", async () => {

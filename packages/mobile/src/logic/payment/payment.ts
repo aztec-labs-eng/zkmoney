@@ -199,7 +199,7 @@ export const paymentSince = (payment: EnginePayment | undefined, askedAt: number
   payment && payment.since >= askedAt ? payment : undefined
 
 /** The step a payment stands at, or the one it failed in. */
-const reached = (payment: EnginePayment) =>
+export const reached = (payment: EnginePayment) =>
   payment.step === "failed" ? payment.during : payment.step
 
 /**
