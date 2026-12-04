@@ -398,3 +398,283 @@ export const links = {
 
 /** The button a code whose `retry` is `reload` offers. */
 export const reload = "Reload page"
+
+/** A phone's Proton Pass app that gave no key, as one older than iOS's 1.23 does. */
+// Proposed copy, pending review.
+const PROTON_APP_UPDATE =
+  "Update the Proton Pass app, then try again, or pick a different passkey provider."
+
+/** How the laptop's own route ends a refusal: the managers its retry names, or the phone. */
+const localTails = {
+  local: "Try again and choose {managers}, or use your phone instead.",
+  phone: "Use your phone instead.",
+} as const
+
+/** A line after a refusal: how to keep what answered out of the next attempt, or where it works. */
+const advice = {
+  by: "advice",
+  cases: {
+    // Bitwarden's excluded domains match the exact host, so the line names the page's own.
+    bitwarden: "To stop Bitwarden popping up here, add {host} to Bitwarden's excluded domains.",
+    samsungPass: "To use Samsung Pass, open zk.money on your phone and sign up there.",
+    // Proposed copy, pending review. Proton Pass for iOS returns the key from version 1.23.
+    signInOnIos:
+      "If this passkey is saved in Proton Pass, update the app to version 1.23 or later.",
+  },
+  else: "",
+} as const
+
+/** Shown before a ceremony, and as its refusal, where the browser claims an iOS below the floor. */
+export const iosFloor =
+  "zk.money needs iOS {iosFloor} or later to use passkeys. Update iOS in Settings, or use another device."
+
+const CREATION_UNFINISHED =
+  "This browser didn't return everything the wallet needs from your new passkey. Try again, or use your phone."
+
+/**
+ * The passkey refusals' words. A choice picks one piece by a data field, and pieces join with one
+ * space. A version floor or a name is a slot the thrower fills.
+ */
+export const passkey = {
+  "passkey.securityKeyRequired":
+    "Something other than your security key answered. Try again with the key you started with, and keep it in place until it finishes.",
+  "passkey.phoneRequired": [
+    {
+      by: "variant",
+      cases: {
+        local: "The browser didn't say where that passkey was saved.",
+        windowsHello:
+          "Windows Hello saved this passkey on this computer, but a sign-up here needs a phone over a QR code, or a security key. When you try again and Windows offers to save it with Windows Hello, choose another way to save it, then pick your phone or a security key.",
+        // "This device", not "this computer": a phone in desktop mode also counts as a laptop.
+        named:
+          "{provider} saved this passkey on this device, but a sign-up here needs a phone over a QR code, or a security key. When you try again, skip {provider}'s offer on this device. If a QR code appears, scan it with your phone. Or use your security key.",
+        create:
+          "To sign up on this computer, your passkey has to be on your phone or a security key, and zk.money couldn't confirm this one is. When you try again, skip any offer from a password manager on this computer. If a QR code appears, scan it with your phone. Or use your security key.",
+      },
+      else: "On this computer, your passkey has to come from your phone or a security key, and zk.money couldn't confirm this one did. Try again, then scan the QR code with the phone that holds your passkey, or plug in your security key.",
+    },
+    { by: "tail", cases: localTails, else: "" },
+    advice,
+  ],
+  "passkey.localPasskeyRequired":
+    "That passkey came from another phone. Try again with this phone's own passkey, or a security key you can plug in or tap.",
+  "passkey.deviceBound": [
+    "This passkey can't be backed up, so it can't protect a wallet.",
+    {
+      by: "tail",
+      cases: localTails,
+      else: "Try again with a passkey manager that syncs, such as Apple Passwords or Google Password Manager.",
+    },
+  ],
+  "passkey.laptopRefused": [
+    {
+      by: "kind",
+      cases: {
+        "apple":
+          "Apple Passwords can't protect a wallet on macOS before {macosFloor}. Update macOS to use it.",
+        "apple-withdrawn": "Apple Passwords isn't available for a wallet on this browser yet.",
+        "unnamed":
+          "zk.money couldn't tell which passkey manager saved this one, so it can't use it.",
+        // Proposed: an id-less answer on a row admitting Windows Hello.
+        "windows-hello":
+          "This PC saved a passkey without the details zk.money needs, most likely in Windows Hello, so zk.money can't use it.",
+        "not-local":
+          "The passkey wasn't saved by a password manager on this computer, so zk.money can't use it from here.",
+      },
+      else: "zk.money couldn't tell which passkey manager saved this one, so it can't use it.",
+    },
+    { by: "tail", cases: localTails, else: localTails.phone },
+  ],
+  "passkey.securityKeyNoPrf":
+    "Your security key answered, but this device couldn't get the key a wallet needs from it. On iPhone this needs iOS 26.4 or later, and fingerprint keys aren't supported yet.",
+  "passkey.creationIncomplete": [
+    {
+      by: "kind",
+      cases: {
+        "mislabelled":
+          "This browser didn't return everything the wallet needs from your phone. Update Safari or use Chrome, then try again.",
+        "unverified":
+          "This browser didn't return everything the wallet needs from your new passkey, and it can't finish the sign-up on this computer. Use your phone instead.",
+        "other-credential": CREATION_UNFINISHED,
+      },
+      else: CREATION_UNFINISHED,
+    },
+  ],
+  "passkey.noPrf": [
+    {
+      by: "manager",
+      cases: {
+        // By reports, Windows Hello gives key material only from Windows 11's February 2026 update.
+        windows_hello:
+          "Windows Hello on this PC didn't give the key a wallet needs. It needs Windows 11 with the February 2026 update or later.",
+        // Proposed copy, pending review. "This device": the same branch answers a laptop's
+        // extension and an Android phone's app.
+        proton: "Proton Pass didn't give the key a wallet needs on this device.",
+      },
+      else: "This passkey didn't give the key a wallet needs.",
+    },
+    {
+      by: "tail",
+      cases: { ...localTails, protonApp: PROTON_APP_UPDATE },
+      else: "Try again and pick a different passkey manager in the browser's prompt.",
+    },
+    advice,
+  ],
+  "passkey.providerUnsupported": [
+    {
+      by: "variant",
+      cases: {
+        securityKey:
+          "Only YubiKey 5 series, Trezor and Ledger security keys can protect a wallet today.",
+        // Proposed copy, pending review. The row names Proton Pass, but another option was picked.
+        protonSheet:
+          "Proton Pass answered, but only the Proton Pass option on this page can save a wallet passkey there.",
+      },
+      else: "{provider} can't protect a wallet yet.",
+    },
+    {
+      by: "tail",
+      cases: {
+        ...localTails,
+        managersOrKey:
+          "Try again with Apple Passwords, Google Password Manager, or 1Password, or a YubiKey 5, Trezor or Ledger security key.",
+      },
+      else: "Try again with Apple Passwords, Google Password Manager, or 1Password.",
+    },
+    advice,
+  ],
+  "passkey.singleSalt": [
+    "This passkey returned only part of the key a wallet needs.",
+    { by: "tail", cases: localTails, else: "Try again with a different passkey manager." },
+  ],
+  // Proposed copy, pending review: picking the backup a restarted signup first added.
+  "passkey.existingBackupRefused": [
+    {
+      by: "kind",
+      cases: {
+        "sign-up": "That's the passkey you signed up with. Pick your backup passkey instead.",
+      },
+      else: "That passkey can't be used as your backup. Pick the backup passkey you added when you signed up, and unlock it with your face, fingerprint, or PIN when asked.",
+    },
+  ],
+  "passkey.noWallet": "Try the passkey you signed up with.",
+  "passkey.phoneUnreachable": [
+    {
+      by: "variant",
+      cases: {
+        floors:
+          "Signing up on a Mac needs Safari {safariFloor} or later, or Firefox {firefoxFloor} or later.",
+      },
+      // No floor at hand, as a failure record holds it.
+      else: "Signing up on a Mac needs a newer version of this browser.",
+    },
+    // Safari updates apart from macOS.
+    "Update this browser, or sign up in Chrome or on your phone. Safari updates are in System Settings > General > Software Update.",
+  ],
+  "passkey.credentialRotated":
+    "This passkey's key changed, so it no longer opens the wallet. Sign in with the passkey you created the wallet with.",
+  "passkey.ambiguous":
+    "This passkey matches more than one wallet, so zk.money can't tell which one to open. Nothing was changed. Sign in with a different passkey.",
+  "passkey.relatedOrigin": [
+    {
+      by: "variant",
+      cases: { iosBelowFloor: iosFloor },
+      else: "A browser extension, such as a password manager, may have blocked the passkey request on this site. Turn off the extension's passkey option for this site, or use another browser.",
+    },
+    advice,
+  ],
+  "passkey.claimMismatch":
+    "That's not the passkey you started with. Try again with the one you signed up with.",
+  "passkey.envelopeUnopened": "This passkey can't open the wallet on this device. Use another one.",
+  "passkey.storedAddressMismatch":
+    "That passkey didn't open your wallet this time. Try again, or open it with your phone or a security key.",
+} as const
+
+const WINDOWS_CLEANUP =
+  "If Windows kept a zk.money passkey from this attempt, remove it in Settings > Accounts > Passkeys."
+
+/**
+ * A backup refusal's words by variant: `title` names what failed, `fix` what to do instead, and
+ * `cleanup` where to delete the passkey the attempt left, in that device's own terms. keyNoPrf is
+ * the designer's. Proposed copy, pending review: the others' split into title and fix.
+ */
+export const backupRefusals = {
+  providerOverQr: {
+    title: "{provider} can't hold a backup passkey from a phone over QR",
+    fix: "Try again with Apple Passwords, Google Password Manager, or 1Password on your phone.",
+  },
+  provider: {
+    title: "{provider} can't hold a backup passkey yet",
+    fix: "Try again with Apple Passwords, Google Password Manager, 1Password, or a security key.",
+  },
+  noPrfWindows10: {
+    title: "Windows Hello on Windows 10 can't make a backup passkey",
+    fix: "Try again with a security key, Google Password Manager in Chrome, or 1Password.",
+    cleanup: WINDOWS_CLEANUP,
+  },
+  // Windows Hello returns key material only on Windows 11 with the February 2026 update or later.
+  noPrfWindowsHello: {
+    title: "Windows Hello on this PC didn't give the key a backup needs",
+    fix: "It needs Windows 11 with the February 2026 update or later. Open Settings > Windows Update, install updates, restart, and try again. Or use a security key, Google Password Manager in Chrome, or 1Password.",
+    cleanup: WINDOWS_CLEANUP,
+  },
+  noPrf: {
+    title: "{provider} can't make a backup passkey on this device",
+    fix: "Try again with a different passkey manager, or a security key.",
+  },
+  noPrfProton: {
+    title: "{provider} can't make a backup passkey on this device",
+    fix: PROTON_APP_UPDATE,
+  },
+  keyNoPrf: {
+    title: "Your security key can't hold a backup",
+    fix: "It's missing a feature backups need. Most people use their phone instead.",
+    cleanup:
+      "There's now a passkey on your security key that isn't linked to this account. You can delete it in the key's settings.",
+  },
+  unverified: {
+    title: "The passkey was saved without checking it was you",
+    fix: "It can't be a backup. Try again and unlock with your face, fingerprint, or PIN when asked.",
+  },
+  otherCredential: {
+    title: "The passkey that answered isn't the one you just made",
+    fix: "Try again and pick the new one.",
+  },
+  sameManager: {
+    title: "That's where your sign-up passkey already is",
+    fix: "It adds no protection there. Pick somewhere else.",
+    cleanup:
+      "The backup passkey stays on your device but does not open this account. You can delete it from your passkey manager.",
+  },
+} as const
+
+/** A backup refusal with no variant at hand, as a failure record holds it. */
+export const backupRefusalDefault = {
+  title: "Couldn't use this passkey",
+  fix: "Try again with a different passkey manager, or a security key.",
+}
+
+/**
+ * What a refusal calls each manager a laptop may create on, with what Google Password Manager needs
+ * first and where Proton Pass can be reached: only the sheet's own option calls its extension.
+ */
+export const managerNames: Readonly<Record<string, string>> = {
+  "apple": "Apple Passwords",
+  "gpm": "Google Password Manager (sign in to Chrome first)",
+  "windows_hello": "Windows Hello",
+  "1password": "1Password",
+  // Proposed copy, pending review.
+  "proton": "Proton Pass (pick its option on this page)",
+}
+
+/** A provider that names none, at the start of a sentence. */
+export const unnamedProvider = "This passkey manager"
+
+// Proposed copy, pending review.
+/** Labels the passkey snapshot's reference a report carries, so support can find it. */
+export const reportReference = "Reference"
+
+// Proposed copy, pending review.
+/** What a report that carries a passkey snapshot sends, in place of the plain report's note. */
+export const reportIncludesPasskey =
+  "The report includes your device type, OS, browser and passkey provider. It also includes how this passkey attempt went: the text your browser sends to identify itself, what zk.money asked for, how it ended, the browser's error message, what your passkey provider answered and what your browser says it supports. It never includes your passkey, your keys or any secret."

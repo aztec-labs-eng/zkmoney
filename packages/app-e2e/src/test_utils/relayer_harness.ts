@@ -47,14 +47,13 @@ export interface RelayerHarnessDeployment {
   broadcaster: string;
   enclaveUrl: string;
   depositSubsidy: string;
-  proverSubsidy: string;
   plainWithdrawalExecutor: string;
   operationExecutor: string;
   fpcFunder: string;
-  /** The bridge's ID, which `features` bind it by. */
-  bridgeId?: string;
-  /** The deployment's features, by ID, in the published manifest shape. */
-  features?: Record<string, unknown>;
+  /** The L2 address of the bridge's ClaimFPC, which the deployment's `fees` name as the FPC they fund. */
+  fpcBeneficiary?: string;
+  /** The deployment's fees, in the published manifest shape. */
+  fees?: Record<string, unknown>;
 }
 
 export interface RelayerHarnessStartArgs {
@@ -358,7 +357,6 @@ const RELAYER_MANIFEST_FILLER: Omit<RelayerManifestEntry, 'portal' | 'rollupVers
   broadcaster: AztecAddress.ZERO.toString(),
   enclaveUrl: '',
   depositSubsidy: EthAddress.ZERO.toString(),
-  proverSubsidy: EthAddress.ZERO.toString(),
   plainWithdrawalExecutor: EthAddress.ZERO.toString(),
   operationExecutor: EthAddress.ZERO.toString(),
   fpcFunder: EthAddress.ZERO.toString(),
@@ -400,7 +398,6 @@ export function relayerDeploymentFor(
     token: portal.token.address,
     nameRegistry: rollupSetup.nameRegistry.toString(),
     depositSIPAFactory: rollupSetup.depositSIPAFactory.toString(),
-    proverSubsidy: portal.proverSubsidyAddress.toString(),
     plainWithdrawalExecutor: portal.plainWithdrawalExecutor.address.toString(),
     ...overrides,
   });
@@ -447,15 +444,14 @@ function manifestDeployment(entry: RelayerManifestInput) {
     depositSIPAFactory: deployment.depositSIPAFactory,
     l2Broadcaster: deployment.broadcaster,
     operationExecutor: deployment.operationExecutor,
-    ...(deployment.features ? { features: deployment.features } : {}),
+    ...(deployment.fees ? { fees: deployment.fees } : {}),
     bridges: [
       {
-        ...(deployment.bridgeId ? { bridgeId: deployment.bridgeId } : {}),
+        ...(deployment.fpcBeneficiary ? { fpcBeneficiary: deployment.fpcBeneficiary } : {}),
         portal: deployment.portal,
         l2Token: deployment.l2Token,
         token: deployment.token,
         depositSubsidy: deployment.depositSubsidy,
-        proverSubsidy: deployment.proverSubsidy,
         plainWithdrawalExecutor: deployment.plainWithdrawalExecutor,
         fpcFunder: deployment.fpcFunder,
       },

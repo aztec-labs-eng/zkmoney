@@ -34,7 +34,6 @@ const sheet = (refusals = 0) =>
     creation: WINDOWS,
     reach: "unknown",
     refusals,
-    backupAddable: false,
     phoneLink: false,
   })
 const ids = () => sheet().options.map((o) => o.id)
@@ -66,7 +65,6 @@ describe("signUpSheetOptions", () => {
         creation: MAC,
         reach: "ok",
         refusals: 0,
-        backupAddable: false,
         phoneLink: false,
       })
     vi.stubGlobal(KEPT_PASSKEY_API_KEY, { create: () => Promise.resolve(null) })

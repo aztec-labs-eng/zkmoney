@@ -37,12 +37,11 @@ describe("PasskeyRefusal after a creation on this computer", () => {
     container.querySelector<HTMLButtonElement>('[data-testid="passkey-phone"]')
   const retry = () => container.querySelector<HTMLButtonElement>('[data-testid="passkey-retry"]')
   const refused = (over: Partial<RouteRefusal> = {}): RouteRefusal => {
-    const e = new errors.LaptopPasskeyRefusedError("apple", ["gpm"])
+    const e = errors.laptopRefused("apple", ["gpm"])
     return {
-      name: e.name,
-      message: e.message,
+      code: e.code,
+      data: e.data,
       leftover: true,
-      appleRefusedHere: e.appleRefusedHere,
       route: "this-device",
       reach: "ok",
       ...over,
@@ -75,7 +74,6 @@ describe("PasskeyRefusal in an app's built-in browser", () => {
   )
   const notSupported = {
     name: "NotSupportedError",
-    message: unsupported.message,
     cause: unsupported,
   }
   const startUrl = window.location.href

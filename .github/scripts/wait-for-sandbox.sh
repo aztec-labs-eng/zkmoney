@@ -2,7 +2,7 @@
 # Poll the Aztec sandbox until node_getVersion answers, dumping the tail of its log
 # on timeout — a backgrounded sandbox stops writing to the step that launched it, so
 # the log file is the only diagnosis left. Once it answers, drop the L1 block timestamp
-# interval its L1 deploy set (packages/tooling/sandbox-env/README.md).
+# interval its L1 deploy set (.claude/skills/run/stack.md).
 #
 # Usage: [AZTEC_LOG_FILE=…] [SANDBOX_L1_RPC_URL=…] wait-for-sandbox.sh [max-seconds]
 

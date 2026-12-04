@@ -15,12 +15,13 @@ import {
   buildClaimSubscribePayload,
   bytesToBase64Url,
   claimFpcSponsoredFee,
+  type ContractClasses,
   findLinkPayloads,
   linkAnnounceInteraction,
   type LinkKey,
   LinkKind,
-  type LinkLocatorClasses,
   MAX_LINK_PAYLOAD_BYTES,
+  sponsoredAccounts,
 } from "@obsidion/sdk"
 import { requestAmountLabel } from "../../format"
 import { runOperation, type OperationHandle, type RunSession } from "../../operations/operations"
@@ -41,7 +42,7 @@ export function codePayload(code: ShareableRequest): Uint8Array | undefined {
 export type AnnounceDeps = ClaimSponsorDeps & { session: { page: Pick<Page, "prover"> } }
 
 /**
- * Publish a code signed by its short link's key: one sponsored call, no passkey. The FPC
+ * Publish a code signed by its short link's key: one sponsored call, no passkey. The payer's FPC
  * subscription pays, folded into this tx when the account has none yet.
  */
 export async function announceCode(
@@ -53,8 +54,9 @@ export async function announceCode(
   const { operationId } = op
   const { wallet, account, contractService } = deps
   const user = account.getAddress()
-  const { fpcAddress, fpcArtifact, railId, policy, subscribe } =
-    await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const sponsor = await deps.session.page.sponsors.context(deps, RAIL_REGISTERED)
+  const { fpcAddress, fpcArtifact, railId, policy, subscribe } = sponsor
+  const paying = sponsoredAccounts(sponsor, user)
   const announce = await linkAnnounceInteraction(
     wallet,
     contractService,
@@ -64,17 +66,25 @@ export async function announceCode(
   )
   const innerCalls = (await announce.request()).calls
   // The locator matches the rail's `ByAny` entry: no class witness.
-  const common = { fpcAddress, fpcArtifact, railId, policy, user, innerCalls, classWitnesses: [] }
+  const common = {
+    fpcAddress,
+    fpcArtifact,
+    railId,
+    policy,
+    ...paying.args,
+    innerCalls,
+    classWitnesses: [],
+  }
   const payload = subscribe
     ? await buildClaimSubscribePayload({ ...common, gate: subscribe.gate })
     : await buildClaimSponsorPayload(common)
   const submission = trackSubmission(deps.session.page.prover.progress, operationId)
   try {
-    // The user tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
+    // The acting account tags the tx, so the FPC's refreshed SubscriptionNote stays discoverable.
     await wallet.sendTx(payload, {
       from: NO_FROM,
       sendMessagesAs: user,
-      additionalScopes: [user],
+      additionalScopes: paying.scopes,
       fee: claimFpcSponsoredFee(policy, innerCalls),
       operationId,
       // The operation is this tx's only record: one that did not save the hash sends nothing.
@@ -146,7 +156,7 @@ export async function publishCode(
  */
 export async function resolveShortRequest(
   node: Pick<AztecNode, "getPrivateLogsByTags">,
-  contractService: LinkLocatorClasses,
+  contractService: ContractClasses,
   seed: Uint8Array,
 ): Promise<string | undefined> {
   const [first] = await findLinkPayloads(node, contractService, LinkKind.Request, seed)
