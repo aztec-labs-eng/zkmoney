@@ -67,7 +67,9 @@ describe("cancelling", () => {
     await store.put(signedRecord("funded", { fundings: [funding()] }))
     const funded = signedRecord("funded", { fundings: [funding()] })
     expect(cancellable(funded, await landing(funded))).toBe(false)
-    await expect(cancelRotation(deps, stale)).rejects.toMatchObject({ code: "funding-open" })
+    await expect(cancelRotation(deps, stale)).rejects.toMatchObject({
+      code: "backupPasskey.fundingOpen",
+    })
     expect(await store.get(OWNER)).not.toBeNull()
   })
 
@@ -78,7 +80,9 @@ describe("cancelling", () => {
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "route", suspended: "signed" })
     expect(cancellable(parked, await landing(parked))).toBe(true)
-    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect((await store.get(OWNER))?.rotation?.sharedSecretSalt).toBe(
       storedRotation().sharedSecretSalt,
     )
@@ -100,7 +104,9 @@ describe("cancelling", () => {
     const record = signedRecord("signed", { plan: DEPOSITING })
     await store.put(record)
     expect(cancellable(record, await landing(record))).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).toEqual(record)
   })
 
@@ -110,7 +116,9 @@ describe("cancelling", () => {
     const record = signedRecord("published", { plan: DEPOSITING })
     await store.put(record)
     expect(cancellable(record, await landing(record))).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).toEqual(record)
   })
 
@@ -122,7 +130,9 @@ describe("cancelling", () => {
     const record = signedRecord("published", { plan: DEPOSITING })
     await store.put(record)
     expect(cancellable(record, await landing(record))).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).toEqual(record)
   })
 
@@ -133,7 +143,9 @@ describe("cancelling", () => {
     const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(corrupt).toMatchObject({ phase: "attention", attention: "corrupt" })
     expect(cancellable(corrupt, await landing(corrupt))).toBe(true)
-    await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
   })
 
   it("judges the record the store holds, not the snapshot handed in", async () => {
@@ -147,7 +159,7 @@ describe("cancelling", () => {
       const held = (await store.get(OWNER))!
       expect(cancellable(held, await landing(held))).toBe(true)
       await expect(cancelRotation(deps, snapshot)).rejects.toMatchObject({
-        code: "not-cancellable",
+        code: "backupPasskey.notCancellable",
       })
       expect((await store.get(OWNER))?.rotation?.sipa).toBe(moved)
     }
@@ -163,7 +175,9 @@ describe("cancelling", () => {
     const parked = (await resumeRotation(deps, (await store.get(OWNER))!)).record
     expect(parked).toMatchObject({ phase: "attention", attention: "route", suspended: "signed" })
     expect(cancellable(parked, await landing(parked))).toBe(true)
-    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, parked)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect((await store.get(OWNER))?.rotation?.sharedSecretSalt).toBe(
       storedRotation().sharedSecretSalt,
     )
@@ -175,7 +189,9 @@ describe("cancelling", () => {
     const record = signedRecord("signed")
     await store.put(record)
     expect(cancellable(record, await landing(record))).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).toEqual(record)
   })
 
@@ -185,7 +201,9 @@ describe("cancelling", () => {
     const record = signedRecord("signed")
     await store.put(record)
     expect(cancellable(record, await landing(record))).toBe(true)
-    await expect(cancelRotation(deps, record)).rejects.toMatchObject({ code: "not-cancellable" })
+    await expect(cancelRotation(deps, record)).rejects.toMatchObject({
+      code: "backupPasskey.notCancellable",
+    })
     expect(await store.get(OWNER)).toEqual(record)
   })
 
@@ -194,7 +212,7 @@ describe("cancelling", () => {
     await store.put(signedRecord("signed", { attemptId: "attempt-2" }))
     const replacement = await store.get(OWNER)
     await expect(cancelRotation(deps, signedRecord("signed"))).rejects.toMatchObject({
-      code: "gone",
+      code: "backupPasskey.attemptGone",
     })
     expect(await store.get(OWNER)).toEqual(replacement)
   })
@@ -205,7 +223,7 @@ describe("cancelling", () => {
     const stored = (await store.get(OWNER))!
     expect(cancellable(stored, await landing(stored))).toBe(false)
     await expect(cancelRotation(deps, signedRecord("signed"))).rejects.toMatchObject({
-      code: "not-cancellable",
+      code: "backupPasskey.notCancellable",
     })
     expect(await store.get(OWNER)).toEqual(stored)
   })
@@ -218,7 +236,9 @@ describe("cancelling", () => {
       await store.put(signedRecord("funded", { fundings: [funding()] }))
       return 0n
     })
-    await expect(cancelRotation(deps, snapshot)).rejects.toMatchObject({ code: "phase" })
+    await expect(cancelRotation(deps, snapshot)).rejects.toMatchObject({
+      code: "backupPasskey.recordMoved",
+    })
     expect((await store.get(OWNER))?.phase).toBe("funded")
   })
 
@@ -270,7 +290,9 @@ describe("cancelling", () => {
       await store.put(signedRecord("published", await trace()))
       const corrupt = (await resumeRotation(deps, (await store.get(OWNER))!)).record
       expect(cancellable(corrupt, await landing(corrupt))).toBe(true)
-      await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({ code: "not-cancellable" })
+      await expect(cancelRotation(deps, corrupt)).rejects.toMatchObject({
+        code: "backupPasskey.notCancellable",
+      })
       expect(await store.get(OWNER)).not.toBeNull()
     }
   })

@@ -9,9 +9,9 @@ your fingerprint, a PIN, or a security key. It is what proves the wallet is your
 never be given out. It gives you two keys, one for your funds and one for your privacy; see
 [Your two keys](/docs/passkeys#two-keys).
 
-zk.money works with a passkey saved in iCloud Keychain, Google Password Manager or 1Password, in
-Samsung Pass when you sign up on a Samsung Galaxy phone, or kept on a YubiKey 5, Trezor or Ledger
-security key. [Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do
+zk.money works with a passkey saved in Apple Passwords, Google Password Manager, 1Password or
+Proton Pass, in Windows Hello on Windows 11, in Samsung Pass when you sign up on a Samsung Galaxy
+phone, or kept on a YubiKey 5, Trezor or Ledger security key. [Passkeys](/docs/passkeys) explains how to reach yours on each device and what to do
 when it does not work.
 
 If you lose every device and credential that can produce your passkey, you lose the wallet. There is
@@ -41,9 +41,9 @@ Reserved names are the only exception. Every other tag is first come, first serv
 
 ## What you need to get started
 
-- A place to keep your passkey: iCloud Keychain, Google Password Manager or 1Password, Samsung Pass
-  on a Galaxy phone (sign up on the phone), or a YubiKey 5, Trezor or Ledger security
-  key. A computer can save it in its own password manager, on your phone, or on a security key. See
+- A place to keep your passkey: Apple Passwords, Google Password Manager, 1Password or Proton Pass,
+  Windows Hello on Windows 11, Samsung Pass on a Galaxy phone (sign up on the phone), or a YubiKey 5,
+  Trezor or Ledger security key. A computer can save it in its own password manager, on your phone, or on a security key. See
   [Which passkeys work](/docs/passkeys#which-passkeys-work).
 - A first deposit in USDC, USDT or DAI. For the random tag zk.money gives you, the tag is free
   and zk.money asks for $1: $0.50 is network funding and the rest is your opening balance. To choose

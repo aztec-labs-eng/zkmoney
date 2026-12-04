@@ -13,20 +13,20 @@ import { parseUserAgent } from "../../src/browser/userAgentInfo.js"
 import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   type CreationRoute,
-  LOCAL_MANAGER_NAMES,
   PASSKEY_MANAGER_AAGUIDS,
   PROTON_PASS,
   PROTON_PASS_AAGUID,
   SAMSUNG_PASS_AAGUID,
   WINDOWS_HELLO as WINDOWS_HELLO_NAME,
   localManagerFor,
-  localManagersClause,
   localProviderVerdict,
   protonPassAdmitted,
   providerAllowed,
   providerNameFor,
   providerSlugFor,
   refusalKindFor,
+  isNonDiscoverable,
+  NEVER_STORES_CREDENTIAL_AAGUIDS,
 } from "../../src/rules/passkeyProviders.js"
 import type { OsFamily } from "../../src/browser/userAgentInfo.js"
 
@@ -101,42 +101,32 @@ describe("protonPassAdmitted", () => {
     }
   })
 
-  it("admits a phone's own Proton Pass on every known OS but iOS", () => {
-    const admitted: OsFamily[] = ["android", "macos", "windows", "linux", "chromeos"]
+  it("admits a phone's own Proton Pass on every known OS", () => {
+    const admitted: OsFamily[] = ["android", "ios", "macos", "windows", "linux", "chromeos"]
     for (const osFamily of admitted) {
       expect(protonPassAdmitted({ posture: "phone", osFamily })).toBe(true)
     }
-    expect(protonPassAdmitted({ posture: "phone", osFamily: "ios" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone", osFamily: "unknown" })).toBe(false)
     expect(protonPassAdmitted({ posture: "phone" })).toBe(false)
   })
-
-  it("refuses on a build that withdraws Proton Pass, on either posture", () => {
-    const withdrawn = ["windows_hello", "proton"] as const
-    expect(protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn })).toBe(false)
-    expect(
-      protonPassAdmitted({
-        posture: "laptop",
-        localManagers: row,
-        extensionAllowed: true,
-        withdrawn,
-      }),
-    ).toBe(false)
-    expect(
-      protonPassAdmitted({ posture: "phone", osFamily: "android", withdrawn: ["windows_hello"] }),
-    ).toBe(true)
-  })
 })
 
-describe("localManagersClause", () => {
-  it("names the managers in order", () => {
-    const managers = ["apple", "gpm", "1password"] as const
-    const clause = localManagersClause(managers)
-    const at = managers.map((m) => clause.indexOf(LOCAL_MANAGER_NAMES[m]))
-    expect(at).not.toContain(-1)
-    expect(at).toEqual([...at].sort((a, b) => a - b))
-    expect(localManagersClause(["gpm"])).toBe(LOCAL_MANAGER_NAMES.gpm)
-    expect(localManagersClause([])).not.toBe("")
+describe("iCloud Keychain under the id iOS 27.3 reports", () => {
+  const IOS_27_ID = "f24a8e70-d0d3-f82c-2937-32523cc4de5a"
+
+  it("counts wherever Apple's older id counts", () => {
+    for (const id of [IOS_27_ID, IOS_27_ID.toUpperCase()]) {
+      expect(PASSKEY_MANAGER_AAGUIDS.has(id.toLowerCase())).toBe(true)
+      expect(providerAllowed(id, false)).toBe(true)
+      expect(providerAllowed(id, true)).toBe(false)
+      expect(providerNameFor(id)).toBe(providerNameFor(APPLE_ICLOUD_AAGUID))
+      expect(providerSlugFor(id)).toBe("icloud_keychain")
+      expect(localManagerFor(id)).toBe("apple")
+      expect(localProviderVerdict(id, ["apple", "gpm"])).toBe("admitted")
+      expect(localProviderVerdict(id, ["gpm"])).toBe("apple")
+      expect(isNonDiscoverable({ aaguid: id, backupEligible: true })).toBe(false)
+      expect(isNonDiscoverable({ aaguid: id, backupEligible: false })).toBe(true)
+    }
   })
 })
 
@@ -357,6 +347,51 @@ describe("providerNameFor", () => {
   it("gives Windows Hello and Proton Pass the names their refusal copy keys on", () => {
     expect(providerNameFor(WINDOWS_HELLO)).toBe(WINDOWS_HELLO_NAME)
     expect(providerNameFor(PROTON_PASS_AAGUID)).toBe(PROTON_PASS)
+  })
+})
+
+describe("isNonDiscoverable", () => {
+  it("is a passkey its authenticator did not report storing, or one from an authenticator that never stores any", () => {
+    expect(isNonDiscoverable({ discoverable: true, aaguid: APPLE_ICLOUD_AAGUID })).toBe(false)
+    expect(isNonDiscoverable({ discoverable: false, aaguid: APPLE_ICLOUD_AAGUID })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID })).toBe(true)
+    expect(NEVER_STORES_CREDENTIAL_AAGUIDS.size).toBeGreaterThan(0)
+    for (const id of NEVER_STORES_CREDENTIAL_AAGUIDS) {
+      expect(isNonDiscoverable({ discoverable: true, aaguid: id.toUpperCase() })).toBe(true)
+    }
+  })
+
+  // A creation as the ceremony returns it: a zero id leaves `aaguid` out and keeps `attestedAaguid`.
+  const zeroId = { attestedAaguid: ZERO_AAGUID }
+  const synced = { backupEligible: true, authenticatorAttachment: "platform" as const }
+
+  it("counts iCloud Keychain on iOS as discoverable without rk, from its zero id", () => {
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "ios" })).toBe(false)
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "macos" })).toBe(false)
+  })
+
+  it("counts a syncing manager's backup-eligible passkey as discoverable whatever rk says", () => {
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID, ...synced, discoverable: false })).toBe(false)
+    expect(isNonDiscoverable({ aaguid: ONEPASSWORD_AAGUID, ...synced })).toBe(false)
+  })
+
+  it("keeps a Ledger non-discoverable, whatever it reports", () => {
+    expect(
+      isNonDiscoverable({ aaguid: [...LEDGER_AAGUIDS][0]!, ...synced, discoverable: true }),
+    ).toBe(true)
+  })
+
+  it("keeps a passkey non-discoverable without rk unless a syncing manager keeps it", () => {
+    const key = {
+      aaguid: [...YUBICO_AAGUIDS][0]!,
+      authenticatorAttachment: "cross-platform" as const,
+    }
+    expect(isNonDiscoverable({ ...key, backupEligible: false })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: UNMEASURED, ...synced })).toBe(true)
+    expect(isNonDiscoverable({ ...zeroId, ...synced, osFamily: "windows" })).toBe(true)
+    expect(isNonDiscoverable({ aaguid: GPM_AAGUID, authenticatorAttachment: "platform" })).toBe(
+      true,
+    )
   })
 })
 

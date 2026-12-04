@@ -5,7 +5,7 @@ import { EthAddress } from '@aztec-labs/foundation/eth-address';
 import type { Logger } from '@aztec-labs/foundation/log';
 
 import { PortalFactory as BridgePortalFactory } from '@oxide/end-to-end/dest/src/test_utils/portal/portal_factory.js';
-import { ProverSubsidyAbi, TestERC20Abi } from '@oxide/l1-contracts';
+import { TestERC20Abi } from '@oxide/l1-contracts';
 
 import { PlainWithdrawalSubsidyAbi, StablecoinWithdrawalSubsidyAbi } from '@obsidion/l1-contracts/artifacts.js';
 import { deployDepositSubsidy, defaultSweepGasCeilings } from '@obsidion/l1-contracts/deploy/deploy_deposit_subsidy.js';
@@ -24,7 +24,6 @@ export interface SubsidyPricing {
   refundSubsidyStartPriceWei?: bigint;
   maxSubsidyPerWithdrawal?: bigint;
   maxSubsidyPerRefund?: bigint;
-  subsidyPerProverClaim?: bigint;
 }
 
 /** Mirrors `IExecutor.Flow`. */
@@ -101,28 +100,6 @@ async function configureStablecoinWithdrawalSubsidy(
   await send(token.write.mint([subsidyAddress.toString(), budget]));
 }
 
-async function configureProverSubsidy(
-  l1Client: ExtendedViemWalletClient,
-  proverSubsidyAddress: EthAddress,
-  token: GetContractReturnType<typeof TestERC20Abi, ExtendedViemWalletClient>,
-  pricing: SubsidyPricing,
-  budget: bigint,
-  logger?: Logger,
-): Promise<void> {
-  const proverSubsidy = getContract({
-    address: proverSubsidyAddress.toString() as Hex,
-    abi: ProverSubsidyAbi,
-    client: l1Client,
-  });
-  const send = async (hash: Promise<Hex>): Promise<void> => {
-    await l1Client.waitForTransactionReceipt({ hash: await hash });
-  };
-
-  await send(proverSubsidy.write.setSubsidy([pricing.subsidyPerProverClaim ?? 0n]));
-  logger?.info(`Funding prover subsidy ${proverSubsidyAddress} with ${budget}`);
-  await send(token.write.mint([proverSubsidyAddress.toString(), budget]));
-}
-
 type BridgePortalOptions = NonNullable<Parameters<BridgePortalFactory['deployPortal']>[0]>;
 
 /** Deploys oxide's bridge portal, then the periphery that zk.money adds to it. */
@@ -144,8 +121,7 @@ export class PortalFactory {
 
   /**
    * Oxide's `deployPortal`, then the portal's DepositSubsidy, plain and stablecoin withdrawal executors with their
-   * subsidies, and OperationExecutor. With `subsidyPricing`, it prices and funds the withdrawal subsidies and the
-   * prover subsidy.
+   * subsidies, and OperationExecutor. With `subsidyPricing`, it prices and funds the withdrawal subsidies.
    */
   async deployPortal({
     subsidyPricing,
@@ -186,7 +162,7 @@ export class PortalFactory {
     const bridge = await this.bridges.deployPortal({ ...bridgeOptions, version: version && bridgeOf(version) });
     const { logger } = this.rollupSetup.context;
     const { l1Client } = this.rollupSetup.context.deployL1ContractsValues;
-    const { portal, token, proverSubsidyAddress } = bridge;
+    const { portal, token } = bridge;
     const owner = EthAddress.fromString(l1Client.account.address);
 
     const subsidyPriceFeed = priceFeed ?? this.rollupSetup.priceFeed;
@@ -242,7 +218,6 @@ export class PortalFactory {
         subsidyBudget,
         logger,
       );
-      await configureProverSubsidy(l1Client, proverSubsidyAddress, token, subsidyPricing, subsidyBudget, logger);
     }
 
     const portalInstance = withPeriphery(bridge, this.rollupSetup, {

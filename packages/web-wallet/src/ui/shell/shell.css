@@ -1569,10 +1569,6 @@
   background: rgba(var(--ink-rgb), 0.3);
 }
 /* A banner whose action is its own link, not the whole row. */
-.ww-shell .ww-banner--static {
-  cursor: default;
-}
-
 @media (max-width: 1180px) {
   .ww-content {
     padding: 32px 32px 64px;
@@ -3790,22 +3786,6 @@ dialog.ww-modal-overlay[data-closing] {
 .ww-deposit-sheet__head .ww-deposit__ask {
   align-self: center;
   text-align: center;
-}
-.zkm-btn-reset.ww-deposit__coin {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 8px;
-  text-align: left;
-}
-.ww-deposit__coin:hover,
-.ww-deposit__coin:focus-visible {
-  background: rgba(var(--ink-rgb), 0.06);
-}
-.ww-deposit__coin:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .ww-deposit__coin-name {
   display: flex;

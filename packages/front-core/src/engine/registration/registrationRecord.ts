@@ -1,5 +1,5 @@
 /**
- * The record behind deposit-gated tag registration (registration-fee.md: registration by deposit),
+ * The record behind deposit-gated tag registration,
  * one per registration SIPA. It is created before the deposit address shows and closed when the
  * Registry settles the name. It holds no bearer material: the NameClaim and the consent signature
  * are re-requestable or re-derivable, so it stays valid in plain storage.
@@ -31,6 +31,10 @@ export interface PendingRegistrationBackup {
   credentialId: Hex
   /** The wallet key sealed under the backup passkey's PRF output. */
   envelope: Hex
+  /** The backup's recovery pointer, sealed under its PRF output when it was made. */
+  pointer?: Hex
+  /** The authenticator stores nothing, so the tag's credential list names its id. */
+  nonDiscoverable?: true
 }
 
 export interface PendingRegistrationRecord {
@@ -47,6 +51,8 @@ export interface PendingRegistrationRecord {
   /** The passkey credential id (base64url) the install records as the r1 key's metadata — pinned so a
    *  resumed rebuild is identical. */
   credentialId?: string
+  /** The authenticator behind `credentialId` stores nothing, so the tag's credential list names it. */
+  nonDiscoverable?: true
   /** The backup passkey the install adds after the r1 key — pinned so a resumed rebuild is identical. */
   backup?: PendingRegistrationBackup
   /** Chain the session started on; a tick under a different chain no-ops. */
@@ -61,7 +67,10 @@ export interface PendingRegistrationRecord {
   beneficiary?: Hex
   /** The fee token the deposit must be paid in (`RegistrationController.FEE_TOKEN`). */
   depositToken: Hex
-  /** Whether the initial broadcast to relayers landed (the SIPA is discoverable). */
+  /**
+   * Whether the initial broadcast to relayers was sent: set once the node took it, before it lands.
+   * Whether it landed is the address's broadcast job in `sipaDeposits`.
+   */
   broadcast: boolean
   /** ms epoch a funding transfer at/above the floor was first seen at the SIPA. */
   fundedAt?: number

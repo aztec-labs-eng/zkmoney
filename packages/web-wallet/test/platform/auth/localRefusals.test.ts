@@ -2,11 +2,11 @@
 import { memoryBackend, openDatabase } from "@obsidion/front-core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  DeviceBoundPasskeyError,
-  LaptopPasskeyRefusedError,
-  NoPrfError,
-  PhoneRequiredError,
-  UnsupportedProviderError,
+  deviceBound,
+  laptopRefused,
+  noPrf,
+  phoneRequired,
+  providerUnsupported,
 } from "@obsidion/passkey-web"
 import {
   LOCAL_REFUSAL_LIMIT,
@@ -16,27 +16,23 @@ import {
 } from "../../../src/platform/auth/localRefusals"
 
 const unsupported = () =>
-  new UnsupportedProviderError("manager", { providerName: "Bitwarden", localManagers: ["gpm"] })
+  providerUnsupported("manager", { providerName: "Bitwarden", localManagers: ["gpm"] })
 
 describe("which refusals count", () => {
   it("counts what another manager's answer causes", () => {
     expect(countsAsLocalRefusal(unsupported())).toBe(true)
-    expect(countsAsLocalRefusal(new LaptopPasskeyRefusedError("unnamed", ["1password"]))).toBe(true)
-    expect(countsAsLocalRefusal(new LaptopPasskeyRefusedError("not-local", ["gpm"]))).toBe(true)
+    expect(countsAsLocalRefusal(laptopRefused("unnamed", ["1password"]))).toBe(true)
+    expect(countsAsLocalRefusal(laptopRefused("not-local", ["gpm"]))).toBe(true)
     // Apple Passwords withdrawn from the row is a manager the row does not admit.
-    expect(
-      countsAsLocalRefusal(
-        new LaptopPasskeyRefusedError("apple", ["1password"], { appleWithdrawn: true }),
-      ),
-    ).toBe(true)
+    expect(countsAsLocalRefusal(laptopRefused("apple-withdrawn", ["1password"]))).toBe(true)
   })
 
   it("counts neither 1Password's own failure nor what has its own card", () => {
-    expect(countsAsLocalRefusal(new NoPrfError({ manager: "1password" }))).toBe(false)
-    expect(countsAsLocalRefusal(new LaptopPasskeyRefusedError("apple", ["gpm"]))).toBe(false)
-    expect(countsAsLocalRefusal(new UnsupportedProviderError("security-key"))).toBe(false)
-    expect(countsAsLocalRefusal(new DeviceBoundPasskeyError())).toBe(false)
-    expect(countsAsLocalRefusal(new PhoneRequiredError())).toBe(false)
+    expect(countsAsLocalRefusal(noPrf({ manager: "1password" }))).toBe(false)
+    expect(countsAsLocalRefusal(laptopRefused("apple", ["gpm"]))).toBe(false)
+    expect(countsAsLocalRefusal(providerUnsupported("security-key"))).toBe(false)
+    expect(countsAsLocalRefusal(deviceBound())).toBe(false)
+    expect(countsAsLocalRefusal(phoneRequired())).toBe(false)
     expect(countsAsLocalRefusal(new DOMException("closed", "NotAllowedError"))).toBe(false)
   })
 })

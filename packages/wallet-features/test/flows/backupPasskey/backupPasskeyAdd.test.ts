@@ -6,14 +6,22 @@ import {
   memoryBackend,
   openDatabase,
   openMasterKey,
+  pubkeyToR1KeyArg,
+  recoverySecret,
+  sealMasterKey,
   type MemoryBackend,
 } from "@obsidion/front-core/headless"
+import {
+  backupPointerEntry,
+  decodeBackupPointer,
+  deriveMskFromPrfOutput,
+  openRecoveryPayload,
+  recoveryEntryFromHex,
+  RecoveryEntryKind,
+  recoveryKey,
+} from "@obsidion/sdk"
 import type { Address } from "viem"
 import { describe, expect, it } from "vitest"
-import {
-  BackupStepError,
-  LeftoverPasskeyError,
-} from "../../../src/flows/backupPasskey/backupFailure"
 import {
   startBackupAdd,
   type BackupAddDeps,
@@ -70,7 +78,8 @@ function makeAddDeps(
     passkey: { base64Url },
     store,
     upgradeUnfinished: () => opts.upgradeUnfinished ?? false,
-    ...(opts.seal ? { seal: opts.seal } : {}),
+    seal: opts.seal ?? sealMasterKey,
+    sealPointer: backupPointerEntry,
     now: () => ++now,
     attemptId: () => "attempt-1",
   }
@@ -99,14 +108,32 @@ describe("starting a backup add", () => {
     expect(outcomes).toEqual(["succeeded"])
   })
 
+  it("seals a recovery pointer to the envelope under the backup's sign-in candidate, kept across a reload", async () => {
+    const { deps, backend } = makeAddDeps()
+    const record = await startBackupAdd(deps)
+    const reloaded = await createBackupRotations({ db: openDatabase(backend) }).get(OWNER)
+    const pointer = recoveryEntryFromHex(reloaded!.backup.pointer!)
+    const key = await recoveryKey(
+      RecoveryEntryKind.BackupPointer,
+      recoverySecret(deriveMskFromPrfOutput(PRF)),
+    )
+    expect(pointer.tag.equals(key.tag)).toBe(true)
+    expect(decodeBackupPointer(openRecoveryPayload(key, pointer.payload)!)).toEqual({
+      account: OWNER,
+      envelope: `0x${record.backup.envelopeHex}`,
+      key: pubkeyToR1KeyArg(record.backup.pubkeyHex),
+    })
+  })
+
   it("refuses a second attempt while one is saved, and leaves the saved one as it is", async () => {
     const { deps, store } = makeAddDeps()
     const first = await startBackupAdd(deps)
     deps.attemptId = () => "attempt-2"
     const refused = await startBackupAdd(deps).catch((err: unknown) => err)
-    expect(refused).toBeInstanceOf(LeftoverPasskeyError)
-    expect((refused as Error).cause).toBeInstanceOf(BackupStepError)
-    expect(((refused as Error).cause as BackupStepError).code).toBe("pending")
+    expect(refused).toMatchObject({
+      code: "backupPasskey.passkeyLeftover",
+      cause: expect.objectContaining({ code: "backupPasskey.attemptPending" }),
+    })
     const kept = await store.get(OWNER)
     expect(kept?.attemptId).toBe("attempt-1")
     expect(kept?.backup.credentialId).toBe(first.backup.credentialId)
@@ -151,7 +178,9 @@ describe("starting a backup add", () => {
       abort.abort()
       return apply(ops)
     }
-    await expect(startBackupAdd(deps, abort.signal)).rejects.toBeInstanceOf(LeftoverPasskeyError)
+    await expect(startBackupAdd(deps, abort.signal)).rejects.toMatchObject({
+      code: "backupPasskey.passkeyLeftover",
+    })
     backend.apply = apply
     expect(await store.get(OWNER)).toBeNull()
     expect(outcomes).toEqual(["failed"])
@@ -181,19 +210,24 @@ describe("starting a backup add", () => {
       },
     })
     const failed = await startBackupAdd(deps).catch((err: unknown) => err)
-    expect(failed).toBeInstanceOf(LeftoverPasskeyError)
-    expect((failed as Error).cause).toBe(broke)
-    await expect(startBackupAdd(deps)).rejects.toMatchObject({ name: "LeftoverPasskeyError" })
+    expect(failed).toMatchObject({ code: "backupPasskey.passkeyLeftover", cause: broke })
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      code: "backupPasskey.passkeyLeftover",
+    })
     expect(handed[0].prfOutput.every((b) => b === 0)).toBe(true)
     expect(await store.get(OWNER)).toBeNull()
   })
 
   it("zeroes the PRF output when the master key cannot be read", async () => {
     const { deps, store, handed } = makeAddDeps()
+    const locked = new Error("locked")
     deps.masterKey = () => {
-      throw new Error("locked")
+      throw locked
     }
-    await expect(startBackupAdd(deps)).rejects.toThrow("locked")
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      code: "backupPasskey.passkeyLeftover",
+      cause: locked,
+    })
     expect(handed[0].prfOutput.every((b) => b === 0)).toBe(true)
     expect(await store.get(OWNER)).toBeNull()
   })
@@ -202,7 +236,9 @@ describe("starting a backup add", () => {
     const { deps, store, backend, outcomes } = makeAddDeps()
     await store.ready
     backend.failing.commits = true
-    await expect(startBackupAdd(deps)).rejects.toBeInstanceOf(LeftoverPasskeyError)
+    await expect(startBackupAdd(deps)).rejects.toMatchObject({
+      code: "backupPasskey.passkeyLeftover",
+    })
     backend.failing.commits = false
     expect(await store.get(OWNER)).toBeNull()
     expect(outcomes).toEqual(["failed"])
