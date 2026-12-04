@@ -1,4 +1,6 @@
 import home from "../../assets/phone/home.svg"
+// Proposed, for design review: drawn for the Card section, not exported from Figma.
+import credit_card from "../../assets/phone/credit-card.svg"
 import person from "../../assets/phone/person.svg"
 import coins from "../../assets/phone/coins.svg"
 import arrow_down from "../../assets/phone/arrow-down.svg"
@@ -48,6 +50,7 @@ const sources = {
   "flashlight": flashlight,
   "earn": earn,
   "payments-arrows": payments_arrows,
+  "credit-card": credit_card,
 } as const
 
 export type PhoneIconName = keyof typeof sources

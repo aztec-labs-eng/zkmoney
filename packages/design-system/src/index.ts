@@ -166,3 +166,10 @@ export {
   type ProtectionCardProps,
   type ProtectionLevel,
 } from "./components/ProtectionCard"
+export { CardArt, type CardArtProps } from "./components/CardArt"
+export {
+  CardTransactionTable,
+  type CardTransactionTableGroup,
+  type CardTransactionTableProps,
+  type CardTransactionTableRow,
+} from "./components/CardTransactionTable"

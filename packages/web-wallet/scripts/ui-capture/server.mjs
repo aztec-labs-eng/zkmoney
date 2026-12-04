@@ -55,6 +55,8 @@ export async function startCaptureServer(port, { warm = false } = {}) {
     // The flat `/profiles/<id>.json` shape, so the wallet reads the features document beside it.
     VITE_CONFIG_PROFILE_URL: `${origin}/__ui-capture/profiles/${profile.profileId}.json`,
     VITE_CONFIG_EXPECTED_PROFILE_ID: profile.profileId,
+    // The Card section shows only where a page has card ports, which only `?demo=card` gives.
+    VITE_CARD_ENABLED: "true",
   })
   const server = await createServer({
     root: walletDir,
