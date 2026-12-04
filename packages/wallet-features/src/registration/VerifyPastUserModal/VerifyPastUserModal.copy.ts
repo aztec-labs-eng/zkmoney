@@ -12,7 +12,7 @@ export default {
     choose: "Choose my tag",
     keepRandom: "Keep a random tag instead",
   },
-  // Proposed: a signed-in past user whose address earned a paylink after its tag waiver was spent.
+  // A check that earned only a paylink: its tag waiver was spent before, or its tag is held already.
   linked: {
     title: "Welcome back",
     body: "Your $10 is ready to claim.",
@@ -32,10 +32,12 @@ export default {
     button: "Checking…",
   },
   title: "Verify your old wallet",
-  // Proposed, from the offer's spec: what verifying stores, and until when.
   privacy:
     "You can verify with any wallet you deposited from or withdrew to. We keep that address with your zk.money account until the offer ends, so each wallet claims once, and then delete it.",
   lede: "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money. You can choose your own tag for free.",
+  // An account with its tag already earns only the paylink.
+  ledeRegistered:
+    "Sign a message with an Ethereum wallet you deposited from or withdrew to on zk.money to claim your $10.",
   connect: {
     use: "Use {address}",
     title: "Connect the wallet you used",
