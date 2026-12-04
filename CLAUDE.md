@@ -6,12 +6,11 @@ The wallet trusts what [trust assumptions](./docs/conventions/trust-assumptions.
 
 ## Workflow
 
-Implement a change however you like. Linear issues and PRs follow one shape, and CI checks the PR:
+Implement a change however you like. CI and a hook check what leaves your machine, and a repo skill meets each check:
 
-- **Linear.** Each PR implements one sub-issue, and the sub-issue's parent is the umbrella issue. The `linear-issues` skill writes them. `plan-task` is an optional planning partner that calls it once the plan is agreed.
-- **PR.** `create-pr` opens every PR as a draft, stacked with its siblings' PRs, and adds the `ci-draft` label. The engineer's request to open the PR covers the draft and the label. `finish-pr` takes the PR to Greptile 5/5.
-
-Write prose with `writing-well`, and draw diagrams with `excalidraw-skill`.
+- **Linear.** The PR title names one sub-issue that no other PR names. The sub-issue has an umbrella issue as its parent and a diagram in its body. `linear-issues` writes them.
+- **PR.** A draft on `main` or in the `gh stack` of its siblings' PRs, with a human assignee and at most 800 changed lines unless labeled `large-pr`. The title is `type(scope): subject (ZKM-n)`. The body has Motivation, Approach and Changes, a diagram, and at most 400 words. `create-pr` opens it and adds the `ci-draft` label, and the engineer's request to open the PR covers both.
+- **Greptile.** A PR merges at Greptile 5/5 with no open thread. `finish-pr` takes it there.
 
 Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md).
 
