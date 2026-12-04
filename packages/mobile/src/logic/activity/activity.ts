@@ -1,4 +1,4 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
@@ -211,4 +211,63 @@ export function expiryLabel(untilSec: number | undefined, nowMs: number): string
   const days = Math.ceil((untilSec - nowMs / 1000) / 86_400)
   if (days <= 0) return copy.expiry.expired
   return fill(days === 1 ? copy.expiry.day : copy.expiry.days, { days: String(days) })
+}
+
+/**
+ * How long before Wallet started watching a transfer's block may be dated and still count as money
+ * arriving: a block carries its slot's start time, and the phone's clock may differ from the chain's.
+ */
+export const ARRIVAL_SLACK_MS = 120_000
+
+/**
+ * Money received while Wallet shows. `seen` holds the incoming transfers the page listed, by their
+ * transaction, from its first complete read on, so what that read lists plays nothing. `batches`
+ * counts the reads that listed new ones: each batch plays once.
+ */
+export interface Arrivals {
+  seen?: ReadonlySet<string>
+  batches: number
+}
+
+/**
+ * Tells, for each app state the phone reports from `current` on, whether the app just came back from
+ * the background, so Wallet watches from then. iOS can come back through inactive, and an inactive
+ * spell with no background, such as a Face ID prompt or Control Center, is no return.
+ */
+export function returnsFromBackground(current: string | null | undefined) {
+  let away = current === "background"
+  return (state: string) => {
+    if (state === "background") away = true
+    if (state !== "active" || !away) return false
+    away = false
+    return true
+  }
+}
+
+/**
+ * The arrivals once the page lists `activity`, for a Wallet that started watching at `since`: its
+ * launch, or the app's last return to the front. A transfer whose block is older than that arrived
+ * while nobody looked, such as one the first scan after a launch files, so it plays nothing. A read
+ * that is not complete, such as a scan rebuilding history, plays nothing either, and the next
+ * complete read starts over. Returns `arrivals` itself when nothing changed.
+ */
+export function arrivalsAfter(
+  arrivals: Arrivals,
+  activity: EngineActivity | undefined,
+  since: number,
+): Arrivals {
+  if (!activity?.complete) return arrivals.seen ? { batches: arrivals.batches } : arrivals
+  const received = activity.items.flatMap((item) =>
+    item.kind === "transfer" && item.direction === "in" && item.state === "success"
+      ? [{ key: item.tx?.hash ?? item.id, ts: item.ts }]
+      : [],
+  )
+  const { seen, batches } = arrivals
+  if (!seen) return { seen: new Set(received.map(({ key }) => key)), batches }
+  const fresh = received.filter(({ key }) => !seen.has(key))
+  if (!fresh.length) return arrivals
+  return {
+    seen: new Set([...seen, ...fresh.map(({ key }) => key)]),
+    batches: fresh.some(({ ts }) => ts >= since - ARRIVAL_SLACK_MS) ? batches + 1 : batches,
+  }
 }

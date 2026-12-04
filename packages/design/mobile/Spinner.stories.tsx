@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-native"
-import { GradientSpinner, RingSpinner } from "./Spinner"
+import { GradientRing, GradientSpinner, RingSpinner } from "./Spinner"
 import { size } from "./tokens"
 
 const meta = {
@@ -15,3 +15,5 @@ export const Gradient: Story = {}
 export const GradientLarge: Story = { args: { size: size.avatar } }
 
 export const Ring: Story = { render: () => <RingSpinner /> }
+
+export const GradientRingTwoThirds: Story = { render: () => <GradientRing progress={2 / 3} /> }
