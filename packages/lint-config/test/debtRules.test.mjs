@@ -553,6 +553,8 @@ test("a listener set or a hand-written subscribe outside the Store primitive is 
     "export const s = { get: () => 1, subscribe: (listener: () => void) => () => listener() }\n",
     "export class S { subscribe(listener: () => void) { return () => listener() } }\n",
     "export class S { subscribe = (listener: () => void) => () => listener() }\n",
+    "export const s = () => { const subscribe = (listener: () => void) => () => listener(); return { get: () => 1, subscribe } }\n",
+    "export const s = () => { function subscribe(listener: () => void) { return () => listener() } return { subscribe } }\n",
   ])
     assert.equal(await listeners("src/probe.ts", code), 1, code)
   // Only the primitive's own files are exempt, not the whole Store folder.
@@ -570,6 +572,7 @@ test("the Store and Query primitives, a set of values and a subscribe that takes
     "export const forward = (f: (...a: unknown[]) => void) => ({ subscribe: (...args: unknown[]) => f(...args) })\n",
     "export const read = (s: { subscribe(l: () => void): () => void }) => s.subscribe(() => {})\n",
     "export class S { declare subscribe: (l: () => void) => () => void }\n",
+    "export const wrap = (subscribe: (l: () => void) => () => void) => ({ subscribe })\n",
   ])
     assert.equal(await listeners("src/probe.ts", code), 0, code)
 })

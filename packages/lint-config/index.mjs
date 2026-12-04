@@ -561,6 +561,14 @@ const local = {
           return parent.left.type === "MemberExpression" ? memberKey(parent.left) : parent.left.name
         }
         const report = (node) => context.report({ node, messageId: "listeners" })
+        // The function a `subscribe` member names, when this file defines it: `return { get, subscribe }`.
+        const localFunction = (id) => {
+          let scope = context.sourceCode.getScope(id)
+          while (scope && !scope.set.has(id.name)) scope = scope.upper
+          const def = scope?.set.get(id.name).defs[0]
+          if (def?.type === "FunctionName") return def.node
+          return def?.type === "Variable" ? def.node.init : undefined
+        }
         return {
           NewExpression(node) {
             if (node.callee.type !== "Identifier" || node.callee.name !== "Set") return
@@ -573,8 +581,8 @@ const local = {
               report(node)
           },
           ":matches(Property, MethodDefinition, PropertyDefinition)[key.name='subscribe']"(node) {
-            const fn = node.value
-            if (!/^(ArrowFunctionExpression|FunctionExpression)$/.test(fn?.type ?? "")) return
+            const fn = node.value?.type === "Identifier" ? localFunction(node.value) : node.value
+            if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(fn?.type ?? "")) return
             if (fn.params.length === 1 && fn.params[0].type === "Identifier") report(node)
           },
         }
