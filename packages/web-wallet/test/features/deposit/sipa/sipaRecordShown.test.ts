@@ -1,10 +1,9 @@
 // @vitest-environment node
 /** Settings recovery's search for a pasted address of this account, over a fake L1 and L2. */
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { decodeFunctionData, encodeFunctionResult, erc20Abi, type Address, type Hex } from "viem"
+import type { Address } from "viem"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
-import { DepositSIPAFactoryAbi } from "@obsidion/l1-contracts/artifacts.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   createResolverWindow,
@@ -22,6 +21,7 @@ import {
 } from "@obsidion/front-core"
 import { selfSipaNonce } from "@obsidion/sdk"
 import { testPageChain } from "../../../support/pageChain"
+import { fakeSipaFactoryL1 } from "../../../support/sipaFactoryL1"
 import { createSipaAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
 import { defaultConfig } from "../../../support/page"
 import { testChain } from "../../../support/query"
@@ -52,34 +52,6 @@ const KEYS = {
   recoveryAccount: RECOVERY,
 } as unknown as SipaKeys
 
-/** An L1 whose factory predicts `predicted` for every SIPA. */
-function fakeL1(predicted: Address) {
-  const answer = ({ to, data }: { to: Address; data: Hex }): Hex => {
-    if (to.toLowerCase() === FACTORY) {
-      const { functionName } = decodeFunctionData({ abi: DepositSIPAFactoryAbi, data })
-      const result = functionName === "IMPLEMENTATION" ? IMPLEMENTATION : predicted
-      return encodeFunctionResult({ abi: DepositSIPAFactoryAbi, functionName, result } as never)
-    }
-    const { functionName } = decodeFunctionData({ abi: erc20Abi, data })
-    const result = functionName === "symbol" ? "DAI" : 18
-    return encodeFunctionResult({ abi: erc20Abi, functionName, result } as never)
-  }
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init: { body: string }) => {
-      const body = JSON.parse(init.body) as
-        | { id: number; params: [{ to: Address; data: Hex }] }
-        | { id: number; params: [{ to: Address; data: Hex }] }[]
-      const reply = (r: { id: number; params: [{ to: Address; data: Hex }] }) => ({
-        jsonrpc: "2.0",
-        id: r.id,
-        result: answer(r.params[0]),
-      })
-      return new Response(JSON.stringify(Array.isArray(body) ? body.map(reply) : reply(body)))
-    }),
-  )
-}
-
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -91,7 +63,7 @@ describe("recordShown", () => {
     const shown = (
       await createResolverWindow(SELF_SLOTS)(windowKeys(KEYS), [deployment], [], CHAIN_DAY * DAY_MS)
     ).find((c) => c.day === CHAIN_DAY && c.nonce === selfSipaNonce(0))!
-    fakeL1(shown.sipaAddress)
+    fakeSipaFactoryL1([FACTORY], IMPLEMENTATION, shown.sipaAddress)
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(CHAIN_DAY * DAY_MS - 60_000)
     const timestamp = BigInt((CHAIN_DAY * DAY_MS + 60_000) / 1000)

@@ -25,7 +25,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
-import type { SipaAddresses } from "./sipaAddresses"
+import type { MainRailAddresses } from "./sipaAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -80,7 +80,7 @@ export interface DepositScreenDeps {
   identity: ReadonlyStore<IdentityView>
   registrations: RegistrationReads
   /** The account's address source. */
-  sipaAddresses: Pick<SipaAddresses, "depositAddress"> | null
+  sipaAddresses: MainRailAddresses | null
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** The page's proofs: the pool is not read while a user flow runs. */

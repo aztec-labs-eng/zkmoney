@@ -222,6 +222,19 @@ export const getZkPassportRegistryArtifact = (): Promise<ContractArtifact> => {
   return _cachedZkPassportRegistryArtifact
 }
 
+/**
+ * Loads Oxide's pinned DepositAuth artifact, which sends a verified SIPA's authorization. Cached
+ * once per process. Oxide deploys it, at its verified bridge's `verification.depositAuth`.
+ */
+let _cachedDepositAuthArtifact: Promise<ContractArtifact> | null = null
+
+export const getDepositAuthArtifact = (): Promise<ContractArtifact> => {
+  _cachedDepositAuthArtifact ??= import("../artifacts/lazy/deposit_auth_contract.js").then((m) =>
+    loadContractArtifact(m.default as unknown as NoirCompiledContract),
+  )
+  return _cachedDepositAuthArtifact
+}
+
 /** Loads the pinned name-notification test contract artifact, for the app e2e suites. Cached once per process. */
 let _cachedNameNotificationTestArtifact: Promise<ContractArtifact> | null = null
 

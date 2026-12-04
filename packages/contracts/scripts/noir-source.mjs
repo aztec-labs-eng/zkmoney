@@ -18,6 +18,7 @@ const SEARCH_ROOTS = [
   "packages/contracts/circuits",
   "vendor/oxide/noir-projects/oxide_token_contract",
   "vendor/oxide/noir-projects/zkpassport_credentials_contract",
+  "vendor/oxide/noir-projects/deposit_auth_contract",
 ]
 // ...and the paths its find(1) prunes.
 const EXCLUDE_PARTS = ["/node_modules/", "/libs/", "/lib/", "/.git/"]

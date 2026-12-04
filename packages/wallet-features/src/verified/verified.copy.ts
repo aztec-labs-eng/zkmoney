@@ -6,4 +6,6 @@ export default {
   },
   /** The `issue` Operation's line, after its verb ("Verifying"). */
   summary: "your ID",
+  // Proposed: the line of each background step that makes a verified deposit address ready.
+  address: "Verified deposit address",
 } as const

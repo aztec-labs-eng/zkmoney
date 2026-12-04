@@ -13,8 +13,8 @@ import {
 import { failureCode } from "../../failureCode"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
-import type { SipaAddresses } from "./sipaAddresses"
-import type { ShownAddress } from "../../sipa/depositTarget"
+import type { MainRailAddresses } from "./sipaAddresses"
+import type { DepositAddress, ShownAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
 /** Shown, unfunded addresses still publishing above which the screen waits instead of deriving. */
@@ -38,7 +38,7 @@ export interface HandOutSource {
   handle?: string
   account?: string
   /** Unset while no hand-out may run. */
-  addresses?: Pick<SipaAddresses, "depositAddress">
+  addresses?: MainRailAddresses
 }
 
 /**
@@ -67,7 +67,7 @@ export function openDepositHandOutFlow(
     })
   }
 
-  const run = async (derive: () => ReturnType<SipaAddresses["depositAddress"]>, limit: number) => {
+  const run = async (derive: () => Promise<DepositAddress>, limit: number) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
     const quiet = limit === 0
     const elapsed = lapTimer(now)

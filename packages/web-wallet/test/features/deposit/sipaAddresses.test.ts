@@ -12,6 +12,7 @@ import {
   openDatabase,
   type SipaBroadcast,
   type SipaDeposit,
+  type VerifiedAuthorization,
 } from "@obsidion/front-core"
 import {
   createSipaAddresses,
@@ -28,7 +29,13 @@ const TUPLE = {
   forwardingTable: "0x00000000000000000000000000000000000000fb",
 } as OxideEnvTuple
 
-const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
+const VERIFIED_SET = {
+  rollupVersion: "7",
+  portal: "0x00000000000000000000000000000000000000a9",
+  forwardingTable: "0x00000000000000000000000000000000000000f9",
+} as OxideEnvTuple
+
+const record = (address: string, broadcast?: SipaBroadcast): SipaDeposit => ({
   sipaAddress: address as Address,
   recipientL2Address: ACCOUNT,
   messageSecret: "0x1",
@@ -45,8 +52,25 @@ const record = (address: string, broadcast: SipaBroadcast): SipaDeposit => ({
     nonce: 1,
     deployment: sipaPoolDeployment(TUPLE),
   },
-  broadcast,
+  ...(broadcast && { broadcast }),
 })
+
+/** A verified pool address at its step: `ready` once a broadcast of its authorization landed. */
+const verified = (address: string, step: "publishing" | "ready"): SipaDeposit => {
+  const authorization: VerifiedAuthorization = {
+    operationId: `authorize_${address}`,
+    deadline: Math.floor(Date.now() / 1000) + 86_400,
+    maxAmount: "1000",
+    authorized: true,
+    log: { operationId: `log_${address}`, ...(step === "ready" && { landed: true as const }) },
+  }
+  const { slot } = record(address)
+  return {
+    ...record(address),
+    slot: { ...slot!, deployment: sipaPoolDeployment(VERIFIED_SET) },
+    verified: { authorizations: [authorization] },
+  }
+}
 
 const pooled = (address: string, state: SipaBroadcast["state"]) =>
   record(address, { kind: "pool", source: { type: "slot" }, state, createdAt: 1, failures: 0 })
@@ -95,6 +119,7 @@ async function addressesOver(records: SipaDeposit[], tuple: OxideEnvTuple = TUPL
     railPending: memoryStore({ status: "pending", refreshing: false } as const).readonly,
     wakeBroadcasts: () => {},
     wake,
+    verified: { set: async () => VERIFIED_SET, authorizable: async () => true, wake: () => {} },
   })
   return { addresses, getBlock, wake }
 }
@@ -141,6 +166,22 @@ describe("depositAddress", () => {
     await expect(addresses.depositAddress("alice", { publishingLimit: 2 })).rejects.toMatchObject({
       code: "deposit.addressesPublishing",
     })
+    expect(getBlock).not.toHaveBeenCalled()
+  })
+
+  it("hands out on the verified rail only an address that takes deposits, and only once", async () => {
+    const ready = "0x00000000000000000000000000000000000000e1"
+    const { addresses, getBlock } = await addressesOver([
+      verified("0x00000000000000000000000000000000000000e2", "publishing"),
+      pooled("0x00000000000000000000000000000000000000e3", "landed"),
+      verified(ready, "ready"),
+    ])
+
+    const handed = await addresses.depositAddress("alice", { rail: "verified" })
+
+    expect(handed).toMatchObject({ name: "alice", source: "pool" })
+    expect(handed?.address.toLowerCase()).toBe(ready)
+    expect(await addresses.depositAddress("alice", { rail: "verified" })).toBeNull()
     expect(getBlock).not.toHaveBeenCalled()
   })
 
