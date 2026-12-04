@@ -1,5 +1,5 @@
 import type { ErrorCode } from "@obsidion/core/errors"
-import type { ReadonlyStore, VerifiedLine } from "@obsidion/front-core/headless"
+import type { ReadonlyStore } from "@obsidion/front-core/headless"
 
 /** What the phone has done with the request since it scanned the code. */
 export type PhoneStage =
@@ -52,10 +52,4 @@ export interface VerifyFlow {
   start(signal: AbortSignal): void
   /** Opens a new request after a failure. */
   retry(): void
-}
-
-declare module "@obsidion/front-core/headless" {
-  interface SessionParts {
-    verifiedLine: ReadonlyStore<VerifiedLine | null>
-  }
 }
