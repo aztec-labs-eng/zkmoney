@@ -41,6 +41,10 @@ packages:
   - packages/resolver-lib
   - packages/resolver-proof
   - packages/migration-lib
+  # The browser package of the card repository (submodule vendor/zkmoney-card, `update = none`). Only its dist/ is
+  # exported, and `pnpm build:card` builds it with the card toolchain. Without the checkout the directory is empty, so
+  # pnpm finds no package here; pnpm-lock.yaml keeps the importer, so `pnpm install --frozen-lockfile` passes either way.
+  - vendor/zkmoney-card/packages/wallet
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
   # to avoid duplicate @aztec/* installs. Eight packages are included:
   #   - oxide-lib-tee: shared protocol primitives for the enclave and client.

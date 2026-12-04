@@ -640,53 +640,19 @@ fi
 # The card services of vendor/zkmoney-card run on this network, with its oxide token and its mock enclave
 # (vendor/zkmoney-card/design-notes/wallet-integration.md, "Sandbox"). They use the toolchain of that repository
 # (corepack pnpm 12, Node type stripping) and never join this workspace. One process runs all of them, so the ports
-# CARD_PORTS (lib.sh) stop them. The build runs again only when the commit, the oxide pin or the lockfile of the
-# checkout changes. SANDBOX_CARD_DIR names another checkout, for work on a branch of that repository.
+# CARD_PORTS (lib.sh) stop them. card-build.sh (also `pnpm build:card`) builds the checkout. SANDBOX_CARD_DIR names
+# another checkout, for work on a branch of that repository.
 CARD_DIR="${SANDBOX_CARD_DIR:-$REPO_ROOT/vendor/zkmoney-card}"
 CARD_HEALTH="http://127.0.0.1:5110/health"
 CARD_JSON="$LOG_DIR/card-sandbox.json"
-# Fails when the checkout at $1 is not at the commit $2 that its parent pins.
-card_pinned() {
-  local head
-  head=$(git -C "$1" rev-parse HEAD) || return 1
-  [ "$head" = "$2" ] || { echo "$1 is at $head, not at its pin $2"; return 1; }
-}
-# Each step returns its failure itself: the caller runs this function in an `||` list, where errexit is off.
-card_build() {
-  local pin oxide_pin stamp="$CARD_DIR/target/wallet-sandbox.stamp" card_head oxide_head lock key
-  if [ -z "${SANDBOX_CARD_DIR:-}" ]; then
-    # .gitmodules says `update = none`, so a plain submodule update skips this private repository.
-    git -C "$REPO_ROOT" -c submodule.vendor/zkmoney-card.update=checkout \
-      submodule update --init vendor/zkmoney-card || return 1
-    pin=$(git -C "$REPO_ROOT" rev-parse HEAD:vendor/zkmoney-card) || return 1
-    card_pinned "$CARD_DIR" "$pin" || return 1
-  fi
-  git -C "$CARD_DIR" submodule update --init vendor/oxide || return 1
-  oxide_pin=$(git -C "$CARD_DIR" rev-parse HEAD:vendor/oxide) || return 1
-  card_pinned "$CARD_DIR/vendor/oxide" "$oxide_pin" || return 1
-  # The stamp names what is checked out: the card commit, the oxide commit and the lockfile.
-  card_head=$(git -C "$CARD_DIR" rev-parse HEAD) || return 1
-  oxide_head=$(git -C "$CARD_DIR/vendor/oxide" rev-parse HEAD) || return 1
-  lock=$(cksum < "$CARD_DIR/pnpm-lock.yaml") || return 1
-  key="$card_head $oxide_head $lock"
-  if [ "$(cat "$stamp" 2>/dev/null)" = "$key" ]; then echo "card build is current"; return 0; fi
-  rm -f "$stamp"
-  # The pool build prefers aztec-forge, and the contract build needs the aztec of the pinned SDK.
-  (
-    cd "$CARD_DIR" || exit 1
-    export PATH="$AZTEC_BIN_DIR:$PATH"
-    corepack pnpm install --frozen-lockfile || exit 1
-    corepack pnpm build-pool || exit 1
-    corepack pnpm --dir e2e compile || exit 1
-  ) || return 1
-  mkdir -p "$CARD_DIR/target" || return 1
-  echo "$key" > "$stamp"
-}
-# True when a card process answers and its registry is on this chain. After a redeploy of the chain, the registry
-# of an older process is gone.
+# The card commit that the running card process started from.
+CARD_COMMIT="$LOG_DIR/card-sandbox.commit"
+# True when a card process answers, it runs the commit of the checkout, and its registry is on this chain. After a
+# redeploy of the chain, the registry of an older process is gone.
 card_current() {
   local registry found
   [ "$CHAIN_DEPLOYED" = 0 ] || return 1
+  [ "$(cat "$CARD_COMMIT" 2>/dev/null)" = "$(git -C "$CARD_DIR" rev-parse HEAD 2>/dev/null)" ] || return 1
   curl -sf -m 3 "$CARD_HEALTH" > /dev/null 2>&1 || return 1
   registry=$(node -p "require('$CARD_JSON').addresses.registry" 2>/dev/null) || return 1
   found=$(curl -sf -m 5 -X POST "$AZTEC_NODE_URL" -H 'Content-Type: application/json' \
@@ -698,7 +664,7 @@ card_stop() {
   local pids
   pids=$(listeners_on 5110)
   [ -n "$pids" ] || return 0
-  say "stopping the card services of an older chain (pid $pids)"
+  say "stopping the card services of an older chain or commit (pid $pids)"
   echo "$pids" | xargs kill 2>/dev/null || true
   for _ in $(seq 1 60); do
     echo "$pids" | xargs kill -0 2>/dev/null || break
@@ -713,8 +679,9 @@ if [ "${SANDBOX_CARD:-0}" = "1" ]; then
   else
     card_stop
     say "building the card services of $CARD_DIR (idempotent)"
-    card_build > "$LOG_DIR/card-build.log" 2>&1 || { echo "card build failed (see $LOG_DIR/card-build.log)"; exit 1; }
+    "$HERE/card-build.sh" > "$LOG_DIR/card-build.log" 2>&1 || { echo "card build failed (see $LOG_DIR/card-build.log)"; exit 1; }
     say "starting the card services (registry, signer, services; 1-3 min)"
+    git -C "$CARD_DIR" rev-parse HEAD > "$CARD_COMMIT"
     (cd "$CARD_DIR" && {
       "${DETACH[@]}" node e2e/sandbox/start.ts --manifest "$MANIFEST" --out "$CARD_JSON" \
         > "$LOG_DIR/card-sandbox.log" 2>&1 &
