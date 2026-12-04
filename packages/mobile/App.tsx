@@ -1,11 +1,17 @@
+import Constants from "expo-constants"
 import { StatusBar } from "expo-status-bar"
-import { useState } from "react"
-import { Appearance, AppState } from "react-native"
+import { useState, useSyncExternalStore } from "react"
+import { Appearance, AppState, Linking, Platform } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
 import WalletLinks from "./modules/wallet-engine/links"
 import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/appearance"
+import {
+  createAppUpdate,
+  installedVersion,
+  type AppUpdateConfig,
+} from "./src/logic/appUpdate/appUpdate"
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
@@ -26,6 +32,7 @@ import {
 } from "./src/logic/payment/workPace"
 import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
+import { UpdateScreen } from "./src/views/UpdateScreen/UpdateScreen"
 
 // One per app: the native module holds the one web view the wallet runs in.
 const engine = createEngineClient(WalletEngine)
@@ -114,6 +121,25 @@ function show({ theme, background }: AppearanceChoice) {
 const appearance = createAppearance(WalletEngine, show)
 const app = WalletEngine.appVersion()
 
+// The oldest build zkmoney-api lets run, asked at launch without holding the first screen, and again
+// on each return to the foreground (src/logic/appUpdate/appUpdate.ts). Anything short of a clear
+// answer blocks nothing. `app.config.ts` names the build's own tier and store pages.
+const updateConfig = (Constants.expoConfig?.extra as { appUpdate?: AppUpdateConfig } | undefined)
+  ?.appUpdate
+const platform = Platform.OS === "android" ? "android" : "ios"
+const appUpdate = createAppUpdate({
+  url: updateConfig?.minimumVersionUrl,
+  platform,
+  installed: installedVersion(app),
+  fetch: (url, init) => fetch(url, init),
+  now: Date.now,
+})
+void appUpdate.check()
+AppState.addEventListener("change", (next) => {
+  if (next === "active") void appUpdate.check()
+})
+const store = updateConfig?.stores[platform]
+
 // The recorded answer holds its account's keys. Reading it inside this `__DEV__` test is what
 // keeps its text out of a release bundle.
 const recorded = __DEV__ ? process.env.EXPO_PUBLIC_TEST_PASSKEY : undefined
@@ -125,35 +151,45 @@ function App() {
   const [demo, setDemo] = useState<DemoSession>()
   /** Back from the demo, the way in waits for a tap before it asks the remembered account's passkey. */
   const [left, setLeft] = useState(false)
+  /** The build is older than the minimum: the Update screen stands in for everything until it isn't. */
+  const mustUpdate = useSyncExternalStore(appUpdate.subscribe, appUpdate.get)
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <Root
-        // Each switch starts Root afresh, on the demo or on the wallet page.
-        key={demo ? "demo" : "wallet"}
-        engine={demo?.engine ?? engine}
-        links={links}
-        openedLinks={openedLinks}
-        sends={demo?.sends ?? sends}
-        appearance={demo?.appearance ?? appearance}
-        app={app}
-        testPasskey={testPasskey}
-        askEarly={!left}
-        showingWork={showingWork}
-        paymentProgress={paymentProgress}
-        demo={{
-          open: () => {
-            // The demo serves no link: one the phone opens the app with waits for the wallet.
-            openedLinks.hold(true)
-            setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
-          },
-          leave: () => {
-            show(appearance.get())
-            setDemo(undefined)
-            setLeft(true)
-            openedLinks.hold(false)
-          },
-        }}
-      />
+      {mustUpdate ? (
+        <UpdateScreen
+          onUpdate={() => {
+            if (store) Linking.openURL(store).catch(() => {})
+          }}
+        />
+      ) : (
+        <Root
+          // Each switch starts Root afresh, on the demo or on the wallet page.
+          key={demo ? "demo" : "wallet"}
+          engine={demo?.engine ?? engine}
+          links={links}
+          openedLinks={openedLinks}
+          sends={demo?.sends ?? sends}
+          appearance={demo?.appearance ?? appearance}
+          app={app}
+          testPasskey={testPasskey}
+          askEarly={!left}
+          showingWork={showingWork}
+          paymentProgress={paymentProgress}
+          demo={{
+            open: () => {
+              // The demo serves no link: one the phone opens the app with waits for the wallet.
+              openedLinks.hold(true)
+              setDemo(startDemo(appearance.get(), show, undefined, engine.unlockMethod))
+            },
+            leave: () => {
+              show(appearance.get())
+              setDemo(undefined)
+              setLeft(true)
+              openedLinks.hold(false)
+            },
+          }}
+        />
+      )}
       <StatusBar style="auto" />
     </SafeAreaProvider>
   )
