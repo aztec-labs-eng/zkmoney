@@ -1,16 +1,21 @@
 /**
- * Makes the account's pooled verified deposit addresses ready ahead of need: each one's
- * authorization, then the sweep broadcast of each witness L1 holds for it. Every step is a
- * background Operation of its own, and is saved on the record in the write that saves the
- * Operation's hash, so a page that stops at any await resumes at the next step and sends no step
- * twice.
+ * Keeps the account's verified deposit addresses authorized where they need it: the ones
+ * `selectVerifiedKept` names ahead of their deadline, and any other once it holds a balance no live
+ * authorization admits. Each authorization is followed by the sweep broadcast of each witness L1
+ * holds for it. Every step is a background Operation of its own, and is saved on the record in the
+ * write that saves the Operation's hash, so a page that stops at any await resumes at the next step
+ * and sends no step twice.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
 import { TxHash } from "@aztec-labs/aztec.js/tx"
+import { parseUnits } from "viem"
 import type { VerifiedRoutes } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
+  isAwaitingSweep,
   loadRecords,
+  sipaRecordTable,
   task,
   verifiedSipaSet,
   WalletError,
@@ -29,6 +34,7 @@ import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/s
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import copy from "../../deposit/verifiedAddresses.copy"
+import { REAUTHORIZE_SECONDS } from "../../verified/credential"
 import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
@@ -84,19 +90,82 @@ type OperationState = OperationRecord["state"] | undefined
 /** A step that can no longer land: its Operation failed, or is gone. */
 const ended = (state: OperationState) => state === undefined || state === "failed"
 
-/** What `record`'s newest live authorization needs this Task to do at `now`, if anything. */
+/** Whether `record` is one of `account`'s verified addresses under `set`. */
+function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
+  const table = sipaRecordTable(record)
+  return (
+    !!record.verified &&
+    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
+    (!table || table.toLowerCase() === set.forwardingTable?.toLowerCase())
+  )
+}
+
+/**
+ * The verified addresses kept authorized ahead of their deadline: the pool's, and the newest one
+ * handed out. Any other is authorized only once it holds a balance no live authorization admits,
+ * so the sponsored sends do not grow with every address ever shown.
+ */
+export function selectVerifiedKept(
+  records: readonly SipaDeposit[],
+  account: string,
+  set: OxideEnvTuple,
+  now: number,
+): SipaDeposit[] {
+  const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
+  const mine = records.filter((r) => onVerifiedSet(r, account, set))
+  const newestShown = mine.reduce<SipaDeposit | undefined>((newest, r) => {
+    const at = r.verified!.shownAt
+    return at !== undefined && at > (newest?.verified!.shownAt ?? -1) ? r : newest
+  }, undefined)
+  const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay))
+  return newestShown ? [...pooled, newestShown] : pooled
+}
+
+/** What sweeping `record`'s balance credits, raw units; undefined until the scan prices it. */
+function sweepCredit(record: SipaDeposit): bigint | undefined {
+  if (record.tokenDecimals === undefined || record.fee === undefined) return undefined
+  return parseUnits(record.amount, record.tokenDecimals) - BigInt(record.fee)
+}
+
+/**
+ * Whether `record` needs a new authorization at `now`: a kept address under
+ * {@link REAUTHORIZE_SECONDS} from the deadline of `authorized`, its newest, or any address holding
+ * a balance that `authorized` does not admit and a new one, admitting `limit`, would.
+ */
+function authorizationDue(
+  record: SipaDeposit,
+  authorized: VerifiedAuthorization | undefined,
+  now: number,
+  { kept, limit }: { kept: boolean; limit: bigint },
+): boolean {
+  if (kept && (!authorized || authorized.deadline - now / 1000 < REAUTHORIZE_SECONDS)) return true
+  if (!isAwaitingSweep(record)) return false
+  if (!authorized) return true
+  const admits = BigInt(authorized.maxAmount)
+  const credit = sweepCredit(record)
+  return admits < limit && credit !== undefined && admits < credit
+}
+
+/** What `record` needs this Task to do at `now`, if anything. */
 function nextStep(
   record: SipaDeposit,
   state: (operationId: string) => OperationState,
   now: number,
-): { kind: "authorize" } | { kind: "witness"; authorization: VerifiedAuthorization } | undefined {
-  const newest = record.verified?.authorizations.filter((a) => a.deadline * 1000 > now).at(-1)
-  if (!newest) return { kind: "authorize" }
-  if (!newest.authorized)
-    return ended(state(newest.operationId)) ? { kind: "authorize" } : undefined
-  const jobs = [newest.log, newest.outbox]
+  rule: { kept: boolean; limit: bigint },
+):
+  | { kind: "authorize"; /** The newest authorized deadline, Unix seconds. */ until?: number }
+  | { kind: "witness"; authorization: VerifiedAuthorization }
+  | undefined {
+  const live = record.verified!.authorizations.filter((a) => a.deadline * 1000 > now)
+  const newest = live.at(-1)
+  if (newest && !newest.authorized && !ended(state(newest.operationId))) return undefined
+  const authorized = live.filter((a) => a.authorized).at(-1)
+  if (authorizationDue(record, authorized, now, rule))
+    return { kind: "authorize", until: authorized?.deadline }
+  if (!authorized || authorized !== newest) return undefined
+  const jobs = [authorized.log, authorized.outbox]
   if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return undefined
-  return newest.outbox?.landed ? undefined : { kind: "witness", authorization: newest }
+  return authorized.outbox?.landed ? undefined : { kind: "witness", authorization: authorized }
 }
 
 /**
@@ -152,8 +221,8 @@ export async function findSentAuthorization(
 }
 
 /**
- * The Task that walks each pooled verified address through its steps. The pool's fill wakes it,
- * and it runs at open and on its cadence while a step waits on the chain.
+ * The Task that walks each verified address through its steps. The pool's fill wakes it, and it
+ * runs at open and on its cadence while a step waits on the chain.
  */
 export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
   const { session, store, db } = deps
@@ -208,6 +277,7 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
       const routes = await deps.routes(signal)
       if (!routes) return
       const set = verifiedSipaSet(routes)
+      const limit = BigInt(routes.bridge.verification.depositLimit)
       const account = keys.recipient.toString()
       const sends = deps.sends(wallet, keys)
       let reads = VERIFIED_WITNESS_READS
@@ -217,15 +287,14 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
         const state = (id: string) => ops.find((r) => r.operationId === id)?.state
         await settle(await loadRecords(store.view), state)
         const now = page.now()
-        const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-        const pooled = (await loadRecords(store.view)).filter(
-          (r) => r.verified && inSipaPool(r, account, set, oldestDay),
-        )
-        for (const record of pooled) {
-          const next = nextStep(record, state, now)
+        const records = await loadRecords(store.view)
+        const kept = new Set(selectVerifiedKept(records, account, set, now))
+        for (const record of records.filter((r) => onVerifiedSet(r, account, set))) {
+          const next = nextStep(record, state, now, { kept: kept.has(record), limit })
           if (next?.kind === "authorize") {
             const deadline = await deps.authorizedUntil(now, signal)
-            if (deadline === undefined) continue
+            // One under the same deadline would admit no more than the newest.
+            if (deadline === undefined || (next.until ?? 0) >= deadline) continue
             await send(
               record,
               { prefix: "authorize", flow: "authorize" },

@@ -109,6 +109,27 @@ describe("verified deposits", () => {
     ])
   })
 
+  it("waits for the sweep of a verified funding above its authorization's amount and within its tier's limit", async () => {
+    const w = await pipelineWorld(undefined, VERIFIED)
+    const sipa = await w.announced(1, VERIFIED_SIPA)
+    await w.scan()
+    await w.store.apply(sipa.address, {
+      type: "verifiedAuthorizing",
+      authorization: {
+        operationId: "authorize_1",
+        deadline: Math.floor(Date.now() / 1000) + 86_400,
+        maxAmount: ONE.toString(),
+      },
+    })
+    expect((await w.get(sipa.address))?.verified?.authorizations).toHaveLength(1)
+    w.pay(sipa.address, 3n * ONE)
+
+    const scanned = await w.scan()
+
+    expect(scanned.recoverable).toBe(0)
+    expect((await w.get(sipa.address))?.phase).toBe("sweeping")
+  })
+
   it("leaves a verified funding above its limit to recovery", async () => {
     const w = await pipelineWorld(undefined, VERIFIED)
     const sipa = await w.announced(1, VERIFIED_SIPA)

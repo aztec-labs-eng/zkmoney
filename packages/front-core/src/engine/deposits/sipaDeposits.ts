@@ -439,8 +439,9 @@ function pooledAt(record: SipaDeposit, at: number): boolean {
 }
 
 /**
- * The most one sweep of a verified address may credit, raw units of its portal's token: what its
- * newest authorization admits, else `tierLimit`, what an authorization of its tier carries. The
+ * The most one sweep of a verified address may credit, raw units of its portal's token:
+ * `tierLimit`, what an authorization of its tier admits, since the wallet authorizes the address
+ * again for a balance its own authorizations do not cover; else its newest authorization's. The
  * portal takes it in parts, so no single portal cap applies.
  */
 export function verifiedDepositLimit(
@@ -448,7 +449,7 @@ export function verifiedDepositLimit(
   tierLimit: bigint | undefined,
 ): bigint | undefined {
   const newest = verified.authorizations.at(-1)
-  return newest ? BigInt(newest.maxAmount) : tierLimit
+  return tierLimit ?? (newest && BigInt(newest.maxAmount))
 }
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
