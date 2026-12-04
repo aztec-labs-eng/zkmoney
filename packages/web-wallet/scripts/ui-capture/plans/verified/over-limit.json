@@ -1,0 +1,49 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=overLimit&credentialFixture=valid",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=overLimit&credentialFixture=valid",
+  "ready": {
+    "testId": "verified-balance"
+  },
+  "steps": [
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open deposit details",
+      "first": true
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-sheet__note"
+    },
+    {
+      "action": "screenshot",
+      "file": "detail.png",
+      "state": "Detail of a verified deposit over its limit"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=overLimit&credentialFixture=valid"
+    },
+    {
+      "action": "waitFor",
+      "testId": "verified-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Recover",
+      "exact": true
+    },
+    {
+      "action": "waitFor",
+      "selector": "[data-testid=\"deposit-exit-modal\"], [role=dialog]"
+    },
+    {
+      "action": "screenshot",
+      "file": "exit.png",
+      "state": "Recovery sheet of a verified deposit over its limit"
+    }
+  ],
+  "finalScreenshot": false
+}

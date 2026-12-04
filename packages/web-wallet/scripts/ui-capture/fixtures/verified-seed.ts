@@ -86,7 +86,7 @@ const ORIGIN: SipaOrigin = {
   forwardingTable: TABLE,
 }
 
-type Deposit = "claimed" | "sweeping" | "pendingClaim"
+type Deposit = "claimed" | "sweeping" | "pendingClaim" | "recoverable"
 
 /** How far a verified address got: its authorization, then the broadcast that publishes it. */
 type Readiness = Exclude<VerifiedReadiness["status"], "none">
@@ -107,6 +107,7 @@ const FIXTURES = {
   empty: { held: 0n, deposits: [] },
   funded: { held: 250n * UNIT, deposits: ["claimed"] },
   arriving: { held: 250n * UNIT, deposits: ["claimed", "sweeping", "pendingClaim"] },
+  overLimit: { held: 0n, deposits: ["recoverable"] },
   unauthorized: { held: 0n, deposits: [], address: { readiness: undefined, deadline: 5 * DAY } },
   authorizing: { held: 0n, deposits: [], address: { readiness: "authorizing", deadline: 5 * DAY } },
   publishing: { held: 0n, deposits: [], address: { readiness: "publishing", deadline: 5 * DAY } },
@@ -150,7 +151,7 @@ export function verifiedDeployment({
   return { deployment: next, pinned: next.bridges[0]!, timestampMs }
 }
 
-const AMOUNT = { claimed: "250", sweeping: "75", pendingClaim: "50" } as const
+const AMOUNT = { claimed: "250", sweeping: "75", pendingClaim: "50", recoverable: "2000" } as const
 
 const sipaAddress = (position: number) => l1(`a${position}`)
 
@@ -204,6 +205,8 @@ function authorizing(position: number, readiness: Readiness, deadline: number): 
 function funds(phase: Deposit, position: number, startTime: number): SipaDepositEvent[] {
   const amount = AMOUNT[phase]
   if (phase === "sweeping") return [{ type: "observed", fields: { phase, amount } }]
+  if (phase === "recoverable")
+    return [{ type: "observed", fields: { phase, amount, fee: DEMO_DEPOSIT_FEE.toString() } }]
   const inboxIndex = String(position + 1)
   const netAmount = parseUnits(amount, 18).toString()
   const fee = DEMO_DEPOSIT_FEE.toString()
