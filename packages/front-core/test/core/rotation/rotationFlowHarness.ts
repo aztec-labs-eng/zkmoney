@@ -11,7 +11,11 @@ import {
   type BackupFunding,
   type BackupRotationRecord,
 } from "../../../src/engine/backup/backupRotations"
-import { fundingInFlight, fundingState } from "../../../src/engine/backup/rotationTransition"
+import {
+  fundingInFlight,
+  fundingState,
+  type RotationEvent,
+} from "../../../src/engine/backup/rotationTransition"
 import {
   createOperations,
   operationIndex,
@@ -59,6 +63,22 @@ export const balances = (deps: RotationFlowDeps, latest: bigint, settled: bigint
     async (_sipa: string, at?: unknown) => (at === "latest" ? latest : settled),
   )
 }
+
+/** The rotation store fails each write `refused` picks with `err`, and takes every other. */
+export const refuseWrites = (
+  deps: RotationFlowDeps,
+  err: unknown,
+  refused: (event: RotationEvent) => boolean,
+): void => {
+  const apply = deps.store.apply
+  vi.spyOn(deps.store, "apply").mockImplementation((owner, event) =>
+    refused(event) ? Promise.reject(err) : apply(owner, event),
+  )
+}
+
+/** Whether `event` writes a held send's `failed` or `rejected`. */
+export const heldSendEnded = (event: RotationEvent): boolean =>
+  event.type === "heldSend" && (event.event.type === "failed" || event.event.type === "rejected")
 
 export interface World {
   clock: { t: number }

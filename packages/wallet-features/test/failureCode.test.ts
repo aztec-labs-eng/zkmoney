@@ -1,4 +1,5 @@
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
+import { envelopeUnopened } from "@obsidion/front-core/headless"
 import { describe, expect, it, vi } from "vitest"
 import { errorCatalog } from "../src/errorCatalog"
 import { actionFailed, failureCode } from "../src/failureCode"
@@ -82,16 +83,15 @@ describe("failureCode", () => {
     expect(failureCode(err)).toBe("tag_mismatch")
   })
 
-  it("maps a backup passkey whose envelope did not open by the error's name", () => {
-    const err = new Error("passkey envelope: decrypt")
-    err.name = "PasskeyEnvelopeError"
-    expect(failureCode(err)).toBe("backup_envelope_failed")
+  it("maps a backup passkey whose envelope did not open by its code", () => {
+    expect(failureCode(envelopeUnopened("decrypt"))).toBe("backup_envelope_failed")
   })
 
   it("gives a creation the browser mislabelled and left incomplete its own code", () => {
     // Its own bucket, so the Safari cohort is not folded into the provider refusals.
-    const err = new Error("This browser didn't return everything the wallet needs from your phone.")
-    err.name = "IncompleteCreationError"
+    const err = new WalletError("passkey.creationIncomplete", undefined, {
+      data: { kind: "mislabelled" },
+    })
     expect(failureCode(err)).toBe("passkey_incomplete_creation")
   })
 

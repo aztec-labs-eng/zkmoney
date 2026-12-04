@@ -2,8 +2,8 @@
 import { WalletError } from "@obsidion/core/errors"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { namehash } from "viem/ens"
-import { PasskeyEnvelopeError } from "@obsidion/front-core"
-import { PhoneRequiredError } from "@obsidion/passkey-web"
+import { envelopeUnopened } from "@obsidion/front-core"
+import { phoneRequired } from "@obsidion/passkey-web"
 import { savedIdentity } from "../../support/identity"
 import { seedDeviceKeys, closeTestSession } from "../../support/page"
 import {
@@ -56,10 +56,9 @@ describe("a reservation", () => {
     await seedDeviceKeys({ storageId: "storage-a" })
     flow.login()
     await flush()
-    expect(io.claimTag).toHaveBeenCalledTimes(1)
-    expect(io.claimTag.mock.calls[0]![2]).toBe("bob")
-    expect(await savedIdentity()).toMatchObject({ handle: "bob", pending: true })
-    expect(navigate).toHaveBeenCalledWith("/", { replace: true })
+    expect(io.claimTag).not.toHaveBeenCalled()
+    expect(await savedIdentity()).toBeNull()
+    expect(navigate).toHaveBeenCalledWith("/claim/bob?resume=1&restart=1", { replace: true })
     expect(flow.state.get().refusal).toBeUndefined()
   })
 
@@ -79,13 +78,13 @@ describe("a reservation", () => {
     ],
     ["the name a reload carried", "named=carol", {}, "carol"],
   ])("is named by %s", async (_l, search, extra, tag) => {
-    const { flow, io, session } = await open(search)
+    const { flow, io, session, navigate } = await open(search)
     io.enterWithPasskey.mockResolvedValueOnce(nameless(session, extra))
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol", "niall"))
     flow.showPasskeys()
     await flush()
     expect(flow.state.get().confirming).toBe(false)
-    expect(io.claimTag.mock.calls[0]?.[2]).toBe(tag)
+    expect(navigate).toHaveBeenCalledWith(`/claim/${tag}?resume=1&restart=1`, { replace: true })
   })
 
   it("nothing names asks for its tag, which a carried name never fills", async () => {
@@ -102,7 +101,7 @@ describe("a reservation", () => {
     const { flow, io, session, entered } = await open()
     let held = true
     io.enterWithPasskey.mockResolvedValueOnce(
-      nameless(session, { userHandle: "carol", held: () => held }),
+      nameless(session, { recordTag: "carol", held: () => held }),
     )
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol"))
     io.claimTag.mockImplementationOnce(async () => {
@@ -117,7 +116,7 @@ describe("a reservation", () => {
 
     held = false
     io.enterWithPasskey.mockResolvedValueOnce(
-      nameless(session, { userHandle: "carol", held: () => held }),
+      nameless(session, { recordTag: "carol", held: () => held }),
     )
     io.reservedNameHashes.mockResolvedValueOnce(hashes("carol"))
     flow.showPasskeys()
@@ -142,7 +141,7 @@ describe("a reservation", () => {
     const { flow, io, session, navigate } = await open()
     io.lookup.mockResolvedValueOnce(resolved("bob"))
     await typeTag(flow, "bob")
-    io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
+    io.enterWithPasskey.mockResolvedValueOnce(nameless(session, { recordTag: "bob" }))
     io.reservedNameHashes.mockResolvedValueOnce(hashes("bob"))
     io.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
     flow.login()
@@ -175,7 +174,7 @@ describe("a bound grant", () => {
     io.enterWithPasskey.mockResolvedValueOnce(nameless(session))
     flow.login()
     await flush()
-    expect(flow.state.get().refusal?.name).toBe("DifferentPasskeyError")
+    expect(flow.state.get().refusal).toMatchObject({ name: "DifferentPasskeyError" })
     expect(navigate).not.toHaveBeenCalled()
     expect(io.reservedNameHashes).not.toHaveBeenCalled()
   })
@@ -188,7 +187,7 @@ describe("a bound grant", () => {
     flow.login()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("error")
+    expect(refusal).toMatchObject({ name: "error" })
     expect(flow.retryable(refusal!)).toBe(true)
     expect(io.report).not.toHaveBeenCalled()
     const attempts = io.enterWithPasskey.mock.calls.length
@@ -244,8 +243,8 @@ describe("the confirm step", () => {
 describe("the cards' ways on", () => {
   it.each([
     ["an unconfirmed record", unknownResult({ addresses: [FOUND.l2Address] })],
-    ["a policy refusal", new PhoneRequiredError()],
-    ["a backup envelope that did not open", new PasskeyEnvelopeError("unverified")],
+    ["a policy refusal", phoneRequired()],
+    ["a backup envelope that did not open", envelopeUnopened("unverified")],
   ])("%s keeps a retry that pins again with no second read", async (_l, outcome) => {
     const { flow, io, lastEntry, entered } = await found()
     if (outcome instanceof Error) io.enterWithPasskey.mockRejectedValueOnce(outcome)
@@ -284,7 +283,7 @@ describe("the cards' ways on", () => {
     flow.login()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("PasskeyNotOnDeviceError")
+    expect(refusal).toMatchObject({ name: "PasskeyNotOnDeviceError" })
     expect(flow.retryable(refusal!)).toBe(false)
     expect(failures().at(-1)).toEqual(["enter:by-tag", "passkey_not_on_device"])
     expect(io.report).not.toHaveBeenCalled()
@@ -329,7 +328,7 @@ describe("the cards' ways on", () => {
     )
     flow.login()
     await flush()
-    expect(flow.state.get().refusal).toMatchObject({ verdict: "wrong-key" })
+    expect(flow.state.get().refusal).toMatchObject({ data: { verdict: "wrong-key" } })
     flow.showPasskeys()
     await flush()
     expect(lastEntry()).toMatchObject({ chooser: true, restoreCache: false })
@@ -341,7 +340,7 @@ describe("the cards' ways on", () => {
     flow.showPasskeys()
     await flush()
     const { refusal } = flow.state.get()
-    expect(refusal?.name).toBe("PasskeySetUnreadError")
+    expect(refusal).toMatchObject({ code: "passkey.setUnread" })
     expect(flow.retryable(refusal!)).toBe(false)
     flow.back()
     expect(flow.state.get()).toMatchObject({ refusal: undefined, shown: true })

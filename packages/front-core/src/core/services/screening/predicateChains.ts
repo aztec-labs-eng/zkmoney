@@ -13,4 +13,7 @@ export const PREDICATE_CHAINS: Readonly<Record<number, string>> = {
   9745: "plasma",
   4326: "megaeth",
   143: "monad-mainnet",
+  5042: "arc-mainnet",
+  4663: "robinhood-mainnet",
+  4217: "tempo",
 }

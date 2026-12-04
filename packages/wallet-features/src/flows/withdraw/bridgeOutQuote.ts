@@ -27,6 +27,7 @@ import { fillReader } from "../deposit/bridgeChains"
 /** A token a withdrawal can land on a bridge chain. */
 export interface BridgeOutTokenProfile {
   symbol: BridgeOutToken
+  label?: string
   address: string
 }
 
@@ -72,7 +73,7 @@ export interface BridgeOutChain {
   provider: BridgeOutProviderId
   l2Token: string
   chain: BridgeOutChainProfile
-  tokens: { symbol: BridgeOutToken; address: Address }[]
+  tokens: { symbol: BridgeOutToken; label?: string; address: Address }[]
 }
 
 /** The bridge-out providers a page can build, in the order their routes list. */
@@ -107,7 +108,11 @@ export function bridgeOutChains(
       chain,
       tokens: (chain.out ?? [])
         .filter((token) => acrossBridgeRoute(token.symbol, chain.chainId))
-        .map((token) => ({ symbol: token.symbol, address: token.address as Address })),
+        .map((token) => ({
+          symbol: token.symbol,
+          ...(token.label !== undefined && { label: token.label }),
+          address: token.address as Address,
+        })),
     }))
     .filter((route) => route.tokens.length > 0)
 }
