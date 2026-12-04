@@ -187,6 +187,23 @@ const fields = (sipaAddress: string, nonce: number): SipaDepositFields => ({
 const fill = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, nonce: number) =>
   store.apply(sipaAddress, { type: "derived", fields: fields(sipaAddress, nonce) })
 
+/** The scan saw a sweep of `sipaAddress` that the portal numbered `inboxIndex`. */
+const swept = (store: Pick<SipaDeposits, "apply">, sipaAddress: string, inboxIndex: string) =>
+  store.apply(sipaAddress, {
+    type: "observed",
+    fields: {
+      pendingSweeps: [
+        {
+          inboxIndex,
+          amount: "1",
+          messageKey: `0x${inboxIndex.padStart(64, "0")}`,
+          blockNumber: inboxIndex,
+          sweepTxHash: `0x${inboxIndex.padStart(64, "0")}`,
+        },
+      ],
+    },
+  })
+
 /** A backend holding the pool's verified address, as a fill leaves it. */
 async function pooled(): Promise<MemoryBackend> {
   const backend = memoryBackend()
@@ -377,6 +394,67 @@ describe("verifiedAddresses", () => {
       expect(await page.ready()).toEqual({ kind: "none" })
     },
   )
+
+  it("broadcasts again after each sweep, with the Outbox witness once it holds and the log one before", async () => {
+    const world = chain()
+    world.state.held = LOG
+    const page = openPage(await pooled(), world)
+    await page.run()
+    await swept(page.store, SIPA, "7")
+    await page.run()
+    await page.run()
+    world.state.held = OUTBOX
+    await page.run()
+    await swept(page.store, SIPA, "9")
+    await page.run()
+    await page.run()
+
+    expect(world.sent).toEqual([
+      { step: "authorize" },
+      { step: "log", notify: true },
+      { step: "log", notify: false },
+      { step: "outbox", notify: false },
+      { step: "outbox", notify: false },
+    ])
+  })
+
+  it("sends no broadcast again while one is pending, nor twice across a reload", async () => {
+    const backend = await pooled()
+    const world = chain()
+    world.state.held = OUTBOX
+    const first = openPage(backend, world)
+    await first.run()
+    await swept(first.store, SIPA, "7")
+    world.state.hangOn = "outbox"
+    void first.run()
+    await world.state.hung
+    first.runtime.stop()
+    world.state.hangOn = undefined
+
+    const second = openPage(backend, world)
+    await second.run()
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox", "outbox"])
+    await second.operations.resolveSent(included)
+    await second.run()
+    await second.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox", "outbox"])
+    expect(await second.ready()).toMatchObject({ kind: "ready" })
+  })
+
+  it("sends no broadcast again after the deadline", async () => {
+    const world = chain()
+    world.state.held = OUTBOX
+    const page = openPage(await pooled(), world)
+    await page.run()
+    await swept(page.store, SIPA, "7")
+    world.state.credential = null
+    world.state.now = verifiedDeadline(NOW) * 1000
+
+    await page.run()
+
+    expect(world.sent.map((s) => s.step)).toEqual(["authorize", "outbox"])
+  })
 
   it("authorizes nothing ahead of a deadline or for a balance while no credential covers the new deadline", async () => {
     const backend = await pooled()

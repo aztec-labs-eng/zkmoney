@@ -2,9 +2,10 @@
  * Keeps the account's verified deposit addresses authorized where they need it: the ones
  * `selectVerifiedKept` names ahead of their deadline, and any other once it holds a balance no live
  * authorization admits. Each authorization is followed by the sweep broadcast of each witness L1
- * holds for it. Every step is a background Operation of its own, and is saved on the record in the
- * write that saves the Operation's hash, so a page that stops at any await resumes at the next step
- * and sends no step twice.
+ * holds for it, sent again after each sweep while the authorization lasts. Every step is a
+ * background Operation of its own, and is saved on the record in the write that saves the
+ * Operation's hash, so a page that stops at any await resumes at the next step and sends no step
+ * twice.
  */
 import { AztecAddress, EthAddress } from "@aztec-labs/aztec.js/addresses"
 import { Fr } from "@aztec-labs/aztec.js/fields"
@@ -16,6 +17,7 @@ import {
   isAwaitingSweep,
   loadRecords,
   sipaRecordTable,
+  sweptSince,
   task,
   verifiedSipaSet,
   WalletError,
@@ -163,9 +165,13 @@ function nextStep(
   if (authorizationDue(record, authorized, now, rule))
     return { kind: "authorize", until: authorized?.deadline }
   if (!authorized || authorized !== newest) return undefined
-  const jobs = [authorized.log, authorized.outbox]
-  if (jobs.some((job) => job && !job.landed && !ended(state(job.operationId)))) return undefined
-  return authorized.outbox?.landed ? undefined : { kind: "witness", authorization: authorized }
+  const { log, outbox } = authorized
+  if ([log, outbox].some((job) => job && !job.landed && !ended(state(job.operationId))))
+    return undefined
+  // A sweep executes the relayer's operation, so the next funding needs the broadcast again.
+  return outbox?.landed && !sweptSince(record, outbox)
+    ? undefined
+    : { kind: "witness", authorization: authorized }
 }
 
 /**
@@ -312,7 +318,8 @@ export function verifiedAddresses(deps: VerifiedAddressesDeps): Task {
           const held = await deps.witness(authorization.operationId).read(signal)
           if (held.kind === "none") continue
           const job = authorization[held.kind]
-          if (job && (job.landed || !ended(state(job.operationId)))) continue
+          if (job && (job.landed ? !sweptSince(record, job) : !ended(state(job.operationId))))
+            continue
           if (held.kind === "log" && authorization.outbox) continue
           const txHash = ops.find((r) => r.operationId === authorization.operationId)?.txHash
           if (!txHash)

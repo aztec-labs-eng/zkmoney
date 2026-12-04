@@ -36,6 +36,11 @@ describe("verifiedReadiness", () => {
       { status: "ready", address: SIPA, deadline: DAY_AFTER },
     ],
     [
+      "a landed log broadcast once an Outbox one is sent",
+      [authorization({ authorized: true, log: landed, outbox: { operationId: "outbox" } })],
+      { status: "publishing" },
+    ],
+    [
       "a landed Outbox broadcast",
       [authorization({ authorized: true, outbox: landed })],
       { status: "ready", address: SIPA, deadline: DAY_AFTER },
