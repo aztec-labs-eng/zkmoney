@@ -4,15 +4,15 @@ import { copy } from "./LinkSheet.copy"
 
 interface Props {
   /** What the link asks of the app. */
-  feature: "request" | "connect"
+  feature: "connect"
   /** Hands the link to the phone's browser, where the web wallet finishes it. */
   onOpenInBrowser(): void
   onClose(): void
 }
 
 /**
- * A request or connect link the phone opened the app with, which the app can't finish yet: the
- * scanner's words for it, and the browser, where the web wallet can.
+ * A connect link the phone opened the app with, which the app can't finish yet: the scanner's words
+ * for it, and the browser, where the web wallet can.
  */
 export function LinkSheet({ feature, onOpenInBrowser, onClose }: Props) {
   return (

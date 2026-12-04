@@ -297,7 +297,7 @@ export function demoChats(
   }
   const byTag: Record<string, ChatLine[]> = {}
   for (const [, tag, line] of lines.sort((a, b) => a[0] - b[0])) (byTag[tag] ??= []).push(line)
-  return { byTag, complete: true }
+  return { byTag, nonContact: [], complete: true }
 }
 
 /**

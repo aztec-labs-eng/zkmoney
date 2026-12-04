@@ -5,22 +5,29 @@ import copy from "@obsidion/wallet-features/contacts/ContactsScreen/ContactsScre
 import { recentOf, type Person } from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { ContactItem } from "../ContactItem/ContactItem"
+import { NonContactRequestsEntry } from "../NonContactRequests/NonContactRequests"
 import { TagSearch } from "../TagSearch/TagSearch"
 
 /** How many recent contacts the page lists, as the web's. */
 const RECENT = 3
 
-/** Contacts: its own head and search, then the recent and all contacts. */
+/**
+ * Contacts: its own head and search, the entry to the requests from people outside them, then the
+ * recent and all contacts.
+ */
 export function ContactsScreen({
   engine,
   account,
   onBack,
   onOpen,
+  onRequests,
 }: {
   engine: EngineClient
   account: WalletAccount
   onBack(): void
   onOpen(person: Person): void
+  /** Opens the requests from people outside the contacts. */
+  onRequests(): void
 }) {
   const { contacts } = account
   const all = contacts?.all ?? []
@@ -31,6 +38,7 @@ export function ContactsScreen({
       <View style={styles.search}>
         <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} />
       </View>
+      <NonContactRequestsEntry account={account} onPress={onRequests} />
       {contacts?.complete && all.length === 0 ? (
         <EmptyState icon="person" title={copy.emptyTitle} body={copy.emptyBody} />
       ) : (

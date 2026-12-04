@@ -6,7 +6,7 @@ import type {
 } from "@obsidion/mobile-engine/protocol"
 
 /** What a code asks for that the app can't do yet. `untagged`: a saved contact with no @tag. */
-export type Missing = "request" | "connect" | "untagged"
+export type Missing = "connect" | "untagged"
 
 /** Where a read code takes the scanner. */
 export type ScanNext =
@@ -16,6 +16,8 @@ export type ScanNext =
   | { kind: "contact"; contact: EngineContact }
   /** The claim sheet, on the paylink the page holds as `id`. */
   | { kind: "paylink"; id: string }
+  /** The request link's sheet, on the request link the page holds as `id`. */
+  | { kind: "request"; id: string }
   | { kind: "missing"; feature: Missing }
   /** `failed`: the page gave no reading at all, for `failure`. */
   | { kind: "problem"; problem: ScanProblem | "failed"; failure?: EngineFailure }
@@ -31,17 +33,14 @@ export function afterScan(
     case "searchTag":
       return { kind: "send", tag: reading.tag }
     case "pay":
-      return reading.fragment
-        ? { kind: "missing", feature: "request" }
-        : { kind: "send", tag: reading.tag }
+      return { kind: "send", tag: reading.tag }
     case "contact": {
       const contact = contacts.find(({ tag }) => tag === reading.id)
       return contact ? { kind: "contact", contact } : { kind: "missing", feature: "untagged" }
     }
     case "paylink":
-      return { kind: "paylink", id: reading.id }
     case "request":
-      return { kind: "missing", feature: "request" }
+      return { kind: reading.kind, id: reading.id }
     case "connect":
       return { kind: "missing", feature: "connect" }
     case "error":

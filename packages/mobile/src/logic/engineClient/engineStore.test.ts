@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { createEngineClient, type EngineNative } from "./engineClient.ts"
 
 const signedIn = (address: string) => ({
-  protocol: 18,
+  protocol: 22,
   build: "b",
   network: "sandbox",
   wallet: "ready",
@@ -106,7 +106,7 @@ test("shows the account with the activity, contacts, chats and notifications the
   assert.deepEqual(client.getState()?.account, { address: "0x1", tag: "ana" })
   const activity = { items: [], complete: true }
   const contacts = { all: [], recent: [], complete: true }
-  const chats = { byTag: {}, complete: true }
+  const chats = { byTag: {}, nonContact: [], complete: true }
   const notifications = { items: [] }
   post("onStores", { values: JSON.stringify({ activity, contacts, chats, notifications }) })
   const shown = client.getState()

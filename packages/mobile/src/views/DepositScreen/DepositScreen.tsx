@@ -1,5 +1,4 @@
 import type { DepositOffer, DepositToken, EngineFailure } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { StyleSheet, View } from "react-native"
 import {
@@ -8,7 +7,6 @@ import {
   CoinIcon,
   DetailRows,
   GradientSpinner,
-  haptic,
   Qr,
   radius,
   ScreenHeader,
@@ -18,6 +16,7 @@ import {
   usePalette,
   type DetailItem,
 } from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
@@ -32,15 +31,13 @@ interface Props {
   onBack(): void
 }
 
-const COPIED_MS = 2000
-
 /** Add money's deposit address for one token, and the deposit to it as it arrives. */
 export function DepositScreen({ engine, token, onBack }: Props) {
   const [offer, setOffer] = useState<DepositOffer>()
   const [failure, setFailure] = useState<EngineFailure>()
   const [attempt, setAttempt] = useState(0)
   const [copied, setCopied] = useState(false)
-  const [justCopied, setJustCopied] = useState(false)
+  const { copied: justCopied, copyText } = useCopy()
   const { color } = usePalette()
   // Subscribing makes the page watch L1 for the address's funds.
   const store = engine.store("deposits")
@@ -58,12 +55,6 @@ export function DepositScreen({ engine, token, onBack }: Props) {
     }
   }, [engine, token.address, attempt])
 
-  useEffect(() => {
-    if (!justCopied) return
-    const timer = setTimeout(() => setJustCopied(false), COPIED_MS)
-    return () => clearTimeout(timer)
-  }, [justCopied])
-
   const deposit = offer && deposits?.records.find((r) => r.address === offer.address.toLowerCase())
   const view = depositView(copied, deposit)
   const minutes = offer ? String(offer.minutes) : ""
@@ -74,10 +65,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
       : fill(words.title, { symbol: token.symbol, credited: deposit?.credited ?? "" })
   const onCopy = async () => {
     if (!offer) return
-    await Clipboard.setStringAsync(offer.address)
-    haptic("success")
-    setCopied(true)
-    setJustCopied(true)
+    if (await copyText("address", offer.address)) setCopied(true)
   }
 
   const showsAddress = view === "copy" || view === "waiting"

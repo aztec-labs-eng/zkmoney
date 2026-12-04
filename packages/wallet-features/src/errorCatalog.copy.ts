@@ -68,7 +68,8 @@ export default {
     "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
-  "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
+  // Proposed copy, pending review.
+  "contact.requestMismatch": "@{tag} no longer matches this request. No money moved.",
   "contact.cannotReceive": "This contact can't receive requests yet",
   "contact.unsaved": "This contact wasn't saved. Try again.",
   "contact.changed": "Contact details changed. Check the result and try again.",
