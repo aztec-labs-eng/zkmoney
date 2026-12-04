@@ -22,7 +22,8 @@ import { legacyLinkRows, moveLinksOut } from "../paylinks/paylinks"
 import type { PaylinkRecord } from "../paylinks/paylinkTransition"
 import { operationIndex, operationRows } from "../operations/operations"
 import type { OperationRecord } from "../operations/operationTransition"
-import { memoryStore, type ReadonlyStore } from "../store/store"
+import { subscribedStore } from "../store/liveStore"
+import type { ReadonlyStore } from "../store/store"
 
 /** Rows the store keeps in memory: the newest, which Home and the recent feed read. */
 export const RECENT_ROWS = 10
@@ -350,7 +351,6 @@ export function transferPages(
 ): TransferPages {
   type Shown = RecordSet<Transaction> & { complete: boolean }
   type Page = { limit: number; records: ReadonlyStore<RecordSet<Transaction>> }
-  const shown = memoryStore<Shown>({ records: [], loaded: false, failed: false, complete: false })
   const pageOf = (limit: number): Page => ({
     limit,
     records: transfers.where("time", { reverse: true, limit }),
@@ -358,7 +358,7 @@ export function transferPages(
   /** The page shown, and the larger one loading behind it. */
   let held = [pageOf(page)]
   let offs: (() => void)[] = []
-  let watchers = 0
+  let watching = false
   const publish = () => {
     const next = held[held.length - 1].records.get()
     if (held.length > 1 && next.loaded) {
@@ -375,33 +375,28 @@ export function transferPages(
     shown.set({ ...set, complete: set.loaded && set.records.length < limit })
   }
   const watch = ({ records }: Page) => offs.push(records.subscribe(publish))
-  return {
-    rows: {
-      get: shown.get,
-      // eslint-disable-next-line local/listener-set -- ZKM-2317
-      subscribe(listener) {
-        const off = shown.subscribe(listener)
-        if (watchers++ === 0) {
-          held.forEach(watch)
-          publish()
-        }
-        let done = false
-        return () => {
-          if (done) return
-          done = true
-          off()
-          if (--watchers > 0) return
-          offs.forEach((stop) => stop())
-          offs = []
-        }
-      },
+  // `more` writes it too, so its owner holds the writable form.
+  const shown = subscribedStore<Shown>(
+    { records: [], loaded: false, failed: false, complete: false },
+    () => {
+      watching = true
+      held.forEach(watch)
+      publish()
+      return () => {
+        watching = false
+        offs.forEach((stop) => stop())
+        offs = []
+      }
     },
+  )
+  return {
+    rows: shown.readonly,
     more() {
       const current = shown.get()
       if (held.length > 1 || !current.loaded || current.complete) return
       const next = pageOf(held[0].limit + page)
       held = [...held, next]
-      if (watchers > 0) watch(next)
+      if (watching) watch(next)
       publish()
     },
   }
