@@ -138,7 +138,7 @@ export function useBackupEntryFacts(
       links: open.open.length,
       ...(open.hold && { linkHold: open.hold }),
       savingsMoving: savingsMoving(moves.records, withdrawals.records),
-      withdrawalInFlight: withdrawalInFlight(withdrawals.records),
+      withdrawalInFlight: withdrawalInFlight(moves.records, withdrawals.records),
       // Home leaves out recorded funds of an account current only by its L1 record, but the add
       // must still wait while a check offers to move them.
       historicBalance:

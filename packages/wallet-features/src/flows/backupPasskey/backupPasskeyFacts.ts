@@ -181,9 +181,29 @@ export function selectBackupLinks(
   return backupLinks(links.records, statusOf, { account, network, token, nowSec })
 }
 
-/** Whether a withdrawal of this wallet's is still on its way. */
-export const withdrawalInFlight = (records: readonly Pick<WithdrawalRecord, "phase">[]) =>
-  records.some((record) => !WITHDRAWAL_TERMINAL_PHASES.has(record.phase))
+/**
+ * Whether a withdrawal of this wallet's is still on its way. A Savings move's burn is left to
+ * `savingsMoving`: Activity never lists it as a withdrawal, so one still in flight after its move
+ * settled would block the add with nothing pending there.
+ */
+export function withdrawalInFlight(
+  moves: readonly Pick<MoveRecord, "withdrawalLocalId" | "replayedFrom">[],
+  burns: readonly Pick<
+    WithdrawalRecord,
+    "localId" | "phase" | "l2TxHash" | "skyMove" | "vaultMove"
+  >[],
+): boolean {
+  const local = new Set(moves.map((move) => move.withdrawalLocalId))
+  const replayed = new Set(moves.flatMap((move) => move.replayedFrom?.toLowerCase() ?? []))
+  return burns.some(
+    (burn) =>
+      !WITHDRAWAL_TERMINAL_PHASES.has(burn.phase) &&
+      !burn.skyMove &&
+      !burn.vaultMove &&
+      !local.has(burn.localId) &&
+      !(burn.l2TxHash && replayed.has(burn.l2TxHash.toLowerCase())),
+  )
+}
 
 /** Move burns that funded something and no move carries yet: the replay has not rebuilt them. */
 export function unadoptedBurns(

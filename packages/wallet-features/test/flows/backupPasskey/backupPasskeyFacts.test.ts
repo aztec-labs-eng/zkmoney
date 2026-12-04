@@ -123,12 +123,33 @@ describe("chainFacts", () => {
 })
 
 describe("withdrawalInFlight", () => {
+  const sent = (phase: WithdrawalRecord["phase"], over: Partial<WithdrawalRecord> = {}) => ({
+    localId: "w2",
+    phase,
+    ...over,
+  })
+
   it("counts a withdrawal in any phase but the settled ones", () => {
-    expect(
-      withdrawalInFlight([{ phase: "done" }, { phase: "failed" }, { phase: "recovered" }]),
-    ).toBe(false)
-    expect(withdrawalInFlight([{ phase: "done" }, { phase: "finalizing_l1" }])).toBe(true)
-    expect(withdrawalInFlight([])).toBe(false)
+    expect(withdrawalInFlight([], [sent("done"), sent("failed"), sent("recovered")])).toBe(false)
+    expect(withdrawalInFlight([], [sent("done"), sent("finalizing_l1")])).toBe(true)
+    expect(withdrawalInFlight([], [])).toBe(false)
+  })
+
+  it("leaves the burn a move carries to the move, after the move settled too", () => {
+    const claimed = move({ phase: "claimed" })
+    expect(withdrawalInFlight([claimed], [sent("finalizing_l1", { localId: "w1" })])).toBe(false)
+    const replayed = move({ phase: "claimed", withdrawalLocalId: undefined, replayedFrom: "0xab" })
+    const rebuilt = sent("l2_mined", { l2TxHash: "0xAB" as WithdrawalRecord["l2TxHash"] })
+    expect(withdrawalInFlight([replayed], [rebuilt])).toBe(false)
+    // A withdrawal no move carries still counts, before its burn has a hash too.
+    expect(withdrawalInFlight([replayed], [sent("submitting")])).toBe(true)
+  })
+
+  it.each([
+    ["Sky", { skyMove: { direction: "in" } as WithdrawalRecord["skyMove"] }],
+    ["vault", { vaultMove: { holdingId: "fea-vault", nonce: "0x01" as const } }],
+  ])("leaves a %s move's burn to the move", (_rail, marker) => {
+    expect(withdrawalInFlight([], [sent("l2_mined", marker)])).toBe(false)
   })
 })
 
