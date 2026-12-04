@@ -75,12 +75,12 @@ describe("readPortalChainIdentity over a fake client", () => {
     )
   })
 
-  it("a wrong chain id is a mismatch, and the getters are never invoked", async () => {
+  it("a wrong chain id is a mismatch, whatever the getters answer", async () => {
     const { client, readContract } = fakeClient(1)
+    readContract.mockRejectedValue(new Error("no portal on this chain"))
     const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
     expect(err).toBeInstanceOf(PortalIdentityMismatchError)
     expect(err).toMatchObject({ field: "l1RpcChainId", expected: CHAIN_ID, got: 1 })
-    expect(readContract).not.toHaveBeenCalled()
   })
 })
 
@@ -191,21 +191,22 @@ describe.each([
   ["batched requests", true],
 ])("readPortalChainIdentity over a real client (%s)", (_label, batch) => {
   it("decodes the ABI answers: decimal version, lower-cased addresses", async () => {
-    const { client } = realClient({ chainId: chainIdOk }, { batch })
+    const { client, fetchFn } = realClient({ chainId: chainIdOk }, { batch })
     await expect(readPortalChainIdentity(client, PORTAL, CHAIN_ID)).resolves.toEqual({
       l1ChainId: CHAIN_ID,
       rollupVersion: "1821665230",
       rollupAddress: ROLLUP.toLowerCase(),
       inboxAddress: INBOX.toLowerCase(),
     })
+    // A batching client sends the chain id and the getters in one round trip.
+    expect(fetchFn).toHaveBeenCalledTimes(batch ? 1 : 4)
   })
 
   it("0x1234 from eth_chainId is the quantity 4660, a mismatch", async () => {
-    const { client, fetchFn } = realClient({ chainId: { result: "0x1234" } }, { batch })
+    const { client } = realClient({ chainId: { result: "0x1234" } }, { batch })
     const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
     expect(err).toBeInstanceOf(PortalIdentityMismatchError)
     expect(err).toMatchObject({ field: "l1RpcChainId", expected: CHAIN_ID, got: 4660 })
-    expect(fetchFn).toHaveBeenCalledTimes(1)
   })
 
   describe.each(failures)("with %s", (_name, answer, timeout) => {
@@ -230,8 +231,9 @@ describe.each([
       )
       const err = await readPortalChainIdentity(client, PORTAL, CHAIN_ID).catch((e) => e)
       expect(err).toBeInstanceOf(L1IdentityUnavailableError)
-      // A whole-response failure takes the batch the three getters share down together.
-      expect(batch && isWhole(answer) ? GETTERS : ["ROLLUP"]).toContain(err.call)
+      // A whole-response failure takes down the batch the chain id shares with the getters, and the
+      // chain id is judged first.
+      expect(err.call).toBe(batch && isWhole(answer) ? "eth_chainId" : "ROLLUP")
       expect(err.cause).toBeInstanceOf(BaseError)
     })
   })

@@ -171,6 +171,36 @@ describe("resolveOxideIdentity", () => {
     expect(await kindOf(chain, [CURRENT, OLD])).toBe("none")
   })
 
+  it("skips a generation bound to another registry even when its factory read fails", async () => {
+    const reader = readerFor({
+      ...registeredUnderOld,
+      portals: { [CURRENT.namePortal.toLowerCase()]: OTHER_REGISTRY },
+    })
+    reader.readFactoryImplementation.mockImplementation(async (factory: Address) => {
+      if (factory.toLowerCase() === CURRENT.accountFactory.toLowerCase())
+        throw new Error("rpc down")
+      return nonceOneOf(factory)
+    })
+    const outcome = await resolveOxideIdentity(
+      { reader, registry: REGISTRY, catalog: [CURRENT, OLD], rollupVersion: ROLLUP },
+      BOOTSTRAP,
+      L2,
+    )
+    expect(outcome.kind === "verified" && outcome.identity.account).toBe(OLD_ACCOUNT)
+  })
+
+  it("propagates a failed factory read of a generation bound to this registry", async () => {
+    const reader = readerFor(registeredUnderOld)
+    reader.readFactoryImplementation.mockRejectedValue(new Error("rpc down"))
+    await expect(
+      resolveOxideIdentity(
+        { reader, registry: REGISTRY, catalog: [OLD], rollupVersion: ROLLUP },
+        BOOTSTRAP,
+        L2,
+      ),
+    ).rejects.toThrow(/rpc down/)
+  })
+
   it("drops a factory whose implementation is not its nonce-1 deployment", async () => {
     const chain: Chain = {
       ...registeredUnderOld,
@@ -256,6 +286,42 @@ describe("resolveOxideIdentity", () => {
     )
     expect(reader.readNamePortalRegistry).toHaveBeenCalledTimes(1)
     expect(reader.readFactoryImplementation).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads every generation's admission and name together, so a longer catalog adds no round trip", async () => {
+    vi.useFakeTimers()
+    try {
+      const ROUND_TRIP_MS = 100
+      const reader = readerFor(registeredUnderOld)
+      const later =
+        <A extends unknown[], R>(read: (...args: A) => Promise<R>) =>
+        async (...args: A) => {
+          await new Promise((settle) => setTimeout(settle, ROUND_TRIP_MS))
+          return read(...args)
+        }
+      let outcome: Awaited<ReturnType<typeof resolveOxideIdentity>> | undefined
+      void resolveOxideIdentity(
+        {
+          reader: {
+            readNameOf: later(reader.readNameOf),
+            readAccountMetadataRegistry: later(reader.readAccountMetadataRegistry),
+            readUserRecord: later(reader.readUserRecord),
+            readNamePortalRegistry: later(reader.readNamePortalRegistry),
+            readFactoryImplementation: later(reader.readFactoryImplementation),
+          },
+          registry: REGISTRY,
+          catalog: [CURRENT, OLD],
+          rollupVersion: ROLLUP,
+        },
+        BOOTSTRAP,
+        L2,
+      ).then((resolved) => (outcome = resolved))
+      // Admission, the names, then the named account's metadata registry and record.
+      await vi.advanceTimersByTimeAsync(4 * ROUND_TRIP_MS)
+      expect(outcome).toMatchObject({ kind: "verified", identity: { account: OLD_ACCOUNT } })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("propagates an RPC failure instead of reporting no identity", async () => {
