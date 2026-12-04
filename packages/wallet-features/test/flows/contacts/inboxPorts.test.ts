@@ -234,6 +234,47 @@ describe("createRequestStoreWrites", () => {
     expect(row.status).toBe("declined")
   })
 
+  it("closes a request its requester cancelled, and never one the account sent", async () => {
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
+    await receiver.process({
+      content: {
+        kind: "request",
+        requestId: "req-1",
+        requesterTag: "alice",
+        amountAtomic: "1",
+        decimals: 6,
+        token: TOKEN,
+        networkId: "aztec-dev",
+      },
+    })
+    await requests.add({
+      id: "req-mine",
+      contactTag: "alice",
+      amount: 1,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "pending",
+      createdAt: 1,
+      kind: "contact",
+    })
+    const cancel = (requestId: string) =>
+      receiver.process({
+        content: { kind: "request-cancelled", requestId, networkId: "aztec-dev" },
+      })
+    expect((await cancel("req-1")).status).toBe("accepted")
+    expect((await cancel("req-mine")).status).toBe("ignored")
+    expect(
+      requests.view
+        .get()
+        .map(({ id, status }) => [id, status])
+        .sort(),
+    ).toEqual([
+      ["req-1", "cancelled"],
+      ["req-mine", "pending"],
+    ])
+  })
+
   it("records a request its requester sent again later as a reminder, never later than now", async () => {
     const now = 1_700_000_000_000
     const requests = memRequests()

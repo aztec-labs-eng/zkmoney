@@ -1,9 +1,10 @@
 /**
  * Orchestrator for the payment-request lifecycle over XMTP: announce a request
- * to a contact, and signal a decline back to the requester. (Fulfillment rides the
+ * to a contact, signal a decline back to the requester, and signal a cancel to the
+ * payer. (Fulfillment rides the
  * on-chain `Transfer.meta`, not XMTP.)
  *
- * Two entry points — `announce`, `signalDeclined`. Each
+ * Three entry points — `announce`, `signalDeclined`, `signalCancelled`. Each
  * follows one pipeline: resolve `canMessage`, build the
  * codec content, ship it through the injected `IXmtpSender`, and return a
  * discriminated `BroadcastStatus`. **Never throws** — every failure surface is
@@ -15,7 +16,11 @@
  */
 
 import { toFailure } from "@obsidion/core/errors"
-import { buildPaymentRequest, buildPaymentRequestDeclined } from "@obsidion/sdk"
+import {
+  buildPaymentRequest,
+  buildPaymentRequestCancelled,
+  buildPaymentRequestDeclined,
+} from "@obsidion/sdk"
 
 import type { BroadcastStatus, IXmtpSender } from "./types.js"
 
@@ -70,6 +75,16 @@ export class RequestBroadcaster {
   async signalDeclined(input: SignalDeclinedInput): Promise<BroadcastStatus> {
     return this.send(input.recipientXmtpAddress, () =>
       buildPaymentRequestDeclined({
+        requestId: input.requestId,
+        networkId: input.networkId,
+      }),
+    )
+  }
+
+  /** Sent by the requester to the payer: the request is withdrawn. Same inputs as a decline. */
+  async signalCancelled(input: SignalDeclinedInput): Promise<BroadcastStatus> {
+    return this.send(input.recipientXmtpAddress, () =>
+      buildPaymentRequestCancelled({
         requestId: input.requestId,
         networkId: input.networkId,
       }),

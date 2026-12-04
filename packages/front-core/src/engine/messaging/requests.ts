@@ -99,6 +99,8 @@ export interface Requests {
   addIfAbsent(request: StoredRequest, w?: Write): Promise<{ inserted: boolean }>
   decline(id: string): Promise<{ applied: boolean }>
   cancel(id: string): Promise<{ applied: boolean }>
+  /** Its requester cancelled the incoming request. */
+  markCancelReceived(id: string): Promise<{ applied: boolean }>
   markReminded(id: string, at: number): Promise<{ applied: boolean }>
   /** Its requester, `from`, sent the incoming request again at `sentAt`, as a reminder. */
   markReminderReceived(id: string, reminder: ReminderReceived): Promise<{ applied: boolean }>
@@ -172,6 +174,7 @@ export interface ReminderReceived {
 export type RequestEvent =
   | { type: "decline" }
   | { type: "cancel" }
+  | { type: "cancelReceived" }
   | { type: "remind"; at: number }
   | ({ type: "reminderReceived" } & ReminderReceived)
   | { type: "payerApproved" }
@@ -180,9 +183,10 @@ export type RequestEvent =
 /**
  * The one place a stored request changes; `undefined` leaves it as it is. A short link is recorded
  * whatever the request reads. A paid request only records its payer's approval, once. Otherwise only
- * a request that reads pending moves: a declined or cancelled one stays so. Only an outgoing request
- * is reminded, and only an incoming one receives a reminder, from its requester, sent after the
- * request and any earlier reminder. A reminder's time is never later than the device's.
+ * a request that reads pending moves: a declined or cancelled one stays so. Only its requester's
+ * cancel closes an incoming request. Only an outgoing request is reminded, and only an incoming one
+ * receives a reminder, from its requester, sent after the request and any earlier reminder. A
+ * reminder's time is never later than the device's.
  */
 export function requestTransition(
   row: StoredRequest,
@@ -201,6 +205,8 @@ export function requestTransition(
       return { ...row, status: "declined" }
     case "cancel":
       return { ...row, status: "cancelled" }
+    case "cancelReceived":
+      return row.direction === "incoming" ? { ...row, status: "cancelled" } : undefined
     case "remind":
       return row.direction === "outgoing" ? { ...row, remindedAt: event.at } : undefined
     case "reminderReceived": {
@@ -275,6 +281,7 @@ export function createRequests({ db, payments, legacy }: RequestsDeps): Requests
     decline: (id) => apply(id, { type: "decline" }),
     cancel: (id) => apply(id, { type: "cancel" }),
     markReminded: (id, at) => apply(id, { type: "remind", at }),
+    markCancelReceived: (id) => apply(id, { type: "cancelReceived" }),
     markReminderReceived: (id, reminder) => apply(id, { type: "reminderReceived", ...reminder }),
     markPayerApproved: (id) => apply(id, { type: "payerApproved" }),
     setShortLink: (id, shortLink) => apply(id, { type: "shortLink", shortLink }),

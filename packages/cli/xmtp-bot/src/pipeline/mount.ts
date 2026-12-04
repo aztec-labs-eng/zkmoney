@@ -224,6 +224,7 @@ export function buildInboxPipeline(opts: BuildPipelineOptions): InboxPipeline {
       return result
     },
     decline: (requestId) => requests.decline(requestId),
+    cancel: (requestId) => requests.markCancelReceived(requestId),
     remind: (requestId, requesterTag, sentAt) =>
       requests.markReminderReceived(requestId, { from: requesterTag, sentAt, now: Date.now() }),
   }

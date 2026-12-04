@@ -209,6 +209,20 @@ describe("requestTransition", () => {
     }
   })
 
+  it("closes only a pending incoming request when its requester cancels it", () => {
+    const cancelled = { type: "cancelReceived" } as const
+    const incoming = request({ direction: "incoming" })
+    for (const [status, resolved] of STATES) {
+      const next = requestTransition({ ...incoming, status }, cancelled, resolved)
+      expect(next?.status, `${status}/${resolved}`).toBe(
+        resolved === "pending" ? "cancelled" : undefined,
+      )
+    }
+    expect(
+      requestTransition(request({ direction: "outgoing" }), cancelled, "pending"),
+    ).toBeUndefined()
+  })
+
   it("records a reminder only on a pending incoming request, sent after it and any earlier one", () => {
     const reminder = (at: number) =>
       ({ type: "reminderReceived", from: "alice", sentAt: at, now: 100 } as const)

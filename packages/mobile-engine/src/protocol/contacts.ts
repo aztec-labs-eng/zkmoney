@@ -126,7 +126,10 @@ export interface ContactRequests {
   removeContact: { params: TagQuery; result: null }
   /** wallet-features' `declineRequestById`: tells the contact over XMTP. False when it did not. */
   declineRequest: { params: { id: string }; result: boolean }
-  /** wallet-features' `cancelRequestById`: the page stops showing it, and tells nobody. */
+  /**
+   * wallet-features' `cancelRequestById`: the page stops showing it, and tells the payer of one sent
+   * to a contact over XMTP, so their copy closes too.
+   */
   cancelRequest: { params: { id: string }; result: boolean }
   /** wallet-features' `remindRequestById`: sends the request again over XMTP. */
   remindRequest: { params: { id: string }; result: boolean }
