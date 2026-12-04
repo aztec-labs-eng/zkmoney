@@ -49,6 +49,8 @@ export type FailureCode =
   | "passkey_key_mismatch"
   // A backup passkey answered, but its envelope did not open.
   | "backup_envelope_failed"
+  // The zkPassport request for a credential failed, or its proof can't be verified on Aztec.
+  | "verified_scan_failed"
   | "unknown"
 
 /** The wallet's own refusals that are not the policy's, by their stable error names. */

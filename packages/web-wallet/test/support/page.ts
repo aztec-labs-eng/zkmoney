@@ -39,6 +39,7 @@ import {
 } from "@obsidion/front-core"
 import { createNode, Network } from "@obsidion/sdk"
 import { browserHost, browserL1Exits, browserL1Wallet } from "../../src/app/browserHost"
+import { browserZkPassport } from "../../src/platform/zkPassport"
 import {
   browserAuthErrors,
   browserIdentityMap,
@@ -339,6 +340,7 @@ export function testPage(
       generations: sourceGenerations,
       sourceChainOpener: browserSourceChainOpener,
       startProver: startBrowserProver,
+      zkPassport: browserZkPassport(config.network),
       databaseBackend: opfsBackend,
       contractStorage: {} as never,
       visible,

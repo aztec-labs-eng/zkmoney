@@ -314,5 +314,19 @@
         "sha256": "4abff10ba80be973afb4667185dfa892512ec633c86287934c3038eaae7c5a11"
       }
     }
+  },
+  "zkpassport_credentials_contract": {
+    "dir": "vendor/oxide/noir-projects/zkpassport_credentials_contract",
+    "upstream": "zkpassport_credentials_contract",
+    "artifacts": {
+      "zkpassport_credentials_contract-ZkPassportCredentials.json": {
+        "sha256": "50664196e5ca27a98bfa10533d701e8ecb0079486688bb0d7f2a146b9b50836e",
+        "classId": "0x238061c1bf85df49ef77adfcaa4cb556885a54b0cd494c4a10230fb42410fc39"
+      },
+      "zkpassport_registry_contract-ZKPassportRegistry.json": {
+        "sha256": "aefd1b5fe1cde5f27b3e9d0c4197fc359d72c76073d594a6337389be2bbee75f",
+        "classId": "0x12484de614598379501c857f038824ff9b6c41365f60b7e2bff84ce6f81339a7"
+      }
+    }
   }
 }

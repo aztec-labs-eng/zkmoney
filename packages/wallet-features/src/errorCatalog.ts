@@ -131,6 +131,12 @@ export const errorCatalog = {
   "request.deploymentUnread": failure,
   "receive.addressUnread": failure,
   "receive.cardUnsaved": { ...failure, words: copy["receive.cardUnsaved"] },
+  "verified.scanDeclined": { ...notice, words: copy["verified.scanDeclined"], report: null },
+  "verified.scanFailed": {
+    ...failure,
+    words: copy["verified.scanFailed"],
+    report: "verified_scan_failed",
+  },
   "share.linkUncopied": { ...failure, words: copy["share.linkUncopied"] },
   "amount.belowUnit": failure,
   "receive.cardUnrendered": failure,
