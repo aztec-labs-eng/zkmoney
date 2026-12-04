@@ -83,6 +83,8 @@ export interface SandboxEndpoints {
   zkmoneyApiUrl: string
   paylinkDomain: string
   oxideManifestUrl: string
+  /** The card services that `SANDBOX_CARD=1` starts. Absent: the sandbox runs no card program. */
+  card?: { cardholderApiUrl: string; cardVaultsUrl: string; waitlistUrl: string }
 }
 
 export interface SandboxProfileInputs {
@@ -134,6 +136,15 @@ export function sandboxEndpoints(
     zkmoneyApiUrl: "http://localhost:5090",
     paylinkDomain: "http://localhost:5173",
     oxideManifestUrl: `http://localhost:${SERVICE_PORTS.configService}/oxide/sandbox.json`,
+    // The ports of the card repository's sandbox start file (e2e/sandbox/start.ts). The wallet reaches
+    // each loopback service through its own dev-server mount.
+    ...(env.SANDBOX_CARD === "1" && {
+      card: {
+        cardholderApiUrl: "http://localhost:5111",
+        cardVaultsUrl: "http://localhost:5113",
+        waitlistUrl: "http://localhost:5114",
+      },
+    }),
   }
 }
 
@@ -310,6 +321,7 @@ export async function buildSandboxProfile(input: SandboxProfileInputs): Promise<
         accountServiceUrl: input.endpoints.accountServiceUrl,
         zkmoneyApiUrl: input.endpoints.zkmoneyApiUrl,
         paylinkDomain: input.endpoints.paylinkDomain,
+        ...(input.endpoints.card && { ...input.endpoints.card, cardSandbox: true }),
         oxide: {
           manifestUrl: input.endpoints.oxideManifestUrl,
           portal,

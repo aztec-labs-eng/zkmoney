@@ -118,6 +118,8 @@ describe("document rules", () => {
       "accountServiceUrl",
       "zkmoneyApiUrl",
       "cardholderApiUrl",
+      "cardVaultsUrl",
+      "waitlistUrl",
       "paylinkDomain",
     ]
     for (const field of urlFields) {
@@ -131,7 +133,7 @@ describe("document rules", () => {
     expect(() => parseConfigProfile(nested)).toThrow(/https/)
 
     // Every httpUrl-typed field in the version schema is covered above.
-    expect(urlFields.length + 1).toBe(7)
+    expect(urlFields.length + 1).toBe(9)
   })
 
   it("lets a sandbox profile point at localhost", () => {

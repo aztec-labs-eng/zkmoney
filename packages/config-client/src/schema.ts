@@ -143,6 +143,10 @@ const versionSchema = z.strictObject({
   zkmoneyApiUrl: httpUrl.optional(),
   /** The cardholder API of the card program. Absent: the deployment has no card program. */
   cardholderApiUrl: httpUrl.optional(),
+  /** The card service's vault registration (`POST /vaults`). A separate service from the cardholder API. */
+  cardVaultsUrl: httpUrl.optional(),
+  /** The card waitlist (`POST /waitlist`). */
+  waitlistUrl: httpUrl.optional(),
   /** The card services run in the local sandbox: the wallet names its caller with the sandbox header. */
   cardSandbox: z.boolean().optional(),
   /** The tier's wallet origin, e.g. `https://wallet.staging.zk.money`. Required, but nothing reads it at runtime: the wallet mints links on its own origin. */
@@ -449,8 +453,10 @@ export const configProfileSchema = baseSchema.check((ctx) => {
       urls.push([`versions.${id}.l1RpcUrl`, version.l1RpcUrl])
       urls.push([`versions.${id}.accountServiceUrl`, version.accountServiceUrl])
       if (version.zkmoneyApiUrl) urls.push([`versions.${id}.zkmoneyApiUrl`, version.zkmoneyApiUrl])
-      if (version.cardholderApiUrl)
-        urls.push([`versions.${id}.cardholderApiUrl`, version.cardholderApiUrl])
+      for (const field of ["cardholderApiUrl", "cardVaultsUrl", "waitlistUrl"] as const) {
+        const url = version[field]
+        if (url) urls.push([`versions.${id}.${field}`, url])
+      }
       urls.push([`versions.${id}.paylinkDomain`, version.paylinkDomain])
       urls.push([`versions.${id}.oxide.manifestUrl`, version.oxide.manifestUrl])
     }

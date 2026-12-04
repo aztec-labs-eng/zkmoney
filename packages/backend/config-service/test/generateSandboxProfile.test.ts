@@ -276,6 +276,13 @@ describe("sandbox profile document", () => {
     expect(version.paylinkDomain).toBe(ENDPOINTS.paylinkDomain)
   })
 
+  it("names the card services, with the sandbox caller, only when the sandbox runs them", async () => {
+    expect(liveVersion(await build())).not.toHaveProperty("cardholderApiUrl")
+    const card = sandboxEndpoints({ SANDBOX_CARD: "1" }).card
+    const version = liveVersion(await build({ endpoints: { ...ENDPOINTS, card } }))
+    expect(version).toMatchObject({ ...card, cardSandbox: true })
+  })
+
   it("takes the rollup from the pinned entry, separately from the wallet version", async () => {
     const profile = await build()
     expect(liveVersion(profile).oxide.manifestUrl).toBe(ENDPOINTS.oxideManifestUrl)

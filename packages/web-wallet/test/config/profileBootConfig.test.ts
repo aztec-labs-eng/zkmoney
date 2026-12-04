@@ -172,19 +172,29 @@ describe("profile mode", () => {
     expect(config.assets.map((asset) => asset.symbol)).toEqual(["DAI", "sUSDS"])
   })
 
+  const CARD_SERVICES = {
+    cardholderApiUrl: "http://localhost:5111",
+    cardVaultsUrl: "http://localhost:5113",
+    waitlistUrl: "https://waitlist.example",
+  }
   it.each([
-    ["the flag is off", {}, "http://localhost:8095", undefined],
-    ["the profile names no cardholder API", { VITE_CARD_ENABLED: "true" }, undefined, undefined],
+    ["the flag is off", {}, CARD_SERVICES, undefined],
+    ["the profile names no card services", { VITE_CARD_ENABLED: "true" }, undefined, undefined],
     [
-      "the flag is on and the profile names the API",
+      "the flag is on and the profile names the services",
       { VITE_CARD_ENABLED: "true" },
-      "http://localhost:8095",
-      { cardholderApiUrl: "http://localhost:8095", sandbox: true },
+      CARD_SERVICES,
+      // A loopback service goes through its dev-server mount; any other stays as the profile says.
+      {
+        cardholderApiUrl: "/svc/card",
+        cardVaultsUrl: "/svc/card-vaults",
+        waitlistUrl: "https://waitlist.example",
+        sandbox: true,
+      },
     ],
-  ])("shows the card program only when %s", async (_, flag, cardholderApiUrl, card) => {
+  ])("shows the card program only when %s", async (_, flag, services, card) => {
     const profile = sandboxProfile() as Record<string, any>
-    if (cardholderApiUrl)
-      Object.assign(profile.versions["0.0.1"], { cardholderApiUrl, cardSandbox: true })
+    if (services) Object.assign(profile.versions["0.0.1"], { ...services, cardSandbox: true })
     const { config } = await boot({ ...PROFILE_ENV, ...flag }, serve(profile))
     expect(config.card).toEqual(card)
   })

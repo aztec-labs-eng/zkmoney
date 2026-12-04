@@ -38,6 +38,8 @@ export function demoProfile(): Record<string, unknown> {
         accountServiceUrl: "http://demo.invalid/account",
         zkmoneyApiUrl: "http://demo.invalid/api",
         cardholderApiUrl: "http://demo.invalid/card",
+        cardVaultsUrl: "http://demo.invalid/card-vaults",
+        waitlistUrl: "http://demo.invalid/waitlist",
         paylinkDomain: "http://demo.invalid/paylink",
         oxide: {
           manifestUrl: "http://demo.invalid/oxide/sandbox.json",
