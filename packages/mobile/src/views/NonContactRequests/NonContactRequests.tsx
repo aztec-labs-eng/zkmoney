@@ -13,7 +13,12 @@ import {
   TextButton,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { nonContactAsks, requestersLine, rowWords } from "../../logic/contacts/contacts"
+import {
+  bubbleFigure,
+  nonContactAsks,
+  requestersLine,
+  rowWords,
+} from "../../logic/contacts/contacts"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import type { OpenedRequest } from "../RequestSheet/RequestSheet"
 import { copy as own } from "./NonContactRequests.copy"
@@ -116,7 +121,7 @@ export function NonContactRequestsScreen({
                 leading={<Avatar name={initial} />}
                 title={title}
                 subtitle={requestMeta(request, `${line.day}, ${line.time}`)}
-                aside={line.amount}
+                aside={bubbleFigure(line)}
                 onPress={() =>
                   onOpenRequest({
                     tag,

@@ -14,6 +14,7 @@ import {
   Text,
 } from "@obsidion/mobile-ds"
 import {
+  bubbleFigure,
   bubbleLabel,
   givenName,
   headWords,
@@ -178,7 +179,7 @@ export function ContactScreen({
                 icon={line.icon}
                 tone={toneOf(line)}
                 struck={line.struck}
-                amount={line.amount}
+                amount={bubbleFigure(line)}
                 memo={line.memo}
                 time={line.time}
                 tick={line.tick}

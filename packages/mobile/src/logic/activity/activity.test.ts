@@ -15,6 +15,7 @@ import {
   rowView,
   sheetHead,
   sheetStatus,
+  signedFigure,
 } from "./activity.ts"
 
 const at = { id: "x", ts: 1, pending: false, title: "@bob" }
@@ -60,7 +61,7 @@ test("a pending or failed transfer carries its badge, and a pending one the cloc
   assert.deepEqual(failed.mark, { icon: "arrow-up-right", tone: "failed" })
 })
 
-test("a deposit's badge draws the tone of the web's label, and a detail sheet drops the sign", () => {
+test("a deposit's badge draws the tone of the web's label, and a sentence drops the sign", () => {
   const deposit: ActivityItem = {
     ...at,
     direction: "in",
@@ -69,7 +70,85 @@ test("a deposit's badge draws the tone of the web's label, and a detail sheet dr
     label: "Receiving",
   }
   assert.deepEqual(rowView(deposit).status, { label: "Receiving", tone: "pending" })
+  assert.equal(signedFigure(deposit), "+$5")
   assert.equal(figure(deposit), "$5")
+})
+
+test("a row's and a sheet's figure show the way the item's money moves the balance", () => {
+  const out = transfer("out", { tag: "bob" })
+  const link = (label: string, created = true): ActivityItem => ({
+    ...at,
+    direction: created ? "out" : "in",
+    amount: created ? "-$20.00" : "+$20.00",
+    kind: "paylink",
+    state: "success",
+    created,
+    label,
+  })
+  const request = (paid: boolean): ActivityItem => ({
+    ...at,
+    direction: "in",
+    amount: "+$45.00",
+    kind: "request",
+    paid,
+    link: true,
+    label: paid ? "Paid" : "Unpaid",
+  })
+  const withdrawal = (state: "pending" | "success" | "failed", label?: string): ActivityItem => ({
+    ...at,
+    direction: "out",
+    amount: "-$30.00",
+    kind: "withdrawal",
+    state,
+    address: `0x${"ab".repeat(20)}`,
+    ...(label && { label }),
+  })
+  const cases: [what: string, item: ActivityItem, shown: string][] = [
+    ["a send takes from it", out, "-$5.00"],
+    ["a payment from someone adds to it", transfer("in", { tag: "bob" }), "+$5.00"],
+    [
+      "a send on its way already takes from it",
+      transfer("out", { tag: "bob" }, "pending"),
+      "-$5.00",
+    ],
+    [
+      "a payment on its way already adds to it",
+      transfer("in", { tag: "bob" }, "pending"),
+      "+$5.00",
+    ],
+    ["a failed send keeps its minus", transfer("out", { tag: "bob" }, "failed"), "-$5.00"],
+    ["a failed payment in keeps its plus", transfer("in", { tag: "bob" }, "failed"), "+$5.00"],
+    ["a paylink waiting to be claimed took its money", link("Unclaimed"), "-$20.00"],
+    ["a claimed paylink took its money", link("Claimed"), "-$20.00"],
+    ["a cancelled paylink keeps its minus", link("Cancelled"), "-$20.00"],
+    ["a reclaimed paylink keeps its minus", link("Reclaimed"), "-$20.00"],
+    ["an expired paylink keeps its minus", link("Expired"), "-$20.00"],
+    ["a paylink the account claimed adds to it", link("Claimed", false), "+$20.00"],
+    ["an unpaid request asks for money in", request(false), "+$45.00"],
+    ["a paid request link adds to it", request(true), "+$45.00"],
+    ["a withdrawal takes from it", withdrawal("success"), "-$30.00"],
+    ["a withdrawal on its way takes from it", withdrawal("pending", "Releasing"), "-$30.00"],
+    ["a recovered withdrawal keeps its minus", withdrawal("failed", "Recovered"), "-$30.00"],
+  ]
+  for (const [what, item, shown] of cases) {
+    assert.equal(rowView(item).amount, shown, what)
+    assert.equal(signedFigure(item), shown, what)
+  }
+})
+
+test("a deposit shows money in, before and after the page knows its net", () => {
+  const deposit = (amount: string, label?: string): ActivityItem => ({
+    ...at,
+    direction: "in",
+    kind: "deposit",
+    amount,
+    ...(label && { label }),
+  })
+  assert.equal(signedFigure(deposit("+$4.50", "Crediting")), "+$4.50")
+  assert.equal(signedFigure(deposit("$5.00", "Awaiting funds")), "+$5.00")
+  assert.equal(signedFigure(deposit("$5.00", "Refunded")), "+$5.00")
+  assert.equal(signedFigure(deposit("0.5 ETH", "Receiving")), "+0.5 ETH")
+  assert.equal(signedFigure(deposit("Detecting…")), "Detecting…")
 })
 
 test("a deposit that registered the tag reads Registration, and the tag's purchase names the tag", () => {

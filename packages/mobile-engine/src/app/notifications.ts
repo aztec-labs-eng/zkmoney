@@ -21,6 +21,22 @@ export interface AccountNotifications {
   close(): void
 }
 
+/**
+ * An entry's words, as the web's bell says them. A deposit or a withdrawal on its way leads with its
+ * figure, which here takes the sign of the way its money moves the balance, as every figure the app
+ * shows on its own does (Théo, 2026-12-04). A Savings move and an upgrade keep the web's words.
+ */
+function wordsOf(entry: NotificationEntry) {
+  // The page bridges no chain in, so no entry names an origin chain.
+  const words = notificationText(entry)
+  const { about } = entry
+  if (about.kind !== "bridgeLive" || about.migration) return words
+  const { item } = about
+  if (item.kind === "bridge.withdrawal" && (item.record.skyMove || about.move)) return words
+  const sign = item.kind === "bridge.withdrawal" ? "-" : "+"
+  return { ...words, description: `${sign}${words.description}` }
+}
+
 /** An entry as the app lists it. */
 export function notificationItem(entry: NotificationEntry): NotificationItem {
   const { target } = entry
@@ -28,8 +44,7 @@ export function notificationItem(entry: NotificationEntry): NotificationItem {
     "txHash" in target ? target.txHash : "l2TxHash" in target ? target.l2TxHash : undefined
   return {
     id: entry.id,
-    // The page bridges no chain in, so no entry names an origin chain.
-    ...notificationText(entry),
+    ...wordsOf(entry),
     ts: entry.timestampMs,
     severity: entry.severity,
     icon: entry.icon,
