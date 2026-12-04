@@ -17,6 +17,8 @@ export const copy = {
     two: "{first} and {second} requested money from you.",
     more: "{first}, {second} and {more} more requested money from you.",
   },
+  /** The pill on an open request someone sent the user, where the page's words say "You owe". */
+  requested: "Requested",
   /** A wallet page's payments. A contact's chat takes the web's words from the page. */
   chat: {
     sent: "Sent",
