@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest"
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
+import type { OxideDeployment } from "@obsidion/core/oxide"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import { createAccountRecord } from "../../../src/engine/account/account"
 import { openDatabase } from "../../../src/engine/store/database"
 import { memoryBackend } from "../../../src/engine/store/memoryBackend"
@@ -17,6 +19,7 @@ import {
   type WalletTokens,
 } from "../../../src/engine/balances/balances"
 import { memoryStore } from "../../../src/engine/store/store"
+import { selectVerifiedLine, selectVerifiedRoutes } from "../../../src/engine/balances/verifiedLine"
 
 const SCOPE = "sandbox:0xacct"
 const MAIN = "0xMain"
@@ -121,6 +124,79 @@ describe("selectBalanceView", () => {
   it("counts a read as this session's by when it was written, and dates it by when it resolved", () => {
     const v = view([{ ...entry(MAIN, 7n, START - 5), updatedAt: START }], wallet(MAIN))
     expect(v).toMatchObject({ readThisSession: true, readAt: START - 5 })
+  })
+})
+
+describe("selectVerifiedLine", () => {
+  const VERIFIED = "0xVerified"
+  const address = (n: number) => `0x${n.toString(16).padStart(40, "0")}`
+  const deployment: OxideDeployment = {
+    label: "v6",
+    rollupVersion: "6",
+    forwardingTable: address(1),
+    bridges: [],
+    verifiedBridges: [
+      {
+        id: "vtst",
+        underlying: address(2),
+        token: address(2),
+        portal: address(3),
+        l2Token: VERIFIED,
+        tuple: {} as OxideEnvTuple,
+        verification: {
+          portalFactory: address(4),
+          credentials: address(5),
+          depositAuth: address(6),
+          policyId: 1,
+          tier: 1,
+          depositLimit: "1000",
+        },
+      },
+    ],
+    features: [
+      {
+        id: "fea-verified",
+        project: "verified",
+        bridges: { verified: "vtst" },
+        contracts: {
+          forwardingTable: address(7),
+          depositSIPAFactory: address(8),
+          depositSIPAImplementation: address(9),
+        },
+        variables: {},
+      },
+    ],
+  }
+
+  const PORTAL = { oxide: { verified: "fea-verified" } }
+
+  it("shows verified funds on their own line, out of Main's", () => {
+    const records = { records: [entry(MAIN, 7n), entry(VERIFIED, 3n)], loaded: true, failed: false }
+    expect(selectVerifiedLine(selectVerifiedRoutes(deployment, PORTAL), records, SCOPE)).toEqual({
+      token: VERIFIED,
+      atomic: 3n,
+      decimals: 18,
+    })
+    expect(selectBalanceView(records, wallet(MAIN), SETTLED, START).main).toEqual({ atomic: 7n })
+  })
+
+  it("has no line without the document's portal, or for one that binds another feature", () => {
+    expect(selectVerifiedRoutes(deployment, undefined)).toBeUndefined()
+    expect(selectVerifiedRoutes(deployment, { oxide: { verified: "fea-other" } })).toBeUndefined()
+  })
+
+  it("carries the decimals its bridge publishes", () => {
+    const [bridge] = deployment.verifiedBridges!
+    const published = {
+      ...deployment,
+      verifiedBridges: [
+        { ...bridge!, tuple: { l2TokenImmutables: { decimals: 6 } } as OxideEnvTuple },
+      ],
+    }
+    const records = { records: [entry(VERIFIED, 3n)], loaded: true, failed: false }
+    expect(
+      selectVerifiedLine(selectVerifiedRoutes(published, PORTAL), records, SCOPE)?.decimals,
+    ).toBe(6)
   })
 })
 

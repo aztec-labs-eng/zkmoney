@@ -333,3 +333,36 @@ test("loadOxideManifestTuple rejects two Across features for one bridge", async 
     /more than one across feature \(fea-across-a, fea-across-b\)/,
   )
 })
+
+test("loadOxideManifestTuple refuses a verified bridge's portal as the pin, and reads a plain one beside it", async () => {
+  const verifiedPortal = "0x00000000000000000000000000000000000005e1"
+  const manifest = manifestV5WithFeatures({})
+  manifest.deployments[0].bridges.push({
+    key: "vdai",
+    bridgeId: "brg-vdai-v6",
+    portal: verifiedPortal,
+    token: DAI,
+    l2Token: `0x${"5e".repeat(32)}`,
+    verification: {
+      portalFactory: `0x${"f6".repeat(20)}`,
+      credentials: `0x${"c1".repeat(32)}`,
+      depositAuth: `0x${"d1".repeat(32)}`,
+      policyId: 0,
+      tier: 0,
+      depositLimit: "20000000000000000000000",
+    },
+  })
+
+  assert.equal((await tupleFor(manifest)).portal, PORTAL)
+  for (const network of [Network.TESTNET, Network.MAINNET]) {
+    await assert.rejects(
+      loadOxideManifestTuple({
+        manifestUrl: MANIFEST_URL,
+        portal: verifiedPortal,
+        network,
+        fetchImpl: jsonFetch(manifest),
+      }),
+      /is a verified bridge's/,
+    )
+  }
+})

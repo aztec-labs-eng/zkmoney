@@ -19,6 +19,7 @@ import type {
   OxideEnvTuple,
   OxideFeature,
   OxideTokenImmutablesData,
+  OxideVerification,
 } from "../types/index.js"
 import {
   bridgeByToken,
@@ -43,6 +44,7 @@ export * from "./deployment.js"
 export * from "./holdings.js"
 export * from "./profileHoldings.js"
 export { sipaFactoryFor, sipaGenerationOf, sipaGenerations } from "./sipaGenerations.js"
+export * from "./verified.js"
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -251,7 +253,19 @@ function samePortal(entry: Record<string, unknown>, portal: string): boolean {
   return typeof entry.portal === "string" && entry.portal.toLowerCase() === portal.toLowerCase()
 }
 
-/** The entry pinned by portal. Absent ⇒ throws naming the pin and every available portal. */
+const isVerifiedEntry = (entry: Record<string, unknown>): boolean =>
+  entry.verification !== undefined
+
+/** A profile pins a plain bridge. */
+function requirePlainPin(entry: Record<string, unknown>, portal: string): void {
+  if (!isVerifiedEntry(entry)) return
+  throw new OxideManifestValidationError(
+    `oxide env registry: pinned portal ${portal} is a verified bridge's; ` +
+      "a profile pins a plain bridge",
+  )
+}
+
+/** The entry pinned by portal. Absent or verified ⇒ throws; absent names every available portal. */
 export function selectDeployment(
   manifest: unknown,
   pin: { portal: string },
@@ -259,6 +273,7 @@ export function selectDeployment(
   const deployments = oxideManifestEntries(manifest)
   const hit = deployments.find((entry) => samePortal(entry, pin.portal))
   if (!hit) throw missingPin(deployments, pin.portal)
+  requirePlainPin(hit, pin.portal)
   return hit
 }
 
@@ -266,7 +281,11 @@ function missingPin(
   entries: Record<string, unknown>[],
   portal: string,
 ): OxideManifestValidationError {
-  const available = entries.map((entry) => String(entry.portal)).join(", ") || "none"
+  const available =
+    entries
+      .filter((entry) => !isVerifiedEntry(entry))
+      .map((entry) => String(entry.portal))
+      .join(", ") || "none"
   return new OxideManifestValidationError(
     `oxide env registry: no deployment for pinned portal ${portal} (available: ${available}) ` +
       "— profile fix or app update may be required",
@@ -358,7 +377,35 @@ export function parseDeployment(entry: Record<string, unknown>): {
   }
   const prior = parsePriorSipaGenerations(entry, timestampMs)
   if (prior.length) tuple.priorSipaGenerations = prior
+  const verification = parseVerification(entry.verification)
+  if (verification) tuple.verification = verification
   return { tuple: Object.freeze(tuple), timestampMs }
+}
+
+/** A verified bridge's `verification`, as Oxide's deployer writes it. */
+function parseVerification(value: unknown): Readonly<OxideVerification> | undefined {
+  if (value === undefined) return undefined
+  const field = "verification"
+  if (!isRecord(value)) {
+    throw new OxideManifestValidationError(`oxide env registry: ${field} is not an object`)
+  }
+  const index = (key: "policyId" | "tier"): number => {
+    const n = value[key]
+    if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) {
+      throw new OxideManifestValidationError(
+        `oxide env registry: ${field}.${key} must be a non-negative integer`,
+      )
+    }
+    return n
+  }
+  return Object.freeze({
+    portalFactory: requireNonZeroL1Address(value.portalFactory, `${field}.portalFactory`),
+    credentials: requireNonZeroL2Address(value.credentials, `${field}.credentials`),
+    depositAuth: requireNonZeroL2Address(value.depositAuth, `${field}.depositAuth`),
+    policyId: index("policyId"),
+    tier: index("tier"),
+    depositLimit: requirePattern(value.depositLimit, /^[1-9]\d*$/, `${field}.depositLimit`),
+  })
 }
 
 function parseTokenImmutables(
@@ -501,8 +548,9 @@ function isCurrentProtocol(entry: Record<string, unknown>): boolean {
 }
 
 /**
- * Current-protocol sources explicitly selected by supported profile history. The caller compares underlying assets.
- * An unselected deployment is not migration history and is never parsed.
+ * Current-protocol plain sources explicitly selected by supported profile history. The caller
+ * compares underlying assets. An unselected deployment is not migration history and is never
+ * parsed.
  */
 export function migrationSources(
   manifest: unknown,
@@ -515,6 +563,7 @@ export function migrationSources(
         typeof entry.portal === "string" &&
         sourcePortals.has(entry.portal.toLowerCase()) &&
         !samePortal(entry, pinned.portal) &&
+        !isVerifiedEntry(entry) &&
         isCurrentProtocol(entry),
     )
     .map((entry) => parseDeployment(entry).tuple)
@@ -535,9 +584,13 @@ export function retiredRollupSources(manifest: unknown, pinned: OxideEnvTuple): 
     .filter((tuple) => isRetiredRollupSource(tuple, pinned))
 }
 
-/** Whether `tuple`, from this or another generation's manifest, is a retired rollup of the pinned lineage. */
+/**
+ * Whether plain `tuple`, from this or another generation's manifest, is a retired rollup of the
+ * pinned lineage.
+ */
 export function isRetiredRollupSource(tuple: OxideEnvTuple, pinned: OxideEnvTuple): boolean {
   return (
+    !tuple.verification &&
     sameLineage({ chainId: tuple.chainId, nameRegistry: tuple.registry }, pinned) &&
     tuple.rollupVersion !== pinned.rollupVersion &&
     isWellFormedNonZeroL1Address(tuple.accountFactory) &&
@@ -573,8 +626,9 @@ export interface PinnedOxideDeployment {
 }
 
 /**
- * The deployment that lists the pinned portal, every bridge parsed. With `opts`, each bridge passes the mainnet gate
- * and the deployment passes {@link assertProdOxideDeployment}.
+ * The deployment that lists the pinned portal, every bridge parsed. A verified pin is refused.
+ * With `opts`, each bridge passes the mainnet gate and the deployment passes
+ * {@link assertProdOxideDeployment}.
  */
 export function pinnedOxideDeployment(
   manifest: unknown,
@@ -584,6 +638,8 @@ export function pinnedOxideDeployment(
   const groups = oxideManifestGroups(manifest)
   const group = groups.find((entries) => entries.some((entry) => samePortal(entry, profile.portal)))
   if (!group) throw missingPin(groups.flat(), profile.portal)
+  const index = group.findIndex((entry) => samePortal(entry, profile.portal))
+  requirePlainPin(group[index]!, profile.portal)
   const parsed = group.map(parseDeployment)
   const tuples = parsed.map(({ tuple }) => tuple) as [OxideEnvTuple, ...OxideEnvTuple[]]
   const deployment = deploymentOfTuples(tuples)
@@ -591,14 +647,14 @@ export function pinnedOxideDeployment(
     for (const tuple of tuples) assertProdOxideTuple(tuple, opts)
     assertProdOxideDeployment(deployment, opts)
   }
-  const index = group.findIndex((entry) => samePortal(entry, profile.portal))
-  return { deployment, pinned: deployment.bridges[index]!, timestampMs: parsed[index]!.timestampMs }
+  const { tuple, timestampMs } = parsed[index]!
+  return { deployment, pinned: deployment.bridges.find((b) => b.tuple === tuple)!, timestampMs }
 }
 
 /**
- * The table checks a deployment needs before its rows go live on mainnet: one bridge per token, a non-zero table and
- * fee token where published, and a bridge for the fee token. Each bridge's own fields are
- * {@link assertProdOxideTuple}'s.
+ * The table checks a deployment needs before its rows go live on mainnet: one plain bridge per
+ * token, a non-zero table and fee token where published, and a bridge for the fee token. Each
+ * bridge's own fields are {@link assertProdOxideTuple}'s.
  */
 export function assertProdOxideDeployment(
   deployment: OxideDeployment,
@@ -705,11 +761,12 @@ export async function loadOxideDeployment(
   }
   const pinned = pinnedOxideDeployment(await response.json(), opts, pinnedEntryPolicy(opts))
   if (opts.network !== Network.MAINNET) return pinned
-  const tuples = pinned.deployment.bridges.map(({ tuple }) =>
+  const { bridges, verifiedBridges = [] } = pinned.deployment
+  const tuples = [...bridges, ...verifiedBridges].map(({ tuple }) =>
     Object.freeze({ ...tuple, entryPoint: MAINNET_ENTRY_POINT, ensDomain: MAINNET_ENS_DOMAIN }),
   ) as [OxideEnvTuple, ...OxideEnvTuple[]]
   const deployment = deploymentOfTuples(tuples)
-  const index = pinned.deployment.bridges.indexOf(pinned.pinned)
+  const index = bridges.indexOf(pinned.pinned)
   return { ...pinned, deployment, pinned: deployment.bridges[index]! }
 }
 
