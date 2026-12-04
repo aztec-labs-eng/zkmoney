@@ -1,6 +1,5 @@
 import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Linking, StyleSheet, View } from "react-native"
 import {
   Avatar,
@@ -8,7 +7,6 @@ import {
   type DetailItem,
   DetailRows,
   Disc,
-  haptic,
   HashLink,
   Icon,
   Sheet,
@@ -24,9 +22,9 @@ import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logi
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
+import { useCopy } from "../../hooks/useCopy"
 import { sharePaylink } from "../ActivityItemRow/ActivityItemRow"
 import { CancelLink, useCancelLink } from "../CancelLink/CancelLink"
-import { COPIED_MS } from "../DepositScreen/DepositScreen"
 import { copy } from "./TxDetailSheet.copy"
 
 /**
@@ -47,13 +45,8 @@ export function TxDetailSheet({
   contact?: { name: string; open(): void }
 }) {
   const [cancelling, setCancelling] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const { copied, copyText } = useCopy()
   const run = useCancelLink(engine, item)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), COPIED_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
   // One Sheet from the detail to the cancel and back: iOS can't take a sheet from under itself.
   if (cancelling) {
     return (
@@ -117,14 +110,8 @@ export function TxDetailSheet({
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
   const copyLink = async (link: string) => {
-    await Clipboard.setStringAsync(link)
-    haptic("success")
+    await copyText(link)
     onClose()
-  }
-  const copyAddress = async (address: string) => {
-    await Clipboard.setStringAsync(address)
-    haptic("success")
-    setCopied(true)
   }
   return (
     <Sheet onClose={onClose}>
@@ -178,9 +165,11 @@ export function TxDetailSheet({
               />
               <Button
                 buttonStyle="secondary"
-                icon={copied ? "check" : "copy"}
-                title={copied ? copy.recovery.copied : copy.recovery.copyAddress}
-                onPress={() => void copyAddress(recovery.address)}
+                icon={copied === recovery.address ? "check" : "copy"}
+                title={
+                  copied === recovery.address ? copy.recovery.copied : copy.recovery.copyAddress
+                }
+                onPress={() => void copyText(recovery.address)}
               />
             </View>
           )}

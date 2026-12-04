@@ -1,17 +1,8 @@
 import type { EngineFailure, Payment } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState } from "react"
 import { Share, StyleSheet, View } from "react-native"
-import {
-  Button,
-  Field,
-  haptic,
-  QrCard,
-  ScreenHeader,
-  space,
-  Text,
-  useHaptic,
-} from "@obsidion/mobile-ds"
+import { Button, Field, QrCard, ScreenHeader, space, Text, useHaptic } from "@obsidion/mobile-ds"
+import { useCopy } from "../../hooks/useCopy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import {
@@ -53,8 +44,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
   const [failure, setFailure] = useState<EngineFailure>()
   /** Bumped by Try again and Create new link, to make a link for the same params. */
   const [attempt, setAttempt] = useState(0)
-  /** The link Copy link copied last. */
-  const [copied, setCopied] = useState<string>()
+  const { copied, copyText } = useCopy()
   const request = payRequest("request", { amount, note, target: "tag", tag: "" }, IDLE)
   const params = request && JSON.stringify(request.params)
   const named = !!account.tag
@@ -103,10 +93,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     }
   }
   const onCopy = async () => {
-    if (!current) return
-    await Clipboard.setStringAsync(current)
-    haptic("success")
-    setCopied(current)
+    if (current) await copyText(current)
   }
   const again = () => {
     setFailure(undefined)
