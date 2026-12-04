@@ -41,7 +41,7 @@ import { BOOT_ERROR_LAYOUT } from "../BootErrorScreen"
 import logoutCopy from "@obsidion/wallet-features/identity/logout.copy"
 import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { MobileMenu } from "../MobileMenu/MobileMenu"
-import { PhoneIcon, type PhoneIconName } from "../../parts/PhoneIcon"
+import { hasPhoneIcon, PhoneIcon } from "../../parts/PhoneIcon"
 import { usePhoneLayout } from "../../parts/usePhoneLayout"
 import { useNotificationsPanelOpen } from "../NotificationsPanel/NotificationsPanel"
 import { NotificationsBell } from "../NotificationsBell/NotificationsBell"
@@ -49,6 +49,9 @@ import { useStore } from "@obsidion/front-core/react"
 import { useDemoMode } from "../../../dev/demoFlag"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
 import { useSavingsAvailable } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useVerified } from "@obsidion/wallet-features/flows/verified/useVerified"
+import verifiedCopy from "@obsidion/wallet-features/verified/verified.copy"
+import type { OfferedAccounts } from "@obsidion/wallet-features/verified/walletAccount"
 import { createContext, useContext, useMemo } from "react"
 import "../shell.css"
 import styles from "./AppShell.module.css"
@@ -104,7 +107,7 @@ export function ShellRoot({ children }: { children: ReactNode }) {
   )
 }
 
-type NavItem = { label: string; icon: PhoneIconName; path: string }
+type NavItem = { label: string; icon: IconName; path: string }
 
 /** The theme control shows the theme it switches to. */
 const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
@@ -112,6 +115,7 @@ const THEME_ICONS: Record<Theme, IconName> = { dark: "moon", light: "sun" }
 const NAV_MAIN: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: verifiedCopy.nav, icon: "shield-check", path: "/verified" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.send, icon: "send", path: "/send" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
@@ -121,6 +125,7 @@ const NAV_MAIN: NavItem[] = [
 const NAV_PHONE: NavItem[] = [
   { label: copy.nav.home, icon: "home", path: "/" },
   { label: copy.nav.savings, icon: "earn", path: "/savings" },
+  { label: verifiedCopy.nav, icon: "shield-check", path: "/verified" },
   { label: copy.nav.deposit, icon: "coins", path: "/deposit" },
   { label: copy.nav.requests, icon: "payments-arrows", path: REQUESTS_PATH },
   { label: copy.nav.send, icon: "send", path: "/send" },
@@ -130,11 +135,15 @@ const NAV_PHONE: NavItem[] = [
 const NAV_SETTINGS: NavItem = { label: copy.nav.settings, icon: "settings", path: "/settings" }
 /** Phone tab bar: Home and the four payment actions, in the menu's order, each named by its path. */
 const NAV_TABS: TabConfig[] = NAV_PHONE.filter(
-  ({ path }) => path !== "/activity" && path !== "/savings",
+  ({ path }) => path !== "/activity" && path !== "/savings" && path !== "/verified",
 ).map(({ label, icon, path }) => ({ name: path, label, icon }))
-/** Savings shows only once its deployment is known. */
-const navItems = (items: NavItem[], savings: boolean) =>
-  items.filter((item) => item.path !== "/savings" || savings)
+/** Savings shows only once its deployment is known, the Verified account where the wallet has one. */
+const navItems = (items: NavItem[], offered: OfferedAccounts) =>
+  items.filter(
+    (item) =>
+      (item.path !== "/savings" || offered.savings) &&
+      (item.path !== "/verified" || offered.verified),
+  )
 /** How far the page slides under the phone header before its glass is whole. */
 const GLASS_RAMP = 24
 /** Routes that move money: with a name still waiting for its deposit they lead to Deposit. */
@@ -213,6 +222,7 @@ export function SidebarLayout({
   const unlocked =
     useStore(session.account ?? NO_SERVICE, serviceStatus) === "ready" || demoMode.active()
   const savings = useSavingsAvailable(session)
+  const verified = useVerified(session) !== null
   const pageHeader = phone && unlocked && mobilePageHeaderPaths.includes(location.pathname)
   const scannerAvailable =
     enablePhoneScan &&
@@ -358,7 +368,11 @@ export function SidebarLayout({
       aria-current={active === item.path ? "page" : undefined}
       onClick={() => go(item.path)}
     >
-      {phone ? <PhoneIcon name={item.icon} /> : <Icon name={item.icon} size={24} />}
+      {phone && hasPhoneIcon(item.icon) ? (
+        <PhoneIcon name={item.icon} />
+      ) : (
+        <Icon name={item.icon} size={24} />
+      )}
       <span>{item.label}</span>
     </button>
   )
@@ -462,7 +476,7 @@ export function SidebarLayout({
       </div>
       <hr className="ww-divider" />
       <div className="ww-sidebar__menu">
-        {navItems(phone ? NAV_PHONE : NAV_MAIN, savings).map(navButton)}
+        {navItems(phone ? NAV_PHONE : NAV_MAIN, { savings, verified }).map(navButton)}
         <hr className="ww-divider" />
         {navButton(NAV_SETTINGS)}
       </div>

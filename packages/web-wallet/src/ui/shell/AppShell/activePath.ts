@@ -7,6 +7,7 @@ export function activePath(pathname: string): string {
   if (pathname.startsWith("/contacts") || pathname.startsWith("/connect")) return "/send"
   for (const p of [
     "/savings",
+    "/verified",
     "/activity",
     "/settings",
     "/deposit",

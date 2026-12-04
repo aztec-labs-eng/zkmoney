@@ -52,6 +52,9 @@ const sources = {
 
 export type PhoneIconName = keyof typeof sources
 
+/** Whether the phone frames drew a glyph for `name`. */
+export const hasPhoneIcon = (name: string): name is PhoneIconName => name in sources
+
 /** Opt-in glyphs exported from the web-wallet phone Figma frames. */
 export function PhoneIcon({
   name,

@@ -10,7 +10,6 @@ import {
 import {
   moveInLine,
   peekClaimStash,
-  type SavingsAccount,
   type SavingsDirection,
   type SavingsLine,
   savingsTotal,
@@ -48,6 +47,17 @@ import { SavingsArt } from "../../savings/SavingsArt"
 import { SavingsCards } from "../../savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../savings/VaultDetails/VaultDetails"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useVerified } from "@obsidion/wallet-features/flows/verified/useVerified"
+import {
+  selectTotal,
+  verifiedAtMainDecimals,
+} from "@obsidion/wallet-features/flows/verified/verifiedFigures"
+import {
+  ACCOUNT_PATH,
+  selectAccount,
+  selectAccounts,
+  type WalletAccount,
+} from "@obsidion/wallet-features/verified/walletAccount"
 import type { SavingsEstimate } from "@obsidion/front-core"
 import { ESTIMATE_TITLE, splitTicking } from "@obsidion/wallet-features/savings/tickingFigure"
 import { useSavingsEstimate } from "@obsidion/wallet-features/flows/savings/useSavingsEstimate"
@@ -87,8 +97,9 @@ import { useDomLayoutEffect } from "../../parts/useDomEffect"
 
 /**
  * Home. Reached through the identity and unlock gates. Balance comes from
- * the session's balances. Where a savings deployment exists the card switches between
- * Main and Savings; `/savings` is Home on the Savings account, with its cards under the card.
+ * the session's balances. Where a savings deployment or a Verified account exists the card switches
+ * between Main and them; `/savings` is Home on the Savings account, with its cards under the card,
+ * and `/verified` is Home on the Verified account.
  */
 const QUICK_SLIDES = [
   {
@@ -303,13 +314,16 @@ function Home() {
   const { database, device, vaultSwapTargets } = session
   const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings(session)
+  const verified = useVerified(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
   const { pathname } = useLocation()
-  // The route picks the account, so the Savings nav item and slide are shortcuts to this view.
-  const account: SavingsAccount = savings.available && pathname === "/savings" ? "savings" : "main"
-  const setAccount = (next: SavingsAccount) => navigate(next === "savings" ? "/savings" : "/")
+  const offered = { savings: savings.available, verified: verified !== null }
+  const accounts = selectAccounts(offered)
+  // The route picks the account, so the nav items and the Savings slide are shortcuts to this view.
+  const account = selectAccount(pathname, offered)
+  const setAccount = (next: WalletAccount) => navigate(ACCOUNT_PATH[next])
   const [sheet, setSheet] = useState<
     | SavingsDirection
     | { amount: string }
@@ -333,6 +347,7 @@ function Home() {
   const openVaultMove = (move: SavingsDirection, holdingId: string) =>
     guard("savings", () => setSheet({ move, holdingId }))
   const onSavings = account === "savings"
+  const onVerified = account === "verified"
   const { feed, movePrice } = useActivityHost()
   const apy = selectSavingsRate(savings, feed.arriving.savingsInto)
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
@@ -368,11 +383,17 @@ function Home() {
     ? undefined
     : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
-  const totalValue =
-    savingsShown !== undefined && mainKnown && mainShown !== undefined
-      ? mainShown + savingsShown
-      : undefined
+  const totalValue = selectTotal([
+    mainKnown ? mainShown : undefined,
+    savings.available ? savingsShown : 0n,
+    verified ? verifiedAtMainDecimals(verified) : 0n,
+  ])
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
+  const verifiedText = hideBal
+    ? HIDDEN_BALANCE
+    : verified?.atomic === undefined
+    ? "—"
+    : usdAtomicFloor(verified.atomic, verified.decimals)
   // What every line's shares have earned: their value less what they cost.
   const { earned } = estimate
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
@@ -383,11 +404,15 @@ function Home() {
     : totalValue === undefined
     ? "—"
     : usdAtomicFloor(totalValue)
-  const balanceText = onSavings ? savingsText : mainText
-  const balanceShown = onSavings ? savingsFrozen || savings.hydrated : mainKnown
+  const balanceText = onVerified ? verifiedText : onSavings ? savingsText : mainText
+  const balanceShown = onVerified
+    ? verified?.atomic !== undefined
+    : onSavings
+    ? savingsFrozen || savings.hydrated
+    : mainKnown
   // A device catching up can be short on either account: a rebuilt move's deposit lands in either.
   const syncing = balanceShown && balance.syncing
-  const updating = !onSavings && mainUpdating
+  const updating = !onSavings && !onVerified && mainUpdating
   const openDeposit = () => guard("deposit", () => navigate("/deposit"))
   // An inbound paylink stashed by /link — prompts until claimed or dismissed.
   const [claimFragment, setClaimFragment] = useState(() => peekClaimStash(tabStash))
@@ -417,7 +442,9 @@ function Home() {
     phoneIcon: "tray-withdraw",
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
-  const actions: HomeAction[] = onSavings
+  const actions: HomeAction[] = onVerified
+    ? []
+    : onSavings
     ? [
         {
           title: copy.actions.addToSavings,
@@ -450,12 +477,14 @@ function Home() {
     <section className={styles.homeWallet}>
       <div className="ww-home__balance">
         <div className={styles.homeBalanceLabel}>
-          {savings.available ? (
+          {accounts.length > 1 ? (
             <AccountSwitcher
               selected={account}
               onSelect={setAccount}
+              accounts={accounts}
               mainBalance={mainKnown ? mainText : "—"}
               savingsBalance={savingsText}
+              verifiedBalance={verifiedText}
               total={totalText}
               apyLabel={apyLabel}
             />
@@ -509,7 +538,9 @@ function Home() {
             className={`ww-home__balance-value${
               phone && balanceText.length > 12 ? ` ${styles.homeBalanceValueLong}` : ""
             }${syncing || updating ? " ww-home__balance-value--syncing" : ""}`}
-            data-testid={onSavings ? "savings-balance" : "wallet-balance"}
+            data-testid={
+              onVerified ? "verified-balance" : onSavings ? "savings-balance" : "wallet-balance"
+            }
             aria-busy={syncing || updating}
           >
             {onSavings && !hideBal && savingsValueText !== undefined && !savingsFrozen ? (
@@ -549,8 +580,8 @@ function Home() {
       <UpgradeBanner />
       {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
       <MovedAccountLine />
-      <HomeActions actions={actions} phone={phone} />
-      {onSavings ? (
+      {actions.length > 0 && <HomeActions actions={actions} phone={phone} />}
+      {onVerified ? null : onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
           <div className={styles.homeCta}>
             <SavingsArt />

@@ -498,6 +498,7 @@ export function App({ boot, activeTab }: { boot: PageBoot; activeTab: ActiveTabB
                                     <Route element={<WalletGate />}>
                                       <Route index element={<HomeScreen />} />
                                       <Route path="savings" element={<HomeScreen />} />
+                                      <Route path="verified" element={<HomeScreen />} />
                                       {DevMock && (
                                         <Route
                                           path="dev/mock/home/:name?"

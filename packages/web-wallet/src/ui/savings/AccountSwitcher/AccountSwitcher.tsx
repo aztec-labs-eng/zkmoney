@@ -2,24 +2,30 @@ import { useRef, useState, type ReactNode } from "react"
 import { Icon } from "@obsidion/web-ds"
 import { fmt } from "../../../lib/fmt"
 import { useDomEffect } from "../../parts/useDomEffect"
-import type { SavingsAccount } from "@obsidion/front-core"
 import copy from "@obsidion/wallet-features/savings/AccountSwitcher/AccountSwitcher.copy"
+import verifiedCopy from "@obsidion/wallet-features/verified/verified.copy"
+import type { WalletAccount } from "@obsidion/wallet-features/verified/walletAccount"
 import styles from "./AccountSwitcher.module.css"
 
-/** Home's account pill: Main or Savings, with both balances and their total in the menu. */
+/** Home's account pill: Main and the accounts beside it, with their balances and total in the menu. */
 export function AccountSwitcher({
   selected,
   onSelect,
+  accounts,
   mainBalance,
   savingsBalance,
+  verifiedBalance,
   total,
   apyLabel,
 }: {
-  selected: SavingsAccount
-  onSelect: (account: SavingsAccount) => void
+  selected: WalletAccount
+  onSelect: (account: WalletAccount) => void
+  /** The accounts the menu lists. */
+  accounts: readonly WalletAccount[]
   /** Display figures, hidden or unknown as the caller decides; whole dollars and cents, no ticking digits. */
   mainBalance: string
   savingsBalance: string
+  verifiedBalance: string
   total: string
   apyLabel?: string
 }) {
@@ -40,12 +46,14 @@ export function AccountSwitcher({
       document.removeEventListener("keydown", escape)
     }
   }, [open])
-  const pick = (account: SavingsAccount) => {
+  const name = (account: WalletAccount) =>
+    account === "verified" ? verifiedCopy.account : copy[account]
+  const pick = (account: WalletAccount) => {
     onSelect(account)
     setOpen(false)
   }
   const option = (
-    account: SavingsAccount,
+    account: WalletAccount,
     avatar: React.ReactNode,
     note: string,
     figure: ReactNode,
@@ -61,7 +69,7 @@ export function AccountSwitcher({
         {avatar}
       </span>
       <span>
-        <b>{copy[account]}</b>
+        <b>{name(account)}</b>
         <small>{note}</small>
       </span>
       <strong>{figure}</strong>
@@ -80,19 +88,27 @@ export function AccountSwitcher({
         aria-label={copy.select}
         onClick={() => setOpen(!open)}
       >
-        {copy[selected]}
+        {name(selected)}
         <Icon name={open ? "chevron-up" : "chevron-down"} size={16} />
       </button>
       {open && (
         <div className={styles.menu} role="listbox" aria-label={copy.accounts}>
           <small>{copy.accounts}</small>
           {option("main", copy.mainInitial, copy.mainNote, mainBalance)}
-          {option(
-            "savings",
-            <Icon name="earn" size={16} color="#fff" />,
-            apyLabel ? fmt(copy.savingsNote, { apy: apyLabel }) : copy.private,
-            savingsBalance,
-          )}
+          {accounts.includes("savings") &&
+            option(
+              "savings",
+              <Icon name="earn" size={16} color="#fff" />,
+              apyLabel ? fmt(copy.savingsNote, { apy: apyLabel }) : copy.private,
+              savingsBalance,
+            )}
+          {accounts.includes("verified") &&
+            option(
+              "verified",
+              <Icon name="shield-check" size={16} color="#fff" />,
+              verifiedCopy.accountNote,
+              verifiedBalance,
+            )}
           <div className={styles.total}>
             <span>{copy.total}</span>
             <b>{total}</b>

@@ -13,6 +13,8 @@ describe("activePath", () => {
     ["/requests", "/requests"],
     ["/requests/non-contacts", "/requests"],
     ["/receive", "/requests"],
+    ["/savings", "/savings"],
+    ["/verified", "/verified"],
   ])("%s lights the %s item", (pathname, item) => {
     expect(activePath(pathname)).toBe(item)
   })
