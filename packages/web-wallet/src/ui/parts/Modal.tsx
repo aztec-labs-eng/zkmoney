@@ -15,7 +15,7 @@ import {
 import { createPortal } from "react-dom"
 import { GradientText, TopNavIconButton } from "@obsidion/web-ds"
 import { afterAnimations } from "./afterAnimations"
-import { KEYBOARD_INSET_PROPERTY, revealFocusedField, useKeyboardInset } from "./keyboardInset"
+import { revealFocusedField, typingIn, useKeyboardInset } from "./keyboardInset"
 import { useStepDir, type StepDir } from "./flow/useFlowSteps"
 import { useDomEffect, useDomLayoutEffect } from "./useDomEffect"
 import { useDialogLayers, type DialogLayers } from "../../app/dialogLayers"
@@ -304,6 +304,8 @@ export function ModalFrame({
     [overlay, frameRef],
   )
   useKeyboardInset(overlay)
+  /** Whether the last press on the overlay started while a field had the keyboard up. */
+  const pressedTyping = useRef(false)
   useDomLayoutEffect(() => {
     const dialog = overlay.current
     // Native dismissal may change the step while keeping this frame mounted.
@@ -387,16 +389,19 @@ export function ModalFrame({
         }}
         // A top sheet must not trigger an underlying panel’s document outside-click listener.
         onMouseDown={(e) => e.stopPropagation()}
+        // Read as the press starts: on a phone the press itself drops the keyboard, the sheet slides
+        // down, and its click lands beside the sheet, even for a press made on it.
+        onPointerDown={(e) => {
+          pressedTyping.current = typingIn(e.currentTarget)
+        }}
         onClick={(e) => {
           if (!closeOnBackdrop || e.target !== e.currentTarget) return
-          // With the keyboard up, a tap beside the sheet puts the keyboard away and keeps the sheet.
-          const active = document.activeElement
-          if (
-            e.currentTarget.style.getPropertyValue(KEYBOARD_INSET_PROPERTY) &&
-            active instanceof HTMLElement &&
-            e.currentTarget.contains(active)
-          )
-            return active.blur()
+          // With the keyboard up, a tap puts the keyboard away and keeps the sheet.
+          if (pressedTyping.current) {
+            const active = document.activeElement
+            if (active instanceof HTMLElement && e.currentTarget.contains(active)) active.blur()
+            return
+          }
           onClose?.()
         }}
         onCancel={(e: SyntheticEvent) => {
@@ -468,6 +473,10 @@ function useCardSteps(dialog: RefObject<HTMLDialogElement | null>, enabled: bool
       // A closed dialog lays out nothing, so the card opens at its first real height.
       size.current = next ? measured : null
       if (prev === null || !next || Math.abs(next - prev) <= 1) return
+      // While a field is typed into, the keyboard is what resizes the card. The ease clips the card
+      // and lets it scroll again after, which on iOS throws its scroll back to the top and the
+      // field under the keyboard.
+      if (typingIn(el)) return
       if (reducedMotion()) return
       el.dataset.resizing = ""
       el.style.overflow = "hidden"

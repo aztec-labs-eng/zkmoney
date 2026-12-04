@@ -34,6 +34,12 @@ export function keyboardInset(
 const TYPED =
   "input:not([type=checkbox], [type=radio], [type=button], [type=submit]), textarea, [contenteditable]"
 
+/** Whether a field inside `root` has focus, so the keyboard may be up. */
+export function typingIn(root: Element): boolean {
+  const focused = document.activeElement
+  return !!focused && root.contains(focused) && focused.matches(TYPED)
+}
+
 /**
  * Keeps the keyboard inset and the visible height on `root` while `active` and a field inside it has
  * focus, following the viewport. Without a focused field there is no keyboard, and Safari's own toolbar
