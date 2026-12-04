@@ -10,7 +10,6 @@ import {
   ListRow,
   Notice,
   SearchField,
-  Sheet,
   SheetHead,
   Text,
   TextButton,
@@ -21,6 +20,8 @@ import {
 } from "@obsidion/mobile-ds"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
+import type { Connected } from "../../logic/l1Wallet/walletConnect"
+import { shortWallet } from "../../logic/l1Wallet/wallets"
 import {
   CONNECT_WALLET,
   NETWORKS,
@@ -36,6 +37,8 @@ interface Props {
   engine: EngineClient
   /** Opens the deposit address page for the token. */
   onPick(token: DepositToken): void
+  /** The wallet the app is connected to; its chip opens the picker to change it. */
+  wallet?: Connected
   /** Absent while the build has no Connect wallet path. */
   onConnectWallet?(): void
   /** Absent while the account has no money yet, when Receive opens this sheet itself. */
@@ -45,10 +48,11 @@ interface Props {
   testNetwork?: string
 }
 
-/** Add money: the network, and the token a deposit address on Ethereum takes. */
+/** Add money, in the receive sheet: the network, and the token a deposit address on Ethereum takes. */
 export function AddFundsSheet({
   engine,
   onPick,
+  wallet,
   onConnectWallet,
   onBack,
   onClose,
@@ -81,11 +85,24 @@ export function AddFundsSheet({
     setChoosing(false)
   }
   return (
-    <Sheet onClose={onClose}>
-      <SheetHead title={copy.title} onBack={onBack} onClose={onClose} />
-      {CONNECT_WALLET && onConnectWallet && (
-        <Chip label={copy.connectWallet} active={false} onPress={onConnectWallet} />
-      )}
+    <>
+      <SheetHead
+        title={copy.title}
+        onBack={onBack}
+        onClose={onClose}
+        action={
+          CONNECT_WALLET &&
+          onConnectWallet && (
+            <Chip
+              label={
+                wallet ? `${wallet.name} · ${shortWallet(wallet.address)}` : copy.connectWallet
+              }
+              active={false}
+              onPress={onConnectWallet}
+            />
+          )
+        }
+      />
       <View style={styles.group}>
         <GroupLabel>{copy.network}</GroupLabel>
         <ListRow leading={<ChainIcon chain={network} size={40} />} accessibilityLabel={name}>
@@ -177,7 +194,7 @@ export function AddFundsSheet({
           </View>
         </Notice>
       )}
-    </Sheet>
+    </>
   )
 }
 

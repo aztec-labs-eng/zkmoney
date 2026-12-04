@@ -1,4 +1,5 @@
 import type { ActivityItem, DepositToken, PasskeyAssertion } from "@obsidion/mobile-engine/protocol"
+import { Sheet } from "@obsidion/mobile-ds"
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react"
 import { BackHandler } from "react-native"
 import { useTick } from "../../hooks/useTick"
@@ -63,6 +64,7 @@ import { HomeScreen } from "../HomeScreen/HomeScreen"
 import { LinkSheet } from "../LinkSheet/LinkSheet"
 import { PaymentNotice } from "../PaymentNotice/PaymentNotice"
 import { AddFundsSheet } from "../AddFundsSheet/AddFundsSheet"
+import { WalletPickerSheet } from "../WalletPickerSheet/WalletPickerSheet"
 import { AskSheet } from "../AskSheet/AskSheet"
 import { RenameSheet, type Renamed } from "../RenameSheet/RenameSheet"
 import { PaySheet, draftSend, openingForm, type PayTo } from "../PaySheet/PaySheet"
@@ -84,6 +86,7 @@ import { RequestSheet, type OpenedRequest } from "../RequestSheet/RequestSheet"
 import { TxDetailSheet } from "../TxDetailSheet/TxDetailSheet"
 import { WayInNotice } from "../WayInNotice/WayInNotice"
 import { WayInSheet } from "../WayInSheet/WayInSheet"
+import { useConnectedWallet, useWalletRequests } from "../../logic/l1Wallet/useWalletRequests"
 
 interface Props {
   engine: EngineClient
@@ -116,15 +119,16 @@ interface Props {
 type Over = { kind: "person"; person: Person } | { kind: "l1Wallet"; address: string }
 
 /**
- * A sheet a press on a page opened: Send's and Receive's first asks, Add money, an activity item's
- * detail, a request to a contact from their page, a contact's or saved wallet's rename, an open
- * request's from its bubble, or the pay sheet with the account it opened on, since it outlives a
- * page that loses the account.
+ * A sheet a press on a page opened: Send's and Receive's first asks, Add money, the wallet to
+ * connect, an activity item's detail, a request to a contact from their page, a contact's or saved
+ * wallet's rename, an open request's from its bubble, or the pay sheet with the account it opened
+ * on, since it outlives a page that loses the account.
  */
 type PageSheet =
   | { kind: "send" }
   | { kind: "receive" }
   | { kind: "addFunds" }
+  | { kind: "wallet" }
   | { kind: "detail"; item: ActivityItem }
   | { kind: "ask"; tag: string }
   | { kind: "rename"; renamed: Renamed }
@@ -150,6 +154,8 @@ export function Root({
   paymentProgress,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  const wallet = useConnectedWallet()
+  useWalletRequests()
   const claiming = useSyncExternalStore(links.subscribe, links.get)
   const sent = useSyncExternalStore(sends.subscribe, sends.get)
   const payment = useSyncExternalStore(engine.payment.subscribe, engine.payment.get)
@@ -633,15 +639,43 @@ export function Root({
         renamed={pageSheet.renamed}
         onClose={() => closeSheet(pageSheet)}
       />
-    ) : account && pageSheet?.kind === "receive" ? (
-      <ReceiveSheet
-        onYourself={() => openSheet({ kind: "addFunds" })}
-        onSomeoneElse={() => {
-          closeSheet(pageSheet)
-          openRequest()
-        }}
-        onClose={() => closeSheet(pageSheet)}
-      />
+    ) : account &&
+      (pageSheet?.kind === "receive" ||
+        pageSheet?.kind === "addFunds" ||
+        pageSheet?.kind === "wallet") ? (
+      // One sheet for every step, so going back and forth moves inside it instead of presenting another.
+      <Sheet onClose={() => closeSheet(pageSheet)}>
+        {pageSheet.kind === "receive" ? (
+          <ReceiveSheet
+            onYourself={() => openSheet({ kind: "addFunds" })}
+            onSomeoneElse={() => {
+              closeSheet(pageSheet)
+              openRequest()
+            }}
+            onClose={() => closeSheet(pageSheet)}
+          />
+        ) : pageSheet.kind === "addFunds" ? (
+          <AddFundsSheet
+            engine={engine}
+            onPick={(token) => {
+              closeSheet(pageSheet)
+              setDepositToken(token)
+              open("deposit")
+            }}
+            wallet={wallet}
+            onConnectWallet={() => openSheet({ kind: "wallet" })}
+            onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
+            onClose={() => closeSheet(pageSheet)}
+            testNetwork={testNetworkName(state?.network)}
+          />
+        ) : (
+          <WalletPickerSheet
+            onConnected={() => openSheet({ kind: "addFunds" })}
+            onBack={() => openSheet({ kind: "addFunds" })}
+            onClose={() => closeSheet(pageSheet)}
+          />
+        )}
+      </Sheet>
     ) : account && pageSheet?.kind === "send" ? (
       <SendSheet
         onYourself={() => {
@@ -653,18 +687,6 @@ export function Root({
           openSend()
         }}
         onClose={() => closeSheet(pageSheet)}
-      />
-    ) : account && pageSheet?.kind === "addFunds" ? (
-      <AddFundsSheet
-        engine={engine}
-        onPick={(token) => {
-          closeSheet(pageSheet)
-          setDepositToken(token)
-          open("deposit")
-        }}
-        onBack={unfunded(state?.account) ? undefined : () => openSheet({ kind: "receive" })}
-        onClose={() => closeSheet(pageSheet)}
-        testNetwork={testNetworkName(state?.network)}
       />
     ) : !account && signUp ? (
       <SignUpSheet

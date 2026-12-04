@@ -3,7 +3,15 @@
  * holder, screens and copy, which `platform/` cannot import.
  */
 import type { Pace } from "@obsidion/core/cadence"
-import type { L1Exits, Page, PlatformErrors, PlatformL1Wallet } from "@obsidion/front-core"
+import {
+  isWalletDisconnect,
+  isWalletRejection,
+  isWrongNetwork,
+  type L1Exits,
+  type Page,
+  type PlatformErrors,
+  type PlatformL1Wallet,
+} from "@obsidion/front-core"
 import {
   AmbiguousPasskeyError,
   bytesToBase64Url,
@@ -59,12 +67,7 @@ import { leavePage } from "../platform/storage/pageExit"
 import type { Analytics } from "../lib/analytics"
 import { backupPasskeyOutcomeFor } from "../lib/backupPasskeyTelemetry"
 import { enteredIdentity, saveIdentity } from "../session/account"
-import {
-  getL1Clients,
-  isWalletDisconnect,
-  isWalletRejection,
-  isWrongNetwork,
-} from "../session/l1Wallet"
+import { getL1Clients } from "../session/l1Wallet"
 import { servesAnotherAccount, stopSession, type CurrentSession } from "../session/currentSession"
 import { activeNamespace, handOffAccount, signedInAccount } from "../session/session"
 import { reloadIfSessionSwitched } from "../session/sessionReload"

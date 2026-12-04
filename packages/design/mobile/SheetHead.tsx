@@ -17,6 +17,8 @@ export interface SheetHeadProps {
   mark?: ReactNode
   /** Makes the mark a button; VoiceOver reads its label, since the mark shows no text. */
   markAction?: { label: string; onPress(): void }
+  /** Beside the title, which then sits at the start of its row. */
+  action?: ReactNode
   onBack?(): void
   onClose?(): void
 }
@@ -28,7 +30,15 @@ export interface SheetHeadProps {
  * From iOS 26 they are Liquid Glass over what scrolls. Earlier iOS and Android set them on a strip of
  * the sheet's color that fades out below it with rounded corners.
  */
-export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }: SheetHeadProps) {
+export function SheetHead({
+  title,
+  subtitle,
+  mark,
+  markAction,
+  action,
+  onBack,
+  onClose,
+}: SheetHeadProps) {
   const { color } = usePalette()
   const scroll = useContext(SheetScroll)
   const pinned = useMemo(
@@ -92,9 +102,18 @@ export function SheetHead({ title, subtitle, mark, markAction, onBack, onClose }
         ) : (
           mark && <View style={styles.mark}>{mark}</View>
         )}
-        <Text variant="title" align="center" accessibilityRole="header">
-          {title}
-        </Text>
+        {action ? (
+          <View style={styles.titleRow}>
+            <Text variant="title" accessibilityRole="header" style={styles.title}>
+              {title}
+            </Text>
+            {action}
+          </View>
+        ) : (
+          <Text variant="title" align="center" accessibilityRole="header">
+            {title}
+          </Text>
+        )}
         {subtitle && (
           <Text tone="secondary" align="center">
             {subtitle}
@@ -151,4 +170,7 @@ const styles = StyleSheet.create({
   cornerEnd: { position: "absolute", right: 0, top: 0, transform: [{ scaleX: -1 }] },
   words: { alignItems: "center", gap: space[4] },
   mark: { marginBottom: space[12] },
+  titleRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: space[12] },
+  // The title keeps its width; the action beside it gives way.
+  title: { flexGrow: 1, flexShrink: 0 },
 })

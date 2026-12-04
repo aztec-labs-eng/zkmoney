@@ -3,6 +3,7 @@ import {
   frame,
   interactiveDismissDisabled,
   presentationBackground,
+  presentationDetents,
   presentationDragIndicator,
 } from "@expo/ui/swift-ui/modifiers"
 import {
@@ -35,6 +36,8 @@ export interface SheetProps {
   children: ReactNode
   /** Without it the sheet stays up until the page takes it down, as while a payment is sent. */
   onClose?(): void
+  /** The sheet has left the screen, so another view can be presented. */
+  onDismissed?(): void
 }
 
 interface Presence {
@@ -55,13 +58,18 @@ const PresenceContext = createContext<Presence | undefined>(undefined)
  * button is, as the keyboard comes up, and its head's back and close stay at its top. Show it inside
  * `Sheet.Presence`, which keeps it on screen until iOS has dismissed it.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   const { color } = usePalette()
   const maxHeight = useSheetContentHeight()
   // Yoga learns the sheet's width only once SwiftUI reports it, and a sheet presented as the app
   // comes back lays its words out on one line until then. An iPhone sheet spans the window.
   const { width } = useWindowDimensions()
   const scroll = useRef<ScrollViewInstance>(null)
+  // Yoga's height of the content, not SwiftUI's: a size SwiftUI measures shifts as the sheet is
+  // dragged or resized, and a sheet sized from it jumps between heights or keeps a step's old one.
+  const [contentHeight, setContentHeight] = useState(0)
+  const height = Math.ceil(Math.min(contentHeight, maxHeight))
+  const detent = height > 0 ? { height } : ("medium" as const)
   const scrolled = useRef(new Animated.Value(0)).current
   useEffect(() => {
     const shown = Keyboard.addListener("keyboardDidShow", () => scroll.current?.scrollToEnd())
@@ -75,6 +83,8 @@ export function Sheet({ children, onClose }: SheetProps) {
   // content, and @expo/ui's RNHostView then loses its touch handler.
   const modifiers = [
     frame({ maxWidth: Infinity, alignment: "topLeading" }),
+    // Selection too: @expo/ui keeps the detent first selected until the selection changes.
+    presentationDetents([detent], { selection: detent }),
     presentationDragIndicator(onClose ? "visible" : "hidden"),
     presentationBackground(color.sheet),
     interactiveDismissDisabled(!onClose),
@@ -89,8 +99,8 @@ export function Sheet({ children, onClose }: SheetProps) {
         onDismiss={() => {
           if (presented) onClose?.()
           presence?.dismissed()
+          onDismissed?.()
         }}
-        fitToContents
       >
         <Group modifiers={modifiers}>
           <RNHostView matchContents={{ vertical: true }}>
@@ -99,6 +109,7 @@ export function Sheet({ children, onClose }: SheetProps) {
               style={{ maxHeight, width }}
               bounces={false}
               keyboardShouldPersistTaps="handled"
+              onContentSizeChange={(_, h) => setContentHeight(h)}
               onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrolled } } }], {
                 useNativeDriver: true,
               })}

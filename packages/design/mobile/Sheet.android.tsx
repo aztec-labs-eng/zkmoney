@@ -7,7 +7,7 @@ import {
   Shapes,
   size,
 } from "@expo/ui/jetpack-compose/modifiers"
-import { useRef, type ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
 import { Animated, StyleSheet, useWindowDimensions } from "react-native"
 import type { SheetProps } from "./Sheet"
 import { copy } from "./Sheet.copy"
@@ -21,8 +21,12 @@ import { space } from "./tokens"
  * without `onClose` takes no swipe, back press or tap outside. Its head's back and close stay at its
  * top while the rest scrolls.
  */
-export function Sheet({ children, onClose }: SheetProps) {
+export function Sheet({ children, onClose, onDismissed }: SheetProps) {
   const { color } = usePalette()
+  const dismissed = useRef(onDismissed)
+  dismissed.current = onDismissed
+  // The sheet leaves with its view.
+  useEffect(() => () => dismissed.current?.(), [])
   const closable = !!onClose
   const maxHeight = useSheetContentHeight() - (closable ? DRAG_HANDLE : 0)
   // Yoga lays the content out once before Compose reports the sheet's width. Laid out with no width,

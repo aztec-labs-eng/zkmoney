@@ -54,7 +54,8 @@ import {
   CurrentSessionContext,
   type CurrentSession,
 } from "../../src/session/currentSession"
-import { isWalletRejection, openL1Wallet } from "../../src/session/l1Wallet"
+import { openL1Wallet } from "../../src/session/l1Wallet"
+import { isWalletRejection } from "@obsidion/front-core"
 import { createPreBoot } from "../../src/session/preBoot"
 import { createPreparedTicket } from "@obsidion/wallet-features/flows/onboarding/goldenTicket"
 import { pageTicketOffer } from "@obsidion/front-core"

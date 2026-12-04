@@ -11,14 +11,18 @@ import { DoubleCheckIcon, PrimaryGradientButton, Spinner, TopNavIconButton } fro
 import { isDesktopL1SubmitActive } from "../../platform/desktopBridge"
 import { HashRow, l1Links } from "../parts/detailRows"
 import { useCopy } from "../parts/hooks"
-import { isWalletRejection } from "../../session/l1Wallet"
 import { useL1Wallet } from "../../session/useL1Wallet"
 import { useSession } from "../../session/session"
 import { useWalletPrompt, useWalletPromptStall } from "../../session/walletPrompt"
 import { WalletPromptNote } from "../deposit/WalletPromptNote/WalletPromptNote"
 import { ExitWalletRow } from "./ExitWalletRow"
 import type { L1ExitStage } from "@obsidion/front-core"
-import { WalletError, type WalletPromptToken, lapTimer } from "@obsidion/front-core"
+import {
+  isWalletRejection,
+  WalletError,
+  type WalletPromptToken,
+  lapTimer,
+} from "@obsidion/front-core"
 import promptCopy from "@obsidion/wallet-features/deposit/DepositExitModal/DepositExitModal.copy"
 import { fmtNodes } from "../../lib/fmt"
 import sheetCopy from "@obsidion/wallet-features/withdraw/ManualExitSheet.copy"

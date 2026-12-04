@@ -7,6 +7,7 @@ import {
   stageIdentity,
   type DatabaseBackend,
   type PlatformErrors,
+  type PlatformL1Wallet,
   type PlatformTelemetry,
   type ReadonlyStore,
   type TabStash,
@@ -130,6 +131,8 @@ export interface MobilePlatformDeps {
   now: () => number
   /** The web wallet a link the account makes opens in. */
   linkOrigin: string
+  /** The wallet the app connected. A plain browser has none. */
+  l1Wallet?: PlatformL1Wallet
   /** Where the page's events and the reports a flow sends go. */
   usage: Usage
   /** The page's own origin, whose scripts' frames a report keeps. */
@@ -138,7 +141,7 @@ export interface MobilePlatformDeps {
 
 /** The engine's platform in the app's web view. */
 export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
-  const { network, databaseBackend, visible, pace, now, linkOrigin, usage, origin } = deps
+  const { network, databaseBackend, visible, pace, now, linkOrigin, l1Wallet, usage, origin } = deps
   return {
     databaseBackend,
     // An artifact memo for the page's life: every address comes from the profile at each boot.
@@ -175,7 +178,7 @@ export function mobilePlatform(deps: MobilePlatformDeps): WalletPlatform {
     },
     identityMap,
     authErrors: absent("authErrors"),
-    l1Wallet: absent("l1Wallet"),
+    l1Wallet: l1Wallet ?? absent("l1Wallet"),
     l1: absent("l1"),
     registrationAsks,
   }

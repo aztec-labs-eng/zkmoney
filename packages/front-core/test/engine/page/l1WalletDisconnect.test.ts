@@ -1,9 +1,6 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import { ContractFunctionExecutionError, UnknownRpcError } from "viem"
-
-vi.mock("wagmi/actions", () => ({ getAccount: () => ({}), switchChain: vi.fn() }))
-
-const { isWalletDisconnect } = await import("../../../../src/session/l1Wallet")
+import { isWalletDisconnect } from "../../../src/engine/page/l1Wallet"
 
 describe("isWalletDisconnect", () => {
   it("sees a wallet session that ended while a request waited", () => {
