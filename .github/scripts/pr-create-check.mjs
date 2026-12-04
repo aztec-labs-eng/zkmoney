@@ -4,6 +4,7 @@
  * .claude/hooks/pr-create-check.mjs calls it.
  */
 
+import { execFileSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { bodyRule, isLongLived, titleRule } from "./pr-policy.mjs"
@@ -80,6 +81,30 @@ function options(words) {
   return opts
 }
 
+const git = (cwd, ...args) =>
+  execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim()
+
+/** Whether a start-review on the current branch reviewed HEAD or a commit below it. start-review
+ * records `<commit> <branch>` at the worktree's `local-review-head` git path. */
+export function reviewed(cwd) {
+  try {
+    const [commit, branch] = readFileSync(
+      resolve(cwd, git(cwd, "rev-parse", "--git-path", "local-review-head")),
+      "utf8",
+    )
+      .trim()
+      .split(" ")
+    if (branch !== git(cwd, "branch", "--show-current")) return false
+    git(cwd, "merge-base", "--is-ancestor", commit, "HEAD")
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** The reasons a PR command breaks the rules, or an empty list. */
 export function problems(command, cwd) {
   const found = []
@@ -98,6 +123,8 @@ export function problems(command, cwd) {
         if (o.flags.has(f)) found.push(`\`${f}\` skips the title and body checks`)
       if (o.title === undefined) found.push("there is no `--title`")
       if (o.body === undefined && o.bodyFile === undefined) found.push("there is no `--body-file`")
+      if (!reviewed(cwd))
+        found.push("no `start-review` on this branch reviewed its head or a commit below it")
     }
     if ([o.title, o.body, o.bodyFile].includes(DYNAMIC) || o.bodyFile === "-") {
       found.push(

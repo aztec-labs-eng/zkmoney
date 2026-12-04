@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,6 +14,13 @@ writeFileSync(
   "Fixes things.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n",
 )
 
+const git = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim()
+git("init", "-q", "-b", "feature")
+git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "a")
+const record = (line) =>
+  writeFileSync(join(dir, git("rev-parse", "--git-path", "local-review-head")), line)
+record(`${git("rev-parse", "HEAD")} feature\n`)
+
 const TITLE = "fix(web-wallet): keep the balance (ZKM-1)"
 const run = (command) => problems(command, dir)
 
@@ -22,6 +30,17 @@ test("a draft with a conforming title and body file passes", () => {
     [],
   )
   assert.deepEqual(run(`git push -u origin HEAD && gh pr create -d -t '${TITLE}' -F body.md`), [])
+})
+
+test("a PR needs a review of its branch at or below its head", () => {
+  const command = `gh pr create --draft --title "${TITLE}" --body-file body.md`
+  const head = git("rev-parse", "HEAD")
+  record(`${head} other-branch\n`)
+  assert.deepEqual(run(command), [
+    "no `start-review` on this branch reviewed its head or a commit below it",
+  ])
+  record(`${head} feature\n`)
+  assert.deepEqual(run(command), [])
 })
 
 test("a PR that is not a draft, or has no title or body, fails", () => {

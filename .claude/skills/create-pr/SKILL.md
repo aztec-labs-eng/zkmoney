@@ -25,13 +25,26 @@ If one exists, stop and report it. A follow-up goes into that PR as a new commit
 
 Done when you know the sub-issue, its umbrella, the base branch and every commit on the branch.
 
-## 2. Draw the diagram
+## 2. Check the local review
+
+The hook on `gh pr create` refuses a PR unless a `start-review` on this branch reviewed its head or a commit below it. `start-review` records `<commit> <branch>`:
+
+```bash
+cat "$(git rev-parse --git-path local-review-head)" 2>/dev/null
+```
+
+- No record, another branch, or a commit that `git merge-base --is-ancestor <commit> HEAD` rejects: run the `start-review` skill. Wait for the engineer to triage its threads and for `address-review` to act on them.
+- Commits follow the reviewed one: list them with `git log --oneline <commit>..HEAD`, and ask the engineer whether they need another review. Commits that apply review threads need none.
+
+Done when a review covers the branch's head or the engineer says it needs none.
+
+## 3. Draw the diagram
 
 Draw at least one diagram with the `excalidraw-skill` skill and render it to PNG. Show the change: a code-change diagram, or Before and After side by side. Put the PNG on the `<branch>-pr-assets` branch and link it through the commit, as §3 and §4 of the [pr-screenshots skill](../pr-screenshots/SKILL.md#3-put-the-images-on-an-assets-branch) do.
 
 Done when the push prints `pushed <commit>` and you have the image link.
 
-## 3. Write the title and body
+## 4. Write the title and body
 
 **Title.** Conventional-commit style, under 70 characters, ending with the sub-issue ID: `fix(web-wallet): keep the balance during a resync (ZKM-1234)`. If `$ARGUMENTS` holds a title, use it. Name the sub-issue, never the umbrella: Linear closes the issue that a merged PR's title names.
 
@@ -67,7 +80,7 @@ Then run a `writing-well` pass over the title and every sentence of the body.
 
 Done when the count is at most 400 and the writing-well pass changes nothing more.
 
-## 4. Open the draft
+## 5. Open the draft
 
 Push with `git push -u origin HEAD`. Then open the PR as a draft.
 

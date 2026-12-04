@@ -8,8 +8,9 @@ The wallet trusts what [trust assumptions](./docs/conventions/trust-assumptions.
 
 Implement a change however you like. CI and a hook check what leaves your machine, and a repo skill meets each check:
 
-- **Linear.** The PR title names one sub-issue that no other PR names. The sub-issue has an umbrella issue as its parent and a diagram in its body. `linear-issues` writes them.
-- **PR.** A draft on `main` or in the `gh stack` of its siblings' PRs, with a human assignee and at most 800 changed lines unless labeled `large-pr`. The title is `type(scope): subject (ZKM-n)`. The body has Motivation, Approach and Changes, a diagram, and at most 400 words. `create-pr` opens it and adds the `ci-draft` label, and the engineer's request to open the PR covers both.
+- **Review.** `gh pr create` needs a `start-review` of the branch at or below its head. Its threads land in the Local Review extension, and `address-review` acts on the triaged ones.
+- **Linear.** The PR title names one sub-issue that no other PR names. The sub-issue has an umbrella parent and a diagram. `linear-issues` writes them.
+- **PR.** A draft on `main` or in the `gh stack` of its siblings' PRs, with a human assignee and at most 800 changed lines unless labeled `large-pr`. The title is `type(scope): subject (ZKM-n)`. The body has Motivation, Approach and Changes, a diagram, and at most 400 words. `create-pr` opens it with the `ci-draft` label, which the engineer's request covers.
 - **Greptile.** A PR merges at Greptile 5/5 with no open thread. `finish-pr` takes it there.
 
 Wallet code (`web-wallet`, `wallet-features`, `front-core`, `passkey-web`) follows [the wallet architecture and coding guidelines](./docs/conventions/wallet-architecture.md). They own the engine, the features, errors and tests, and win over any other document. A refactor task also follows [the refactor preamble](./docs/proposals/web-wallet-refactor-preamble.md).
@@ -69,7 +70,7 @@ All under `packages/`:
 - `design-system`: `@obsidion/web-ds`, with Storybook. `lint-config`: lint rules and `tsconfig.strict.json`.
 - `e2e-harness`: the shared-sandbox E2E harness. `app-e2e`: the app E2E suites moved from Oxide.
 - `backend/`: `account-service`, `config-service`, `l1-observer`, `oxide-relayer`, `resolver-service`, `zkmoney-api`.
-- `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `package-graph`, `sandbox-env`.
+- `tooling/`: `ci-exporter`, `deployctl`, `l1-deployer`, `l1-sim`, `l2-contracts-deployer`, `local-review-vscode`, `package-graph`, `sandbox-env`.
 - `cli/xmtp-bot`: a development counterparty over XMTP.
 - `web-wallet-desktop`: the Electron launcher, outside the pnpm workspace.
 - `auth-web`, `desktop-download-web`, `marketing-web`, `web-faucet`: static sites and the team faucet.
