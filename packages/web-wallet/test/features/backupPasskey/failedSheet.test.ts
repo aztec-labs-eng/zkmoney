@@ -1,6 +1,6 @@
 // @vitest-environment node
 /** Guards: each failed sheet offers a way on that can work, and a way back. */
-import { BackupPasskeyRefusedError, type BackupAddOptions } from "@obsidion/passkey-web"
+import { backupRefused, type BackupAddOptions } from "@obsidion/passkey-web"
 import { BackupCredentialIdLengthError, BackupSetConflictError } from "@obsidion/sdk"
 import { describe, expect, it } from "vitest"
 import {
@@ -11,10 +11,6 @@ import {
 import type { BackupScreen } from "@obsidion/wallet-features/flows/backupPasskey/backupScreen"
 import { failedSheet } from "@obsidion/wallet-features/backupPasskey/failedSheet"
 import { WalletError } from "@obsidion/core/errors"
-import {
-  sameManagerRefused,
-  securityKeyWithoutPrf,
-} from "../../../src/platform/auth/backupCreation"
 import { BACKUP_PASSKEY } from "../../support/backupAdd"
 
 const closed = () => new DOMException("closed", "NotAllowedError")
@@ -27,14 +23,8 @@ const PLACE: BackupAddOptions = {
 }
 const OVER_PLACE: BackupScreen = { id: "place", place: PLACE, opened: "key", busy: false }
 
-/** The browser's reads of the passkey refusals a sheet answers its own way, as the page binds them. */
-const ERRORS = { passkey: { securityKeyWithoutPrf, sameManagerRefused } }
-
 const sheet = (failure: BackupFailure, over: { under?: BackupScreen; canCancel?: boolean } = {}) =>
-  failedSheet(
-    { id: "failed", failure, canCancel: false, busy: false, checking: false, ...over },
-    ERRORS,
-  )
+  failedSheet({ id: "failed", failure, canCancel: false, busy: false, checking: false, ...over })
 
 describe("failedSheet", () => {
   it("retries a closed prompt, back to the picker before an attempt is saved, else dropping it", () => {
@@ -49,21 +39,17 @@ describe("failedSheet", () => {
   })
 
   it("sends a security key's refusal to the phone only where the picker offers it", () => {
-    const key = backupFailure(new BackupPasskeyRefusedError("key-no-prf"), "add", BACKUP_PASSKEY)
+    const key = backupFailure(backupRefused("key-no-prf"), "add", BACKUP_PASSKEY)
     expect(sheet(key, { under: OVER_PLACE }).primary).toBe("phone")
     expect(sheet(key).primary).toBe("retry")
     const onPhone = { ...OVER_PLACE, place: { ...PLACE, selected: "phone" as const } }
     expect(sheet(key, { under: onPhone }).primary).toBe("retry")
-    const unverified = backupFailure(
-      new BackupPasskeyRefusedError("unverified"),
-      "add",
-      BACKUP_PASSKEY,
-    )
+    const unverified = backupFailure(backupRefused("unverified"), "add", BACKUP_PASSKEY)
     expect(sheet(unverified, { under: OVER_PLACE }).primary).toBe("retry")
   })
 
   it("returns a backup beside the sign-up passkey to the picker, with no retry", () => {
-    const same = backupFailure(new BackupPasskeyRefusedError("same-manager"), "add", BACKUP_PASSKEY)
+    const same = backupFailure(backupRefused("same-manager"), "add", BACKUP_PASSKEY)
     expect(sheet(same, { under: OVER_PLACE })).toEqual({
       kind: "refused",
       primary: "back",

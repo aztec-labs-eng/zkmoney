@@ -48,7 +48,6 @@ const REQUIRED_ENTRY_FIELDS = [
   "unprocessedDepositRefundVkSha256",
   "depositSubsidy",
   "withdrawalSubsidy",
-  "proverSubsidy",
   "plainWithdrawalExecutor",
   "operationExecutor",
   "fpcBeneficiary",
@@ -96,7 +95,6 @@ const outputs = (n: string): OxideSandboxOutputs => ({
   feeToken: L1("2"),
   depositSubsidy: L1("9"),
   withdrawalSubsidy: L1("b"),
-  proverSubsidy: L1("a"),
   plainWithdrawalExecutor: L1("7"),
   operationExecutor: L1("1"),
   l2Token: L2(n),
@@ -185,12 +183,7 @@ describe("sandboxDeployment", () => {
   })
 
   it("refuses a zero subsidy or executor, which the relayer would refuse at start", () => {
-    for (const key of [
-      "depositSubsidy",
-      "withdrawalSubsidy",
-      "proverSubsidy",
-      "plainWithdrawalExecutor",
-    ] as const) {
+    for (const key of ["depositSubsidy", "withdrawalSubsidy", "plainWithdrawalExecutor"] as const) {
       expect(() => sandboxDeployment({ ...outputs("1"), [key]: L1("0") }, META), key).toThrow(
         new RegExp(key),
       )
@@ -369,7 +362,6 @@ describe("a deployment with two bridges", () => {
         deployedAtBlock: "42",
         depositSubsidy: A("62"),
         withdrawalSubsidy: A("5f"),
-        proverSubsidy: A("60"),
         plainWithdrawalExecutor: A("5a"),
       },
       skyWithdrawalExecutor: A("5e"),

@@ -80,7 +80,9 @@ export class RecordStorage<TRecord> {
    */
   private persistChain: Promise<unknown> = Promise.resolve()
 
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
+  // eslint-disable-next-line local/listener-set -- ZKM-1625
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
 
   constructor(options: RecordStorageOptions<TRecord>) {

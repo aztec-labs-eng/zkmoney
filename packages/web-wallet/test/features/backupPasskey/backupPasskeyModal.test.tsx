@@ -5,9 +5,6 @@ import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setIdentity } from "../../support/identity"
 
-// Before any import evaluates the feature flags.
-vi.hoisted(() => vi.stubEnv("VITE_BACKUP_PASSKEY_SETTINGS", "true"))
-
 vi.mock("@obsidion/web-ds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@obsidion/web-ds")>()),
   GradientText: ({ children }: { children: React.ReactNode }) => <span>{children}</span>,
@@ -104,6 +101,7 @@ vi.mock("../../../../wallet-features/src/flows/backupPasskey/useBackupEntryFacts
 import { L1_SETTLED_DEPTH } from "@obsidion/core/constants"
 import {
   credentialIdToMetadata,
+  fasterOffers,
   loadRecords,
   memoryBackend,
   memoryStore,
@@ -137,6 +135,7 @@ import {
   word,
   type SeededRotations,
 } from "../../support/backupAdd"
+import { testQuery } from "../../support/query"
 import { openTestSession } from "../../support/session"
 import { rotationWork } from "../../../../wallet-features/test/flows/backupPasskey/rotationWork"
 import { later } from "../../../../front-core/test/engine/taskTable"
@@ -368,6 +367,12 @@ beforeEach(async () => {
       return releaseEntry
     },
     backupPasskeyDeps,
+    // The add offers no faster funding: its quote fails.
+    fasterOffer: fasterOffers(
+      testQuery(),
+      () => Promise.reject(new Error("no quote")),
+      () => Date.now(),
+    ),
   })
   localStorage.clear()
   page.extension = "none"

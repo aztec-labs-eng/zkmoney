@@ -72,6 +72,21 @@ describe("the balance a backup add still has to move, before its first run", () 
     )
   })
 
+  it("leaves out a balance that did not read, and every token when their list did not, logging each", async () => {
+    const { deps } = harness()
+    const unread = new Error("rpc")
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    vi.mocked(deps.move.shape).mockRejectedValueOnce(unread)
+    expect(await readOneKeyBalances(deps.move)).toEqual([])
+    vi.mocked(deps.move.tokens).mockRejectedValueOnce(unread)
+    expect(await readOneKeyBalances(deps.move)).toEqual([])
+    expect(warn.mock.calls.filter(([, err]) => err === unread)).toEqual([
+      ["[balance.unread]", unread],
+      ["[balance.unread]", unread],
+    ])
+    warn.mockRestore()
+  })
+
   describe("with a token whose read fails", () => {
     const both = [
       { token: "tok", amount: `${3n * DAI}` },

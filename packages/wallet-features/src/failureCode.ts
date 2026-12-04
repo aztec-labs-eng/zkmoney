@@ -51,46 +51,16 @@ export type FailureCode =
   | "backup_envelope_failed"
   | "unknown"
 
-/** The wallet's own refusals that are not the policy's, by their stable error names. */
-const WALLET_FAILURE_CODES: Record<string, FailureCode> = {
-  PasskeyEnvelopeError: "backup_envelope_failed",
-}
-
-/** The passkey policy's refusals, by their stable error names. */
-const POLICY_REFUSAL_CODES: Record<string, FailureCode> = {
-  PhoneRequiredError: "passkey_wrong_device",
-  LocalPasskeyRequiredError: "passkey_wrong_device",
-  SecurityKeyRequiredError: "passkey_wrong_device",
-  DeviceBoundPasskeyError: "passkey_device_bound",
-  NoPrfError: "passkey_no_key_material",
-  IncompleteCreationError: "passkey_incomplete_creation",
-  SecurityKeyNoPrfError: "passkey_no_key_material",
-  SingleSaltProviderError: "passkey_no_key_material",
-  UnsupportedProviderError: "passkey_unsupported_provider",
-  LaptopPasskeyRefusedError: "passkey_unsupported_provider",
-  PhoneUnreachableError: "passkey_phone_unreachable",
-  RotatedCredentialError: "passkey_no_wallet",
-  NoWalletForPasskeyError: "passkey_no_wallet",
-  AmbiguousPasskeyError: "passkey_no_wallet",
-  PasskeyMismatchError: "passkey_no_wallet",
-}
-
 /** Outside text the wallet has no code for yet: a contract that is not deployed or registered. */
 const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
   [/not found on-chain|not registered in PXE/, "contract_missing"],
 ]
 
 /**
- * The label an error is counted under: a passkey refusal's by its name, a `WalletError`'s from its
- * catalog entry, and other text by pattern. null when nothing failed, so nothing is counted.
+ * The label an error is counted under: a `WalletError`'s from its catalog entry, and other text by
+ * pattern. null when nothing failed, so nothing is counted.
  */
 export function failureCode(error: unknown): FailureCode | null {
-  if (error instanceof Error && POLICY_REFUSAL_CODES[error.name]) {
-    return POLICY_REFUSAL_CODES[error.name]!
-  }
-  if (error instanceof Error && WALLET_FAILURE_CODES[error.name]) {
-    return WALLET_FAILURE_CODES[error.name]!
-  }
   const report = error instanceof WalletError ? errorCatalog[error.code].report : "unknown"
   if (report !== "unknown") return report
   const message = error instanceof Error ? error.message : String(error)

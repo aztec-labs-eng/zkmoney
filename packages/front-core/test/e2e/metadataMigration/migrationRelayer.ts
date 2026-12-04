@@ -49,7 +49,6 @@ const entry = (d: RelayerDeployment) => ({
   l2Broadcaster: `0x${"00".repeat(32)}`,
   depositSubsidy: ZERO,
   withdrawalSubsidy: ZERO,
-  proverSubsidy: ZERO,
   plainWithdrawalExecutor: ZERO,
   operationExecutor: ZERO,
   fpcFunder: ZERO,

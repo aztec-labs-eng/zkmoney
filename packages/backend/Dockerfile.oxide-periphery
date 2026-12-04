@@ -73,7 +73,7 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
 
 # Foundry 1.8.5, the release the pinned Aztec toolchain ships and packages/l1-contracts builds with. The older
-# nightly Dockerfile.service pins cannot resolve that project's file-level remapping of ProverSubsidy.sol.
+# nightly Dockerfile.service pins cannot resolve that project's file-level remappings.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git python3 make g++ \
  && rm -rf /var/lib/apt/lists/* \

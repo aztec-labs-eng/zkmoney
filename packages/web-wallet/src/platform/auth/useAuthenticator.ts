@@ -14,6 +14,7 @@ import {
   CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID,
   DEFAULT_CEREMONY_TIMING,
   type PasskeyCeremony,
+  type TabRequestSink,
 } from "@obsidion/passkey-web"
 import { AUTH_TYPE, type ObsidionWallet } from "@obsidion/sdk"
 import { writeDeviceKeys } from "../storage/deviceKeys"
@@ -54,15 +55,18 @@ export type AuthConfig = { network: Network; rpId: string; rpName: string }
 
 /**
  * The page's auth service over its database, device keys and session lock: `onSessionSaved`
- * follows each saved session change. `backupPasskeySettings` says a backup passkey can be added.
+ * follows each saved session change, and `passkeyRequest` takes the tab's passkey request.
  */
 export function createAuthService(
-  config: AuthConfig & { backupPasskeySettings: boolean },
-  page: Pick<
+  config: AuthConfig,
+  {
+    passkeyRequest,
+    ...page
+  }: Pick<
     WebAlphaAuthServiceOptions,
     "database" | "device" | "sessionLock" | "signing" | "analytics" | "now"
   > &
-    Pick<Page, "seconds">,
+    Pick<Page, "seconds"> & { passkeyRequest: TabRequestSink },
   onSessionSaved: () => Promise<void>,
 ): WebAlphaAuthService {
   // The e2e build drives Chromium's virtual authenticators: the hybrid hint can steer the sheet
@@ -79,7 +83,12 @@ export function createAuthService(
   }
   const { tracker } = page.analytics.passkeys
   const ceremony = tracker.wrap(
-    new BrowserPasskeyCeremony(ceremonyClock(page), DEFAULT_CEREMONY_TIMING, tracker.requestHook),
+    new BrowserPasskeyCeremony(
+      ceremonyClock(page),
+      DEFAULT_CEREMONY_TIMING,
+      tracker.requestHook,
+      passkeyRequest,
+    ),
   )
   return new WebAlphaAuthService({
     ...page,
@@ -88,9 +97,6 @@ export function createAuthService(
     ceremony: virtualAuthenticators ? recordingCreateRequests(ceremony, page.database) : ceremony,
     laptopHints: virtualAuthenticators ? null : undefined,
     extraProviders: virtualAuthenticators ? [CHROMIUM_VIRTUAL_AUTHENTICATOR_AAGUID] : undefined,
-    // Windows Hello keeps the only copy and Proton Pass opens no wallet on an iPhone: both are
-    // offered only where a backup can be added.
-    withdrawnManagers: config.backupPasskeySettings ? undefined : ["windows_hello", "proton"],
     onSessionSaved,
   })
 }
