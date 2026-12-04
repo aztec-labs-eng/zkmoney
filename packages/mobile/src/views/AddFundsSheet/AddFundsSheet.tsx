@@ -117,6 +117,14 @@ export function AddFundsSheet({
           </ScrollView>
         )}
       </View>
+      {test && (
+        <Notice
+          icon="info"
+          tone="warn"
+          title={receiveCopy.testWarning.title}
+          body={fill(receiveCopy.testWarning.body, { network: test })}
+        />
+      )}
       <SearchField
         value={query}
         onChangeText={setQuery}
