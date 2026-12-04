@@ -1,6 +1,6 @@
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import { verifiedReadiness, type RecordSet, type SipaDeposit } from "@obsidion/front-core/headless"
-import { inSipaPool, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
+import { inSipaPool, SIPA_POOL_MAX_AGE_MS, verifiedOffer } from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
 
@@ -12,16 +12,14 @@ export type VerifiedReady =
   /** `deadline` is when the authorization ends, in unix seconds. */
   | { kind: "ready"; address: string; deadline: number }
 
-const RANK: Record<VerifiedReady["kind"], number> = {
-  none: 0,
-  authorizing: 1,
-  publishing: 2,
-  ready: 3,
-}
+type Waiting = Exclude<VerifiedReady["kind"], "ready">
+
+const RANK: Record<Waiting, number> = { none: 0, authorizing: 1, publishing: 2 }
 
 /**
- * What the deposit screen shows for the verified rail at `now`, ms: the furthest along of
- * `account`'s pooled addresses under `set`, the verified set, which the hand-out takes from.
+ * What the deposit screen shows for the verified rail at `now`, ms: the address `verifiedOffer`
+ * names for `account` under `set`, the verified set, as the hand-out does, else the furthest along
+ * of the pooled ones.
  */
 export function selectVerifiedReady(
   { records }: Pick<RecordSet<SipaDeposit>, "records">,
@@ -29,16 +27,17 @@ export function selectVerifiedReady(
   set: OxideEnvTuple | undefined,
   now: number,
 ): VerifiedReady {
-  let best: VerifiedReady = { kind: "none" }
+  if (!set) return { kind: "none" }
+  const offer = verifiedOffer(records, account, set, now)
+  const offered = offer && verifiedReadiness(offer, now)
+  if (offered?.status === "ready")
+    return { kind: "ready", address: offered.address, deadline: offered.deadline }
+  let best: Waiting = "none"
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
   for (const record of records) {
-    if (!set || !record.verified || !inSipaPool(record, account, set, oldestDay)) continue
-    const readiness = verifiedReadiness(record, now)
-    const ready: VerifiedReady =
-      readiness.status === "ready"
-        ? { kind: "ready", address: readiness.address, deadline: readiness.deadline }
-        : { kind: readiness.status }
-    if (RANK[ready.kind] > RANK[best.kind]) best = ready
+    if (!record.verified || !inSipaPool(record, account, set, oldestDay)) continue
+    const { status } = verifiedReadiness(record, now)
+    if (status !== "ready" && RANK[status] > RANK[best]) best = status
   }
-  return best
+  return { kind: best }
 }

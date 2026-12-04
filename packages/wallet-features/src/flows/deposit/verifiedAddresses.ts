@@ -16,7 +16,6 @@ import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   isAwaitingSweep,
   loadRecords,
-  sipaRecordTable,
   sweptSince,
   task,
   verifiedSipaSet,
@@ -36,7 +35,13 @@ import type { HeldWitness, ObsidionWallet, SentAuthorization } from "@obsidion/s
 import { flowCancelled } from "../../operations/flowCancelled"
 import { runBackgroundOperation, type RunSession } from "../../operations/operations"
 import copy from "../../deposit/verifiedAddresses.copy"
-import { inSipaPool, POOL_AFTER, SIPA_POOL_MAX_AGE_MS } from "./sipaAddresses"
+import {
+  inSipaPool,
+  newestVerifiedShown,
+  onVerifiedSet,
+  POOL_AFTER,
+  SIPA_POOL_MAX_AGE_MS,
+} from "./sipaAddresses"
 
 const DAY_MS = 24 * 60 * 60_000
 
@@ -94,15 +99,6 @@ type OperationState = OperationRecord["state"] | undefined
 const ended = (state: OperationState) => state === undefined || state === "failed"
 
 /** Whether `record` is one of `account`'s verified addresses under `set`. */
-function onVerifiedSet(record: SipaDeposit, account: string, set: OxideEnvTuple): boolean {
-  const table = sipaRecordTable(record)
-  return (
-    !!record.verified &&
-    record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
-    (!table || table.toLowerCase() === set.forwardingTable?.toLowerCase())
-  )
-}
-
 /**
  * The verified addresses kept authorized ahead of their deadline: the pool's, and the newest one
  * handed out. Any other is authorized only once it holds a balance no live authorization admits,
@@ -115,13 +111,11 @@ export function selectVerifiedKept(
   now: number,
 ): SipaDeposit[] {
   const oldestDay = (now - SIPA_POOL_MAX_AGE_MS) / DAY_MS
-  const mine = records.filter((r) => onVerifiedSet(r, account, set))
-  const newestShown = mine.reduce<SipaDeposit | undefined>((newest, r) => {
-    const at = r.verified!.shownAt
-    return at !== undefined && at > (newest?.verified!.shownAt ?? -1) ? r : newest
-  }, undefined)
-  const pooled = mine.filter((r) => inSipaPool(r, account, set, oldestDay))
-  return newestShown ? [...pooled, newestShown] : pooled
+  const shown = newestVerifiedShown(records, account, set)
+  const pooled = records.filter(
+    (r) => onVerifiedSet(r, account, set) && inSipaPool(r, account, set, oldestDay),
+  )
+  return shown ? [...pooled, shown] : pooled
 }
 
 interface StepRule {
