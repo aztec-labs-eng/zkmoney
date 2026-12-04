@@ -402,7 +402,7 @@ test("replace", async ({ context, page }) => {
   )
   await clock.step("new-card", () => beat(page, 2500))
   const move = page.getByTestId("card-move-old")
-  await clock.step("register", () => expect(move).toBeVisible(CARD_WAIT))
+  await clock.step("register", () => clock.cut(() => expect(move).toBeVisible(CARD_WAIT)))
   await clock.step("request", async () => {
     await beat(page)
     await move.click()
@@ -437,10 +437,12 @@ test("replace", async ({ context, page }) => {
   await clock.step("credit", async () => {
     // The credit is a transaction of the card service. It can reach the old vault after minutes in the sandbox, so
     // the recording shows the card view either way.
-    const shown = await expect(page.getByTestId("card-old-vault"))
-      .toBeVisible(CARD_WAIT)
-      .then(() => true)
-      .catch(() => false)
+    const shown = await clock.cut(() =>
+      expect(page.getByTestId("card-old-vault"))
+        .toBeVisible(CARD_WAIT)
+        .then(() => true)
+        .catch(() => false),
+    )
     console.log(
       `[card-recordings] replace: the old vault's credit ${shown ? "shows" : "does not show yet"}`,
     )
