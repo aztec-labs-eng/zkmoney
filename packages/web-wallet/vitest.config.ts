@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config"
+import { configDefaults, defineConfig } from "vitest/config"
 import path from "path"
 
 export default defineConfig({
@@ -6,6 +6,8 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}"],
+    // They need the running sandbox: `pnpm test:sandbox` runs them.
+    exclude: [...configDefaults.exclude, "test/**/*.sandbox.test.ts"],
     setupFiles: ["./test/setup.ts"],
   },
   resolve: {

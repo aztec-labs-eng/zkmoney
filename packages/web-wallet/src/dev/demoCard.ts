@@ -42,7 +42,11 @@ export function demoCardState(): DemoCardState {
 const SUPPORTED = ["MX", "AR", "BR", "CO", "CL", "PE", "GB", "DE", "ES", "FR"]
 
 const OLD_CARD = "3f6c1a52-8a4e-4f0e-9d0b-6f2f3a1b4821"
-const NEW_CARD = "9b1e7d40-2c5a-4b7f-8e31-0c4d5e6f9307"
+/** The ID and last 4 of the `n`th card the demo issues: a new card each time, as the provider gives. */
+const issued = (n: number) => ({
+  cardId: `9b1e7d40-2c5a-4b7f-8e31-${String(n).padStart(12, "0")}`,
+  last4: String(9306 + n),
+})
 
 /** Whole cents of the wallet token, in its base units. */
 const cents = (n: bigint) => n * 10n ** BigInt(DEFAULT_DECIMALS - 2)
@@ -122,7 +126,13 @@ function transactions(now: number): CardTransactionDetails[] {
 
 const unreachable = (detail: string) => new WalletError("card.unreachable", detail)
 
-export function demoCardPorts(state: DemoCardState, { now }: { now: () => number }): CardPorts {
+/** The demo's card ports, and its stand-in for the provider's decision on an application. */
+export interface DemoCard {
+  ports: CardPorts
+  decide(approved: boolean): void
+}
+
+export function demoCard(state: DemoCardState, { now }: { now: () => number }): DemoCard {
   const approved = !["new", "pending", "declined"].includes(state)
   let application: CardApplicationStatus =
     state === "new" ? "none" : state === "pending" || state === "declined" ? state : "approved"
@@ -138,6 +148,7 @@ export function demoCardPorts(state: DemoCardState, { now }: { now: () => number
           },
         ]
   const vaults = new Map<string, CardVaultState>()
+  let count = 0
   if (approved && state !== "approved" && state !== "setup") {
     const funded =
       state === "empty"
@@ -182,9 +193,9 @@ export function demoCardPorts(state: DemoCardState, { now }: { now: () => number
       needsAccount()
       const active = cards.find((c) => c.status === "active")
       if (active) return active
-      const card: Card = { cardId: NEW_CARD, last4: "9307", status: "active", locked: false }
+      const card: Card = { ...issued(++count), status: "active", locked: false }
       cards = [...cards, card]
-      history.set(NEW_CARD, [])
+      history.set(card.cardId, [])
       return card
     },
     listTransactions: async (cardId) => {
@@ -214,7 +225,7 @@ export function demoCardPorts(state: DemoCardState, { now }: { now: () => number
     registerVault: async () => "added",
   }
 
-  return {
+  const ports: CardPorts = {
     cardholder: fixed("cardholder", cardholder),
     identity: fixed("cardIdentity", { proof: async () => ({ demo: true }) }),
     vaults: fixed("cardVaults", {
@@ -237,5 +248,11 @@ export function demoCardPorts(state: DemoCardState, { now }: { now: () => number
         vaults.set(cardId, { ...vault, available: vault.available - amount })
       },
     }),
+  }
+  return {
+    ports,
+    decide(approved) {
+      if (application === "pending") application = approved ? "approved" : "declined"
+    },
   }
 }
