@@ -42,3 +42,19 @@ export const feeDollars = (atomic: string, decimals: number) =>
 
 /** The balance as an amount field takes it, for MAX. */
 export const maxAmount = (atomic: string, decimals: number) => decimalText(cents(atomic, decimals))
+
+/** What an amount does to the balance: takes from it, adds to it, or leaves it as it was. */
+export type Effect = "debit" | "credit" | "none"
+
+const SIGNS: Readonly<Record<Effect, string>> = { debit: "-", credit: "+", none: "" }
+
+/**
+ * A figure that shows on its own, with the sign of what it does to the balance (Théo, 2026-12-04):
+ * `-$25.00` for a send or a fee, `+$25.00` for money that came in, `$25.00` for one that moved
+ * nothing. A sign the figure had gives way to its effect's. Words that are no figure, such as "Any
+ * amount", stay as they are. An amount inside a sentence or a button, or in a field, takes none.
+ */
+export function signed(figure: string, effect: Effect): string {
+  const bare = figure.replace(/^[+-]/, "")
+  return /^\$?\d/.test(bare) ? SIGNS[effect] + bare : figure
+}

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { ActivityItem, EngineContact } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, ChatLine, EngineContact } from "@obsidion/mobile-engine/protocol"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { copy } from "./contacts.copy.ts"
 import {
+  bubbleFigure,
+  chatLines,
   counterpartyOf,
   filterContacts,
   headWords,
@@ -147,4 +149,63 @@ test("a transfer leads to whoever it moved funds with, when the chain verified t
     ],
   ]
   for (const [item, person] of cases) assert.deepEqual(counterpartyOf(item), person, item.id)
+})
+
+test("a wallet page's bubbles show what each payment does to the balance", () => {
+  const ts = Date.now()
+  const withdrawal = (id: string, at: number, state: "success" | "failed") =>
+    ({
+      id,
+      ts: at,
+      direction: "out",
+      pending: false,
+      title: "My wallet",
+      amount: "-$30.00",
+      kind: "withdrawal",
+      state,
+      address: `0x${"ab".repeat(20)}`,
+    } as const)
+  const lines = chatLines(
+    [
+      withdrawal("sent", ts, "success"),
+      { ...DEPOSIT, ts: ts + 1 },
+      withdrawal("failed", ts + 2, "failed"),
+    ],
+    ts,
+  )
+  assert.deepEqual(
+    lines.map(({ amount }) => amount),
+    ["-$30.00", "+$5", "$30.00"],
+  )
+})
+
+test("a contact's bubble shows what it does to the balance, and a request moves nothing", () => {
+  const line = (fields: Partial<ChatLine>): ChatLine => ({
+    id: "line",
+    day: "03 February",
+    time: "11:15",
+    amount: "$25.00",
+    side: "right",
+    label: "Sent",
+    icon: "forward",
+    error: false,
+    struck: false,
+    tick: "mined",
+    settled: false,
+    ...fields,
+  })
+  const request = { id: "r", incoming: true, amount: "25", reminded: false }
+  const cases: [what: string, line: ChatLine, shown: string][] = [
+    ["the account's transfer takes from it", line({ amount: "-$25.00" }), "-$25.00"],
+    ["the contact's transfer adds to it", line({ amount: "+$25.00", side: "left" }), "+$25.00"],
+    ["a failed transfer moved nothing", line({ amount: "-$25.00", struck: true }), "$25.00"],
+    ["an open request asks", line({ side: "left", request }), "$25.00"],
+    ["a declined request moved nothing", line({ side: "left", struck: true }), "$25.00"],
+    [
+      "a paid request leaves the sign to its transfer",
+      line({ side: "left", settled: true }),
+      "$25.00",
+    ],
+  ]
+  for (const [what, shown, figure] of cases) assert.equal(bubbleFigure(shown), figure, what)
 })

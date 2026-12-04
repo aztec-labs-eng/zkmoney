@@ -1,10 +1,12 @@
 import type {
   ActivityItem,
+  ChatLine as EngineChatLine,
   EngineContact,
   EngineContacts,
   EngineFailure,
 } from "@obsidion/mobile-engine/protocol"
-import { rowView } from "../activity/activity.ts"
+import { rowView, signedFigure } from "../activity/activity.ts"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { clock, dayLabel } from "../time/time.ts"
@@ -160,9 +162,25 @@ export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
         side,
         state,
         label: state === "done" ? done : copy.chat[state],
-        amount: item.amount,
+        amount: signedFigure(item),
         time: state === "done" ? clock(item.ts) : copy.chat[state],
         ...(item.note && { memo: item.note }),
       }
     })
 }
+
+/**
+ * A contact chat's bubble figure, with the sign of what it does to the balance: the account's own
+ * transfers take from it and the contact's add to it. An open request moves nothing yet, and a
+ * declined one, or a failed or cancelled transfer, moved nothing. A request the account paid shows
+ * beside the transfer that paid it, which carries the sign.
+ */
+export const bubbleFigure = (line: EngineChatLine): string =>
+  signed(
+    line.amount,
+    line.request || line.struck || line.settled
+      ? "none"
+      : line.side === "right"
+      ? "debit"
+      : "credit",
+  )

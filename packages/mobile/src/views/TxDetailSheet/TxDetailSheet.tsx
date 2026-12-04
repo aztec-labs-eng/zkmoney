@@ -20,7 +20,14 @@ import {
   Text,
   usePalette,
 } from "@obsidion/mobile-ds"
-import { expiryLabel, figure, rowView, sheetHead, sheetStatus } from "../../logic/activity/activity"
+import {
+  expiryLabel,
+  figure,
+  rowView,
+  sheetHead,
+  sheetStatus,
+  signedFigure,
+} from "../../logic/activity/activity"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { rowTime } from "../../logic/time/time"
@@ -65,6 +72,7 @@ export function TxDetailSheet({
   const head = sheetHead(item)
   const status = sheetStatus(item)
   const amount = figure(item)
+  const shown = signedFigure(item)
   const { tx } = item
   // A bridge is dated from its L1 transfer or its burn, while it waits on the other side.
   const dated = !item.pending || item.kind === "withdrawal" || item.kind === "deposit"
@@ -99,13 +107,13 @@ export function TxDetailSheet({
           [copy.row.dateCreated, date],
           hash,
           "divider",
-          [copy.row.amount, amount],
+          [copy.row.amount, shown],
           badge,
           ...(item.state === "failed"
             ? []
             : [[copy.row.linkExpiry, expiryLabel(item.claimableUntil, now)] as const]),
         ]
-      : [[copy.row.amount, amount], ...note, [copy.row.date, date], hash, "divider", badge]
+      : [[copy.row.amount, shown], ...note, [copy.row.date, date], hash, "divider", badge]
   const url = item.kind === "paylink" ? item.url : undefined
   const cancellable = item.kind === "paylink" && item.cancellable
   const copyLink = async (link: string) => {

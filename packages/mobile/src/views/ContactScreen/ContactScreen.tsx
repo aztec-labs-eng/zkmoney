@@ -13,7 +13,13 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import {
+  bubbleFigure,
+  givenName,
+  headWords,
+  personOf,
+  type Person,
+} from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -172,7 +178,7 @@ export function ContactScreen({
                 icon={line.icon}
                 tone={toneOf(line)}
                 struck={line.struck}
-                amount={line.amount}
+                amount={bubbleFigure(line)}
                 memo={line.memo}
                 time={line.time}
                 tick={line.tick}

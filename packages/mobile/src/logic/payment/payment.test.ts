@@ -467,6 +467,9 @@ test("a send's row reads as the transfer's once it is in a block, and Failed whe
   const lost = paymentRow(failed("proving"), NOTHING, NOW)
   assert.deepEqual(lost?.status, { label: activityCopy.status.failed, tone: "failed" })
   assert.deepEqual(lost?.mark, { icon: "arrow-up-right", tone: "failed" })
+  // A failed send moved nothing, so its figure takes no sign.
+  assert.equal(lost?.amount, "$25.00")
+  assert.equal(mined?.amount, "-$25.00")
   const unconfirmed = paymentRow(GAVE_UP, NOTHING, NOW)
   assert.deepEqual(unconfirmed?.status, { label: activityCopy.status.pending, tone: "pending" })
   // The page stopped waiting, so the row no longer says Now.

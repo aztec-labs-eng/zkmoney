@@ -18,6 +18,7 @@ import {
   usePalette,
   type DetailItem,
 } from "@obsidion/mobile-ds"
+import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
 import { addressParts, depositView } from "../../logic/receive/receive"
@@ -81,19 +82,27 @@ export function DepositScreen({ engine, token, onBack }: Props) {
   }
 
   const showsAddress = view === "copy" || view === "waiting"
+  const stuck = view === "stuck"
   const details: DetailItem[] = !offer
     ? []
     : showsAddress
     ? [
         [copy.arrivesIn, fill(copy.minutes, { minutes })],
-        [copy.fee, offer.fee],
+        [copy.fee, signed(offer.fee, "debit")],
         [copy.limits, fill(copy.limitsValue, { min: offer.min, max: offer.max })],
       ]
     : [
         ...(deposit?.sent ? [[copy.sent, deposit.sent] as const] : []),
-        ...(deposit?.fee ? [[copy.fee, deposit.fee] as const] : []),
+        ...(deposit?.fee
+          ? [[copy.fee, signed(deposit.fee, stuck ? "none" : "debit")] as const]
+          : []),
         ...(deposit?.credited
-          ? [[view === "added" ? copy.youGot : copy.youGet, deposit.credited] as const]
+          ? [
+              [
+                view === "added" ? copy.youGot : copy.youGet,
+                signed(deposit.credited, stuck ? "none" : "credit"),
+              ] as const,
+            ]
           : []),
       ]
 

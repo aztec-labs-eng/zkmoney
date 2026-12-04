@@ -1,5 +1,6 @@
 import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
+import { signed, type Effect } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
@@ -82,8 +83,26 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
   return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
 }
 
-/** The figure without its sign, as a detail sheet shows it and as the web shares a link's. */
+/** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
+
+/**
+ * What an item does to the balance: a payment out takes from it and one in adds to it, while it goes
+ * and once it landed. One that failed, or whose money came back, moved nothing, and nor does a
+ * request until it is paid. A deposit adds once the page signs its net, which is then on its way to
+ * the balance; the gross it shows before then may never arrive, as the web's row says.
+ */
+function effectOf(item: ActivityItem): Effect {
+  if (item.kind === "request") return item.paid ? "credit" : "none"
+  if (item.kind === "deposit") return item.amount.startsWith("+") ? "credit" : "none"
+  const failed = "state" in item && item.state === "failed"
+  const tone = badge(item.label)?.tone
+  if (failed || tone === "failed" || tone === "cancelled") return "none"
+  return item.direction === "in" ? "credit" : "debit"
+}
+
+/** The figure with the sign of what the item does to the balance, as its row and sheet show it. */
+export const signedFigure = (item: ActivityItem): string => signed(item.amount, effectOf(item))
 
 export interface RowView {
   counterparty: string
@@ -116,7 +135,8 @@ const registered: Badge = { label: copy.registration, tone: "paid" }
 
 /** What an item's row shows: the redesign's activity row, in the web wallet's words. */
 export function rowView(item: ActivityItem): RowView {
-  const { title: counterparty, amount } = item
+  const counterparty = item.title
+  const amount = signedFigure(item)
   const view = ((): Omit<RowView, "mark"> => {
     switch (item.kind) {
       case "transfer":

@@ -12,7 +12,7 @@ import type {
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
-import { exactDollars } from "../amount/amount.ts"
+import { exactDollars, signed } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
@@ -468,7 +468,7 @@ export function paymentRow(
   if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
-  const amount = `-${paymentFigure(payment.amount)}`
+  const amount = signed(paymentFigure(payment.amount), payment.step === "failed" ? "none" : "debit")
   const ended = payment.step === "failed" || payment.step === "settled"
   const status =
     payment.step === "failed"
