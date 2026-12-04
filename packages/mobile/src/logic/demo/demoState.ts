@@ -3,6 +3,7 @@ import type {
   ChatLine,
   EngineChats,
   EngineContact,
+  RequestNotice,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
@@ -29,9 +30,11 @@ export function atomicOf(amount: string): bigint | undefined {
   return BigInt(`${parts[1]}${fraction.padEnd(DECIMALS, "0")}`)
 }
 
+/** Decimal text such as "12.50" in dollars and cents: "$12.50". */
+const dollarsOf = (text: string) => exactDollars(String(atomicOf(text)), DECIMALS)
+
 /** A row's figure for decimal text such as "12.50", signed as the page signs it: "-$12.50". */
-export const figureOf = (text: string, sign: "+" | "-") =>
-  `${sign}${exactDollars(String(atomicOf(text)), DECIMALS)}`
+export const figureOf = (text: string, sign: "+" | "-") => `${sign}${dollarsOf(text)}`
 
 /** Whom a row names, as the web wallet names a saved contact: their rename, else their @tag. */
 export const titleOf = (tag: string | undefined) =>
@@ -189,9 +192,11 @@ export interface DemoAsk {
   incoming: boolean
   status: "open" | "paid" | "declined"
   reminded: boolean
+  /** When the contact sent it again as a reminder, for one they asked the user. */
+  remindedAt?: number
 }
 
-/** The sample requests at `now`: one a contact sent the user, and one the user sent. */
+/** The sample requests at `now`: one a contact sent the user and reminded them of, and one the user sent. */
 export function demoAsks(now: number): DemoAsk[] {
   return [
     {
@@ -203,6 +208,7 @@ export function demoAsks(now: number): DemoAsk[] {
       incoming: true,
       status: "open",
       reminded: false,
+      remindedAt: now - 20 * MINUTE_MS,
     },
     {
       id: "demo-ask-2",
@@ -215,6 +221,40 @@ export function demoAsks(now: number): DemoAsk[] {
       reminded: false,
     },
   ]
+}
+
+/** The demo's requests and reminders the person has seen in Notifications, and the ones they cleared there. */
+export interface DemoMarks {
+  read: ReadonlySet<string>
+  cleared: ReadonlySet<string>
+}
+
+/** The open requests contacts sent the user and their reminders, newest first, as the page's bell lists them. */
+export function demoNotices(
+  asks: readonly DemoAsk[],
+  marks: DemoMarks = { read: new Set(), cleared: new Set() },
+): RequestNotice[] {
+  return asks
+    .filter((ask) => ask.incoming && ask.status === "open")
+    .flatMap(({ id, tag, amount, note, ts, remindedAt }) => {
+      const notice = { requestId: id, tag, amount: dollarsOf(amount), ...(note && { note }) }
+      return [
+        { ...notice, id, ts },
+        ...(remindedAt
+          ? [
+              {
+                ...notice,
+                id: `${id}:reminder:${remindedAt}`,
+                reminder: true as const,
+                ts: remindedAt,
+              },
+            ]
+          : []),
+      ]
+    })
+    .filter(({ id }) => !marks.cleared.has(id))
+    .sort((a, b) => b.ts - a.ts)
+    .map((notice) => ({ ...notice, read: marks.read.has(notice.id) }))
 }
 
 /**
@@ -268,7 +308,7 @@ export function demoChats(
         id: ask.id,
         day: dayLabel(ask.ts, now),
         time: clock(ask.ts),
-        amount: exactDollars(String(atomicOf(ask.amount)), DECIMALS),
+        amount: dollarsOf(ask.amount),
         ...(ask.note && { memo: ask.note }),
         side: open && !ask.incoming ? "right" : "left",
         label: open
@@ -297,7 +337,7 @@ export function demoChats(
   }
   const byTag: Record<string, ChatLine[]> = {}
   for (const [, tag, line] of lines.sort((a, b) => a[0] - b[0])) (byTag[tag] ??= []).push(line)
-  return { byTag, complete: true }
+  return { byTag, nonContact: [], complete: true }
 }
 
 /**
@@ -331,7 +371,7 @@ export function demoState(now: number): WalletState {
         complete: true,
       },
       activity: { items, complete: true },
-      notifications: { items: [] },
+      notifications: { items: [], requests: demoNotices(demoAsks(now)) },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
       chats: demoChats(items, demoAsks(now), now),
     },

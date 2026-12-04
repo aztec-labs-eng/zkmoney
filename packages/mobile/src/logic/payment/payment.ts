@@ -12,7 +12,7 @@ import type {
 import type { ActivityRowProps } from "@obsidion/mobile-ds"
 import type { EngineStore } from "../engineClient/engineClient.ts"
 import { copy as activityCopy } from "../activity/activity.copy.ts"
-import { exactDollars } from "../amount/amount.ts"
+import { exactDollars, signed } from "../amount/amount.ts"
 import { shownAmount, type Balance } from "../pay/pay.ts"
 import { elapsed, rowTime } from "../time/time.ts"
 import { shortAddress, l1WalletAt } from "../withdraw/withdraw.ts"
@@ -41,6 +41,8 @@ export type EnginePayment = {
   tag?: string
   /** The contact's request a send pays. */
   requestId?: string
+  /** The account the request link a send pays was made for. */
+  requesterPin?: string
   /** The Ethereum address a withdrawal pays. */
   address?: string
   /** A paylink's address, once its flow names it. */
@@ -99,6 +101,7 @@ export function paymentOf(
     amount: run.amount,
     ...(run.tag && { tag: run.tag }),
     ...(run.requestId && { requestId: run.requestId }),
+    ...(run.requesterPin && { requesterPin: run.requesterPin }),
     ...(run.address && { address: run.address }),
     ...(run.url && { url: run.url }),
     ...(operation && { operationId: operation.operationId }),
@@ -422,20 +425,24 @@ export function noticeHaptic(
 
 /**
  * Where Try again on Wallet's notice opens the pay sheet: to the same payee, with the same amount.
- * A send that paid a contact's request pays that request again, for the amount it sent.
+ * A send that paid a contact's request, or a request link, pays that request again, for the amount
+ * it sent, and a request link's is checked against the account it was made for again.
  */
 export const retryOf = ({
   amount,
   tag,
   address,
   requestId,
-}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId">) =>
+  requesterPin,
+}: Pick<EnginePayment, "amount" | "tag" | "address" | "requestId" | "requesterPin">) =>
   tag
     ? ({
         kind: "tag",
         tag,
         amount,
-        ...(requestId && { request: { id: requestId, amount } }),
+        ...(requestId && {
+          request: { id: requestId, amount, ...(requesterPin && { requesterPin }) },
+        }),
       } as const)
     : address
     ? ({ kind: "address", address, amount } as const)
@@ -468,7 +475,7 @@ export function paymentRow(
   if (!payment || payment.kind !== "send" || !onWallet(payment) || listed(payment, activity))
     return undefined
   const counterparty = `@${payment.tag ?? ""}`
-  const amount = `-${paymentFigure(payment.amount)}`
+  const amount = signed(paymentFigure(payment.amount), "out")
   const ended = payment.step === "failed" || payment.step === "settled"
   const status =
     payment.step === "failed"

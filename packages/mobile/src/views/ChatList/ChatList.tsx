@@ -28,7 +28,7 @@ export function ChatList({ chat, me, them, onOpen }: Props) {
   return (
     <ChatScroll empty={chat.length === 0}>
       {chat.length === 0 && (
-        <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+        <EmptyState icon="history-clock" title={copy.empty.title} body={copy.empty.body} />
       )}
       {chat.map((line, i) => (
         <Fragment key={line.item.id}>

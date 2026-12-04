@@ -1,7 +1,11 @@
-/** `{symbol}` is a token's symbol, `{minutes}` whole minutes, `{sent}` and `{credited}` figures. */
+/**
+ * `{symbol}` is a token's symbol, `{network}` the network it's sent on, `{minutes}` whole minutes,
+ * `{sent}` and `{credited}` figures.
+ */
 export const copy = {
   title: "Add money",
   back: "Back",
+  ethereum: "Ethereum",
   code: "Deposit address",
   copy: "Copy address",
   copyAgain: "Copy address again",
@@ -19,7 +23,7 @@ export const copy = {
   youGot: "You got",
   view: {
     copy: {
-      title: "Send {symbol} on Ethereum",
+      title: "Send {symbol} on {network}",
       lead: "Use any wallet or exchange. We’ll let you know when it arrives.",
     },
     waiting: {
@@ -39,7 +43,7 @@ export const copy = {
   /** Before the sweep names the figure. */
   addedNoFigure: "Funds added",
   steps: {
-    received: "Received on Ethereum",
+    received: "Received on {network}",
     moving: "Moving it to zk.money",
     moved: "Moved to zk.money",
     inWallet: "In your wallet",

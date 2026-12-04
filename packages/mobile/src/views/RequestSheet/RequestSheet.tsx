@@ -15,9 +15,12 @@ import {
   size,
   space,
 } from "@obsidion/mobile-ds"
+import { bubbleFigure } from "../../logic/contacts/contacts"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
+import { fill } from "../../logic/fill/fill"
 import { FailureMessage } from "../FailureMessage/FailureMessage"
 import type { PaidRequest } from "../PaySheet/PaySheet"
+import { copy as txCopy } from "../TxDetailSheet/TxDetailSheet.copy"
 import { copy } from "./RequestSheet.copy"
 
 /** The request a bubble opened: whose chat it is in, and what the sheet needs of the page. */
@@ -40,6 +43,7 @@ export function RequestSheet({
   request,
   who,
   canPay,
+  contact,
   onPay,
   onClose,
 }: {
@@ -49,6 +53,8 @@ export function RequestSheet({
   request: ChatRequest
   who: OpenedRequest["who"]
   canPay: boolean
+  /** The chat its mark opens: the contact's, when that chat is not already open. */
+  contact?: { name: string; open(): void }
   /** Opens the pay sheet on the request. */
   onPay(request: PaidRequest): void
   onClose(): void
@@ -110,7 +116,7 @@ export function RequestSheet({
       ? "sent"
       : "idle"
   const rows: DetailItem[] = [
-    [requestCopy.rows.amount, line.amount],
+    [requestCopy.rows.amount, bubbleFigure(line)],
     ...(request.note ? [[requestCopy.rows.note, request.note] as const] : []),
     [requestCopy.rows.date, `${line.day}, ${line.time}`],
     [requestCopy.rows.status, requestCopy.status.pending],
@@ -154,6 +160,9 @@ export function RequestSheet({
         title={requestCopy.title}
         subtitle={who.title}
         mark={<Avatar name={who.initial} size={size.sheetAvatar} />}
+        markAction={
+          contact && { label: fill(txCopy.openContact, { name: contact.name }), onPress: contact.open }
+        }
         onClose={onClose}
       />
       <DetailRows rows={rows} />

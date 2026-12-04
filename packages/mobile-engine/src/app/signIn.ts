@@ -56,6 +56,8 @@ export interface SignedIn {
   passkeys: readonly string[]
   /** The account's tag, when the passkey carries it. */
   tag?: string
+  /** The passkey is a backup: its PRF opened the master key's envelope, so it is not the root. */
+  backup?: true
   /** The bare form of `typed` when it is the account's tag, which the chain holds only the hash of. */
   name(typed: string): string | undefined
 }
@@ -139,7 +141,8 @@ async function backupAccount(
   const slot = envelopeSlot(parsed.envelope)
   const msk = Fr.fromBuffer(Buffer.from(opened))
   const passkeys = [...new Set(read.keys.map((key) => key.pubkeyHex))]
-  return registered(chain, assertion, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+  const found = await registered(chain, assertion, { [slot]: msk }, slot, { passkeys, pubkeyHex })
+  return { ...found, backup: true }
 }
 
 /** The account the Registry's record names under `passkeys`, for one of `candidates`. */

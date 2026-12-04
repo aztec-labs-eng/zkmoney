@@ -8,6 +8,7 @@ import {
 } from "@obsidion/front-core/headless"
 import {
   announceOutgoingRequest,
+  cancelOutgoingRequest,
   declineIncomingRequest,
   newOutgoingRequest,
 } from "../../../src/flows/contacts/requestFlow"
@@ -193,5 +194,44 @@ describe("declineIncomingRequest", () => {
     })
     expect(applied).toBe(true)
     expect((await store.get("req-1"))!.status).toBe("declined")
+  })
+})
+describe("cancelOutgoingRequest", () => {
+  const deps = (store: ReturnType<typeof memRequests>, signalCancelled = vi.fn()) => ({
+    store,
+    broadcaster: { signalCancelled },
+    resolveXmtpAddress: async () => "0xabc",
+    networkId: "fallback-net",
+  })
+
+  it("cancels a request sent to a contact and tells the payer", async () => {
+    const store = memRequests()
+    await store.add(incomingRow({ direction: "outgoing" }))
+    const signalCancelled = vi.fn().mockResolvedValue({ status: "sent", messageId: "m1" })
+    expect(await cancelOutgoingRequest("req-1", deps(store, signalCancelled))).toBe(true)
+    expect((await store.get("req-1"))!.status).toBe("cancelled")
+    expect(signalCancelled).toHaveBeenCalledWith({
+      recipientXmtpAddress: "0xabc",
+      requestId: "req-1",
+      networkId: "testnet",
+    })
+  })
+
+  it("tells nobody about a request link, or a request already closed", async () => {
+    const store = memRequests()
+    await store.add(incomingRow({ direction: "outgoing", kind: "link", contactTag: "" }))
+    await store.add(incomingRow({ id: "req-2", direction: "outgoing", status: "declined" }))
+    const signalCancelled = vi.fn()
+    expect(await cancelOutgoingRequest("req-1", deps(store, signalCancelled))).toBe(true)
+    expect(await cancelOutgoingRequest("req-2", deps(store, signalCancelled))).toBe(false)
+    expect(signalCancelled).not.toHaveBeenCalled()
+  })
+
+  it("still cancels locally when the payer can't be told", async () => {
+    const store = memRequests()
+    await store.add(incomingRow({ direction: "outgoing" }))
+    const signalCancelled = vi.fn().mockRejectedValue(new Error("offline"))
+    expect(await cancelOutgoingRequest("req-1", deps(store, signalCancelled))).toBe(true)
+    expect((await store.get("req-1"))!.status).toBe("cancelled")
   })
 })

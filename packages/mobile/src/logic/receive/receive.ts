@@ -1,5 +1,11 @@
-import type { ActivityItem, EngineDeposit } from "@obsidion/mobile-engine/protocol"
+import type {
+  ActivityItem,
+  EngineDeposit,
+  RequestLinkShare,
+  ShortLinkStatus,
+} from "@obsidion/mobile-engine/protocol"
 import type { WalletAccount } from "../engineClient/engineClient.ts"
+import { copy } from "./receive.copy.ts"
 
 /** A deposit the activity lists from when it reaches Ethereum, before the balance holds it. */
 const onTheWay = (item: ActivityItem) => item.kind === "deposit" && item.pending
@@ -71,6 +77,14 @@ export const NETWORKS = ["ethereum", "arbitrum", "base", "optimism", "polygon"] 
 
 export type Network = (typeof NETWORKS)[number]
 
+/**
+ * The test network the page's L1 is, by the network the page reports, or none on mainnet and in the
+ * demo. Add money names it, and its tokens as test tokens, where it would say Ethereum.
+ */
+export function testNetworkName(network: string | undefined): string | undefined {
+  return network === "testnet" || network === "sandbox" ? copy.testNetworks[network] : undefined
+}
+
 /** The tokens whose symbol or name holds the search, in either case. */
 export function searchTokens<T extends { symbol: string; name: string }>(
   tokens: T[],
@@ -105,3 +119,31 @@ export function paidRequest(
         (item.kind === "request" && item.paid)),
   )
 }
+
+/**
+ * What a hand-out of the request link `made` gives, what Receive's code holds, and how its short
+ * form's publish stands, from the page's `requestLink` while that follows the same link. The code
+ * holds the link itself until its short form is published, as the web's does.
+ */
+export function requestLinkCode(
+  made: { id: string; url: string } | undefined,
+  share: RequestLinkShare | undefined,
+): { url?: string; qrUrl?: string; status: ShortLinkStatus } {
+  const short = made && share?.id === made.id ? share : undefined
+  return {
+    url: short?.url ?? made?.url,
+    qrUrl: short?.qrUrl ?? made?.url,
+    status: short?.status ?? "idle",
+  }
+}
+
+/**
+ * Whether Copy link's last copy, `copied`, is what a hand-out of `current` gives now: `current` is
+ * the link Receive shows for what is typed. A failed publish leaves a fresh short link, so a copy of
+ * the one before no longer counts.
+ */
+export const linkCopied = (
+  current: { id: string; url: string } | undefined,
+  share: RequestLinkShare | undefined,
+  copied: string | undefined,
+) => !!current && copied === requestLinkCode(current, share).url

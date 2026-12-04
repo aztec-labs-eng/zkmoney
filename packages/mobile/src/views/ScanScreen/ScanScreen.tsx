@@ -42,7 +42,8 @@ type Shown =
 
 /**
  * The scanner the top bar opens: the camera, and a field to paste a link or @tag into. The page
- * reads the code; a tag opens Send, a saved contact opens their page.
+ * reads the code; a tag opens Send, a saved contact opens their page, and a paylink or a request
+ * link opens its sheet.
  */
 export function ScanScreen({
   engine,
@@ -50,15 +51,15 @@ export function ScanScreen({
   onClose,
   onSend,
   onContact,
-  onPaylink,
+  onLink,
 }: {
   engine: EngineClient
   contacts: readonly EngineContact[]
   onClose(): void
   onSend(tag: string): void
   onContact(contact: EngineContact): void
-  /** Opens the claim sheet on the paylink the page holds as `id`. */
-  onPaylink(id: string): void
+  /** Opens the sheet of the paylink or the request link the page holds as `id`. */
+  onLink(link: { kind: "paylink" | "request"; id: string }): void
 }) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
@@ -102,7 +103,7 @@ export function ScanScreen({
     reading.current = false
     if (next.kind === "send") onSend(next.tag)
     else if (next.kind === "contact") onContact(next.contact)
-    else if (next.kind === "paylink") onPaylink(next.id)
+    else if (next.kind === "paylink" || next.kind === "request") onLink(next)
     else {
       if (mounted.current) haptic("failure")
       if (next.kind === "missing") setShown(next)
