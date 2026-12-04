@@ -21,7 +21,6 @@ const BROADCASTER = '0x' + '22'.repeat(32);
 const OPERATION_EXECUTOR = '0x0000000000000000000000000000000000000004';
 const PLAIN_WITHDRAWAL_EXECUTOR = '0x0000000000000000000000000000000000000009';
 const ENCLAVE_URL = 'https://enclave.example/rpc';
-const PROVER_SUBSIDY = '0x000000000000000000000000000000000000000a';
 const FPC_FUNDER = '0x0000000000000000000000000000000000000007';
 const FEE_POOL = '0x000000000000000000000000000000000000000d';
 const FPC_FUNDER_FEE_POOL = '0x000000000000000000000000000000000000000b';
@@ -38,7 +37,6 @@ function entry(overrides: Record<string, unknown> = {}): Record<string, unknown>
     rollupVersion: '4',
     enclaveUrl: ENCLAVE_URL,
     l2Broadcaster: BROADCASTER,
-    proverSubsidy: PROVER_SUBSIDY,
     plainWithdrawalExecutor: PLAIN_WITHDRAWAL_EXECUTOR,
     operationExecutor: OPERATION_EXECUTOR,
     fpcFunder: FPC_FUNDER,
@@ -55,7 +53,6 @@ const BRIDGE_FIELDS = [
   'portal',
   'l2Token',
   'token',
-  'proverSubsidy',
   'plainWithdrawalExecutor',
   'fpcFunder',
   'fpcBeneficiary',
@@ -104,7 +101,6 @@ describe('resolveDeploymentEnvManifest', () => {
     expect(publicConfig.rollupVersion).toBe(4n);
     expect(publicConfig.enclaveUrl).toBe(ENCLAVE_URL);
     expect(publicConfig.broadcaster.toString()).toBe(BROADCASTER);
-    expect(publicConfig.proverSubsidy.toString()).toBe(PROVER_SUBSIDY);
     expect(publicConfig.operationExecutor.toString()).toBe(OPERATION_EXECUTOR);
     expect(publicConfig.fpcFunder?.toString()).toBe(FPC_FUNDER);
   });
