@@ -14,6 +14,7 @@ import {
   type,
   usePalette,
 } from "@obsidion/mobile-ds"
+import { useMoneyReceivedHaptic } from "../../hooks/useMoneyReceivedHaptic"
 import { dollars, splitCents } from "../../logic/amount/amount"
 import type { PaymentRow } from "../../logic/payment/payment"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
@@ -36,6 +37,8 @@ interface Props {
   send: boolean
   /** The row of a payment Wallet carries, until the page lists its transfer. */
   payment?: PaymentRow
+  /** Wallet is the page on screen, with no sheet, page or scanner over it. */
+  open: boolean
   onReceive(): void
   onSend(): void
   onOpen(item: ActivityItem): void
@@ -59,12 +62,14 @@ export function HomeScreen({
   guest,
   send,
   payment,
+  open,
   onReceive,
   onSend,
   onOpen,
   onViewAll,
 }: Props) {
   const { color } = usePalette()
+  useMoneyReceivedHaptic(account?.activity, open)
   const balance = account?.balance
   const figure = balance ? dollars(balance.atomic, balance.decimals) : guest ? dollars("0", 0) : undefined
   const parts = figure && splitCents(figure)

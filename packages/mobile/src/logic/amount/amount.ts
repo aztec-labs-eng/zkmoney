@@ -42,3 +42,18 @@ export const feeDollars = (atomic: string, decimals: number) =>
 
 /** The balance as an amount field takes it, for MAX. */
 export const maxAmount = (atomic: string, decimals: number) => decimalText(cents(atomic, decimals))
+
+/** Which way an amount's money moves the balance: out of it, or into it. */
+export type Direction = "in" | "out"
+
+/**
+ * A figure that shows on its own, with the sign of the way its money moves the balance (Théo,
+ * 2026-12-04): `-$25.00` for a send or a fee, `+$25.00` for money from another account. A pending,
+ * failed or cancelled payment and an unpaid request keep the sign. A sign the figure had gives way to
+ * its direction's. Words that are no figure, such as "Any amount", stay as they are. An amount inside
+ * a sentence or a button, or in a field, takes none.
+ */
+export function signed(figure: string, direction: Direction): string {
+  const bare = figure.replace(/^[+-]/, "")
+  return /^\$?\d/.test(bare) ? (direction === "out" ? "-" : "+") + bare : figure
+}

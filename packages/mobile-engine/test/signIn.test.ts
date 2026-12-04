@@ -8,6 +8,7 @@ import {
   ENS_DOMAIN,
   NOT_VERIFIED,
   accountOf,
+  backedUpAccountOf,
   chain,
   handleNaming,
   passkey,
@@ -104,6 +105,40 @@ describe("signIn", () => {
   ])("refuses $name", async ({ world, refusal }) => {
     const { key, chain: read } = await world(passkey())
     await expect(signIn(read, key.assert())).rejects.toMatchObject(refusal)
+  })
+})
+
+describe("signIn with a backup passkey added on the web", () => {
+  it("opens the account from the envelope its L1 key holds, under the account's whole key set", async () => {
+    const root = passkey()
+    const backup = passkey()
+    const account = await backedUpAccountOf(root, backup)
+    const found = await signIn(chain(account), backup.assert())
+    expect({ ...found, msk: found.msk.toString() }).toEqual({
+      msk: account.msk.toString(),
+      address: account.l2Address,
+      pubkeyHex: backup.pubkey,
+      passkeys: [root.pubkey, backup.pubkey],
+      tag: "ada",
+      backup: true,
+      name: expect.any(Function),
+    })
+  })
+
+  it("still opens the account with the sign-up passkey", async () => {
+    const root = passkey()
+    const account = await backedUpAccountOf(root, passkey())
+    const found = await signIn(chain(account), root.assert())
+    expect(found).toMatchObject({ address: account.l2Address, pubkeyHex: root.pubkey })
+    expect(found.backup).toBeUndefined()
+  })
+
+  it("refuses a backup whose PRF does not open its envelope", async () => {
+    const backup = passkey()
+    const account = await backedUpAccountOf(passkey(), backup, randomBytes(32))
+    await expect(signIn(chain(account), backup.assert())).rejects.toMatchObject({
+      code: "account.unlockFailed",
+    })
   })
 })
 

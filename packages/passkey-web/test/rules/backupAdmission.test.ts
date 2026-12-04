@@ -108,7 +108,7 @@ describe("backupProviderAllowed", () => {
 
   const SHIPPED: [string, readonly string[], readonly OsFamily[]][] = [
     ["Windows Hello", WINDOWS_HELLO_IDS, ["windows"]],
-    ["Proton Pass", [PROTON_PASS], OS_FAMILIES.filter((osFamily) => osFamily !== "ios")],
+    ["Proton Pass", [PROTON_PASS], OS_FAMILIES],
     ["Samsung Pass", [SAMSUNG_PASS], ["android"]],
   ]
   it.each(SHIPPED)(
@@ -292,12 +292,12 @@ describe("BackupPasskeyRefusedError", () => {
       ...(platformVersion ? { userAgentData: { platform: "Windows", platformVersion } } : {}),
     })
 
-  it("says Proton Pass's iPhone app can't make one, and nothing of the sort elsewhere", () => {
+  it("gives Proton Pass on an iPhone the refusal it gets elsewhere", () => {
     const proton = (userAgent: ReturnType<typeof parseUserAgent>) =>
       new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME, userAgent })
         .message
     const elsewhere = new BackupPasskeyRefusedError("provider", { providerName: PROTON_PASS_NAME })
-    expect(proton(iphone)).not.toBe(elsewhere.message)
+    expect(proton(iphone)).toBe(elsewhere.message)
     expect(proton(windows())).toBe(elsewhere.message)
   })
 

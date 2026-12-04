@@ -119,7 +119,7 @@ describe("a sign-in that commits", () => {
     expect(navigate).toHaveBeenCalledWith("/", { replace: true })
   })
 
-  it("a nameless account reloads on the carried tag, where its reservation then resumes", async () => {
+  it("a nameless account reloads on the carried tag, where its reservation then restarts", async () => {
     const first = await commits(ANOTHER, nameless, { search: "handle=cris" })
     expect(first.io.leave).toHaveBeenCalledWith("/enter?handle=cris")
     expect(first.io.reservedNameHashes).not.toHaveBeenCalled()
@@ -131,12 +131,12 @@ describe("a sign-in that commits", () => {
     const reloaded = await open("handle=cris", { start: false })
     reloaded.io.enterWithPasskey.mockResolvedValueOnce(nameless(reloaded.session))
     reloaded.io.reservedNameHashes.mockResolvedValueOnce([namehash("cris.zk.money")])
-    reloaded.io.claimTag.mockRejectedValueOnce(new Error("claim ledger unavailable"))
     await reloaded.start()
     expect(reloaded.io.leave).not.toHaveBeenCalled()
-    expect(reloaded.io.claimTag.mock.calls[0]![2]).toBe("cris")
-    reloaded.flow.resume("cris")
-    expect(reloaded.navigate).toHaveBeenCalledWith("/claim/cris?resume=1", { replace: true })
+    expect(reloaded.io.claimTag).not.toHaveBeenCalled()
+    expect(reloaded.navigate).toHaveBeenCalledWith("/claim/cris?resume=1&restart=1", {
+      replace: true,
+    })
   })
 
   it("an earlier commit on this page that left the records stale replaces the document", async () => {

@@ -13,7 +13,8 @@ export const Pin = createContext<((head: ReactNode) => void) | undefined>(undefi
 /**
  * Pins the head of the page inside it over the page's scroll view, from iOS 26, as a navigation bar
  * is: the ScreenHeader in `children` stands over `scrollView`'s top edge with a glass back button,
- * and the page's content blurs and fades as it scrolls under it, in UIKit's scroll edge effect. The
+ * and the page's content scrolls under it in UIKit's scroll edge effect, in its automatic style. The
+ * iOS 27 SDK draws that as a band with a line along its lower edge, as under a navigation bar. The
  * page's first line then starts `layout.pinnedHeadInset` below the safe area, and lower by however
  * much a large text size makes the head taller than its button: `onInset` reports that space, and
  * the edge effect grows with the head. Elsewhere, Android and iOS before 26, the head stays at

@@ -1,7 +1,13 @@
 /** Leaving the app: what the app says about itself, and the page's work that iOS would pause. */
 
-/** The page's work that iOS would pause with the app. */
+/** A payment the page runs, which iOS would pause with the app. */
 export type BusyWork = "send" | "createPaylink" | "claimPaylink" | "cancelPaylink" | "withdraw"
+
+/**
+ * The page's work that iOS would pause with the app: a payment, or the publish that a request
+ * link's first hand-out starts.
+ */
+export type HeldWork = BusyWork | "shareRequestLink"
 
 /**
  * The work the page runs now that iOS would pause with the app, so a screen asks the person to keep
@@ -9,7 +15,7 @@ export type BusyWork = "send" | "createPaylink" | "claimPaylink" | "cancelPaylin
  */
 export interface EngineBusy {
   /** In the order it started. */
-  work: BusyWork[]
+  work: HeldWork[]
   /** iOS ended the app's background time while some of it ran, so it paused until the app returned. */
   interrupted?: true
 }

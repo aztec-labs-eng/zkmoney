@@ -1,16 +1,31 @@
 // Payments over an account and a token that exist only in this file.
 import { AztecAddress } from "@aztec-labs/stdlib/aztec-address"
+import { createPace } from "@obsidion/core/cadence"
+import { Network } from "@obsidion/core/constants"
 import {
   createRequests,
   decodeRequestInline,
+  fixed,
   memoryBackend,
   memoryStore,
   openDatabase,
+  queries,
   type RegistryTagResolution,
 } from "@obsidion/front-core/headless"
-import { TRANSFER_MEMO_MAX_BYTES } from "@obsidion/sdk"
+import {
+  decodeLinkFragment,
+  TRANSFER_MEMO_MAX_BYTES,
+  type LinkAnnouncer,
+  type LinkKey,
+} from "@obsidion/sdk"
+import { shortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
+import {
+  shortRequestLink,
+  type ShortRequestSession,
+} from "@obsidion/wallet-features/flows/requests/shortRequestLink"
 import { describe, expect, it, vi } from "vitest"
 import { openPayments, type PaymentsDeps } from "../src/app/payments"
+import type { RequestLinkShare } from "../src/protocol"
 
 const SENDER = AztecAddress.fromStringUnsafe(`0x${"1a".repeat(32)}`)
 const BOB = `0x${"2b".repeat(32)}`
@@ -30,6 +45,48 @@ const resolved = (l2Address: string): RegistryTagResolution => ({
   xmtpAddress: `0x${"6f".repeat(20)}`,
 })
 
+/**
+ * The Session's short links over a deployment that states a link locator, or none, as the page's
+ * Session builds them. Each announce waits until the case lands or fails it.
+ */
+function announcing({ locator = true } = {}) {
+  const announced: LinkKey[] = []
+  let land = (): void => undefined
+  let fail = (_e: Error): void => undefined
+  const contractService = fixed("contractService", {
+    getConfiguredClassId: () => (locator ? "0x01" : undefined),
+    getKnownClassIds: async () => [],
+  } as unknown as LinkAnnouncer)
+  const session = {
+    wallet: fixed("wallet", {}),
+    account: fixed("account", {}),
+    contractService,
+    network: Network.TESTNET,
+    shortLinks: shortLinks(
+      queries({ pace: createPace(), visible: memoryStore(true).readonly, now: () => NOW }),
+      {
+        contractService,
+        announce: (_requestId, key) => {
+          announced.push(key)
+          return new Promise<void>((resolve, reject) => {
+            land = resolve
+            fail = reject
+          })
+        },
+        save: async () => undefined,
+      },
+    ),
+    page: { platform: { links: { origin: ORIGIN, linkHost: false, requestOrigin: () => ORIGIN } } },
+  } as unknown as ShortRequestSession
+  return {
+    shortLink: (request: Parameters<PaymentsDeps["shortLink"]>[0]) =>
+      shortRequestLink(session, request),
+    announced,
+    land: () => land(),
+    fail: (e: Error) => fail(e),
+  }
+}
+
 function payments(over: Partial<PaymentsDeps> = {}) {
   const requests = createRequests({
     db: openDatabase(memoryBackend()),
@@ -45,6 +102,7 @@ function payments(over: Partial<PaymentsDeps> = {}) {
     networkId: ROLLUP,
     linkOrigin: ORIGIN,
     askContact: () => Promise.resolve(),
+    shortLink: announcing().shortLink,
     now: () => NOW,
     ...over,
   }
@@ -151,6 +209,91 @@ describe("a request link", () => {
   it("asks for any amount when it names none", async () => {
     const { url } = await payments().made.createRequestLink({ amount: "" })
     expect(packet(url).amountAtomic).toBe(0n)
+  })
+})
+
+describe("handing out a request link", () => {
+  /** The seed a short link carries. */
+  const seedOf = (url: string) => decodeLinkFragment(url.slice(url.indexOf("#") + 1))?.seed
+
+  /** Payments over `chain`'s short links, with Receive's link made and the app reading it. */
+  async function shown(chain = announcing()) {
+    const { made } = payments({ shortLink: chain.shortLink })
+    const seen: (RequestLinkShare | undefined)[] = []
+    made.requestLink.subscribe(() => seen.push(made.requestLink.get()))
+    const link = await made.createRequestLink({ amount: "2.5" })
+    const share = () => made.requestLink.get()!
+    return { made, link, share, seen, ...chain }
+  }
+
+  it("holds nothing until Receive makes a link", () => {
+    const { made } = payments()
+    made.requestLink.subscribe(() => undefined)
+    expect(made.requestLink.get()).toBeUndefined()
+  })
+
+  it("hands out the short link once the page reads that the deployment announces them, and publishes it once", async () => {
+    const { made, link, share, announced } = await shown()
+    expect(share()).toMatchObject({ id: link.id, url: link.url, qrUrl: link.url, status: "idle" })
+    await vi.waitFor(() => expect(share().url).not.toBe(link.url))
+    const { url } = made.shareRequestLink(link.id)
+    expect(url).toBe(share().url)
+    expect(url.startsWith(`${ORIGIN}/request#`)).toBe(true)
+    expect(made.shareRequestLink(link.id).url).toBe(url)
+    expect(announced.map((key) => key.seed)).toEqual([seedOf(url)])
+  })
+
+  it("keeps the code on the full link while the short one publishes, and moves it once in a block", async () => {
+    const { made, link, share, land } = await shown()
+    await vi.waitFor(() => expect(share().url).not.toBe(link.url))
+    const { url } = made.shareRequestLink(link.id)
+    expect(share()).toMatchObject({ url, qrUrl: link.url, status: "publishing" })
+    land()
+    await vi.waitFor(() => expect(share().status).toBe("ready"))
+    expect(share()).toMatchObject({ url, qrUrl: url })
+  })
+
+  it("hands out the full link, and publishes nothing, on a deployment that states no link locator", async () => {
+    const { made, link, share, announced } = await shown(announcing({ locator: false }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(made.shareRequestLink(link.id)).toEqual({ url: link.url })
+    expect(share()).toMatchObject({ url: link.url, qrUrl: link.url, status: "idle" })
+    expect(announced).toEqual([])
+  })
+
+  it("marks the hand-out that started the publish, which reads true until the publish ends", async () => {
+    const { made, link, share, land } = await shown()
+    await vi.waitFor(() => expect(share().url).not.toBe(link.url))
+    const { publishing } = made.shareRequestLink(link.id)
+    expect(publishing?.get()).toBe(true)
+    expect(made.shareRequestLink(link.id).publishing).toBeUndefined()
+    land()
+    await vi.waitFor(() => expect(publishing?.get()).toBe(false))
+  })
+
+  it("hands out a fresh short link after a failed publish, which the next hand-out publishes", async () => {
+    const { made, link, share, announced, fail, land } = await shown()
+    await vi.waitFor(() => expect(share().url).not.toBe(link.url))
+    const first = made.shareRequestLink(link.id).url
+    fail(new Error("rejected"))
+    await vi.waitFor(() => expect(share().status).toBe("failed"))
+    expect(share().url).not.toBe(first)
+    expect(share().qrUrl).toBe(link.url)
+    const fresh = made.shareRequestLink(link.id).url
+    expect(fresh).toBe(share().url)
+    land()
+    await vi.waitFor(() => expect(share().status).toBe("ready"))
+    expect(announced.map((key) => key.seed)).toEqual([seedOf(first), seedOf(fresh)])
+  })
+
+  it("follows the newest link, and refuses to hand out one a newer link replaced", async () => {
+    const { made, link, share, announced } = await shown()
+    const newer = await made.createRequestLink({ amount: "3" })
+    expect(share().id).toBe(newer.id)
+    expect(() => made.shareRequestLink(link.id)).toThrow(
+      expect.objectContaining({ code: "invariant" }),
+    )
+    expect(announced).toEqual([])
   })
 })
 

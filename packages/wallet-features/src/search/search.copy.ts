@@ -8,7 +8,7 @@ export default {
   sections: { people: "People", activity: "Activity", actions: "Pages" },
   /** `{amount}` is a figure, as "$10.00"; `{tag}` is a tag without its @. */
   send: "Send {amount} to @{tag}",
-  /** A pasted pay link or tag. */
+  /** A pasted pay link or tag, or a typed send without an amount. */
   sendTo: "Send to @{tag}",
   /** A typed request, which makes a link anyone can pay. */
   request: "Request {amount}",

@@ -65,7 +65,6 @@ import {
   parseSweepFees,
   parseTableRows,
   planRowWrites,
-  requireBeneficiaryFees,
   rowTypeFees,
   sweepFeeRows,
 } from './table_rows.js';
@@ -346,8 +345,8 @@ function cast(rpc: string, at: string, signature: string, args: string[] = []): 
 }
 
 // The seed's rows are the rows of the app. Registrations settle in the fee token, so its row lists registration
-// fees, and the registration fee pays their sweep tip. Only the table's beneficiary row charges a beneficiary fee, and
-// it is the fee token's row, because the table's beneficiary also takes the registration fees.
+// fees, and the registration fee pays their sweep tip. The table's beneficiary row is the fee token's row, because the
+// table's beneficiary also takes the registration fees. Any row can charge a beneficiary fee.
 export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token: string }>, beneficiaryRow: string): void {
   const keys = Object.keys(rows).sort();
   requireValue(
@@ -365,7 +364,6 @@ export function requireSeedRows(seed: NameCoreSeed, rows: Record<string, { token
     beneficiaryRow === feeKey,
     `the forwarding table pays row ${beneficiaryRow}'s FPC funder, but registration fees are in row ${feeKey}'s token`,
   );
-  requireBeneficiaryFees(seed.sweepFees, beneficiaryRow);
 }
 
 // The rows that a run writes on the table: the bridge, token and Portal of each row, and name-core's factory of each

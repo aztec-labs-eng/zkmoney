@@ -2,6 +2,9 @@
   xmlns:tools="http://schemas.android.com/tools">
   <!-- Keeps the app running while it is away and its work runs (docs/mobile/android.md, "Leaving the app"). -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <!-- The payment's notification while the app is away, from Android 16 as a Live Update (WorkService.kt). -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
   <!-- The browsers an app link goes on to (AppLinks.kt). -->
   <queries>
     <intent>

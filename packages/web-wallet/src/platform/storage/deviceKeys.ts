@@ -26,6 +26,7 @@ import {
 } from "@obsidion/wallet-features/flows/requests/unresolvedPayment"
 import { carryLocalPrefs } from "./storageMigrations/localPrefs"
 import { dropOlderPayments, olderPayments, withOlder } from "./storageMigrations/olderPaymentHolds"
+import { flagOlderNonDiscoverable } from "./storageMigrations/passkeyMapNonDiscoverable"
 import { walletStoreIsPersistent } from "./walletStorage"
 import { PASSKEY_IDENTITY_MAP_KEY, WEB_STORAGE_PREFIX } from "./storageKeys"
 
@@ -175,19 +176,6 @@ export const markWalletOpened = (db: Database, day: string): Promise<boolean> =>
   })
 
 /**
- * Saves the passkey names `update` makes of the saved ones, read and written in one transaction so
- * renames close together each land. A failed save is logged and lost.
- */
-export const updatePasskeyNames = (db: Database, update: (saved: PasskeyNames) => PasskeyNames) =>
-  void bestEffort(
-    "unknown",
-    db.write(async (w) => {
-      const saved = names((await w.get(PREF_KEYS.passkeyNames)) ?? "") ?? PREF_DEFAULTS.passkeyNames
-      w.put(PREF_KEYS.passkeyNames, JSON.stringify(update(saved)))
-    }),
-  )
-
-/**
  * Saves the refusal count `update` makes of the saved one, read and written in one transaction so
  * attempts close together each land. A failed save is logged and lost.
  */
@@ -312,6 +300,11 @@ export function deviceState(db: Database, durable = walletStoreIsPersistent): De
           readsPref,
         )
         for (const p of absent) saved = { ...saved, [p]: prefs.get(PREF_KEYS[p]) ?? null }
+        const passkeyMap = flagOlderNonDiscoverable(saved.passkeyMap)
+        if (passkeyMap !== saved.passkeyMap) {
+          w.put(DEVICE_KEYS.passkeyMap, passkeyMap!)
+          saved = { ...saved, passkeyMap }
+        }
         const merged = older === null ? undefined : withOlder(saved.unresolvedPayments, older)
         if (merged !== undefined) {
           carried = true

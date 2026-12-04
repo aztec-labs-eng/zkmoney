@@ -105,6 +105,7 @@ import {
   type LinkStatuses,
 } from "@obsidion/wallet-features/flows/paylink/linkStatus"
 import { sessionTasks, type SessionFront } from "@obsidion/wallet-features/flows/sessionTasks"
+import { sessionShortLinks } from "@obsidion/wallet-features/flows/requests/shortLinks"
 import {
   rescanWithdrawals,
   withdrawalRescan,
@@ -243,6 +244,7 @@ export function mobilePage(
       query,
       { network: config.network, publicClient: page.chain.l1Client },
       wallet,
+      page.contractService,
     ),
     savingsMoveTiming: savingsMoveTimings(query, () => ({ wallet, speedupEstimator })),
     savingsEstimateClock: createClock(SAVINGS_ESTIMATE_TICK_MS, now, visible),
@@ -253,10 +255,14 @@ export function mobilePage(
     chainClock: chainClock(query, wallet, now),
     /** The rollup's slot grid, which places the block that opens a paylink's claim window. */
     slotGrid: slotGrids(query, () => node),
-    fpcRefuel: pageFpcRefuel(wallet, {
-      publicClient: page.chain.l1Client,
-      threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
-    }),
+    fpcRefuel: pageFpcRefuel(
+      wallet,
+      {
+        publicClient: page.chain.l1Client,
+        threshold: CLAIM_FPC_FUNDING[config.network].refuelBelow,
+      },
+      page.chain,
+    ),
   }
   /**
    * Each paylink's status, read again while the claim sheet follows it. The page reads it on its own
@@ -492,7 +498,7 @@ const mobileFront =
     const broadcasts = sipaBroadcasts<ObsidionWallet>({
       ...gate,
       executors: (wallet) => ({
-        slot: slotExecutor(wallet, { ...sponsored, sipaKeys, sipaDiscovery }),
+        slot: slotExecutor(wallet, { ...sponsored, device: NO_DEVICE, sipaKeys, sipaDiscovery }),
         rotation: OWES_NONE,
         registration: registration.executor(wallet),
       }),
@@ -585,6 +591,8 @@ const mobileFront =
         subscriptionChecks,
         device: NO_DEVICE,
         requests,
+        // Each request link's short link, which its first hand-out publishes, as the web's Receive.
+        shortLinks: sessionShortLinks(sponsored, requests),
         claims: createClaims(),
         linkStatus: page.linkStatus,
         // The app's claim funds no registration, so no claim holds its broadcast.
@@ -671,8 +679,11 @@ export interface AccountSessionDeps {
   /** The account's @tag, which the scan records as its side of a transfer. */
   tag: string
   sync: AccountSyncDeps
-  /** The passkey that signed in: its credential, its key, and every key the account lists. */
-  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[] }
+  /**
+   * The passkey that signed in: its credential, its key, every key the account lists, and whether
+   * it is a backup the web wallet added.
+   */
+  passkey: { credentialId: string; pubkeyHex: string; passkeys: readonly string[]; backup?: true }
   /** The signed-in passkey's signer for the account of `passkeys`. */
   signerOver(passkeys: readonly string[]): AlphaAuthProvider
   /** The XMTP network the config profile names, which the account's client joins. */
@@ -696,7 +707,7 @@ export interface MobileAuthDeps
  * The signed-in passkey's part of a Session. Its record lists every key the account has, so
  * front-core's `sponsorAccounts` pays a rotated account's batches through the earlier one-key
  * account that holds the ClaimFPC note, and records that account here. Only the passkey that signed
- * in signs: the phone opens no account with a backup passkey.
+ * in signs, a backup passkey included.
  */
 export function mobileAuth({
   database,
@@ -723,8 +734,7 @@ export function mobileAuth({
         credentialId: passkey.credentialId,
         l2Address: address,
         pubkey: passkey.pubkeyHex,
-        // The phone signs in only with a passkey whose PRF derives the master key.
-        isMskRoot: true,
+        isMskRoot: !passkey.backup,
         passkeySet: passkey.passkeys,
         ...(feePayer && { feePayer }),
       }

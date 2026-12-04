@@ -1,5 +1,4 @@
 import { InfoBox, KeyStatusRow, PrimaryGradientButton, SheetCard } from "@obsidion/web-ds"
-import { backupPasskeySettingsEnabled } from "../../../../config/features"
 import { KeysHead } from "../KeysHead/KeysHead"
 import { reportAddTapped } from "@obsidion/wallet-features/flows/backupPasskey/backupFunnel"
 import { panelCopy } from "@obsidion/wallet-features/backupPasskey/backupPasskeyCopy"
@@ -23,13 +22,6 @@ const keyDetail = (key: BackupKey): string =>
 export function KeysScreen({ screen, actions }: BackupScreenProps<"keys">) {
   const { keys, count, add, busy } = screen
   const { telemetry } = useSession().page.platform
-  // Without the redesign the modal lists these keys itself.
-  if (!backupPasskeySettingsEnabled)
-    return screen.cancelled ? (
-      <p className="ww-sheet__note" data-testid="backup-cancelled">
-        {`${panelCopy.cancelled} ${panelCopy.leftoverPasskey}`}
-      </p>
-    ) : null
   return (
     <div className={styles.screen}>
       <KeysHead passkeys={Math.max(1, count)} />

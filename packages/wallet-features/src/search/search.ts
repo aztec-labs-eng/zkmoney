@@ -20,14 +20,12 @@ export interface SearchActivity {
 export type SearchAction = keyof typeof copy.actions
 
 /**
- * A send or request typed into the search, as "send 10 to @ada" or "request 10": the dollars typed,
- * and the tag without its @, once typed.
+ * A send or request typed into the search, as "send 10 to @ada", "send to @ada" or "request 10": the
+ * dollars typed, and the tag without its @, once typed. A send may leave its amount to the pay sheet.
  */
-export interface Intent {
-  kind: keyof typeof copy.intents
-  amount: string
-  tag?: string
-}
+export type Intent =
+  | { kind: "send"; amount?: string; tag?: string }
+  | { kind: "request"; amount: string; tag?: string }
 
 export interface SearchResults<P, A> {
   intent?: Intent
@@ -89,6 +87,8 @@ function intentOf(q: string): Intent | undefined {
   // A join names the next word's slot, so "to 123" is a tag and "to to" names @to. A join whose
   // slot is filled names nothing, as "for" in "request 10 for ada".
   let next: Slot | undefined
+  /** Whether the words so far ask for a tag that is not typed yet, as "to" or a lone @. */
+  let asksTag = false
   for (const word of rest) {
     if (next === undefined && Object.hasOwn(joins, word)) {
       const slot = joins[word]!
@@ -96,19 +96,27 @@ function intentOf(q: string): Intent | undefined {
       continue
     }
     // A lone @ is a tag still being typed.
-    if (word === "@") continue
+    if (word === "@") {
+      asksTag = true
+      continue
+    }
     const slot = next ?? (AMOUNT.test(word) ? "amount" : "tag")
     if (slots[slot] !== undefined) return undefined
     slots[slot] = word
     next = undefined
   }
-  const typed = SEND_AMOUNT.exec(slots.amount ?? "")
+  const tag = slots.tag?.replace(/^@/, "").replace(/\.zk\.money$/, "")
+  if (slots.amount === undefined) {
+    // A send that names someone, or asks for a tag, leaves its amount to the pay sheet.
+    if (kind !== "send" || (slots.tag === undefined && next !== "tag" && !asksTag)) return undefined
+    return tag ? { kind, tag } : { kind }
+  }
+  const typed = SEND_AMOUNT.exec(slots.amount)
   if (!typed) return undefined
   // A trailing point is cents still being typed.
   const cents = typed[2] === "." ? "" : typed[2] ?? ""
   const amount = typed[1]!.replace(/,/g, "") + cents
   if (!/[1-9]/.test(amount)) return undefined
-  const tag = slots.tag?.replace(/^@/, "").replace(/\.zk\.money$/, "")
   return tag ? { kind, amount, tag } : { kind, amount }
 }
 
