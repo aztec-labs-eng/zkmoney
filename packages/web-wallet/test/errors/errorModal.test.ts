@@ -41,9 +41,10 @@ describe("errorPayload", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("shows the generic words for a failure whose code has none, and keeps its text for the report", () => {
-    const payload = errorPayload(new TypeError("Failed to fetch"), "test:step")
+    const failure = new TypeError("Failed to fetch")
+    const payload = errorPayload(failure, "test:step")
     expect(payload.message).toBe(errorCatalog.unknown.words)
-    expect(payload.detail).toContain("Failed to fetch")
+    expect(payload.detail).toContain(failure.message)
   })
 
   it("keeps the frames of each cause a failure wraps in its detail", () => {
@@ -102,31 +103,29 @@ describe("errorPayload", () => {
 
 describe("errorPayload with a value that is not an Error", () => {
   const reported = (raw: unknown) => errorPayload(raw, "unhandled")
+  const unreadable = Object.defineProperty({}, "message", {
+    get: () => {
+      throw new Error("getter")
+    },
+  })
 
   it.each([
     [{ message: " ", shortMessage: "Request timed out" }, "Request timed out"],
     [{ code: "ACTION_REJECTED", message: "Rejected" }, "Rejected (code ACTION_REJECTED)"],
     [{ code: -32000 }, "Error code -32000"],
     [[4001, "0xsecret"], "Non-Error object with no named keys"],
+    [{ data: "0xsecret", reason: 7 }, "Non-Error object with keys: data, reason"],
+    [unreadable, "Non-Error object that cannot be read"],
   ])("reports %j as %s, and shows the generic words", (raw, text) => {
     const payload = reported(raw)
     expect(payload.error?.message).toBe(text)
     expect(payload.message).toBe(errorCatalog.unknown.words)
   })
 
-  it("still reports an object whose message getter throws", () => {
-    const raw = Object.defineProperty({}, "message", {
-      get: () => {
-        throw new Error("getter")
-      },
-    })
-    expect(reported(raw).error?.message).toBe("Non-Error object that cannot be read")
-  })
-
-  it("names only the keys of an object with no message or code", () => {
+  it("names no value, nor any key that looks like an address, of an object with no message or code", () => {
     const address = `0x${"ab".repeat(20)}`
     const { error, detail } = reported({ data: "0xsecret", reason: 7, [address]: 1 })
-    expect(error?.message).toBe("Non-Error object with keys: data, reason")
+    expect(error?.message).toBe(reported({ data: "0xsecret", reason: 7 }).error?.message)
     expect(`${error?.message}\n${detail}`).not.toMatch(/0xsecret|0xabab|\[object Object\]/)
   })
 
