@@ -8,6 +8,7 @@ import {
   MenuList,
   MenuListRow,
   PillButton,
+  PrivacyRating,
   SegmentedControl,
 } from "@obsidion/web-ds"
 
@@ -160,6 +161,24 @@ export const WithLeading: Story = {
         leading={<GradientInitialAvatar name="alex" size={40} />}
         title="@alex"
         subtitle="zk.money"
+        onClick={open}
+      />
+    </MenuList>
+  ),
+}
+
+/** A contact whose rating opens its explainer, while the rest of the row opens the contact. */
+export const WithAction: Story = {
+  args: { ariaLabel: "Contacts", children: null },
+  render: (args) => (
+    <MenuList {...args}>
+      <MenuListRow
+        leading={<GradientInitialAvatar name="ada" size={40} />}
+        title="Ada"
+        subtitle="@ada.zk.money"
+        action={
+          <PrivacyRating tones={["clear", "clear", "clear"]} label="Privacy: high" onClick={open} />
+        }
         onClick={open}
       />
     </MenuList>

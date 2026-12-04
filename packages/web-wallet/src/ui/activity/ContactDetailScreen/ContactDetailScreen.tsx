@@ -899,7 +899,7 @@ function ContactDetail() {
       )}
       {explainerOpen && (
         <PrivacyRatedModal
-          {...(kind === "friend" && { note: copy.privacyFriend })}
+          {...(kind === "friend" && { note: badgeCopy.friendNote })}
           onClose={() => setExplainerOpen(false)}
         />
       )}

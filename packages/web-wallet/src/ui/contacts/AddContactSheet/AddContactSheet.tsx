@@ -33,6 +33,7 @@ import {
 import { useEtherfiAddressVerdict } from "@obsidion/wallet-features/flows/useEtherfiAddressVerdict"
 import { contactRating } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
+import { PrivacyRatedModal } from "../../parts/PrivacyBadge/PrivacyBadge"
 import { useInlineContactSearch } from "@obsidion/wallet-features/flows/contacts/useInlineContactSearch"
 import {
   contactSearchFlowDeps,
@@ -267,6 +268,7 @@ function AddedStep({ added }: { added: Added }) {
     : { addressKind: "ethereum-l1" as const, provider: added.provider, address: added.address }
   const rating = contactRating(kind, rated)
   const title = friend ? `@${added.tag}` : added.name
+  const [explaining, setExplaining] = useState(false)
   return (
     <SheetShell hero="added" title={copy.added.title} lead={fmt(copy.added.lead, { name: title })}>
       <MenuList ariaLabel={copy.added.title}>
@@ -274,13 +276,14 @@ function AddedStep({ added }: { added: Added }) {
           leading={<ContactKindAvatar contact={kind} name={friend ? added.tag : added.name} />}
           title={title}
           subtitle={friend ? `${added.tag}.zk.money` : shortenAddressSm(added.address)}
-          value={
-            rating && (
+          action={
+            rating ? (
               <PrivacyRating
                 tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
                 label={badgeCopy.meter[rating.level]}
+                onClick={() => setExplaining(true)}
               />
-            )
+            ) : undefined
           }
           onClick={() =>
             navigate(`/contacts/${encodeURIComponent(friend ? added.tag : added.address)}`)
@@ -288,6 +291,12 @@ function AddedStep({ added }: { added: Added }) {
           testId="add-contact-open"
         />
       </MenuList>
+      {explaining && (
+        <PrivacyRatedModal
+          {...(friend && { note: badgeCopy.friendNote })}
+          onClose={() => setExplaining(false)}
+        />
+      )}
     </SheetShell>
   )
 }

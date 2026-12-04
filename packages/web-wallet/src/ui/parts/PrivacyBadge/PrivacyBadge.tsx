@@ -46,7 +46,7 @@ export function PrivacyBadge({ privacy }: { privacy: WalletPrivacy }) {
   return (
     <span className="ww-privacy" data-level={privacy.level}>
       <PrivacyRingIcon ring={privacy.ring} />
-      <span className="ww-privacy__label">{copy.level[privacy.level]}</span>
+      <span className="ww-privacy__label">{copy.meter[privacy.level]}</span>
       <RowChevron />
     </span>
   )

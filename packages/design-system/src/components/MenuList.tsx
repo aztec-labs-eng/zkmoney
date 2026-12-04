@@ -41,6 +41,11 @@ export interface MenuListRowProps {
   value?: ReactNode
   /** An interactive control at the end, such as a `GradientToggle`; the row itself stays inert. */
   control?: ReactNode
+  /**
+   * A control in the value's place, such as a rating that opens its explainer. The row still opens
+   * on `onClick` everywhere else.
+   */
+  action?: ReactNode
   /** Default true when the row has `onClick`. */
   chevron?: boolean
   /** The row opens a page outside the wallet: an external-link mark replaces the chevron. */
@@ -79,6 +84,7 @@ export function MenuListRow({
   footer,
   value,
   control,
+  action,
   chevron,
   external,
   dimmed,
@@ -142,7 +148,9 @@ export function MenuListRow({
         )}
         {footer !== undefined && <span className="zkm-menu-row__footer">{footer}</span>}
       </span>
-      {value !== undefined ? (
+      {action !== undefined ? (
+        <span className="zkm-menu-row__value zkm-menu-row__action">{action}</span>
+      ) : value !== undefined ? (
         <span
           className={valueBusy ? "zkm-menu-row__value zkm-glyph-shimmer" : "zkm-menu-row__value"}
           data-testid={valueTestId}
@@ -185,7 +193,17 @@ export function MenuListRow({
     .join(" ")
   return (
     <li className="zkm-menu-list__item" data-testid={testId}>
-      {interactive ? (
+      {interactive && action !== undefined ? (
+        <div className={`${className} zkm-menu-row--with-action`}>
+          <button
+            type="button"
+            className="zkm-btn-reset zkm-hover zkm-menu-row__open"
+            aria-label={ariaLabel ?? title}
+            onClick={onClick}
+          />
+          {body}
+        </div>
+      ) : interactive ? (
         <button
           type="button"
           className={`zkm-btn-reset zkm-hover ${className} zkm-menu-row--button`}

@@ -31,6 +31,17 @@
   font-weight: 500;
   line-height: 1.2;
   white-space: nowrap;
+  text-box: trim-both cap alphabetic;
+}
+/* A phone row shows the ring alone; the label stays its name. */
+@media (max-width: 640px) {
+  .zkm-privacy-rating--inline .zkm-privacy-rating__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 .zkm-privacy-rating__chevron {
   margin-left: calc(-1 * var(--space-4));

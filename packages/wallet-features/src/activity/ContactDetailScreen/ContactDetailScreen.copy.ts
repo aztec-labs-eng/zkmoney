@@ -29,7 +29,6 @@ export default {
   kindShort: { friend: "Friend", wallet: "External", app: "App" },
   privacy: "{level}. {rated}",
   // Proposed copy, pending review.
-  privacyFriend: "Paid privately on zk.money: no sender, recipient or amount is public.",
   unsaved: {
     title: "Not in your contacts",
     adding: "Adding…",

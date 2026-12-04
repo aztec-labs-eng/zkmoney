@@ -2,6 +2,7 @@ import { act, createElement } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContactAvatar, type ContactAvatarProps } from "../src/components/ContactAvatar"
+import { MenuList, MenuListRow } from "../src/components/MenuList"
 import { PaymentBubble } from "../src/components/PaymentBubble"
 import { PrivacyRating, PrivacyRing } from "../src/components/PrivacyRating"
 
@@ -109,5 +110,34 @@ describe("PaymentBubble", () => {
     const button = el.querySelector("button")!
     expect(button.disabled).toBe(true)
     expect(button.getAttribute("aria-label")).toBe("Remind")
+  })
+})
+
+describe("MenuListRow", () => {
+  it("runs a row's action alone, outside the button that opens the row", () => {
+    const onOpen = vi.fn()
+    const onExplain = vi.fn()
+    const el = mount(
+      createElement(
+        MenuList,
+        { ariaLabel: "Contacts" },
+        createElement(MenuListRow, {
+          title: "Ada",
+          onClick: onOpen,
+          action: createElement(PrivacyRating, {
+            tones: ["clear", "clear", "clear"],
+            label: "High",
+            onClick: onExplain,
+          }),
+        }),
+      ),
+    )
+    const [open, explain] = [...el.querySelectorAll<HTMLButtonElement>("button")]
+    act(() => explain.click())
+    expect(onExplain).toHaveBeenCalledOnce()
+    expect(onOpen).not.toHaveBeenCalled()
+    expect(open.contains(explain)).toBe(false)
+    act(() => open.click())
+    expect(onOpen).toHaveBeenCalledOnce()
   })
 })

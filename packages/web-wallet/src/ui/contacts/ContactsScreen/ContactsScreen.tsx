@@ -32,6 +32,7 @@ import { MessagingBanner } from "../MessagingBanner/MessagingBanner"
 import { NonContactRequestsCard } from "../../requests/NonContactRequestsScreen"
 import { contactRating, filterByKind, type ContactFilter } from "../contactKinds"
 import { ContactKindAvatar } from "../ContactKindAvatar/ContactKindAvatar"
+import { PrivacyRatedModal } from "../../parts/PrivacyBadge/PrivacyBadge"
 import { AddContactSheet } from "../AddContactSheet/AddContactSheet"
 import { useActivationFirst } from "../../shell/useActivationFirst"
 import styles from "./ContactsScreen.module.css"
@@ -52,39 +53,51 @@ function ContactList({
   rated: ReadonlyMap<string, WalletPrivacy>
 }) {
   const navigate = useNavigate()
+  // The explainer a row's rating opened, with a friend's note for a zk.money friend.
+  const [explained, setExplained] = useState<"friend" | "wallet">()
   return (
-    <MenuList ariaLabel={label}>
-      {contacts.map((c) => {
-        const { title, subtitle, initialSource } = contactRowLabels({
-          tag: shownContactTag(c),
-          name: shownContactName(c),
-          isL1: c.addressKind === "ethereum-l1",
-        })
-        const rating = contactRating(c, rated)
-        const stale = c.addressKind === "aztec-l2" && notUpgraded.has(c.tag.toLowerCase())
-        return (
-          <MenuListRow
-            key={c.id}
-            leading={<ContactKindAvatar contact={c} name={initialSource} />}
-            title={title}
-            subtitle={subtitle}
-            value={
-              stale ? (
-                <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
-              ) : (
-                rating && (
+    <>
+      <MenuList ariaLabel={label}>
+        {contacts.map((c) => {
+          const { title, subtitle, initialSource } = contactRowLabels({
+            tag: shownContactTag(c),
+            name: shownContactName(c),
+            isL1: c.addressKind === "ethereum-l1",
+          })
+          const rating = contactRating(c, rated)
+          const stale = c.addressKind === "aztec-l2" && notUpgraded.has(c.tag.toLowerCase())
+          return (
+            <MenuListRow
+              key={c.id}
+              leading={<ContactKindAvatar contact={c} name={initialSource} />}
+              title={title}
+              subtitle={subtitle}
+              value={
+                stale ? (
+                  <StatusBadge label={recipientNotUpgradedCopy.badge} badgeStyle="pending" />
+                ) : undefined
+              }
+              action={
+                !stale && rating ? (
                   <PrivacyRating
                     tones={[rating.ring.linked, rating.ring.activity, rating.ring.identity]}
                     label={badgeCopy.meter[rating.level]}
+                    onClick={() => setExplained(c.addressKind === "aztec-l2" ? "friend" : "wallet")}
                   />
-                )
-              )
-            }
-            onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
-          />
-        )
-      })}
-    </MenuList>
+                ) : undefined
+              }
+              onClick={() => navigate(`/contacts/${encodeURIComponent(c.id)}`)}
+            />
+          )
+        })}
+      </MenuList>
+      {explained && (
+        <PrivacyRatedModal
+          {...(explained === "friend" && { note: badgeCopy.friendNote })}
+          onClose={() => setExplained(undefined)}
+        />
+      )}
+    </>
   )
 }
 

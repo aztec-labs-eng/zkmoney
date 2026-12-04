@@ -3221,6 +3221,25 @@
   outline: var(--focus-ring);
   outline-offset: -2px;
 }
+/* A row with an action: its open button spans the row beneath the content, which lets every tap
+   but the action's fall through to it. */
+.zkm-menu-row--with-action {
+  position: relative;
+  isolation: isolate;
+}
+.zkm-menu-row--with-action > :not(.zkm-menu-row__open, .zkm-menu-row__action) {
+  pointer-events: none;
+}
+.zkm-menu-row__open {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+}
+.zkm-menu-row__open:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
 .zkm-menu-list__item:first-child > .zkm-menu-row {
   border-top-left-radius: calc(var(--radius-16) - 1px);
   border-top-right-radius: calc(var(--radius-16) - 1px);

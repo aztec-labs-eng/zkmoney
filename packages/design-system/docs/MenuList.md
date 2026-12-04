@@ -30,6 +30,9 @@ the icon and the pill stay at full strength (Figma 2601:39086, Invest and Pots).
 puts the glyph on an 8px-radius brand-gradient tile instead of the neutral disc, as Portfolio's
 accounts do.
 
+`action` puts a control in the value's place on a row that opens, such as a `PrivacyRating` that
+opens its explainer: a tap on it runs the action, and a tap anywhere else opens the row.
+
 `control` puts an interactive control at the end, such as a `GradientToggle` (give it an
 `ariaLabel`) or a `SegmentedControl`; a row with a control is never a button itself. `footer` goes
 under the subtitle, such as a "3 pending" `PillButton`. `external` swaps the chevron for an

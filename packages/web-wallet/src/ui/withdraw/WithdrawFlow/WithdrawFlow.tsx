@@ -702,7 +702,7 @@ export function WithdrawFlow({
                   : failed
                   ? copy.address.screening.unreachable
                   : privacy
-                  ? privacyCopy.level[privacy.level]
+                  ? privacyCopy.meter[privacy.level]
                   : copy.address.historyChecking}
               </span>
               {!reading && blocked && screened.verdict && (
