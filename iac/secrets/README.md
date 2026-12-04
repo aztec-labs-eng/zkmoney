@@ -23,7 +23,6 @@ Terraform's [`service-secret`](../modules/lib/service-secret) module only comput
 | `deploy/*` | The contracts deploy only |
 | `account-service/*`, `zkmoney-api/*` | That service's task role only |
 | `web-wallet/*` | The svc proxy Lambda |
-| `launch-campaign-facts/*` | The campaign's facts forwarder (staging, prod) |
 | `oxide-periphery/<target>/*` | The periphery deploy for that wallet target ([`oxide-periphery`](../oxide-periphery/README.md)). Its manifest entries are not `required`, so the app's deploy gate never waits for them |
 
 ## Manifest entries

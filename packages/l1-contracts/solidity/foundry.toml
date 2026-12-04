@@ -24,10 +24,7 @@ auto_detect_solc = false
 bytecode_hash = "none"
 remappings = [
   "@core/=../../../vendor/oxide/l1-contracts/src/core/",
-  # Oxide keeps ProverSubsidy and the Errors library it reads.
-  "@periphery/ProverSubsidy.sol=../../../vendor/oxide/l1-contracts/src/periphery/ProverSubsidy.sol",
   "@periphery/=src/periphery/",
-  "../../../vendor/oxide/l1-contracts/:@periphery/=../../../vendor/oxide/l1-contracts/src/periphery/",
   "@generated/=../../../vendor/oxide/l1-contracts/src/generated/",
   "@aztec/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/",
   "@aztec-blob-lib/=../node_modules/@aztec-foundation/l1-artifacts/l1-contracts/src/mock/libraries/",
