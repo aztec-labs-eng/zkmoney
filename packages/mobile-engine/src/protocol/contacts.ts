@@ -77,10 +77,23 @@ export interface ChatRequest {
   reminded: boolean
 }
 
+/** A request from someone outside the contact book. */
+export interface NonContactRequest {
+  id: string
+  /** Who sent it, whose chat holds it. */
+  tag: string
+}
+
 /** Each person's chat, by their tag. */
 export interface EngineChats {
   /** By lowercase tag: every contact, everyone a transfer names, and everyone a request names. */
   byTag: Record<string, ChatLine[]>
+  /**
+   * The open requests from people outside the contact book, newest first, as the web's inbox for
+   * them lists them. Each is open in its sender's chat. Empty until the contacts and the requests'
+   * payments are read.
+   */
+  nonContact: NonContactRequest[]
   /** False until the page has read what it stored, so an empty chat may not be empty yet. */
   complete: boolean
 }

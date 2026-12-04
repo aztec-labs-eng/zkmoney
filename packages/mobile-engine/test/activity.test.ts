@@ -243,6 +243,37 @@ describe("activityItems", () => {
     expect(unfunded).not.toHaveProperty("from")
   })
 
+  it("sends a deposit no sweep can move to the web wallet, with the address it sits at, once it can be recovered", () => {
+    const sipaAddress = `0x${"87".repeat(20)}` as const
+    const web = "https://wallet.test"
+    const messageSecret = "0x5ec"
+    const [stuck, swept, direct, undiscovered] = activityItems(
+      [
+        deposit({ phase: "recoverable", sipaAddress, messageSecret }),
+        deposit({ phase: "claimed", sipaAddress, messageSecret }),
+        deposit({
+          phase: "recoverable",
+          sipaAddress,
+          messageSecret,
+          direct: { recipientCommitment: "0x01" },
+        }),
+        deposit({ phase: "recoverable", sipaAddress, messageSecret: "" }),
+      ],
+      url,
+      undefined,
+      undefined,
+      web,
+    )
+    expect(stuck).toMatchObject({
+      kind: "deposit",
+      label: DEPOSIT_PHASE_COPY.recoverable.pill,
+      recovery: { address: sipaAddress, url: web },
+    })
+    expect(swept).not.toHaveProperty("recovery")
+    expect(direct).not.toHaveProperty("recovery")
+    expect(undiscovered).toMatchObject({ recovery: { pending: true } })
+  })
+
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
     const fundingTxHash = "0xf00d"
     const [mainnet, local] = activityItems(
@@ -585,9 +616,79 @@ describe("openActivity", () => {
     expect(rows({ deposits: [record] })).toEqual([["deposit", copy.counterparty.deposit, "+$20"]])
   })
 
+  it("opens a deposit's recovery on the web wallet the account's links open on", () => {
+    const stuck = {
+      sipaAddress: `0x${"87".repeat(20)}`,
+      phase: "recoverable",
+      amount: "100",
+      messageSecret: "0x5ec",
+      startTime: (nowSec - 60) * 1000,
+    } as Partial<SipaDeposit> as SipaDeposit
+    const { activity } = opened([], [], { deposits: [stuck] })
+    const off = activity.list.subscribe(() => {})
+    const [item] = activity.list.get().items
+    off()
+    expect(item).toMatchObject({
+      kind: "deposit",
+      recovery: { address: stuck.sipaAddress, url: "https://wallet.test" },
+    })
+  })
+
   it("finds the link a cancel names by its activity id, and no other", () => {
     const { activity } = opened([made])
     expect(activity.madeLink(made.id)).toBe(made)
     expect(activity.madeLink("0xother")).toBeUndefined()
+  })
+
+  it("lists the open requests from people outside the contact book, newest first, once it has read the book", async () => {
+    const asked = (
+      id: string,
+      contactTag: string,
+      ago: number,
+      over: Partial<PaymentRequest> = {},
+    ) =>
+      ({
+        id,
+        contactTag,
+        amount: 10,
+        asset: "DAI",
+        direction: "incoming",
+        status: "pending",
+        createdAt: (nowSec - ago) * 1000,
+        kind: "contact",
+        ...over,
+      } as PaymentRequest)
+    const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
+    const activity = openActivity({
+      feed: memoryStore({
+        ...sources([]),
+        requests: [
+          asked("from-ada", "ada", 60),
+          asked("from-bob", "bob", 120),
+          asked("from-cleo", "cleo", 30),
+          asked("declined-by-me", "cleo", 10, { status: "declined" }),
+          asked("to-dan", "dan", 10, { direction: "outgoing" }),
+        ],
+      } as FeedSources).readonly,
+      registrations: memoryStore({ records: [] }).readonly,
+      wallet: { networkId: "net" } as never,
+      account: { getAddress: () => ({ toString: () => ME }) } as never,
+      network: "testnet" as never,
+      nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
+      contacts,
+      chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
+      clock: memoryStore(nowSec * 1000).readonly,
+    })
+    const off = activity.chats.subscribe(() => {})
+    expect(activity.chats.get().nonContact).toEqual([])
+
+    await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
+    await contacts.addEntry({ name: "bob", tag: "bob", address: ZERO, autoAdded: true })
+    expect(activity.chats.get().nonContact).toEqual([
+      { id: "from-cleo", tag: "cleo" },
+      { id: "from-bob", tag: "bob" },
+    ])
+    off()
   })
 })

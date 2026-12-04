@@ -434,6 +434,12 @@ test("Try again opens the pay sheet to the same payee with the same amount", () 
     amount: "25",
     request: { id: "r1", amount: "25" },
   })
+  assert.deepEqual(retryOf({ amount: "25", tag: "leo", requestId: "r1", requesterPin: "0xa1" }), {
+    kind: "tag",
+    tag: "leo",
+    amount: "25",
+    request: { id: "r1", amount: "25", requesterPin: "0xa1" },
+  })
   const address = `0x${"ab".repeat(20)}`
   assert.deepEqual(retryOf({ amount: "3", address }), { kind: "address", address, amount: "3" })
 })
@@ -680,4 +686,13 @@ test("a payment names its payee by @tag, a saved wallet's name, else the short a
   assert.equal(payeeOf({ address }, l1Wallets), "Meta Test")
   assert.equal(payeeOf({ address }), shortAddress(address))
   assert.equal(payeeOf({}), undefined)
+})
+
+test("a payment waiting on a paylink's claim or cancel holds when it fails, so Wallet keeps that failure", () => {
+  for (const kind of ["claimPaylink", "cancelPaylink"] as const) {
+    const { queue, asked } = confirmed()
+    queue.hear({ ...at("proving"), kind }, true)
+    assert.equal(queue.hear({ ...failed("proving"), kind }, true), true, kind)
+    assert.equal(asked(), 0, kind)
+  }
 })

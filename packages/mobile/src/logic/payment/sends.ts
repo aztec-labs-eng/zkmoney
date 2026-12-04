@@ -1,60 +1,153 @@
-import type { EngineStore } from "../engineClient/engineClient.ts"
-import { onWallet, paymentSince, type EnginePayment } from "./payment.ts"
+import type { EngineClient } from "../engineClient/engineClient.ts"
+import { afterPay, type PayRequest } from "../pay/pay.ts"
+import { holdsNext, onWallet, paymentSince, queuePayment, type QueuedPayment } from "./payment.ts"
 
-/** The pay sheet's ask for a send or a withdrawal. */
-export interface Send {
-  /** When the sheet asked the page for it. */
-  at: number
-  /** The payment's kind. A paylink's sheet asks for none, since it follows its own payment. */
-  kind: "send" | "withdraw"
-  /** Wallet carries it: the pay sheet goes. */
-  carried?: true
-}
+/** The payment the pay sheet confirmed. */
+export type Send = {
+  request: PayRequest
+  /** When the person confirmed it. */
+  confirmedAt: number
+} & (
+  | {
+      /**
+       * `waiting` for the last payment to end and the app in front, or `held` since the last one
+       * failed while it waited.
+       */
+      step: "waiting" | "held"
+      /** Cancelled or signed out: it never goes, and a closing sheet still shows its last step. */
+      stopped?: true
+    }
+  | {
+      step: "asked"
+      /** Payments whose step began since then are the page's run of it. */
+      at: number
+      /** What the page's reply left: an outcome, a failure to show, or the form as it was. */
+      result?: ReturnType<typeof afterPay>
+      /** Wallet carries a send or a withdrawal: the pay sheet goes. */
+      carried?: true
+    }
+)
 
 export interface Sends {
   get(): Send | undefined
   subscribe(listener: () => void): () => void
-  /** The pay sheet asked the page for a payment, now. Returns when, so the sheet keeps its own. */
-  ask(kind: Send["kind"]): number
-  /** The page replied that it sent the payment: Wallet carries it, whatever its steps showed. */
-  carry(): void
-  /** A pay sheet opened, or confirmed a new payment: no earlier ask counts. */
+  /** The person confirmed `request`, in place of any earlier one. */
+  pay(request: PayRequest): void
+  /** The person lets a held payment go. */
+  sendAnyway(): void
+  /** Stops the payment while it waits, and says whether it stopped it. */
+  cancel(): boolean
+  /** A pay sheet opened, or a paylink's sheet went back to its form: an earlier payment is gone. */
   clear(): void
 }
 
+/** Whether the passkey can ask now: the app is in front, with the pay sheet's payment on screen. */
+export interface AppFocus {
+  inFront(): boolean
+  subscribe(listener: () => void): () => void
+}
+
 /**
- * The pay sheet's ask, which Wallet carries once its passkey answered (docs/mobile/README.md). Only
- * a payment of the ask's kind that began since the ask counts: an earlier one can still be the
- * page's last, and an ask outlives its sheet until the next one opens.
+ * The pay sheet's payment, outside React (docs/mobile/README.md). It waits until the last payment
+ * ended and the passkey can ask, then asks the page and keeps what its reply left. Wallet carries a
+ * send or a withdrawal once a payment of its kind that began since the ask passed its passkey, or
+ * once the page replied that it sent it. The payment outlives its sheet until the next one opens:
+ * a sheet that the claim sheet showed in place of shows it again.
  */
-export function followSends(payment: EngineStore<EnginePayment>): Sends {
+export function followSends(
+  engine: Pick<EngineClient, "payment" | "request" | "requestSigned" | "getState" | "subscribe">,
+  app: AppFocus,
+): Sends {
+  const { payment } = engine
   let current: Send | undefined
+  let queue: QueuedPayment | undefined
+  /** The page keeps the waiting payment, so a restart that drops it can say so. */
+  let kept = false
   const listeners = new Set<() => void>()
   const set = (next: Send | undefined) => {
     current = next
     for (const listener of listeners) listener()
   }
+  /** Stops a waiting payment. A sign-out wipes the page's account, which needs no `forget`. */
+  const stop = (forget: boolean) => {
+    queue?.cancel()
+    queue = undefined
+    if (kept && forget) void engine.request("queueAction", { action: "forget" })
+    kept = false
+    if (current && current.step !== "asked" && !current.stopped) set({ ...current, stopped: true })
+  }
+  const ask = async ({ request, confirmedAt }: Send, mine: QueuedPayment) => {
+    // The page takes the waiting payment out once it hears the request.
+    kept = false
+    // Payments from here on are this one's. The last one can end in the same millisecond.
+    const at = Math.max(Date.now(), (payment.get()?.since ?? 0) + 1)
+    set({ request, confirmedAt, step: "asked", at })
+    // Only a payment may ask the passkey, and only one the person confirmed.
+    const reply =
+      request.method === "createRequestLink"
+        ? await engine.request(request.method, request.params)
+        : await engine.requestSigned(request.method, request.params)
+    if (queue !== mine || current?.step !== "asked") return
+    const result = afterPay(request, reply)
+    set({ ...current, result, ...(result.outcome?.kind === "sent" && { carried: true as const }) })
+  }
   const follow = () => {
-    if (!current || current.carried) return
-    const ours = paymentSince(payment.get(), current.at)
-    if (ours?.kind === current.kind && onWallet(ours)) set({ ...current, carried: true })
+    if (current?.step === "asked") {
+      const { request, at, carried } = current
+      if (carried || (request.method !== "send" && request.method !== "withdraw")) return
+      const ours = paymentSince(payment.get(), at)
+      if (ours?.kind === request.method && onWallet(ours)) set({ ...current, carried: true })
+      return
+    }
+    if (!queue || !current) return
+    if (!engine.getState()?.account) return stop(false)
+    if (queue.hear(payment.get(), app.inFront()) && current.step === "waiting")
+      set({ ...current, step: "held" })
   }
   payment.subscribe(follow)
+  app.subscribe(follow)
+  engine.subscribe(follow)
   return {
     get: () => current,
     subscribe(listener) {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
-    ask(kind) {
-      const at = Date.now()
-      set({ at, kind })
-      return at
+    pay(request) {
+      stop(true)
+      const waiting: Send = { request, confirmedAt: Date.now(), step: "waiting" }
+      const mine = queuePayment(() => void ask(waiting, mine))
+      queue = mine
+      set(waiting)
+      follow()
+      const { method, params } = request
+      if (current !== waiting || !holdsNext(payment.get()) || method === "createRequestLink") return
+      kept = true
+      void engine.request("queueAction", {
+        action: "hold",
+        kind: method,
+        amount: params.amount,
+        ...("tag" in params && { tag: params.tag }),
+        ...("requestId" in params && params.requestId && { requestId: params.requestId }),
+        ...("requesterPin" in params &&
+          params.requesterPin && { requesterPin: params.requesterPin }),
+        ...("address" in params && { address: params.address }),
+      })
     },
-    carry() {
-      if (current && !current.carried) set({ ...current, carried: true })
+    sendAnyway() {
+      if (current?.step !== "held" || current.stopped) return
+      queue?.sendAnyway()
+      set({ ...current, step: "waiting" })
+      follow()
+    },
+    cancel() {
+      // An X tapped in the frame the payment went finds it gone.
+      if (queue && !queue.cancel()) return false
+      stop(true)
+      return true
     },
     clear() {
+      stop(true)
       if (current) set(undefined)
     },
   }

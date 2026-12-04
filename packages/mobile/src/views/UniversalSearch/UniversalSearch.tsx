@@ -151,11 +151,13 @@ export function UniversalSearch({
   const payees = intent
     ? payeesOf(intent, { people: contacts, matches: found.people, recent, registered })
     : []
-  const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount(intent.amount)) : []
+  const offers = intent && !withdrawal ? offersOf(intent, payees, shownAmount) : []
+  // A saved wallet's row names its amount, so a send without one offers tags only.
+  const l1Amount = intent?.kind === "send" ? intent.amount : undefined
   const toL1Wallets =
-    intent?.kind !== "send"
+    l1Amount === undefined
       ? []
-      : intent.tag
+      : intent?.tag
       ? l1WalletsNamed(l1Wallets, intent.tag)
       : withdrawal
       ? l1Wallets
@@ -187,9 +189,9 @@ export function UniversalSearch({
   }
   const take = (offer: Offer) => {
     if (!intent) return
-    const { amount } = intent
-    if (intent.kind === "send") leave(() => onPay({ kind: "tag", tag: offer.tag, amount }))
-    else leave(() => onRequest(amount))
+    if (intent.kind === "send")
+      leave(() => onPay({ kind: "tag", tag: offer.tag, amount: intent.amount }))
+    else leave(() => onRequest(intent.amount))
   }
   const go = (next: ScanNext) => {
     if (next.kind === "send") leave(() => onSend(next.tag))
@@ -208,7 +210,8 @@ export function UniversalSearch({
   }
   const submit = () => {
     const target = enterTarget(intent, offers)
-    const l1Wallet = intent?.tag ? l1WalletSpelled(l1Wallets, intent.tag) : undefined
+    const l1Wallet =
+      l1Amount !== undefined && intent?.tag ? l1WalletSpelled(l1Wallets, intent.tag) : undefined
     if (target) take(target)
     // A tag being looked up may yet be offered, and it wins over a wallet's name.
     else if (lookup.kind === "looking-up") return
@@ -234,14 +237,14 @@ export function UniversalSearch({
           onPress={() => take(offer)}
         />
       ))}
-      {intent &&
+      {l1Amount !== undefined &&
         toL1Wallets.map((l1Wallet, index) => (
           <IntentRow
             key={l1Wallet.address}
             announce={offers.length === 0 && index === 0}
             icon={ICONS.send}
             title={fill(withdrawal ? searchCopy.withdrawToL1Wallet : searchCopy.sendToL1Wallet, {
-              amount: shownAmount(intent.amount),
+              amount: shownAmount(l1Amount),
               name: l1WalletTitle(l1Wallet),
             })}
             subtitle={l1Wallet.name ? shortAddress(l1Wallet.address) : withdrawCopy.l1Wallet}

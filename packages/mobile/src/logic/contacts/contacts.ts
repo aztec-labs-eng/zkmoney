@@ -1,14 +1,20 @@
 import type {
   ActivityItem,
+  ChatRequest,
+  EngineChats,
   EngineContact,
   EngineContacts,
   EngineFailure,
+  ChatLine as Bubble,
 } from "@obsidion/mobile-engine/protocol"
 import { rowView } from "../activity/activity.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./contacts.copy.ts"
+
+/** A chat bubble's pill: the page's words, except on an open request someone sent the user. */
+export const bubbleLabel = (line: Bubble) => (line.request?.incoming ? copy.requested : line.label)
 
 /** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
 export interface Person {
@@ -56,6 +62,34 @@ export function rowWords(contact: Pick<EngineContact, "tag" | "name">): ContactW
 export function headWords(contact: Pick<EngineContact, "tag" | "name">): ContactWords {
   const words = rowWords(contact)
   return givenName(contact) ? words : { ...words, subtitle: copy.dotDomain }
+}
+
+/** A request from someone outside the contact book: who sent it, and its bubble in their chat. */
+export interface NonContactAsk {
+  tag: string
+  line: Bubble
+  request: ChatRequest
+}
+
+/**
+ * The open requests from people outside the contact book, newest first, as the web's inbox for them
+ * lists them. A request is left out until its sender's chat shows it.
+ */
+export function nonContactAsks(chats: EngineChats | undefined): NonContactAsk[] {
+  if (!chats) return []
+  return chats.nonContact.flatMap(({ id, tag }) => {
+    const line = chats.byTag[tag.toLowerCase()]?.find((bubble) => bubble.request?.id === id)
+    return line?.request ? [{ tag, line, request: line.request }] : []
+  })
+}
+
+/** Who sent those requests, under the entry to them: two by their tag, then how many more. */
+export function requestersLine(asks: readonly Pick<NonContactAsk, "tag">[]): string {
+  const tags = [...new Set(asks.map(({ tag }) => tag))]
+  const [first = "", second = ""] = tags.map((tag) => fill(copy.handle, { tag }))
+  if (tags.length === 1) return fill(copy.requesters.one, { first })
+  if (tags.length === 2) return fill(copy.requesters.two, { first, second })
+  return fill(copy.requesters.more, { first, second, more: String(tags.length - 2) })
 }
 
 /** The contacts the account last paid or was paid by, newest first. */

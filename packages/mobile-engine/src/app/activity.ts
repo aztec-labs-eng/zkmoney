@@ -8,6 +8,7 @@ import {
   l1TxUrl,
   isUserLabel,
   l2ExplorerTxEffectsBase,
+  nonContactInbox,
   normalizeTag,
   payerForPaidLink,
   selectContactDirectory,
@@ -97,8 +98,10 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         (hash) => `${explorer}${hash}`,
         { rows: sources.rows.records, contacts },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
+        deps.links.origin,
       )
-      return { sources, book: book.records, feed, items }
+      const current = hydrated && !failed ? contacts : undefined
+      return { sources, book: book.records, contacts: current, feed, items }
     },
   )
   const list = derived(
@@ -110,13 +113,23 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // contact page's if a long history makes that slow.
   const chats = derived(
     [read, deps.clock] as const,
-    ({ sources, book, feed, items }, now): EngineChats => {
+    ({ sources, book, contacts, feed, items }, now): EngineChats => {
       const people = chatPeople(book, items, sources.requests)
+      const loaded = sources.requestsLoaded !== false
       return {
         byTag: Object.fromEntries(
           [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
         ),
-        complete: feed.hydrated && sources.requestsLoaded !== false,
+        // As the web's inbox: without the contacts a contact's request would list, and without the
+        // requests' payments a paid one would.
+        nonContact:
+          contacts && loaded
+            ? nonContactInbox(sources.requests, contacts, now).map(({ id, contactTag }) => ({
+                id,
+                tag: contactTag,
+              }))
+            : [],
+        complete: feed.hydrated && loaded,
       }
     },
     sameJson,
@@ -170,6 +183,8 @@ export function activityItems(
   },
   /** Maps a made link's stored full link to its `url`. `openActivity` gives its short link. */
   shareUrl: (stored: string) => string = (stored) => stored,
+  /** The web wallet, which recovers a deposit no sweep can move. */
+  webWallet?: string,
 ): ActivityItem[] {
   const listed = items.flatMap((item): ActivityItem[] => {
     const base = { id: item.id, ts: item.ts, direction: item.direction, pending: item.pending }
@@ -230,6 +245,15 @@ export function activityItems(
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),
             ...(tag && { tag }),
+            // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message
+            // secret is half the recovery key, so without it the web can't recover the deposit yet.
+            ...(record.phase === "recoverable" &&
+              !record.direct &&
+              webWallet && {
+                recovery: record.messageSecret
+                  ? { address: record.sipaAddress, url: webWallet }
+                  : ({ pending: true } as const),
+              }),
           },
         ]
       }

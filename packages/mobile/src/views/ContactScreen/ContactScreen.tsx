@@ -13,7 +13,13 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import {
+  bubbleLabel,
+  givenName,
+  headWords,
+  personOf,
+  type Person,
+} from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -168,7 +174,7 @@ export function ContactScreen({
               )}
               <ChatBubble
                 side={line.side}
-                label={line.label}
+                label={bubbleLabel(line)}
                 icon={line.icon}
                 tone={toneOf(line)}
                 struck={line.struck}

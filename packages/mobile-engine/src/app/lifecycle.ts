@@ -3,7 +3,7 @@
 import type { Pace } from "@obsidion/core/cadence"
 import { bestEffortSync } from "@obsidion/core/errors"
 import { memoryStore, type ReadonlyStore } from "@obsidion/front-core/headless"
-import type { AppEvent, BusyWork, EngineBusy } from "../protocol"
+import type { AppEvent, EngineBusy, HeldWork } from "../protocol"
 
 export interface Lifecycle {
   /** False while the app is in the background, where the page's polls pause. */
@@ -16,7 +16,7 @@ export interface Lifecycle {
    * first: the work pauses with the app and goes on when it returns, unless iOS ends the app. Telling
    * the app is best effort, so a throw there never stops the work or changes its outcome.
    */
-  backgroundWork<T>(reason: BusyWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
+  backgroundWork<T>(reason: HeldWork, run: (expired: AbortSignal) => Promise<T>): Promise<T>
 }
 
 /**
@@ -29,7 +29,7 @@ export function createLifecycle(
 ): Lifecycle {
   const visible = memoryStore(true)
   const busy = memoryStore<EngineBusy | undefined>(undefined)
-  const running: { reason: BusyWork; expired: AbortController }[] = []
+  const running: { reason: HeldWork; expired: AbortController }[] = []
   const publish = () =>
     busy.set(
       running.length === 0
