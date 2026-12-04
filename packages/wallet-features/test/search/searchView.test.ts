@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/search/search.copy"
 import {
   enterTarget,
   offersOf,
@@ -41,14 +43,14 @@ describe("searchView", () => {
   it("titles a send by its amount, or by its payee alone when it has none", () => {
     const shown = (amount: string) => `$${amount}.00`
     expect(offersOf(send("ada"), [ada], shown)).toEqual([
-      { ...ada, kind: "send", title: "Send $10.00 to @ada" },
+      { ...ada, kind: "send", title: fmt(copy.send, { amount: "$10.00", tag: "ada" }) },
     ])
     expect(offersOf({ kind: "send", tag: "ad" }, [adam, { tag: "ad" }], shown)).toEqual([
-      { ...adam, kind: "send", title: "Send to @adam" },
-      { tag: "ad", kind: "send", title: "Send to @ad" },
+      { ...adam, kind: "send", title: fmt(copy.sendTo, { tag: "adam" }) },
+      { tag: "ad", kind: "send", title: fmt(copy.sendTo, { tag: "ad" }) },
     ])
     expect(offersOf({ kind: "request", amount: "10" }, [], shown)).toEqual([
-      { tag: "", kind: "request", title: "Request $10.00" },
+      { tag: "", kind: "request", title: fmt(copy.request, { amount: "$10.00" }) },
     ])
   })
 
