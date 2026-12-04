@@ -25,7 +25,7 @@ import { withServer } from "../harness/withServer.js"
 const fixture = JSON.parse(
   readFileSync(resolve(__dirname, "../fixtures/eligibility.json"), "utf-8"),
 ) as { proof: Hex; publicInputs: Hex[] }
-const [root, , , nullifier] = fixture.publicInputs as [Hex, Hex, Hex, Hex]
+const [root, , , nullifier] = fixture.publicInputs as [Hex, Hex, Hex, Hex, Hex]
 
 const bootstrap = privateKeyToAccount(`0x${"42".repeat(32)}` as Hex)
 const stranger = privateKeyToAccount(`0x${"43".repeat(32)}` as Hex)
@@ -104,6 +104,13 @@ describe("POST /domain/eligibility/claim", () => {
       expect((await claim(base, bootstrap)).json.error).toBe("past_user_root_mismatch")
     })
     expect(await policy.entitlementFor(stranger.address)).toBeUndefined()
+  }, 60_000)
+
+  it("refuses a proof with no address nullifier, as builds before it sent", async () => {
+    await withServer(buildApp(), async (base) => {
+      expect((await claim(base, bootstrap, fixture.publicInputs.slice(0, 4))).status).toBe(400)
+    })
+    expect(await policy.entitlementFor(bootstrap.address)).toBeUndefined()
   }, 60_000)
 })
 

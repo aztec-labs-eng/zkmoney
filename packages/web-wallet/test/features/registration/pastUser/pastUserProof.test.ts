@@ -20,6 +20,8 @@ const OWNER: Hex = "0x17c5185167401ed00cf5f5b2fc97d9bbfdb7d025"
 // The campaign's nullifier for `pastUser`'s signature, so campaign claims stay spent.
 const CAMPAIGN_NULLIFIER =
   18446540441679897329889196622992952050830878484121347127091100538641101703449n
+// `pastUser`'s address nullifier, as the circuit's own tests pin it.
+const ADDRESS_NULLIFIER = 0x10d304402f616f4ec0b600cbcbc80d943991e1ecbfe9af84c70e5bbf5f667b6dn
 
 const field = (value: bigint | Hex) => numberToHex(BigInt(value), { size: 32 })
 
@@ -54,7 +56,12 @@ describe("past-user proof", () => {
     const times = laps.map(([, ms]) => ms)
     expect(times).toEqual([...times].sort((a, b) => a - b))
 
-    expect(publicInputs.slice(1)).toEqual([field(1n), field(OWNER), field(CAMPAIGN_NULLIFIER)])
+    expect(publicInputs.slice(1)).toEqual([
+      field(1n),
+      field(OWNER),
+      field(CAMPAIGN_NULLIFIER),
+      field(ADDRESS_NULLIFIER),
+    ])
     expect(publicInputs).not.toContain(field(pastUser.address))
     const api = await Barretenberg.new({ threads: 1 })
     const verificationKey = Buffer.from(ELIGIBILITY_VK_BASE64, "base64")

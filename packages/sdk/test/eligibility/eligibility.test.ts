@@ -17,6 +17,8 @@ const PAST_USER = 1n
 // The campaign's nullifier for this key's signature; it must survive the move.
 const CAMPAIGN_NULLIFIER =
   18446540441679897329889196622992952050830878484121347127091100538641101703449n
+// This key's address nullifier, pinned in the circuit's own tests.
+const ADDRESS_NULLIFIER = 0x10d304402f616f4ec0b600cbcbc80d943991e1ecbfe9af84c70e5bbf5f667b6dn
 const signer = privateKeyToAccount(`0x${"11".repeat(32)}`)
 // The account-service fixture's bootstrap subject (private key 0x42…42).
 const OWNER = "0x17c5185167401ed00cf5f5b2fc97d9bbfdb7d025"
@@ -74,8 +76,10 @@ describe("eligibility circuit", () => {
       verificationKey: Buffer.from(ELIGIBILITY_VK_BASE64, "base64"),
     })
 
-  it("exposes the root, category, owner and the campaign's nullifier", () => {
-    expect(publicInputs).toEqual([root, PAST_USER, OWNER, CAMPAIGN_NULLIFIER].map(field))
+  it("exposes the root, category, owner, the campaign's nullifier and the address nullifier", () => {
+    expect(publicInputs).toEqual(
+      [root, PAST_USER, OWNER, CAMPAIGN_NULLIFIER, ADDRESS_NULLIFIER].map(field),
+    )
     const out = process.env.ELIGIBILITY_FIXTURE_OUT
     if (out) {
       mkdirSync(dirname(out), { recursive: true })

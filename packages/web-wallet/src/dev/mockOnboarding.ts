@@ -180,7 +180,7 @@ const TOKENS = ["DAI", "USDC", "USDT"] as const
 export const DEMO_PAST_USER: PastUserVerified = {
   account: "0x1111111111111111111111111111111111111111",
   proof: "0x",
-  publicInputs: ["0x", "0x", "0x", "0x"],
+  publicInputs: ["0x", "0x", "0x", "0x", "0x"],
 }
 
 export function mockOnboarding(): OnboardingMock | null {

@@ -99,7 +99,7 @@
   },
   "eligibility": {
     "dir": "packages/contracts/circuits/eligibility",
-    "source": "a72331bd367f9e47d7695236389f11d5f985be5d986256742161d1326c353124",
+    "source": "b004e50accb5a50bcf1069f5038bdd2359381729f1f58a6fca8115d7658e9a88",
     "aztecVersion": "6.0.0",
     "deps": [
       "https://github.com/noir-lang/keccak256@v0.1.3:",
@@ -107,7 +107,7 @@
     ],
     "artifacts": {
       "eligibility.json": {
-        "sha256": "0bdf77b8a736c7ad864a94ed55f0ae32195bd64b030a74d1cda3c99f6d172f9e"
+        "sha256": "077e51592c697b01a5f6d815ef117780aca4fb9077f5cc04c7d76dd012c97d0a"
       }
     }
   },

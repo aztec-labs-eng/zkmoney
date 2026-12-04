@@ -37,7 +37,7 @@ describe("a past user's free pick", () => {
   const verified = (tag?: string, spent?: boolean): PastUserVerified => ({
     account: OLD,
     proof: "0x01",
-    publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+    publicInputs: ["0x02", "0x03", "0x04", "0x05", "0x06"],
     tag,
     spent,
   })

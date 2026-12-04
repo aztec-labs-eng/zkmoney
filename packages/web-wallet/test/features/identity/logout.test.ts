@@ -91,7 +91,7 @@ describe("logout", () => {
     page.pastUser.setVerified({
       account: "0xa",
       proof: "0x01",
-      publicInputs: ["0x01", "0x02", "0x03", "0x04"],
+      publicInputs: ["0x01", "0x02", "0x03", "0x04", "0x05"],
       tag: "picked",
     })
     await logout(page)

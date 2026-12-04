@@ -57,7 +57,7 @@ async function reply(data: PastUserProofRequest): Promise<PastUserProofReply> {
     now: () => performance.now(),
     ios: data.ios,
   })
-  log("proved", { publicInputs })
+  log("proved")
   return { ok: true, proof: bytesToHex(proof), publicInputs }
 }
 

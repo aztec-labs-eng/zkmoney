@@ -1,6 +1,8 @@
 //! Past-user eligibility: the signer of the campaign message owns an address committed under
-//! `merkle_root` in `category`. The proof is bound to one L1 `owner`. The nullifier depends only on
-//! the signature, so nullifiers burned before `owner` existed stay valid.
+//! `merkle_root` in `category`. The proof is bound to one L1 `owner`. It returns two nullifiers. The
+//! signature nullifier depends only on the signature, so nullifiers burned before `owner` existed
+//! stay valid. The address nullifier depends only on the address, so it is the same however often
+//! or however the address signs.
 use keccak256::keccak256;
 use poseidon::poseidon2::Poseidon2;
 use std::ecdsa_secp256k1::verify_signature;
@@ -10,6 +12,10 @@ global TREE_DEPTH: u32 = 19;
 /// keccak256("zkmoney.eligibility.nullifier.v1") mod p.
 global DOMAIN_SEPARATOR: Field =
     15933627273728771157097423285708830975907896828959796420780278569037500211443;
+
+/// keccak256("zkmoney.eligibility.address.v1") mod p.
+global ADDRESS_DOMAIN_SEPARATOR: Field =
+    18925073129442457224725096373143369496618863075183047363137872880256812926946;
 
 /// EIP-191 digest of `ELIGIBILITY_SIGN_MESSAGE`.
 global EXPECTED_MESSAGE_HASH: [u8; 32] = [
@@ -28,7 +34,7 @@ fn main(
     message_hash: [u8; 32],
     merkle_path: [Field; TREE_DEPTH],
     merkle_index_bits: [bool; TREE_DEPTH],
-) -> pub Field {
+) -> pub [Field; 2] {
     // Without this pin, any signature by the key, such as one on a public transaction, would pass.
     assert(message_hash == EXPECTED_MESSAGE_HASH, "signature is not over the campaign message");
     assert(
@@ -44,7 +50,7 @@ fn main(
     assert(root == merkle_root, "address not eligible for category");
 
     let _ = owner;
-    compute_nullifier(signature)
+    [compute_nullifier(signature), compute_address_nullifier(address)]
 }
 
 fn address_from_pubkey(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field {
@@ -96,6 +102,11 @@ fn compute_nullifier(signature: [u8; 64]) -> Field {
     )
 }
 
+// The address list is public, so anyone holding it can map this nullifier back to its address.
+fn compute_address_nullifier(address: Field) -> Field {
+    Poseidon2::hash([ADDRESS_DOMAIN_SEPARATOR, address], 2)
+}
+
 // T_SIGNATURE signs EXPECTED_MESSAGE_HASH and W_SIGNATURE signs W_MSG_HASH, both with private key
 // 0x1111...1111, whose address is T_ADDRESS.
 global T_PUBKEY_X: [u8; 32] = [
@@ -137,7 +148,7 @@ fn prove(
     address: Field,
     signature: [u8; 64],
     message_hash: [u8; 32],
-) -> Field {
+) -> [Field; 2] {
     main(
         root,
         category,
@@ -152,7 +163,11 @@ fn prove(
     )
 }
 
-fn prove_in_one_leaf_tree(address: Field, signature: [u8; 64], message_hash: [u8; 32]) -> Field {
+fn prove_in_one_leaf_tree(
+    address: Field,
+    signature: [u8; 64],
+    message_hash: [u8; 32],
+) -> [Field; 2] {
     let z = zero_hashes();
     let bits = [false; TREE_DEPTH];
     let root = compute_merkle_root(hash_2(1, T_ADDRESS), bits, z);
@@ -178,6 +193,10 @@ fn matches_campaign_poseidon2_values() {
         compute_nullifier(T_SIGNATURE)
             == 18446540441679897329889196622992952050830878484121347127091100538641101703449,
     );
+    assert(
+        compute_address_nullifier(T_ADDRESS)
+            == 7609839645412235225810692798983833661049434095558152871048790659415014800237,
+    );
 }
 
 #[test]
@@ -194,7 +213,7 @@ fn proves_each_category_with_the_same_nullifier() {
     bits1[0] = true;
     let root = compute_merkle_root(leaf0, bits0, path0);
 
-    let n = compute_nullifier(T_SIGNATURE);
+    let n = [compute_nullifier(T_SIGNATURE), compute_address_nullifier(T_ADDRESS)];
     assert(
         prove(
             root,

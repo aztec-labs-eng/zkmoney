@@ -46,8 +46,9 @@ export interface GoldenTicketRedeemResponse {
 
 export interface PastUserClaimRequest {
   proof: Hex
-  /** The circuit's public inputs in ABI order: merkle_root, category, owner, nullifier. */
-  publicInputs: [Hex, Hex, Hex, Hex]
+  /** The circuit's public inputs in ABI order: merkle_root, category, owner, then the signature
+   * and address nullifiers. */
+  publicInputs: [Hex, Hex, Hex, Hex, Hex]
 }
 
 export type PastUserClaimResponse = GoldenTicketRedeemResponse
@@ -511,7 +512,7 @@ export class AccountServiceClient {
    */
   async pastUserGrant(req: {
     proof: Hex
-    publicInputs: readonly [Hex, Hex, Hex, Hex]
+    publicInputs: PastUserClaimRequest["publicInputs"]
     nameHash: Hex
   }): Promise<{ grantToken: string; expiresAt: number }> {
     return this.post("/domain/eligibility/grant", req)

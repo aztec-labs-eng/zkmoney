@@ -26,6 +26,14 @@ import {
 } from "./pastUserClaim"
 
 const VERIFIED_KEY = "zkm.pastUserVerified"
+/** Root, category, owner, and the signature and address nullifiers. */
+const PUBLIC_INPUTS = 5
+
+/** The proof the tab kept, unless it lacks the address nullifier, which the account service needs. */
+function parseVerified(raw: string): PastUserVerified | undefined {
+  const verified = JSON.parse(raw) as PastUserVerified
+  return verified.publicInputs.length === PUBLIC_INPUTS ? verified : undefined
+}
 const checkKey = (owner: string) => `zkm.pastUserCheck.${owner}`
 
 /** The front's past-user prover: a wallet off the list comes back `listed: false`. */
@@ -54,7 +62,7 @@ export function createPastUser(
     check: undefined as (PastUserState & { owner?: string }) | undefined,
     running: false,
     open: false,
-    verified: readStash<PastUserVerified>(stash, VERIFIED_KEY, JSON.parse),
+    verified: readStash(stash, VERIFIED_KEY, parseVerified),
   })
   const patch = (next: Partial<ReturnType<typeof state.get>>) =>
     state.set({ ...state.get(), ...next })

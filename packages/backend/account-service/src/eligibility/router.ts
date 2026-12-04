@@ -39,8 +39,9 @@ const PastUserSchema = z.object({
     .max(64)
     .regex(/^[A-Za-z0-9+/_=-]+$/, "keyId must be the credential's declared subject"),
   proof: z.string().regex(/^0x(?:[0-9a-fA-F]{2}){1,65536}$/, "proof must be 0x hex bytes"),
-  /** The circuit's public inputs in ABI order: merkle_root, category, owner, then the nullifier. */
-  publicInputs: z.tuple([FIELD, FIELD, FIELD, FIELD]),
+  /** The circuit's public inputs in ABI order: merkle_root, category, owner, then the signature and
+   * address nullifiers. */
+  publicInputs: z.tuple([FIELD, FIELD, FIELD, FIELD, FIELD]),
 })
 
 const PastUserGrantSchema = PastUserSchema.omit({ keyId: true }).extend({

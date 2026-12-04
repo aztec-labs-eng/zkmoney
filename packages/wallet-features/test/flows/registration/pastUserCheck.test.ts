@@ -8,7 +8,10 @@ import type { PastUserProof } from "../../../src/flows/registration/pastUserClai
 
 const OLD = `0x3f${"00".repeat(17)}a91c` as const
 const OWNER = "0xowner"
-const PROOF: PastUserProof = { proof: "0xaa", publicInputs: ["0x01", "0x02", "0x03", "0x04"] }
+const PROOF: PastUserProof = {
+  proof: "0xaa",
+  publicInputs: ["0x01", "0x02", "0x03", "0x04", "0x05"],
+}
 
 /** A tab's stash over `saved`. */
 const stashOf = (saved: Map<string, string>): TabStash => ({
@@ -68,6 +71,17 @@ describe("past-user check", () => {
     })
   })
 
+  it("drops a kept proof that lacks the address nullifier, so the check runs again", () => {
+    const saved = new Map([
+      [
+        "zkm.pastUserVerified",
+        JSON.stringify({ account: OLD, ...PROOF, publicInputs: PROOF.publicInputs.slice(0, 4) }),
+      ],
+    ])
+    expect(pastUserOf(saved).state.get().verified).toBeUndefined()
+    expect(pastUserOf(saved).current(undefined)).toEqual({ step: "connect" })
+  })
+
   it("ends as not found when the wallet is off the list", async () => {
     const saved = new Map<string, string>()
     const pastUser = pastUserOf(saved, { sign: async () => "0x5151" })
@@ -78,7 +92,7 @@ describe("past-user check", () => {
   })
 
   it("ends as claimed when a grant refuses the proof as spent", () => {
-    const saved = new Map([["zkm.pastUserVerified", JSON.stringify({ account: OLD })]])
+    const saved = new Map([["zkm.pastUserVerified", JSON.stringify({ account: OLD, ...PROOF })]])
     const pastUser = pastUserOf(saved)
     expect(pastUser.current(undefined).step).toBe("confirmed")
     pastUser.claimedAtGrant()

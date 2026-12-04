@@ -599,7 +599,7 @@ describe("a past user's own tag", () => {
   const verified: PastUserVerified = {
     account: `0x3f${"00".repeat(17)}a91c`,
     proof: "0x01",
-    publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+    publicInputs: ["0x02", "0x03", "0x04", "0x05", "0x06"],
   }
 
   it("is free until a grant spends the proof, and after that only on its tag", async () => {

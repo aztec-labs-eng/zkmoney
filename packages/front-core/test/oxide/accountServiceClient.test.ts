@@ -214,7 +214,7 @@ describe("AccountServiceClient HTTP", () => {
     await expect(
       client.pastUserGrant({
         proof: "0x01",
-        publicInputs: ["0x02", "0x03", "0x04", "0x05"],
+        publicInputs: ["0x02", "0x03", "0x04", "0x05", "0x06"],
         nameHash: `0x${"ab".repeat(32)}`,
       }),
     ).rejects.toBe(down)
@@ -336,7 +336,8 @@ describe("AccountServiceClient HTTP", () => {
       `0x${"00".repeat(31)}01`,
       `0x${"00".repeat(12)}${subject.slice(2)}`,
       `0x${"33".repeat(32)}`,
-    ] as [Hex, Hex, Hex, Hex]
+      `0x${"44".repeat(32)}`,
+    ] as [Hex, Hex, Hex, Hex, Hex]
 
     await expect(client.claimPastUser({ proof: "0xaa", publicInputs })).resolves.toEqual({
       status: "created",

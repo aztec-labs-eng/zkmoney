@@ -7,13 +7,11 @@ import {
   deriveBootstrapKey,
   requireTupleField,
   type OnboardingKeys,
+  type PastUserClaimRequest,
   type Page,
 } from "@obsidion/front-core/headless"
 
-export interface PastUserProof {
-  proof: Hex
-  publicInputs: [Hex, Hex, Hex, Hex]
-}
+export type PastUserProof = PastUserClaimRequest
 
 /** A proof made from the old wallet's signature, or `listed: false` when that wallet is not on the past-user list. */
 export type PastUserListing<P> = { listed: false } | ({ listed: true } & P)
@@ -39,7 +37,7 @@ export async function claimPastUser(signature: Hex, deps: PastUserClaimDeps): Pr
   try {
     await deps.accountService.claimPastUser({
       proof,
-      publicInputs: publicInputs as [Hex, Hex, Hex, Hex],
+      publicInputs: publicInputs as PastUserProof["publicInputs"],
     })
   } catch (err) {
     if (Number(accountServiceRefusal(err)?.status) === 409) {
