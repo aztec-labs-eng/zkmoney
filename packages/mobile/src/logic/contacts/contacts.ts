@@ -13,6 +13,9 @@ import type { TagCheck } from "../pay/pay.ts"
 import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./contacts.copy.ts"
 
+/** A chat bubble's pill: the page's words, except on an open request someone sent the user. */
+export const bubbleLabel = (line: Bubble) => (line.request?.incoming ? copy.requested : line.label)
+
 /** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
 export interface Person {
   tag: string

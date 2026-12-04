@@ -61,10 +61,10 @@ export const OwesYou: Story = {
   },
 }
 
-export const YouOwe: Story = {
+export const Requested: Story = {
   args: {
     side: "left",
-    label: "You owe",
+    label: "Requested",
     icon: "clock",
     tone: "request",
     amount: "$4.00",

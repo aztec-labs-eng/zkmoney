@@ -1,5 +1,4 @@
 import type { EngineFailure } from "@obsidion/mobile-engine/protocol"
-import * as Clipboard from "expo-clipboard"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { AccessibilityInfo, AppState, Share, View } from "react-native"
 import {
@@ -50,6 +49,7 @@ import {
 } from "../../logic/payment/payment"
 import type { Sends } from "../../logic/payment/sends"
 import { copy as paymentCopy } from "../../logic/payment/payment.copy"
+import { useCopy } from "../../hooks/useCopy"
 import { useWithdrawQuote } from "../../hooks/useWithdrawQuote"
 import { shortAddress, l1WalletAt } from "../../logic/withdraw/withdraw"
 import type { Reports } from "../../logic/report/report"
@@ -710,7 +710,7 @@ function Ready({
   onClose(): void
 }) {
   const styles = useStyles()
-  const [copied, setCopied] = useState(false)
+  const { copied, copyText } = useCopy()
   const lead = fill(copy.ready.lead, { amount })
   const shown = url.replace(/^https?:\/\//, "")
   const line = demo ? copy.demo.ready.note : pending ? copy.ready.pending : copy.ready.note
@@ -731,11 +731,6 @@ function Ready({
     } catch {
       // The share sheet could not open: Copy paylink still works.
     }
-  }
-  const onCopy = async () => {
-    await Clipboard.setStringAsync(url)
-    haptic("success")
-    setCopied(true)
   }
   return (
     <>
@@ -765,7 +760,7 @@ function Ready({
           <Button
             icon={copied ? "check" : "copy"}
             title={copied ? copy.ready.copied : copy.ready.copy}
-            onPress={() => void onCopy()}
+            onPress={() => void copyText("link", url)}
           />
         </View>
       </View>

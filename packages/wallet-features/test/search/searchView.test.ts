@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
+import { fmt } from "../../src/fmt"
+import copy from "../../src/search/search.copy"
 import {
   enterTarget,
+  offersOf,
   payeesOf,
   recentFirst,
   registryQuery,
@@ -21,6 +24,7 @@ describe("searchView", () => {
   it("asks the registry for a typed tag or one word, never a sentence or a link", () => {
     expect(registryQuery("send 10 to ada", send("ada"))).toBe("ada")
     expect(registryQuery("ada", undefined)).toBe("ada")
+    expect(registryQuery("send to ada", { kind: "send", tag: "ada" })).toBe("ada")
     expect(registryQuery("send 10", send())).toBe("")
     expect(registryQuery("https://zk.money/pay/ada", undefined)).toBe("")
   })
@@ -34,6 +38,20 @@ describe("searchView", () => {
     expect(
       payeesOf(send(), { people: [ada], matches: [ada], recent: undefined, registered: undefined }),
     ).toEqual([])
+  })
+
+  it("titles a send by its amount, or by its payee alone when it has none", () => {
+    const shown = (amount: string) => `$${amount}.00`
+    expect(offersOf(send("ada"), [ada], shown)).toEqual([
+      { ...ada, kind: "send", title: fmt(copy.send, { amount: "$10.00", tag: "ada" }) },
+    ])
+    expect(offersOf({ kind: "send", tag: "ad" }, [adam, { tag: "ad" }], shown)).toEqual([
+      { ...adam, kind: "send", title: fmt(copy.sendTo, { tag: "adam" }) },
+      { tag: "ad", kind: "send", title: fmt(copy.sendTo, { tag: "ad" }) },
+    ])
+    expect(offersOf({ kind: "request", amount: "10" }, [], shown)).toEqual([
+      { tag: "", kind: "request", title: fmt(copy.request, { amount: "$10.00" }) },
+    ])
   })
 
   it("lets Enter pay only the tag typed, never a look-alike", () => {
