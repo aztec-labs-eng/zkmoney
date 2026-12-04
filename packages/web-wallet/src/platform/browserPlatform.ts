@@ -43,6 +43,7 @@ import { browserGoldenTicketProver } from "./goldenTicketProver"
 import type { NoirWasm } from "./noirProver"
 import { pageTheme, type PageTheme } from "./storage/theme"
 import { opfsBackend } from "./storage/walletStorage"
+import { browserZkPassport } from "./zkPassport"
 
 /** Whether the tab is shown: the page's polls pause while it is not. */
 export const documentVisible: ReadonlyStore<boolean> = {
@@ -140,6 +141,7 @@ export function browserPlatform(network: Network, pace: Pace, host: BrowserHost)
     generations: sourceGenerations,
     sourceChainOpener: browserSourceChainOpener,
     startProver: startBrowserProver,
+    zkPassport: browserZkPassport(network),
     databaseBackend: opfsBackend,
     contractStorage: new BrowserContractServiceStorage(network),
     visible: documentVisible,

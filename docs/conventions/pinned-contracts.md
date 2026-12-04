@@ -10,7 +10,7 @@ The compiled artifacts of every Noir package the wallet builds are committed und
 
 `pins.json` lists them, and `pinnedContracts.test.ts` fails when a compilable package is missing. Circuits have no class id, so their entries record only a sha256. The verification keys of `golden_ticket` and `eligibility` stay in `@obsidion/core/constants`.
 
-The Oxide token is an `upstream` entry. It records the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins, the three refund circuits and the passkey test account, into the vendor tree without a check.
+The Oxide token and `ZkPassportCredentials` (with its zkPassport registry) are `upstream` entries. Each records the sha256 and class id of Oxide's pin, `vendor/oxide/noir-projects/pinned-noir-artifacts.tar.gz`, and the wallet keeps no copy. `packages/oxide-build/scripts/oxide-pins.mjs` extracts Oxide's other pins into the vendor tree without a check: the three refund circuits, the passkey test account, and the verified portal's `DepositAuth` and `StubCredentials`. It extracts `ZkPassportCredentials` there too, because Oxide's codegen needs all of its contracts and the scripts that run it extract them first.
 
 The Broadcaster, the name-notification test contract and the resolver circuit moved here from Oxide. Their pins hold Oxide's last artifacts byte for byte, so the Broadcaster keeps the class id Oxide deployed. The constants only zk.money reads come from `contracts/libs/zk_money_constants`. The test contract and the circuit take the rest of `oxide_lib` by path from `vendor/oxide/noir-projects`, so a `vendor/oxide` bump that changes `oxide_lib` fails their source check until they are re-pinned. `movedFromOxide.test.ts` compares the three with Oxide's copies while `vendor/oxide` still holds them. A re-pin compiles them here: the bytecode and class ids stay the same, but each sha256 changes, because the artifacts then name this repository's source paths.
 
@@ -60,6 +60,8 @@ Oxide re-pins with its `noir-projects/pin.sh`, and a `vendor/oxide` bump brings 
 
 - **Token.** Re-pin the entry and compare the class id it prints with `pins.json`. A new class id needs a deploy decision with Oxide. Then run `pnpm codegen`.
 - **Refund circuit.** It is extracted without a check. A new verification key no longer matches the verifiers of deployed portals, so ask Oxide before you bump past it.
+- **`ZkPassportCredentials`.** Re-pin the entry. Oxide deploys it, so a new class id is Oxide's deploy decision; the wallet registers whatever class the pin holds.
+- **`DepositAuth`.** Extracted without a check. Oxide deploys it, so a new class id is Oxide's deploy decision.
 - **Test contract.** No action is needed.
 
 ## Aztec bumps
