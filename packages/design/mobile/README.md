@@ -40,8 +40,8 @@ package it imports from the app, so the bundle holds one copy of each. From `pac
   list does not name.
 - A color, gradient, shadow, spacing, radius, text style or glyph that the design lacks goes into
   design-core, not into `tokens.ts` as a value. A size or a layout value stays in `tokens.ts`.
-- Components hold no wallet logic and import no code from the app; BrandLockup, EmptyState, Qr and
-  TabBar take their images from this folder's `assets/`. Their words come in as props, apart from a few
+- Components hold no wallet logic and import no code from the app; BrandLockup, Qr and TabBar
+  take their images from this folder's `assets/`. Their words come in as props, apart from a few
   labels such as Back and Close in their own `.copy.ts` files.
 
 ## Browse it
