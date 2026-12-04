@@ -13,10 +13,24 @@ pnpm dev        # start the local dev server
 
 ## Deploy it
 
-Pushes to `mt/mobile-concept` build the demo. Create the bucket `zkmoney-dev-demo` in `eu-west-2` in the zk.money dev account (`537528034684`). Once the AWS resources exist, set the GitHub repository variable `MOBILE_CONCEPT_AWS_ROLE_ARN` to the deploy role's ARN. Later pushes build and upload to that bucket. To do the same locally, use `./bootstrap.sh --release` with credentials for that bucket.
+The [Terraform root](iac/main.tf) creates the private bucket `zkmoney-dev-demo`, a public HTTPS CloudFront distribution, and the branch-only role `zkmoney-dev-demo-deploy` in the zk.money dev account (`537528034684`). It reuses the account's GitHub OIDC provider and state bucket, with a separate state key. It creates no DNS records and disables CloudFront caching, so deploys don't need invalidations.
 
-- Create the deploy role in the dev account and use its GitHub OIDC provider. Trust audience `sts.amazonaws.com` and the exact subject `repo:aztec-labs-eng@278675722/zkmoney@880588873:ref:refs/heads/mt/mobile-concept`. Grant it `s3:ListBucket` on `arn:aws:s3:::zkmoney-dev-demo` and `s3:PutObject` on `arn:aws:s3:::zkmoney-dev-demo/*`. Set a `StringEquals` condition of `s3:ResourceAccount` to `537528034684` on both grants.
-- Keep the S3 bucket private and give CloudFront read access through Origin Access Control. Set the default root object to `index.html` and the cache policy's minimum TTL to zero so CloudFront respects the upload's `Cache-Control: no-cache`. Use the distribution's default HTTPS hostname; no custom DNS is needed.
+From this branch, use Terraform 1.10 or later and the [`zkmoney-dev` AWS SSO profile](https://github.com/aztec-labs-eng/zkmoney/blob/main/iac/README.md#set-up-your-workstation). Use a signed-in GitHub CLI with write access to the repo to set the variable.
+
+```sh
+export AWS_PROFILE=zkmoney-dev
+aws sso login --profile "$AWS_PROFILE"
+terraform -chdir=iac init
+terraform -chdir=iac plan
+terraform -chdir=iac apply
+gh variable set DEMO_AWS_ROLE_ARN --repo aztec-labs-eng/zkmoney \
+  --body "$(terraform -chdir=iac output -raw demo_aws_role_arn)"
+terraform -chdir=iac output -raw demo_url
+```
+
+Without `DEMO_AWS_ROLE_ARN`, pushes build without uploading. After setting it, push to `mt/mobile-concept` to publish the site and open the URL from `demo_url`. To upload from your machine, run `./bootstrap.sh --release` with credentials for the demo bucket.
+
+To retire the demo, remove the GitHub variable, wait for any running deploy to finish, and run `terraform -chdir=iac destroy` with the same dev profile. This empties and deletes the demo bucket.
 
 ## How it works
 

@@ -2,3 +2,8 @@ node_modules
 dist
 *.tsbuildinfo
 .vercel
+/iac/.terraform/
+/iac/*.tfstate
+/iac/*.tfstate.*
+/iac/*.tfplan
+/iac/.terraform.tfstate.lock.info
