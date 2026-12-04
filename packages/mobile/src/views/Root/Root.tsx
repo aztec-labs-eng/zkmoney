@@ -522,8 +522,8 @@ export function Root({
   // The sheet follows its item as the page updates it.
   const opened =
     detail && (account?.activity?.items.find(({ id }) => id === detail.item.id) ?? detail.item)
-  // Its mark opens whoever the funds moved with, or the wallet they left for or came from, unless
-  // its page is already open.
+  // Its mark opens whoever the funds moved with or a request went to, or the wallet they left for or
+  // came from, unless its page is already open.
   const them = opened && counterpartyOf(opened)
   const l1Wallet =
     opened?.kind === "withdrawal"

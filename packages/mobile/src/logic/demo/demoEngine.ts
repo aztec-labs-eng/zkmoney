@@ -383,6 +383,7 @@ export function createDemoEngineClient(
         kind: "request",
         paid: false,
         link: false,
+        counterparty: { tag: payee.tag, address: payee.address },
         ...(note && { note }),
       }
       asks = [

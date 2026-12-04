@@ -142,10 +142,11 @@ export function lookupOf(
   }
 }
 
-/** Whoever a transfer moved funds with, when the chain verified their tag. */
+/** Whoever a transfer moved funds with, when the chain verified their tag, or a request was sent to. */
 export function counterpartyOf(item: ActivityItem): Person | undefined {
-  if (item.kind !== "transfer" || !item.counterparty.tag) return undefined
-  const { tag, address } = item.counterparty
+  const party = item.kind === "transfer" || item.kind === "request" ? item.counterparty : undefined
+  if (!party?.tag) return undefined
+  const { tag, address } = party
   return { tag, ...(address && { address }) }
 }
 

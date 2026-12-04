@@ -345,6 +345,24 @@ describe("activityItems", () => {
     ])
   })
 
+  it("leads a request sent to a contact to them, by their saved tag and address, and a link to nobody", () => {
+    const alice: ContactRow = {
+      id: "alice",
+      name: "Alice",
+      tag: "Alice",
+      address: BOB,
+      addressKind: "aztec-l2",
+    }
+    const [unsaved, saved, link] = [
+      request("outgoingContact"),
+      { ...request("outgoingContact"), contact: alice },
+      request("outgoingLink"),
+    ].map((item) => activityItems([item], url)[0])
+    expect(unsaved).toMatchObject({ kind: "request", counterparty: { tag: "alice" } })
+    expect(saved).toMatchObject({ kind: "request", counterparty: { tag: "Alice", address: BOB } })
+    expect(link).not.toHaveProperty("counterparty")
+  })
+
   it("marks a request link whose payment the page has seen", () => {
     const [seen, unseen] = [request("outgoingLink", true), request("outgoingLink")].map(
       (item) => activityItems([item], url)[0],
