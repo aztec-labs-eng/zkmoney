@@ -97,6 +97,37 @@ SANDBOX_PORTS=(8080 8083 8545 5001 5060 5070 5071 5090 5097 8081 8881)
 CARD_PORTS=(5110 5111 5112 5113 5114 5115)
 SANDBOX_PORTS+=("${CARD_PORTS[@]}")
 
+# The card checkout: SANDBOX_CARD_DIR as an absolute path, or the submodule. A relative SANDBOX_CARD_DIR counts from
+# the directory of the command (pnpm keeps it in INIT_CWD). Fails when the directory does not exist.
+card_dir() {
+  local dir="${SANDBOX_CARD_DIR:-}"
+  if [ -z "$dir" ]; then
+    echo "$REPO_ROOT/vendor/zkmoney-card"
+    return
+  fi
+  case "$dir" in /*) ;; *) dir="${INIT_CWD:-$PWD}/$dir" ;; esac
+  (cd "$dir" && pwd)
+}
+
+# The card source that a build and a running card process follow, for the checkout $1: its commit, and a hash of the
+# uncommitted changes of the checkout and of its vendor/oxide (the hash of nothing when both are clean). The commit of
+# the submodule is its pin in the index, as `git submodule update` reads it, also before the checkout follows a new pin.
+card_source_key() {
+  local dir="$1" commit
+  if [ -n "${SANDBOX_CARD_DIR:-}" ]; then
+    commit=$(git -C "$dir" rev-parse HEAD) || return 1
+  else
+    commit=$(git -C "$REPO_ROOT" rev-parse :vendor/zkmoney-card) || return 1
+  fi
+  local changes
+  changes=$(for repo in "$dir" "$dir/vendor/oxide"; do
+    [ -e "$repo/.git" ] || continue
+    git -C "$repo" status --porcelain
+    git -C "$repo" diff HEAD
+  done | cksum | cut -d' ' -f1)
+  echo "$commit $changes"
+}
+
 # PIDs LISTENING on a port. Deliberately NOT plain `lsof -ti:PORT`: that also
 # returns processes with an *established* connection to the port — e.g. a browser
 # tab talking to the aztec node on 8080 or the dev server — so killing that list
