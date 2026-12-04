@@ -38,6 +38,7 @@
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run",
     "test:l1": "vitest run -c vitest.l1.config.ts",
+    "test:sandbox": "vitest run -c vitest.sandbox.config.ts",
     "bench:sipa": "vitest run -c vitest.bench.config.ts",
     "test:testnet:tee-smoke": "vitest run -c vitest.testnet.config.ts",
     "test:e2e:reorg": "scripts/run_test.sh test/e2e/reorg.e2e.ts",
