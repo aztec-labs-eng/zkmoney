@@ -50,10 +50,12 @@ import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useVerified } from "@obsidion/wallet-features/flows/verified/useVerified"
 import {
   selectTotal,
+  selectVerifiedShown,
   verifiedAtMainDecimals,
 } from "@obsidion/wallet-features/flows/verified/verifiedFigures"
 import {
   ACCOUNT_PATH,
+  activityPath,
   selectAccount,
   selectAccounts,
   type WalletAccount,
@@ -353,6 +355,7 @@ function Home() {
   const apyLabel = apy === undefined ? undefined : fmt(copy.apy, { apy: apyPercent(apy) })
   const { arriving, upgradesLoaded, hydrated, requestsUnavailable } = feed
   const { items: savingsItems, hydrated: savingsHydrated } = feed.savings
+  const { items: verifiedItems, hydrated: verifiedHydrated } = feed.verified
   // What old versions still hold that no balance here shows.
   const oldVersionLeft = oldVersionLeftovers({
     moves: savingsItems.map((item) => item.move),
@@ -383,17 +386,18 @@ function Home() {
     ? undefined
     : estimate.value + arriving.savings
   const savingsValueText = savingsShown === undefined ? undefined : usdAtomicFloor(savingsShown)
+  const verifiedShown = selectVerifiedShown(verified, arriving.verified)
   const totalValue = selectTotal([
     mainKnown ? mainShown : undefined,
     savings.available ? savingsShown : 0n,
-    verified ? verifiedAtMainDecimals(verified) : 0n,
+    verifiedShown ? verifiedAtMainDecimals(verifiedShown) : 0n,
   ])
   const savingsText = hideBal ? HIDDEN_BALANCE : savingsValueText ?? "—"
   const verifiedText = hideBal
     ? HIDDEN_BALANCE
-    : verified?.atomic === undefined
+    : verifiedShown?.atomic === undefined
     ? "—"
-    : usdAtomicFloor(verified.atomic, verified.decimals)
+    : usdAtomicFloor(verifiedShown.atomic, verifiedShown.decimals)
   // What every line's shares have earned: their value less what they cost.
   const { earned } = estimate
   // Figures still being read from the escrow runs: the slot says so instead of going blank.
@@ -406,7 +410,7 @@ function Home() {
     : usdAtomicFloor(totalValue)
   const balanceText = onVerified ? verifiedText : onSavings ? savingsText : mainText
   const balanceShown = onVerified
-    ? verified?.atomic !== undefined
+    ? verifiedShown?.atomic !== undefined
     : onSavings
     ? savingsFrozen || savings.hydrated
     : mainKnown
@@ -581,7 +585,14 @@ function Home() {
       {!backupPasskeySettingsEnabled && <RotationApprovalLine />}
       <MovedAccountLine />
       {actions.length > 0 && <HomeActions actions={actions} phone={phone} />}
-      {onVerified ? null : onSavings ? (
+      {onVerified ? (
+        <HomeTransactions
+          items={verifiedItems}
+          hydrated={verifiedHydrated}
+          row={(item) => <ActivityRow item={item} />}
+          onViewAll={() => navigate(activityPath("verified"))}
+        />
+      ) : onSavings ? (
         savingsHydrated && savingsItems.length === 0 ? (
           <div className={styles.homeCta}>
             <SavingsArt />
@@ -595,7 +606,7 @@ function Home() {
             items={savingsItems}
             hydrated={savingsHydrated}
             row={(item) => <SavingsActivityRow item={item} />}
-            onViewAll={() => navigate("/activity?account=savings")}
+            onViewAll={() => navigate(activityPath("savings"))}
           />
         )
       ) : (
@@ -626,7 +637,7 @@ function Home() {
               items={feedItems}
               hydrated={hydrated}
               row={(item) => <ActivityRow item={item} />}
-              onViewAll={() => navigate("/activity")}
+              onViewAll={() => navigate(activityPath("main"))}
             />
           )}
         </>

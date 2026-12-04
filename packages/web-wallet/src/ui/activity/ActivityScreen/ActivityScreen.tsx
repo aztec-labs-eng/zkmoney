@@ -11,9 +11,12 @@ import {
   selectActivity,
   type ActivityCsvToken,
   type ActivityFilter,
+  type FeedItem,
   type TransferPages,
 } from "@obsidion/front-core"
 import { formatDateLabel, localDay } from "@obsidion/wallet-features/dateLabels"
+import verifiedCopy from "@obsidion/wallet-features/verified/verified.copy"
+import { selectActivityAccount } from "@obsidion/wallet-features/verified/walletAccount"
 import { useStore } from "@obsidion/front-core/react"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
@@ -66,7 +69,8 @@ function useWalletToken(): ActivityCsvToken | undefined {
 
 /**
  * Activity panel: the unified feed with direction/pending filter chips, grouped by day. With
- * `?account=savings` it is the Savings account's feed and export, as Savings' Home shows it.
+ * `?account=savings` or `?account=verified` it is that account's feed and export, as its Home
+ * shows it.
  */
 export function ActivityScreen() {
   const { transfers, reads } = useSession()
@@ -93,29 +97,42 @@ function Activity({ pages }: { pages: TransferPages }) {
   const walletToken =
     useWalletToken() ?? (import.meta.env.DEV && demoMode.active() ? DEMO_WALLET_TOKEN : undefined)
   const navigate = useNavigate()
-  const savings = useSearchParams()[0].get("account") === "savings"
+  const account = selectActivityAccount(useSearchParams()[0].get("account"))
+  const savings = account === "savings"
+  const verified = account === "verified"
+  const main = account === "main"
   const [filter, setFilter] = useState<ActivityFilter>("All")
-  const hydrated = savings ? feed.savings.hydrated : feed.hydrated
-  const total = savings ? feed.savings.items.length : items.length
+  const hydrated = savings
+    ? feed.savings.hydrated
+    : verified
+    ? feed.verified.hydrated
+    : feed.hydrated
+  const total = savings
+    ? feed.savings.items.length
+    : verified
+    ? feed.verified.items.length
+    : items.length
+  const feedRows = (rows: readonly FeedItem[]) =>
+    groupByDay(selectActivity(rows, filter), today).map(([label, items]): [string, ReactNode[]] => [
+      label,
+      items.map((item) => (
+        <Fragment key={item.id}>
+          <ActivityRow item={item} />
+        </Fragment>
+      )),
+    ])
   const list: [string, ReactNode[]][] = savings
     ? groupByDay(selectActivity(feed.savings.items, filter), today).map(([label, items]) => [
         label,
         items.map((item) => <SavingsActivityRow key={item.id} item={item} />),
       ])
-    : groupByDay(selectActivity(items, filter), today).map(([label, items]) => [
-        label,
-        items.map((item) => (
-          <Fragment key={item.id}>
-            <ActivityRow item={item} />
-          </Fragment>
-        )),
-      ])
+    : feedRows(verified ? feed.verified.items : items)
 
   return (
     <div className="ww-panel">
       <div className="ww-panel__head">
         <GradientText size={24} weight={700}>
-          {savings ? copy.savingsTitle : copy.title}
+          {savings ? copy.savingsTitle : verified ? verifiedCopy.activityTitle : copy.title}
         </GradientText>
       </div>
       <div className="ww-panel__scroll">
@@ -132,8 +149,8 @@ function Activity({ pages }: { pages: TransferPages }) {
             </button>
           ))}
         </div>
-        {!savings && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
-        {!savings && hydrated && feed.oldVersionWithdrawalsUnread && (
+        {main && hydrated && feed.requestsUnavailable && <RequestsUnavailableNotice />}
+        {main && hydrated && feed.oldVersionWithdrawalsUnread && (
           <OldVersionWithdrawalsNotice
             retry={() =>
               void bestEffort(
@@ -144,7 +161,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           />
         )}
         {/* Pending lists the requests: the ones from outside the contacts collapse into their inbox. */}
-        {!savings && filter === "Pending" && (
+        {main && filter === "Pending" && (
           <NonContactRequestsEntry className={styles.activityRequestsEntry} />
         )}
         {!hydrated && <ActivityListSkeleton rows={5} />}
@@ -159,7 +176,7 @@ function Activity({ pages }: { pages: TransferPages }) {
           </div>
         )}
         {/* Keyed by the page, so each page watches the end afresh. */}
-        {!savings && hydrated && !page.complete && (
+        {main && hydrated && !page.complete && (
           <PageEnd key={page.records.length} onReach={pages.more} />
         )}
         {hydrated && list.length === 0 && (
@@ -171,7 +188,7 @@ function Activity({ pages }: { pages: TransferPages }) {
             </span>
           </div>
         )}
-        {!savings && filter === "Pending" && (
+        {main && filter === "Pending" && (
           <button
             type="button"
             className={`zkm-btn-reset ${styles.activityContacts}`}
@@ -187,16 +204,19 @@ function Activity({ pages }: { pages: TransferPages }) {
             type="button"
             className={`zkm-btn-reset zkm-pressable ${styles.activityExport}`}
             onClick={() => {
-              const name = activityCsvFileName(
-                new Date(sessionPage.now()),
-                savings ? "savings" : "main",
-              )
+              const name = activityCsvFileName(new Date(sessionPage.now()), account)
               if (savings) return downloadCsv(savingsCsv({ ...feed.savingsCsv, walletToken }), name)
-              // Every row, read once for the file, and every transfer this device made.
-              const csv = transfers.all().then((rows) =>
+              // Every row, read once for the file, and every transfer this device made. The
+              // Verified account's export holds its deposits alone.
+              const sources = verified
+                ? Promise.resolve(feed.verifiedCsv)
+                : transfers.all().then((rows) => ({
+                    ...feed.csv,
+                    transactions: [...rows, ...reads.transfers.get().records],
+                  }))
+              const csv = sources.then((source) =>
                 activityCsv({
-                  ...feed.csv,
-                  transactions: [...rows, ...reads.transfers.get().records],
+                  ...source,
                   walletToken,
                   chainName,
                   readsFills: readsBridgeFills(sessionPage.config),

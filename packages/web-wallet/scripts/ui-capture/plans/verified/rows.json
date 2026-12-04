@@ -1,0 +1,128 @@
+{
+  "scenario": "fresh",
+  "bootstrap": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty",
+  "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=empty",
+  "ready": {
+    "testId": "verified-balance"
+  },
+  "steps": [
+    {
+      "action": "screenshot",
+      "file": "verified-empty.png",
+      "state": "Verified home with nothing held"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=funded"
+    },
+    {
+      "action": "waitFor",
+      "testId": "verified-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "verified-funded.png",
+      "state": "Verified home with one deposit"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "verified-balance"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Open deposit details",
+      "first": true
+    },
+    {
+      "action": "screenshot",
+      "file": "verified-arriving.png",
+      "state": "Verified home with funds on their way"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Select account",
+      "exact": true
+    },
+    {
+      "action": "screenshot",
+      "file": "accounts-arriving.png",
+      "state": "Account menu with the funds on their way counted"
+    },
+    {
+      "action": "goto",
+      "path": "/verified?demo=fresh&flowFixture=success&verifiedFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "verified-balance"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Open deposit details",
+      "first": true
+    },
+    {
+      "action": "wait",
+      "ms": 600
+    },
+    {
+      "action": "screenshot",
+      "file": "verified-detail.png",
+      "state": "A Verified deposit's detail"
+    },
+    {
+      "action": "goto",
+      "path": "/activity?account=verified&demo=fresh&flowFixture=success&verifiedFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "selector": ".ww-panel"
+    },
+    {
+      "action": "waitFor",
+      "role": "button",
+      "name": "Open deposit details",
+      "first": true
+    },
+    {
+      "action": "screenshot",
+      "file": "activity-verified.png",
+      "state": "The Verified account's Activity"
+    },
+    {
+      "action": "goto",
+      "path": "/?demo=fresh&flowFixture=success&verifiedFixture=arriving"
+    },
+    {
+      "action": "waitFor",
+      "testId": "wallet-balance"
+    },
+    {
+      "action": "screenshot",
+      "file": "main-arriving.png",
+      "state": "Main with the Verified account's funds on their way"
+    },
+    {
+      "action": "click",
+      "role": "button",
+      "name": "Notifications"
+    },
+    {
+      "action": "wait",
+      "ms": 400
+    },
+    {
+      "action": "screenshot",
+      "file": "notifications-arriving.png",
+      "state": "Notifications with the Verified account's deposits"
+    }
+  ],
+  "finalScreenshot": false
+}
