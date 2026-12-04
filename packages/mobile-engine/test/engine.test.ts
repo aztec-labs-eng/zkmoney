@@ -49,6 +49,7 @@ import type {
   PasskeyAssertion,
   PaymentRun,
   RecordsView,
+  RequestLinkShare,
 } from "../src/protocol"
 import { accountOf, chain, handleNaming, passkey } from "./support/signInWorld"
 import type { AccountKeeper } from "../src/platform/host"
@@ -87,13 +88,14 @@ const REOPEN = JSON.stringify(KEPT)
 const SENT = { txHash: "0x01" }
 const PAYLINK = { txHash: "0x02", url: "https://wallet.test/link#a" }
 const REQUEST_LINK = { url: "https://wallet.test/pay/ada#b", id: "request-1" }
+const SHORT_REQUEST_LINK = "https://wallet.test/request#c"
 
 const NOTHING_YET: EngineActivity = { items: [], complete: true }
 const NOBODY: EngineContacts = { all: [], l1Wallets: [], recent: [], complete: true }
 
 const activity = (list: ReadonlyStore<EngineActivity>): AccountActivity => ({
   list,
-  chats: memoryStore({ byTag: {}, complete: true }).readonly,
+  chats: memoryStore({ byTag: {}, nonContact: [], complete: true }).readonly,
   madeLink: () => undefined,
 })
 
@@ -159,6 +161,8 @@ const account = (over: Partial<OpenedAccount> = {}): OpenedAccount => ({
   refresh: () => Promise.resolve(),
   findTag: ({ tag }) => Promise.resolve({ tag, payable: true }),
   createRequestLink: () => Promise.resolve(REQUEST_LINK),
+  shareRequestLink: () => ({ url: SHORT_REQUEST_LINK }),
+  requestLink: memoryStore(undefined).readonly,
   requestFromContact: () => Promise.resolve(null),
   quoteWithdrawal: () => Promise.resolve({ valid: false }),
   readScan: (tag) => Promise.resolve({ kind: "searchTag", tag }),
@@ -219,7 +223,7 @@ const facts = {
 } as const
 const NONE_SET: EnginePrefs = { hideBalances: false, biometricUnlock: true }
 /** The facts as the page posts them. */
-const posted = { protocol: 18, ...facts, prefs: NONE_SET } as const
+const posted = { protocol: 21, ...facts, prefs: NONE_SET } as const
 
 /** The usage proxy of the tier the build reports to. */
 const USAGE_URL = "https://usage.test/svc/usage"
@@ -437,6 +441,21 @@ describe("engine account", () => {
     states
       .flatMap((state) => (state.signIn ? [state.signIn.step] : []))
       .filter((step, i, steps) => step !== steps[i - 1])
+
+  it("posts the request link Receive shows, and its short link's publish as it moves", async () => {
+    const shown = memoryStore<RequestLinkShare | undefined>(undefined)
+    const page = (open = running(holding(account({ requestLink: shown.readonly }))))
+    await page.settled()
+    await page.request("signIn", SIGN_IN)
+    expect(await page.subscribe("r", "requestLink")).toEqual({ ok: true, value: null })
+    const share = { id: REQUEST_LINK.id, url: SHORT_REQUEST_LINK, qrUrl: REQUEST_LINK.url }
+    shown.set({ ...share, status: "publishing" })
+    await vi.waitFor(() => expect(page.posted("r")?.r).toEqual({ ...share, status: "publishing" }))
+    shown.set({ ...share, qrUrl: SHORT_REQUEST_LINK, status: "ready" })
+    await vi.waitFor(() =>
+      expect(page.posted("r")?.r).toEqual({ ...share, qrUrl: SHORT_REQUEST_LINK, status: "ready" }),
+    )
+  })
 
   it("says while network fees are above what the ClaimFPC pays", async () => {
     const fees = memoryStore<QueryState<boolean>>({ status: "pending", refreshing: true })
@@ -975,6 +994,11 @@ describe("engine sign-in with a passkey that carries no tag", () => {
       networkId: ROLLUP,
       linkOrigin: "https://wallet.test",
       askContact: () => Promise.resolve(),
+      // The deployment states no link locator: a hand-out shares the link itself.
+      shortLink: ({ url }) => ({
+        view: memoryStore({ url, qrUrl: url, status: "idle" as const }).readonly,
+        publish: () => {},
+      }),
       now: Date.now,
     })
 
@@ -1336,6 +1360,11 @@ describe("engine payments", () => {
     { method: "send", params: PAYMENT, value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
     { method: "createRequestLink", params: '{"amount":""}', value: REQUEST_LINK },
+    {
+      method: "shareRequestLink",
+      params: '{"id":"request-1"}',
+      value: { url: SHORT_REQUEST_LINK },
+    },
     { method: "requestFromContact", params: '{"amount":"5","tag":"bob"}', value: null },
     { method: "readScan", params: '{"text":"bob"}', value: { kind: "searchTag", tag: "bob" } },
   ])("$method replies with what the signed-in account made", async ({ method, params, value }) => {
@@ -1760,6 +1789,58 @@ describe("engine payments", () => {
 
 describe("engine lifecycle", () => {
   it.each([
+    { name: "its Operation holds the transaction's hash", hashed: true },
+    { name: "the publish ends before that", hashed: false },
+  ])(
+    "has the app hold background time while a link's first hand-out publishes, until $name",
+    async ({ hashed }) => {
+      const operations = memoryStore<RecordsView<OperationView>>({
+        records: [],
+        loaded: true,
+        failed: false,
+      })
+      const publishing = memoryStore(true)
+      const page = (open = running(
+        holding(
+          account({
+            bridged: bridged({}, operations),
+            shareRequestLink: () => ({ url: SHORT_REQUEST_LINK, publishing: publishing.readonly }),
+          }),
+        ),
+      ))
+      await page.settled()
+      await page.request("signIn", SIGN_IN)
+      expect(await page.request("shareRequestLink", '{"id":"request-1"}')).toEqual({
+        ok: true,
+        value: { url: SHORT_REQUEST_LINK },
+      })
+      const begun = Date.now()
+      await vi.waitFor(() =>
+        expect(page.states.at(-1)?.busy).toEqual({ work: ["shareRequestLink"] }),
+      )
+      expect(page.holds).toEqual([true])
+      const op = (state: OperationView["state"], startedAt: number): OperationView => ({
+        operationId: `request-link-${startedAt}`,
+        flow: "request-link",
+        state,
+        startedAt,
+      })
+      // An earlier publish's, and this one's before its transaction, leave the hold on.
+      operations.set({
+        records: [op("sent", begun - 60_000), op("local", begun)],
+        loaded: true,
+        failed: false,
+      })
+      await new Promise((resolve) => setTimeout(resolve))
+      expect(page.holds).toEqual([true])
+      if (hashed) operations.set({ records: [op("sent", begun)], loaded: true, failed: false })
+      else publishing.set(false)
+      await vi.waitFor(() => expect(page.holds).toEqual([true, false]))
+      expect(page.states.at(-1)?.busy).toBeUndefined()
+    },
+  )
+
+  it.each([
     { method: "send", params: '{"amount":"5","tag":"bob"}', value: SENT },
     { method: "createPaylink", params: '{"amount":"5"}', value: PAYLINK },
   ] as const)(
@@ -1809,6 +1890,7 @@ describe("engine requests", () => {
 
 describe("engine links", () => {
   const LINK = JSON.stringify({ url: "https://zk.money/link#garbage" })
+  const REQUEST = JSON.stringify({ url: "https://zk.money/request#garbage" })
 
   it("holds a paylink under an id and shows its read before any sign-in, until it closes", async () => {
     const page = (open = running(() => Promise.resolve(booted())))
@@ -1844,6 +1926,37 @@ describe("engine links", () => {
     const id = JSON.stringify({ id: scanned.value.id })
     expect(await page.request("claimPaylink", id)).toMatchObject(refused)
     expect(await page.request("readLinkAgain", id)).toMatchObject(refused)
+  })
+
+  it("holds a request link under an id and shows its read before any sign-in, and its send carries the requester's pin", async () => {
+    const held = account({
+      readScan: () => Promise.resolve({ kind: "request", fragment: "garbage" }),
+    })
+    const page = (open = running(holding(held)))
+    await page.settled()
+    expect(await page.subscribe("r", "linkRequest")).toEqual({ ok: true, value: null })
+    const opened = (await page.request("openLink", REQUEST)) as { value: { id: string } }
+    expect(opened).toEqual({ ok: true, value: { kind: "request", id: expect.any(String) } })
+    const id = JSON.stringify({ id: opened.value.id })
+    await vi.waitFor(() =>
+      expect(page.posted("r")?.r).toMatchObject({
+        id: opened.value.id,
+        refused: "unreadable",
+        signedIn: false,
+      }),
+    )
+    // Try again reads the request link again, where a paylink's would refuse a link it can't read.
+    expect(await page.request("readLinkAgain", id)).toEqual({ ok: true, value: null })
+    expect(await page.request("closeLink", id)).toEqual({ ok: true, value: null })
+    await vi.waitFor(() => expect(page.posted("r")?.r).toBeNull())
+    await page.request("signIn", SIGN_IN)
+    expect(await page.request("readScan", JSON.stringify({ text: "garbage" }))).toEqual({
+      ok: true,
+      value: { kind: "request", id: expect.any(String) },
+    })
+    const pays = { amount: "5", tag: "bob", requestId: "r1", requesterPin: ADDRESS }
+    expect(await page.request("send", JSON.stringify(pays))).toEqual({ ok: true, value: SENT })
+    expect(page.payment.run.get()).toMatchObject(pays)
   })
 })
 

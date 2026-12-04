@@ -8,6 +8,7 @@ import {
   l1TxUrl,
   isUserLabel,
   l2ExplorerTxEffectsBase,
+  nonContactInbox,
   normalizeTag,
   payerForPaidLink,
   selectContactDirectory,
@@ -98,7 +99,8 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
         { rows: sources.rows.records, contacts },
         (stored) => paylinkRowShareUrl(deps.links, stored, deps.network),
       )
-      return { sources, book: book.records, feed, items }
+      const current = hydrated && !failed ? contacts : undefined
+      return { sources, book: book.records, contacts: current, feed, items }
     },
   )
   const list = derived(
@@ -110,13 +112,23 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   // contact page's if a long history makes that slow.
   const chats = derived(
     [read, deps.clock] as const,
-    ({ sources, book, feed, items }, now): EngineChats => {
+    ({ sources, book, contacts, feed, items }, now): EngineChats => {
       const people = chatPeople(book, items, sources.requests)
+      const loaded = sources.requestsLoaded !== false
       return {
         byTag: Object.fromEntries(
           [...people].map(([tag, person]) => [tag, chatLines(feed, sources.requests, person, now)]),
         ),
-        complete: feed.hydrated && sources.requestsLoaded !== false,
+        // As the web's inbox: without the contacts a contact's request would list, and without the
+        // requests' payments a paid one would.
+        nonContact:
+          contacts && loaded
+            ? nonContactInbox(sources.requests, contacts, now).map(({ id, contactTag }) => ({
+                id,
+                tag: contactTag,
+              }))
+            : [],
+        complete: feed.hydrated && loaded,
       }
     },
     sameJson,
