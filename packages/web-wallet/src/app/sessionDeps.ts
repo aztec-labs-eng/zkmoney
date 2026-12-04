@@ -57,6 +57,7 @@ import { createClaims, type Claims } from "@obsidion/front-core"
 import { verifyTag } from "@obsidion/wallet-features/flows/contacts/registryResolution"
 import type { OnboardingMock } from "@obsidion/wallet-features/flows/onboarding/signupFlow"
 import { createAnalytics, type Analytics } from "../lib/analytics"
+import { createDialogLayers, type DialogLayers } from "./dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 import { createDemoMode, type DemoMode } from "../dev/demoFlag"
 import { captureLanding } from "../lib/trafficSource"
@@ -189,6 +190,8 @@ export interface Page extends EnginePage, PageSessions, PageReads {
   demo: DemoMode
   /** The wallet entry's: every view before the Page reads the same one. */
   analytics: Analytics
+  /** The wallet entry's: the page's passkey ceremonies report the tab's request to it. */
+  dialogs: DialogLayers
   /** The pre-sign-in screens' holds on the endpoints pill, which a reload would cut short. */
   endpointHolds: Store<number>
   /** The cache the L1 wallet's React hooks read through. */
@@ -267,6 +270,7 @@ export function openPage(
     freshOrigin = createFreshOrigin(),
     demo = createDemoMode(),
     analytics = createAnalytics(captureLanding(wallNow()), demo),
+    dialogs = createDialogLayers(),
     errors,
     l1Wallet: devL1Wallet,
     teeSignerSource: devTeeSigner,
@@ -286,6 +290,8 @@ export function openPage(
     demo?: DemoMode
     /** The wallet entry's, which the views before this page already send through. */
     analytics?: Analytics
+    /** The wallet entry's, which the sheets before this page already follow. */
+    dialogs?: DialogLayers
     /** The wallet entry's, which the views before this page already report through. */
     errors: ErrorModal
     /** A demo page's bridge in place of the profile's. */
@@ -330,7 +336,14 @@ export function openPage(
   analytics.passkeys.bindClock(ceremonyClock({ now, seconds: engine.seconds }))
   const auth = createAuthService(
     config,
-    { ...core, signing: prover.signing, analytics, now, seconds: engine.seconds },
+    {
+      ...core,
+      signing: prover.signing,
+      analytics,
+      now,
+      seconds: engine.seconds,
+      passkeyRequest: dialogs.passkeyRequest,
+    },
     () => followSavedSession(core.device, sessions),
   )
   const chain = createPageChain(
@@ -406,6 +419,7 @@ export function openPage(
     freshOrigin,
     demo,
     analytics,
+    dialogs,
     endpointHolds: memoryStore(0),
     queryClient: new QueryClient(),
     tokenServices: pageTokenServices(wallet),

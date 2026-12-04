@@ -14,6 +14,8 @@ import {
   type PasskeyAssertRequest,
   type PasskeyRequestHook,
   type PasskeyRequestSignal,
+  type TabPasskeyRequest,
+  type TabRequestSink,
   decodePrfSlot,
   isBlockedPromptError,
   isEvictedRequestError,
@@ -21,7 +23,6 @@ import {
   isUnsupportedAlgorithmError,
   extensionAnswersPasskeys,
   isWedgedTabError,
-  onPasskeyRequest,
   passkeyExtensionFor,
   passkeysSupported,
   recordRequestHeld,
@@ -424,29 +425,28 @@ describe("BrowserPasskeyCeremony tab slot", () => {
 
   it("announces the request as it goes out and as it settles, failed or not", async () => {
     const heard: boolean[] = []
-    const off = onPasskeyRequest((active) => heard.push(active))
+    const tell: TabRequestSink = (request) => heard.push(request !== undefined)
     get.mockImplementationOnce(async () => {
       heard.push(get.mock.calls.length > 0)
       return fakeAssertionCredential()
     })
     get.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"))
-    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing, undefined, tell)
     await ceremony.assert(request)
     await expect(ceremony.assert(request)).rejects.toThrow("closed")
-    off()
     // Announced before the browser saw the request.
     expect(heard).toEqual([true, true, false, true, false])
   })
 
   it("a holder that outlives its eviction leaves its successor's request announced", async () => {
     const heard: boolean[] = []
-    const off = onPasskeyRequest((active) => heard.push(active))
+    const tell: TabRequestSink = (request) => heard.push(request !== undefined)
     let settleStuck!: (credential: unknown) => void
     let settleNext!: (credential: unknown) => void
     // Ignores its abort, so it is still out when the successor takes the tab.
     get.mockImplementationOnce(() => new Promise((resolve) => (settleStuck = resolve)))
     get.mockImplementationOnce(() => new Promise((resolve) => (settleNext = resolve)))
-    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing, undefined, tell)
     const stuck = ceremony.assert(request)
     const next = ceremony.assert(request)
     await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
@@ -455,7 +455,6 @@ describe("BrowserPasskeyCeremony tab slot", () => {
     expect(heard).toEqual([true, true])
     settleNext(fakeAssertionCredential())
     await next
-    off()
     expect(heard).toEqual([true, true, false])
   })
 
@@ -959,24 +958,23 @@ describe("BrowserPasskeyCeremony through a kept wrapper", () => {
     expect(isEvictedRequestError(await stuck)).toBe(true)
   })
 
-  it("tells request listeners which requests go to the kept wrapper", async () => {
-    const heard: [boolean, boolean][] = []
-    const off = onPasskeyRequest((active, kept) => heard.push([active, kept]))
+  it("tells the tab request sink which requests go to the kept wrapper", async () => {
+    const heard: (TabPasskeyRequest | undefined)[] = []
+    const tell: TabRequestSink = (tabRequest) => heard.push(tabRequest)
     get.mockResolvedValue(fakeAssertionCredential())
     keptGet.mockResolvedValue(fakeAssertionCredential())
     create.mockRejectedValue(new DOMException("closed", "NotAllowedError"))
-    const ceremony = new BrowserPasskeyCeremony(timerClock, timing)
+    const ceremony = new BrowserPasskeyCeremony(timerClock, timing, undefined, tell)
     await ceremony.assert(request)
     await ceremony.assert({ ...request, hints: ["hybrid", "security-key"] })
     await expect(ceremony.create(creation)).rejects.toThrow("closed")
-    off()
     expect(heard).toEqual([
-      [true, true],
-      [false, false],
-      [true, false],
-      [false, false],
-      [true, false],
-      [false, false],
+      { kept: true },
+      undefined,
+      { kept: false },
+      undefined,
+      { kept: false },
+      undefined,
     ])
   })
 

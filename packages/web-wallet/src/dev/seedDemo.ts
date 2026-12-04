@@ -83,6 +83,7 @@ import { homeMock } from "./mockHome"
 import type { DemoMock } from "./demoMock"
 import type { WebWalletConfig } from "../config/env"
 import type { Analytics } from "../lib/analytics"
+import type { DialogLayers } from "../app/dialogLayers"
 import type { ErrorModal } from "../errors/errorModal"
 
 /**
@@ -270,8 +271,9 @@ const demoTeeSigner: TeeSignerSource = {
 
 /**
  * Seeds the scenario on a page it builds over the boot's `pace` and `visible`, its reads `primed`,
- * the entry's `analytics` and `errors`, a test's clock `now` in place of the browser's, and a
- * `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left untouched.
+ * the entry's `analytics`, `dialogs` and `errors`, a test's clock `now` in place of the browser's,
+ * and a `/dev/mock/` URL's mock over it; null when this origin holds a real wallet and was left
+ * untouched.
  */
 export async function seedDemo(
   scenario: DemoScenario,
@@ -283,12 +285,14 @@ export async function seedDemo(
     pace,
     visible,
     analytics,
+    dialogs,
     now: testNow,
   }: {
     primed?: PrimedReads
     pace?: Pace
     visible?: ReadonlyStore<boolean>
     analytics?: Analytics
+    dialogs?: DialogLayers
     now?: () => number
   } = {},
 ): Promise<Page | null> {
@@ -304,6 +308,7 @@ export async function seedDemo(
     visible,
     demo,
     analytics,
+    dialogs,
     errors,
     now: testNow,
     ...(mock && { screens }),

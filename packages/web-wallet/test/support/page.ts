@@ -1,5 +1,5 @@
 import { createPace } from "@obsidion/core/cadence"
-import { BrowserPasskeyCeremony } from "@obsidion/passkey-web"
+import { BrowserPasskeyCeremony, DEFAULT_CEREMONY_TIMING } from "@obsidion/passkey-web"
 import { ceremonyClock } from "../../src/platform/auth/ceremonyClock"
 import { createElement } from "react"
 import type { Root } from "react-dom/client"
@@ -100,7 +100,7 @@ import { l1PublicClient } from "../../src/config/oxideTuple"
 import { createWalletPrompt } from "@obsidion/front-core"
 import type { TabState } from "../../src/platform/storage/activeTab"
 import { createFreshOrigin } from "../../src/platform/storage/freshOrigin"
-import { uiRoot } from "./uiRoot"
+import { testDialogs, uiRoot } from "./uiRoot"
 import { testAnalytics } from "./analytics"
 import { testErrors } from "./errors"
 import { testDemo } from "./demo"
@@ -199,8 +199,17 @@ export const testAuth = (options: Partial<WebAlphaAuthServiceOptions> = {}) =>
     ...options,
   })
 
-/** The browser's ceremony on a clock like the page's, as the page's auth service builds one. */
-export const testCeremony = () => new BrowserPasskeyCeremony(ceremonyClock(testClock))
+/**
+ * The browser's ceremony on a clock like the page's, reporting to the suite's dialog layers, as the
+ * page's auth service builds one.
+ */
+export const testCeremony = () =>
+  new BrowserPasskeyCeremony(
+    ceremonyClock(testClock),
+    DEFAULT_CEREMONY_TIMING,
+    undefined,
+    testDialogs().passkeyRequest,
+  )
 
 /** No connectors: a suite connects no L1 wallet. */
 export const testWagmi = createConfig({
@@ -271,6 +280,7 @@ export function testPage(
     config,
     chain,
     demo: testDemo(),
+    dialogs: testDialogs(),
     ...createPageReads({ config, chain }, query, { bridgeOut: chain.bridgeOut }),
     auth: pageAuth,
     visible,
