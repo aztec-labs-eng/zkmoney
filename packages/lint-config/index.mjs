@@ -214,7 +214,7 @@ const PACKAGE = ["**/*.{ts,tsx,js,mjs}"]
 const TESTS = ["test/**", "e2e/**"]
 // Build and test output a package may hold untracked.
 const OUTPUT = [
-  ...["dist", "dest", ".vercel", "coverage", "storybook-static"],
+  ...["dist", "dest", "coverage", "storybook-static"],
   ...["test-results", "playwright-report", "test-artifacts"],
 ].map((dir) => `${dir}/**`)
 const CURRENT = "Pass in the session this code runs in, instead of reading the page's current one through current.open."

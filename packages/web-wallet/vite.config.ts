@@ -48,7 +48,7 @@ function backendProxies(target: Setting, mounts: Record<string, string>) {
     // localhost stand-in — default is their production tier, which serves every chain (Sepolia
     // included) and is where our API keys are issued; each tier only accepts its own keys (the
     // other 403s at the API gateway), so PREDICATE_TARGET must match where the key was issued. A
-    // deployed slot fronts it via the vercel.json rewrite instead.
+    // deployed slot uses the CloudFront service proxy.
     "/svc/predicate": {
       target: target("PREDICATE_TARGET", "https://api.predicate.io"),
       changeOrigin: true,
