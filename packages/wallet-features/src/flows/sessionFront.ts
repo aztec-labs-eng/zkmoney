@@ -713,7 +713,7 @@ export function sessionFront(
           lookup: async (_wallet, account) => {
             const { holdings } = await page.chain.holdings.read()
             const { deployment } = await page.chain.oxideDeployment.read()
-            const routes = selectVerifiedRoutes(deployment)
+            const routes = selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
             const tokens = new Map(
               [
                 ...holdings.map((h) => h.held.l2Token),
