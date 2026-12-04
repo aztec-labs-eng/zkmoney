@@ -13,8 +13,12 @@ const ALREADY_SPENT_PATTERNS = [
   "note has been nullified",
 ]
 
-/** True when `error`'s message looks like a nullifier-already-spent revert. */
+/**
+ * True when `error` is `paylink.alreadySpent`, or its message looks like a nullifier-already-spent
+ * revert.
+ */
 export function isPaylinkAlreadySpentRevert(error: unknown): boolean {
+  if (error instanceof WalletError && error.code === "paylink.alreadySpent") return true
   const msg = diagnosticText(error ?? "").toLowerCase()
   return ALREADY_SPENT_PATTERNS.some((p) => msg.includes(p))
 }

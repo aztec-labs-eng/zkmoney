@@ -507,6 +507,23 @@ describe("claimLinkToL1", () => {
     ).rejects.toThrow(/nothing left to swap/)
     expect(claimToL1).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["Assertion failed: window not open", "paylink.windowNotOpen"],
+    ["Invalid expiration timestamp", "paylink.windowClosed"],
+  ] as const)(
+    "fails a burn the link's window refuses with %j as %s, and its record as a withdrawal",
+    async (text, code) => {
+      claimToL1.mockRejectedValueOnce(new Error(text))
+      const err = await claimLinkToL1(deps(), "frag-window", RECIPIENT, screener, vi.fn()).catch(
+        (e: unknown) => e,
+      )
+      expect(err).toMatchObject({ code, cause: { message: text } })
+      expect(withdrawals().list.get().records).toMatchObject([
+        { phase: "failed", failure: { code: "withdrawal.failed" } },
+      ])
+    },
+  )
 })
 
 describe("a sponsored claim's preparation", () => {

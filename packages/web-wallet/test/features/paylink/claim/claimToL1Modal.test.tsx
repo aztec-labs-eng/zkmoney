@@ -1,8 +1,13 @@
-// Guards: one submit; no claim before the amount, fee or limit allow it.
+// Guards: one submit; no claim before the amount, fee or limit allow it. A failed claim reads by its
+// code alone.
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { WalletError } from "@obsidion/core/errors"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import type { PaymentLink } from "@obsidion/wallet-features/paylink/types"
+import { onReported } from "../../../support/errors"
+import type { ErrorModalPayload } from "../../../../src/errors/errorModal"
 import claimCopy from "@obsidion/wallet-features/paylink/ClaimToL1Modal/ClaimToL1Modal.copy"
 
 import { LIMIT, LIMIT_USD } from "../../../support/publicLimit"
@@ -136,6 +141,33 @@ describe("external-wallet claim modal", () => {
       expect.objectContaining({ recipient: address }),
       expect.any(Function),
     )
+  })
+
+  it.each([
+    [
+      "its window code",
+      new WalletError("paylink.windowClosed", undefined, {
+        cause: new Error("Invalid expiration timestamp"),
+      }),
+      {
+        title: errorCatalog["paylink.windowClosed"].title,
+        message: errorCatalog["paylink.windowClosed"].words,
+      },
+    ],
+    [
+      "no code",
+      new Error("Invalid expiration timestamp"),
+      { message: errorCatalog.unknown.words, showReport: true },
+    ],
+  ] as const)("shows a claim whose send failed with %s by that alone", async (_, error, entry) => {
+    m.confirm.mockRejectedValueOnce(error)
+    const shown: ErrorModalPayload[] = []
+    const off = onReported((p) => void shown.push(p))
+    await review()
+    await act(async () => button("Confirm and claim").click())
+    await vi.waitFor(() => expect(shown).toHaveLength(1))
+    off()
+    expect(shown).toMatchObject([{ context: "paylink:claim-l1", ...entry }])
   })
 
   it("waits for the escrow amount before a withdrawal", async () => {

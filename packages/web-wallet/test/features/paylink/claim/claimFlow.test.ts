@@ -313,7 +313,9 @@ describe("Home's claim sheet", () => {
     ],
     [
       "a window that has not opened",
-      new Error("execution reverted: window not open"),
+      new WalletError("paylink.windowNotOpen", undefined, {
+        cause: new Error("execution reverted: window not open"),
+      }),
       "paylink.windowNotOpen",
       {
         title: errorCatalog["paylink.windowNotOpen"].title,
@@ -323,13 +325,22 @@ describe("Home's claim sheet", () => {
     ],
     [
       "a window that has closed",
-      new Error("Invalid expiration timestamp"),
+      new WalletError("paylink.windowClosed", undefined, {
+        cause: new Error("Invalid expiration timestamp"),
+      }),
       "paylink.windowClosed",
       {
         title: errorCatalog["paylink.windowClosed"].title,
         message: errorCatalog["paylink.windowClosed"].words,
       },
       undefined,
+    ],
+    [
+      "a window revert its send left uncoded",
+      new Error("Invalid expiration timestamp"),
+      "unknown",
+      { message: errorCatalog.unknown.words },
+      true,
     ],
   ] as const)(
     "keeps %s's code as the tapped link's reason and shows that code's entry",

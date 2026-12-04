@@ -19,7 +19,6 @@ import {
   type WalletPlatform,
   TxInFlightError,
   WalletError,
-  paylinkWindowRevert,
   ticketSignupFunding,
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
@@ -30,7 +29,6 @@ import { fmt } from "../../fmt"
 import type { SwapCommit, WithdrawStage } from "../withdraw/withdrawGateway"
 import type { WithdrawalReceiveAsset } from "../../withdraw/withdrawAssets"
 import type { BridgeOutChoice } from "../withdraw/bridgeOut"
-import { claimWindowRevertCode } from "../../paylink/claimWindowRevert"
 import { claimWaitSeconds, withExpiry } from "../../paylink/claimWindow"
 import {
   LINK_READ_BUDGET_MS,
@@ -173,14 +171,14 @@ const cancelled = (platform: Pick<ClaimPlatform, "passkey">, e: unknown) =>
 /** Why a claim failed, as a code for its review; undefined for a cancel, which says nothing. */
 export function claimFailureReason(e: unknown, platform: ClaimPlatform): ErrorCode | undefined {
   if (cancelled(platform, e)) return undefined
-  return claimWindowRevertCode(paylinkWindowRevert(e)) ?? toFailure(e).code
+  return toFailure(e).code
 }
 
 /** The error sheet for a failed claim. */
 export function showClaimFailure(e: unknown, platform: Pick<WalletPlatform, "errors">): void {
-  const windowCode = claimWindowRevertCode(paylinkWindowRevert(e))
-  if (windowCode) {
-    platform.errors.report(new WalletError(windowCode, undefined, { cause: e }), "paylink:claim")
+  const { code } = toFailure(e)
+  if (code === "paylink.windowNotOpen" || code === "paylink.windowClosed") {
+    platform.errors.report(e, "paylink:claim")
   } else {
     platform.errors.report(e, "paylink:claim", {
       title: copy.claimFailed,
