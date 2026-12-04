@@ -5,6 +5,25 @@ type Events = {
   onState(event: { state: string | null }): void
   /** A request the page sends to the wallet the app connected: `{ method, params }` as JSON. */
   onL1Request(event: { id: number; body: string }): void
+  /**
+   * On iOS, the app can no longer follow the work it described while the person is away: no step
+   * followed the native proof, or the page stopped answering (`AppLifecycle.stall`).
+   */
+  onWorkStalled(event: Record<string, never>): void
+  /**
+   * On iOS, the work the app described ended, `sent` or not, as its continued processing task ends:
+   * the app said how, or the page's work ended with no word from the app, or the page loaded again
+   * (`AppLifecycle.describedWorkEnded`).
+   */
+  onWorkEnded(event: { sent: boolean }): void
+  /** The native prover took one of a proof's streamed steps (`AppLifecycle.provedPart`). */
+  onProvedPart(event: Record<string, never>): void
+  /**
+   * On iOS, whether iOS holds the work the app described as a continued processing task, which it
+   * shows in a Live Activity of its own. False before iOS 26, and when iOS refused the task
+   * (`AppLifecycle.startBackgroundTask`).
+   */
+  onWorkHeld(event: { held: boolean }): void
 }
 
 /** The hidden web view that runs the wallet page. Text crosses it as JSON. */
@@ -85,6 +104,49 @@ declare class WalletEngineModule extends NativeModule<Events> {
     | { outcome: "opened"; reply: string }
     | { outcome: "none" | "cancelled" | "fallback" | "invalidated" }
   >
+  /**
+   * What the system says of the page's work while it runs, how it ended once it has an `outcome`,
+   * or null once the app has nothing to say. On iOS 26 and later the app holds that work as a
+   * continued processing task, which iOS shows in the Dynamic Island and on the Lock Screen with
+   * these words, until it ends. On Android the work's notification says them, and the first
+   * payment asks the person to let the app post notifications. `stalled` is what they say once the
+   * app can no longer follow the work while it is away: on iOS when no step follows the native
+   * proof, on Android when the work's service ran out of time.
+   */
+  describeWork?(
+    words: {
+      title: string
+      subtitle: string
+      done: number
+      total: number
+      outcome?: "sent" | "failed"
+      stalled?: string
+      /** The payment's kind, and the bar its steps' usual times draw (`workBar` in `workPace.ts`). */
+      kind: string
+      bar?: {
+        marks: number[]
+        steps: { front: number; away: number; parts?: number }[]
+        waitingEnd: number
+        tail: number
+      }
+      /** The first step waits on the network or the passkey, before its work starts. */
+      waiting?: boolean
+    } | null,
+  ): void
+  /** How long each payment step took on this phone, as JSON, kept for the next launch. */
+  workPace?(): string | null
+  /** Keeps how long each payment step took on this phone. */
+  setWorkPace?(json: string): void
+  /**
+   * Whether the phone lets the app show a payment while the person is away from it, read at once:
+   * Live Activities on iOS, notifications on Android.
+   */
+  canShowWork?(): boolean
+  /**
+   * Lets the person change that. On Android it asks to post notifications while Android still lets
+   * the app ask; otherwise, and always on iOS, it opens the app's page in the phone's settings.
+   */
+  changeShowingWork?(): void
 }
 
 export default requireNativeModule<WalletEngineModule>("WalletEngine")

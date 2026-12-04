@@ -70,7 +70,7 @@ function pageErrors(usage: Pick<Usage, "report">, origin: string): PlatformError
 /**
  * The web wallet's events, through the page's usage sends. The page is the app's one tab, and a
  * sign-out reloads it, so a count once per tab starts again then. The app has no passkey ceremony
- * the page could time, and no backup passkey.
+ * the page could time, and reports no backup passkey's sign-in.
  */
 function pageTelemetry(usage: Usage): PlatformTelemetry {
   const asked = new Set<string>()

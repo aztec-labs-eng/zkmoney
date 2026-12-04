@@ -3,6 +3,7 @@ package money.zk.walletengine
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.net.Uri
@@ -38,6 +39,20 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 internal const val TAG = "WalletEngine"
+
+/**
+ * In release builds too: the payment's steps the app described, the work service's start and end,
+ * the page's work, its Store posts and the native proof's end while the app is away. Steps and
+ * outcomes only, never the words (docs/mobile/android.md, "Leaving the app").
+ */
+internal const val WORK_TAG = "WalletEngineWork"
+
+/** The module's preferences: the remembered account, the look, and the payment notification's. */
+internal fun walletPreferences(context: Context): SharedPreferences =
+  context.getSharedPreferences("money.zk.walletengine", Context.MODE_PRIVATE)
+
+/** Whether the app is away from the front: no activity of it started. */
+internal fun appAway() = !ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
 /**
  * The wallet page in a web view that never shows. It relays the page's state to the app and the
@@ -120,6 +135,8 @@ internal class EngineHost(activity: Activity) {
   /** The page's wallet requests that wait for the app's answer, by id. */
   private val l1Replies = mutableMapOf<Int, (Any?, String?) -> Unit>()
   private var lastL1 = 0
+  /** Hears each proof step the native prover took in a streamed proof. */
+  var onProvedPart: () -> Unit = {}
   /** The last state the page posted, for an app that starts listening after it. */
   var state: String? = null
     private set
@@ -265,14 +282,17 @@ internal class EngineHost(activity: Activity) {
         answer(null, null)
       }
       kind == "stores" && text != null -> {
+        if (appAway()) Log.i(WORK_TAG, WorkLogCopy.storesWhileAway)
         onStores(text)
         answer(null, null)
       }
       kind == "work" && text == "start" -> {
+        Log.i(WORK_TAG, WorkLogCopy.pageWorkStarted(appAway()))
         lifecycle.pageWorkStarted()
         answer(null, null)
       }
       kind == "work" && text == "end" -> {
+        Log.i(WORK_TAG, WorkLogCopy.pageWorkEnded(appAway()))
         lifecycle.pageWorkEnded()
         answer(null, null)
       }
@@ -364,6 +384,8 @@ internal class EngineHost(activity: Activity) {
     val step = decode(body.optString("step")) ?: return answer(null, "the step is not base64")
     respondHeld(answer) {
       ChonkProver.step(context, step, body.optBoolean("first"))
+      WorkService.provedPart()
+      onProvedPart()
       null
     }
   }
@@ -372,7 +394,9 @@ internal class EngineHost(activity: Activity) {
   private fun decode(text: String?): ByteArray? =
     text?.takeIf { it.isNotEmpty() }?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
 
+  /** The proof's reply. The native proof ended, which the `WalletEngineWork` log records. */
   private fun proofReply(proof: ChonkProver.Proof): JSONObject {
+    Log.i(WORK_TAG, WorkLogCopy.proofEnded(appAway()))
     val encoder = Base64.getEncoder()
     return JSONObject()
       .put("proof", encoder.encodeToString(proof.fields))

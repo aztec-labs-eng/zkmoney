@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { tokenAmount, type SipaDeposit } from "@obsidion/front-core/headless"
-import { depositGrossFigure, depositRowAmount } from "../../../src/flows/activity/activityRows"
+import { tokenAmount, type FeedItem, type SipaDeposit } from "@obsidion/front-core/headless"
+import {
+  depositGrossFigure,
+  depositRowAmount,
+  tagPurchaseAmount,
+} from "../../../src/flows/activity/activityRows"
 import { usdFigure } from "../../../src/format"
 
 const E16 = 10n ** 16n
@@ -36,6 +40,16 @@ describe("depositRowAmount", () => {
   it("shows an ETH deposit's gross, trimmed", () => {
     const eth = deposit("funded", { ...ETH, amount: "0.123456789" })
     expect(depositRowAmount(eth, false)).toBe(depositGrossFigure(eth, "row"))
+  })
+})
+
+describe("tagPurchaseAmount", () => {
+  it("debits the price that the registering deposit's row adds back to its net", () => {
+    const purchase = { kind: "tagPurchase", price: 375n * E16 } as Extract<
+      FeedItem,
+      { kind: "tagPurchase" }
+    >
+    expect(tagPurchaseAmount(purchase)).toBe("-$3.75")
   })
 })
 

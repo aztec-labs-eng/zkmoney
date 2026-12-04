@@ -71,6 +71,7 @@ enum ChonkProver {
   /// them, one streamed message at a time.
   private static var streamFolder: URL?
   private static var streamStarted = Date()
+  private static var streamSteps = 0
   /// The last streamed message's work, which the next one waits for.
   @MainActor private static var tail: Task<Void, Never>?
 
@@ -113,6 +114,7 @@ enum ChonkProver {
       seed()
       streamFolder = folder
       streamStarted = Date()
+      streamSteps = 0
       log.notice("streamed proof started")
     }
     guard let folder = streamFolder else {
@@ -128,6 +130,7 @@ enum ChonkProver {
       else {
         throw Failed(step: "stream step", errorDescription: String(cString: reason))
       }
+      streamSteps += 1
     } catch {
       // A failed step ends the streamed proof, as it does in the library.
       streamFolder = nil
@@ -150,7 +153,7 @@ enum ChonkProver {
     }
     log.notice(
       """
-      streamed proof ok, finish took \
+      streamed proof ok, \(streamSteps, privacy: .public) steps, finish took \
       \(Date().timeIntervalSince(started), format: .fixed(precision: 2), privacy: .public) s, \
       \(Date().timeIntervalSince(streamStarted), format: .fixed(precision: 2), privacy: .public) s \
       since the first step
@@ -286,7 +289,7 @@ extension EngineHost {
       reply(nil, "the steps are not base64")
       return
     }
-    answerHeld(reply) { Self.proofReply(try await ChonkProver.prove(steps)) }
+    answerHeld(reply) { [self] in proofReply(try await ChonkProver.prove(steps)) }
   }
 
   /// A streamed proof's message: `{ step, first }` adds a step, as base64, and `{ finish: true }`
@@ -296,7 +299,7 @@ extension EngineHost {
   ) {
     if body["finish"] as? Bool == true {
       let proof = ChonkProver.finish()
-      answerHeld(reply) { Self.proofReply(try await proof.value) }
+      answerHeld(reply) { [self] in proofReply(try await proof.value) }
       return
     }
     guard let text = body["step"] as? String, let step = Data(base64Encoded: text) else {
@@ -304,8 +307,9 @@ extension EngineHost {
       return
     }
     let added = ChonkProver.step(step, first: body["first"] as? Bool == true)
-    answerHeld(reply) {
+    answerHeld(reply) { [self] in
       try await added.value
+      lifecycle.provedPart()
       return nil
     }
   }
@@ -322,8 +326,10 @@ extension EngineHost {
     }, work)
   }
 
-  private static func proofReply(_ proof: ChonkProver.Proof) -> [String: String] {
-    [
+  /// The proof's reply. The native proof ended, which the Live Activity hears.
+  private func proofReply(_ proof: ChonkProver.Proof) -> [String: String] {
+    lifecycle.proofEnded()
+    return [
       "proof": proof.fields.base64EncodedString(),
       "compressed": proof.compressed.base64EncodedString(),
     ]

@@ -67,9 +67,11 @@ export type * from "./protocol/withdraw"
  * by `link`, and takes `requestFromContact`. Its `chats` Store holds each person's chat as the
  * web's contact page builds it, requests both ways included, which `declineRequest`,
  * `cancelRequest`, `remindRequest` and a `send` with its `requestId` answer. The `paymentRun` and
- * a queued payment keep the `requestId` their send pays. Version 18 adds the wallet the app
- * connected: the page sends its wallet requests to the app as `l1` messages, which an app built
- * before it doesn't answer.
+ * a queued payment keep the `requestId` their send pays.
+ * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
+ * tag cost apart from it as a `tagPurchase`, as the web's activity does.
+ * Version 18 adds the wallet the app connected: the page sends its wallet requests to the app as
+ * `l1` messages, which an app built before it doesn't answer.
  */
 export type ProtocolVersion = 18
 
