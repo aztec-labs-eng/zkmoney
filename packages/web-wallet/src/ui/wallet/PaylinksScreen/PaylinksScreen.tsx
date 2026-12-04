@@ -15,19 +15,18 @@ import {
   ActivityDetailHost,
   useActivityHost,
   type ActivityHost,
-} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+} from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
-import entryCopy from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry.copy"
+import entryCopy from "../../activity/ActivityFeedEntry/ActivityFeedEntry.copy"
 import { rowTimestamp } from "../../parts/format"
 import { useCompactLayout } from "../../parts/usePhoneLayout"
 import { rowView, type RowItem } from "../../parts/activityView"
-import { isOutstandingLink } from "../unclaimedLink"
+import { isOutstandingLink } from "@obsidion/wallet-features/flows/paylink/unclaimedLink"
 import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
-import { NEW_LINK_PATH, newLinkOpenedFrom } from "../NewLinkScreen/NewLinkScreen"
+import { NEW_LINK_PATH, newLinkOpenedFrom } from "../../paylink/NewLinkScreen/NewLinkScreen"
+import { PAYLINKS_PATH } from "../../shell/navPaths"
 import copy from "./PaylinksScreen.copy"
 import styles from "./PaylinksScreen.module.css"
-
-export const PAYLINKS_PATH = "/paylinks"
 
 /** The links the user sent that still hold their funds, each with its cancel or reclaim and its link. */
 export function PaylinksScreen() {

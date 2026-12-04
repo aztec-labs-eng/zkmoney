@@ -44,17 +44,9 @@ import {
 } from "../../parts/activityView"
 import { backupFeeStatus, backupFundingTitle, backupHoldLine } from "../../parts/backupFee"
 import { withdrawalHeroAmount } from "../../withdraw/WithdrawalDetailModal"
-import type { ActivityStatus } from "../activityView"
+import type { ActivityStatus } from "@obsidion/wallet-features/flows/activity/activityView"
+import type { VaultFaces } from "../../savings/vaultFaces"
 import copy from "./ActivityFeedEntry.copy"
-
-/** A vault as the Activity page names and draws it: its name, and its coin when its symbol is known. */
-export interface VaultFace {
-  name: string
-  coin?: string
-}
-
-/** Each vault's face, by holding id. */
-export type VaultFaces = ReadonlyMap<string, VaultFace>
 
 /**
  * What an entry says. The title names the other side; the line under it is the state or the

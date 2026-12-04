@@ -25,7 +25,7 @@ import type { HoldingWords } from "../../../config/env"
 import { MovedAccountLine } from "../../identity/MovedAccountLine/MovedAccountLine"
 import { UpgradeBanner } from "../../migration/UpgradeIntro"
 import { useAccountTotals } from "../../portfolio/accountTotals"
-import { SAVINGS_CALCULATOR_PATH } from "../../savings/EarningsCalculatorScreen/EarningsCalculatorScreen"
+import { SAVINGS_CALCULATOR_PATH } from "../EarningsCalculatorScreen/EarningsCalculatorScreen"
 import { COIN, holdingFace } from "../../savings/HoldingLineRow/HoldingLineRow"
 import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {

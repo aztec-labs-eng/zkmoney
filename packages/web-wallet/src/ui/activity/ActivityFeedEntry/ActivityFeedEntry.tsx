@@ -14,7 +14,11 @@ import { rowTimestamp } from "../../parts/format"
 import { useRequestRow, useRowBehavior, type Of } from "../ActivityRow/ActivityRow"
 import { useActivityHost } from "../ActivityDetailHost/ActivityDetailHost"
 import rowCopy from "../../parts/ActivityRow.copy"
-import { activityStatus, activityType, type ActivityType } from "../activityView"
+import {
+  activityStatus,
+  activityType,
+  type ActivityType,
+} from "@obsidion/wallet-features/flows/activity/activityView"
 import { CoinIcon } from "../../parts/CoinIcon/CoinIcon"
 import { useCompactLayout } from "../../parts/usePhoneLayout"
 import {
@@ -24,12 +28,13 @@ import {
   rowFigure,
   rowTitle,
   type EntryWords,
-  type VaultFaces,
   type WordsContext,
 } from "./entryWords"
 import copy from "./ActivityFeedEntry.copy"
 
-export type { VaultFace, VaultFaces } from "./entryWords"
+import type { VaultFaces } from "../../savings/vaultFaces"
+
+export type { VaultFace, VaultFaces } from "../../savings/vaultFaces"
 
 const TILE: Record<ActivityType, { icon: string; tone: ActivityTileTone }> = {
   sent: { icon: "arrow-right-up-line", tone: "out" },

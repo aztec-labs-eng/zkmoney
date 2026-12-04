@@ -5,7 +5,7 @@ import {
   type Feed,
   type FeedItem,
   type MoveItem,
-} from "@obsidion/front-core"
+} from "@obsidion/front-core/headless"
 import { isUnclaimedLink } from "../paylink/unclaimedLink"
 
 export { isUnclaimedLink }

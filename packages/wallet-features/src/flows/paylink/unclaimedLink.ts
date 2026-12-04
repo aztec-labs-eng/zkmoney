@@ -1,4 +1,4 @@
-import { FUNDING_STATUS, type FeedItem } from "@obsidion/front-core"
+import { FUNDING_STATUS, type FeedItem } from "@obsidion/front-core/headless"
 
 /** A link the user sent and funded that nobody has claimed yet. */
 export function isUnclaimedLink(item: FeedItem): boolean {

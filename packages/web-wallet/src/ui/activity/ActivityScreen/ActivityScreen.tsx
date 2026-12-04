@@ -32,7 +32,6 @@ import { fmt } from "../../../lib/fmt"
 import { useSession } from "../../../session/session"
 import { readsBridgeFills } from "@obsidion/wallet-features/flows/bridgeFillDetectors"
 import { REQUESTS_PATH } from "@obsidion/wallet-features/requests/nonContactView"
-import { PAYLINKS_PATH } from "../../paylink/PaylinksScreen/PaylinksScreen"
 import { RequestsUnavailableNotice } from "../../requests/RequestsUnavailableNotice/RequestsUnavailableNotice"
 import { OldVersionWithdrawalsNotice } from "../OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice"
 import { getOldVersionWithdrawalStore } from "@obsidion/wallet-features/flows/withdraw/oldVersionWithdrawals"
@@ -56,7 +55,7 @@ import {
   selectActivity,
   type ActiveFilter,
   type ActivityFilters as Filters,
-} from "../activityView"
+} from "@obsidion/wallet-features/flows/activity/activityView"
 import { ActivityFeedEntry } from "../../../ui/activity/ActivityFeedEntry/ActivityFeedEntry"
 import { useVaultFaces, useVaults } from "../../savings/vaultFaces"
 import {
@@ -65,6 +64,7 @@ import {
   filterWords,
   type FilterDraft,
 } from "../ActivityFilters/ActivityFilters"
+import { PAYLINKS_PATH } from "../../shell/navPaths"
 import copy from "./ActivityScreen.copy"
 import styles from "./ActivityScreen.module.css"
 

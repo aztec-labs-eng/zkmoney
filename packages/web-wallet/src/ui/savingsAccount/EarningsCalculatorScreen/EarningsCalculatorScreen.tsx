@@ -10,11 +10,11 @@ import { useSession } from "../../../session/session"
 import {
   ActivityDetailHost,
   useActivityHost,
-} from "../../../ui/activity/ActivityDetailHost/ActivityDetailHost"
+} from "../../activity/ActivityDetailHost/ActivityDetailHost"
 import { SAVINGS_PATH } from "../../shell/navPaths"
 import { useMediaQuery, usePhoneLayout } from "../../parts/usePhoneLayout"
-import { EarningsCalculator } from "../EarningsCalculator"
-import { MoveFundsSheet } from "../MoveFundsSheet/MoveFundsSheet"
+import { EarningsCalculator } from "../../savings/EarningsCalculator"
+import { MoveFundsSheet } from "../../savings/MoveFundsSheet/MoveFundsSheet"
 import {
   moveInLine,
   savingsTotal,

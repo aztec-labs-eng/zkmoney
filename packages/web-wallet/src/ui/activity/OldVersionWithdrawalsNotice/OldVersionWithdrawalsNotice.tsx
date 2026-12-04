@@ -1,4 +1,4 @@
-import { Icon } from "@obsidion/web-ds"
+import { Icon, TextLink } from "@obsidion/web-ds"
 import copy from "@obsidion/wallet-features/activity/OldVersionWithdrawalsNotice/OldVersionWithdrawalsNotice.copy"
 
 /** This browser's withdrawals from old versions are hidden because their saved records didn't read. */
@@ -11,9 +11,9 @@ export function OldVersionWithdrawalsNotice({ retry }: { retry: () => void }) {
     >
       <Icon name="information-line" size={16} />
       {copy.unavailable}{" "}
-      <button type="button" className="zkm-btn-reset ww-deposit__link" onClick={retry}>
+      <TextLink onClick={retry} inline>
         {copy.tryAgain}
-      </button>
+      </TextLink>
     </p>
   )
 }

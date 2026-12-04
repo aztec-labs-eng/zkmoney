@@ -45,10 +45,7 @@ const lint = migrated({
     "src/ui/parts/DepositDetailModal/DepositDetailModal.tsx",
   ],
   tests: [
-    "test/features/activity/activityView.test.ts",
-    "test/features/portfolio/accountTotals.test.ts",
     "test/ui/AppShell/activePath.test.ts",
-    "test/features/requests/receivedRequestCount.test.ts",
     "e2e/preflight/page-state.spec.ts",
     "e2e/support/pageState.ts",
     "e2e/support/test.ts",

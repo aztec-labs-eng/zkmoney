@@ -3,7 +3,7 @@ import { act } from "react"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { createRoot, type Root } from "react-dom/client"
 import { Network } from "@obsidion/sdk"
-import { PaylinkEntry } from "../../../src/ui/paylink/PaylinksScreen/PaylinksScreen"
+import { PaylinkEntry } from "../../../src/ui/wallet/PaylinksScreen/PaylinksScreen"
 import type { RowItem } from "../../../src/ui/parts/activityView"
 import rowCopy from "../../../src/ui/parts/ActivityRow.copy"
 
