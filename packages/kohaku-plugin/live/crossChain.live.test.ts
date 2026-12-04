@@ -99,7 +99,7 @@ describe("cross-chain routes on mainnet", () => {
         const quoteIn = await route.quote(parseUnits("50", 6), DEPOSITOR, RECIPIENT)
 
         const out = await quoteBridgeOut(
-          { l1, across, deployment, tuple: pinned.tuple },
+          { network, l1, across, deployment, tuple: pinned.tuple },
           { __type: "erc20", contract: ARBITRUM_USDC, chainId: 42161 },
           parseUnits("100", 18),
         )
@@ -138,6 +138,7 @@ describe("cross-chain routes on mainnet", () => {
         console.log(`KOHAKU_CROSS_CHAIN_REPORT ${JSON.stringify(report)}`)
         expect(quoteIn.txs.at(-1)!.chainId).toBe(8453)
         expect(out.minReceived).toBeGreaterThan(0n)
+        expect(report.around).toEqual({})
       } finally {
         globalThis.fetch = realFetch
       }

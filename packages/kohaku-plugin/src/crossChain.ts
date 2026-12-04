@@ -123,6 +123,8 @@ export function bridgeIn(
 }
 
 export interface BridgeOutQuoteDeps {
+  /** The host's network, for Across's fee quote. */
+  network: Network
   l1: PublicClient
   across: AcrossFeature
   deployment: OxideDeployment
@@ -171,6 +173,7 @@ export async function quoteBridgeOut(
       escrowFunding: amount - executor.fee - WITHDRAW_RELAYER_TIP,
       sender: `0x${"5e".repeat(20)}`,
       acrossApiUrl: across.apiUrl,
+      acrossFetch: deps.network.fetch.bind(deps.network) as typeof fetch,
     },
   )
   return { token, factory, dai, executor, ...quote }

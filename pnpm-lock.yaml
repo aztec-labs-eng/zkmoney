@@ -1075,12 +1075,18 @@ importers:
 
   packages/kohaku-plugin:
     dependencies:
+      '@aztec-foundation/bb.js':
+        specifier: v6.0.0
+        version: 6.0.0
       '@aztec-labs/accounts':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec-labs/aztec.js':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec-labs/bb-prover':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/foundation':
         specifier: v6.0.0
         version: 6.0.0
@@ -1093,6 +1099,9 @@ importers:
       '@aztec-labs/pxe':
         specifier: v6.0.0
         version: 6.0.0(patch_hash=i2poeuxfav76vloqbnhqerxlcy)(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
+      '@aztec-labs/simulator':
+        specifier: v6.0.0
+        version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.4.3)
       '@aztec-labs/stdlib':
         specifier: v6.0.0
         version: 6.0.0(bufferutil@4.1.0)(encoding@0.1.14)(typescript@5.7.3)(utf-8-validate@5.0.10)

@@ -45,8 +45,8 @@ approval and the Across deposit to sign on that chain, landing on the deposit ad
 into an Across escrow that swaps it and bridges it to `to` on that chain.
 
 The plugin reaches outside only through the host: `host.network.fetch` for HTTP, `host.provider` for
-L1 reads and `host.storage` for the PXE store (`KohakuKvStore`). bb.js's download of its proving key
-(CRS) is the exception; see the findings.
+L1 reads and `host.storage` for the PXE store (`KohakuKvStore`). Its prover loads bb.js's proving
+key (CRS) through `host.network.fetch` too.
 
 ## Commands
 

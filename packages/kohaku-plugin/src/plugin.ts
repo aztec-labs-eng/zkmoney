@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { PXECreationOptions } from "@aztec-labs/pxe/client/lazy"
+import { WASMSimulator } from "@aztec-labs/simulator/client"
 import {
   InsufficientBalanceError,
   InvalidAddressError,
@@ -70,6 +71,7 @@ import {
 import { depositSync, kohakuDatabaseBackend } from "./deposits"
 import { KohakuKvStore } from "./kvStore"
 import { hostL1Client, hostNodeClient } from "./network"
+import { HostCrsProver } from "./prover"
 import { announceSelfSipa } from "./selfSipa"
 import type { ZkMoneySponsorship } from "./sponsorship"
 import {
@@ -96,7 +98,10 @@ export interface ZkMoneyPluginParams {
    * else a fee payment method such as `sponsoredFpcSponsorship()` on testnet.
    */
   sponsorship: ZkMoneySponsorship
-  /** bb.js options for the PXE's prover. */
+  /**
+   * The PXE's prover, or bb.js options for the default one, which loads bb.js's reference string
+   * through `host.network.fetch`.
+   */
   prover?: PXECreationOptions["proverOrOptions"]
   /** Off only where the node takes unproven txs (a sandbox). */
   proverEnabled?: boolean
@@ -242,10 +247,15 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
     const bridges = new Map(
       deployment.bridges.map(({ tuple }) => [tuple.l2Token.toLowerCase(), tuple]),
     )
+    const simulator = new WASMSimulator()
+    const prover =
+      params.prover && "createChonkProof" in params.prover
+        ? params.prover
+        : new HostCrsProver(simulator, fetchImpl, params.prover)
     const wallet = await ObsidionWallet.create(
       deferring.node,
       { proverEnabled: params.proverEnabled ?? true, l1ChainId },
-      { store, loggers: {}, ...(params.prover ? { proverOrOptions: params.prover } : {}) },
+      { store, loggers: {}, simulator, proverOrOptions: prover },
       {
         contractService: (node, pxe) =>
           new ContractService(artifactMemo(), node, pxe, network, {
@@ -499,6 +509,7 @@ export const createZkMoneyPlugin: CreatePluginFn<ZkMoneyInstance, ZkMoneyPluginP
         (await planBridgeOut(
           {
             wallet: s.wallet,
+            network: host.network,
             l1: s.l1,
             across: s.across!,
             deployment: s.deployment,

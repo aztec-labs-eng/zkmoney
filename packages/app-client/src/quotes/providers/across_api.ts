@@ -7,6 +7,8 @@ export const ACROSS_API_URL = 'https://app.across.to/api';
 
 export type AcrossApiOptions = {
   baseUrl?: string;
+  /** Sends each request. Defaults to the global `fetch`. */
+  fetch?: typeof fetch;
 };
 
 export async function fetchAcrossSuggestedFees(
@@ -49,7 +51,7 @@ export async function fetchAcrossSuggestedFees(
 const ROUTE_NOT_ENABLED = 'ROUTE_NOT_ENABLED';
 
 export function acrossFetch(path: string, options: AcrossApiOptions): Promise<Response> {
-  return fetchWithTimeout(`${options.baseUrl ?? ACROSS_API_URL}${path}`);
+  return fetchWithTimeout(`${options.baseUrl ?? ACROSS_API_URL}${path}`, {}, undefined, options.fetch);
 }
 
 /** `undefined` on an `unsupported` Across code. */

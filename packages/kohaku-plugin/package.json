@@ -17,12 +17,15 @@
     "demo": "vite --config demo/vite.config.ts"
   },
   "dependencies": {
+    "@aztec-foundation/bb.js": "v6.0.0",
     "@aztec-labs/accounts": "v6.0.0",
     "@aztec-labs/aztec.js": "v6.0.0",
+    "@aztec-labs/bb-prover": "v6.0.0",
     "@aztec-labs/foundation": "v6.0.0",
     "@aztec-labs/kv-store": "v6.0.0",
     "@aztec-labs/noir-contracts.js": "v6.0.0",
     "@aztec-labs/pxe": "v6.0.0",
+    "@aztec-labs/simulator": "v6.0.0",
     "@aztec-labs/stdlib": "v6.0.0",
     "@kohaku-eth/plugins": "0.0.1-alpha.20",
     "@kohaku-eth/provider": "0.1.0-alpha.14",

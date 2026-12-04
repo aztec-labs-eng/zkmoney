@@ -21,15 +21,16 @@ plugin: shield to its own deposit address, the relayer's sweep, balance, a priva
 unshield to L1. A browser page that hosts the plugin ran the same flow, with the prover's threads.
 Balance also runs on mainnet through only what the host hands the plugin, and both cross-chain
 routes price there. Since aztec-labs-eng/oxide#1702, the TEE co-signer's requests go through the
-host's `fetch` too. One network gap is left: bb.js downloads its proving key (CRS) with the global
-`fetch`. The plugin keeps the PXE's contract artifacts in memory, so the host's storage holds about
-100 to 160 K characters per account. One cost needs a decision before this ships: the prover
-downloads about 20 MB of CRS plus up to 30 MB (gzip) of circuits and artifacts on demand.
+host's `fetch` too, and so do bb.js's proving key (CRS) and Across's fee quote: in the browser run,
+no request went around the host. The plugin keeps the PXE's contract artifacts in memory, so the
+host's storage holds about 100 to 160 K characters per account. One cost needs a decision before
+this ships: the prover downloads about 20 MB of CRS plus up to 30 MB (gzip) of circuits and
+artifacts on demand.
 
 | Question   | Answer                                                                                 | Evidence                                                                          |
 | ---------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | 1. Storage | **Go**; the plugin keeps contract artifacts out of the store                           | Live mainnet, testnet and browser runs, `test/kvStore.test.ts`                    |
-| 2. Network | **Go**; bb.js's CRS download is the one request that goes around the host              | Live runs with a global-fetch trap, static audit                                  |
+| 2. Network | **Go**; every request goes through the host                                            | Live runs with a global-fetch trap, static audit                                  |
 | 3. Keys    | **Go with passkeys or keystore keys**; both are built                                  | Contract source, live testnet run, `test/passkey.test.ts`, `test/account.test.ts` |
 | 4. Size    | 0.67 MB gzip with the plugin; up to 36 MB gzip on demand; 20 MB CRS on the first proof | `pnpm measure:bundle`                                                             |
 
@@ -115,7 +116,9 @@ The recipient, the Node run's account, found the note in its own PXE with no sen
 balance went from 2.75 to 3.25 TST. The page's counters caught 2 requests to the TEE fleet and 3 to
 `crs.aztec-cdn.foundation` (bb.js's proving key) around the host, and none other. After the
 `vendor/oxide` bump to oxide#1702, a run of the same flow sent the 4 TEE requests of its transfer
-and unshield through `host.network.fetch`, and only the 3 CRS requests went around the host.
+and unshield through `host.network.fetch`, and only the 3 CRS requests went around the host. Since
+the plugin's prover loads the CRS through `host.network.fetch` (see [Network](#2-network)), a run of
+the same flow sent all of them through the host, and none went around it.
 
 The prover is multi-threaded in the page: with `crossOriginIsolated` true, a private send ran up to
 32 workers, bb.js's thread pool. The page needs `Cross-Origin-Opener-Policy: same-origin` and
@@ -131,8 +134,9 @@ proves on one thread. The plugin cannot set them, so a host must.
 | Shield 50 USDC from Base             | 49.91 USDC lands on the deposit address, which swaps it into DAI; Across's fee 0.086 USDC; fill in about 8 s. Two calls on Base: the USDC approval, then the Across deposit |
 | Unshield 100 DAI to USDC on Arbitrum | At least 98.59 USDC lands; executor fee 0.1 DAI, the escrow relayer's tip 0.19 DAI, Across's fee 0.022 USDC                                                                 |
 
-The bridge-in quote goes through the host's fetch. The bridge-out's Across fee request goes around
-it, twice, through `@obsidion/app-client`'s global `fetch`.
+Both quotes go through the host's fetch: the bridge-in's, and the bridge-out's three Across fee
+requests, which `@obsidion/app-client` sends through the `fetch` in `AcrossApiOptions`. The run's
+global-fetch trap caught none.
 
 Not run live: anything on the ClaimFPC path (a shield to a registered name, a ClaimFPC-paid
 announcement or unshield), because the spike registers no name; and a cross-chain shield or unshield
@@ -203,21 +207,24 @@ What to fix:
 
 Routed through `host.network.fetch` and covered by the live trap: the config profile, the Oxide
 manifest, contract artifacts (`ContractService.fetchFunction`), the Aztec node's JSON-RPC and the
-Oxide TEE co-signer (`loadTeeSigner` gives the host's `fetch` to `FleetSigner`, since oxide#1702).
-foundation's `defaultFetch` calls the global `fetch` with no way to swap it, so the plugin passes
-its own `JsonRpcFetch` to `createAztecNodeClient`, a public option. L1 reads go through
-`host.provider` with viem's `custom` transport. The SIPA resolver's CCIP gateway goes through viem's
-`ccipRead.request` over the host's fetch. That path is unit-tested; the live probe used a name
-nobody holds, so the resolver refused it on L1 before the gateway.
+Oxide TEE co-signer (`loadTeeSigner` gives the host's `fetch` to `FleetSigner`, since oxide#1702),
+Across's fee quotes, and bb.js's CRS. bb.js downloads the CRS with the global `fetch` on the first
+proof and caches it in IndexedDB, so the plugin's prover (`HostCrsProver`) starts bb.js's singleton
+itself before its first proof: with `skipSrsInit`, then `srsInitSrs` and `srsInitGrumpkinSrs` with
+the points it fetched through the host. The PXE's prover then finds the singleton and does not
+download again. The CRS is not cached, so the host's HTTP cache decides whether a later session
+downloads it again. foundation's `defaultFetch` calls the global `fetch` with no way to swap it, so
+the plugin passes its own `JsonRpcFetch` to `createAztecNodeClient`, a public option. L1 reads go
+through `host.provider` with viem's `custom` transport. The SIPA resolver's CCIP gateway goes
+through viem's `ccipRead.request` over the host's fetch. That path is unit-tested; the live probe
+used a name nobody holds, so the resolver refused it on L1 before the gateway.
 
 Not routable today. These are from a static audit; the live run did not prove anything:
 
-| Path                                                                                           | Transport                                         | Fix                                                                                                                            |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| bb.js WASM                                                                                     | global `fetch` of a `data:` URL, or of `wasmPath` | bb.js: take the WASM as bytes or a `WebAssembly.Module`                                                                        |
-| bb.js CRS (`crs.aztec-cdn.foundation`), cached in IndexedDB through `idb-keyval`               | global `fetch`; storage outside the host          | bb.js: take CRS bytes or a `fetch`. Workaround: `skipSrsInit`, then load the points with `srsInitSrs` and `srsInitGrumpkinSrs` |
-| ACVM and noirc_abi WASM                                                                        | global `fetch` of an asset URL                    | Workaround: initialize both with bytes first                                                                                   |
-| Bridge-out's Across fees: `quoteAcrossBridgeOnWithdraw` → `@obsidion/app-client` `acrossFetch` | global `fetch`, no option                         | `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`, passed through the sdk's quote                                        |
+| Path                    | Transport                                         | Fix                                                     |
+| ----------------------- | ------------------------------------------------- | ------------------------------------------------------- |
+| bb.js WASM              | global `fetch` of a `data:` URL, or of `wasmPath` | bb.js: take the WASM as bytes or a `WebAssembly.Module` |
+| ACVM and noirc_abi WASM | global `fetch` of an asset URL                    | Workaround: initialize both with bytes first            |
 
 ## 3. Keys
 
@@ -370,8 +377,8 @@ Aztec:
 3. PXE: keep contract artifacts out of the per-wallet store, or take an artifact source the host
    keeps elsewhere, and do not store an artifact again when it is already stored. The plugin keeps
    them in a memory-only container today, which depends on the PXE's container name.
-4. bb.js: take the CRS as bytes or through a `fetch`, and keep its cache in host storage; take the
-   WASM as bytes or a module.
+4. bb.js: take the CRS as bytes or through a `fetch`, and the WASM as bytes or a module. The plugin
+   loads the CRS through the host today by starting bb.js's singleton before the PXE's prover does.
 5. `@aztec-labs/foundation`: a `fetch` in `JsonRpcFetchConfig`, so the plugin's `JsonRpcFetch` goes
    away.
 6. `@aztec-labs/kv-store`: export the interface conformance suites, so a third-party store tests
@@ -396,7 +403,8 @@ zk.money (our packages):
 13. front-core: the bridge-out plan (`planBridgeLeg`, `quoteBridgeOut`) and the Across feature's
     bridge-in provider, which live in wallet-features, so a front without React composes neither
     itself.
-14. `@obsidion/app-client`: a `fetch` in `AcrossApiOptions`.
+14. Done: `@obsidion/app-client` takes a `fetch` in `AcrossApiOptions`, and the sdk's bridge-out
+    quote passes it on.
 
 Kohaku:
 
