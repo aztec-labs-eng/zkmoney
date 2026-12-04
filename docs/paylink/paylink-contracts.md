@@ -244,8 +244,8 @@ fn claim_to_l1(..., executor: EthAddress, user_payload_hash: Field, prover_tip: 
 - **Who pays.** Any subscriber's ClaimFPC batch may carry `claim_to_l1` like any other call, and a
   link its creator gifted a voucher to pays for itself: the escrow spends its own single-use note on
   the FPC's `voucher` rail, as the batch's `user`, with no account call in the batch
-  (`exitPaylinkWithVoucher`; see
-  [Fee sponsorship §1.10](../fees/fpc.md#110-vouchers-a-subscription-minted-by-a-gift)).
+  (`exitPaylinkWithVoucher`; the rail is `CLAIM_FPC_RAILS` in
+  `packages/tooling/l2-contracts-deployer/src/claimFpcConfig.ts`).
 - **Same nullifier.** An L1 claim consumes the escrow nullifier from §3, so any later `claim`,
   `claim_to_l1`, or refund fails, and `isPaylinkClaimed` reports it the same way.
 - **The payout is a caller parameter.** The escrow commits to whatever `executor`, `user_payload_hash` and `prover_tip` the party producing the call (the bearer, or the proof holder) supplies, and enforces no floor or ceiling; the token asserts `prover_tip <= amount`. Wallet callers burn to the deployment's `StablecoinWithdrawalExecutor` with its DAI payload to the recipient at `WITHDRAW_RELAYER_TIP` (sdk `planPayout`, `paylinkL1ClaimArgs`), and a swap or bridge route to its escrow through the `PlainWithdrawalExecutor`. At release the portal keeps the prover tip and hands the rest to the executor, which pays the relayer tip to the releasing relayer and the remainder to the recipient.

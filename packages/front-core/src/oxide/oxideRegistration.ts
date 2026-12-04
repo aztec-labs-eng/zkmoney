@@ -1,6 +1,6 @@
 import type { Pace } from "@obsidion/core/cadence"
 /**
- * Deposit-gated name registration (registration-fee.md: registration by deposit). The name is
+ * Deposit-gated name registration. The name is
  * registered by funding a registration SIPA whose address commits to the record and the owner's
  * consent; a relayer sweeps the deposit, and the RegistrationSIPA deploys the owner's 4337 account,
  * registers the name through the RegistrationController, installs the owner's passkey (r1) key, pays
@@ -131,7 +131,7 @@ export type RegistrationL1Reads = Pick<
   | "readAuthKeys"
 >
 
-/** The claim-server routes the flow drives — just the NameClaim signer now (registration-fee.md §Removed). */
+/** The claim-server routes the flow drives — just the NameClaim signer. */
 export type OxideAccountServiceRoutes = Pick<AccountServiceClient, "signDomain">
 
 /** Resolved registration environment (from the OxideEnvTuple + the resolved factory/resolver). */
@@ -193,7 +193,7 @@ export interface RegistrationDerivation {
 }
 
 /**
- * Self-initiated intent tracking (sipa-intents.md §Wallet): a registration deposit cannot be
+ * Self-initiated intent tracking: a registration deposit cannot be
  * identified from its discovery event (the event carries no intent type), so the wallet records the
  * claim inputs itself — the SIPA rail's known-address scan then reads the sweep and claims. Seeded
  * wherever the derivation is in hand; idempotent by address.

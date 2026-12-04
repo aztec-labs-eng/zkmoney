@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createFeedbackRouter } from "../../src/routes/feedback.js"
+import { createFeedbackRouter, emailSubject, type Feedback } from "../../src/routes/feedback.js"
 import type { Mailer } from "../../src/mailgun.js"
 
 // Route-level coverage without Mailgun: a stub mailer captures the outgoing email.
@@ -47,6 +47,8 @@ const post = (body: unknown, path = "/feedback") =>
     body: JSON.stringify(body),
   })
 
+const submissionIdOf = (subject: string) => /#([0-9a-f]{8})/.exec(subject)?.[1]
+
 describe("POST /feedback", () => {
   it("relays feedback with rating and text as an email", async () => {
     const res = await post({
@@ -60,12 +62,13 @@ describe("POST /feedback", () => {
     expect(res.status).toBe(204)
     expect(send).toHaveBeenCalledOnce()
     const [subject, text] = send.mock.calls[0]
-    expect(subject).toBe("[zk.money] Feedback — good")
+    expect(subject).toMatch(/^\[zk\.money\] Feedback — good #[0-9a-f]{8} — Love the paylinks$/)
     expect(text).toContain("Rating: good")
     expect(text).toContain("Message:\nLove the paylinks")
     expect(text).toContain("Platform: web")
     expect(text).toContain("App version: 1.2.3")
     expect(text).toContain("Report id: r1")
+    expect(text).toContain(`Submission id: ${submissionIdOf(subject)}`)
     expect(text).toContain("User agent: test-agent/1.0")
   })
 
@@ -73,7 +76,7 @@ describe("POST /feedback", () => {
     const res = await post({ kind: "feedback", rating: "bad" })
     expect(res.status).toBe(204)
     const [subject, text] = send.mock.calls[0]
-    expect(subject).toBe("[zk.money] Feedback — bad")
+    expect(subject).toMatch(/^\[zk\.money\] Feedback — bad #[0-9a-f]{8}$/)
     expect(text).not.toContain("Message:")
   })
 
@@ -81,7 +84,7 @@ describe("POST /feedback", () => {
     const res = await post({ kind: "bug", text: "Balance not updating" })
     expect(res.status).toBe(204)
     const [subject, text] = send.mock.calls[0]
-    expect(subject).toBe("[zk.money] Bug report")
+    expect(subject).toMatch(/^\[zk\.money\] Bug report #[0-9a-f]{8} — Balance not updating$/)
     expect(text).toContain("Message:\nBalance not updating")
     expect(text).not.toContain("Bug report id:")
   })
@@ -104,6 +107,14 @@ describe("POST /feedback", () => {
       expect(res.status).toBe(400)
     }
     expect(send).not.toHaveBeenCalled()
+  })
+
+  it("gives every submission its own subject", async () => {
+    const body = { kind: "bug", text: "Balance not updating", session_id: "same-browser" }
+    expect((await post(body)).status).toBe(204)
+    expect((await post(body)).status).toBe(204)
+    const [[first], [second]] = send.mock.calls
+    expect(first).not.toBe(second)
   })
 
   it("rejects an empty submission and does not send", async () => {
@@ -135,5 +146,47 @@ describe("POST /feedback", () => {
     const res = await post({ kind: "bug", text: "broken" }, "/feedback-off")
     expect(res.status).toBe(503)
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe("emailSubject", () => {
+  const cases: [string, Feedback, string][] = [
+    [
+      "cuts long text to its first 60 characters and adds an ellipsis",
+      { kind: "bug", text: "a".repeat(100) },
+      `[zk.money] Bug report #0a1b2c3d — ${"a".repeat(60)}…`,
+    ],
+    [
+      "keeps text that fits whole",
+      { kind: "bug", text: "a".repeat(60) },
+      `[zk.money] Bug report #0a1b2c3d — ${"a".repeat(60)}`,
+    ],
+    [
+      "cuts at a code point, never inside an emoji's surrogate pair",
+      { kind: "bug", text: "😀".repeat(70) },
+      `[zk.money] Bug report #0a1b2c3d — ${"😀".repeat(60)}…`,
+    ],
+    [
+      "collapses the text to one line without CR, LF or control characters",
+      {
+        kind: "bug",
+        text: "  Deposit stuck\r\nBcc: x@example.com\n\n\tafter\u0000refresh\u0007\u001b[0m \u202edone  ",
+      },
+      "[zk.money] Bug report #0a1b2c3d — Deposit stuck Bcc: x@example.com after refresh [0m done",
+    ],
+    [
+      "leaves the snippet out of rating feedback whose text is only whitespace",
+      { kind: "feedback", rating: "bad", text: " \n\t " },
+      "[zk.money] Feedback — bad #0a1b2c3d",
+    ],
+    [
+      "adds the snippet to feedback with text",
+      { kind: "feedback", text: "Love the paylinks" },
+      "[zk.money] Feedback #0a1b2c3d — Love the paylinks",
+    ],
+  ]
+
+  it.each(cases)("%s", (_, feedback, subject) => {
+    expect(emailSubject(feedback, "0a1b2c3d")).toBe(subject)
   })
 })
