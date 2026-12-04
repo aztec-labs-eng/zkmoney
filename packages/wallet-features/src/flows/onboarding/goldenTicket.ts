@@ -6,6 +6,7 @@
 import { EthAddress } from "@aztec-labs/aztec.js/addresses"
 import type { Fr } from "@aztec-labs/aztec.js/fields"
 import type { Hex } from "viem"
+import { diagnosticText, WalletError } from "@obsidion/core/errors"
 import type { RegistrationSchedule } from "@obsidion/core/types"
 import {
   type ContractService,
@@ -173,7 +174,9 @@ export async function redeemGoldenTicketForLink(args: {
     return { status: "cannot_cover", amount }
   args.onProving?.()
   try {
-    const { proof } = await prepared.prover.prove(ticket.inputs)
+    const { proof } = await prepared.prover.prove(ticket.inputs).catch((err: unknown) => {
+      throw ticketUnproven(err)
+    })
     await settled
     const { status } = await args.accountService.redeemGoldenTicket({
       proof: `0x${Buffer.from(proof).toString("hex")}`,
@@ -192,6 +195,28 @@ export async function redeemGoldenTicketForLink(args: {
       void bestEffort("unknown", rememberTicketSpent(args.device, args.fragment))
     throw err
   }
+}
+
+/** The golden ticket circuit's asserts that the claim's words name. */
+const TICKET_ASSERTS = [
+  "escrow class is not a paylink",
+  "paylink note is not under the root",
+  "paylink amount below threshold",
+  "paylink token mismatch",
+] as const
+
+/**
+ * The circuit's refusal of a proof, under a code whose `data.assert` names the assert, or "unnamed"
+ * for one the claim has no words for. The prover says which only in its text. Any other failure
+ * stands as it was.
+ */
+function ticketUnproven(err: unknown): unknown {
+  const text = diagnosticText(err)
+  const assert =
+    TICKET_ASSERTS.find((name) => text.includes(name)) ??
+    (/^Assertion failed\b/.test(text) ? "unnamed" : undefined)
+  if (assert === undefined) return err
+  return new WalletError("registration.ticketUnproven", undefined, { cause: err, data: { assert } })
 }
 
 const ticketsPaused = (err: unknown): boolean => {

@@ -1,4 +1,4 @@
-import { WalletError, type PasskeyRefusalCode } from "@obsidion/core/errors"
+import { WalletError, diagnosticText, type PasskeyRefusalCode } from "@obsidion/core/errors"
 import type { LocalManager } from "../rules/laptopCreation.js"
 import { PROTON_PASS, WINDOWS_HELLO } from "../rules/passkeyProviders.js"
 import { MAC_FIREFOX_FLOOR, MAC_SAFARI_FLOOR } from "../browser/passkeyCapabilities.js"
@@ -271,11 +271,9 @@ const EXTENSION_SCRIPT_RE = /(?:chrome|moz|safari-web)-extension:\/\//
 /** A password manager's extension answered the request and failed with a plain `Error` of its own. */
 export function isExtensionPasskeyError(err: unknown): boolean {
   try {
-    const { name, message, stack } = err as { name?: unknown; message?: unknown; stack?: unknown }
+    const { name, stack } = err as { name?: unknown; stack?: unknown }
     if (name !== "Error" || typeof stack !== "string") return false
-    return EXTENSION_SCRIPT_RE.test(
-      typeof message === "string" ? stack.replace(message, "") : stack,
-    )
+    return EXTENSION_SCRIPT_RE.test(stack.replace(diagnosticText(err), ""))
   } catch {
     return false
   }

@@ -4,7 +4,13 @@
  * `Usage` from where it posts and what it is, and keeps its own events, props and words.
  */
 import { sha256 } from "@noble/hashes/sha2"
-import { bestEffort, bestEffortSync, scrubErrorText, WalletError } from "@obsidion/core/errors"
+import {
+  bestEffort,
+  bestEffortSync,
+  diagnosticText,
+  scrubErrorText,
+  WalletError,
+} from "@obsidion/core/errors"
 import type { DeviceStash, TelemetryProps } from "../page/page"
 import type { PaylinkLifecycleEvent } from "../paylinks/paylinkAnalytics"
 
@@ -195,7 +201,7 @@ const ERROR_TEXT_MAX = 2_048
 function reportedMessage(error: Error): string {
   if (error instanceof WalletError)
     return error.detail ? `${error.code}: ${scrubReportText(error.detail)}` : error.code
-  return scrubReportText(error.message) || scrubReportText(error.name)
+  return scrubReportText(diagnosticText(error)) || scrubReportText(error.name)
 }
 
 /**

@@ -485,6 +485,8 @@ export type ErrorCode =
   | "registration.nameConfirmed"
   | "registration.ticketBelowThreshold"
   | "registration.ticketCannotCover"
+  /** The golden ticket circuit refused the proof; `data.assert` names the assert, or `unnamed`. */
+  | "registration.ticketUnproven"
   | "registration.restartWrongWallet"
   | "registration.earnedSameAddress"
   /** A link's claim can't fund the registration: the link holds less than it burns. */
@@ -701,6 +703,8 @@ export type ErrorCode =
   | "tab.locksUnavailable"
   | "timeout"
   | "aborted"
+  /** A contract a call needs is not on-chain, or not in the PXE; `detail` names it. */
+  | "contract.missing"
   /** A broken programmer assumption; `detail` names it. */
   | "invariant"
   | "unknown"
@@ -798,7 +802,7 @@ export class WalletError extends Error {
  */
 export class TxInFlightError extends Error {
   constructor(readonly txHash: string, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause })
+    super(diagnosticText(cause), { cause })
     this.name = "TxInFlightError"
   }
 }
@@ -811,12 +815,26 @@ export function toFailure(e: unknown, fallback?: ErrorCode): Failure {
   if (e instanceof WalletError)
     return e.detail ? { code: e.code, detail: e.detail } : { code: e.code }
   const code = fallback ?? (isOutOfMemory(e) ? "browser.outOfMemory" : "unknown")
-  return { code, detail: e instanceof Error ? e.message : String(e) }
+  return { code, detail: diagnosticText(e) }
 }
 
 function isOutOfMemory(e: unknown): boolean {
   if (e instanceof AggregateError) return e.errors.length > 0 && e.errors.every(isOutOfMemory)
-  return e instanceof Error && e.message === "Out of memory"
+  return e instanceof Error && diagnosticText(e) === "Out of memory"
+}
+
+/**
+ * An error's own text, for a report, a log, or classifying a library's error at the call that threw
+ * it. Never for a screen: a screen shows its code's words. It reads `field` when that holds text
+ * (viem keeps the wrapped error's text in `details`), else the value as a string. A thrown object
+ * whose `field` getter throws reads as a string too.
+ */
+export function diagnosticText(e: unknown, field: "message" | "details" = "message"): string {
+  const text =
+    typeof e === "object" && e !== null
+      ? bestEffortSync("unknown", () => (e as Record<string, unknown>)[field], undefined)
+      : undefined
+  return typeof text === "string" ? text : String(e)
 }
 
 /** Work whose failure must not fail the caller: it is logged under `code`, never dropped silently. */

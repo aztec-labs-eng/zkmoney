@@ -17,6 +17,7 @@ import {
   ensureContractRegisteredInPXE,
 } from "@obsidion/contracts"
 
+import { WalletError } from "@obsidion/core/errors"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import type { ChainInfo } from "@aztec-labs/entrypoints/interfaces"
 import {
@@ -296,6 +297,9 @@ export async function buildAccountBatchCall(
   user: AztecAddress,
   intentHashes: Fr[],
 ): Promise<{ call: FunctionCall; classWitness: ClassWitnessInput }> {
+  const instance = await wallet.pxe.getContractInstance(user)
+  if (!instance)
+    throw new WalletError("contract.missing", "user account instance not registered in PXE")
   const accountArtifact = await contractService.getArtifactForContract(
     DEFAULT_CONTRACTS.obsidionAccountAlpha,
     user,
@@ -303,8 +307,6 @@ export async function buildAccountBatchCall(
   const methods = Contract.at(user, accountArtifact, wallet).methods
   const interaction = methods.authorize_intents!(padIntentHashes(intentHashes))
   const call = (await interaction.request()).calls[0]!
-  const instance = await wallet.pxe.getContractInstance(user)
-  if (!instance) throw new Error("user account instance not registered in PXE")
   return { call, classWitness: await contractClassWitness(instance) }
 }
 

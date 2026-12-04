@@ -3,7 +3,7 @@
 // revert, which shows as `paylink.alreadySpent`; fee and network errors fall through to generic
 // handling.
 
-import { WalletError } from "../../../engine/errors"
+import { diagnosticText, WalletError } from "../../../engine/errors"
 
 const ALREADY_SPENT_PATTERNS = [
   "existing nullifier",
@@ -15,7 +15,7 @@ const ALREADY_SPENT_PATTERNS = [
 
 /** True when `error`'s message looks like a nullifier-already-spent revert. */
 export function isPaylinkAlreadySpentRevert(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
+  const msg = diagnosticText(error ?? "").toLowerCase()
   return ALREADY_SPENT_PATTERNS.some((p) => msg.includes(p))
 }
 
@@ -33,13 +33,15 @@ const WINDOW_PATTERNS = [
  * nothing was spent.
  */
 export function isPaylinkWindowRevert(error: unknown): boolean {
+  if (isPaylinkWindowNotOpenRevert(error)) return true
   if (error instanceof WalletError && error.code === "paylink.windowClosed") return true
-  const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
+  const msg = diagnosticText(error ?? "").toLowerCase()
   return WINDOW_PATTERNS.some((p) => msg.includes(p))
 }
 
 /** The window revert that waiting fixes: the window has not opened yet. */
 export function isPaylinkWindowNotOpenRevert(error: unknown): boolean {
-  const msg = (error instanceof Error ? error.message : String(error ?? "")).toLowerCase()
+  if (error instanceof WalletError && error.code === "paylink.windowNotOpen") return true
+  const msg = diagnosticText(error ?? "").toLowerCase()
   return msg.includes(WINDOW_PATTERNS[0])
 }

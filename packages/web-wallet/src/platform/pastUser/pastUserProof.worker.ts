@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, diagnosticText } from "@obsidion/core/errors"
 import { bytesToHex, type Hex } from "viem"
 import type { IosSettings } from "../barretenberg"
 import { initNoirWasm, proveNoirCircuit, type NoirCircuit } from "../noirProver"
@@ -69,7 +69,7 @@ self.onmessage = async ({ data }: MessageEvent<PastUserProofRequest>) => {
     self.postMessage({
       ok: false,
       notPastUser: err instanceof WalletError && err.code === "pastUser.notListed",
-      error: err instanceof Error ? err.message : String(err),
+      error: diagnosticText(err),
     } satisfies PastUserProofReply)
   }
 }

@@ -1,5 +1,7 @@
+import { AztecAddress } from "@aztec-labs/aztec.js/addresses"
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { envelopeUnopened } from "@obsidion/front-core/headless"
+import { buildAccountBatchCall, ensureContractRegisteredInPXE } from "@obsidion/sdk"
 import { describe, expect, it, vi } from "vitest"
 import { errorCatalog } from "../src/errorCatalog"
 import { actionFailed, failureCode } from "../src/failureCode"
@@ -16,8 +18,8 @@ describe("failureCode", () => {
     expect(failureCode(new Error("@alice-bob.zk.money exploded at 0xbeef"))).toBe("unknown")
   })
 
-  it("accepts non-Error throws", () => {
-    expect(failureCode("Contract not found on-chain at 0xbeef")).toBe("contract_missing")
+  it("counts a non-Error throw as unknown, whatever its text", () => {
+    expect(failureCode("Contract not found on-chain at 0xbeef")).toBe("unknown")
   })
 
   it("labels a code by its catalog entry", () => {
@@ -45,9 +47,34 @@ describe("failureCode", () => {
     expect(failureCode(new WalletError(code))).toBeNull()
   })
 
-  it("keeps an outside contract miss's label when a code carries its text", () => {
-    const err = new WalletError("move.routeUnread", "user account instance not registered in PXE")
-    expect(failureCode(err)).toBe("contract_missing")
+  it("counts a contract the node or the PXE lacks as contract_missing, wrapped or not", async () => {
+    const address = AztecAddress.fromNumberUnsafe(0x11)
+    const misses = await Promise.all(
+      [
+        ensureContractRegisteredInPXE(
+          {} as never,
+          { getContract: async () => undefined },
+          address,
+          () => Promise.reject(new Error("no artifact read")),
+        ),
+        buildAccountBatchCall(
+          { pxe: { getContractInstance: async () => undefined } } as never,
+          {} as never,
+          address,
+          [],
+        ),
+      ].map((miss) =>
+        miss.then(
+          () => undefined,
+          (e: unknown) => e,
+        ),
+      ),
+    )
+    for (const miss of misses) {
+      expect(failureCode(miss)).toBe("contract_missing")
+      const wrapped = new WalletError("move.routeUnread", undefined, { cause: miss })
+      expect(failureCode(wrapped)).toBe("contract_missing")
+    }
   })
 
   it("counts the node's gas-limit refusal as unknown, not as a deposit below the minimum", () => {

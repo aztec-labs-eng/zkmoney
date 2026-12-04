@@ -6,7 +6,7 @@ import { browserHost } from "../../../src/app/browserHost"
 import { currentSession } from "../../../src/session/currentSession"
 import { testAnalytics } from "../../support/analytics"
 
-const { claimErrorMessage } = onboardingErrors({
+const { claimErrorMessage, passkeyErrorMessage } = onboardingErrors({
   ...browserHost(currentSession(), testAnalytics(), testErrors().report),
   now: () => Date.now(),
 })
@@ -17,6 +17,14 @@ const refusal = (status: number, body: { error?: string; reason?: string }, deta
   new WalletError("accountService.refused", detail, { data: { status: String(status), ...body } })
 
 const conflict = refusal(409, { error: SERVER_MESSAGE, reason: "claim_conflict" })
+
+describe("passkeyErrorMessage", () => {
+  it("offers the retry without the text of an error whose code has no words", () => {
+    expect(passkeyErrorMessage(new Error("NetworkError when attempting to fetch resource."))).toBe(
+      "Couldn't create your passkey. Try again.",
+    )
+  })
+})
 
 describe("claimErrorMessage", () => {
   it("a retryable witness failure says the payment is not visible yet, and invites a retry", () => {
@@ -88,45 +96,44 @@ describe("claimErrorMessage", () => {
     )
   })
 
-  it("keeps the retry lead for every other failure", () => {
-    expect(claimErrorMessage(new Error("boom"))).toBe("Couldn't claim your tag. boom. Try again.")
+  it("keeps the retry lead for every other failure, and never shows the error's own text", () => {
+    expect(claimErrorMessage(new Error("boom"))).toBe("Couldn't claim your tag. Try again.")
     const inflight = refusal(409, { reason: "claim_inflight" }, "in flight")
-    expect(claimErrorMessage(inflight, { until: 1 })).toBe(
-      "Couldn't claim your tag. in flight. Try again.",
-    )
+    expect(claimErrorMessage(inflight, { until: 1 })).toBe("Couldn't claim your tag. Try again.")
   })
 
   it("does not call a paylink shortfall a failed tag claim", () => {
-    expect(claimErrorMessage(new Error("this payment cannot cover the account deposit"))).toBe(
+    expect(claimErrorMessage(new WalletError("registration.ticketCannotCover"))).toBe(
       "Couldn't finish signup with this payment. this payment cannot cover the account deposit. Try again.",
     )
-    expect(
-      claimErrorMessage(
-        new Error(
-          "this payment's ticket did not waive the tag price, so the deposit is still the paid schedule",
-        ),
-      ),
-    ).toMatch(/^Couldn't finish signup with this payment\./)
+    for (const code of [
+      "registration.ticketRefused",
+      "registration.ticketBelowThreshold",
+      "registration.fundingUncovered",
+    ] as const)
+      expect(claimErrorMessage(new WalletError(code))).toMatch(
+        /^Couldn't finish signup with this payment\./,
+      )
   })
 
   it("says what a golden ticket circuit refusal means, never the bare assert", () => {
-    expect(claimErrorMessage(new Error("escrow class is not a paylink"))).toBe(
+    const unproven = (assert: string) =>
+      new WalletError("registration.ticketUnproven", undefined, { data: { assert } })
+    expect(claimErrorMessage(unproven("escrow class is not a paylink"))).toBe(
       "Couldn't finish signup with this payment. Its link was made with another version of the app.",
     )
-    expect(claimErrorMessage(new Error("paylink amount below threshold"))).toMatch(
+    expect(claimErrorMessage(unproven("paylink amount below threshold"))).toMatch(
       /^Couldn't finish signup with this payment\. It's below the amount/,
     )
     // Not a sync delay: retrying proves the same leaf.
-    const notUnderRoot = claimErrorMessage(new Error("paylink note is not under the root"))
+    const notUnderRoot = claimErrorMessage(unproven("paylink note is not under the root"))
     expect(notUnderRoot).toBe(
       "Couldn't finish signup with this payment. Its link can't be proven to waive the tag price.",
     )
     expect(notUnderRoot).not.toMatch(/try again/i)
-    for (const raw of ["Assertion failed", "Assertion failed: some other check"]) {
-      const message = claimErrorMessage(new Error(raw))
-      expect(message).not.toContain("Assertion failed")
-      expect(message).toBe("Couldn't claim your tag. Your payment couldn't be proven. Try again.")
-    }
+    expect(claimErrorMessage(unproven("unnamed"))).toBe(
+      "Couldn't claim your tag. Your payment couldn't be proven. Try again.",
+    )
   })
 
   it("says what the service's class-pair refusals mean, never the raw code", () => {

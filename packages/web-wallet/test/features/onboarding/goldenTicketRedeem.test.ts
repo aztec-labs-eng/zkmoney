@@ -123,6 +123,22 @@ describe("redeemGoldenTicketForLink", () => {
     expect(knownSpent()).toBe(false)
   })
 
+  it("names the circuit assert a failed proof stopped on, and passes any other failure on", async () => {
+    for (const [text, assert] of [
+      ["Circuit execution failed: paylink token mismatch", "paylink token mismatch"],
+      ["Assertion failed: 'note.amount >= threshold'", "unnamed"],
+    ]) {
+      h.prove.mockRejectedValueOnce(new Error(text))
+      await expect(redeem()).rejects.toMatchObject({
+        code: "registration.ticketUnproven",
+        data: { assert },
+      })
+    }
+    const crashed = new Error("the proving worker crashed")
+    h.prove.mockRejectedValueOnce(crashed)
+    await expect(redeem()).rejects.toBe(crashed)
+  })
+
   it("remembers a ticket the service refused as spent, and still surfaces the refusal", async () => {
     h.redeem.mockRejectedValueOnce(refused(409, "ticket_spent"))
     await expect(redeem()).rejects.toThrow("ticket_spent")

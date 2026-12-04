@@ -1,4 +1,4 @@
-import { bestEffort } from "@obsidion/core/errors"
+import { bestEffort, diagnosticText } from "@obsidion/core/errors"
 import { ProvingStage } from "@obsidion/core/types"
 import { TxHash, TxStatus } from "@aztec-labs/stdlib/tx"
 import type { AztecNode } from "@aztec-labs/stdlib/interfaces/client"
@@ -18,7 +18,7 @@ export function isFailedSubmission(
 export function conflictingPendingTx(err: unknown): Hex | undefined {
   for (let e: unknown = err; e !== undefined; e = e instanceof Error ? e.cause : undefined) {
     const hash = /Nullifier conflict with existing tx (0x[0-9a-fA-F]{64})/.exec(
-      e instanceof Error ? e.message : String(e),
+      diagnosticText(e),
     )?.[1]
     if (hash) return hash.toLowerCase() as Hex
   }

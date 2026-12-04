@@ -19,6 +19,7 @@ import {
   refusalFor as sharedRefusalFor,
 } from "@obsidion/passkey-web"
 import { PrimaryGradientButton } from "@obsidion/web-ds"
+import { diagnosticText } from "@obsidion/core/errors"
 import { phoneInReach } from "@obsidion/wallet-features/flows/identity/ceremonyGate"
 import { codeCopy } from "@obsidion/wallet-features/errorCatalog"
 import copy from "@obsidion/wallet-features/identity/PasskeyRefusal/PasskeyRefusal.copy"
@@ -175,8 +176,8 @@ export function promptCauses(posture: DevicePosture): PromptCause[] {
  */
 function reportableCause(error: RouteRefusal): Error {
   if (error.cause instanceof Error) return error.cause
-  const { name, message, stack } = (error.cause ?? {}) as Record<string, unknown>
-  const reported = new Error(typeof message === "string" ? message : cardKey(error))
+  const { name, stack } = (error.cause ?? {}) as Record<string, unknown>
+  const reported = new Error(diagnosticText(error.cause ?? cardKey(error)))
   reported.name = typeof name === "string" ? name : cardKey(error)
   if (typeof stack === "string") reported.stack = stack
   return reported

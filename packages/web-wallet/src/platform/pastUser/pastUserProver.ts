@@ -2,7 +2,7 @@ import type { Hex } from "viem"
 import type { Config } from "wagmi"
 import { signMessage } from "wagmi/actions"
 import { ELIGIBILITY_SIGN_MESSAGE } from "@obsidion/core/constants"
-import { WalletError } from "@obsidion/core/errors"
+import { WalletError, diagnosticText } from "@obsidion/core/errors"
 import { zeroAddress } from "viem"
 import type { PageIdentityConfig } from "@obsidion/front-core"
 import { iosSettings } from "../barretenberg"
@@ -39,8 +39,10 @@ function inWorker(req: PastUserProofRequest): Promise<PastUserProofReply & { ok:
       }
     }
     worker.onerror = (event) => {
-      console.error("[past-user] worker error", event.message, event.filename, event.lineno, event)
-      reject(new WalletError("unknown", event.message || "The proving worker did not load."))
+      // A worker script that fails to download fires a plain Event, with no text.
+      const text = event instanceof ErrorEvent ? diagnosticText(event) : ""
+      console.error("[past-user] worker error", text, event.filename, event.lineno, event)
+      reject(new WalletError("unknown", text || "The proving worker did not load."))
     }
     worker.postMessage(req)
   }).finally(() => worker.terminate())

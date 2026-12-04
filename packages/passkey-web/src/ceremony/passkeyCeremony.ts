@@ -5,7 +5,7 @@
  * fake and Playwright exercises the real one.
  */
 
-import { WalletError, bestEffort, bestEffortSync } from "@obsidion/core/errors"
+import { WalletError, bestEffort, bestEffortSync, diagnosticText } from "@obsidion/core/errors"
 import type { BackupKeyCreation } from "@obsidion/core/types"
 import { markPasskeyWritten, relatedOrigin } from "../refusals/passkeyErrors.js"
 import type { PasskeyExtension } from "../telemetry/passkeyTelemetryVocabulary.js"
@@ -327,14 +327,11 @@ const EVICTED = Symbol.for("zkMoney.passkeyEvicted")
 const BITWARDEN_RP_REFUSAL_MESSAGE = "'rp.id' cannot be used with the current origin"
 const BITWARDEN_NOT_ALLOWED_MESSAGE = "The operation either timed out or was not allowed."
 
-/** A thrown value's `name` and `message`, each only when it is a string. */
-function describeError(error: unknown): { name?: string; message?: string } {
+/** A thrown value's `name`, when it is a string, and its text; an extension's error may throw on either. */
+function describeError(error: unknown): { name?: string; text?: string } {
   try {
-    const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown }
-    return {
-      name: typeof name === "string" ? name : undefined,
-      message: typeof message === "string" ? message : undefined,
-    }
+    const { name } = (error ?? {}) as { name?: unknown }
+    return { name: typeof name === "string" ? name : undefined, text: diagnosticText(error) }
   } catch {
     return {}
   }
@@ -357,8 +354,8 @@ export const isUnsupportedAlgorithmError = (error: unknown): boolean =>
   error instanceof WalletError && error.code === "passkey.unsupportedAlgorithm"
 
 function isRpRefusal(error: unknown): boolean {
-  const { name, message } = describeError(error)
-  return name === "SecurityError" || message === BITWARDEN_RP_REFUSAL_MESSAGE
+  const { name, text } = describeError(error)
+  return name === "SecurityError" || text === BITWARDEN_RP_REFUSAL_MESSAGE
 }
 
 export type CeremonyTiming = {
@@ -495,8 +492,7 @@ async function issueWithRetries<T>(
       return await request(signal)
     } catch (err) {
       // DOMException is not `instanceof Error` in every realm — match on the message.
-      if (!PENDING_REQUEST_RE.test(String((err as { message?: unknown })?.message ?? err)))
-        throw err
+      if (!PENDING_REQUEST_RE.test(diagnosticText(err))) throw err
       if (attempt >= delaysMs.length)
         throw new WalletError("passkey.tabWedged", undefined, { cause: err })
       await wait(delaysMs[attempt]!, signal)
@@ -803,12 +799,12 @@ function rpErrorFor(rpId: string, error: unknown): unknown {
   ) {
     return relatedOrigin(error, {
       iosBelowFloor: iosBelowFloor(currentUserAgentInfoSync()),
-      bitwarden: describeError(error).message === BITWARDEN_RP_REFUSAL_MESSAGE,
+      bitwarden: describeError(error).text === BITWARDEN_RP_REFUSAL_MESSAGE,
     })
   }
-  const { name, message } = describeError(error)
-  if (name === "Error" && message === BITWARDEN_NOT_ALLOWED_MESSAGE) {
-    return new DOMException(message, "NotAllowedError")
+  const { name, text } = describeError(error)
+  if (name === "Error" && text === BITWARDEN_NOT_ALLOWED_MESSAGE) {
+    return new DOMException(BITWARDEN_NOT_ALLOWED_MESSAGE, "NotAllowedError")
   }
   return error
 }

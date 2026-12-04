@@ -500,7 +500,10 @@ describe("a host-supplied profile URL", () => {
       const fetchImpl = refuse()
       await expect(
         resolveBootConfig({ env: TESTNET_ENV, fetchImpl, runtime: { configProfileUrl: url } }),
-      ).rejects.toThrow(/zk\.money Desktop is refused: .*(profiles\/<generation>|plain HTTPS)/)
+      ).rejects.toMatchObject({
+        code: "config.invalid",
+        cause: { message: expect.stringMatching(/profiles\/<generation>|plain HTTPS/) },
+      })
       expect(fetchImpl).not.toHaveBeenCalled()
     })
 

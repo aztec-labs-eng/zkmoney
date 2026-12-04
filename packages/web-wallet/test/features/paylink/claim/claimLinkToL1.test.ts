@@ -793,7 +793,7 @@ describe("a claim its link's window refuses", () => {
         },
       )
       const err = await claimSponsoredLink(deps(node), "frag").catch((e: unknown) => e)
-      expect(err).toMatchObject({ code, message: text })
+      expect(err).toMatchObject({ code, cause: { message: text } })
       expect(claimWindowRevertCode(paylinkWindowRevert(err))).toBe(code)
       const { operationId } = sends.claimSponsoredPaylink.mock.lastCall![2] as {
         operationId: string

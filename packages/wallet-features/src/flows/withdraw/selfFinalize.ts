@@ -159,7 +159,7 @@ export async function selfFinalizeWithdrawal(
     call = await deps.build(record.l2TxHash, deps.channel.target)
   } catch (err) {
     if (!(err instanceof WithdrawFinalizationError)) throw err
-    throw new WalletError(FINALIZATION_FAILURES[err.reason], err.message, { cause: err })
+    throw new WalletError(FINALIZATION_FAILURES[err.reason], undefined, { cause: err })
   }
 
   const hash = await deps.channel.sendTransaction(call.to, call.data)

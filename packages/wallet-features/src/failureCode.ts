@@ -5,8 +5,8 @@ import { errorCatalog } from "./errorCatalog"
  * Closed set of failure labels. Error text never reaches the backend: onboarding messages
  * interpolate wire names and account addresses (`Registry resolves <tag>.zk.money to 0x…`), and
  * publishing those would link a plaintext tag to its account — the pairing the on-chain design
- * avoids by storing only the tag hash. Matching reads the message; only the label is ever emitted,
- * so a message that matches nothing degrades to "unknown" rather than leaking.
+ * avoids by storing only the tag hash. A label comes from a code alone, so an error without one is
+ * "unknown".
  */
 export type FailureCode =
   | "tag_taken"
@@ -51,20 +51,22 @@ export type FailureCode =
   | "backup_envelope_failed"
   | "unknown"
 
-/** Outside text the wallet has no code for yet: a contract that is not deployed or registered. */
-const FAILURE_PATTERNS: [RegExp, FailureCode][] = [
-  [/not found on-chain|not registered in PXE/, "contract_missing"],
-]
+/** How deep a label follows an error's `cause`. */
+const CAUSE_DEPTH = 5
 
 /**
- * The label an error is counted under: a `WalletError`'s from its catalog entry, and other text by
- * pattern. null when nothing failed, so nothing is counted.
+ * The label an error is counted under: a `WalletError`'s from its catalog entry. A code counted as
+ * "unknown" takes the first failure label its causes give, so a contract miss a move wraps still
+ * counts as one. null when nothing failed, so nothing is counted.
  */
 export function failureCode(error: unknown): FailureCode | null {
   const report = error instanceof WalletError ? errorCatalog[error.code].report : "unknown"
   if (report !== "unknown") return report
-  const message = error instanceof Error ? error.message : String(error)
-  for (const [pattern, code] of FAILURE_PATTERNS) if (pattern.test(message)) return code
+  let cause = error instanceof Error ? error.cause : undefined
+  for (let depth = 0; cause instanceof Error && depth < CAUSE_DEPTH; depth++, cause = cause.cause) {
+    const label = cause instanceof WalletError ? errorCatalog[cause.code].report : "unknown"
+    if (label !== null && label !== "unknown") return label
+  }
   return "unknown"
 }
 

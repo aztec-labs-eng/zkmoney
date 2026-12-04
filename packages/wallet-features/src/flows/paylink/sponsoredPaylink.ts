@@ -1,4 +1,4 @@
-import { bestEffortSync, WalletError } from "@obsidion/core/errors"
+import { bestEffortSync, diagnosticText, WalletError } from "@obsidion/core/errors"
 import { assertPaylinkSwapSource, readPaylinkSource } from "./paylinkSource"
 import { paylinkRowUrl, paylinkShareUrl } from "../shortLinks"
 /**
@@ -302,7 +302,7 @@ export async function redeemPendingDeposits(
         () => true,
         (e: unknown) => {
           // A deposit an earlier create already redeemed is done with.
-          if (/already|dedup/i.test(e instanceof Error ? e.message : String(e))) return true
+          if (/already|dedup/i.test(diagnosticText(e))) return true
           throw e
         },
       ),
@@ -1046,9 +1046,7 @@ async function claimSponsoredLinkFlow(
     if (e instanceof TxInFlightError) throw e
     const failure = await paylinkFailure(stores, operationId, e, submission, deps.wallet.node)
     const windowCode = failure === e && claimWindowRevertCode(paylinkWindowRevert(e))
-    throw windowCode
-      ? new WalletError(windowCode, e instanceof Error ? e.message : String(e), { cause: e })
-      : failure
+    throw windowCode ? new WalletError(windowCode, undefined, { cause: e }) : failure
   } finally {
     submission.stop()
   }
@@ -1171,11 +1169,9 @@ export async function registrationSlice(
   }
   const tuple = await deps.session.page.chain.oxideTuple.read()
   const unpriced = (what: string, err: unknown) =>
-    new WalletError(
-      "registration.fundingRefused",
-      `the portal's ${what} could not be read: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err },
-    )
+    new WalletError("registration.fundingRefused", `the portal's ${what} could not be read`, {
+      cause: err,
+    })
   const proverTip = committedProverTip(terms)
   let withdrawalFee: bigint
   try {
@@ -1258,9 +1254,7 @@ async function registrationPublish(
   } catch (err) {
     throw new WalletError(
       "registration.fundingUnpublished",
-      `the registration's deposit address cannot be published yet: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
+      "the registration's deposit address cannot be published yet",
       { cause: err },
     )
   }

@@ -222,7 +222,9 @@ const STORE = "Move the records kept in {{channel}} into a persistent store on t
 const HEADER = 'Start the file with "/** Storage migration: <what it carries>. Remove when <condition>. */".'
 const MIGRATIONS = ["src/**/storageMigrations/**/*.{ts,tsx,js,mjs}"]
 const TIMER = "Move this timer or poll into a runtime task, or read the Page clock instead."
-const MESSAGE = "Keep the error's code and render its copy, instead of showing err.message."
+const ERROR_CLASS = "Throw a WalletError with a code from the closed set, instead of declaring an error class."
+const ERROR_TEXT_READ =
+  "Keep the error's code and show its words. Read an error's text only with diagnosticText, for a report, a log or classifying a library's error at the call that threw it."
 const WALL_CLOCK =
   'Take the time from the `now` in deps or an argument, not Date.now, performance.now, new Date() or Date() (docs/conventions/wallet-architecture.md, "The engine").'
 const UI_SESSION =
@@ -261,45 +263,115 @@ const isPresentational = (context) => {
 }
 const TIMERS = /^(setInterval|setTimeout|withTimeout|deadline)$/
 const POLLS = /^(every|after|wait)$/
-// Names a binding or field takes when it holds an error.
-const ERROR_NAME = /^(e|err|error|cause|exception)$/
+// Names a binding or field takes when it holds an error, the types and classes that are errors, and
+// the fields that hold an error's text: viem's errors add `details` and `shortMessage`.
+const ERROR_NAME = /^(e|err|error|cause|exception|ex)$/
 const ERROR_FIELD = /^(err|error|cause|exception)$/
-const unwrap = (node) =>
-  /^(ChainExpression|TSNonNullExpression|TSAsExpression|TSTypeAssertion)$/.test(node.type) ? unwrap(node.expression) : node
-// `x instanceof Error ? x.message : …`, `x instanceof Error && x.message` and `if (x instanceof Error)`.
-function narrowedToError(node, name) {
-  for (let child = node, at = node.parent; at; child = at, at = at.parent) {
-    const test = at.type === "LogicalExpression" ? at.left : at.test
-    const guards = at.type === "LogicalExpression" ? at.operator === "&&" && at.right === child : at.consequent === child
-    if (!guards || !/^(ConditionalExpression|IfStatement|LogicalExpression)$/.test(at.type)) continue
-    if (test?.type === "BinaryExpression" && test.operator === "instanceof" && test.left.type === "Identifier" && test.left.name === name)
+const ERROR_TYPE = /(Error|Exception)$|^ErrorEvent$/
+const ERROR_TEXT = /^(message|details|shortMessage)$/
+const WRAPPER = /^(ChainExpression|TSNonNullExpression|TSAsExpression|TSTypeAssertion|TSSatisfiesExpression)$/
+const unwrap = (node) => (WRAPPER.test(node.type) ? unwrap(node.expression) : node)
+const nameOf = (node) =>
+  node?.type === "Identifier" ? node.name : node?.type === "MemberExpression" ? memberKey(node) : undefined
+// A type annotation that names an error type, alone or in a union.
+const namesError = (type) =>
+  type?.type === "TSUnionType"
+    ? type.types.some(namesError)
+    : type?.type === "TSTypeReference" && ERROR_TYPE.test(type.typeName.name ?? type.typeName.right?.name ?? "")
+// The checks a test makes true when it passes (each side of an `&&`), and when it fails (`!a`, and
+// each side of an `||`).
+const affirmed = (test) =>
+  test?.type === "LogicalExpression" && test.operator === "&&"
+    ? [...affirmed(test.left), ...affirmed(test.right)]
+    : [test]
+const denied = (test) =>
+  test?.type === "LogicalExpression" && test.operator === "||"
+    ? [...denied(test.left), ...denied(test.right)]
+    : test?.type === "UnaryExpression" && test.operator === "!"
+    ? affirmed(test.argument)
+    : []
+// A statement that never falls through: a return or a throw, or a block that ends in one.
+const exits = (node) =>
+  /^(ReturnStatement|ThrowStatement)$/.test(node?.type ?? "") ||
+  (node?.type === "BlockStatement" && exits(node.body.at(-1)))
+/**
+ * Whether a guard around `at` checks that `subject` is an error: `x instanceof E ? x.message : …`,
+ * `x instanceof E && x.message`, `if (x instanceof E) …`, or an earlier `if (!(x instanceof E)) return`.
+ */
+function narrowedToError(context, at, subject) {
+  const text = context.sourceCode.getText(subject)
+  const checks = (tests) =>
+    tests.some(
+      (test) =>
+        test?.type === "BinaryExpression" &&
+        test.operator === "instanceof" &&
+        ERROR_TYPE.test(nameOf(test.right) ?? "") &&
+        context.sourceCode.getText(unwrap(test.left)) === text,
+    )
+  for (let child = at, node = at.parent; node; child = node, node = node.parent) {
+    if (
+      node.type === "LogicalExpression" &&
+      node.operator === "&&" &&
+      node.right === child &&
+      checks(affirmed(node.left))
+    )
       return true
+    if (
+      /^(ConditionalExpression|IfStatement)$/.test(node.type) &&
+      node.consequent === child &&
+      checks(affirmed(node.test))
+    )
+      return true
+    if (/^(BlockStatement|Program|StaticBlock)$/.test(node.type)) {
+      const before = node.body.slice(0, node.body.indexOf(child))
+      if (before.some((s) => s.type === "IfStatement" && !s.alternate && exits(s.consequent) && checks(denied(s.test))))
+        return true
+    }
   }
   return false
 }
-// A catch clause's binding, or a parameter of a `.catch(…)` or `.then(_, …)` handler.
-function boundToError(context, id) {
+// A function handed an error: a rejection handler (`.catch(h)`, `.then(_, h)`) or an error listener
+// (`onerror = h`, `addEventListener("error", h)`).
+function handlesError(fn) {
+  const { parent } = fn
+  if (parent?.type === "AssignmentExpression")
+    return parent.right === fn && /^on(error|unhandledrejection|messageerror)$/.test(nameOf(parent.left) ?? "")
+  if (parent?.type !== "CallExpression" || parent.callee.type !== "MemberExpression") return false
+  const key = memberKey(parent.callee)
+  if (key === "addEventListener")
+    return (
+      parent.arguments[1] === fn && /^(error|unhandledrejection|messageerror)$/.test(parent.arguments[0]?.value ?? "")
+    )
+  const handler = { catch: 0, then: 1 }[key]
+  return handler !== undefined && parent.arguments[handler] === fn
+}
+// A catch clause's binding, the parameter of a function handed an error, or a binding typed as one.
+function declaredError(context, id) {
   let variable
   for (let scope = context.sourceCode.getScope(id); scope && !variable; scope = scope.upper)
     variable = scope.references.find((r) => r.identifier === id)?.resolved
-  return (variable?.defs ?? []).some((def) => {
-    if (def.type === "CatchClause") return true
-    if (def.type !== "Parameter") return false
-    const call = def.node.parent
-    if (call?.type !== "CallExpression" || call.callee.type !== "MemberExpression") return false
-    const handler = { catch: 0, then: 1 }[memberKey(call.callee)]
-    return handler !== undefined && call.arguments[handler] === def.node
-  })
+  return (variable?.defs ?? []).some(
+    (def) =>
+      def.type === "CatchClause" ||
+      namesError(def.name.typeAnnotation?.typeAnnotation) ||
+      (def.type === "Parameter" && handlesError(def.node)),
+  )
 }
-// Whether `member.message` reads an error: see ERROR_NAME, boundToError and narrowedToError.
-function readsError(context, member) {
-  const raw = member.object
-  if (raw.type === "TSAsExpression" && /Error$/.test(raw.typeAnnotation.typeName?.name ?? "")) return true
-  const object = unwrap(raw)
-  if (object.type === "NewExpression") return /Error$/.test(object.callee.name ?? "")
-  if (object.type === "MemberExpression") return ERROR_FIELD.test(memberKey(object) ?? "")
-  if (object.type !== "Identifier") return false
-  return ERROR_NAME.test(object.name) || boundToError(context, object) || narrowedToError(member, object.name)
+/**
+ * Whether `node` holds an error where `at` reads it: a cast to an error type, a new error or a call
+ * named for one (`describeError(e)`), a value an `instanceof` guard narrowed, a field named for an
+ * error, or a binding named for one, bound by a catch or a handler, or typed as one. `x ?? {}` holds
+ * what `x` does.
+ */
+function holdsError(context, node, at) {
+  if (/^(TSAsExpression|TSTypeAssertion)$/.test(node.type) && namesError(node.typeAnnotation)) return true
+  if (WRAPPER.test(node.type)) return holdsError(context, node.expression, at)
+  if (node.type === "LogicalExpression" && node.operator !== "&&") return holdsError(context, node.left, at)
+  if (node.type === "NewExpression") return ERROR_TYPE.test(nameOf(node.callee) ?? "")
+  if (node.type === "CallExpression") return /Error$/.test(nameOf(node.callee) ?? "")
+  if (narrowedToError(context, at, node)) return true
+  if (node.type === "MemberExpression") return ERROR_FIELD.test(memberKey(node) ?? "")
+  return node.type === "Identifier" && (ERROR_NAME.test(node.name) || declaredError(context, node))
 }
 // The modules that hold and switch the page's current session.
 const SESSION_HOLDER = /[\\/]session[\\/](session|currentSession)\.ts$/
@@ -549,23 +621,39 @@ const local = {
       }),
     },
     // A storage migration's first comment, before any code, names it and states when it goes.
-    // Each read of an error's `message` in a view, but the one a `return` hands back.
-    "message-in-state": {
-      meta: { type: "problem", schema: [], messages: { message: MESSAGE } },
-      create: (context) =>
-        !isView(context.filename)
-          ? {}
-          : {
-              MemberExpression(node) {
-                if (memberKey(node) !== "message" || (node.computed && node.property.type !== "Literal")) return
-                const { parent } = node
-                if (parent.type === "AssignmentExpression" && parent.left === node) return
-                if (parent.type === "ReturnStatement") return
-                if (parent.type === "MemberExpression" && parent.object === node) return
-                if (readsError(context, node)) context.report({ node, messageId: "message" })
-              },
-            },
-    },    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
+    // Guidelines "Error handling": the wallet's errors are codes. Each class that extends an error,
+    // and each read of an error's text: a field (`e.message`) or a binding (`const { message } = e`).
+    "error-codes": {
+      meta: { type: "problem", schema: [], messages: { class: ERROR_CLASS, text: ERROR_TEXT_READ } },
+      create: (context) => {
+        const reads = (key) => ERROR_TEXT.test(key ?? "")
+        return {
+          ":matches(ClassDeclaration, ClassExpression)[superClass]"(node) {
+            if (ERROR_TYPE.test(nameOf(node.superClass) ?? ""))
+              context.report({ node: node.superClass, messageId: "class" })
+          },
+          MemberExpression(node) {
+            if ((node.computed && node.property.type !== "Literal") || !reads(memberKey(node))) return
+            if (node.parent.type === "AssignmentExpression" && node.parent.left === node) return
+            if (holdsError(context, node.object, node)) context.report({ node, messageId: "text" })
+          },
+          ObjectPattern(node) {
+            const { parent } = node
+            const fromError =
+              (parent.type === "VariableDeclarator" && parent.init && holdsError(context, parent.init, parent)) ||
+              (parent.type === "AssignmentExpression" && holdsError(context, parent.right, parent)) ||
+              parent.type === "CatchClause" ||
+              namesError(node.typeAnnotation?.typeAnnotation) ||
+              (/Function/.test(parent.type) && parent.params.includes(node) && handlesError(parent))
+            if (!fromError) return
+            for (const prop of node.properties)
+              if (prop.type === "Property" && !prop.computed && reads(prop.key.name ?? prop.key.value))
+                context.report({ node: prop, messageId: "text" })
+          },
+        }
+      },
+    },
+    // Each timer (`setTimeout`, `setInterval`, `withTimeout` or `deadline`) or pace poll a view, a
     // hook's file or presentational code starts, and with `everywhere`, each one any file starts.
     "timer-in-view": {
       meta: {
@@ -778,7 +866,6 @@ const local = {
  * @param {string[]} [migrated.pageTime] code that takes the time as an input: no Date.now
  * @param {string[]} [migrated.timerFree] flows, Tasks and engine code: no timer or pace poll, as in a view
  * @param {string[]} [migrated.timerOwners] the files in `timerFree` that own timers by design
- * @param {string[]} [migrated.messageReaders] dev tools, whose views may show an error's message
  * @param {boolean} [migrated.allowBarrels] the package's index files are exempt from the barrel check
  * @param {string[]} [migrated.moduleStateIgnores] source files that keep module state, each saying why beside it
  */
@@ -800,7 +887,6 @@ export function migrated({
   pageTime = [],
   timerFree = [],
   timerOwners = [],
-  messageReaders = [],
   allowBarrels = false,
   moduleStateIgnores = [],
 }) {
@@ -878,9 +964,10 @@ export function migrated({
     debt && {
       files: ["**/*.{ts,tsx}"],
       ignores: [...TESTS, "**/*.{test,spec}.{ts,tsx}"],
-      rules: { "local/timer-in-view": "error", "local/message-in-state": "error" },
+      rules: { "local/timer-in-view": "error" },
     },
-    debt && messageReaders.length > 0 && { files: messageReaders, rules: { "local/message-in-state": "off" } },
+    // Guidelines "Error handling": no error class, and no read of an error's text but diagnosticText.
+    debt && { files: SOURCE, ignores: ["**/*.{test,spec}.{ts,tsx}"], rules: { "local/error-codes": "error" } },
     debt &&
       timerFree.length > 0 && {
         files: timerFree,

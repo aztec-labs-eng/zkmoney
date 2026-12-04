@@ -8,6 +8,7 @@ import {
   type ProfileNetwork,
   type RejectedFeature,
 } from "@obsidion/config-client"
+import { diagnosticText } from "@obsidion/core/errors"
 
 /** The features the wallet boots with. A failure turns features off; it never stops the boot. */
 export interface WalletFeaturesBoot {
@@ -38,7 +39,7 @@ const none = (issue?: WalletFeaturesBoot["issue"]): WalletFeaturesBoot => ({
 })
 
 const issueOf = (e: unknown): NonNullable<WalletFeaturesBoot["issue"]> => {
-  if (e instanceof FeaturesDocumentError) return { code: e.code, message: e.message }
+  if (e instanceof FeaturesDocumentError) return { code: e.code, message: diagnosticText(e) }
   throw e
 }
 
