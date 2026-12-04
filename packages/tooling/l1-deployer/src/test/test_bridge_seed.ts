@@ -24,7 +24,7 @@ type Json = Record<string, unknown>;
 const readSeed = (environment: string, file: string) =>
   JSON.parse(readFileSync(path.join(seedsDirectory(), environment, 'bridges', file), 'utf8')) as Json & {
     deployment: Json;
-    policies: { pricing: Json };
+    policies?: { pricing: Json };
   };
 const unpriced = {
   withdrawalSubsidyStartPriceWei: '0',
@@ -33,7 +33,6 @@ const unpriced = {
   maxSubsidyPerWithdrawal: '0',
   maxSubsidyPerStablecoinWithdrawal: '0',
   maxSubsidyPerRefund: '0',
-  subsidyPerProverClaim: '0',
 };
 
 test('every v6 bridge seed of Oxide parses to its own values and publishes the deployment bytes that it names', () => {
@@ -45,7 +44,7 @@ test('every v6 bridge seed of Oxide parses to its own values and publishes the d
       // pays nothing.
       assert.deepEqual(
         parsed,
-        { ...seed, policies: { pricing: { ...unpriced, ...seed.policies.pricing } } },
+        { ...seed, policies: { pricing: { ...unpriced, ...seed.policies?.pricing } } },
         `${environment} ${file}`,
       );
       // The published bytes, whose hash is fixed for the bridge, are the seed's deployment with the run's factory.
@@ -71,9 +70,9 @@ test("the WETH bridge has no ClaimFPC seed, and Oxide's seed of it no withdrawal
 
 test('a bridge seed carries only the sections, policies, pricing and gadget fields that the deployer knows', () => {
   const dai = readSeed('v6-prod', 'brg-dai-v6.json');
-  const pricing = dai.policies.pricing;
+  const pricing = dai.policies?.pricing;
   const cases: [Json, RegExp][] = [
-    [{ ...dai, fees: {} }, /must contain deployment, policies and token, and can contain claimFpc/],
+    [{ ...dai, fees: {} }, /must contain deployment and token, and can contain policies and claimFpc/],
     [{ ...dai, policies: { pricing, rewards: {} } }, /policies must contain pricing, and can contain deposits/],
     [{ ...dai, policies: {} }, /policies must contain pricing, and can contain deposits/],
     [
@@ -147,7 +146,7 @@ test('a missing pricing field is "0", unless the seed turns the withdrawal subsi
   assert.deepEqual(partial.policies.pricing, { ...unpriced, maxSubsidyPerRefund: '5' });
   const dai = readSeed('v6-prod', 'brg-dai-v6.json');
   assert.equal(dai.deployment.withdrawalSubsidyEnabled, true);
-  const { maxSubsidyPerRefund: _, ...incomplete } = dai.policies.pricing;
+  const { maxSubsidyPerRefund: _, ...incomplete } = dai.policies?.pricing ?? {};
   assert.throws(
     () => parseSeedFile({ ...dai, policies: { ...dai.policies, pricing: incomplete } }),
     /withdrawal subsidy on misses maxSubsidyPerRefund/,

@@ -53,7 +53,6 @@ export type BridgeBody = {
   teeRegistry: string;
   portalFactory: string;
   portalOwner: string;
-  proverSubsidy: string;
   firstProverProofSubmitter: string;
   frozenNotesRefundVerifier: string;
   frozenDepositsRefundVerifier: string;
@@ -113,7 +112,6 @@ const gadgetFields = [
   'deployedAtBlock',
   'l2TokenImmutables',
   'portalOwner',
-  'proverSubsidy',
   'firstProverProofSubmitter',
   'plainWithdrawalExecutor',
   'stablecoinWithdrawalExecutor',
@@ -174,7 +172,6 @@ function parseBridgeBody(value: unknown, environment: string, bridgeId: string):
     teeRegistry: field('teeRegistry', address),
     portalFactory: field('portalFactory', address),
     portalOwner: field('portalOwner', address),
-    proverSubsidy: field('proverSubsidy', address),
     firstProverProofSubmitter: field('firstProverProofSubmitter', address),
     frozenNotesRefundVerifier: field('frozenNotesRefundVerifier', address),
     frozenDepositsRefundVerifier: field('frozenDepositsRefundVerifier', address),
@@ -286,7 +283,6 @@ export function bridgeFacts(input: {
     teeRegistry: deployment.teeRegistry,
     portalFactory: deployment.portalFactory,
     portalOwner: deployment.portalOwner,
-    proverSubsidy: bridge.proverSubsidy,
     firstProverProofSubmitter: bridge.firstProverProofSubmitter,
     frozenNotesRefundVerifier: bridge.frozenNotesRefundVerifier,
     frozenDepositsRefundVerifier: bridge.frozenDepositsRefundVerifier,

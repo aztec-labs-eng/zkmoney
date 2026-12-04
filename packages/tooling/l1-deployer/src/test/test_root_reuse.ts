@@ -84,7 +84,10 @@ function withListedPortals(value: unknown): unknown {
 test("zk.money's root and oxide's slim root hold every resource of oxide's earlier root, under its logical IDs", async () => {
   const zk = new Set((await rootIds(path.join(root, 'etherplan/deployment/main.ethp'))).ids);
   const slim = new Set((await rootIds(path.join(oxideRoot, 'etherplan/deployment/main.ethp'))).ids);
-  const earlier = new Set(oxide.ids.map(item => item.id).filter(id => !redesigned(id)));
+  // Oxide's root deploys no ProverSubsidy since oxide#1546, so neither root holds the earlier root's or its rate call.
+  const earlier = new Set(
+    oxide.ids.map(item => item.id).filter(id => !redesigned(id) && !/_(proverSubsidy|setProverSubsidy)$/.test(id)),
+  );
   // The only new resources are the Portals, which zk.money's root reads as externals.
   assert.deepEqual(
     [...zk].filter(id => !earlier.has(id)).sort(),

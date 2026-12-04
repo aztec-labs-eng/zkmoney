@@ -62,7 +62,6 @@ const OXIDE_CHAIN = {
   feeToken: "L1",
   depositSubsidy: "L1",
   withdrawalSubsidy: "L1",
-  proverSubsidy: "L1",
   plainWithdrawalExecutor: "L1",
   stablecoinWithdrawalExecutor: "L1",
   stablecoinWithdrawalSubsidy: "L1",

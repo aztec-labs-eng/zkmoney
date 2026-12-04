@@ -266,7 +266,6 @@ export interface OxideEnvTuple {
   depositSubsidy?: string
   /** Pays a relayer that finalizes a withdrawal or refund through the plain withdrawal executor. */
   withdrawalSubsidy?: string
-  proverSubsidy?: string
   /** The Portal's default executor, which an escrow leg's burn, a refund and a backup funding pay; it pays the relayer
    *  tip and forwards the rest to the recipient named in the user payload. */
   plainWithdrawalExecutor?: string
