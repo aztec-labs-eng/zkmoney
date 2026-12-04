@@ -438,6 +438,19 @@ function pooledAt(record: SipaDeposit, at: number): boolean {
   return record.verified.shownAt === undefined && verifiedReadiness(record, at).status === "ready"
 }
 
+/**
+ * The most one sweep of a verified address may credit, raw units of its portal's token: what its
+ * newest authorization admits, else `tierLimit`, what an authorization of its tier carries. The
+ * portal takes it in parts, so no single portal cap applies.
+ */
+export function verifiedDepositLimit(
+  verified: VerifiedRail,
+  tierLimit: bigint | undefined,
+): bigint | undefined {
+  const newest = verified.authorizations.at(-1)
+  return newest ? BigInt(newest.maxAmount) : tierLimit
+}
+
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
 export interface SipaSweepRow {
   portal: Address

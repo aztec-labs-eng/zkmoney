@@ -112,6 +112,7 @@ export const VERIFIED: SipaSetRows = {
     },
   }),
   rows: [VERIFIED_ROW],
+  depositLimit: 10n * 10n ** 18n,
 }
 /** How a verified address derives and announces itself. */
 export const VERIFIED_SIPA = {
