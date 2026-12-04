@@ -17,7 +17,7 @@ Arguments:
 
 The bar for every fix in this skill is a **real problem**: a defect a user could hit, such as wrong funds movement, a crash, data loss, a security hole, or a broken flow. A break of the [wallet guidelines](../../../docs/conventions/wallet-architecture.md) is a real problem in the code they cover. Style preferences, speculative hardening and "consider also" ideas are not. Record them as rejected and move on.
 
-`start-review` reviewed the branch before the PR opened. Do not run another review.
+`start-review` reviews a branch before its PR opens. Check its record as [create-pr](../create-pr/SKILL.md#2-check-the-local-review) does, and run `start-review` only when no review covers the head.
 
 ## 1. Trim the change
 
