@@ -10,6 +10,10 @@ public final class ScrollEdgeEffectModule: Module {
       Prop("scrollView") { (view: ScrollEdgeEffectView, tag: Int?) in
         view.scrollViewTag = tag
       }
+
+      Prop("soft") { (view: ScrollEdgeEffectView, soft: Bool?) in
+        view.soft = soft ?? false
+      }
     }
   }
 }
@@ -21,6 +25,13 @@ public final class ScrollEdgeEffectModule: Module {
 final class ScrollEdgeEffectView: ExpoView {
   /// The React tag of the scroll view under the band.
   var scrollViewTag: Int? {
+    didSet { attach() }
+  }
+
+  /// Whether UIKit draws the soft style, a blur that fades out with no fill and no line. Otherwise it
+  /// draws the automatic style, which the iOS 27 SDK resolves to the hard style: a band with a line
+  /// along its lower edge, as under a navigation bar.
+  var soft = false {
     didSet { attach() }
   }
 
@@ -50,7 +61,7 @@ final class ScrollEdgeEffectView: ExpoView {
     guard let scrollView = host as? UIScrollView ?? host.subviews.lazy.compactMap({ $0 as? UIScrollView }).first else {
       return
     }
-    scrollView.topEdgeEffect.style = .automatic
+    scrollView.topEdgeEffect.style = soft ? .soft : .automatic
     // Under the band, UIKit draws the effect even at rest, where its own bars draw none.
     offset = scrollView.observe(\.contentOffset, options: .initial) { scrollView, _ in
       let hidden = scrollView.contentOffset.y + scrollView.adjustedContentInset.top <= 0
