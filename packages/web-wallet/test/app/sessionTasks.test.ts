@@ -100,6 +100,7 @@ describe("an account session's tasks", () => {
       "registrationDetection",
       "registrationIdentity",
       "registrationRefunds",
+      "registrationSavedFunding",
       "registrationEntry",
       "registrationRederive",
       "registrationHeal",

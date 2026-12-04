@@ -182,6 +182,61 @@ export type ErrorCode =
    * so no passkey sheet opened. The person sets one in Settings; it is no fault to report.
    */
   | "passkey.noScreenLock"
+  /** A creation begun on a security key was answered by something else. */
+  | "passkey.securityKeyRequired"
+  /**
+   * A laptop ceremony was answered by the laptop's own passkey. `data.variant` picks the words:
+   * `local`, `windowsHello`, `named` (`data.provider`) or `create`; none is the sign-in's.
+   */
+  | "passkey.phoneRequired"
+  /** A phone creation was handed to another phone over QR. */
+  | "passkey.localPasskeyRequired"
+  /** The passkey is device-bound, or its backup flag could not be read. */
+  | "passkey.deviceBound"
+  /**
+   * The laptop's own route cannot keep this passkey; `data.kind` says why: `apple` (refused on this
+   * computer), `apple-withdrawn`, `unnamed`, `windows-hello` or `not-local`.
+   */
+  | "passkey.laptopRefused"
+  /** A security key answered but returned no key material. */
+  | "passkey.securityKeyNoPrf"
+  /** A creation could not be finished from what came back; `data.kind` says how. */
+  | "passkey.creationIncomplete"
+  /** The provider returned no key material; `data.manager` names the laptop manager that answered. */
+  | "passkey.noPrf"
+  /** The provider is outside the measured set; `data.kind` is `manager` or `security-key`. */
+  | "passkey.providerUnsupported"
+  /** The provider evaluated one salt only, and not the one this route binds to. */
+  | "passkey.singleSalt"
+  /** A passkey cannot be a backup passkey; `data.kind` is one of the backup refusal kinds. */
+  | "passkey.backupRefused"
+  /**
+   * A backup passkey the account already has, picked to bring back, cannot be its backup;
+   * `data.kind` is one of the existing-backup refusal kinds.
+   */
+  | "passkey.existingBackupRefused"
+  /** No anchor named either candidate key: nothing was written. */
+  | "passkey.noWallet"
+  /** This browser is below the floor for creating a wallet passkey on a phone. */
+  | "passkey.phoneUnreachable"
+  /** This browser's record says the credential's key was rotated. */
+  | "passkey.credentialRotated"
+  /** More than one candidate key was anchored: nothing was written. */
+  | "passkey.ambiguous"
+  /**
+   * The browser refused a request for a passkey that belongs to another zk.money site;
+   * `data.bitwarden` is `"true"` where Bitwarden's extension sent it.
+   */
+  | "passkey.relatedOrigin"
+  /** The passkey derives a different account than the one the claim was started with. */
+  | "passkey.claimMismatch"
+  /** A backup passkey answered, but its envelope did not open; `data.reason` says why. */
+  | "passkey.envelopeUnopened"
+  /**
+   * The recovered key does not reproduce the account address this browser stored. `data.verdict`
+   * is the auth service's reading, and `data.attachment` and `data.recordAaguid` what answered.
+   */
+  | "passkey.storedAddressMismatch"
   | "deposit.registrationMoved"
   /** A migration found no name claim of the account's to carry over. */
   | "migration.nameClaimMissing"
@@ -226,18 +281,11 @@ export type ErrorCode =
   | "deposit.broadcastFailed"
   /** One swept deposit's claim failed this run, and the next run claims it again; `detail` is its index. */
   | "deposit.claimUnfinished"
-  /** A broadcast cannot run yet; `data.until` is when to retry (ms) and `data.wait` what for. */
-  | "broadcast.deferred"
   | "deposit.addressRetired"
   | "deposit.addressUnpublished"
   /** Too many shown, unfunded addresses still wait on their broadcast for a fresh one to derive. */
   | "deposit.addressesPublishing"
   | "deposit.belowFee"
-  /**
-   * The L1 wallet holds less than the deposit. `data` holds the balance's `raw` units, `display`,
-   * `symbol` and `decimals`.
-   */
-  | "deposit.insufficientBalance"
   /** The bridge refused an amount under its fees. */
   | "bridge.belowFee"
   | "bridge.quoteFailed"
@@ -394,6 +442,10 @@ export type ErrorCode =
   | "recovery.depositUnread"
   /** A previous version's deposit is looked up only while signed in. */
   | "recovery.signedOut"
+  /** A sign-in's read of the account record under its master key got no answer from the node. */
+  | "recovery.recordUnread"
+  /** A sign-in could not rebuild the registration its account record names, so it restores none. */
+  | "recovery.restoreUnread"
   | "sweep.detailsPending"
   | "sweep.addressMismatch"
   | "sweep.reverted"
@@ -546,6 +598,34 @@ export type ErrorCode =
    * transfer's intent. The move asks for its own approval later.
    */
   | "backupPasskey.moveIntentUnbuilt"
+  /** The backup attempt a step ran on was replaced or removed. */
+  | "backupPasskey.attemptGone"
+  /** The backup attempt's record moved on under a step, which the store already shows. */
+  | "backupPasskey.recordMoved"
+  /** A funding of the backup attempt may still land, so the step waits for it. */
+  | "backupPasskey.fundingOpen"
+  /** The backup attempt can't be dropped: its phase, or money that may have reached its address. */
+  | "backupPasskey.notCancellable"
+  /** A backup funding's hash could not be saved, so its send stopped before the node took it. */
+  | "backupPasskey.fundingUnsaved"
+  /** The backup attempt's record no longer holds what its change needs; `detail` says what left. */
+  | "backupPasskey.recordStripped"
+  /** The account already holds a backup attempt, so a new one is refused. */
+  | "backupPasskey.attemptPending"
+  /** A backup add failed after its passkey was made: the passkey stays; `cause` is what failed. */
+  | "backupPasskey.passkeyLeftover"
+  /** The backup attempt's record holds no signed change for the step. */
+  | "backupPasskey.changeUnsigned"
+  /** The backup deposit address's sweeps and recoveries could not be read. */
+  | "backupPasskey.depositUnread"
+  /** No account factory predicts the account from this wallet's keys. */
+  | "backupPasskey.noFactory"
+  /** A write to the backup attempt's record failed, and the step went on without it. */
+  | "backupPasskey.recordUnsaved"
+  /** The backup attempts' records did not read, so they count as moving the balance. */
+  | "backupPasskey.recordsUnread"
+  /** A saved backup attempt fails its check; `detail` names its key. */
+  | "backupPasskey.recordDamaged"
   | "config.invalid"
   /** The deployment manifest could not be fetched; `detail` holds the HTTP status. */
   | "config.unread"
@@ -640,6 +720,55 @@ const SPONSORSHIP_REFUSALS: ReadonlySet<ErrorCode> = new Set<SponsorshipRefusalC
 /** Whether `code` is the ClaimFPC refusing to sponsor a batch. */
 export function isSponsorshipRefusal(code: ErrorCode | undefined): code is SponsorshipRefusalCode {
   return code !== undefined && SPONSORSHIP_REFUSALS.has(code)
+}
+
+/** The passkey policy refusing a ceremony: the codes passkey-web throws, and the claim's mismatch. */
+export type PasskeyRefusalCode = Extract<
+  ErrorCode,
+  | "passkey.securityKeyRequired"
+  | "passkey.phoneRequired"
+  | "passkey.localPasskeyRequired"
+  | "passkey.deviceBound"
+  | "passkey.laptopRefused"
+  | "passkey.securityKeyNoPrf"
+  | "passkey.creationIncomplete"
+  | "passkey.noPrf"
+  | "passkey.providerUnsupported"
+  | "passkey.singleSalt"
+  | "passkey.backupRefused"
+  | "passkey.existingBackupRefused"
+  | "passkey.noWallet"
+  | "passkey.phoneUnreachable"
+  | "passkey.credentialRotated"
+  | "passkey.ambiguous"
+  | "passkey.relatedOrigin"
+  | "passkey.claimMismatch"
+>
+
+const PASSKEY_REFUSALS: ReadonlySet<ErrorCode> = new Set<PasskeyRefusalCode>([
+  "passkey.securityKeyRequired",
+  "passkey.phoneRequired",
+  "passkey.localPasskeyRequired",
+  "passkey.deviceBound",
+  "passkey.laptopRefused",
+  "passkey.securityKeyNoPrf",
+  "passkey.creationIncomplete",
+  "passkey.noPrf",
+  "passkey.providerUnsupported",
+  "passkey.singleSalt",
+  "passkey.backupRefused",
+  "passkey.existingBackupRefused",
+  "passkey.noWallet",
+  "passkey.phoneUnreachable",
+  "passkey.credentialRotated",
+  "passkey.ambiguous",
+  "passkey.relatedOrigin",
+  "passkey.claimMismatch",
+])
+
+/** Whether `code` is the passkey policy refusing: nothing was signed, and the screen shows its card. */
+export function isPasskeyRefusal(code: ErrorCode | undefined): code is PasskeyRefusalCode {
+  return code !== undefined && PASSKEY_REFUSALS.has(code)
 }
 
 /** What a record keeps of a failure. `detail` is debug text and is never rendered. */

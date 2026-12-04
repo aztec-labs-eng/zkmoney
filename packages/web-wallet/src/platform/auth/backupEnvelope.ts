@@ -5,7 +5,7 @@
  * copy may open it.
  */
 import { Fr } from "@aztec-labs/aztec.js/fields"
-import { PasskeyEnvelopeError, openMasterKey } from "@obsidion/front-core"
+import { envelopeUnopened, openMasterKey } from "@obsidion/front-core"
 import {
   type PasskeyAssertResult,
   evidenceOf,
@@ -39,7 +39,7 @@ export async function openBackupEnvelope(
   assertion: PasskeyAssertResult,
   backup: BackupEnvelope,
 ): Promise<Fr> {
-  if (!userVerified(assertion)) throw new PasskeyEnvelopeError("unverified")
+  if (!userVerified(assertion)) throw envelopeUnopened("unverified")
   const masterKey = await openMasterKey({
     envelope: backup.envelope,
     prf: prfOutputsOf(evidenceOf(assertion)),

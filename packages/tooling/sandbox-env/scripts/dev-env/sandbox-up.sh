@@ -7,7 +7,7 @@
 #   1. Anvil on 8545 with the P256 precompile (Odyssey flag on foundry ≤1.3,
 #      `--hardfork osaka` on newer anvils — EIP-7951 puts P256VERIFY at 0x100).
 #      SANDBOX_L1_FORK_URL makes it a fork of Ethereum mainnet, at SANDBOX_L1_FORK_BLOCK when set
-#      (packages/tooling/sandbox-env/README.md, "Mainnet fork").
+#      (.claude/skills/run/holdings.md, "Mainnet fork").
 #   2. Aztec local network on 8080, pointed at that anvil (never the embedded
 #      one).
 #   3. Vendored @oxide/* build + the generated @oxide/noir-contracts.js package
@@ -29,7 +29,7 @@
 #       generation; the server re-reads per request).
 #   6. (--wallet) The web wallet dev server on 5173, unless something already answers there. Behind
 #      a tunnel or proxy, SANDBOX_PUBLIC_ORIGIN in its .env.local names the public URL
-#      (docs/sandbox-e2e-runbook.md §2c).
+#      (.claude/skills/run/public-url.md).
 #
 # Every long-lived service starts in a session of its own (DETACH in lib.sh), so the stack outlives
 # the terminal or session that ran this script.
@@ -369,7 +369,8 @@ if [ ! -f "$VENDOR_YP/noir-contracts.js/dest/Broadcaster.js" ] || [ "$(cat "$NC_
     pkg=$(basename "$(dirname "$artifact")")
     mkdir -p "$NOIR_PROJECTS/$pkg/target" && cp "$artifact" "$NOIR_PROJECTS/$pkg/target/"
   done
-  node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract
+  node "$REPO_ROOT/packages/oxide-build/scripts/oxide-pins.mjs" passkey_test_account_contract \
+    deposit_auth_contract zkpassport_credentials_contract stub_credentials_contract
   # generate-types.sh expects @aztec-labs/builder under yarn-project/node_modules; link the repo's pin.
   # It's nobody's direct dependency (pnpm pulls it in under @aztec-labs/pxe), so there's no hoisted copy
   # to resolve — reach into the store.
@@ -418,7 +419,7 @@ if [ "${AZTEC_STARTING:-0}" = "1" ]; then
   aztec_up || { echo "aztec node did not come up (see $LOG_DIR/aztec.log)"; exit 1; }
 fi
 
-# Drop the L1 block timestamp interval the node's L1 deploy set (packages/tooling/sandbox-env/README.md).
+# Drop the L1 block timestamp interval the node's L1 deploy set (.claude/skills/run/stack.md).
 curl -sf -m 5 -X POST http://127.0.0.1:8545 -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","method":"anvil_removeBlockTimestampInterval","params":[],"id":1}' | grep -q '"result"' \
   || { echo "could not remove anvil's block timestamp interval on 8545"; exit 1; }

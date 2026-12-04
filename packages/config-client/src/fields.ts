@@ -13,3 +13,7 @@ export const profileId = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "profileId: lowercase alphanumeric + dashes, max 64 chars")
 export const assetSymbol = z.string().regex(/^[A-Za-z][A-Za-z0-9]{0,15}$/, "asset: a token symbol")
+/** A token's own symbol where it differs from the asset it is a form of, such as `USDC.e`. */
+export const tokenLabel = z
+  .string()
+  .regex(/^[A-Za-z][A-Za-z0-9.]{0,15}$/, "label: a token's own symbol")

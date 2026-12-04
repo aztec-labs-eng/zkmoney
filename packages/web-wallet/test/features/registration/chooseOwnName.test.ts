@@ -1,3 +1,4 @@
+// @vitest-environment node
 // A name of the user's own claimed over the registration still owed its deposit.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PendingRegistrationRecord, Session } from "@obsidion/front-core"

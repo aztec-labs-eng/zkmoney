@@ -43,7 +43,7 @@ transaction.
 
 Oxide is a separate protocol from zk.money, and every role in it is permissionless. zk.money runs
 the default enclave and resolver, but anyone, including you, can run their own and point the wallet
-at it.
+at their enclave.
 
 **[Aztec Network](/docs/glossary#aztec-network)** is the decentralized and private network on which
 your notes and zk.money balance ultimately live.

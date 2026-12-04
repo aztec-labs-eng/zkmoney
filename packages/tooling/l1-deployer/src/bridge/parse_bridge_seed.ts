@@ -25,6 +25,12 @@ export type BridgeSeed = {
   txAmountCap: string;
   rate: string;
   globalLimit: string;
+} & Partial<BridgeGadgetFields>;
+
+// The fields that configure the withdrawal executors of the bridge and their subsidies. A seed from before the split
+// has all of them, in their place, so that its published bytes do not change. A seed from after the split has none, and
+// zk.money cannot deploy the gadgets of its bridge until it has a source for them.
+export type BridgeGadgetFields = {
   // The withdrawal executor always creates its withdrawal subsidy. When this is false, deployment leaves the
   // subsidy's flow pricing at zero, so the subsidy pays nothing.
   withdrawalSubsidyEnabled: boolean;
@@ -35,12 +41,11 @@ export type BridgeSeed = {
   withdrawalFee: string;
 };
 
+// The subsidy pricing of the bridge. A seed can leave out any field, or its policies, and a missing field is "0": that
+// subsidy pays nothing. A seed that turns the withdrawal subsidy on must give every field. A seed can also carry the
+// deposit policy of a seed from before the split; the deployer does not read it, because the name-core seed gives the
+// config of each row's deposit subsidy.
 export type BridgePolicies = {
-  deposits: {
-    targetRelayerProfit: string;
-    maxSubsidyPerOperation: string;
-    minCreditedAmount: string;
-  };
   pricing: {
     withdrawalSubsidyStartPriceWei: string;
     stablecoinWithdrawalSubsidyStartPriceWei: string;
@@ -48,24 +53,35 @@ export type BridgePolicies = {
     maxSubsidyPerWithdrawal: string;
     maxSubsidyPerStablecoinWithdrawal: string;
     maxSubsidyPerRefund: string;
-    subsidyPerProverClaim: string;
   };
 };
 
 export type BridgeToken = { name: string; symbol: string; decimals: number };
-// The ClaimFPC that the bridge's FPC funder pays Fee Juice to: the inputs of its L2 address. The wallet team deploys
-// it, so the bridge only derives the address.
-export type BridgeClaimFpc = { classId: string; salt: string; passwordHash: string };
 export type BridgeSeedDocument = {
   deployment: BridgeSeed;
   policies: BridgePolicies;
   token: BridgeToken;
-  claimFpc: BridgeClaimFpc;
 };
 // The seed file of a bridge: its seed document without the bridge factory.
 export type BridgeSeedFile = Omit<BridgeSeedDocument, 'deployment'> & {
   deployment: Omit<BridgeSeed, 'bridgeFactory'>;
 };
+
+const gadgetFieldNames = [
+  'withdrawalSubsidyEnabled',
+  'withdrawalPriceFeedAddress',
+  'withdrawalPriceFeedCodeHash',
+  'withdrawalFee',
+] as const satisfies readonly (keyof BridgeGadgetFields)[];
+
+const pricingFields = [
+  'withdrawalSubsidyStartPriceWei',
+  'stablecoinWithdrawalSubsidyStartPriceWei',
+  'refundSubsidyStartPriceWei',
+  'maxSubsidyPerWithdrawal',
+  'maxSubsidyPerStablecoinWithdrawal',
+  'maxSubsidyPerRefund',
+] as const satisfies readonly (keyof BridgePolicies['pricing'])[];
 
 const seedFields: readonly string[] = [
   'underlyingAddress',
@@ -75,10 +91,7 @@ const seedFields: readonly string[] = [
   'txAmountCap',
   'rate',
   'globalLimit',
-  'withdrawalSubsidyEnabled',
-  'withdrawalPriceFeedAddress',
-  'withdrawalPriceFeedCodeHash',
-  'withdrawalFee',
+  ...gadgetFieldNames,
 ] satisfies (keyof BridgeSeed)[];
 
 export type PinnedContract = { address: string; codeHash: string };
@@ -99,10 +112,13 @@ export function parseSeed(value: unknown): BridgeSeed {
   const seed = record(value, 'bridge seed');
   const unknown = Object.keys(seed).filter(key => !seedFields.includes(key));
   // The L1 and Registry belong to the environment, the rollup comes from the Registry, the TEE contracts and the
-  // refund verifiers come from the bridge factory, salts are derived, and the ClaimFPC has its own section.
+  // refund verifiers come from the bridge factory, salts are derived, and the ClaimFPC has its own seed.
   requireValue(unknown.length === 0, `bridge seed has fields it must not carry: ${unknown.join(', ')}`);
-  requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid or missing withdrawalSubsidyEnabled');
-  const enabled = seed.withdrawalSubsidyEnabled as boolean;
+  const gadgets = gadgetFieldNames.filter(field => field in seed);
+  requireValue(
+    gadgets.length === 0 || gadgets.length === gadgetFieldNames.length,
+    `bridge seed must have all of ${gadgetFieldNames.join(', ')} or none`,
+  );
   const txAmountCap = stringField(seed.txAmountCap, 'txAmountCap', decimal);
   requireValue(BigInt(txAmountCap) > 0n && BigInt(txAmountCap) < 2n ** 128n, 'txAmountCap must be a nonzero uint128');
   return {
@@ -113,7 +129,14 @@ export function parseSeed(value: unknown): BridgeSeed {
     txAmountCap,
     rate: stringField(seed.rate, 'rate', decimal),
     globalLimit: stringField(seed.globalLimit, 'globalLimit', decimal),
-    withdrawalSubsidyEnabled: enabled,
+    ...(gadgets.length === 0 ? {} : parseGadgetFields(seed)),
+  };
+}
+
+function parseGadgetFields(seed: Record<string, unknown>): BridgeGadgetFields {
+  requireValue(typeof seed.withdrawalSubsidyEnabled === 'boolean', 'invalid withdrawalSubsidyEnabled');
+  return {
+    withdrawalSubsidyEnabled: seed.withdrawalSubsidyEnabled as boolean,
     // The withdrawal executor's constructor creates a subsidy that needs a feed with code.
     withdrawalPriceFeedAddress: stringField(seed.withdrawalPriceFeedAddress, 'withdrawalPriceFeedAddress', address),
     withdrawalPriceFeedCodeHash: stringField(seed.withdrawalPriceFeedCodeHash, 'withdrawalPriceFeedCodeHash', bytes32),
@@ -121,35 +144,48 @@ export function parseSeed(value: unknown): BridgeSeed {
   };
 }
 
-export function parseClaimFpc(value: unknown): BridgeClaimFpc {
-  const claimFpc = record(value, 'claimFpc');
-  const fields = ['classId', 'salt', 'passwordHash'];
+// The gadget fields of the seed of bridge `id`, which deploying its gadgets needs.
+export function bridgeGadgetFields(seed: BridgeSeed, id: string): BridgeGadgetFields {
+  const { withdrawalSubsidyEnabled, withdrawalPriceFeedAddress, withdrawalPriceFeedCodeHash, withdrawalFee } = seed;
   requireValue(
-    Object.keys(claimFpc).length === fields.length && fields.every(field => field in claimFpc),
-    'claimFpc must contain only classId, salt, and passwordHash',
+    withdrawalSubsidyEnabled !== undefined &&
+      withdrawalPriceFeedAddress !== undefined &&
+      withdrawalPriceFeedCodeHash !== undefined &&
+      withdrawalFee !== undefined,
+    `the seed of bridge ${id} has no withdrawal executor fields (${gadgetFieldNames.join(', ')}), so zk.money cannot ` +
+      'deploy its gadgets',
   );
-  const [classId, salt, passwordHash] = fields.map(field =>
-    stringField(claimFpc[field], `claimFpc.${field}`, bytes32).toLowerCase(),
-  );
-  requireValue(!/^0x0{64}$/.test(classId!), 'claimFpc.classId must be nonzero');
-  return { classId: classId!, salt: salt!, passwordHash: passwordHash! };
+  return { withdrawalSubsidyEnabled, withdrawalPriceFeedAddress, withdrawalPriceFeedCodeHash, withdrawalFee };
 }
 
-function policyFields(value: unknown, name: string, fields: readonly string[]): Record<string, string> {
-  const policy = record(value, name);
+// A missing pricing field is "0", unless the seed turns the withdrawal subsidy on: then the seed must give every field.
+function parsePricing(value: unknown, subsidized: boolean): BridgePolicies['pricing'] {
+  const pricing = record(value, 'policies.pricing');
+  const unexpected = Object.keys(pricing).filter(field => !(pricingFields as readonly string[]).includes(field));
+  requireValue(unexpected.length === 0, `policies.pricing has unexpected fields: ${unexpected.join(', ')}`);
+  const missing = pricingFields.filter(field => !(field in pricing));
   requireValue(
-    Object.keys(policy).length === fields.length && fields.every(field => field in policy),
-    `${name} has missing or unexpected fields`,
+    !subsidized || missing.length === 0,
+    `policies.pricing of a bridge with the withdrawal subsidy on misses ${missing.join(', ')}`,
   );
-  return Object.fromEntries(fields.map(field => [field, stringField(policy[field], `${name}.${field}`, decimal)]));
+  return Object.fromEntries(
+    pricingFields.map(field => [
+      field,
+      field in pricing ? stringField(pricing[field], `policies.pricing.${field}`, decimal) : '0',
+    ]),
+  ) as BridgePolicies['pricing'];
 }
 
+// Oxide's seeds from before the split also carry the ClaimFPC that the bridge's FPC funder pays. zk.money reads its
+// own ClaimFPC seed instead (claim_fpc_seed.ts), so this ignores that section.
 export function parseSeedDocument(value: unknown): BridgeSeedDocument {
   const document = record(value, 'bridge seed document');
+  const unknown = Object.keys(document).filter(
+    section => !['deployment', 'policies', 'token', 'claimFpc'].includes(section),
+  );
   requireValue(
-    Object.keys(document).length === 4 &&
-      ['deployment', 'policies', 'token', 'claimFpc'].every(section => section in document),
-    'bridge seed document must contain deployment, policies, token, and claimFpc',
+    unknown.length === 0 && ['deployment', 'token'].every(section => section in document),
+    'bridge seed document must contain deployment and token, and can contain policies and claimFpc',
   );
   const token = record(document.token, 'bridge token');
   requireValue(
@@ -170,39 +206,21 @@ export function parseSeedDocument(value: unknown): BridgeSeedDocument {
     Number.isInteger(token.decimals) && (token.decimals as number) >= 0 && (token.decimals as number) <= 255,
     'bridge token decimals must be an integer from 0 to 255',
   );
-  const policies = record(document.policies, 'policies');
+  const policies = record(document.policies ?? { pricing: {} }, 'policies');
   requireValue(
-    Object.keys(policies).length === 2 && 'deposits' in policies && 'pricing' in policies,
-    'policies must contain only deposits and pricing',
+    'pricing' in policies && Object.keys(policies).every(policy => policy === 'pricing' || policy === 'deposits'),
+    'policies must contain pricing, and can contain deposits',
   );
-  const deposits = policyFields(policies.deposits, 'policies.deposits', [
-    'targetRelayerProfit',
-    'maxSubsidyPerOperation',
-    'minCreditedAmount',
-  ]);
-  requireValue(
-    Object.values(deposits).every(value => BigInt(value) < 2n ** 128n),
-    'deposit policy fields must fit uint128',
-  );
-  const pricing = policyFields(policies.pricing, 'policies.pricing', [
-    'withdrawalSubsidyStartPriceWei',
-    'stablecoinWithdrawalSubsidyStartPriceWei',
-    'refundSubsidyStartPriceWei',
-    'maxSubsidyPerWithdrawal',
-    'maxSubsidyPerStablecoinWithdrawal',
-    'maxSubsidyPerRefund',
-    'subsidyPerProverClaim',
-  ]);
+  const deployment = parseSeed(document.deployment);
   return {
-    deployment: parseSeed(document.deployment),
-    policies: { deposits: deposits as BridgePolicies['deposits'], pricing: pricing as BridgePolicies['pricing'] },
+    deployment,
+    policies: { pricing: parsePricing(policies.pricing, deployment.withdrawalSubsidyEnabled === true) },
     token: { name, symbol, decimals: token.decimals as number },
-    claimFpc: parseClaimFpc(document.claimFpc),
   };
 }
 
-// Published seed bytes contain only deployment inputs. Token metadata, policy and the ClaimFPC stay in the checked-in
-// document; the deployed token address is fixed in the bridge receipt.
+// Published seed bytes contain only deployment inputs. Token metadata and policy stay in the checked-in document; the
+// deployed token address is fixed in the bridge receipt.
 export function deploymentSeedBytes(document: BridgeSeedDocument): Buffer {
   return Buffer.from(`${JSON.stringify(document.deployment, null, 2)}\n`);
 }
