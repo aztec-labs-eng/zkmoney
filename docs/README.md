@@ -60,6 +60,10 @@ The copy of a document in this repository is authoritative. Some documents also 
 - [`web-wallet/custom-endpoints.md`](web-wallet/custom-endpoints.md): the node, L1 RPC and enclave URLs, and where each comes from.
 - [`web-wallet/preview-config-editor.md`](web-wallet/preview-config-editor.md): the preview-only Settings editor.
 
+## Security
+
+- [`SECURITY.md`](SECURITY.md): how to report a suspected security vulnerability privately.
+
 ## Conventions
 
 - [`conventions/wallet-architecture.md`](conventions/wallet-architecture.md): the wallet architecture and coding guidelines.
