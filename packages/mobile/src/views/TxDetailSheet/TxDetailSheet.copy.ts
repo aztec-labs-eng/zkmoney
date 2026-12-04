@@ -18,10 +18,12 @@ export const copy = {
   cancelLink: "Cancel link",
   /**
    * Proposed: a deposit's recovery on the web. A deposit no sweep can move stays at its address,
-   * and only the web wallet's Recover moves it. `{amount}` is the deposit's figure.
+   * and the web wallet's Recover sends it to an Ethereum wallet. `{amount}` is the deposit's figure.
    */
   recovery: {
-    body: "This {amount} couldn't be added to your balance. It's still at its deposit address, and only your passkey can move it. Recover it to an Ethereum wallet from zk.money on the web.",
+    lead: "This {amount} couldn't be added to your balance.",
+    body: "It's still at its deposit address, and only you can recover it.",
+    next: "Recover it to an Ethereum wallet from zk.money on the web.",
     open: "Recover on web",
     copyAddress: "Copy address",
     copied: "Copied",

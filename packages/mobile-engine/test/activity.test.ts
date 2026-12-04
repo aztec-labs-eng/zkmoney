@@ -244,13 +244,20 @@ describe("activityItems", () => {
   })
 
   it("sends a deposit no sweep can move to the web wallet, with the address it sits at", () => {
-    const sipaAddress = `0x${"87".repeat(20)}`
+    const sipaAddress = `0x${"87".repeat(20)}` as const
     const web = "https://wallet.test"
-    const [stuck, swept, direct] = activityItems(
+    const messageSecret = "0x5ec"
+    const [stuck, swept, direct, undiscovered] = activityItems(
       [
-        deposit({ phase: "recoverable", sipaAddress }),
-        deposit({ phase: "claimed", sipaAddress }),
-        deposit({ phase: "recoverable", sipaAddress, direct: { recipientCommitment: "0x01" } }),
+        deposit({ phase: "recoverable", sipaAddress, messageSecret }),
+        deposit({ phase: "claimed", sipaAddress, messageSecret }),
+        deposit({
+          phase: "recoverable",
+          sipaAddress,
+          messageSecret,
+          direct: { recipientCommitment: "0x01" },
+        }),
+        deposit({ phase: "recoverable", sipaAddress, messageSecret: "" }),
       ],
       url,
       undefined,
@@ -264,6 +271,7 @@ describe("activityItems", () => {
     })
     expect(swept).not.toHaveProperty("recovery")
     expect(direct).not.toHaveProperty("recovery")
+    expect(undiscovered).not.toHaveProperty("recovery")
   })
 
   it("links a deposit to the L1 transfer that funded it, where the chain has an explorer", () => {
@@ -613,6 +621,7 @@ describe("openActivity", () => {
       sipaAddress: `0x${"87".repeat(20)}`,
       phase: "recoverable",
       amount: "100",
+      messageSecret: "0x5ec",
       startTime: (nowSec - 60) * 1000,
     } as Partial<SipaDeposit> as SipaDeposit
     const { activity } = opened([], [], { deposits: [stuck] })

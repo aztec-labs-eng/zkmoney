@@ -70,6 +70,8 @@ export type * from "./protocol/withdraw"
  * a queued payment keep the `requestId` their send pays.
  * Version 18 names a deposit that registered the account's @tag by that `tag`, and lists what the
  * tag cost apart from it as a `tagPurchase`, as the web's activity does.
+ * Version 19 adds a deposit's `recovery`: the address a deposit no sweep can move sits at, and the
+ * web wallet that recovers it.
  */
 export type ProtocolVersion = 19
 

@@ -233,9 +233,11 @@ export function activityItems(
             ...(record.walletAddress &&
               record.phase !== "resolved" && { from: record.walletAddress }),
             ...(tag && { tag }),
-            // A direct deposit's key is no L1 address, and no sweep ever runs for it.
+            // A direct deposit's key is no L1 address, and no sweep ever runs for it. The message
+            // secret is half the recovery key, so without it the web can't recover the deposit yet.
             ...(record.phase === "recoverable" &&
               !record.direct &&
+              record.messageSecret &&
               webWallet && { recovery: { address: record.sipaAddress, url: webWallet } }),
           },
         ]

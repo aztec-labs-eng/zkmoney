@@ -161,7 +161,13 @@ export function TxDetailSheet({
       )}
       {recovery && (
         <>
-          <Text tone="secondary">{fill(copy.recovery.body, { amount })}</Text>
+          <View style={styles.stack}>
+            <Text tone="secondary">
+              <Text variant="bodyBold">{fill(copy.recovery.lead, { amount })}</Text>{" "}
+              {copy.recovery.body}
+            </Text>
+            <Text tone="secondary">{copy.recovery.next}</Text>
+          </View>
           <View style={styles.stack}>
             <Button title={copy.recovery.open} onPress={() => void Linking.openURL(recovery.url)} />
             <Button
