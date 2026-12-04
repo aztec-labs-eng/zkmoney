@@ -68,7 +68,8 @@ export default {
     "Your wallet disconnected during the payment. Connect it again to continue.",
   "contact.unavailable": "We couldn't look up this contact. Try again.",
   "contact.unregistered": "@{tag} is no longer registered",
-  "contact.requestMismatch": "@{tag} no longer matches this payment request — payment cancelled",
+  // Proposed copy, pending review.
+  "contact.requestMismatch": "@{tag} no longer matches this request. No money moved.",
   "contact.cannotReceive": "This contact can't receive requests yet",
   "contact.unsaved": "This contact wasn't saved. Try again.",
   "contact.changed": "Contact details changed. Check the result and try again.",
@@ -396,3 +397,12 @@ export const links = {
 
 /** The button a code whose `retry` is `reload` offers. */
 export const reload = "Reload page"
+
+// Proposed copy, pending review.
+/** Labels the passkey snapshot's reference a report carries, so support can find it. */
+export const reportReference = "Reference"
+
+// Proposed copy, pending review.
+/** What a report that carries a passkey snapshot sends, in place of the plain report's note. */
+export const reportIncludesPasskey =
+  "The report includes your device type, OS, browser and passkey provider. It also includes how this passkey attempt went: the text your browser sends to identify itself, what zk.money asked for, how it ended, the browser's error message, what your passkey provider answered and what your browser says it supports. It never includes your passkey, your keys or any secret."

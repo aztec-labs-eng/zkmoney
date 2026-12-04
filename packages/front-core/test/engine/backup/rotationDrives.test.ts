@@ -6,8 +6,6 @@
 import { describe, expect, it } from "vitest"
 import { WalletError } from "../../../src/engine/errors"
 import {
-  approvalWaiting,
-  awaitsApproval,
   firstPasskeyRequired,
   ownedRotations,
   ownsRotation,
@@ -23,17 +21,23 @@ import {
   type RotationDrive,
   type RotationRun,
 } from "../../../src/engine/backup/rotationDrives"
+import type { BackupFunding } from "../../../src/engine/backup/backupRotations"
+import { operationIndex } from "../../../src/engine/operations/operations"
 import { memoryStore } from "../../../src/engine/store/store"
 import { reopen } from "../../core/rotation/rotationFlowHarness"
 import {
+  funding,
+  fundingOp,
   OWNER,
   rotationRecord,
   signedRecord,
   TWO_KEY,
+  unsentFunding,
   word,
 } from "../../__test-helpers__/backupRotation"
 
-const KEY = resumeKey(signedRecord("signed"))
+const NONE = operationIndex([])
+const KEY = resumeKey(signedRecord("signed"), NONE)
 const answered = (
   over: Partial<Extract<Parameters<typeof rotationRunTransition>[1], { type: "answered" }>> = {},
 ) =>
@@ -120,6 +124,27 @@ describe("rotationRunTransition", () => {
   })
 })
 
+describe("resumeKey", () => {
+  it("changes whenever a funding's state does, as its Operation joins it", () => {
+    const f = funding()
+    const at = (fundings: BackupFunding[], ops = NONE) =>
+      resumeKey(signedRecord("funded", { fundings }), ops)
+    const keys = [
+      at([f], operationIndex([fundingOp(f, "sent")])),
+      at([unsentFunding()]),
+      at([{ ...f, outcome: "mined" }]),
+      at([{ ...f, outcome: "swept" }]),
+      at([{ ...f, outcome: "reverted" }]),
+      at([{ ...f, outcome: "dead" }]),
+    ]
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(at([f], operationIndex([fundingOp(f, "local")]))).toBe(keys[0])
+    // A failed Operation that holds the hash ends nothing until the flow saves the chain's word.
+    expect(at([f], operationIndex([fundingOp(f, "failed", { cause: "dropped" })]))).toBe(keys[0])
+    expect(at([f], operationIndex([fundingOp(f, "failed")]))).toBe(keys[0])
+  })
+})
+
 describe("rotationRuns", () => {
   it("keys each run by the lowercased owner", () => {
     const runs = rotationRuns()
@@ -140,12 +165,13 @@ describe("rotationDrives", () => {
     await rotations.put(signedRecord("signed"))
     await rotations.put(rotationRecord({ owner: word(3) }))
     const runs = rotationRuns()
-    const drives = rotationDrives(ownedRotations(rotations, identity(TWO_KEY)), runs.view)
+    const ops = memoryStore(NONE)
+    const drives = rotationDrives(ownedRotations(rotations, identity(TWO_KEY)), runs.view, ops)
     expect([...drives.get().keys()]).toEqual([OWNER.toLowerCase()])
     for (const other of [word(99), undefined])
-      expect(rotationDrives(ownedRotations(rotations, identity(other)), runs.view).get().size).toBe(
-        0,
-      )
+      expect(
+        rotationDrives(ownedRotations(rotations, identity(other)), runs.view, ops).get().size,
+      ).toBe(0)
   })
 
   it("drives nothing while the records fail to read", () => {
@@ -158,13 +184,21 @@ describe("rotationDrives", () => {
     const rotations = reopen(new Map())
     await rotations.put(signedRecord("signed"))
     const runs = rotationRuns()
-    const drives = rotationDrives(ownedRotations(rotations, identity(TWO_KEY)), runs.view)
+    const ops = memoryStore(NONE)
+    const drives = rotationDrives(ownedRotations(rotations, identity(TWO_KEY)), runs.view, ops)
     const drive = () => drives.get().get(OWNER.toLowerCase())
     runs.apply(OWNER, answered())
     expect(drive()).toMatchObject({ resume: { wait: "chunk" }, checkedAt: 100 })
     await rotations.put(signedRecord("published"))
     expect(drive()).not.toHaveProperty("resume")
     expect(drive()?.checkedAt).toBe(100)
+    // The funding's Operation moving it to another state is a change to the record as it stands.
+    const funded = signedRecord("published", { fundings: [unsentFunding()] })
+    await rotations.put(funded)
+    runs.apply(OWNER, answered({ key: resumeKey(funded, NONE) }))
+    expect(drive()).toHaveProperty("resume")
+    ops.set(operationIndex([fundingOp(unsentFunding(), "sent")]))
+    expect(drive()).not.toHaveProperty("resume")
     await rotations.put(signedRecord("published", { attemptId: "attempt-2" }))
     expect(drive()).not.toHaveProperty("checkedAt")
   })
@@ -191,26 +225,6 @@ const drive = (over: Partial<RotationDrive>, attention?: "move" | "route"): Rota
   ...over,
 })
 const drives = (...list: RotationDrive[]) => new Map(list.map((d, i) => [String(i), d]))
-
-describe("awaitsApproval", () => {
-  it("waits on a tap for a chunk's send, a declined prompt, or a paused move", () => {
-    expect(awaitsApproval(drive({ resume: { wait: "approval" } }))).toBe(true)
-    expect(awaitsApproval(drive({ resume: { wait: "declined" } }))).toBe(true)
-    expect(awaitsApproval(drive({}, "move"))).toBe(true)
-  })
-
-  it("waits on no tap while the chain answers next", () => {
-    expect(awaitsApproval(drive({ resume: { wait: "chunk" } }))).toBe(false)
-    expect(awaitsApproval(drive({}))).toBe(false)
-  })
-
-  it("shows no waiting approval while the user's step runs", () => {
-    expect(approvalWaiting(drives(drive({ resume: { wait: "approval" } })))).toBe(true)
-    expect(approvalWaiting(drives(drive({ resume: { wait: "approval" }, approving: true })))).toBe(
-      false,
-    )
-  })
-})
 
 describe("the Task's cadence", () => {
   it("resumes a record with no answer for its key, or whose recheck waits", () => {

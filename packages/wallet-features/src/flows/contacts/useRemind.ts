@@ -1,4 +1,5 @@
 import { remindedRecently } from "@obsidion/front-core/headless"
+import { useStore } from "@obsidion/front-core/react"
 import { useCallback, useRef, useState } from "react"
 import { remindState, without, type RemindState } from "../../contacts/remind"
 import type { ContactSession } from "./contactPay"
@@ -21,6 +22,7 @@ export function useRemind(
   // Covers the moment before the stored row's `remindedAt` reaches the caller.
   const [sentAt, setSentAt] = useState<ReadonlyMap<string, number>>(new Map())
   const inFlight = useRef(new Set<string>())
+  const now = useStore(session.page.wallClock)
 
   const remind = useCallback(
     (id: string) => {
@@ -50,9 +52,9 @@ export function useRemind(
   const stateOf = useCallback(
     (id: string, remindedAt?: number): RemindState => {
       const last = Math.max(remindedAt ?? 0, sentAt.get(id) ?? 0) || undefined
-      return remindState(id, { sending, failed }, remindedRecently(last, session.page.now()))
+      return remindState(id, { sending, failed }, remindedRecently(last, now))
     },
-    [sending, sentAt, failed, session],
+    [sending, sentAt, failed, now],
   )
 
   return { remind, stateOf }

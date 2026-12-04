@@ -1,5 +1,6 @@
 import type { EngineFailure, LinkClaim } from "@obsidion/mobile-engine/protocol"
 import { holdsNext, sheetBeat, type EnginePayment, type SheetBeat } from "../payment/payment.ts"
+import { signedOutStep, type SignedOutStep } from "./signedOut.ts"
 
 /** What the claim sheet shows of the paylink the page holds. */
 export type ClaimStep =
@@ -22,10 +23,7 @@ export type ClaimStep =
    * since the page runs one at a time.
    */
   | { kind: "ready"; waitsForLast: boolean }
-  /** Log in as the account the phone remembers, then Claim. */
-  | { kind: "logIn" }
-  /** No account on the phone: the browser claims it, when the link came from one. */
-  | { kind: "noAccount" }
+  | SignedOutStep
   | { kind: "claiming"; beat: SheetBeat }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
@@ -72,7 +70,8 @@ export function claimStep(view: LinkClaim | undefined, context: ClaimContext): C
   if (view.reading) return { kind: "reading" }
   if (view.status === "claimed") return { kind: "taken" }
   if (view.status !== "unclaimed") return { kind: "gone", reason: view.status }
-  if (!view.signedIn) return { kind: context.remembered ? "logIn" : "noAccount" }
+  const signedOut = signedOutStep(view, context.remembered)
+  if (signedOut) return signedOut
   if (view.noteMissed) return { kind: "unread" }
   if (view.open) return { kind: "ready", waitsForLast: holdsNext(context.payment) }
   if (view.opensAt !== undefined) return { kind: "waiting", opensAt: view.opensAt }

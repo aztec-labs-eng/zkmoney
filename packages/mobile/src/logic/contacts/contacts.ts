@@ -1,14 +1,21 @@
 import type {
   ActivityItem,
+  ChatRequest,
+  EngineChats,
   EngineContact,
   EngineContacts,
   EngineFailure,
+  ChatLine as Bubble,
 } from "@obsidion/mobile-engine/protocol"
-import { rowView } from "../activity/activity.ts"
+import { rowView, signedFigure } from "../activity/activity.ts"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import type { TagCheck } from "../pay/pay.ts"
 import { clock, dayLabel } from "../time/time.ts"
 import { copy } from "./contacts.copy.ts"
+
+/** A chat bubble's pill: the page's words, except on an open request someone sent the user. */
+export const bubbleLabel = (line: Bubble) => (line.request?.incoming ? copy.requested : line.label)
 
 /** Someone a contact page shows: a contact, or a tag a search found that the book lacks. */
 export interface Person {
@@ -56,6 +63,34 @@ export function rowWords(contact: Pick<EngineContact, "tag" | "name">): ContactW
 export function headWords(contact: Pick<EngineContact, "tag" | "name">): ContactWords {
   const words = rowWords(contact)
   return givenName(contact) ? words : { ...words, subtitle: copy.dotDomain }
+}
+
+/** A request from someone outside the contact book: who sent it, and its bubble in their chat. */
+export interface NonContactAsk {
+  tag: string
+  line: Bubble
+  request: ChatRequest
+}
+
+/**
+ * The open requests from people outside the contact book, newest first, as the web's inbox for them
+ * lists them. A request is left out until its sender's chat shows it.
+ */
+export function nonContactAsks(chats: EngineChats | undefined): NonContactAsk[] {
+  if (!chats) return []
+  return chats.nonContact.flatMap(({ id, tag }) => {
+    const line = chats.byTag[tag.toLowerCase()]?.find((bubble) => bubble.request?.id === id)
+    return line?.request ? [{ tag, line, request: line.request }] : []
+  })
+}
+
+/** Who sent those requests, under the entry to them: two by their tag, then how many more. */
+export function requestersLine(asks: readonly Pick<NonContactAsk, "tag">[]): string {
+  const tags = [...new Set(asks.map(({ tag }) => tag))]
+  const [first = "", second = ""] = tags.map((tag) => fill(copy.handle, { tag }))
+  if (tags.length === 1) return fill(copy.requesters.one, { first })
+  if (tags.length === 2) return fill(copy.requesters.two, { first, second })
+  return fill(copy.requesters.more, { first, second, more: String(tags.length - 2) })
 }
 
 /** The contacts the account last paid or was paid by, newest first. */
@@ -111,10 +146,11 @@ export function lookupOf(
   }
 }
 
-/** Whoever a transfer moved funds with, when the chain verified their tag. */
+/** Whoever a transfer moved funds with, when the chain verified their tag, or a request was sent to. */
 export function counterpartyOf(item: ActivityItem): Person | undefined {
-  if (item.kind !== "transfer" || !item.counterparty.tag) return undefined
-  const { tag, address } = item.counterparty
+  const party = item.kind === "transfer" || item.kind === "request" ? item.counterparty : undefined
+  if (!party?.tag) return undefined
+  const { tag, address } = party
   return { tag, ...(address && { address }) }
 }
 
@@ -127,6 +163,20 @@ export function personOf(contacts: EngineContacts | undefined, person: Person) {
     saved: !!contact && !contact.autoAdded,
     address: contact?.address ?? person.address,
   }
+}
+
+/** The book's contact for `tag`, whatever its case, as the page matches a request to its sender. */
+export function contactOf(contacts: EngineContacts | undefined, tag: string) {
+  const lower = tag.toLowerCase()
+  return contacts?.all.find((c) => c.tag.toLowerCase() === lower)
+}
+
+/** Whom a request's sheet names, and whether Send can pay them, from Notifications or their chat. */
+export function requestParty(contacts: EngineContacts | undefined, person: Person) {
+  const contact = contactOf(contacts, person.tag)
+  const tag = contact?.tag ?? person.tag
+  const { title, initial } = headWords(contact ?? { tag, name: tag })
+  return { tag, who: { title, initial }, canPay: !!(contact?.address ?? person.address) }
 }
 
 /** A payment a chat shows: a transfer with a person, or a withdrawal to or deposit from a wallet. */
@@ -160,9 +210,20 @@ export function chatLines(items: readonly ChatItem[], now: number): ChatLine[] {
         side,
         state,
         label: state === "done" ? done : copy.chat[state],
-        amount: item.amount,
+        amount: signedFigure(item),
         time: state === "done" ? clock(item.ts) : copy.chat[state],
         ...(item.note && { memo: item.note }),
       }
     })
+}
+
+/**
+ * A contact chat's bubble figure, with the sign of the way its money moves the balance (Théo,
+ * 2026-12-04). The account's transfers take from it and the contact's add to it, failed or not. A
+ * request asks for money in when the account sent it and out when the contact did: a paid request
+ * is one the contact sent and the account paid, and a declined one is the account's.
+ */
+export function bubbleFigure({ amount, request, settled, side }: Bubble): string {
+  if (request) return signed(amount, request.incoming ? "out" : "in")
+  return signed(amount, settled || side === "right" ? "out" : "in")
 }

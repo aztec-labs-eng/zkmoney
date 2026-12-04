@@ -1,5 +1,6 @@
-import type { ActivityItem } from "@obsidion/mobile-engine/protocol"
+import type { ActivityItem, EngineActivity } from "@obsidion/mobile-engine/protocol"
 import type { ActivityTone, BadgeTone, IconName } from "@obsidion/mobile-ds"
+import { signed } from "../amount/amount.ts"
 import { fill } from "../fill/fill.ts"
 import { dayLabel } from "../time/time.ts"
 import { copy } from "./activity.copy.ts"
@@ -82,8 +83,14 @@ function transferStatus({ state, direction }: Of<"transfer">): Badge {
   return { label: out ? copy.title.sent : copy.title.received, tone: "paid" }
 }
 
-/** The figure without its sign, as a detail sheet shows it and as the web shares a link's. */
+/** The figure without its sign, as a sentence names it and as the web shares a link's. */
 export const figure = (item: ActivityItem): string => item.amount.replace(/^[+-]/, "")
+
+/**
+ * The figure with the sign of the way the item's money moves the balance, as its row and sheet show
+ * it: a pending, failed or cancelled item and an unpaid request keep it (Théo, 2026-12-04).
+ */
+export const signedFigure = (item: ActivityItem): string => signed(item.amount, item.direction)
 
 export interface RowView {
   counterparty: string
@@ -111,9 +118,13 @@ function markOf(item: ActivityItem, status: Badge | undefined): RowView["mark"] 
   return { icon, tone: item.direction === "in" ? "credit" : "debit" }
 }
 
+/** The badge of a deposit that registered the account's @tag, while no state of its own shows. */
+const registered: Badge = { label: copy.registration, tone: "paid" }
+
 /** What an item's row shows: the redesign's activity row, in the web wallet's words. */
 export function rowView(item: ActivityItem): RowView {
-  const { title: counterparty, amount } = item
+  const counterparty = item.title
+  const amount = signedFigure(item)
   const view = ((): Omit<RowView, "mark"> => {
     switch (item.kind) {
       case "transfer":
@@ -136,8 +147,15 @@ export function rowView(item: ActivityItem): RowView {
         return {
           counterparty,
           amount,
-          status: badge(item.label),
+          status: badge(item.label) ?? (item.tag ? registered : undefined),
           avatar: { icon: "arrow-down-circle" },
+        }
+      case "tagPurchase":
+        return {
+          counterparty,
+          amount,
+          status: { label: fill(copy.tag, { tag: item.tag }), tone: "paid" },
+          avatar: { icon: "at" },
         }
       case "withdrawal":
         return { counterparty, amount, status: badge(item.label), avatar: { icon: "wallet" } }
@@ -153,6 +171,9 @@ export interface SheetHead {
 
 /** A detail sheet's title and the line under it, as the web wallet's transaction detail. */
 export function sheetHead(item: ActivityItem): SheetHead {
+  if (item.kind === "deposit" && item.tag) return { title: item.title, subtitle: copy.registration }
+  if (item.kind === "tagPurchase")
+    return { title: item.title, subtitle: fill(copy.subtitle, { tag: item.tag }) }
   if (item.kind === "deposit" || item.kind === "request") return { title: item.title }
   if (item.kind === "withdrawal")
     return {
@@ -198,4 +219,63 @@ export function expiryLabel(untilSec: number | undefined, nowMs: number): string
   const days = Math.ceil((untilSec - nowMs / 1000) / 86_400)
   if (days <= 0) return copy.expiry.expired
   return fill(days === 1 ? copy.expiry.day : copy.expiry.days, { days: String(days) })
+}
+
+/**
+ * How long before Wallet started watching a transfer's block may be dated and still count as money
+ * arriving: a block carries its slot's start time, and the phone's clock may differ from the chain's.
+ */
+export const ARRIVAL_SLACK_MS = 120_000
+
+/**
+ * Money received while Wallet shows. `seen` holds the incoming transfers the page listed, by their
+ * transaction, from its first complete read on, so what that read lists plays nothing. `batches`
+ * counts the reads that listed new ones: each batch plays once.
+ */
+export interface Arrivals {
+  seen?: ReadonlySet<string>
+  batches: number
+}
+
+/**
+ * Tells, for each app state the phone reports from `current` on, whether the app just came back from
+ * the background, so Wallet watches from then. iOS can come back through inactive, and an inactive
+ * spell with no background, such as a Face ID prompt or Control Center, is no return.
+ */
+export function returnsFromBackground(current: string | null | undefined) {
+  let away = current === "background"
+  return (state: string) => {
+    if (state === "background") away = true
+    if (state !== "active" || !away) return false
+    away = false
+    return true
+  }
+}
+
+/**
+ * The arrivals once the page lists `activity`, for a Wallet that started watching at `since`: its
+ * launch, or the app's last return to the front. A transfer whose block is older than that arrived
+ * while nobody looked, such as one the first scan after a launch files, so it plays nothing. A read
+ * that is not complete, such as a scan rebuilding history, plays nothing either, and the next
+ * complete read starts over. Returns `arrivals` itself when nothing changed.
+ */
+export function arrivalsAfter(
+  arrivals: Arrivals,
+  activity: EngineActivity | undefined,
+  since: number,
+): Arrivals {
+  if (!activity?.complete) return arrivals.seen ? { batches: arrivals.batches } : arrivals
+  const received = activity.items.flatMap((item) =>
+    item.kind === "transfer" && item.direction === "in" && item.state === "success"
+      ? [{ key: item.tx?.hash ?? item.id, ts: item.ts }]
+      : [],
+  )
+  const { seen, batches } = arrivals
+  if (!seen) return { seen: new Set(received.map(({ key }) => key)), batches }
+  const fresh = received.filter(({ key }) => !seen.has(key))
+  if (!fresh.length) return arrivals
+  return {
+    seen: new Set([...seen, ...fresh.map(({ key }) => key)]),
+    batches: fresh.some(({ ts }) => ts >= since - ARRIVAL_SLACK_MS) ? batches + 1 : batches,
+  }
 }

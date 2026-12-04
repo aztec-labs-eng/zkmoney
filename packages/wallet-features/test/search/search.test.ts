@@ -115,6 +115,26 @@ describe("searchResults", () => {
     }
   })
 
+  it("reads a send without an amount once it names someone or asks for a tag", () => {
+    expect(find("send to @Ada")).toEqual({
+      intent: { kind: "send", tag: "ada" },
+      people: [people[0]],
+      activity: [],
+      actions: [],
+    })
+    expect(find("send ada").intent).toEqual({ kind: "send", tag: "ada" })
+    expect(find("pay @bob.zk.money").intent).toEqual({ kind: "send", tag: "bob" })
+    for (const query of ["send to", "send @", "pay to @"]) {
+      const found = find(query)
+      expect(found.intent).toEqual({ kind: "send" })
+      expect(found.people).toEqual(people)
+    }
+    // A lone verb still finds its page, and a request still needs its amount.
+    expect(find("send")).toEqual({ people: [], activity: [], actions: ["send"] })
+    expect(find("request from ada").intent).toBeUndefined()
+    expect(find("send 0 to ada").intent).toBeUndefined()
+  })
+
   it("reads the word after a join as its slot, and a tag by its full name", () => {
     expect(find("send 10 to 123").intent).toEqual({ kind: "send", tag: "123", amount: "10" })
     expect(find("send 10 to to").intent).toEqual({ kind: "send", tag: "to", amount: "10" })

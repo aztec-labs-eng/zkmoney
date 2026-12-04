@@ -58,6 +58,11 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
     #endif
     web.navigationDelegate = self
     lifecycle.tell = { [weak self] event in self?.tell(event) }
+    lifecycle.askPage = { [weak self] answered in
+      self?.web.callAsyncJavaScript("return true", arguments: [:], in: nil, in: .page) { _ in
+        MainActor.assumeIsolated { answered() }
+      }
+    }
     web.alpha = 0.01
     web.isUserInteractionEnabled = false
     web.accessibilityElementsHidden = true
@@ -184,6 +189,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       lifecycle.pagePosted()
       replyHandler(nil, nil)
     case ("stores", let json?):
+      if appAway {
+        BackgroundTask.log.notice("\(WorkLogCopy.storesWhileAway, privacy: .public)")
+      }
       onStores(json)
       replyHandler(nil, nil)
     case ("work", "start"):

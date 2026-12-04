@@ -2,7 +2,7 @@
 /** A coded refusal from the add or the older network's signer names its failure by its code. */
 import { WalletError, type ErrorCode } from "@obsidion/core/errors"
 import { describe, expect, it } from "vitest"
-import { backupFailure } from "../../../src/flows/backupPasskey/backupFailure"
+import { backupFailure, failureLine } from "../../../src/flows/backupPasskey/backupFailure"
 import type { BackupScreenPasskey } from "../../../src/flows/backupPasskey/backupScreen"
 
 /** No passkey failure: a coded refusal reads none. */
@@ -19,5 +19,32 @@ describe("backupFailure", () => {
     ["backupPasskey.upgradeUnfinished", "upgrade"],
   ] as [ErrorCode, string][])("names %s as %s", (code, kind) => {
     expect(backupFailure(new WalletError(code), "approve", PASSKEY).kind).toBe(kind)
+  })
+
+  it("names every other code the backup steps throw as a plain error, with its line", () => {
+    const plain = backupFailure(new Error("plain"), "approve", PASSKEY)
+    for (const code of [
+      "backupPasskey.attemptGone",
+      "backupPasskey.recordMoved",
+      "backupPasskey.fundingUnsaved",
+      "backupPasskey.recordStripped",
+      "backupPasskey.attemptPending",
+      "backupPasskey.changeUnsigned",
+      "backupPasskey.changeMismatch",
+      "backupPasskey.depositUnread",
+      "backupPasskey.noFactory",
+      "backupPasskey.recordDamaged",
+      "account.locked",
+      "wallet.notReady",
+      "node.blockUnread",
+      "invariant",
+    ] as ErrorCode[]) {
+      const failure = backupFailure(new WalletError(code), "approve", PASSKEY)
+      expect([code, failure.kind, failureLine(failure)]).toEqual([
+        code,
+        plain.kind,
+        failureLine(plain),
+      ])
+    }
   })
 })

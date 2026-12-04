@@ -23,6 +23,22 @@ import { deriveBootstrapKey } from "../../src/oxide/oxideAccountKeys"
 import { WalletError } from "../../src/engine/errors"
 import { startOxideRegistrationSession } from "../../src/oxide/oxideRegistration"
 import { parseKeyMetadata } from "../../src/oxide/passkeyEnvelope"
+import { recoverySecret, rotationRecoveryEntries } from "../../src/engine/recovery/accountRecovery"
+import { credentialIdToMetadata } from "../../src/oxide/oxideWebAuthn"
+import {
+  assembleAccountRecords,
+  backupPointerEntry,
+  credentialListIds,
+  decodeBackupPointer,
+  decodeCredentialList,
+  decodeRecordChunk,
+  NOTICEBOARD_POSTS_PER_CALL,
+  openRecoveryPayload,
+  recoveryEntryToHex,
+  RecoveryEntryKind,
+  recoveryKey,
+  type RecoveryEntry,
+} from "@obsidion/sdk"
 import {
   AMR,
   BACKUP,
@@ -43,6 +59,8 @@ import {
   REGISTRY,
   RESOLVER,
   SIPA,
+  TICKET_TERMS,
+  passkeyFactsOf,
   recordAt,
   registrationStore,
   sessionDeps,
@@ -352,6 +370,193 @@ describe("startOxideRegistrationSession", () => {
       envelope: hexToBytes(BACKUP.envelope),
       credentialId: Buffer.from(hexToBytes(BACKUP.credentialId)).toString("base64url"),
     })
+  })
+
+  it("writes what the sweep installs to the recovery entries, before it is swept", async () => {
+    const prf = new Uint8Array(32).fill(9)
+    const pointer = recoveryEntryToHex(
+      await backupPointerEntry(prf, {
+        account: OWNER,
+        envelope: BACKUP.envelope,
+        key: BACKUP.pubkey,
+      }),
+    )
+    const { deps, at } = sessionDeps({
+      nonDiscoverable: true,
+      backup: { ...BACKUP, pointer, nonDiscoverable: true },
+    })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const opened = async (kind: RecoveryEntryKind, secret: Uint8Array) => {
+      const key = await recoveryKey(kind, secret)
+      return out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+    }
+    const chunks = await opened(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    expect(assembleAccountRecords(chunks.map((data) => decodeRecordChunk(data)!))).toEqual([
+      expect.objectContaining({
+        factory: getAddress(ENV.factory),
+        rollupVersion: ENV.rollupVersion,
+        tag: "alice",
+        fee: 1n,
+        salt: DERIVATION.sharedSecretSalt,
+        keys: out.payload.r1Install.keys,
+      }),
+    ])
+    const [opens] = await opened(RecoveryEntryKind.BackupPointer, prf)
+    expect(decodeBackupPointer(opens!)).toEqual({
+      account: getAddress(OWNER),
+      envelope: BACKUP.envelope,
+      key: BACKUP.pubkey,
+    })
+    const record = await at(SIPA)
+    expect(record).toMatchObject({ nonDiscoverable: true, backup: { pointer } })
+    const [listed] = await opened(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(decodeCredentialList(listed!)).toEqual([
+      credentialIdToMetadata(CREDENTIAL_ID),
+      BACKUP.credentialId,
+    ])
+  })
+
+  it.each([
+    [
+      "a ticket's signed terms and the link that funds it",
+      { ...TICKET_TERMS },
+      {
+        deadline: 9,
+        signed: { minDeposit: 0n, reduced: true },
+        paylink: { id: TICKET_TERMS.paylinkId, deposit: false },
+      },
+    ],
+    [
+      "only the deadline of terms that price another fee",
+      { deadline: 9, fee: "2", minDeposit: "3" },
+      { deadline: 9 },
+    ],
+  ])("writes %s to the account record", async (_, terms, recorded) => {
+    const { deps } = sessionDeps({ termsOf: () => terms })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)).toEqual([
+      expect.objectContaining({ fee: 1n, terms: recorded }),
+    ])
+  })
+
+  it("writes where each passkey lives to the account record", async () => {
+    const { deps } = sessionDeps({ backup: BACKUP, passkeyFacts: passkeyFactsOf })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const key = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+    const chunks = out.payload.recovery
+      .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+      .map((entry: RecoveryEntry) => decodeRecordChunk(openRecoveryPayload(key, entry.payload)!)!)
+    expect(assembleAccountRecords(chunks)[0]?.keys.map((k) => k.facts)).toEqual([
+      passkeyFactsOf(R1KEY),
+      passkeyFactsOf(BACKUP.pubkey),
+    ])
+  })
+
+  describe("with WebAuthn's longest credential id", () => {
+    // WebAuthn's longest credential id on the non-discoverable passkey, and the longest a backup
+    // may carry.
+    const longId = Buffer.alloc(1023, 0xd7).toString("base64url")
+    const backup = { ...BACKUP, credentialId: `0x${"c3".repeat(128)}` as Hex }
+    const pointer = async () =>
+      recoveryEntryToHex(
+        await backupPointerEntry(new Uint8Array(32).fill(9), {
+          account: OWNER,
+          envelope: backup.envelope,
+          key: backup.pubkey,
+        }),
+      )
+
+    it("writes the sign-up's recovery entries in one post call", async () => {
+      const { deps, at } = sessionDeps({
+        credentialId: longId,
+        nonDiscoverable: true,
+        backup: { ...backup, pointer: await pointer(), nonDiscoverable: true },
+        termsOf: () => ({ ...TICKET_TERMS, paylinkDeposit: true }),
+        passkeyFacts: passkeyFactsOf,
+      })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      expect(out.payload.recovery.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+      const record = await recoveryKey(RecoveryEntryKind.AccountRecord, recoverySecret(MSK))
+      const [written] = assembleAccountRecords(
+        out.payload.recovery
+          .filter((entry: RecoveryEntry) => entry.tag.equals(record.tag))
+          .map(
+            (entry: RecoveryEntry) =>
+              decodeRecordChunk(openRecoveryPayload(record, entry.payload)!)!,
+          ),
+      )
+      expect(written?.terms?.signed).toBeDefined()
+      expect(written?.terms?.paylink).toEqual({ id: TICKET_TERMS.paylinkId, deposit: true })
+      expect(written?.keys.every((key) => key.facts !== undefined)).toBe(true)
+      const key = await recoveryKey(
+        RecoveryEntryKind.CredentialList,
+        hexToBytes((await at(SIPA))!.nameHash as Hex),
+      )
+      const listed = out.payload.recovery
+        .filter((entry: RecoveryEntry) => entry.tag.equals(key.tag))
+        .map((entry: RecoveryEntry) => openRecoveryPayload(key, entry.payload)!)
+      expect(credentialListIds(listed)).toEqual([
+        backup.credentialId,
+        credentialIdToMetadata(longId),
+      ])
+    })
+
+    it("writes a backup rotation's recovery entries in one post call", async () => {
+      const { deps } = sessionDeps({ credentialId: longId, nonDiscoverable: true })
+      const out = await startOxideRegistrationSession(deps)
+      if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+      const entries = await rotationRecoveryEntries({
+        masterSecret: MSK,
+        record: {
+          createdAt: 1_764_590_000_000,
+          backup: {
+            credentialId: Buffer.from(backup.credentialId.slice(2), "hex").toString("base64url"),
+            pubkeyHex: "00",
+            userHandle: "aGFuZGxl",
+            prfSlot: 0 as never,
+            securityKey: false,
+            pointer: await pointer(),
+            nonDiscoverable: true,
+          },
+        },
+        rotation: {
+          intent: { rollupVersion: ENV.rollupVersion } as never,
+          nonce: 0n,
+          expectedKeys: out.payload.r1Install.keys,
+          add: backup,
+        },
+        env: { factory: ENV.factory, ensDomain: ENV.ensDomain },
+        facts: passkeyFactsOf,
+        tag: "alice",
+      })
+      expect(entries.length).toBeLessThanOrEqual(NOTICEBOARD_POSTS_PER_CALL)
+    })
+  })
+
+  it("lists no credential id when every passkey's authenticator stores it", async () => {
+    const { deps, at } = sessionDeps({ backup: BACKUP })
+    const out = await startOxideRegistrationSession(deps)
+    if (out.status !== "awaiting_deposit") throw new Error("unreachable")
+    const record = await at(SIPA)
+    const listKey = await recoveryKey(
+      RecoveryEntryKind.CredentialList,
+      hexToBytes(record!.nameHash as Hex),
+    )
+    expect(out.payload.recovery.some((entry) => entry.tag.equals(listKey.tag))).toBe(false)
+    expect(out.payload.recovery.length).toBeGreaterThan(0)
   })
 
   it("derives the SIPA, claims, and returns the broadcast it owes without sending it", async () => {

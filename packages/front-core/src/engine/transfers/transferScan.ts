@@ -30,11 +30,14 @@ export interface BalanceReader {
 
 /**
  * The transfer scan, one pass per run: every 5 s while the page is visible, paused while hidden,
- * backing off to a minute while passes fail. A wake runs a full pass.
+ * backing off to a minute while passes fail. A wake runs a full pass. After a pass the anchor step
+ * held back, `dueMs` names when its read falls due, and the next run comes then at the latest,
+ * though no wake does.
  */
 export function transferScanTask<const N extends Needs>(
   needs: N,
   pass: (opts: TransferScanPass, ctx: RunCtx<N>) => Promise<boolean>,
+  dueMs?: () => number | undefined,
 ): Task {
   return task("transferScan", {
     needs,
@@ -43,11 +46,16 @@ export function transferScanTask<const N extends Needs>(
     async run(ctx) {
       if (!(await pass({ full: ctx.woken, signal: ctx.signal }, ctx)))
         throw new WalletError("scan.incomplete")
+      const due = dueMs?.()
+      return due === undefined ? undefined : { dueMs: due }
     },
   })
 }
 
-type SyncCoordinator = Pick<WalletSyncCoordinator, "pass" | "attach" | "readBalanceCoalesced">
+type SyncCoordinator = Pick<
+  WalletSyncCoordinator,
+  "pass" | "attach" | "readBalanceCoalesced" | "readDueAt"
+>
 
 type Ready = {
   wallet: ObsidionWallet
@@ -155,6 +163,10 @@ export function transferScan(deps: TransferScanDeps): TransferScan {
         opts.signal?.removeEventListener("abort", release)
         release()
       }
+    },
+    () => {
+      const at = built?.coordinator.readDueAt()
+      return at === undefined ? undefined : at - deps.now()
     },
   )
   return {
