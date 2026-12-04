@@ -46,7 +46,7 @@ const approvalsBucket = (n: number) => (n <= 1 ? "1" : n <= 3 ? "2-3" : "4+")
 // ── The sheet ──
 
 /** What opened the Passkeys sheet. */
-export type SheetFrom = "home_card" | "settings_row" | "activity"
+export type SheetFrom = "settings_row" | "activity"
 
 const SCREENS: Partial<Record<BackupScreenId, string>> = {
   keys: "keys",

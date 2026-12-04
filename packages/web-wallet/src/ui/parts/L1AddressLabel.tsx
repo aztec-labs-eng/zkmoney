@@ -1,7 +1,9 @@
 import { useEnsName } from "@obsidion/front-core/react"
 // eslint-disable-next-line local/ui-session -- ZKM-1668
 import { useSession } from "../../session/session"
+import { fmt } from "../../lib/fmt"
 import { shortL1Addr } from "./format"
+import copy from "./L1AddressLabel.copy"
 import { Blockie } from "./L1AddressText"
 
 /**
@@ -23,7 +25,7 @@ export function L1AddressLabel({
     <>
       <Blockie address={address} />
       {ens ? (
-        <span className="ww-ens-name" title={`${ens}\n${address}`}>
+        <span className="ww-ens-name" title={fmt(copy.ensTitle, { ens, address })}>
           {ens}
         </span>
       ) : (
