@@ -136,3 +136,6 @@ joblog.txt
 .logged_test_flakes
 # pnpm's store, which it keeps at the root of the filesystem it installs onto (a CI3 build instance's repo volume)
 .pnpm-store/
+
+# The sf agent plugin's local working files, such as its decision trace.
+.sf/
