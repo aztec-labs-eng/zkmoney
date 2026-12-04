@@ -150,7 +150,7 @@ export function ContactScreen({
       <ChatScroll empty={chat.length === 0}>
         {chat.length === 0 &&
           (account.chats?.complete ? (
-            <EmptyState art="chat" title={copy.empty.title} body={copy.empty.body} />
+            <EmptyState icon="history-clock" title={copy.empty.title} body={copy.empty.body} />
           ) : (
             <Text variant="caption" tone="secondary" align="center">
               {detailCopy.catchingUp}
