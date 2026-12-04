@@ -647,11 +647,13 @@ CARD_HEALTH="http://127.0.0.1:5110/health"
 CARD_JSON="$LOG_DIR/card-sandbox.json"
 # The card commit that the running card process started from.
 CARD_COMMIT="$LOG_DIR/card-sandbox.commit"
-# True when a card process answers, it runs the commit of the checkout, and its registry is on this chain. After a
+# True when the card process of this sandbox answers, it runs the commit of the checkout, and its registry is on
+# this chain. After a
 # redeploy of the chain, the registry of an older process is gone.
 card_current() {
   local registry found
   [ "$CHAIN_DEPLOYED" = 0 ] || return 1
+  [ -n "$(card_own_pid)" ] || return 1
   [ "$(cat "$CARD_COMMIT" 2>/dev/null)" = "$(git -C "$CARD_DIR" rev-parse HEAD 2>/dev/null)" ] || return 1
   curl -sf -m 3 "$CARD_HEALTH" > /dev/null 2>&1 || return 1
   registry=$(node -p "require('$CARD_JSON').addresses.registry" 2>/dev/null) || return 1
@@ -659,19 +661,43 @@ card_current() {
     -d "{\"jsonrpc\":\"2.0\",\"method\":\"node_getContract\",\"params\":[\"$registry\"],\"id\":1}") || return 1
   [ -n "$found" ] && ! echo "$found" | grep -q '"result":null'
 }
-# Stops the card process that listens on 5110. SIGTERM lets it stop its wallets, which have directories to delete.
+# The card process that a run of this script started: the PID of card-sandbox.pid, when that process is alive,
+# listens on the control port, and runs the card start file with the output file of this log directory. No output:
+# no such process.
+CARD_CONTROL_PORT=5110
+card_own_pid() {
+  local pid
+  pid=$(cat "$LOG_DIR/card-sandbox.pid" 2>/dev/null) || return 0
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+  kill -0 "$pid" 2>/dev/null || return 0
+  listeners_on "$CARD_CONTROL_PORT" | grep -qx "$pid" || return 0
+  case "$(ps -o args= -p "$pid" 2>/dev/null)" in
+    *"node e2e/sandbox/start.ts"*"--out $CARD_JSON"*) echo "$pid" ;;
+  esac
+}
+# Stops the card process of card_own_pid. SIGTERM lets it stop its wallets, which have directories to delete. Then each
+# card port must be free: the step stops no other process, and it fails when another process holds a card port.
 card_stop() {
-  local pids
-  pids=$(listeners_on 5110)
-  [ -n "$pids" ] || return 0
-  say "stopping the card services of an older chain or commit (pid $pids)"
-  echo "$pids" | xargs kill 2>/dev/null || true
-  for _ in $(seq 1 60); do
-    echo "$pids" | xargs kill -0 2>/dev/null || break
-    sleep 0.5
+  local pid port holders
+  pid=$(card_own_pid)
+  if [ -n "$pid" ]; then
+    say "stopping the card services of an older chain or commit (pid $pid)"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 60); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.5
+    done
+    kill -9 "$pid" 2>/dev/null || true
+    wait_ports_clear 10 "${CARD_PORTS[@]}" > /dev/null || true
+  fi
+  for port in "${CARD_PORTS[@]}"; do
+    holders=$(listeners_on "$port" | xargs)
+    if [ -n "$holders" ]; then
+      echo "card port $port is in use by pid $holders, which this sandbox did not start."
+      echo "Stop that process or free the port, then run again."
+      exit 1
+    fi
   done
-  echo "$pids" | xargs kill -9 2>/dev/null || true
-  wait_ports_clear 10 "${CARD_PORTS[@]}" > /dev/null || { echo "the card ports stay in use"; exit 1; }
 }
 if [ "${SANDBOX_CARD:-0}" = "1" ]; then
   if card_current; then
