@@ -19,6 +19,8 @@ export interface StepTimes {
   viewport: { width: number; height: number }
   /** One entry for each step of the sequence, in sequence order. */
   steps: { id: string; startMs: number }[]
+  /** Long waits that the compositor leaves out, such as the withdraw delay of a vault. */
+  cuts?: { startMs: number; endMs: number }[]
 }
 
 /** The phone size of the recordings. */
@@ -38,6 +40,7 @@ export function stepClock(page: Page, flowKey: string) {
   const startedAt = Date.now()
   let beginMs: number | undefined
   const steps: StepTimes["steps"] = []
+  const cuts: NonNullable<StepTimes["cuts"]> = []
 
   return {
     /** Marks the end of the prelude (onboarding, funding, the steps of earlier flows) and the start of the flow. */
@@ -67,6 +70,18 @@ export function stepClock(page: Page, flowKey: string) {
       if (effect) await effect()
     },
 
+    /**
+     * Waits for `work`, and marks the wait as a cut for the compositor. The video keeps `keepMs` at each end of the
+     * wait, so the viewer sees it start and end.
+     */
+    async cut<T>(work: () => Promise<T>, keepMs = 2000): Promise<T> {
+      const start = Date.now() - startedAt
+      const result = await work()
+      const end = Date.now() - startedAt
+      if (end - start > 3 * keepMs) cuts.push({ startMs: start + keepMs, endMs: end - keepMs })
+      return result
+    },
+
     /** Closes the page, which ends the video, and writes the video and the step times. */
     async save(dir = outputDir()): Promise<StepTimes> {
       if (steps.length !== ids.length) {
@@ -89,6 +104,7 @@ export function stepClock(page: Page, flowKey: string) {
         beginMs: beginMs ?? 0,
         viewport: RECORDING_VIEWPORT,
         steps,
+        ...(cuts.length > 0 && { cuts }),
       }
       writeFileSync(join(dir, `${flow.key}.json`), `${JSON.stringify(times, null, 2)}\n`)
       return times

@@ -47,3 +47,24 @@ export const settle = (transactionId: string, cents: number) =>
 
 export const refund = (transactionId: string, cents: number) =>
   control<Simulation>("/sandbox/simulate/refund", { transactionId, cents })
+
+/**
+ * The time of the latest L1 block, in milliseconds. The sandbox block ticker moves the chain clock a slot each block,
+ * so the chain runs ahead of the wall clock.
+ */
+export async function chainTimeMs(
+  rpc = process.env.L1_RPC_URL ?? "http://127.0.0.1:8545",
+): Promise<number> {
+  const response = await fetch(rpc, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_getBlockByNumber",
+      params: ["latest", false],
+    }),
+  })
+  const { result } = (await response.json()) as { result: { timestamp: string } }
+  return Number(BigInt(result.timestamp)) * 1000
+}

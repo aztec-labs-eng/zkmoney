@@ -104,8 +104,21 @@ export async function compose(flowKey: string, dir = outputDir()) {
   }
   const video = join(dir, times.video)
   // Each time counts from the begin of the flow, where the trimmed video starts.
-  const durationMs = (await videoMs(video)) - times.beginMs
-  const starts = times.steps.map((s) => s.startMs - times.beginMs)
+  // The cuts, from the start of the flow, and the time that each leaves out before a moment of the video.
+  const cuts = (times.cuts ?? []).map((c) => ({
+    startMs: Math.max(0, c.startMs - times.beginMs),
+    endMs: Math.max(0, c.endMs - times.beginMs),
+  }))
+  const shift = (ms: number) =>
+    ms - cuts.reduce((sum, c) => sum + Math.max(0, Math.min(ms, c.endMs) - c.startMs), 0)
+  const durationMs = shift((await videoMs(video)) - times.beginMs)
+  const starts = times.steps.map((s) => shift(s.startMs - times.beginMs))
+  const select =
+    cuts.length > 0
+      ? `,select='not(${cuts
+          .map((c) => `between(t,${(c.startMs / 1000).toFixed(3)},${(c.endMs / 1000).toFixed(3)})`)
+          .join("+")})',setpts=N/${MP4_FPS}/TB`
+      : ""
   const frames = await renderFrames(flow, join(dir, "frames"))
   const list = join(dir, "frames", `${flow.key}.txt`)
   writeFileSync(list, concatList(frames, frameDurations(starts, durationMs)))
@@ -119,7 +132,7 @@ export async function compose(flowKey: string, dir = outputDir()) {
   const graph = [
     `[0:v]trim=start=${(times.beginMs / 1000).toFixed(
       3,
-    )},setpts=PTS-STARTPTS,fps=${MP4_FPS},scale=-2:${out},tpad=stop_mode=clone:stop_duration=${hold},setsar=1[left]`,
+    )},setpts=PTS-STARTPTS,fps=${MP4_FPS}${select},scale=-2:${out},tpad=stop_mode=clone:stop_duration=${hold},setsar=1[left]`,
     `[1:v]fps=${MP4_FPS},pad=${width}:${height}:0:0:white,scale=-2:${out},setsar=1[right]`,
     "[left][right]hstack=inputs=2:shortest=1,format=yuv420p[out]",
   ].join(";")

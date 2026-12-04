@@ -56,6 +56,17 @@ the video:
      with the e2e flags (`e2eBuildEnv`) that the virtual passkey authenticator needs. Playwright
      stops it at the end. `CARD_RECORDING_ORIGIN` names a wallet that already runs with those flags
      instead; a wallet without them shows a QR code for a phone at the passkey step.
+   - The dev server has `VITE_CARD_ENABLED=true` and reads its profile from
+     `e2e/card/profile-server.ts` on `CARD_PROFILE_PORT` (default 5187). That server serves the live
+     8083 profile with the card fields of the sandbox (the three services, `cardSandbox`, and the
+     registry and the card service account from `card-sandbox.json`). Playwright also starts and
+     stops it.
+   - `vendor/zkmoney-card` must hold a card commit with the vault service (`3614a91` or later) and
+     its built `packages/wallet/dist`.
+   - Each flow onboards a new person. Its registration deposit holds 300 dollars more than the
+     floor, so the primary balance holds 300 dollars.
+   - Long waits, such as the 5-minute withdraw delay of `replace`, are cuts in `<flow>.json`
+     (`clock.cut()`). The compositor leaves them out.
    - The browser is a phone: the Pixel 7 profile of Playwright (Chromium, mobile user agent, touch)
      at 402 × 879, with a device scale factor of 1. The passkey lives on the phone's own password
      manager.
