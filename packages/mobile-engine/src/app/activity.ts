@@ -139,23 +139,26 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
   )
 
   // The feed lists a contact's request only once the contacts are read, and never one from
-  // someone outside them, as the web's Activity.
+  // someone outside them, as the web's Activity. Without the requests' payments, a paid one
+  // would list.
   const asks = derived(
     [read],
-    ({ feed }): ContactAsk[] =>
-      feed.items.flatMap((item) =>
-        item.kind === "request" && item.role === "incoming"
-          ? [
-              {
-                id: item.id,
-                tag: item.request.contactTag,
-                amount: usdCents(item.amount),
-                ...(item.request.note && { note: item.request.note }),
-                ts: item.ts,
-              },
-            ]
-          : [],
-      ),
+    ({ sources, feed }): ContactAsk[] =>
+      sources.requestsLoaded === false
+        ? []
+        : feed.items.flatMap((item) =>
+            item.kind === "request" && item.role === "incoming"
+              ? [
+                  {
+                    id: item.id,
+                    tag: item.request.contactTag,
+                    amount: usdCents(item.amount),
+                    ...(item.request.note && { note: item.request.note }),
+                    ts: item.ts,
+                  },
+                ]
+              : [],
+          ),
     sameJson,
   )
 
@@ -315,7 +318,8 @@ export function activityItems(
       }
       case "request":
       case "paidLink": {
-        // The app lists the requests it made. It neither shows nor pays a request a contact sent.
+        // Activity lists the requests the account made. One a contact sent shows in their chat, and in
+        // Notifications (`asks`).
         if (item.kind === "request" && item.role === "incoming") return []
         // A link paid by a receive the scan holds lists as that transfer, payer and hash included.
         const receive = item.kind === "paidLink" && fulfillingReceive(item.request, paidBy.rows)

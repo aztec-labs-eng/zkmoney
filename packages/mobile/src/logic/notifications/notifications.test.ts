@@ -51,7 +51,11 @@ test("the bell counts the entries and the requests not yet seen", () => {
 
 test("lists the contacts' requests among the bell's entries by time, the bell's order kept", () => {
   const rows = listed({
-    items: [item({ id: "new", ts: 50 }), item({ id: "running", ts: 10, pending: true }), item({ id: "old", ts: 20 })],
+    items: [
+      item({ id: "new", ts: 50 }),
+      item({ id: "running", ts: 10, pending: true }),
+      item({ id: "old", ts: 20 }),
+    ],
     requests: [notice({ id: "r40", ts: 40 }), notice({ id: "r5", ts: 5 })],
   })
   assert.deepEqual(
@@ -72,12 +76,20 @@ test("words a request with the name the person saved its sender under, else thei
     complete: true,
   }
   assert.deepEqual(requestWords(notice({ note: "Dinner" }), contacts), {
-    title: "Request received",
-    description: "Ada requested $25.00 · Dinner",
+    title: "Asked for money",
+    description: "Ada asked you for $25.00 · Dinner",
   })
   assert.deepEqual(requestWords(notice({ tag: "bo", amount: "$4.50" }), contacts), {
-    title: "Request received",
-    description: "@bo requested $4.50",
+    title: "Asked for money",
+    description: "@bo asked you for $4.50",
   })
-  assert.equal(requestWords(notice({ tag: "cleo" }), undefined).description, "@cleo requested $25.00")
+  assert.equal(
+    requestWords(notice({ tag: "cleo" }), undefined).description,
+    "@cleo asked you for $25.00",
+  )
+  // The page matches a sender to the book whatever the case of their tag, and so does the row.
+  assert.equal(
+    requestWords(notice({ tag: "Ada" }), contacts).description,
+    "Ada asked you for $25.00",
+  )
 })

@@ -530,7 +530,8 @@ export function createDemoEngineClient(
     async notificationsAction(params) {
       const listed = demoNotices(asks, marks).map(({ id }) => id)
       if (params.action === "show" || params.action === "hide") {
-        if (notificationsShown && params.action === "hide") for (const id of listed) marks.read.add(id)
+        if (notificationsShown && params.action === "hide")
+          for (const id of listed) marks.read.add(id)
         notificationsShown = params.action === "show"
       } else if (params.action === "openRequest") marks.read.add(params.id)
       else if (params.action === "dismissRequest") marks.cleared.add(params.id)

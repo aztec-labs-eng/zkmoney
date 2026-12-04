@@ -7,7 +7,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { counterpartyOf, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import { counterpartyOf, requestParty, type Person } from "../../logic/contacts/contacts"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -453,6 +453,13 @@ export function Root({
   // A sheet keeps the shell: a paylink's link is on the sheet alone, and must outlive a page that
   // iOS ended.
   const account = screen.name === "home" ? screen.account : paying?.account
+  /** Opens a request's sheet. Opening one that Notifications lists counts as seeing it there. */
+  const openAsk = (request: OpenedRequest) => {
+    const { id } = request
+    if (account?.notifications?.requests.some((r) => r.id === id && !r.read))
+      void engine.request("notificationsAction", { action: "openRequest", id })
+    openSheet({ kind: "request", request })
+  }
   // The request's sheet follows its bubble, and goes once the request is no longer open.
   const askedLine =
     asked &&
@@ -746,7 +753,7 @@ export function Root({
                   onRequest={(tag) => openSheet({ kind: "ask", tag })}
                   onRename={(renamed) => openSheet({ kind: "rename", renamed })}
                   onOpen={openDetail}
-                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
+                  onOpenRequest={openAsk}
                 />
               )
             )
@@ -866,16 +873,9 @@ export function Root({
                       openDetail(row)
                     }
                   }}
-                  onRequest={({ id, tag }) => {
-                    void engine.request("notificationsAction", { action: "openRequest", id })
-                    // As the request's bubble in the sender's chat opens it.
-                    const { contact, address } = personOf(account.contacts, { tag })
-                    const { title, initial } = headWords(contact ?? { tag, name: tag })
-                    openSheet({
-                      kind: "request",
-                      request: { tag, id, who: { title, initial }, canPay: !!address },
-                    })
-                  }}
+                  onRequest={({ id, tag }) =>
+                    openAsk({ id, ...requestParty(account.contacts, { tag }) })
+                  }
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })
                   }
@@ -919,7 +919,7 @@ export function Root({
                   engine={engine}
                   account={account}
                   onBack={() => open("contacts")}
-                  onOpenRequest={(request) => openSheet({ kind: "request", request })}
+                  onOpenRequest={openAsk}
                 />
               )}
             </>

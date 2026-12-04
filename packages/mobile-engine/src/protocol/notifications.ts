@@ -29,7 +29,7 @@ export interface RequestNotice {
   /** What it asks for, in dollars and cents: "$25.00". */
   amount: string
   note?: string
-  /** When it arrived, in ms since 1970. */
+  /** When its sender sent it, in ms since 1970. */
   ts: number
   read: boolean
 }

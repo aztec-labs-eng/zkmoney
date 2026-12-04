@@ -5,7 +5,7 @@ import type {
   RequestNotice,
 } from "@obsidion/mobile-engine/protocol"
 import type { IconName, NotificationRowProps } from "@obsidion/mobile-ds"
-import { rowWords } from "../contacts/contacts.ts"
+import { contactOf, rowWords } from "../contacts/contacts.ts"
 import { fill } from "../fill/fill.ts"
 import { copy } from "./notifications.copy.ts"
 
@@ -31,8 +31,8 @@ export function notificationMark(item: NotificationItem): NotificationRowProps["
   return { icon: GLYPHS[item.icon] ?? "bell", tone: item.severity === "error" ? "bad" : "brand" }
 }
 
-/** A request's disc: the glyph its bubble in the sender's chat shows. */
-export const REQUEST_MARK: NotificationRowProps["mark"] = { icon: "reply", tone: "brand" }
+/** A request's disc: the clock its open bubble in the sender's chat shows. */
+export const REQUEST_MARK: NotificationRowProps["mark"] = { icon: "clock", tone: "brand" }
 
 /** How many entries and requests the person has not seen. */
 export const unreadCount = (notifications: EngineNotifications | undefined) =>
@@ -70,8 +70,7 @@ export function requestWords(
   notice: RequestNotice,
   contacts: EngineContacts | undefined,
 ): Pick<NotificationRowProps, "title" | "description"> {
-  const tag = notice.tag.toLowerCase()
-  const contact = contacts?.all.find((c) => c.tag.toLowerCase() === tag)
+  const contact = contactOf(contacts, notice.tag)
   const who = rowWords(contact ?? { tag: notice.tag, name: notice.tag }).title
   const { amount, note } = notice
   return {

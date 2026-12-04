@@ -13,7 +13,13 @@ import {
   space,
   Text,
 } from "@obsidion/mobile-ds"
-import { givenName, headWords, personOf, type Person } from "../../logic/contacts/contacts"
+import {
+  givenName,
+  headWords,
+  personOf,
+  requestParty,
+  type Person,
+} from "../../logic/contacts/contacts"
 import { copy as contactsCopy } from "../../logic/contacts/contacts.copy"
 import type { EngineClient, WalletAccount } from "../../logic/engineClient/engineClient"
 import { fill } from "../../logic/fill/fill"
@@ -184,12 +190,7 @@ export function ContactScreen({
                 {...(open && {
                   accessibilityLabel: chatCopy.aria.request,
                   onPress: () =>
-                    onOpenRequest({
-                      tag,
-                      id: open.id,
-                      who: { title: words.title, initial: words.initial },
-                      canPay: !!address,
-                    }),
+                    onOpenRequest({ id: open.id, ...requestParty(account.contacts, person) }),
                 })}
               />
             </Fragment>

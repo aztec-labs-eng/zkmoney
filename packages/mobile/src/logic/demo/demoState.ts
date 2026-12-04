@@ -30,9 +30,11 @@ export function atomicOf(amount: string): bigint | undefined {
   return BigInt(`${parts[1]}${fraction.padEnd(DECIMALS, "0")}`)
 }
 
+/** Decimal text such as "12.50" in dollars and cents: "$12.50". */
+const dollarsOf = (text: string) => exactDollars(String(atomicOf(text)), DECIMALS)
+
 /** A row's figure for decimal text such as "12.50", signed as the page signs it: "-$12.50". */
-export const figureOf = (text: string, sign: "+" | "-") =>
-  `${sign}${exactDollars(String(atomicOf(text)), DECIMALS)}`
+export const figureOf = (text: string, sign: "+" | "-") => `${sign}${dollarsOf(text)}`
 
 /** Whom a row names, as the web wallet names a saved contact: their rename, else their @tag. */
 export const titleOf = (tag: string | undefined) =>
@@ -235,7 +237,7 @@ export function demoNotices(
     .map(({ id, tag, amount, note, ts }) => ({
       id,
       tag,
-      amount: `$${amount}`,
+      amount: dollarsOf(amount),
       ...(note && { note }),
       ts,
       read: marks.read.has(id),
@@ -293,7 +295,7 @@ export function demoChats(
         id: ask.id,
         day: dayLabel(ask.ts, now),
         time: clock(ask.ts),
-        amount: exactDollars(String(atomicOf(ask.amount)), DECIMALS),
+        amount: dollarsOf(ask.amount),
         ...(ask.note && { memo: ask.note }),
         side: open && !ask.incoming ? "right" : "left",
         label: open

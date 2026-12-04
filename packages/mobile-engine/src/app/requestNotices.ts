@@ -30,7 +30,7 @@ const ids = (value: unknown) =>
   Array.isArray(value) && value.every((id) => typeof id === "string") ? (value as string[]) : []
 
 /** `value` as the kept marks; anything else reads as none. */
-export function marksOf(value: unknown): Marks {
+function marksOf(value: unknown): Marks {
   if (typeof value !== "object" || value === null) return NONE
   const { read, cleared } = value as Record<string, unknown>
   return { read: ids(read), cleared: ids(cleared) }
@@ -59,15 +59,12 @@ export function openRequestNotices(
       kept === undefined ? NONE : bestEffortSync("unknown", () => marksOf(JSON.parse(kept)), NONE),
     ),
   )
-  const list = derived(
-    [asks, marks] as const,
-    (asks, marks): RequestNotice[] =>
-      marks
-        ? asks
-            .filter(({ id }) => !marks.cleared.includes(id))
-            .map((ask) => ({ ...ask, read: marks.read.includes(ask.id) }))
-        : [],
-    (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  const list = derived([asks, marks] as const, (asks, marks): RequestNotice[] =>
+    marks
+      ? asks
+          .filter(({ id }) => !marks.cleared.includes(id))
+          .map((ask) => ({ ...ask, read: marks.read.includes(ask.id) }))
+      : [],
   )
   const mark = (which: keyof Marks, listed: readonly string[] | undefined) => {
     const current = marks.get()

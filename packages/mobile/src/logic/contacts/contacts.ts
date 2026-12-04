@@ -160,6 +160,20 @@ export function personOf(contacts: EngineContacts | undefined, person: Person) {
   }
 }
 
+/** The book's contact for `tag`, whatever its case, as the page matches a request to its sender. */
+export function contactOf(contacts: EngineContacts | undefined, tag: string) {
+  const lower = tag.toLowerCase()
+  return contacts?.all.find((c) => c.tag.toLowerCase() === lower)
+}
+
+/** Whom a request's sheet names, and whether Send can pay them, wherever the request opens. */
+export function requestParty(contacts: EngineContacts | undefined, person: Person) {
+  const contact = contactOf(contacts, person.tag)
+  const tag = contact?.tag ?? person.tag
+  const { title, initial } = headWords(contact ?? { tag, name: tag })
+  return { tag, who: { title, initial }, canPay: !!(contact?.address ?? person.address) }
+}
+
 /** A payment a chat shows: a transfer with a person, or a withdrawal to or deposit from a wallet. */
 type ChatItem = Extract<ActivityItem, { kind: "transfer" | "withdrawal" | "deposit" }>
 

@@ -5,8 +5,8 @@ export const copy = {
    * gave them, else their @tag.
    */
   request: {
-    title: "Request received",
-    description: "{who} requested {amount}",
-    noted: "{who} requested {amount} · {note}",
+    title: "Asked for money",
+    description: "{who} asked you for {amount}",
+    noted: "{who} asked you for {amount} · {note}",
   },
 }
