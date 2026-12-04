@@ -14,4 +14,14 @@ export const copy = {
   droppedLink: "Your {amount} paylink wasn't created.",
   droppedBody: "zk.money restarted before it could complete. Your money stays on your account.",
   tryAgain: "Try again",
+  /** A paylink's claim. `{tag}` is its sender, with the @. */
+  claim: {
+    running: "Claiming {amount} from {tag}",
+    runningNoTag: "Claiming {amount}",
+    received: "Received {amount} from {tag}",
+    receivedNoTag: "Received {amount}",
+    unconfirmed: "Your {amount} claim is not confirmed yet. New payments wait until it does.",
+    failed: "The claim didn't go through.",
+    failedBody: "The money is still in the paylink.",
+  },
 }

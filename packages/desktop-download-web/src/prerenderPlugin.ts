@@ -54,9 +54,8 @@ function write(outDir: string, file: string, contents: string): void {
  * llms.txt from that same table. The table stays the only list: nothing here is hand-maintained,
  * so the output cannot drift from the routes the app resolves.
  *
- * `vercel.json` rewrites only what the filesystem does not answer, so once these files exist the
- * rewrite catches unknown paths alone — which is why it can point at a noindex'd not-found page.
- * That coupling is why an empty render fails the build rather than shipping a site where every
+ * The CDN serves the noindex'd not-found page only for paths without a file, so once these files
+ * exist it catches unknown paths alone. That coupling is why an empty render fails the build rather than shipping a site where every
  * route falls through to not-found.
  */
 export function prerender(): Plugin {

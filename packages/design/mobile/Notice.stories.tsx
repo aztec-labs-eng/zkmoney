@@ -52,6 +52,18 @@ export const CompactRunning: Story = {
   },
 }
 
+export const CompactProgress: Story = {
+  args: {
+    icon: "info",
+    title: "Sending $25.00 to @leo",
+    body: "Proving privately…",
+    busy: true,
+    progress: 0.6,
+    compact: true,
+    sweep: true,
+  },
+}
+
 export const CompactDone: Story = {
   args: {
     icon: "check",

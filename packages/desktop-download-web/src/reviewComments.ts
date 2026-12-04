@@ -1,8 +1,7 @@
 /**
  * The docs carry their review notes as HTML comments (`<!-- CONFLICT: ... -->`, `TODO`, `NAMING`,
  * and so on). Invisible on the page, but bundled into the HTML source, so they must be gone before
- * a production build. These two functions decide when that rule applies and what it finds; the
- * Vite plugin in vite.config.ts wires them into the build.
+ * a production build. The Vite plugin in vite.config.ts runs these on production builds.
  */
 
 export type ContentFile = { path: string; text: string }
@@ -16,16 +15,6 @@ export function findReviewComments(files: ContentFile[]): string[] {
     })
   }
   return found
-}
-
-/**
- * The guard applies to production builds only. `vercel build --target=production` (the `main`
- * deploy) sets VERCEL_ENV=production; PR previews build in CI without it, and the staging slot's
- * `vercel build` reports `preview`. So preview, staging, CI checks and local builds all pass with
- * comments in place, and only the production build refuses.
- */
-export function reviewGuardApplies(env: Record<string, string | undefined>): boolean {
-  return env.VERCEL_ENV === "production"
 }
 
 /** The build error, listing every site so the fix is one pass over the files. */

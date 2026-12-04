@@ -38,7 +38,9 @@
  * Until head is `ANCHOR_STEP_BLOCKS` past the anchor the last scan read, a scheduled pass skips the scan —
  * `headBlock` is a plain node read, and the wallet keeps its anchor until then, so a read finds
  * nothing new — unless head is past that anchor and the last read is `ANCHOR_STEP_MS` old, when the
- * wallet moves its anchor. A periodic full pass catches a rebuild that did not advance head.
+ * wallet moves its anchor. That age is a clock no new block signals, so `readDueAt` names when the
+ * read falls due, for whoever runs the passes. A periodic full pass catches a rebuild that did not
+ * advance head.
  * A `full` pass (a wake: resume, pull-to-refresh) never skips.
  *
  * Snapshot sources return events and balances from one validated PXE anchor. `onSynced` publishes
@@ -174,6 +176,8 @@ export class TransferEventScanner {
   private lastScannedAnchor: number | undefined
   /** When the last scan read, by the page's `now`. */
   private lastReadAt = 0
+  /** The head the last pass saw. */
+  private lastHead: number | undefined
   private idleTicks = 0
 
   constructor(options: TransferEventScannerOptions) {
@@ -217,6 +221,7 @@ export class TransferEventScanner {
     catchUp: () => void,
   ): Promise<boolean> {
     const head = await this.bounded(this.opts.source.headBlock(), "headBlock", signal)
+    this.lastHead = head
     let cursor = await this.loadCursor(ctx)
 
     // A head behind the cursor means the chain was rebuilt shorter than the margin reaches. Pull
@@ -312,6 +317,16 @@ export class TransferEventScanner {
     this.lastReadAt = this.opts.now()
     this.opts.onCaughtUp?.()
     return true
+  }
+
+  /**
+   * When the read the anchor step holds back falls due, by the page's `now`: the last pass saw head
+   * past the anchor the last scan read. Undefined once a scan reads up to the head it saw.
+   */
+  readDueAt(): number | undefined {
+    const last = this.lastScannedAnchor
+    if (last === undefined || this.lastHead === undefined || this.lastHead <= last) return undefined
+    return this.lastReadAt + ANCHOR_STEP_MS
   }
 
   /** Runs the post-sync hook; a failure fails the pass and forces a full pass next time. */
