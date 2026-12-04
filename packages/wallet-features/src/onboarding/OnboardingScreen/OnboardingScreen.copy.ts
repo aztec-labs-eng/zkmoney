@@ -15,8 +15,6 @@ export default {
   drawFailed: "Couldn't pick a tag for you. Try again.",
   retryEnter: "Try again",
   claimFailed: "The claim could not be completed. Activate account to try again.",
-  passkeyMismatch:
-    "That's not the passkey you started with. Try again with the one you signed up with.",
   passkeyNotOffered:
     "Couldn't find your passkey on this device. Use the device you signed up on, or check status here.",
   ticketPaused:

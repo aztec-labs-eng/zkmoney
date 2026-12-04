@@ -17,7 +17,7 @@ function world(failing: "l2" | "node") {
     throw new Error("down")
   }
   const contractService = {
-    getOxideClient: () => null,
+    oxideTuple: async () => null,
     getContractAddress: failing === "l2" ? answer : async () => ({ toString: () => ADDRESS }),
   } as unknown as ContractService
   const nodeInfo = async () => ({

@@ -7,6 +7,7 @@ import { namehash } from "viem/ens"
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest"
 import type { Analytics } from "../../../src/lib/analytics"
 import { leaveTestPage } from "../../support/page"
+import copy from "@obsidion/wallet-features/onboarding/EnterAppScreen/EnterAppScreen.copy"
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean
@@ -409,5 +410,39 @@ describe("EnterAppScreen reservation", () => {
     await act(async () => byTestId("confirm-tag-close")!.click())
     await flush()
     expect(h.navigate).toHaveBeenCalledWith("/claim?resume=1", { replace: true })
+  })
+})
+
+/** The confirm step's line when the typed tag can't be matched: the error's own words, or a retry. */
+describe("EnterAppScreen confirm step", () => {
+  const confirmResult = () => ({
+    entered: false,
+    reason: "confirm",
+    claim: {},
+    account: { getAddress: () => ({ toString: () => L2 }) },
+    held: () => true,
+  })
+  const unmatchedLine = async (thrown: unknown) => {
+    h.enterWithPasskey.mockResolvedValueOnce(confirmResult())
+    h.confirmTag.mockImplementationOnce(() => {
+      throw thrown
+    })
+    await render()
+    await click("confirm-tag-submit")
+    return byTestId("confirm-tag-error")?.textContent
+  }
+
+  it("leads with the error's own words where it has them", async () => {
+    const { WalletError } = await import("@obsidion/front-core")
+    const { errorCopy } = await import("@obsidion/wallet-features/errorCatalog")
+    const { fmt } = await import("../../../src/lib/fmt")
+    const error = new WalletError("wallet.notReady")
+    expect(await unmatchedLine(error)).toBe(
+      fmt(copy.tagUnmatchedDetail, { message: errorCopy(error) ?? "" }),
+    )
+  })
+
+  it("asks for another try where the error has no words", async () => {
+    expect(await unmatchedLine(new Error("offline"))).toBe(copy.tagUnmatched)
   })
 })

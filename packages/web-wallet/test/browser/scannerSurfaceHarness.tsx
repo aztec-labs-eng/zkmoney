@@ -7,7 +7,7 @@ import "../../../design-system/src/styles/contacts.css"
 import "../../../design-system/src/styles/savings.css"
 import "../../src/ui/shell/shell.css"
 import { ScannerModal } from "../../src/ui/scan/ScannerModal/ScannerModal"
-import { createDialogLayers, DialogLayersContext } from "../../src/ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext } from "../../src/app/dialogLayers"
 import type { ScanResult } from "@obsidion/wallet-features/scan/scanHandoff"
 
 const events: Array<{ type: string; text?: string }> = []
@@ -58,5 +58,7 @@ function Harness() {
 
 Object.assign(window, { __scannerSurfaceEvents: events })
 createRoot(document.getElementById("root")!).render(
-  <DialogLayersContext.Provider value={createDialogLayers()}><Harness /></DialogLayersContext.Provider>,
+  <DialogLayersContext.Provider value={createDialogLayers()}>
+    <Harness />
+  </DialogLayersContext.Provider>,
 )

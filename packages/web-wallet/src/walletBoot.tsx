@@ -4,7 +4,7 @@ import bakedFeatures from "virtual:baked-features"
 import { resolveBootConfig, type ResolveBootConfigInput } from "./config/env"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import type { Pace } from "@obsidion/core/cadence"
-import { queries, type QueryEntry } from "@obsidion/front-core"
+import { queries, type QueryEntry, type ReadonlyStore } from "@obsidion/front-core"
 import { createDemoMode, DemoModeContext, type DemoMode } from "./dev/demoFlag"
 import { markInAppBrowser } from "./platform/inAppHost"
 import { warmBoot } from "./bootWarmup"
@@ -12,12 +12,12 @@ import { openPage, type PageBoot } from "./app/sessionDeps"
 import { claimActiveTab } from "./ActiveTabGate/ActiveTabGate"
 import { pagePace } from "./platform/pagePace"
 import { wallNow } from "./platform/wallClock"
-import { documentVisible } from "./platform/browserPlatform"
+import { documentVisibility } from "./platform/browserPlatform"
 import { createFreshOrigin, type FreshOrigin } from "./platform/storage/freshOrigin"
 import { AnalyticsContext, createAnalytics, type Analytics } from "./lib/analytics"
 import type { Landing } from "./lib/trafficSource"
 import { BootScreenContext, createBootScreen, type BootScreen } from "./app/bootScreen"
-import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./ui/parts/dialogLayers"
+import { createDialogLayers, DialogLayersContext, type DialogLayers } from "./app/dialogLayers"
 import { createErrorModal, ErrorModalContext, type ErrorModal } from "./errors/errorModal"
 import { reportUncaught } from "./errors/uncaughtErrors"
 
@@ -38,7 +38,8 @@ async function previewInput(input: ResolveBootConfigInput): Promise<ResolveBootC
 /** The real app's page, over the real profile. */
 async function realBoot(
   pace: Pace,
-  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors">,
+  visible: ReadonlyStore<boolean>,
+  root: Pick<PreBootRoot, "freshOrigin" | "analytics" | "demo" | "errors" | "dialogs">,
   profileFetch?: typeof fetch,
 ): Promise<PageBoot> {
   const config = await resolveBootConfig(
@@ -47,25 +48,27 @@ async function realBoot(
   const onboardingMock = import.meta.env.DEV
     ? (await import("./dev/mockOnboarding")).mockOnboarding
     : undefined
-  const page = openPage(config, { onboardingMock, pace, ...root })
+  const page = openPage(config, { onboardingMock, pace, visible, ...root })
   claimActiveTab(page)
   return { ...config, page }
 }
 
 /**
- * The page's boot read over `load`, on the pace the page it builds then polls on. StrictMode's
+ * The page's boot read over `load`, on the pace and the tab's visibility the page it builds then
+ * polls on. StrictMode's
  * second subscribe joins the read in flight, and a read after a failure starts a new one. It loads
  * once `after` settles. The landing's rate needs only the config, so its read starts with the boot.
  */
 function bootRead(
-  load: (pace: Pace) => Promise<PageBoot>,
+  load: (pace: Pace, visible: ReadonlyStore<boolean>) => Promise<PageBoot>,
   after?: Promise<void>,
 ): QueryEntry<PageBoot> {
   const pace = pagePace()
-  return queries({ pace, visible: documentVisible, now: wallNow })<[], PageBoot>("boot", {
+  const visible = documentVisibility()
+  return queries({ pace, visible, now: wallNow })<[], PageBoot>("boot", {
     load: async () => {
       await after
-      const boot = await load(pace)
+      const boot = await load(pace, visible)
       void boot.page.landingRate.read()
       return boot
     },
@@ -126,7 +129,7 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
                     scenario={scenario}
                     read={bootRead}
                     preview={previewInput}
-                    real={(pace) => realBoot(pace, root)}
+                    real={(pace, visible) => realBoot(pace, visible, root)}
                   />
                 </Suspense>
               ) : (
@@ -141,6 +144,8 @@ function WalletBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoo
 }
 
 function RealBoot({ root, profileFetch }: WalletBootProps & { root: PreBootRoot }) {
-  const [boot] = useState(() => bootRead((pace) => realBoot(pace, root, profileFetch)))
+  const [boot] = useState(() =>
+    bootRead((pace, visible) => realBoot(pace, visible, root, profileFetch)),
+  )
   return <BootGate boot={boot} />
 }

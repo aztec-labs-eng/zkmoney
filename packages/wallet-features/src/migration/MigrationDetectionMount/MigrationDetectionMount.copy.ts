@@ -1,14 +1,6 @@
 export default {
   /** An upgrade that moves only the account's record, after its verb ("Upgrading"). */
   summary: "@{handle} to the new version",
-  repoint: {
-    label: "New version",
-    title: "A new version of zk.money is live",
-    reload: "Reload to upgrade to it.",
-    reloadSignIn: "Reload to upgrade to it. You'll sign in again with your passkey.",
-    later: "Later",
-    action: "Reload",
-  },
   residuals: {
     title: "Money on an old version",
     checking: "Still checking your money on an old version.",

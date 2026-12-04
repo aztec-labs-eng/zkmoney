@@ -287,9 +287,16 @@ describe("ContractService profile mode — oxide overlay", () => {
     expect(byName?.toString()).toBe(MANIFEST_L2_TOKEN)
   })
 
-  it("builds no client at all when the snapshot has no oxide pointer", async () => {
-    const { service } = makeService(makeConfig())
-    expect(service.getOxideClient()).toBeNull()
+  it("fetches no manifest when the snapshot has no oxide pointer", async () => {
+    const fetched: string[] = []
+    const { service } = makeService(makeConfig(), {
+      fetchFunction: async (url) => {
+        fetched.push(String(url))
+        throw new Error("unexpected fetch")
+      },
+    })
+    expect(await service.oxideTuple()).toBeNull()
+    expect(fetched).toEqual([])
   })
 
   it("fails a mainnet boot closed when nothing supplies the L1 token and portal", async () => {

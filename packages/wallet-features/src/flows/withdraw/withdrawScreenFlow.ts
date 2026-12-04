@@ -453,6 +453,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<BridgeOutAnswer>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: BridgeOutAnswer | undefined
           const check = () => {
@@ -479,6 +480,7 @@ export function openWithdrawFlow(deps: WithdrawFlowDeps, latest: () => WithdrawI
       if (known) return known
       const store: ReadonlyStore<QueryState<SwapQuote>> = {
         get: () => entry.get(),
+        // eslint-disable-next-line local/listener-set -- ZKM-1978
         subscribe(listener) {
           let seen: SwapQuote | undefined
           const check = () => {

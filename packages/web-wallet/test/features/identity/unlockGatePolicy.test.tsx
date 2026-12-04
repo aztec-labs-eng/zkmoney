@@ -250,12 +250,10 @@ describe("UnlockGate", () => {
     const backupCard = () => card("Unlock with the backup passkey")
 
     it("offers the backup this browser recorded and unlocks with that key alone; its refusal offers the other key", async () => {
-      const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+      const { phoneRequired } = await import("@obsidion/passkey-web")
       await seedWallet(true)
       h.wallet = new FakeWallet()
-      h.unlock
-        .mockRejectedValueOnce(new PhoneRequiredError())
-        .mockRejectedValueOnce(new PhoneRequiredError())
+      h.unlock.mockRejectedValueOnce(phoneRequired()).mockRejectedValueOnce(phoneRequired())
       await render()
       // The wallet's keys as cards in place of the unlock button; the session's key was last used.
       expect(unlockButton()).toBeUndefined()
@@ -290,11 +288,10 @@ describe("UnlockGate", () => {
     })
 
     it("a chosen key's wrong-key card keeps that key: the phone asks for it, and the exit hides it", async () => {
-      const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+      const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
       const wrongKey = () =>
-        Object.assign(new StoredAddressMismatchError(), {
-          verdict: "wrong-key",
-          observed: { credentialId: "spare", attachment: "platform" },
+        judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", {
+          attachment: "platform",
         })
       const ua = Object.getOwnPropertyDescriptor(Navigator.prototype, "userAgent")!
       Object.defineProperty(navigator, "userAgent", {
@@ -416,12 +413,12 @@ describe("UnlockGate", () => {
   })
 
   it("a policy refusal renders in place with a retry and the chooser exit", async () => {
-    const { PhoneRequiredError } = await import("@obsidion/passkey-web")
+    const { phoneRequired } = await import("@obsidion/passkey-web")
     h.wallet = new FakeWallet()
-    h.unlock.mockRejectedValueOnce(new PhoneRequiredError())
+    h.unlock.mockRejectedValueOnce(phoneRequired())
     await render()
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("PhoneRequiredError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.phoneRequired")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(h.retryUnlock).not.toHaveBeenCalled()
 
@@ -433,12 +430,12 @@ describe("UnlockGate", () => {
   })
 
   it("a backup record whose envelope did not open shows the wallet's card by name, with a retry", async () => {
-    const { PasskeyEnvelopeError } = await import("@obsidion/front-core")
+    const { envelopeUnopened } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()
     await render()
-    h.unlock.mockRejectedValueOnce(new PasskeyEnvelopeError("decrypt"))
+    h.unlock.mockRejectedValueOnce(envelopeUnopened("decrypt"))
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("PasskeyEnvelopeError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.envelopeUnopened")
     expect(byTestId("unlock-retry")).not.toBeNull()
     expect(fireEvent).toHaveBeenCalledWith("action_failed", {
       action: "identity:unlock",
@@ -448,20 +445,21 @@ describe("UnlockGate", () => {
   })
 
   it.each([
-    [
-      "a policy refusal's",
-      async () => new (await import("@obsidion/passkey-web")).PhoneRequiredError(),
-    ],
+    ["a policy refusal's", async () => (await import("@obsidion/passkey-web")).phoneRequired()],
     [
       "an unopened envelope's",
-      async () => new (await import("@obsidion/front-core")).PasskeyEnvelopeError("decrypt"),
+      async () => (await import("@obsidion/front-core")).envelopeUnopened("decrypt"),
     ],
     [
       "a mismatch's",
-      async () =>
-        Object.assign(new (await import("@obsidion/front-core")).StoredAddressMismatchError(), {
-          verdict: "wrong-key",
-        }),
+      async () => {
+        const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
+        return judgedMismatch(
+          new WalletError("passkey.storedAddressMismatch"),
+          "wrong-key",
+          undefined,
+        )
+      },
     ],
   ])("reports %s snapshot of the very unlock attempt the card shows", async (_case, refuse) => {
     const { testErrors } = await import("../../support/errors")
@@ -476,14 +474,14 @@ describe("UnlockGate", () => {
   })
 
   it("a certain wrong-key mismatch shows the wrong-key card: Show passkeys, no retry, the failing credential avoided", async () => {
-    const { StoredAddressMismatchError } = await import("@obsidion/front-core")
+    const { judgedMismatch, WalletError } = await import("@obsidion/front-core")
     h.wallet = new FakeWallet()
     h.unlock.mockRejectedValueOnce(
-      Object.assign(new StoredAddressMismatchError(), { verdict: "wrong-key" }),
+      judgedMismatch(new WalletError("passkey.storedAddressMismatch"), "wrong-key", undefined),
     )
     await render()
     await tapUnlock()
-    expect(byTestId("unlock-refused")?.dataset.reason).toBe("StoredAddressMismatchError")
+    expect(byTestId("unlock-refused")?.dataset.reason).toBe("passkey.storedAddressMismatch")
     // This copy would answer a retry again; the way on is another device, picked on the sign-in
     // screen with this credential's row hidden.
     expect(byTestId("unlock-retry")).toBeNull()
