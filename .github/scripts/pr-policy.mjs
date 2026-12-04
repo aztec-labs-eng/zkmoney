@@ -19,7 +19,7 @@ const TITLE = /^[a-z]+(\([^()]+\))?!?: \S/
 const TITLE_ISSUE = /\((ZKM-\d+)\)$/
 /** Branches that live beside main. A PR into one is not a PR into main, nor a stack. */
 const LONG_LIVED = [/^next$/, /^v6$/, /^claude\/mobile-app-revival-/]
-const isLongLived = (branch) => LONG_LIVED.some((pattern) => pattern.test(branch))
+export const isLongLived = (branch) => LONG_LIVED.some((pattern) => pattern.test(branch))
 
 /** A rule's verdict: ok is true (pass), false (fail) or null (skipped). */
 const verdict = (rule, ok, reason) => ({ rule, ok, reason })
@@ -56,7 +56,7 @@ function hasImage(markdown) {
 }
 
 /** The issue a conventional title ends with, or the reasons the title breaks the rule. */
-function titleRule(title) {
+export function titleRule(title) {
   const problems = []
   if (!TITLE.test(title)) problems.push("is not `type(scope): subject`")
   const issue = title.trim().match(TITLE_ISSUE)?.[1]
@@ -65,7 +65,7 @@ function titleRule(title) {
 }
 
 /** Reasons the body breaks the rule. */
-function bodyRule(body) {
+export function bodyRule(body) {
   const text = body ?? ""
   const problems = []
   const missing = ["Motivation", "Approach", "Changes"].filter(
@@ -211,8 +211,8 @@ export function evaluate(facts) {
       pr.stack
         ? `in stack ${pr.stack.number}`
         : lone
-        ? "a lone PR into main"
-        : "the PR is not in a `gh stack`",
+          ? "a lone PR into main"
+          : "the PR is not in a `gh stack`",
     ),
   )
   if (siblings === undefined)
