@@ -44,6 +44,9 @@ const { desktopBridgeChannel, injectedWalletChannel } = await import(
 )
 type L1ExitStage = import("@obsidion/front-core").L1ExitStage
 const { unsweepableCopy } = await import("@obsidion/wallet-features/deposit/unsweepableCopy")
+const { selectDepositCeiling } = await import(
+  "@obsidion/wallet-features/flows/deposit/depositCeiling"
+)
 afterEach(closeTestSession)
 
 const NOW = 1_700_000_000_000
@@ -453,6 +456,28 @@ describe("unsweepableCopy", () => {
       expect(text).toContain(`Each deposit is limited to ${LIMIT_USD} sent, including fees.`)
       expect(text).toContain(`The limit counts 1 ${tokenSymbol} as $1.`)
     }
+  })
+
+  it("measures a verified deposit against its own limit and names that figure", () => {
+    const verified = {
+      coin: { address: "0x1", settlesIn: "0x1", swapped: false, symbol: "DAI", decimals: 18 },
+      limit: 1_000n * 10n ** 18n,
+    } as Parameters<typeof selectDepositCeiling>[2]
+    const r = record({ amount: "2000", fee: ONE_DAI, verified: { authorizations: [] } })
+    const { cap, limit } = selectDepositCeiling(r, TX_AMOUNT_CAP, verified)
+    expect(cap).toBe(verified!.limit)
+    const text = unsweepableCopy(r, {
+      amounts: depositAmounts(r),
+      nativeEth: false,
+      txAmountCap: cap,
+      limit,
+    })
+    // Over its limit, though under the plain row's cap.
+    expect(text).toContain("larger than the network")
+    expect(text).toContain("limited to $1,000 sent")
+    expect(text).not.toContain(LIMIT_USD)
+    expect(selectDepositCeiling(r, TX_AMOUNT_CAP, undefined).cap).toBeUndefined()
+    expect(selectDepositCeiling(record(), TX_AMOUNT_CAP, verified)).toEqual({ cap: TX_AMOUNT_CAP })
   })
 
   it("names the fee in the token sent", () => {

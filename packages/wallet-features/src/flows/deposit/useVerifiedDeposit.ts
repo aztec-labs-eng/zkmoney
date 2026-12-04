@@ -13,7 +13,7 @@ import {
 import { useStore } from "@obsidion/front-core/react"
 
 /** What the hook reads of the page: the deployment, the portal's profile and a token's metadata. */
-interface VerifiedDepositSession {
+export interface VerifiedDepositSession {
   page: {
     config: { features: { verifiedPortal?: VerifiedPortalProfile } }
     chain: {

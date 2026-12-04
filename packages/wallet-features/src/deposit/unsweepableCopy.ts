@@ -8,7 +8,8 @@
  *
  * The ceiling is the portal's `TX_AMOUNT_CAP()`, an internal protocol figure that is never shown;
  * without it the copy names no cause at that end. Refill cannot lift it, so that case says waiting
- * will not help and points to the published per-deposit limit instead.
+ * will not help and points to the published per-deposit limit instead. A verified deposit's ceiling
+ * is its own limit, which the copy names.
  */
 import { WALLET_TOKEN_SYMBOL } from "@obsidion/core/constants"
 import type { DepositAmounts, SipaDeposit } from "@obsidion/front-core/headless"
@@ -27,11 +28,13 @@ export interface UnsweepableFacts {
   /** Whether the deposit address received ETH. */
   nativeEth: boolean
   txAmountCap?: bigint
+  /** The per-deposit limit to name as a `$` figure, where it is not the published one. */
+  limit?: string
 }
 
 export function unsweepableCopy(
   record: UnsweepableRecord,
-  { amounts, nativeEth, txAmountCap }: UnsweepableFacts,
+  { amounts, nativeEth, txAmountCap, limit }: UnsweepableFacts,
 ): string {
   const { feeKnown, grossAtomic, feeAtomic, feeDisplay } = amounts
   const symbol = record.tokenSymbol || WALLET_TOKEN_SYMBOL
@@ -61,9 +64,9 @@ export function unsweepableCopy(
   }
   const cause =
     txAmountCap !== undefined && forwarded > txAmountCap
-      ? `This deposit is larger than the network can process in one deposit, so it can't be moved into your private balance. Waiting won't change this. Each deposit is limited to ${formatPublicLimit()} ${DEPOSIT_LIMIT_BASIS}. ${nominalValuationNote(
-          symbol,
-        )}`
+      ? `This deposit is larger than the network can process in one deposit, so it can't be moved into your private balance. Waiting won't change this. Each deposit is limited to ${
+          limit ?? formatPublicLimit()
+        } ${DEPOSIT_LIMIT_BASIS}. ${nominalValuationNote(symbol)}`
       : "This deposit can't be moved into your private balance automatically. Its deposit address may already have been used once."
   const exit = recovery ? `You can ${recovery}` : undiscovered
   return `${cause} ${exit}`
