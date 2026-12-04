@@ -32,7 +32,7 @@ export function ContactsScreen({
         <TagSearch engine={engine} contacts={all} ownTag={account.tag} onOpen={onOpen} />
       </View>
       {contacts?.complete && all.length === 0 ? (
-        <EmptyState art="contacts" title={copy.emptyTitle} body={copy.emptyBody} />
+        <EmptyState icon="person" title={copy.emptyTitle} body={copy.emptyBody} />
       ) : (
         <>
           {recent.length > 0 && <Group label={copy.recent} contacts={recent} onOpen={onOpen} />}
