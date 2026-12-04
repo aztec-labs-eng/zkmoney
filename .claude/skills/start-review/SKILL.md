@@ -200,6 +200,9 @@ Archived 12 threads → <archive_file>
   warning `python3 ~/.claude/scripts/inject-learnings.py check` prints when
   `my-learnings.md` is over the cap, if it prints one.
 
+Record the reviewed commit, so `create-pr` knows a review covers it:
+`git rev-parse HEAD > "$(git rev-parse --git-path local-review-head)"`.
+
 Then remind: run **Local Review: Refresh**, go through To do (**Step through** in
 the Comments view), then `/address-review`. A pass returning zero findings is a
 fine outcome — report it, don't force findings.
