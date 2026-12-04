@@ -1,7 +1,7 @@
 /**
  * The compositor of the card recordings. For each flow it reads `<flow>.webm` and `<flow>.json` (steps.ts) from the
  * recordings directory, renders the diagram frames (frames.ts), and writes `<flow>.mp4` and `<flow>.gif`: the video
- * from `beginMs` on the left, scaled to the height of the diagram, and the diagram on the right. The frame of step k shows from the
+ * from `beginMs` on the left and the diagram on the right, both at OUTPUT_HEIGHT, so the phone video keeps its size. The frame of step k shows from the
  * start of step k to the start of step k + 1. After the video ends, the last video frame stays beside the final
  * diagram frame for FINAL_HOLD_MS.
  *
@@ -21,6 +21,8 @@ const run = promisify(execFile)
 
 /** How long the final diagram frame shows after the video ends. */
 export const FINAL_HOLD_MS = 3000
+/** The height of both halves: the 879 px of the phone, made even for H.264. */
+export const OUTPUT_HEIGHT = 880
 const MP4_FPS = 25
 const GIF_FPS = 10
 const GIF_MAX_WIDTH = 1400
@@ -107,17 +109,18 @@ export async function compose(flowKey: string, dir = outputDir()) {
   const frames = await renderFrames(flow, join(dir, "frames"))
   const list = join(dir, "frames", `${flow.key}.txt`)
   writeFileSync(list, concatList(frames, frameDurations(starts, durationMs)))
-  // Each frame gets the size of the largest frame, and both halves an even height for H.264.
+  // Each frame gets the size of the largest frame, then the diagram is scaled to the output height.
   const sizes = await Promise.all(frames.map(imageSize))
   const even = (n: number) => Math.ceil(n / 2) * 2
   const width = even(Math.max(...sizes.map((size) => size.width)))
   const height = even(Math.max(...sizes.map((size) => size.height)))
+  const out = OUTPUT_HEIGHT
   const hold = (FINAL_HOLD_MS / 1000).toFixed(3)
   const graph = [
     `[0:v]trim=start=${(times.beginMs / 1000).toFixed(
       3,
-    )},setpts=PTS-STARTPTS,fps=${MP4_FPS},scale=-2:${height},tpad=stop_mode=clone:stop_duration=${hold},setsar=1[left]`,
-    `[1:v]fps=${MP4_FPS},pad=${width}:${height}:0:0:white,setsar=1[right]`,
+    )},setpts=PTS-STARTPTS,fps=${MP4_FPS},scale=-2:${out},tpad=stop_mode=clone:stop_duration=${hold},setsar=1[left]`,
+    `[1:v]fps=${MP4_FPS},pad=${width}:${height}:0:0:white,scale=-2:${out},setsar=1[right]`,
     "[left][right]hstack=inputs=2:shortest=1,format=yuv420p[out]",
   ].join(";")
   const mp4 = join(dir, `${flow.key}.mp4`)

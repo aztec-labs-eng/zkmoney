@@ -1,8 +1,8 @@
 # Card recordings
 
-Each card flow becomes `<flow>.mp4` and `<flow>.gif`. The wallet screen recording (402 × 879, real
-sandbox, real services) is on the left. The hand-drawn sequence diagram is on the right, and its
-current step follows the real step times of the recording. The design is in
+Each card flow becomes `<flow>.mp4` and `<flow>.gif`. The wallet screen recording (a phone at 402 ×
+879, real sandbox, real services) is on the left. The hand-drawn sequence diagram is on the right,
+and its current step follows the real step times of the recording. The design is in
 `vendor/zkmoney-card/design-notes/wallet-integration.md`, sections "Flow inventory" and
 "Recordings".
 
@@ -46,23 +46,19 @@ the video:
 ## Record
 
 1. Start the card sandbox with `SANDBOX_CARD=1 pnpm sandbox:up`.
-2. Start a wallet with the e2e flags. The virtual passkey authenticator needs them. Without
-   `VITE_E2E_VIRTUAL_AUTHENTICATORS`, the passkey sheet shows a QR code for a phone.
+2. Record:
 
    ```sh
-   cd packages/web-wallet
-   env $(node --input-type=module -e 'import { e2eBuildEnv as e } from "@obsidion/e2e-harness/build-env"; console.log(Object.entries(e).map(([k, v]) => `${k}=${v}`).join(" "))') \
-     ENCLAVE_TARGET=http://localhost:5071 RESOLVER_TARGET=http://localhost:5070 \
-     pnpm dev --port 5182 --strictPort --host 127.0.0.1
+   pnpm card:record
    ```
 
-3. Record:
-
-   ```sh
-   CARD_RECORDING_ORIGIN=http://localhost:5182 pnpm card:record
-   ```
-
-   - `CARD_RECORDING_ORIGIN` names the wallet. The default is `http://localhost:5180`.
+   - The recorder starts a wallet dev server of its own on `CARD_RECORDING_PORT` (default 5182),
+     with the e2e flags (`e2eBuildEnv`) that the virtual passkey authenticator needs. Playwright
+     stops it at the end. `CARD_RECORDING_ORIGIN` names a wallet that already runs with those flags
+     instead; a wallet without them shows a QR code for a phone at the passkey step.
+   - The browser is a phone: the Pixel 7 profile of Playwright (Chromium, mobile user agent, touch)
+     at 402 × 879, with a device scale factor of 1. The passkey lives on the phone's own password
+     manager.
    - `CARD_CONTROL_ORIGIN` names the control port of the card services. The default is
      `http://127.0.0.1:5110`.
    - When the sandbox runs from another worktree, `SANDBOX_STATE_ROOT=<that worktree>` points the
@@ -78,8 +74,9 @@ pnpm card:compose [flow ...]
 With no flow, the command composes each flow that has a recording. It needs `ffmpeg`, `ffprobe` and
 `npx` (the first run downloads `mcp-excalidraw-server@2.1.2`).
 
-- The video is scaled to the height of the diagram.
-- Each frame of a flow is padded to the largest frame of that flow.
+- Both halves are 880 px high: the 879 px of the phone, made even for H.264. The phone video keeps
+  its size.
+- Each frame of a flow is padded to the largest frame of that flow, then scaled to that height.
 - The frame of step k shows from the start of step k to the start of step k + 1.
 - After the video ends, its last frame stays beside the final diagram frame for 3 s.
 - The GIF has 10 frames per second, 128 colours and a width of at most 1400 px.

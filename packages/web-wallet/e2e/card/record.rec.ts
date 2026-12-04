@@ -38,10 +38,10 @@ const WAITS_FOR: Record<string, string> = {
  */
 async function newCardholder(context: BrowserContext, page: Page): Promise<string> {
   await expectCardSandbox()
-  // The user agent is a laptop's, so the wallet asks where the passkey lives; the default posture answers that sheet.
-  await addVirtualAuthenticator(context, page)
+  // The recorder is a phone (playwright.card.config.ts): the passkey lives on the phone's own manager.
+  await addVirtualAuthenticator(context, page, "phone")
   forwardBrowserProblems(page)
-  const address = await onboard(page, suiteHandle("card"), FLOW_TIMEOUT)
+  const address = await onboard(page, suiteHandle("card"), FLOW_TIMEOUT, { posture: "phone" })
   await fundWalletBalance(page, address, PRIMARY)
   return address
 }
@@ -66,6 +66,9 @@ test("harness: a funded cardholder at phone size reaches the card services", asy
   // No application yet, so no card account.
   expect(answers.cards).toBe(403)
   expect(page.viewportSize()).toEqual({ width: 402, height: 879 })
+  expect(
+    await page.evaluate(() => navigator.maxTouchPoints > 0 && /Mobile/.test(navigator.userAgent)),
+  ).toBe(true)
 })
 
 for (const flow of FLOWS) {
