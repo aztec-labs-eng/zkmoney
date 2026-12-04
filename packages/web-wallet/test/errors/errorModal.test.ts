@@ -40,13 +40,6 @@ describe("errorPayload over the catalog", () => {
 describe("errorPayload", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("shows the generic words for a failure whose code has none, and keeps its text for the report", () => {
-    const failure = new TypeError("Failed to fetch")
-    const payload = errorPayload(failure, "test:step")
-    expect(payload.message).toBe(errorCatalog.unknown.words)
-    expect(payload.detail).toContain(failure.message)
-  })
-
   it("keeps the frames of each cause a failure wraps in its detail", () => {
     const closed = new Error("socket closed")
     const down = new Error("network down", { cause: closed })

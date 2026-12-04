@@ -21,7 +21,7 @@ import { reloadPage } from "../platform/storage/pageExit"
 export type ErrorModalPayload = {
   title: string
   message: string
-  /** Raw technical payload, rendered smaller under the message. */
+  /** The error's frames and each cause's, which a copied report carries. Never shown. */
   detail?: string
   /** The error a report describes. A report sends its name, code, scrubbed message and frames. */
   error?: Error

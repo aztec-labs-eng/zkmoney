@@ -1,11 +1,13 @@
 /**
  * A queued error report keeps the passkey provider from when it was raised, and a passkey sheet's
- * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy).
+ * snapshot travels in its Copy and Report with none of the ceremony's secrets (privacy). A failure's
+ * text travels in its Copy and Report too, and never shows on the sheet.
  */
 import { APPLE_ICLOUD_AAGUID, ONEPASSWORD_AAGUID } from "@obsidion/core/constants"
 import { noPrf, passkeyDiagnosticsText, type PasskeyEnvironment } from "@obsidion/passkey-web"
 import { Network } from "@obsidion/core/constants"
 import { reportIncludesPasskey } from "@obsidion/wallet-features/errorCatalog.copy"
+import { errorCatalog } from "@obsidion/wallet-features/errorCatalog"
 import { act } from "react"
 import type { Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -248,5 +250,17 @@ describe("the device a report says it came from", () => {
       expect(copied[0]).not.toMatch(/^reference: /m)
       expect(await reported()).not.toHaveProperty("diagnostics")
     })
+  })
+
+  it("shows a failure's generic words and none of its text, which its copied and sent reports keep", async () => {
+    await load()
+    const thrown = new TypeError("NetworkError when attempting to fetch resource.")
+    act(() => report(thrown, "test:step"))
+
+    expect(container.textContent).toContain(errorCatalog.unknown.words)
+    expect(container.textContent).not.toContain(thrown.message)
+    await act(async () => button("Copy")!.click())
+    expect(copied[0]).toContain(thrown.message)
+    expect(await reported()).toMatchObject({ type: thrown.name, message: thrown.message })
   })
 })
