@@ -10,11 +10,13 @@ export type NetworkReady = QueryEntry<boolean>
 /** The page's readiness, read off its wallet's node once the wallet is built. */
 export function networkReadiness(
   query: QueryFactory,
-  wallet: Pick<Service<{ node: ProvenReader }>, "ready">,
+  wallet: Service<{ node: ProvenReader }>,
 ): NetworkReady {
-  return query<[], boolean>("networkReady", {
-    load: async (signal) =>
-      BigInt(await (await wallet.ready(signal)).node.getCheckpointNumber("proven")) >= 1n,
+  const needs = { wallet }
+  return query<[], boolean, typeof needs>("networkReady", {
+    needs,
+    load: async (_signal, { wallet }) =>
+      BigInt(await wallet.node.getCheckpointNumber("proven")) >= 1n,
     poll: POLL_MS,
     final: (ready) => ready,
   })()

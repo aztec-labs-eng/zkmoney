@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from "react"
 import {
-  serviceStatus,
   UNREAD,
   type After,
   type BackupLinkHold,
@@ -75,14 +74,7 @@ export function useBackupEntryFacts(
   session: LinksSession &
     Pick<
       Session,
-      | "wallet"
-      | "contractService"
-      | "identity"
-      | "milestones"
-      | "moves"
-      | "balances"
-      | "withdrawals"
-      | "backupChainReads"
+      "identity" | "milestones" | "moves" | "balances" | "withdrawals" | "backupChainReads"
     > & { page: UpgradeLockPage },
   active: boolean,
   {
@@ -100,9 +92,6 @@ export function useBackupEntryFacts(
   refresh: () => void
 } {
   const withdrawals = useStore(session.withdrawals.list)
-  const wallet = useStore(session.wallet, serviceStatus)
-  const contracts = useStore(session.contractService, serviceStatus)
-  const built = wallet === "ready" && contracts === "ready"
   const identity = useStore(session.identity, (s) => s.value?.address)
   const upgradeState = useUpgradeStatus().state
   const synced = useAfter(session.milestones, READ_AFTER)
@@ -110,7 +99,7 @@ export function useBackupEntryFacts(
   // A deposit landing while Passkeys is open changes the spend shape, so the chain is read again.
   const balance = useStore(session.balances.view, (view) => view.main?.atomic)
   const reads =
-    active && built && synced && identity ? session.backupChainReads(identity, balance) : undefined
+    active && synced && identity ? session.backupChainReads(identity, balance) : undefined
   const chain = useStore(reads ?? UNREAD, chainRead)
   const links = useBackupLinks(
     session,

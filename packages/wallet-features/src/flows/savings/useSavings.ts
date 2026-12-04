@@ -1,14 +1,13 @@
 import {
-  memoryStore,
+  UNREAD,
   type HoldingPrice,
   type After,
   type openMoves,
-  type QueryState,
   type ReadonlyStore,
   type Session,
 } from "@obsidion/front-core/headless"
 import { useAfter, useStore } from "@obsidion/front-core/react"
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import {
   selectHoldingPrices,
   selectSavingsListed,
@@ -33,10 +32,6 @@ export function useSavings({
   return { available: selectSavingsShown(line, shown), ...line }
 }
 
-/** A holdings read that stays pending, for a visitor, built per mount. */
-const noHoldings = () =>
-  memoryStore<QueryState<never>>({ status: "pending", refreshing: false }).readonly
-
 /**
  * The holding a deposit swept on each L1 token lands in, once the deployment is read; pending for
  * a visitor.
@@ -45,8 +40,7 @@ export function useSavingsTokens({
   moveCommands,
   page,
 }: Pick<Session, "moveCommands" | "page">): ReadonlyMap<string, string> | undefined {
-  const [none] = useState(noHoldings)
-  const holdings = useStore(moveCommands ? page.chain.holdings : none)
+  const holdings = useStore(moveCommands ? page.chain.holdings : UNREAD)
   const listed = page.config.holdings
   return useMemo(() => selectSavingsTokens(holdings, listed), [holdings, listed])
 }
@@ -66,9 +60,8 @@ export function useHoldingPrices({
   moveCommands,
   page,
 }: Pick<Session, "moveCommands" | "page">): ReadonlyMap<string, HoldingPrice> {
-  const [none] = useState(noHoldings)
-  const holdings = useStore(moveCommands ? page.chain.holdings : none)
-  const prices = useStore(moveCommands ? page.chain.savingsPrices : none)
+  const holdings = useStore(moveCommands ? page.chain.holdings : UNREAD)
+  const prices = useStore(moveCommands ? page.chain.savingsPrices : UNREAD)
   return useMemo(() => selectHoldingPrices(holdings, prices), [holdings, prices])
 }
 

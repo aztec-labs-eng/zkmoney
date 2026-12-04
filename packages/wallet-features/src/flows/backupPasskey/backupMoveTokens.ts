@@ -6,9 +6,9 @@ import {
   oneKeyBalances,
   readOneKeyBalances,
   requireTupleField,
+  type Chain,
   type ChainFacts,
   type ChainReads,
-  type Session,
   type TokenAmount,
 } from "@obsidion/front-core/headless"
 import {
@@ -104,26 +104,17 @@ export async function readMoveBalances(
   )
 }
 
-/** What the one-key balance read takes of its session. */
-export interface OneKeyReadParts extends Pick<Session, "wallet" | "contractService"> {
-  chain: MoveReads
-}
-
 /**
  * The one-key account at `account`'s balance in each token a backup add moves, read off its notes
  * in the session's PXE. A token whose read fails is left out.
  */
 export async function readOneKeyAccount(
-  own: OneKeyReadParts,
+  reads: MoveReads,
+  { wallet, contractService }: Chain,
   account: string,
-  signal: AbortSignal,
 ): Promise<TokenAmount[]> {
-  const [wallet, contractService] = await Promise.all([
-    own.wallet.ready(signal),
-    own.contractService.ready(signal),
-  ])
   return readOneKeyBalances({
-    tokens: () => backupMoveTokens(own.chain),
+    tokens: () => backupMoveTokens(reads),
     shape: spendShapes(wallet, AztecAddress.fromStringUnsafe(account), (token) =>
       getOxideToken(wallet, contractService, token),
     ),

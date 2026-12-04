@@ -1,5 +1,4 @@
 import {
-  serviceStatus,
   UNREAD,
   type BackupAddRelease,
   type BackupRotationRecord,
@@ -11,17 +10,14 @@ import type { BackupAddReleases } from "./backupAddTime"
 
 /**
  * The release for the funding that landed in `landedBlock`, or for one landing now, while a screen
- * `shows` the add's time and the wallet is up; undefined while it loads, `unreadable` where its
- * read failed.
+ * `shows` the add's time; undefined while it loads, `unreadable` where its read failed.
  */
 export function useBackupAddRelease(
-  session: Pick<Session, "wallet"> & { backupAddRelease: BackupAddReleases },
+  session: { backupAddRelease: BackupAddReleases },
   shows: boolean,
   landedBlock: number | undefined,
 ): BackupAddRelease | "unreadable" | undefined {
-  const { backupAddRelease, wallet } = session
-  const up = useStore(wallet, serviceStatus) === "ready"
-  const state = useStore(shows && up ? backupAddRelease(landedBlock) : UNREAD)
+  const state = useStore(shows ? session.backupAddRelease(landedBlock) : UNREAD)
   if (state.status === "failed") return "unreadable"
   if (state.status !== "ready") return undefined
   // A wait before landing counts from now, so one whose refresh failed has gone stale.

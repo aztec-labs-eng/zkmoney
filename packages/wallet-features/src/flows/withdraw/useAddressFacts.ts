@@ -4,10 +4,10 @@ import { useMemo, useState } from "react"
 import {
   derived,
   memoryStore,
+  UNREAD,
   type ChainReads,
   type L1AddressActivity,
   type QueryEntry,
-  type QueryState,
   type RecordSet,
   type Session,
   type StoredContact,
@@ -45,10 +45,6 @@ export function useDepositFunders(
 const noContacts = () =>
   memoryStore<RecordSet<StoredContact>>({ records: [], loaded: true, failed: false }).readonly
 
-/** A name read that stays pending while there is no address, built per mount. */
-const noName = () =>
-  memoryStore<QueryState<string | null>>({ status: "pending", refreshing: false }).readonly
-
 /**
  * The facts for the address passed: `idle` while there is none, `checking` through the debounce
  * and the reads, and `timeout` once `waitMs` passes without an answer, until a late one lands.
@@ -62,13 +58,12 @@ export function useAddressFacts(
   waitMs: number,
 ): AddressFactsRead & { retry(): void } {
   const { page } = session
-  const [unnamed] = useState(noName)
   const [uncontacted] = useState(noContacts)
   const lookup = useLookup(address ?? undefined, page.l1AddressActivity, {
     delayMs: DEBOUNCE_MS,
     lateMs: waitMs,
   })
-  const name = useStore(address ? page.chain.ensName(address) : unnamed)
+  const name = useStore(address ? page.chain.ensName(address) : UNREAD)
   const withdrawals = useStore(session.withdrawals.list)
   const contacts = useStore(session.contacts?.view ?? uncontacted)
   const funders = useDepositFunders(session)

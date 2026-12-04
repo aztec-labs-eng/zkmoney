@@ -23,7 +23,7 @@ function screen() {
     )
   const opened: string[] = []
   const flow = openShortLinkFlow(
-    { page, seed: SEED, find, refusal: (e) => (e === REFUSED ? "refused" : undefined) },
+    { page, seed: SEED, needs: {}, find, refusal: (e) => (e === REFUSED ? "refused" : undefined) },
     () => ({ open: (fragment) => void opened.push(fragment) }),
   )
   return { pace, finds, opened, flow }

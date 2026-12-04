@@ -58,14 +58,15 @@ function world(offer: GoldenTicketOffer | null = null, over: Partial<PaymentLink
   /** Each voucher read the page started, with the token it read with. */
   const reads: { token: string | undefined; answer: (uses: number) => void }[] = []
   const chainClock = memoryStore<ChainTime | undefined>(undefined)
+  const services = { wallet: service({}), contractService: service({}) }
   const session = {
-    wallet: service({}),
-    contractService: service({}),
+    ...services,
     registrations: registrations(),
     withdrawals: { list: memoryStore({ records: [], hydrated: true }).readonly },
     device: memoryStore({ loaded: true, ticketSignups: new Map() }).readonly,
     linkVouchers: linkVouchers(
       query,
+      services,
       (_fragment, token) => new Promise<number>((answer) => reads.push({ token, answer })),
     ),
     page: {

@@ -72,15 +72,17 @@ function world() {
   /** Each read of the link's escrow, with the contracts it read through. */
   const reads: { contractService: unknown; answer: (link: PaymentLink) => void }[] = []
   const query = queries({ pace: createPace(), visible: memoryStore(true).readonly, now: Date.now })
+  const services = { wallet: service({}), contractService: service({}) }
   const session = {
     page,
-    wallet: service({}),
-    contractService: service({}),
-    linkStatus: linkStatuses<LinkStatus>(
+    ...services,
+    linkStatus: linkStatuses(
       query,
-      (fragment, held, signal): Promise<LinkStatus> =>
+      services,
+      (fragment, held: LinkStatus | undefined, signal, chain): Promise<LinkStatus> =>
         readLinkStatus(
           session as never,
+          chain as never,
           fragment,
           held,
           signal,

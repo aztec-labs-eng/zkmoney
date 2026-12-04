@@ -21,11 +21,10 @@ type TimingPage = {
   speedupEstimator: Service<WithdrawalSpeedupEstimator>
 }
 
-async function loadTiming(page: TimingPage, signal: AbortSignal): Promise<SavingsMoveTiming> {
-  const [{ node }, estimator] = await Promise.all([
-    page.wallet.ready(signal),
-    page.speedupEstimator.ready(signal),
-  ])
+async function loadTiming(
+  { node }: ObsidionWallet,
+  estimator: WithdrawalSpeedupEstimator,
+): Promise<SavingsMoveTiming> {
   const [grid, constants, calibration] = await Promise.all([
     loadArrivalGrid(node),
     node.getL1Constants(),
@@ -40,9 +39,10 @@ async function loadTiming(page: TimingPage, signal: AbortSignal): Promise<Saving
 }
 
 /** The timing every move's note shares: read once per page, and again after a failed read. */
-export const savingsMoveTimings = (query: QueryFactory, page: () => TimingPage) =>
-  query<[], SavingsMoveTiming>("savingsMoveTiming", {
-    load: (signal) => loadTiming(page(), signal),
+export const savingsMoveTimings = (query: QueryFactory, needs: TimingPage) =>
+  query<[], SavingsMoveTiming, TimingPage>("savingsMoveTiming", {
+    needs,
+    load: (_signal, { wallet, speedupEstimator }) => loadTiming(wallet, speedupEstimator),
   })
 
 export type SavingsMoveTimings = ReturnType<typeof savingsMoveTimings>
