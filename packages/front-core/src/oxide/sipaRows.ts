@@ -5,6 +5,7 @@ import {
   sipaGenerations,
   type OxideDeploymentTable,
   type SipaIntentName,
+  type VerifiedRoutes,
 } from "@obsidion/core/oxide"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import type { Address } from "viem"
@@ -80,6 +81,29 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 
 export function sipaRowByPortal(rows: readonly SipaRow[], portal: string): SipaRow | undefined {
   return rows.find((row) => sameAddress(row.portal, portal))
+}
+
+/** A SIPA set's tuple and the rows of its table. */
+export interface SipaSetRows {
+  tuple: OxideEnvTuple
+  rows: readonly SipaRow[]
+}
+
+/**
+ * The verified SIPA set as a tuple: the verified bridge's entry with the feature's SIPA contracts in
+ * place of the deployment's, so a verified address derives under those alone.
+ */
+export function verifiedSipaSet({ bridge, sipaGeneration }: VerifiedRoutes): OxideEnvTuple {
+  return {
+    ...bridge.tuple,
+    sipaFactory: undefined,
+    registrationSIPAFactory: undefined,
+    addPasskeySIPAFactory: undefined,
+    registrationSIPAImplementation: undefined,
+    addPasskeySIPAImplementation: undefined,
+    priorSipaGenerations: undefined,
+    ...sipaGeneration,
+  }
 }
 
 /** The row of the bridge whose L2 token is `l2Token`. */

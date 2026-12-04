@@ -9,6 +9,7 @@ import {
   type SipaDeposit,
   type SipaDepositFields,
 } from "../../../src/engine/deposits/sipaDeposits"
+import type { SipaDepositEvent } from "../../../src/engine/deposits/sipaDepositTransition"
 import {
   BROADCASTS_STORAGE_KEY,
   KEY_SIPA_DEPOSITS,
@@ -546,5 +547,31 @@ describe("createSipaDeposits", () => {
     expect(second?.sipaAddress).toBe(B)
     expect(await store.handOut([A, B], 6)).toBeUndefined()
     expect(commits).toBe(2)
+  })
+
+  it("hands a verified address out only once it takes deposits, and only once", async () => {
+    const { store } = open()
+    const deadline = Math.floor(Date.now() / 1000) + 86_400
+    await store.apply(A, {
+      type: "derived",
+      fields: fields({ sipaAddress: A, verified: { authorizations: [] } }),
+    })
+    const steps: SipaDepositEvent[] = [
+      {
+        type: "verifiedAuthorizing",
+        authorization: { operationId: "a", deadline, maxAmount: "1" },
+      },
+      { type: "verifiedSettled", operationId: "a" },
+      { type: "verifiedBroadcasting", authorization: "a", witness: "log", operationId: "l" },
+    ]
+    for (const event of steps) {
+      await store.apply(A, event)
+      expect(await store.handOut([A], 5)).toBeUndefined()
+    }
+    await store.apply(A, { type: "verifiedSettled", operationId: "l" })
+
+    expect((await store.handOut([A], 6))?.verified?.shownAt).toBe(6)
+    expect(await store.handOut([A], 7)).toBeUndefined()
+    expect((await store.get(A))?.verified?.shownAt).toBe(6)
   })
 })

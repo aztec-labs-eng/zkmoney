@@ -629,8 +629,15 @@ export function sipaDepositTransition(
     }
     case "shown": {
       const job = record.broadcast && markShown(record.broadcast, event.at)
+      const verified =
+        record.verified?.shownAt === undefined && record.verified
+          ? { ...record.verified, shownAt: event.at }
+          : record.verified
       const restamped = isUnfundedSipaDeposit(record) ? { ...record, startTime: event.at } : record
-      const next = job !== record.broadcast ? { ...restamped, broadcast: job } : restamped
+      const next =
+        job !== record.broadcast || verified !== record.verified
+          ? { ...restamped, broadcast: job, verified }
+          : restamped
       return next === record ? undefined : next
     }
     case "fundingSent": {

@@ -75,7 +75,7 @@ const DAY_MS = 24 * 60 * 60_000
 export const SIPA_POOL_MAX_AGE_MS = 14 * DAY_MS
 
 /** A pool fill is a proof: it waits until boot's reads, the old versions' among them, are in. */
-const POOL_AFTER: After = {
+export const POOL_AFTER: After = {
   firstBalance: true,
   depositsReplayed: true,
   movesReplayed: true,
@@ -92,7 +92,7 @@ export function sipaPoolDeployment(tuple: OxideEnvTuple): string {
 }
 
 /**
- * Whether `record` is in `account`'s pool for `tuple`: broadcast ahead of need on its deployment,
+ * Whether `record` is in `account`'s pool for `tuple`: made ready ahead of need on its deployment,
  * under its forwarding table, shown to nobody, and derived after `oldestDay`.
  */
 export function inSipaPool(
@@ -102,8 +102,11 @@ export function inSipaPool(
   oldestDay: number,
 ): boolean {
   const table = sipaRecordTable(record)
+  const unshown = record.verified
+    ? record.verified.shownAt === undefined
+    : record.broadcast?.kind === "pool"
   return (
-    record.broadcast?.kind === "pool" &&
+    unshown &&
     record.slot?.deployment === sipaPoolDeployment(tuple) &&
     record.slot.day > oldestDay &&
     record.recipientL2Address.toLowerCase() === account.toLowerCase() &&
@@ -131,15 +134,21 @@ export function nextSipaSlot(
   )
 }
 
-/** `account`'s slots from the self window's days that owe a broadcast not yet landed. */
+/**
+ * `account`'s slots from the self window's days whose broadcast has not landed: a plain one owed, or
+ * a verified one with none landed yet.
+ */
 export function unpublishedSlots(records: readonly SipaDeposit[], account: string, now: number) {
   const oldestDay = now / DAY_MS - RESOLVER_LOOKBACK_DAYS
+  const unpublished = (r: SipaDeposit) =>
+    r.verified
+      ? !r.verified.authorizations.some((a) => a.log?.landed || a.outbox?.landed)
+      : !!r.broadcast && r.broadcast.state !== "landed"
   return records.filter(
     (r) =>
       r.slot &&
       r.slot.day > oldestDay &&
-      r.broadcast &&
-      r.broadcast.state !== "landed" &&
+      unpublished(r) &&
       r.recipientL2Address.toLowerCase() === account.toLowerCase(),
   ).length
 }
@@ -223,6 +232,26 @@ export interface SipaAddressesDeps {
   /** Runs the broadcasts task now: something it owes changed. */
   wakeBroadcasts(): void
   wake(task: Task): Promise<void>
+  /** The verified rail, where the session runs one. */
+  verified?: VerifiedPool
+}
+
+/** A main-rail hand-out's options. */
+export interface MainRailOptions {
+  rail?: "main"
+  onStage?: (stage: DepositStage) => void
+  publishingLimit?: number
+  signal?: AbortSignal
+}
+
+/** What the pool reads of the verified rail. */
+export interface VerifiedPool {
+  /** Its SIPA set; undefined while the deployment names no verified bridge. */
+  set(): Promise<OxideEnvTuple | undefined>
+  /** Whether a new address could be authorized now: the account's credential covers it. */
+  authorizable(): Promise<boolean>
+  /** Runs the Task that makes its addresses ready. */
+  wake(): void
 }
 
 /** The account's deposit addresses, and the task that keeps the pool full. */
@@ -240,22 +269,22 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
    * broadcasts the same address. From the next day nothing derives it: the scan's self window finds
    * its funds for {@link RESOLVER_LOOKBACK_DAYS} chain days, and Settings recovery after that.
    */
-  const eventSalts = async (wallet: ObsidionWallet, tuple: OxideEnvTuple, keys: SipaKeys) => {
+  const eventSalts = async (wallet: ObsidionWallet, keys: SipaKeys) => {
     await deps.discovery().ready()
-    const events = await fetchSipaEvents(
-      wallet,
-      AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
-      keys.recipient,
+    // Both sets take their salts from the same slots, so each reads the other's too.
+    const sets = await Promise.all([deps.page.chain.oxideTuple.read(), deps.verified?.set()])
+    const tokens = new Set(
+      sets.flatMap((t) => (t ? [requireTupleField(t, "l2Token").toLowerCase()] : [])),
     )
-    return new Set(events.map((event) => event.sharedSecretSalt.toString()))
+    const events = await Promise.all(
+      [...tokens].map((token) =>
+        fetchSipaEvents(wallet, AztecAddress.fromStringUnsafe(token), keys.recipient),
+      ),
+    )
+    return new Set(events.flat().map((event) => event.sharedSecretSalt.toString()))
   }
-  const nextNonce = async (
-    wallet: ObsidionWallet,
-    tuple: OxideEnvTuple,
-    keys: SipaKeys,
-    day: number,
-  ) => {
-    const salts = await eventSalts(wallet, tuple, keys)
+  const nextNonce = async (wallet: ObsidionWallet, keys: SipaKeys, day: number) => {
+    const salts = await eventSalts(wallet, keys)
     const used = slotFloor(salts, deriveSelfSipaKey(keys.msk), day)
     console.debug(`[sipaAddresses] slot floor ${used} from ${salts.size} events`)
     const records = await loadRecords(store.view)
@@ -265,13 +294,17 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
   /**
    * Derives the account's next address and saves it with its slot and its owed broadcast, in one
    * write: from then on it is never handed out again, and its broadcast lands whatever the page does.
-   * A new slot is refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
+   * A verified address owes none: the verified Task authorizes and broadcasts it. A new slot is
+   * refused while `SELF_SLOTS.lookahead` are unpublished; a `shown` one never is.
    */
   const deriveSlot = (
     wallet: ObsidionWallet,
     tuple: OxideEnvTuple,
     keys: SipaKeys,
-    owed: { kind: "deposit"; shownAt: number } | { kind: "pool"; deployment: string },
+    owed:
+      | { kind: "deposit"; shownAt: number }
+      | { kind: "pool"; deployment: string }
+      | { kind: "verified"; deployment: string },
     shown?: { day: number; nonce: number },
   ): Promise<Address> => {
     const run = deriving.then(async () => {
@@ -280,9 +313,21 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (!shown && unpublished >= SELF_SLOTS.lookahead)
         throw new WalletError("deposit.addressesPublishing")
       const day = shown?.day ?? (await chainEpochDay(wallet))
-      const nonce = shown?.nonce ?? (await nextNonce(wallet, tuple, keys, day))
+      const nonce = shown?.nonce ?? (await nextNonce(wallet, keys, day))
       const { address, fields } = await deriveSipa(deps.page, wallet, tuple, keys, day, nonce)
-      const slot = { day, nonce, ...(owed.kind === "pool" ? { deployment: owed.deployment } : {}) }
+      const slot = {
+        day,
+        nonce,
+        ...(owed.kind === "deposit" ? {} : { deployment: owed.deployment }),
+      }
+      if (owed.kind === "verified") {
+        await store.apply(address, {
+          type: "derived",
+          fields: { ...fields, slot, verified: { authorizations: [] } },
+        })
+        deps.verified?.wake()
+        return getAddress(address)
+      }
       const owes = owed.kind === "pool" ? { kind: owed.kind } : owed
       await store.applyAll([
         [address, { type: "derived", fields: { ...fields, slot } }],
@@ -315,10 +360,12 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     filling: boolean,
   ) => {
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
-    const proving = (r: SipaDeposit) => (r.broadcast?.state === "landed" ? 0 : 1)
+    // The store hands a verified address out only once it takes deposits.
+    const proving = (r: SipaDeposit) => (r.verified || r.broadcast?.state === "landed" ? 0 : 1)
+    const age = (r: SipaDeposit) => r.broadcast?.createdAt ?? r.startTime
     const pool = (await loadRecords(store.view))
       .filter((r) => inSipaPool(r, account, tuple, oldestDay) && (filling || !proving(r)))
-      .sort((a, b) => proving(a) - proving(b) || a.broadcast!.createdAt - b.broadcast!.createdAt)
+      .sort((a, b) => proving(a) - proving(b) || age(a) - age(b))
     return store.handOut(
       pool.map((r) => r.sipaAddress),
       deps.page.now(),
@@ -327,22 +374,33 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
 
   /**
    * Keeps SIPA_POOL_TARGET broadcast addresses ready so a Receive or paylink hands one out without
-   * proving. A fill only derives and owes: the broadcasts task proves it, after anything the user is
-   * waiting on, and the landed broadcast is the pool's.
+   * proving, and as many verified ones while the credential lets them be authorized. A fill only
+   * derives and owes: the broadcasts task, or the verified Task, proves it after anything the user
+   * is waiting on.
    */
   const refillPool = async (
     wallet: ObsidionWallet,
     keys: SipaKeys,
     maxAgeMs: number = SIPA_POOL_MAX_AGE_MS,
   ) => {
-    const tuple = await deps.page.chain.oxideTuple.read()
     const oldestDay = (deps.page.now() - maxAgeMs) / DAY_MS
     const account = keys.recipient.toString()
-    const pooled = (await loadRecords(store.view)).filter((r) =>
-      inSipaPool(r, account, tuple, oldestDay),
-    ).length
-    if (pooled >= SIPA_POOL_TARGET) return
-    await deriveSlot(wallet, tuple, keys, { kind: "pool", deployment: sipaPoolDeployment(tuple) })
+    const fill = async (tuple: OxideEnvTuple, kind: "pool" | "verified") => {
+      const pooled = (await loadRecords(store.view)).filter((r) =>
+        inSipaPool(r, account, tuple, oldestDay),
+      ).length
+      if (pooled >= SIPA_POOL_TARGET) return
+      await deriveSlot(wallet, tuple, keys, { kind, deployment: sipaPoolDeployment(tuple) })
+    }
+    const fillVerified = async () => {
+      const set = await deps.verified?.set()
+      if (set && (await deps.verified?.authorizable())) await fill(set, "verified")
+    }
+    const filled = await Promise.allSettled([
+      deps.page.chain.oxideTuple.read().then((tuple) => fill(tuple, "pool")),
+      fillVerified(),
+    ])
+    for (const result of filled) if (result.status === "rejected") throw result.reason
   }
 
   /**
@@ -381,50 +439,59 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
     },
   })
 
+  /**
+   * A single-use deposit address for this wallet, never one shown before. On the main rail a fresh
+   * derivation waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts
+   * task a proof; `publishingLimit` refuses one with `deposit.addressesPublishing`. On the verified
+   * rail it is a pooled address that takes deposits, else null: nothing derives or proves there.
+   */
+  function depositAddress(tag: string, opts: { rail: "verified" }): Promise<DepositAddress | null>
+  function depositAddress(tag: string, opts?: MainRailOptions): Promise<DepositAddress>
+  async function depositAddress(
+    tag: string,
+    opts?: MainRailOptions | { rail: "verified" },
+  ): Promise<DepositAddress | null> {
+    const tuple = await deps.page.chain.oxideTuple.read()
+    const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
+    const account = deps.identity.get().value?.address
+    if (opts?.rail === "verified") {
+      const set = await deps.verified?.set()
+      const pooled =
+        account && set && (await handOutPooled(account, set, SIPA_POOL_MAX_AGE_MS, false))
+      if (!pooled) return null
+      void deps.wake(pool)
+      return { address: getAddress(pooled.sipaAddress), name, source: "pool" }
+    }
+    const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
+    if (pooled) {
+      void deps.wake(pool)
+      const address = getAddress(pooled.sipaAddress)
+      return pooled.broadcast?.state === "landed"
+        ? { address, name, source: "pool" }
+        : { address, name, publish: publish(address, opts?.onStage), source: "filling" }
+    }
+    if (
+      opts?.publishingLimit !== undefined &&
+      addressesPublishing(broadcastJobs(store.view.get().records)) >= opts.publishingLimit
+    )
+      throw new WalletError("deposit.addressesPublishing")
+    const [wallet, keys] = await Promise.all([
+      deps.wallet.ready(opts?.signal),
+      deps.keys.ready(opts?.signal),
+    ])
+    opts?.onStage?.("resolving")
+    // The address is fully determined by the derivation — the proof and broadcast only tell the
+    // relayer it exists — so it is handed back now and its broadcast lands behind it.
+    const address = await deriveSlot(wallet, tuple, keys, {
+      kind: "deposit",
+      shownAt: deps.page.now(),
+    })
+    return { address, name, publish: publish(address, opts?.onStage), source: "derived" }
+  }
+
   return {
     pool,
-    /**
-     * A single-use deposit address for this wallet, never one shown before. A fresh derivation
-     * waits for the unlocked account's keys, until `signal` aborts, and owes the broadcasts task a
-     * proof. `publishingLimit` refuses a fresh derivation with `deposit.addressesPublishing`.
-     */
-    async depositAddress(
-      tag: string,
-      opts?: {
-        onStage?: (stage: DepositStage) => void
-        publishingLimit?: number
-        signal?: AbortSignal
-      },
-    ): Promise<DepositAddress> {
-      const tuple = await deps.page.chain.oxideTuple.read()
-      const name = tuple.ensDomain ? `${tag}.${tuple.ensDomain}` : tag
-      const account = deps.identity.get().value?.address
-      const pooled = account && (await handOutPooled(account, tuple, SIPA_POOL_MAX_AGE_MS, true))
-      if (pooled) {
-        void deps.wake(pool)
-        const address = getAddress(pooled.sipaAddress)
-        return pooled.broadcast?.state === "landed"
-          ? { address, name, source: "pool" }
-          : { address, name, publish: publish(address, opts?.onStage), source: "filling" }
-      }
-      if (
-        opts?.publishingLimit !== undefined &&
-        addressesPublishing(broadcastJobs(store.view.get().records)) >= opts.publishingLimit
-      )
-        throw new WalletError("deposit.addressesPublishing")
-      const [wallet, keys] = await Promise.all([
-        deps.wallet.ready(opts?.signal),
-        deps.keys.ready(opts?.signal),
-      ])
-      opts?.onStage?.("resolving")
-      // The address is fully determined by the derivation — the proof and broadcast only tell the
-      // relayer it exists — so it is handed back now and its broadcast lands behind it.
-      const address = await deriveSlot(wallet, tuple, keys, {
-        kind: "deposit",
-        shownAt: deps.page.now(),
-      })
-      return { address, name, publish: publish(address, opts?.onStage), source: "derived" }
-    },
+    depositAddress,
     /**
      * Records `sipa` with its slot and owed broadcast when it is one of this account's own addresses,
      * searched offline from the deployment's first day: Settings recovery's search. False when not.
@@ -440,7 +507,7 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
       if (!deployment) return false
       const [records, salts] = await Promise.all([
         loadRecords(store.view),
-        eventSalts(wallet, tuple, keys),
+        eventSalts(wallet, keys),
       ])
       const firstDay = epochDay(Math.floor(Date.parse(tuple.deployedAt) / 1000))
       const found = await findOwnSlot(
@@ -473,3 +540,8 @@ export function createSipaAddresses(deps: SipaAddressesDeps) {
 }
 
 export type SipaAddresses = ReturnType<typeof createSipaAddresses>
+
+/** The main rail's hand-out, which the deposit screens take. */
+export interface MainRailAddresses {
+  depositAddress(tag: string, opts?: MainRailOptions): Promise<DepositAddress>
+}

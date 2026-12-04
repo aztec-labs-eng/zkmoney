@@ -14,6 +14,7 @@ import {
   type OxideDeploymentTable,
   type PinnedOxideDeployment,
   sipaGenerations,
+  verifiedRoutesOfTable,
 } from "@obsidion/core/oxide"
 import { readDeploymentTable, type OxideTokenImmutables, type PortalDomain } from "@obsidion/sdk"
 import type { QueryEntry, QueryFactory } from "../engine/runtime/query"
@@ -185,6 +186,16 @@ export function createChainFacts(
       }
       // An earlier table keys its rows by its own set's factories or intents.
       const { sipaGeneration: _, ...rest } = current
+      // A verified feature's table routes its verified bridge alone.
+      const verified = verifiedRoutesOfTable(current, forwardingTable)
+      if (verified) {
+        return readDeploymentTable(client(), {
+          ...rest,
+          forwardingTable,
+          sipaGeneration: verified.sipaGeneration,
+          bridges: [verified.bridge],
+        })
+      }
       const sipaGeneration = sipaGenerations(pinned.tuple).find(
         (generation) => lower(generation.forwardingTable ?? "") === lower(forwardingTable),
       )
@@ -242,9 +253,9 @@ export function createChainFacts(
     })(),
     deploymentTable: table,
     /**
-     * The pinned table's rows, or after a repoint those of the earlier table an address committed
-     * to. That table may route a token to a bridge the pinned deployment has since replaced or
-     * dropped, so every plain bridge the manifests list is a candidate.
+     * The pinned table's rows, a verified feature's, or after a repoint those of the earlier table
+     * an address committed to. That table may route a token to a bridge the pinned deployment has
+     * since replaced or dropped, so every plain bridge the manifests list is a candidate.
      */
     sipaDeploymentTable,
     /**

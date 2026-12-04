@@ -373,6 +373,8 @@ export type OwedBroadcast = Pick<SipaBroadcast, "kind" | "source"> &
 /** A verified address's authorizations, newest last. */
 export interface VerifiedRail {
   authorizations: VerifiedAuthorization[]
+  /** When a view first handed the address out; until then it is the pool's. */
+  shownAt?: number
 }
 
 /**
@@ -425,6 +427,15 @@ export function verifiedReadiness(
   const newest = live.at(-1)
   if (!newest) return { status: "none" }
   return { status: newest.authorized ? "publishing" : "authorizing" }
+}
+
+/**
+ * Whether a hand-out at `at` may take the record: a plain address while its broadcast is still the
+ * pool's, a verified one while nobody was shown it and it takes deposits.
+ */
+function pooledAt(record: SipaDeposit, at: number): boolean {
+  if (!record.verified) return record.broadcast?.kind === "pool"
+  return record.verified.shownAt === undefined && verifiedReadiness(record, at).status === "ready"
 }
 
 /** The bridge every version 1 sweep was claimed through: one portal, its L2 token and its token. */
@@ -652,7 +663,8 @@ export function createSipaDeposits(deps: SipaDepositsDeps): SipaDeposits {
     handOut: (candidates, at) =>
       writing(undefined, async (w) => {
         for (const address of candidates) {
-          if ((await store.get(sipaDepositId(address), w))?.broadcast?.kind !== "pool") continue
+          const record = await store.get(sipaDepositId(address), w)
+          if (!record || !pooledAt(record, at)) continue
           const [shown] = await applyAll([[address, { type: "shown", at }]], w)
           return shown
         }

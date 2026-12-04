@@ -22,6 +22,22 @@ export interface VerifiedRoutes {
 }
 
 /**
+ * The routes of the verified feature whose SIPA set commits to `forwardingTable`; none when no
+ * verified feature names it. Throws as {@link verifiedRoutes} does for a malformed one.
+ */
+export function verifiedRoutesOfTable(
+  deployment: OxideDeployment,
+  forwardingTable: string,
+): VerifiedRoutes | undefined {
+  const feature = deployment.features?.find(
+    ({ project, contracts }) =>
+      project === VERIFIED_PROJECT &&
+      contracts.forwardingTable?.toLowerCase() === forwardingTable.toLowerCase(),
+  )
+  return feature && verifiedRoutes(deployment, feature)
+}
+
+/**
  * The verified bridge `feature` binds and its SIPA set. Throws when the feature is of another
  * project, binds no verified bridge of `deployment`, lacks a contract, or shares the plain table.
  */

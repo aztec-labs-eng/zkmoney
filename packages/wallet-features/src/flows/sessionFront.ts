@@ -98,6 +98,8 @@ import {
   selectVerifiedRoutes,
   verifiedCredential,
   verifiedLine,
+  verifiedSipaSet,
+  verifiedWitness,
   type Page,
   type QueryEntry,
   type Session,
@@ -131,6 +133,7 @@ import { PreviousAccountWatcher } from "./backupPasskey/previousAccountWatcher"
 import { webAccountRecordState, type MigrationAuth } from "./migration/createWebMetadataMigration"
 import { metadataRecordStates, oldVersionsByRecord } from "./migration/metadataRecord"
 import { readCredentialOnIssue } from "./verified/verifyFlow"
+import { coveredDeadline } from "../verified/credential"
 import {
   registrationRebuildFront,
   type RegistrationBroadcastStores,
@@ -147,6 +150,12 @@ import { fundDeposit, type FundDepositParams } from "./deposit/fundDeposit"
 import { bridgeFills, listedBridgeSymbol } from "./deposit/bridgeChains"
 import { bridgeFillDetectors, type FillDetectorConfig } from "./bridgeFillDetectors"
 import { createSipaAddresses } from "./deposit/sipaAddresses"
+import {
+  findSentAuthorization,
+  verifiedAddresses,
+  type VerifiedAddressesDeps,
+} from "./deposit/verifiedAddresses"
+import { verifiedSends } from "./deposit/verifiedSends"
 import { sipaPipeline } from "./deposit/sipaTasks"
 import { sessionShortLinks } from "./requests/shortLinks"
 import { receiveCodeWork } from "./receive/receiveCodeTask"
@@ -916,6 +925,40 @@ export function sessionFront(
   const railPending: RailQuery = account
     ? sponsoredRail({ wallet, account, contractService }, session)
     : UNREAD_RAIL
+  const verifiedRoutes = async (signal?: AbortSignal) => {
+    const { deployment } = await page.chain.oxideDeployment.read(signal)
+    return selectVerifiedRoutes(deployment, page.config.features.verifiedPortal)
+  }
+  const credential = work?.credential
+  const authorizedUntil =
+    credential &&
+    (async (now: number, signal?: AbortSignal) =>
+      coveredDeadline(await credential.read(signal), now))
+  const verifiedDeps: Omit<VerifiedAddressesDeps, "witness"> | null =
+    authorizedUntil && sipaKeys
+      ? {
+          session,
+          db,
+          store: sipaDeposits,
+          wallet,
+          keys: sipaKeys,
+          authorizedUntil,
+          routes: verifiedRoutes,
+          sends: verifiedSends({ ...session, sipaDiscovery }),
+          l1ChainId: page.config.l1ChainId,
+        }
+      : null
+  /** Walks each pooled verified address to ready; none without an account's credential Query. */
+  const verifiedTask =
+    verifiedDeps &&
+    verifiedAddresses({
+      ...verifiedDeps,
+      witness: verifiedWitness(page, {
+        wallet,
+        sentOf: (authorization, signal) =>
+          findSentAuthorization(verifiedDeps, authorization, signal),
+      }),
+    })
   const sipaAddresses =
     sipaKeys &&
     createSipaAddresses({
@@ -928,6 +971,17 @@ export function sessionFront(
       railPending,
       wakeBroadcasts,
       wake,
+      ...(authorizedUntil &&
+        verifiedTask && {
+          verified: {
+            set: async () => {
+              const routes = await verifiedRoutes()
+              return routes && verifiedSipaSet(routes)
+            },
+            authorizable: async () => (await authorizedUntil(page.now())) !== undefined,
+            wake: () => void wake(verifiedTask),
+          },
+        }),
     })
   const { receiveVisits, receiveCodes } = core
   /** Whom Receive's code is for. The registrations load after the Session's tasks start. */
@@ -1054,6 +1108,7 @@ export function sessionFront(
     ...tagged("sipa", [
       ...(pipeline ? [pipeline.check, pipeline.scan, pipeline.claim] : []),
       ...(sipaAddresses ? [sipaAddresses.pool] : []),
+      ...(verifiedTask ? [verifiedTask] : []),
     ]),
     ...tagged("receive", receive ? [receive.task] : []),
     ...tagged("backupRotation", rotation ? [rotation.work.task] : []),

@@ -18,7 +18,7 @@ import type {
   SIPAPendingSweep,
 } from "../engine/deposits/sipaDeposits"
 import { sipaLedgerEntry, stopIfAborted } from "./sipaScan"
-import { sipaSweepRow, type SipaRow } from "./sipaRows"
+import { sipaRowByPortal, sipaSweepRow, type SipaRow, type SipaSetRows } from "./sipaRows"
 
 /** Node surface for the readiness check (`isL1ToL2MessageReady`). */
 export interface SipaClaimsNode {
@@ -35,6 +35,8 @@ export interface SipaClaimDeps {
   recipient: AztecAddress
   tuple: OxideEnvTuple
   rows: readonly SipaRow[]
+  /** The verified SIPA set and its rows, while the verified portal is on. */
+  verified?: SipaSetRows
   /**
    * The token service of a row's L2 token: a sweep is claimed on the token of the row it settled
    * on. Without it the run claims nothing and settles only the sweeps already spent.
@@ -71,17 +73,20 @@ interface Due {
   row: SipaRow
 }
 
-/** The sweeps the scan half left on `records`, with the row each settles on. */
+/**
+ * The sweeps the scan half left on `records`, with the row each settles on. A verified sweep
+ * settles only on its portal's verified row: while the verified set is off it waits.
+ */
 function pendingSweeps(deps: SipaClaimDeps, records: readonly SipaDeposit[]): Due[] {
   return records.flatMap((record) => {
     const claimed = new Set(record.claimedInboxIndexes ?? [])
-    return (record.pendingSweeps ?? [])
-      .filter((sweep) => !claimed.has(sweep.inboxIndex))
-      .map((sweep) => ({
-        record,
-        sweep,
-        row: sipaSweepRow(deps.tuple, deps.rows, sweep, record.intent),
-      }))
+    return (record.pendingSweeps ?? []).flatMap((sweep) => {
+      if (claimed.has(sweep.inboxIndex)) return []
+      const row = record.verified
+        ? sipaRowByPortal(deps.verified?.rows ?? [], sweep.portal ?? "")
+        : sipaSweepRow(deps.tuple, deps.rows, sweep, record.intent)
+      return row ? [{ record, sweep, row }] : []
+    })
   })
 }
 
