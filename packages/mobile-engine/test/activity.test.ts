@@ -731,8 +731,14 @@ describe("openActivity", () => {
       { ...ada, id: "from-ada", ts: (nowSec - 60) * 1000 },
     ]
     expect(activity.asks.get()).toEqual(listed)
-    // The bell keeps its marks for every open request sent to the account, a stranger's too.
-    expect(activity.asked.get()).toEqual(["from-ada", "from-ada-again", "from-bob"])
+    // The bell keeps its marks for every open request sent to the account, a stranger's too, and
+    // for its latest reminder.
+    expect(activity.asked.get()).toEqual([
+      "from-ada",
+      `from-ada:reminder:${reminded}`,
+      "from-ada-again",
+      "from-bob",
+    ])
 
     feed.set({ ...feed.get(), requestsLoaded: false })
     expect(activity.asks.get()).toEqual([])
