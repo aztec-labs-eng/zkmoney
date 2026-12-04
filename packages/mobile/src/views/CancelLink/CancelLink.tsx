@@ -13,6 +13,7 @@ import {
   useHaptic,
 } from "@obsidion/mobile-ds"
 import { figure } from "../../logic/activity/activity"
+import { signed } from "../../logic/amount/amount"
 import type { EngineClient } from "../../logic/engineClient/engineClient"
 import { failureWords } from "../../logic/failure/failure"
 import { fill, sentences } from "../../logic/fill/fill"
@@ -81,7 +82,7 @@ export function CancelLink({ run, item, reports, onKeep, onClose }: Props) {
   return (
     <>
       <SheetHead
-        title={step.kind === "confirm" ? copy.title : amount}
+        title={step.kind === "confirm" ? copy.title : signed(amount, "in")}
         mark={<Disc icon="link" size={size.optionMark} />}
         onClose={run.closable ? onClose : undefined}
       />

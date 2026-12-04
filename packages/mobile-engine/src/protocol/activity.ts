@@ -1,7 +1,10 @@
 /** The account's activity: every movement of its funds. */
 import type { EngineDeposit } from "./deposits"
 
-/** The other side of a transfer: the name the chain verified for it, and its L2 address. */
+/**
+ * The other side of a transfer, the name the chain verified for it and its L2 address, or the contact
+ * a request was sent to.
+ */
 export interface Counterparty {
   tag?: string
   address?: string
@@ -64,6 +67,13 @@ export type ActivityItem = {
       deposit: EngineDeposit
       /** The @tag it registered, which the web names its row by. */
       tag?: string
+      /**
+       * A deposit no sweep can move, marked Needs recovery: the address it sits at, and the web
+       * wallet, whose Recover sends it to an Ethereum wallet. The app has no recovery of its own.
+       * `pending` while the page lacks the deposit's message secret, half the recovery key, without
+       * which the web can't recover it either.
+       */
+      recovery?: { address: string; url: string } | { pending: true }
     }
   | {
       /**
@@ -89,6 +99,8 @@ export type ActivityItem = {
       paid: boolean
       /** A request link; else a request sent to the contact the title names. */
       link: boolean
+      /** The contact a request was sent to. A link has none. */
+      counterparty?: Counterparty
       /** A request link whose payment the page has seen, before it lists as paid. */
       detected?: true
     }

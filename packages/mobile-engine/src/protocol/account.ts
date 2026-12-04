@@ -62,6 +62,8 @@ export interface KeptAccount {
   tag: string
   /** The passkey that signed in, base64url: it signs the account's payments. */
   credentialId: string
+  /** The passkey that signed in is a backup the web wallet added. A record without it is the root's. */
+  backup?: true
 }
 
 /** The account a sign-in opened. */

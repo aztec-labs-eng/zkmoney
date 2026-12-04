@@ -81,7 +81,7 @@ const config: ExpoConfig = {
     // Read through expo-constants (App.tsx, src/logic/appUpdate/appUpdate.ts).
     appUpdate: { minimumVersionUrl: `${zkmoneyApi}/v1/app/minimum-version`, stores },
   },
-  version: "0.0.1",
+  version: "0.1.0",
   orientation: "portrait",
   icon: icons.light,
   userInterfaceStyle: "automatic",

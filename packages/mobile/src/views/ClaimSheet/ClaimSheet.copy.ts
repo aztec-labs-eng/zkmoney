@@ -1,12 +1,10 @@
 import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
 
-/** `{amount}` is dollars, `{tag}` a tag without its @, `{time}` a wait as `4:05`, and `{note}` the sender's note. */
+/** `{amount}` is dollars, `{tag}` a tag without its @, and `{time}` a wait as `4:05`. */
 export const copy = {
   /** The head's title until the amount is known. */
   title: "Paylink",
   from: "From @{tag}",
-  /** The sender's note, on a tile under the head. VoiceOver reads it without the quotes. */
-  note: "“{note}”",
   reading: "Reading the paylink…",
   claim: "Claim",
   claimAmount: "Claim {amount}",

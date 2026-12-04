@@ -32,7 +32,7 @@ export const ValuesAndLinks: Story = {
     title: undefined,
     rows: [
       { kind: "value", label: "Network", value: "testnet" },
-      { kind: "value", label: "Version", value: "0.0.1 (202611221459)" },
+      { kind: "value", label: "Version", value: "0.1.0 (202611221459)" },
       { kind: "link", label: "FAQs", onPress: action("faqs") },
       { kind: "link", label: "Follow us on X", onPress: action("x") },
     ],

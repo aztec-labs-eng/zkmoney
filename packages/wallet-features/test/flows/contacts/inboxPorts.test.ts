@@ -233,6 +233,95 @@ describe("createRequestStoreWrites", () => {
     const [row] = requests.view.get()
     expect(row.status).toBe("declined")
   })
+
+  it("closes a request its requester cancelled, and never one the account sent", async () => {
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, Date.now))
+    await receiver.process({
+      content: {
+        kind: "request",
+        requestId: "req-1",
+        requesterTag: "alice",
+        amountAtomic: "1",
+        decimals: 6,
+        token: TOKEN,
+        networkId: "aztec-dev",
+      },
+    })
+    await requests.add({
+      id: "req-mine",
+      contactTag: "alice",
+      amount: 1,
+      asset: "DAI",
+      direction: "outgoing",
+      status: "pending",
+      createdAt: 1,
+      kind: "contact",
+    })
+    const cancel = (requestId: string) =>
+      receiver.process({
+        content: { kind: "request-cancelled", requestId, networkId: "aztec-dev" },
+      })
+    expect((await cancel("req-1")).status).toBe("accepted")
+    expect((await cancel("req-mine")).status).toBe("ignored")
+    expect(
+      requests.view
+        .get()
+        .map(({ id, status }) => [id, status])
+        .sort(),
+    ).toEqual([
+      ["req-1", "cancelled"],
+      ["req-mine", "pending"],
+    ])
+  })
+
+  it("records a request its requester sent again later as a reminder, never later than now", async () => {
+    const now = 1_700_000_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const content = {
+      kind: "request" as const,
+      requestId: "req-again",
+      requesterTag: "alice",
+      amountAtomic: "1",
+      decimals: 6,
+      token: TOKEN,
+      networkId: "aztec-dev",
+    }
+    const remindedAt = () => requests.view.get()[0].remindedAt
+    await receiver.process({ content, sentAt: now - 3_600_000 })
+    await receiver.process({ content, sentAt: now - 3_600_000 })
+    expect(remindedAt()).toBeUndefined()
+    await receiver.process({
+      content: { ...content, requesterTag: "mallory" },
+      sentAt: now - 60_000,
+    })
+    expect(remindedAt()).toBeUndefined()
+    await receiver.process({ content: { ...content, requesterTag: "Alice" }, sentAt: now - 60_000 })
+    expect(remindedAt()).toBe(now - 60_000)
+    await receiver.process({ content, sentAt: now + 60_000 })
+    expect(remindedAt()).toBe(now)
+  })
+
+  it("records no reminder when the request comes again after the phone's clock caught up", async () => {
+    let now = 1_700_000_000_000
+    const requests = memRequests()
+    const receiver = new RequestReceiver(createRequestStoreWrites(requests, () => now))
+    const content = {
+      kind: "request" as const,
+      requestId: "req-replayed",
+      requesterTag: "alice",
+      amountAtomic: "1",
+      decimals: 6,
+      token: TOKEN,
+      networkId: "aztec-dev",
+    }
+    // The phone's clock runs five minutes behind the requester's when the request arrives.
+    await receiver.process({ content, sentAt: now + 300_000 })
+    now += 600_000
+    await receiver.process({ content, sentAt: now - 300_000 })
+    expect(requests.view.get()[0].remindedAt).toBeUndefined()
+  })
 })
 
 describe("createRequestSenderPolicy", () => {

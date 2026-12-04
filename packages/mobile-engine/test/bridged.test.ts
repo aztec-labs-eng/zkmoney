@@ -200,6 +200,16 @@ describe("the payment an earlier page left", () => {
     })
   })
 
+  it("pins a restored request's Try again to the account it paid, should its @tag change hands", async () => {
+    const earlier = account()
+    await earlier.pays("r1", 1_000, PROVED)
+    expect(await earlier.lastPayment()).toMatchObject({ requestId: "r1", requesterPin: "0xb0b" })
+    await earlier.send(3_000, PROVED)
+    const plain = await earlier.lastPayment()
+    expect(plain).toMatchObject({ startedAt: 3_000 })
+    expect(plain).not.toHaveProperty("requesterPin")
+  })
+
   it("rebuilds a sent withdrawal with the address it pays", async () => {
     const earlier = account()
     await earlier.withdraw(1_000, PROVED, SENT)

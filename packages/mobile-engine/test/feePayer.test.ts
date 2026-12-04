@@ -4,6 +4,7 @@ import {
   createKeyedTurn,
   memoryBackend,
   openDatabase,
+  previousRootKey,
   sponsorAccounts,
   type Database,
 } from "@obsidion/front-core/headless"
@@ -131,6 +132,35 @@ describe("a send's fee payer", () => {
     const { auth } = phone([ROOT, BACKUP], { subscribed: [] })
 
     expect(await auth.accountRecord("0xc")).toBeUndefined()
+  })
+})
+
+describe("the account record's root", () => {
+  /** The record of a two-key account the root passkey, or with `backup` the backup one, signed in. */
+  const recordOf = (backup?: true) =>
+    mobileAuth({
+      database: openDatabase(memoryBackend()),
+      prefix: `activity/${TWO_KEY}/`,
+      address: TWO_KEY,
+      keys: { secretKey: "msk", authProvider: signer([ROOT, BACKUP]) } as never,
+      passkey: backup
+        ? { credentialId: "cred-backup", pubkeyHex: BACKUP, passkeys: [ROOT, BACKUP], backup }
+        : { credentialId: "cred-root", pubkeyHex: ROOT, passkeys: [ROOT, BACKUP] },
+      signerOver: signer,
+    }).accountRecord(TWO_KEY)
+
+  it("names the sign-up passkey the root", async () => {
+    const record = await recordOf()
+
+    expect(record).toMatchObject({ pubkey: ROOT, isMskRoot: true })
+    expect(previousRootKey(record!)).toBe(ROOT)
+  })
+
+  it("names a backup's sign-in a backup, so the root stays the sign-up passkey", async () => {
+    const record = await recordOf(true)
+
+    expect(record).toMatchObject({ pubkey: BACKUP, isMskRoot: false })
+    expect(previousRootKey(record!)).toBe(ROOT)
   })
 })
 
