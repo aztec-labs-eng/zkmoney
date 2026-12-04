@@ -71,7 +71,8 @@ the reviewer agents read them themselves. Never edit the two guideline docs.
     `/address-review`.
   - Stack (only if `find` printed more than one worktree): list each as
     `<issue> <branch> (base <base>)`. The options are all of them
-    (recommended) and this worktree only.
+    (recommended) and this worktree only. On this worktree only, delete the
+    stack file, so `/address-review` stays in this worktree.
   - Scope (only if several scopes have content, and not in a stack review).
   - Refactor (only if the guidelines pass runs and the branch name, commit
     subjects and PR title leave it unclear): is this branch part of the web

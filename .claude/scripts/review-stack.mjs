@@ -11,12 +11,19 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
-const git = (cwd, ...args) =>
-  execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd()
+// A worktree's diff can pass the 1 MiB that execFileSync keeps by default.
+const run = (cmd, cwd, args) =>
+  execFileSync(cmd, args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 1 << 30,
+  })
+const git = (cwd, ...args) => run("git", cwd, args).trimEnd()
 
 /** The sub-issue a branch names through its `zkm-<n>`, if it is one of `issues`. */
 export function issueOf(branch, issues) {
@@ -31,26 +38,41 @@ export function parseWorktrees(porcelain) {
     .map((block) => {
       const lines = block.split("\n")
       const field = (name) => lines.find((l) => l.startsWith(`${name} `))?.slice(name.length + 1)
+      // A prunable entry's directory is gone, so it has nothing to diff.
+      if (lines.some((l) => l.startsWith("prunable"))) return {}
       return { path: field("worktree"), branch: field("branch")?.replace(/^refs\/heads\//, "") }
     })
     .filter((wt) => wt.path && wt.branch)
 }
 
 /**
- * Members in stack order, bottom first, each with the base its PR diffs against: the closest
- * member below it, or the trunk. `isAncestor(a, b)` says whether a's head is in b's history.
+ * Members in stack order, bottom first, each with the base its PR diffs against. `declared` maps
+ * a branch to its open PR's base, which wins. Otherwise the base is the closest member below it,
+ * or the trunk. `isAncestor(a, b)` says whether a's head is in b's history.
  */
-export function order(members, isAncestor, trunk) {
-  const below = (m) => members.filter((o) => o !== m && isAncestor(o, m))
+export function order(members, isAncestor, trunk, declared = new Map()) {
   const number = (m) => Number(m.issue.slice(4))
-  const depth = new Map(members.map((m) => [m, below(m).length]))
+  // Two branches at one commit are each other's ancestor: the lower issue number goes below.
+  const below = (m) =>
+    members.filter(
+      (o) => o !== m && isAncestor(o, m) && !(isAncestor(m, o) && number(o) > number(m)),
+    )
+  const baseOf = (m) => {
+    if (declared.has(m.branch)) return declared.get(m.branch)
+    const lower = below(m)
+    const closest = lower
+      .filter((o) => lower.every((p) => p === o || isAncestor(p, o)))
+      .sort((a, b) => number(b) - number(a))[0]
+    return closest?.branch ?? trunk
+  }
+  const base = new Map(members.map((m) => [m, baseOf(m)]))
+  const depth = (m, seen = new Set()) => {
+    const parent = members.find((o) => o.branch === base.get(m))
+    return parent && !seen.has(parent) ? 1 + depth(parent, seen.add(m)) : 0
+  }
   return [...members]
-    .sort((a, b) => depth.get(a) - depth.get(b) || number(a) - number(b))
-    .map((m) => {
-      const lower = below(m)
-      const closest = lower.find((o) => lower.every((p) => p === o || isAncestor(p, o)))
-      return { path: m.path, branch: m.branch, issue: m.issue, base: closest?.branch ?? trunk }
-    })
+    .sort((a, b) => depth(a) - depth(b) || number(a) - number(b))
+    .map((m) => ({ path: m.path, branch: m.branch, issue: m.issue, base: base.get(m) }))
 }
 
 function stacksDir(cwd) {
@@ -70,19 +92,31 @@ function find(cwd, { umbrella, title, issues }) {
   try {
     trunk = git(cwd, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
   } catch {}
-  const isAncestor = (a, b) => {
+  const contains = (ref, head) => {
     try {
-      git(cwd, "merge-base", "--is-ancestor", a.branch, b.branch)
+      git(cwd, "merge-base", "--is-ancestor", ref, head)
       return true
     } catch {
       return false
     }
   }
+  // A member whose head is already on the trunk has no commits for another PR to build on.
+  const isAncestor = (a, b) => !contains(a.branch, trunk) && contains(a.branch, b.branch)
+  // An open PR's base holds even when its lower PR has commits the upper one lacks.
+  const declared = new Map()
+  for (const m of members) {
+    try {
+      const pr = JSON.parse(run("gh", cwd, ["pr", "view", m.branch, "--json", "baseRefName,state"]))
+      if (pr.state !== "OPEN") continue
+      const member = members.find((o) => o.branch === pr.baseRefName)
+      declared.set(m.branch, member ? member.branch : `origin/${pr.baseRefName}`)
+    } catch {}
+  }
   const stack = {
     umbrella: umbrella.toUpperCase(),
     title,
     updatedAt: new Date().toISOString(),
-    worktrees: order(members, isAncestor, trunk),
+    worktrees: order(members, isAncestor, trunk, declared),
   }
   const dir = stacksDir(cwd)
   mkdirSync(dir, { recursive: true })
@@ -93,6 +127,7 @@ function find(cwd, { umbrella, title, issues }) {
 
 /** One worktree's changes against its base, committed or not, untracked files included. */
 function worktreeDiff(wt) {
+  if (!existsSync(wt.path)) return "(missing: the worktree's directory no longer exists)"
   const base = git(wt.path, "merge-base", wt.base, "HEAD")
   const tracked = git(wt.path, "diff", "-U1", base)
   const untracked = git(wt.path, "ls-files", "--others", "--exclude-standard")
@@ -100,10 +135,7 @@ function worktreeDiff(wt) {
     .filter(Boolean)
     .map((f) => {
       try {
-        return execFileSync("git", ["diff", "-U1", "--no-index", "--", "/dev/null", f], {
-          cwd: wt.path,
-          encoding: "utf8",
-        })
+        return run("git", wt.path, ["diff", "-U1", "--no-index", "--", "/dev/null", f])
       } catch (e) {
         return e.stdout ?? ""
       }
