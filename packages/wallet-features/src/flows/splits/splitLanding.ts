@@ -55,6 +55,8 @@ export interface SplitPicker {
   choices: readonly ShareChoice[]
   /** The open place a payer takes without being asked who they are: the split names nobody. */
   place?: number
+  /** The list offers the signed-in payer their own share alone. */
+  own: boolean
   /**
    * The share Continue pays: the open place of a split that names nobody, the signed-in payer's
    * own, or the payer's pick while the list still offers it.
@@ -121,6 +123,7 @@ export function splitPicker(split: Split, payer?: string, picked?: number): Spli
     even: split.shares.every((s) => s.amountAtomic === each),
     choices,
     ...(place !== undefined && { place }),
+    own: !!own,
     ...(chosen !== undefined && { chosen }),
     ...(foot && { foot }),
   }

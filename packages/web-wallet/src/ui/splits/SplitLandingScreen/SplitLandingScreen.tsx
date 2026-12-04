@@ -332,7 +332,7 @@ function SplitLanding({
 
 /**
  * S4: who is splitting, who has paid, and the shares to pick unless the split names nobody. A
- * signed-in payer the split lists sees only their own share, ticked.
+ * signed-in payer the split lists sees only their own share, ticked and headed as theirs.
  */
 function Picker({
   split,
@@ -393,7 +393,7 @@ function Picker({
       {picker.place === undefined && (
         <div className="ww-choose-name__routes" role="radiogroup" aria-labelledby="ww-split-pick">
           <p id="ww-split-pick" className="ww-choose-name__label">
-            {copy.whichOne}
+            {picker.own ? copy.yourShare : copy.whichOne}
           </p>
           {picker.choices.map((choice) => (
             <button

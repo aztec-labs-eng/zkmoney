@@ -116,6 +116,7 @@ describe("the list a payer picks from", () => {
 
   it("offers a signed-in payer the split lists their own owed share alone, and no open place", () => {
     expect(splitPicker(splitOf(), "sam", 4)).toMatchObject({
+      own: true,
       chosen: 2,
       choices: [{ share: 2, name: "sam", amount: "$31.00" }],
     })
