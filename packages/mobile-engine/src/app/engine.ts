@@ -238,7 +238,8 @@ function keptAccount(params: unknown): KeptAccount {
     /^0x[0-9a-f]{64}$/i.test(String(kept.msk)) &&
     [kept.address, kept.pubkeyHex, kept.tag, kept.credentialId].every(text) &&
     Array.isArray(kept.passkeys) &&
-    kept.passkeys.every(text)
+    kept.passkeys.every(text) &&
+    (kept.backup === undefined || kept.backup === true)
   if (!read)
     throw new WalletError("account.unlockFailed", "the app kept no account this page reads")
   return kept as KeptAccount
