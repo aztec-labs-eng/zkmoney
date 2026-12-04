@@ -286,7 +286,7 @@ extension EngineHost {
       reply(nil, "the steps are not base64")
       return
     }
-    answerHeld(reply) { Self.proofReply(try await ChonkProver.prove(steps)) }
+    answerHeld(reply) { [self] in proofReply(try await ChonkProver.prove(steps)) }
   }
 
   /// A streamed proof's message: `{ step, first }` adds a step, as base64, and `{ finish: true }`
@@ -296,7 +296,7 @@ extension EngineHost {
   ) {
     if body["finish"] as? Bool == true {
       let proof = ChonkProver.finish()
-      answerHeld(reply) { Self.proofReply(try await proof.value) }
+      answerHeld(reply) { [self] in proofReply(try await proof.value) }
       return
     }
     guard let text = body["step"] as? String, let step = Data(base64Encoded: text) else {
@@ -322,8 +322,10 @@ extension EngineHost {
     }, work)
   }
 
-  private static func proofReply(_ proof: ChonkProver.Proof) -> [String: String] {
-    [
+  /// The proof's reply. The native proof ended, which the Live Activity hears.
+  private func proofReply(_ proof: ChonkProver.Proof) -> [String: String] {
+    lifecycle.proofEnded()
+    return [
       "proof": proof.fields.base64EncodedString(),
       "compressed": proof.compressed.base64EncodedString(),
     ]

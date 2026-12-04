@@ -1,5 +1,7 @@
 package money.zk.walletengine
 
+import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,10 +14,14 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
 
 /**
  * Keeps the app running while it is away and the page's work, or a native proof, runs: a
@@ -26,6 +32,10 @@ class WorkService : Service() {
   companion object {
     private const val CHANNEL = "work"
     private const val NOTIFICATION = 1
+    /** How a payment ended while the app was away, apart from the service's own notification. */
+    private const val OUTCOME = 2
+    private const val OUTCOME_SHOWN_MS = 60 * 1000L
+    private const val ASKED_TO_NOTIFY = "askedToNotify"
     /** What Android 14 gives a short service. Before Android 14 the service ends itself then. */
     private const val LIMIT_MS = 3 * 60 * 1000L
 
@@ -35,16 +45,22 @@ class WorkService : Service() {
     private var running: WorkService? = null
     /** Hears that the service's time ran out, or that it could not come to the foreground. */
     var timedOut: () -> Unit = {}
+    /** What the app last described of the payment that runs, until it ended. */
+    private var words: WorkWords? = null
+    /** Whether the notification apart from the service's says the payment stalled. */
+    private var saidStalled = false
 
     /** Starts the service. False when Android refused it, as it does for an app in the background. */
     fun start(context: Context): Boolean {
       wanted = true
+      Log.i(WORK_TAG, WorkLogCopy.askedForService)
       return try {
         ContextCompat.startForegroundService(context, Intent(context, WorkService::class.java))
         true
       } catch (e: IllegalStateException) {
         wanted = false
-        if (WalletEngineModule.debuggable(context)) Log.w(TAG, "Android refused the work service: ${e.message}")
+        Log.i(WORK_TAG, WorkLogCopy.serviceRefused)
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.serviceRefusedBecause(e.message))
         false
       }
     }
@@ -53,6 +69,105 @@ class WorkService : Service() {
       wanted = false
       running?.stopSelf()
     }
+
+    /**
+     * Says `next` in the notification from now on, or nothing once it is null. A payment the app no
+     * longer describes, with no outcome, takes the notification that said it stalled with it.
+     */
+    fun describe(context: Context, next: WorkWords?) {
+      words = next
+      if (next == null && saidStalled) {
+        saidStalled = false
+        NotificationManagerCompat.from(context).cancel(OUTCOME)
+      }
+      val service = running ?: return
+      service.getSystemService(NotificationManager::class.java).notify(NOTIFICATION, service.notification())
+    }
+
+    /**
+     * The payment the app described ended. While the app is away, a notification says how, `last`,
+     * for a minute: the service's own goes with the service.
+     */
+    fun ended(context: Context, last: WorkWords, away: Boolean) {
+      words = null
+      saidStalled = false
+      val notifications = NotificationManagerCompat.from(context)
+      // In front, the app says how it ended, and a notification that said it stalled goes.
+      if (!away) return notifications.cancel(OUTCOME)
+      aside(context, last.title, last.subtitle, OUTCOME_SHOWN_MS)
+    }
+
+    /**
+     * Whether Android shows the payment's notification: the app may post notifications, and the
+     * person left its channel on.
+     */
+    fun canNotify(context: Context): Boolean {
+      val notifications = NotificationManagerCompat.from(context)
+      return notifications.areNotificationsEnabled() && !channelOff(notifications)
+    }
+
+    private fun channelOff(notifications: NotificationManagerCompat) =
+      notifications.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /**
+     * Asks the person to let the app post notifications while Android still lets the app ask, from
+     * Android 13 until they refused twice. Otherwise opens the app's notification settings, or its
+     * channel's when only the channel is off, where only the person turns them on or off.
+     */
+    fun changeNotifying(activity: Activity) {
+      val notifications = NotificationManagerCompat.from(activity)
+      val allowed = notifications.areNotificationsEnabled()
+      if (!allowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val preferences = walletPreferences(activity)
+        val mayAsk = !preferences.getBoolean(ASKED_TO_NOTIFY, false) ||
+          ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.POST_NOTIFICATIONS)
+        if (mayAsk) {
+          preferences.edit().putBoolean(ASKED_TO_NOTIFY, true).apply()
+          ActivityCompat.requestPermissions(activity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+          return
+        }
+      }
+      val settings = if (allowed && channelOff(notifications)) {
+        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL)
+      } else {
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+      }
+      activity.startActivity(settings.putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+    }
+
+    /**
+     * A notification apart from the service's own, which outlives it: how the payment ended, or that
+     * it stalled. It goes once opened, or after `shownMs`.
+     */
+    private fun aside(context: Context, title: String, text: String, shownMs: Long?) {
+      val notifications = NotificationManagerCompat.from(context)
+      if (!notifications.areNotificationsEnabled()) return
+      val builder = NotificationCompat.Builder(context, channel(context))
+        .setSmallIcon(context.applicationInfo.icon)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setSilent(true)
+        .setAutoCancel(true)
+        .setContentIntent(opening(context))
+      shownMs?.let { builder.setTimeoutAfter(it) }
+      try {
+        notifications.notify(OUTCOME, builder.build())
+      } catch (e: SecurityException) {
+        if (WalletEngineModule.debuggable(context)) Log.w(TAG, WorkLogCopy.notificationRefused(e.message))
+      }
+    }
+
+    private fun channel(context: Context): String {
+      context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+        NotificationChannel(CHANNEL, context.applicationInfo.loadLabel(context.packageManager), NotificationManager.IMPORTANCE_LOW),
+      )
+      return CHANNEL
+    }
+
+    private fun opening(context: Context): PendingIntent? =
+      context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
+        PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE)
+      }
   }
 
   private val limit = Handler(Looper.getMainLooper())
@@ -74,10 +189,11 @@ class WorkService : Service() {
     try {
       ServiceCompat.startForeground(this, NOTIFICATION, notification(), type)
     } catch (e: Exception) {
-      if (WalletEngineModule.debuggable(this)) Log.w(TAG, "the work service could not come to the foreground: ${e.message}")
+      if (WalletEngineModule.debuggable(this)) Log.w(TAG, WorkLogCopy.notInForeground(e.message))
       timeOut()
       return START_NOT_STICKY
     }
+    Log.i(WORK_TAG, WorkLogCopy.serviceRuns)
     if (wanted) running = this else stopSelf()
     return START_NOT_STICKY
   }
@@ -87,6 +203,7 @@ class WorkService : Service() {
   override fun onTimeout(startId: Int, fgsType: Int) = timeOut()
 
   override fun onDestroy() {
+    Log.i(WORK_TAG, WorkLogCopy.serviceStopped)
     limit.removeCallbacksAndMessages(null)
     if (running === this) running = null
     super.onDestroy()
@@ -98,27 +215,40 @@ class WorkService : Service() {
   private fun timeOut() {
     if (over) return
     over = true
+    Log.i(WORK_TAG, WorkLogCopy.timedOut(words != null))
+    // Nothing updates the payment's words once the service goes, so they say to open the app.
+    words?.let { left ->
+      left.stalled?.let {
+        aside(this, left.title, it, null)
+        saidStalled = true
+      }
+    }
     stopSelf()
     timedOut()
   }
 
   /**
-   * The notification Android requires, with no words yet. From Android 12, Android shows it only
-   * once the service has run for 10 seconds. From Android 13, an app that may not post
-   * notifications has it only in Android's list of running apps.
+   * The notification Android requires, which says the payment's words and steps once the app
+   * described them, at once, and from Android 16 as a Live Update in the status bar and on the
+   * lock screen. Without words, Android shows it only once the service has run for 10 seconds, from
+   * Android 12. From Android 13, an app that may not post notifications has it only in Android's
+   * list of running apps.
    */
   private fun notification(): Notification {
-    getSystemService(NotificationManager::class.java).createNotificationChannel(
-      NotificationChannel(CHANNEL, applicationInfo.loadLabel(packageManager), NotificationManager.IMPORTANCE_LOW),
-    )
-    val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
-      PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE)
-    }
-    return NotificationCompat.Builder(this, CHANNEL)
+    val builder = NotificationCompat.Builder(this, channel(this))
       .setSmallIcon(applicationInfo.icon)
       .setOngoing(true)
       .setSilent(true)
-      .setContentIntent(open)
-      .build()
+      .setContentIntent(opening(this))
+    val words = words ?: return builder.build()
+    builder
+      .setContentTitle(words.title)
+      .setContentText(words.subtitle)
+      .setProgress(words.total, words.done, false)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+      builder.addExtras(bundleOf(Notification.EXTRA_REQUEST_PROMOTED_ONGOING to true))
+    }
+    return builder.build()
   }
 }

@@ -166,6 +166,9 @@ final class EngineHost: NSObject, WKScriptMessageHandlerWithReply, WKNavigationD
       lifecycle.pagePosted()
       replyHandler(nil, nil)
     case ("stores", let json?):
+      if appAway {
+        BackgroundTask.log.notice("\(WorkLogCopy.storesWhileAway, privacy: .public)")
+      }
       onStores(json)
       replyHandler(nil, nil)
     case ("work", "start"):

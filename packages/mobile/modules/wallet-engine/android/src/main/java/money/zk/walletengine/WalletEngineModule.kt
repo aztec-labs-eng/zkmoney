@@ -3,12 +3,16 @@ package money.zk.walletengine
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
 import androidx.fragment.app.FragmentActivity
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.records.Field
+import expo.modules.kotlin.records.Record
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Base64
@@ -225,6 +229,51 @@ class WalletEngineModule : Module() {
       AppVersion.of(context).fields
     }
 
+    /**
+     * What the payment's notification says while it runs, how it ended once it has an `outcome`,
+     * or null once the app has nothing to say (docs/mobile/android.md, "Leaving the app"). It asks
+     * for no permission: the person turns notifications on in Settings.
+     */
+    Function("describeWork") { words: WorkWords? ->
+      val app = context.applicationContext
+      ContextCompat.getMainExecutor(app).execute {
+        val outcome = words?.outcome
+        val away = appAway()
+        when {
+          words == null -> {
+            Log.i(WORK_TAG, WorkLogCopy.nothingToDescribe)
+            WorkService.describe(app, null)
+          }
+          outcome != null -> {
+            Log.i(WORK_TAG, WorkLogCopy.paymentEnded(outcome == "sent", away))
+            WorkService.ended(app, words, away)
+          }
+          else -> {
+            Log.i(WORK_TAG, WorkLogCopy.described(words.done, words.total, away))
+            WorkService.describe(app, words)
+          }
+        }
+      }
+    }
+
+    /**
+     * Whether Android shows the payment's notification, so a payment shows while the app is away:
+     * the app may post notifications, and the person left its channel on.
+     */
+    Function("canShowWork") {
+      WorkService.canNotify(context)
+    }
+
+    /**
+     * Asks the person to let the app post notifications while Android still lets the app ask, and
+     * otherwise opens the app's notification settings, where only the person turns them on or off.
+     */
+    Function("changeShowingWork") {
+      appContext.currentActivity?.let { activity ->
+        ContextCompat.getMainExecutor(activity).execute { WorkService.changeNotifying(activity) }
+      }
+    }
+
     /** Asks Android for a passkey and hands its answer to the page's `signIn`. Null when the user
      * dismissed the sheet. With `credentialId`, base64url, Android offers that passkey alone. The
      * page may still be loading: the answer waits for it. */
@@ -276,4 +325,18 @@ class WalletEngineModule : Module() {
     }
     return EngineHost(activity).also { host = it }
   }
+}
+
+/**
+ * What `describeWork` takes from JavaScript: the notification's words, how many of the work's
+ * `total` steps are `done`, and once it ended, its `outcome`, "sent" or "failed". `stalled` is what
+ * to say once the app can no longer follow the payment while it is away.
+ */
+class WorkWords : Record {
+  @Field val title: String = ""
+  @Field val subtitle: String = ""
+  @Field val done: Int = 0
+  @Field val total: Int = 0
+  @Field val outcome: String? = null
+  @Field val stalled: String? = null
 }

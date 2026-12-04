@@ -16,6 +16,7 @@ import {
 } from "../../logic/engineClient/engineClient"
 import { signInRoute } from "../../logic/passkey/passkey"
 import { paymentRow } from "../../logic/payment/payment"
+import type { ShowingWork } from "../../logic/payment/showingWork"
 import { funded, unfunded } from "../../logic/receive/receive"
 import { screenFor } from "../../logic/screen/screen"
 import { sheetAfter } from "../../logic/sheet/sheet"
@@ -96,6 +97,8 @@ interface Props {
   testPasskey?: PasskeyAssertion
   /** Opens the demo from the way in, and leaves it from the menu while `engine` is the demo's. */
   demo: { open(): void; leave(): void }
+  /** Whether the phone shows a payment while the person is away, for Settings' switch. */
+  showingWork?: ShowingWork
   /**
    * The launch may ask the remembered account's passkey by itself. Not back from the demo: the way in
    * then waits for a tap.
@@ -147,6 +150,7 @@ export function Root({
   testPasskey,
   demo,
   askEarly,
+  showingWork,
 }: Props) {
   const state = useSyncExternalStore(engine.subscribe, engine.getState)
   const claiming = useSyncExternalStore(links.subscribe, links.get)
@@ -864,6 +868,7 @@ export function Root({
                   unlock={method}
                   unlockOn={state?.prefs?.biometricUnlock !== false}
                   onUnlock={onUnlock}
+                  showingWork={showingWork}
                   network={state?.network}
                   app={app}
                   pageBuild={state?.build}

@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar"
 import { useState } from "react"
-import { Appearance } from "react-native"
+import { Appearance, AppState } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
@@ -13,6 +13,8 @@ import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
 import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
+import { followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import { followShowingWork } from "./src/logic/payment/showingWork"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -25,6 +27,18 @@ const links = createLinks((id) => void engine.request("closeLink", { id }))
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
+
+// What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
+// is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
+// under it (docs/mobile/README.md and android.md, "Leaving the app").
+if (WalletEngine.describeWork)
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) =>
+    WalletEngine.describeWork?.(words),
+  )
+
+// Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
+// only the phone's settings change (src/logic/payment/showingWork.ts).
+const showingWork = followShowingWork(WalletEngine, AppState)
 
 // Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
 followClaims(engine.store("linkClaim"), engine.payment, links)
@@ -67,6 +81,7 @@ function App() {
         app={app}
         testPasskey={testPasskey}
         askEarly={!left}
+        showingWork={showingWork}
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.
