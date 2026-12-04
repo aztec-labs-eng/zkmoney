@@ -379,6 +379,25 @@ test("a chat's open requests are answered in memory: declined, reminded or cance
   assert.deepEqual([declined?.struck, declined?.request], [true, undefined])
 })
 
+test("Notifications lists the open request a contact sent, until it is seen, answered or cleared", async () => {
+  const { client, account } = demo()
+  const requests = () => account().notifications!.requests
+  const [cleo] = requests()
+  assert.deepEqual(
+    requests().map(({ tag, amount, read }) => ({ tag, amount, read })),
+    [{ tag: "cleo-park", amount: "$18.00", read: false }],
+  )
+  await client.request("notificationsAction", { action: "show" })
+  await client.request("notificationsAction", { action: "hide" })
+  assert.equal(requests()[0]?.read, true)
+  await client.request("notificationsAction", { action: "dismissRequest", id: cleo!.id })
+  assert.deepEqual(requests(), [])
+
+  const next = demo()
+  await next.client.request("declineRequest", { id: next.account().notifications!.requests[0]!.id })
+  assert.deepEqual(next.account().notifications!.requests, [])
+})
+
 test("a request the user sends shows in their chat, open, on the user's side", async () => {
   const { client, account } = demo()
   const asked = contactRequest({ amount: "12", note: "Dinner on Friday" }, "ada-lumen")!

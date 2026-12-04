@@ -7,7 +7,7 @@ import { asksConsent } from "../../logic/consent/consent"
 import type { Links } from "../../logic/links/links"
 import type { Sends } from "../../logic/payment/sends"
 import type { OpenedLinks } from "../../logic/links/opened"
-import { counterpartyOf, type Person } from "../../logic/contacts/contacts"
+import { counterpartyOf, headWords, personOf, type Person } from "../../logic/contacts/contacts"
 import { l1WalletAt, l1WalletTitle } from "../../logic/withdraw/withdraw"
 import { offersDemo } from "../../logic/demo/demoEntry"
 import {
@@ -853,6 +853,7 @@ export function Root({
               {holds === "notifications" && account && (
                 <NotificationsScreen
                   notifications={account.notifications}
+                  contacts={account.contacts}
                   onShown={onNotificationsShown}
                   opener={(item) => {
                     // Opening an entry may clear it, so only an entry whose row opens is opened.
@@ -865,8 +866,21 @@ export function Root({
                       openDetail(row)
                     }
                   }}
+                  onRequest={({ id, tag }) => {
+                    void engine.request("notificationsAction", { action: "openRequest", id })
+                    // As the request's bubble in the sender's chat opens it.
+                    const { contact, address } = personOf(account.contacts, { tag })
+                    const { title, initial } = headWords(contact ?? { tag, name: tag })
+                    openSheet({
+                      kind: "request",
+                      request: { tag, id, who: { title, initial }, canPay: !!address },
+                    })
+                  }}
                   onDismiss={(item) =>
                     void engine.request("notificationsAction", { action: "dismiss", id: item.id })
+                  }
+                  onDismissRequest={({ id }) =>
+                    void engine.request("notificationsAction", { action: "dismissRequest", id })
                   }
                   onClear={() => void engine.request("notificationsAction", { action: "clear" })}
                   onBack={() => open("wallet")}

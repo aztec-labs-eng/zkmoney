@@ -6,7 +6,7 @@ import type { WalletState } from "../engineClient/engineClient.ts"
 
 const NOW = 1_800_000_000_000
 const page = {
-  protocol: 21,
+  protocol: 22,
   build: "b",
   network: "staging",
   threads: true,

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { NotificationItem } from "@obsidion/mobile-engine/protocol"
-import { notificationMark, unreadCount } from "./notifications.ts"
+import type {
+  EngineContacts,
+  NotificationItem,
+  RequestNotice,
+} from "@obsidion/mobile-engine/protocol"
+import { listed, notificationMark, requestWords, unreadCount } from "./notifications.ts"
 
 const item = (over: Partial<NotificationItem> = {}): NotificationItem => ({
   id: "a",
@@ -11,6 +15,15 @@ const item = (over: Partial<NotificationItem> = {}): NotificationItem => ({
   severity: "success",
   icon: "checkmark.circle.fill",
   pending: false,
+  read: false,
+  ...over,
+})
+
+const notice = (over: Partial<RequestNotice> = {}): RequestNotice => ({
+  id: "r",
+  tag: "ada",
+  amount: "$25.00",
+  ts: 1,
   read: false,
   ...over,
 })
@@ -25,10 +38,46 @@ test("an entry's disc spins while its work runs, and turns bad on a failure", ()
   assert.deepEqual(notificationMark(item({ icon: "sparkles" })), { icon: "bell", tone: "brand" })
 })
 
-test("the bell counts the entries not yet seen", () => {
+test("the bell counts the entries and the requests not yet seen", () => {
   assert.equal(unreadCount(undefined), 0)
   assert.equal(
-    unreadCount({ items: [item(), item({ id: "b", read: true }), item({ id: "c" })] }),
-    2,
+    unreadCount({
+      items: [item(), item({ id: "b", read: true }), item({ id: "c" })],
+      requests: [notice(), notice({ id: "s", read: true })],
+    }),
+    3,
   )
+})
+
+test("lists the contacts' requests among the bell's entries by time, the bell's order kept", () => {
+  const rows = listed({
+    items: [item({ id: "new", ts: 50 }), item({ id: "running", ts: 10, pending: true }), item({ id: "old", ts: 20 })],
+    requests: [notice({ id: "r40", ts: 40 }), notice({ id: "r5", ts: 5 })],
+  })
+  assert.deepEqual(
+    rows.map((row) => (row.kind === "entry" ? row.item.id : row.notice.id)),
+    ["new", "r40", "running", "old", "r5"],
+  )
+  assert.deepEqual(listed(undefined), [])
+})
+
+test("words a request with the name the person saved its sender under, else their tag", () => {
+  const contacts: EngineContacts = {
+    all: [
+      { tag: "ada", name: "Ada", address: "0xa" },
+      { tag: "bo", name: "bo", address: "0xb" },
+    ],
+    l1Wallets: [],
+    recent: [],
+    complete: true,
+  }
+  assert.deepEqual(requestWords(notice({ note: "Dinner" }), contacts), {
+    title: "Request received",
+    description: "Ada requested $25.00 · Dinner",
+  })
+  assert.deepEqual(requestWords(notice({ tag: "bo", amount: "$4.50" }), contacts), {
+    title: "Request received",
+    description: "@bo requested $4.50",
+  })
+  assert.equal(requestWords(notice({ tag: "cleo" }), undefined).description, "@cleo requested $25.00")
 })

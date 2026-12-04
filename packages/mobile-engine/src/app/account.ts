@@ -270,7 +270,7 @@ export function openAccounts(ctx: WalletContext, page: PageDeps) {
       resolveFresh: (tag) => chain.resolveTag(tag, { fresh: true, signIn: false }),
     })
 
-    const notifications = openNotifications(session, ctx.page)
+    const notifications = openNotifications(session, ctx.page, activity.asks)
     return {
       ...payments,
       running: session.operations.running,

@@ -642,4 +642,56 @@ describe("openActivity", () => {
     ])
     off()
   })
+
+  it("lists the open requests the contacts sent, newest first, for the bell, once it has read the book", async () => {
+    const asked = (
+      id: string,
+      contactTag: string,
+      ago: number,
+      over: Partial<PaymentRequest> = {},
+    ) =>
+      ({
+        id,
+        contactTag,
+        amount: 10,
+        asset: "DAI",
+        direction: "incoming",
+        status: "pending",
+        createdAt: (nowSec - ago) * 1000,
+        kind: "contact",
+        ...over,
+      } as PaymentRequest)
+    const contacts = createContacts({ db: openDatabase(memoryBackend()), now: () => 1 })
+    const activity = openActivity({
+      feed: memoryStore({
+        ...sources([]),
+        requests: [
+          asked("from-ada", "ada", 60, { note: "Dinner" }),
+          asked("from-ada-again", "ada", 30, { amount: 4.5 }),
+          asked("from-bob", "bob", 20),
+          asked("declined-by-me", "ada", 10, { status: "declined" }),
+          asked("to-ada", "ada", 10, { direction: "outgoing" }),
+        ],
+      } as FeedSources).readonly,
+      registrations: memoryStore({ records: [] }).readonly,
+      wallet: { networkId: "net" } as never,
+      account: { getAddress: () => ({ toString: () => ME }) } as never,
+      network: "testnet" as never,
+      nodeUrl: "https://node.test",
+      links: { origin: "https://wallet.test", linkHost: false, requestOrigin: () => "" },
+      contacts,
+      chainClock: memoryStore<ChainTime | undefined>(undefined).readonly,
+      clock: memoryStore(nowSec * 1000).readonly,
+    })
+    const off = activity.asks.subscribe(() => {})
+    expect(activity.asks.get()).toEqual([])
+
+    await contacts.addEntry({ name: "Ada", tag: "ada", address: BOB })
+    await contacts.addEntry({ name: "bob", tag: "bob", address: ZERO, autoAdded: true })
+    expect(activity.asks.get()).toEqual([
+      { id: "from-ada-again", tag: "ada", amount: "$4.50", ts: (nowSec - 30) * 1000 },
+      { id: "from-ada", tag: "ada", amount: "$10.00", note: "Dinner", ts: (nowSec - 60) * 1000 },
+    ])
+    off()
+  })
 })

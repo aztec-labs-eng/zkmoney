@@ -3,6 +3,7 @@ import type {
   ChatLine,
   EngineChats,
   EngineContact,
+  RequestNotice,
   SignedInAccount,
   TxState,
 } from "@obsidion/mobile-engine/protocol"
@@ -217,6 +218,30 @@ export function demoAsks(now: number): DemoAsk[] {
   ]
 }
 
+/** The demo's requests the person has seen in Notifications, and the ones they cleared there. */
+export interface DemoMarks {
+  read: ReadonlySet<string>
+  cleared: ReadonlySet<string>
+}
+
+/** The open requests contacts sent the user, newest first, as the page's bell lists them. */
+export function demoNotices(
+  asks: readonly DemoAsk[],
+  marks: DemoMarks = { read: new Set(), cleared: new Set() },
+): RequestNotice[] {
+  return asks
+    .filter((ask) => ask.incoming && ask.status === "open" && !marks.cleared.has(ask.id))
+    .sort((a, b) => b.ts - a.ts)
+    .map(({ id, tag, amount, note, ts }) => ({
+      id,
+      tag,
+      amount: `$${amount}`,
+      ...(note && { note }),
+      ts,
+      read: marks.read.has(id),
+    }))
+}
+
 /**
  * The demo's chats, which the page builds with the web's contact chat: each person's transfers and
  * requests, oldest first. The demo has no page, so it draws its own sample bubbles.
@@ -331,7 +356,7 @@ export function demoState(now: number): WalletState {
         complete: true,
       },
       activity: { items, complete: true },
-      notifications: { items: [] },
+      notifications: { items: [], requests: demoNotices(demoAsks(now)) },
       contacts: { all, l1Wallets: [], recent: recentTags(items, all), complete: true },
       chats: demoChats(items, demoAsks(now), now),
     },

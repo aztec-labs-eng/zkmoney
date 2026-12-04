@@ -1,5 +1,13 @@
-import type { EngineNotifications, NotificationItem } from "@obsidion/mobile-engine/protocol"
+import type {
+  EngineContacts,
+  EngineNotifications,
+  NotificationItem,
+  RequestNotice,
+} from "@obsidion/mobile-engine/protocol"
 import type { IconName, NotificationRowProps } from "@obsidion/mobile-ds"
+import { rowWords } from "../contacts/contacts.ts"
+import { fill } from "../fill/fill.ts"
+import { copy } from "./notifications.copy.ts"
 
 /** front-core's icon names, SF Symbols, as the app's glyphs draw them, as the web's panel maps them. */
 const GLYPHS: Readonly<Record<string, IconName>> = {
@@ -23,6 +31,53 @@ export function notificationMark(item: NotificationItem): NotificationRowProps["
   return { icon: GLYPHS[item.icon] ?? "bell", tone: item.severity === "error" ? "bad" : "brand" }
 }
 
-/** How many entries the person has not seen. */
+/** A request's disc: the glyph its bubble in the sender's chat shows. */
+export const REQUEST_MARK: NotificationRowProps["mark"] = { icon: "reply", tone: "brand" }
+
+/** How many entries and requests the person has not seen. */
 export const unreadCount = (notifications: EngineNotifications | undefined) =>
-  notifications?.items.filter((item) => !item.read).length ?? 0
+  notifications
+    ? [...notifications.items, ...notifications.requests].filter((entry) => !entry.read).length
+    : 0
+
+/** A row of the list: a bell entry, or a request a contact sent. */
+export type Listed =
+  | { kind: "entry"; item: NotificationItem }
+  | { kind: "request"; notice: RequestNotice }
+
+/** The bell's entries and the contacts' requests in one list, newest first. The bell keeps its order. */
+export function listed(notifications: EngineNotifications | undefined): Listed[] {
+  if (!notifications) return []
+  const { items, requests } = notifications
+  const rows: Listed[] = []
+  let i = 0
+  let j = 0
+  for (;;) {
+    const item = items[i]
+    const notice = requests[j]
+    if (item && (!notice || item.ts >= notice.ts)) {
+      rows.push({ kind: "entry", item })
+      i++
+    } else if (notice) {
+      rows.push({ kind: "request", notice })
+      j++
+    } else return rows
+  }
+}
+
+/** A request's words: who asks, for what, and their note. */
+export function requestWords(
+  notice: RequestNotice,
+  contacts: EngineContacts | undefined,
+): Pick<NotificationRowProps, "title" | "description"> {
+  const tag = notice.tag.toLowerCase()
+  const contact = contacts?.all.find((c) => c.tag.toLowerCase() === tag)
+  const who = rowWords(contact ?? { tag: notice.tag, name: notice.tag }).title
+  const { amount, note } = notice
+  return {
+    title: copy.request.title,
+    description: note
+      ? fill(copy.request.noted, { who, amount, note })
+      : fill(copy.request.description, { who, amount }),
+  }
+}

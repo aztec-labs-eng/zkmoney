@@ -31,6 +31,7 @@ import type { ObsidionAccount, ObsidionWallet } from "@obsidion/sdk"
 import copy from "@obsidion/wallet-features/activity/activityRow.copy"
 import { fmt } from "@obsidion/wallet-features/fmt"
 import { usdFigure } from "@obsidion/wallet-features/format"
+import { usdCents } from "@obsidion/wallet-features/money"
 import { shortenAddressSm } from "@obsidion/wallet-features/shortenAddr"
 import { WITHDRAWAL_PHASE_COPY } from "@obsidion/wallet-features/withdraw/withdrawalPhase"
 import {
@@ -44,6 +45,7 @@ import { paylinkRowShareUrl } from "@obsidion/wallet-features/flows/shortLinks"
 import type { ActivityItem, Counterparty, EngineActivity, EngineChats } from "../protocol"
 import { chatLines, chatPeople } from "./chats"
 import { recordDecimals } from "./deposits"
+import type { ContactAsk } from "./requestNotices"
 
 export interface ActivityDeps {
   /** The Session's feed: its rows, links, requests, deposits and operations. */
@@ -69,6 +71,8 @@ export interface AccountActivity {
   list: ReadonlyStore<EngineActivity>
   /** Each person's chat, which the web's contact page builds from the same feed. */
   chats: ReadonlyStore<EngineChats>
+  /** The open requests the account's contacts sent it, newest first, which the bell lists. */
+  asks: ReadonlyStore<ContactAsk[]>
   /** The paylink this account made that `list` names `id`. */
   madeLink(id: string): PaylinkRecord | undefined
 }
@@ -134,9 +138,31 @@ export function openActivity(deps: ActivityDeps): AccountActivity {
     sameJson,
   )
 
+  // The feed lists a contact's request only once the contacts are read, and never one from
+  // someone outside them, as the web's Activity.
+  const asks = derived(
+    [read],
+    ({ feed }): ContactAsk[] =>
+      feed.items.flatMap((item) =>
+        item.kind === "request" && item.role === "incoming"
+          ? [
+              {
+                id: item.id,
+                tag: item.request.contactTag,
+                amount: usdCents(item.amount),
+                ...(item.request.note && { note: item.request.note }),
+                ts: item.ts,
+              },
+            ]
+          : [],
+      ),
+    sameJson,
+  )
+
   return {
     list,
     chats,
+    asks,
     madeLink(id) {
       const item = read.get().feed.items.find((i) => i.kind === "link" && i.id === id)
       return item?.kind === "link" ? item.link : undefined
