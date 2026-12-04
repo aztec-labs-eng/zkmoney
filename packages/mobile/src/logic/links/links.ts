@@ -4,10 +4,10 @@
  * the app holds only the id the page gave it (docs/mobile/README.md, "Claiming a paylink" and
  * "Paying a request link").
  *
- * Whatever hands the app one of these links calls `show` with the page's id: the scanner and the
- * paste field with `readScan`'s, and a link the phone opened the app with, with `openLink`'s. Root
- * shows the link's sheet over whatever shows while `get` holds a link. The other kinds `openLink`
- * answers go elsewhere: a `pay` link opens Send on its tag, as a scanned one does.
+ * Whatever hands the app one of these links calls `show` with the page's id: the scanner, its paste
+ * field and the top bar's search with `readScan`'s, and a link the phone opened the app with, with
+ * `openLink`'s. Root shows the link's sheet over whatever shows while `get` holds a link. The other
+ * kinds `openLink` answers go elsewhere: a `pay` link opens Send on its tag, as a scanned one does.
  */
 export interface ShownLink {
   kind: "paylink" | "request"
@@ -20,6 +20,8 @@ export interface ShownLink {
   openInBrowser?: () => void
   /** Hears the sheet go, once the page has dropped the link: closed, or replaced by a newer one. */
   onClose?: () => void
+  /** Wallet carries the link's claim: the sheet is gone, and the page keeps the link until `close`. */
+  carried?: true
 }
 
 export interface Links {
@@ -39,6 +41,11 @@ export interface Links {
    * and closing it drops a payment still queued.
    */
   hold(held: boolean): void
+  /**
+   * Hands the claim of `id` to Wallet: the sheet goes, and the page keeps the link, since dropping
+   * it would stop the claim. `show` shows the sheet again, and `close` drops it.
+   */
+  carry(id: string): void
 }
 
 /**
@@ -78,8 +85,11 @@ export function createLinks(
     hold(on) {
       if (held === on) return
       held = on
-      if (!on && shown) showLink(shown.id)
+      if (!on && shown && !shown.carried) showLink(shown.id)
       heard()
+    },
+    carry(id) {
+      if (shown?.id === id && !shown.carried) show({ ...shown, carried: true })
     },
   }
 }

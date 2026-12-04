@@ -10,7 +10,7 @@ import {
   withdrawalFeeDisplay,
   paylinkWindowRevert,
 } from "@obsidion/front-core"
-import { failureCode } from "@obsidion/wallet-features/failureCode"
+import { actionFailed } from "@obsidion/wallet-features/failureCode"
 import { useLookup, useStore } from "@obsidion/front-core/react"
 import { useOptionalStore } from "@obsidion/wallet-features/flows/useOptionalStore"
 import { isPasskeyCancelled } from "@obsidion/passkey-web"
@@ -288,8 +288,7 @@ export function ClaimToL1Modal({
       if (!left.current) onClose()
     } catch (e) {
       const userCancelled = e === cancellation || isPasskeyCancelled(e)
-      if (!userCancelled)
-        analytics.fireEvent("action_failed", { action: "paylink:claim-l1", code: failureCode(e) })
+      if (!userCancelled) actionFailed(analytics.fireEvent, "paylink:claim-l1", e)
       // Past the hand-off the caller's own surface reports the failure.
       if (left.current) return
       if (userCancelled) {

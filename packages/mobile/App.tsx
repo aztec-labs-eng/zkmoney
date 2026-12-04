@@ -1,6 +1,6 @@
 import { StatusBar } from "expo-status-bar"
 import { useState } from "react"
-import { Appearance } from "react-native"
+import { Appearance, AppState } from "react-native"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 import { setBackground } from "@obsidion/mobile-ds"
 import WalletEngine from "./modules/wallet-engine"
@@ -9,8 +9,22 @@ import { createAppearance, type AppearanceChoice } from "./src/logic/appearance/
 import { startDemo, type DemoSession } from "./src/logic/demo/demoEntry"
 import { createEngineClient } from "./src/logic/engineClient/engineClient"
 import { createLinks } from "./src/logic/links/links"
+import { followClaims } from "./src/logic/links/claims"
 import { followOpenedLinks } from "./src/logic/links/opened"
+import { followSends } from "./src/logic/payment/sends"
 import { recordedPasskey } from "./src/logic/passkey/passkey"
+import { AWAY, followLiveNotificationCopy } from "./src/logic/payment/liveNotificationCopy"
+import { showLiveActivityWidget } from "./src/logic/payment/liveActivityWidget"
+import { followShowingWork } from "./src/logic/payment/showingWork"
+import { reached, type EnginePayment } from "./src/logic/payment/payment"
+import {
+  createWorkPace,
+  followWorkPace,
+  progressOf,
+  PROGRESS,
+  workBar,
+} from "./src/logic/payment/workPace"
+import LiveActivityWidget from "./src/views/LiveActivityWidget/LiveActivityWidget"
 import { Root } from "./src/views/Root/Root"
 
 // One per app: the native module holds the one web view the wallet runs in.
@@ -26,6 +40,60 @@ const links = createLinks(
 // The links the phone opens the app with. Native code hands each one to the page, and JavaScript
 // hears the page's reply alone (src/logic/links/opened.ts).
 const openedLinks = followOpenedLinks(engine, links, WalletLinks)
+
+// What iOS's Live Activity, and Android's notification, say of a payment that runs while the person
+// is away from the app. On iOS 26 and later the app holds the payment as a continued processing task
+// under it, which iOS shows in a Live Activity of its own. On iOS the app's own Live Activity, in its
+// design, says the same (docs/mobile/README.md and android.md, "Leaving the app").
+const liveActivityWidget =
+  LiveActivityWidget &&
+  showLiveActivityWidget(LiveActivityWidget, () => AppState.currentState === "active")
+if (liveActivityWidget) {
+  WalletEngine.addListener("onWorkStalled", () => liveActivityWidget.stalled())
+  WalletEngine.addListener("onWorkEnded", ({ sent }) => liveActivityWidget.ended(sent))
+  WalletEngine.addListener("onWorkHeld", ({ held }) => liveActivityWidget.held(held))
+}
+// How long each step of each kind of payment takes on this phone, learned from the payments it
+// makes, which the bar of iOS's Live Activity and Android's notification is sized and paced by
+// (src/logic/payment/workPace.ts).
+const workPace = createWorkPace(WalletEngine)
+const timing = followWorkPace(workPace, AppState)
+if (WalletEngine.describeWork) {
+  WalletEngine.addListener("onProvedPart", () => timing.provedPart())
+  followLiveNotificationCopy(engine.payment, engine.store("contacts"), (words) => {
+    const payment = engine.payment.get()
+    const step = payment && reached(payment)
+    timing.saw(words, payment?.since)
+    WalletEngine.describeWork?.(
+      words && {
+        ...words,
+        bar: workBar(workPace.estimate(words.kind, words.total)),
+        // Preparing and the passkey wait on the network and the person, before proving's time.
+        waiting: step === "preparing" || step === "passkey",
+      },
+    )
+    liveActivityWidget?.describe(words)
+  })
+}
+
+// Wallet's ring on a proving payment, at this phone's pace in front, until the person leaves the
+// app during the step, when that pace no longer says how far it has come.
+const paymentProgress = PROGRESS
+  ? (payment: EnginePayment, now: number) =>
+      timing.leftDuring(payment.since)
+        ? undefined
+        : progressOf(workPace.estimate(payment.kind, AWAY.length), payment.since, now)
+  : undefined
+
+// Whether the phone shows that Live Activity, or that notification, which Settings' switch shows and
+// only the phone's settings change (src/logic/payment/showingWork.ts).
+const showingWork = followShowingWork(WalletEngine, AppState)
+
+// Wallet carries a claim once its passkey answered, as it does a send (src/logic/links/claims.ts).
+followClaims(engine.store("linkClaim"), engine.payment, links)
+
+// The pay sheet's send, which Wallet carries (src/logic/payment/sends.ts).
+const sends = followSends(engine.payment)
 
 // The look Settings picked, shown before the first frame: the theme through React Native, which the
 // native module already gave the window at launch, and the background through the design system.
@@ -57,10 +125,13 @@ function App() {
         engine={demo?.engine ?? engine}
         links={links}
         openedLinks={openedLinks}
+        sends={demo?.sends ?? sends}
         appearance={demo?.appearance ?? appearance}
         app={app}
         testPasskey={testPasskey}
         askEarly={!left}
+        showingWork={showingWork}
+        paymentProgress={paymentProgress}
         demo={{
           open: () => {
             // The demo serves no link: one the phone opens the app with waits for the wallet.

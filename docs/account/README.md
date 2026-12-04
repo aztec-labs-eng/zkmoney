@@ -235,7 +235,7 @@ different PRF values. A laptop **creation** binds through the phone (a `cross-pl
 authenticator over QR) or a security key, to slot `first`, or — where the browser's claims put it on
 a measured row ([laptop creation](./secret-key.md#laptop-creation)) — through the laptop's own
 password manager, to slot `second`; a phone browser uses its own passkey and
-binds to `second`. At **sign-in** the screen names the account first — a remembered account's row
+binds to `second`. An iPad, in desktop or mobile mode, and an iPhone asking for the desktop site are phones: their Mac user agent with touch points is read as iOS, so they take the iPhone's rules and never a laptop's row. At **sign-in** the screen names the account first — a remembered account's row
 (this rollup's records, then those this browser kept for earlier rollups, read as hints only) or a
 typed tag pins the prompt to that account's passkey — and "Show passkeys" lets the browser's
 own prompt offer whatever holds one: this computer's synced copy, a phone over QR, or a security
@@ -271,7 +271,7 @@ Passkeys are created and asserted through `navigator.credentials` by the wrapper
 - **RP ID** `"auth.zk.money"` in production (reached from the wallet origin via related origins),
   `"localhost"` in dev and e2e. `residentKey: "required"`, `userVerification: "required"` (PRF keys
   on user verification). The attachment asked for depends on the device: a laptop asks for
-  `cross-platform`, a phone asks for nothing ([`secret-key.md`](./secret-key.md#slot-selection-fail-closed-and-persistence)).
+  `cross-platform`, a phone (an iPad included) asks for nothing ([`secret-key.md`](./secret-key.md#slot-selection-fail-closed-and-persistence)).
 - `pubKeyCredParams` lists **ES256 (`-7`, P-256) only** — the contract's verifier is
   `ecdsa_secp256r1` (see below), and offering a second algorithm would let an authenticator mint a
   credential the wallet must then refuse, stranding it on the authenticator.

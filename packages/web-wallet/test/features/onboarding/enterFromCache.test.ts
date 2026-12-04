@@ -13,6 +13,7 @@ import { fakeReads } from "../../support/fakeReads"
 import { openTestSession } from "../../support/session"
 import { testCore, testPlatform } from "../../support/page"
 import { recordingAccounts } from "../../support/accountRecord"
+import { recoveryLogsHolding } from "../../support/recoveryLogs"
 
 const h = vi.hoisted(() => ({
   adoptAccountPasskey: vi.fn(),
@@ -143,6 +144,7 @@ const page = {
   chain: fakeReads({ oxideTuple }),
   oxideGenerations,
   readAuthKeys: (account: string) => h.authKeys(account),
+  recoveryLogs: recoveryLogsHolding(),
 } as never
 const gate = vi.fn(async () => ({
   signal: new AbortController().signal,

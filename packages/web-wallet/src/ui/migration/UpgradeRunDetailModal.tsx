@@ -33,6 +33,7 @@ export function legStatus(leg: UpgradeLeg): { label: string; badge: StatusBadgeS
 
 export function UpgradeRunDetailModal({
   run,
+  now,
   title,
   pricing,
   onViewDeposit,
@@ -40,6 +41,8 @@ export function UpgradeRunDetailModal({
   onClose,
 }: {
   run: UpgradeRun
+  /** Which day reads as today. */
+  now: number
   /** Names the account the run pays into, since Main and Savings each have their own run. */
   title: string
   pricing: UpgradePricing
@@ -66,7 +69,7 @@ export function UpgradeRunDetailModal({
           {total === undefined ? "—" : `+${figure(total)}`}
         </GradientText>
         <small>
-          {title} · {whenLabel(run.time)}
+          {title} · {whenLabel(run.time, now)}
         </small>
       </div>
 

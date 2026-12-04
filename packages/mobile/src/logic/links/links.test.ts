@@ -75,3 +75,38 @@ test("a link that comes while the pay sheet holds a payment waits, then shows on
   assert.deepEqual(read, ["b"])
   assert.equal(heard, 4)
 })
+
+test("a paylink whose claim Wallet carries leaves the sheet, and the page keeps it until it closes", () => {
+  const dropped: string[] = []
+  const links = createLinks(
+    (id) => dropped.push(id),
+    () => {},
+  )
+  links.show({ kind: "paylink", id: "a" })
+  links.carry("b")
+  assert.equal(links.get()?.carried, undefined)
+  links.carry("a")
+  assert.equal(links.get()?.carried, true)
+  assert.deepEqual(dropped, [])
+  // Try again on Wallet shows the sheet again on the link the page still holds.
+  links.show({ kind: "paylink", id: "a" })
+  assert.equal(links.get()?.carried, undefined)
+  links.carry("a")
+  links.close("a")
+  assert.equal(links.get(), undefined)
+  assert.deepEqual(dropped, ["a"])
+})
+test("a carried claim's link stays unread once the pay sheet releases it", () => {
+  const read: string[] = []
+  const links = createLinks(
+    () => {},
+    (id) => read.push(id),
+  )
+  links.show({ kind: "paylink", id: "a" })
+  links.carry("a")
+  links.hold(true)
+  assert.equal(links.get(), undefined)
+  links.hold(false)
+  assert.equal(links.get()?.carried, true)
+  assert.deepEqual(read, ["a"])
+})

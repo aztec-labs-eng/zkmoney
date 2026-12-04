@@ -43,7 +43,8 @@ export function parseReleases(value: unknown): Release[] {
       const release: Release = { ...shared, ...bridge, label, portal, rollupVersion, token };
       const earlier = byPortal.get(portal);
       requireValue(earlier?.label !== label, `deployment ${label} lists Portal ${portal} twice`);
-      const differs = earlier && servedFields.find(key => !sameValue(earlier[key], release[key]));
+      const differs = earlier &&
+        servedFields.find(key => !sameValue(servedValue(earlier, key), servedValue(release, key)));
       requireValue(!differs, `Portal ${portal} has another ${differs} in ${label} than in ${earlier?.label}`);
       byPortal.set(portal, release);
       return release;
@@ -55,6 +56,16 @@ const servedFields = [
   'chainId', 'rollupVersion', 'withdrawalProtocol', 'token', 'underlying', 'l2Token', 'enclaveUrl', 'l2Broadcaster',
   'operationExecutor', 'plainWithdrawalExecutor', 'fpcFunder', 'proverSubsidy',
 ] as const;
+
+/** A bridge without an FPC funder omits it, leaves it blank or names the zero address. */
+export function noFpcFunder(value: unknown): boolean {
+  return value === undefined || value === null || value === '' ||
+    (typeof value === 'string' && /^0x0{40}$/i.test(value));
+}
+
+function servedValue(release: Release, key: (typeof servedFields)[number]): unknown {
+  return key === 'fpcFunder' && noFpcFunder(release.fpcFunder) ? undefined : release[key];
+}
 
 function sameValue(a: unknown, b: unknown): boolean {
   return typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b;

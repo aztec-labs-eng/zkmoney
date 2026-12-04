@@ -17,9 +17,7 @@ import { DepositScreen } from "../ui/deposit/DepositScreen/DepositScreen"
 import { WithdrawMethodScreen } from "../ui/withdraw/WithdrawMethodScreen/WithdrawMethodScreen"
 import { RequestLandingScreen } from "../ui/requests/RequestLandingScreen/RequestLandingScreen"
 import { HomeScreen } from "../ui/home/HomeScreen/HomeScreen"
-import { claimChosenName } from "@obsidion/wallet-features/flows/onboarding/oxideOnboarding"
 import { onboardingMockLinks } from "./onboardingMockLinks"
-import { askRules } from "./askRules"
 import copy from "./devRoutes.copy"
 
 export type MockArea = "deposit" | "withdraw" | "pay" | "home"
@@ -30,9 +28,6 @@ interface MockListing {
   about: string
   error?: { context: string; text: string }
 }
-
-/** The chosen-name claim under this build's asks. */
-const claimName = claimChosenName(askRules)
 
 const SEND = "Send from wallet (Ethereum)"
 const BRIDGE = "Bridge in"
@@ -62,6 +57,10 @@ const DEPOSIT_MOCKS = {
     about: "Creating, held by addresses still publishing",
   },
   "address": { group: "Deposit address", about: "Address and QR to copy" },
+  "address-withheld": {
+    group: "Deposit address",
+    about: "Withheld until its broadcast lands: a passkey that stores nothing",
+  },
   "address-waiting": { group: "Deposit address", about: "Copied, waiting for the deposit" },
   "address-read-error": {
     group: "Deposit address",
@@ -259,9 +258,6 @@ const ONBOARDING_MOCKS = {
   "draft-activating": { group: BACKUP, about: "Activate's sheet while the account is made" },
   "claim": { group: CLAIM, about: "The claim" },
   "claiming": { group: CLAIM, about: "The claim running" },
-  "deposit": { group: CLAIM, about: "Campaign deposit panel, awaiting the deposit" },
-  "deposit-free": { group: CLAIM, about: "The same for an earned tag" },
-  "deposit-expired": { group: CLAIM, about: "Past the reservation deadline with no deposit" },
   "funded": { group: CLAIM, about: "The deposit arrived" },
 } satisfies Record<string, MockListing>
 
@@ -312,7 +308,7 @@ export function DevMock({
   if (!name) return <MockList area={area} />
   const { screens } = page
   if (!screens) return <p className="ww-move-landing">{copy.notSeeded}</p>
-  if (area === "deposit") return <DepositScreen claimName={claimName} start={screens.deposit} />
+  if (area === "deposit") return <DepositScreen start={screens.deposit} />
   if (area === "withdraw") return <WithdrawMethodScreen start={screens.withdraw} />
   if (area === "home") return <HomeScreen />
   return <RequestLandingScreen node={node} chainIdentity={chainIdentity} start={screens.pay} />

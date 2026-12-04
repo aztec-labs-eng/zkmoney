@@ -24,7 +24,7 @@ import {
   type Transaction,
   type WalletPlatform,
 } from "@obsidion/front-core/headless"
-import { failureCode } from "../../failureCode"
+import { actionFailed } from "../../failureCode"
 import { findContactEntry } from "../../contacts/contactsView"
 import { fireRequestOpened, fireRequestPaid } from "../requestOpened"
 import type { ProvingOutcome } from "../../operations/provingOutcome"
@@ -327,7 +327,7 @@ export function openContactPayFlow(deps: ContactPayDeps, latest: () => ContactPa
           return
         }
         const context = isSend ? "contact:send" : "contact:request"
-        telemetry.event("action_failed", { action: context, code: failureCode(e) })
+        actionFailed(telemetry.event, context, e)
         if (left) return
         errors.report(e, context)
         dispatch({ type: "failed" })

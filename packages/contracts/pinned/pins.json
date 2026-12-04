@@ -160,6 +160,20 @@
       }
     }
   },
+  "noticeboard": {
+    "dir": "packages/contracts/contracts/noticeboard",
+    "source": "00ada7d5f76b9c47935400815235d197ddd41562a7f3f96ec95ccb1aee707b89",
+    "aztecVersion": "6.0.0",
+    "deps": [
+      "https://github.com/aztec-labs-eng/aztec-node@v6.0.0:noir-projects/aztec-nr/aztec"
+    ],
+    "artifacts": {
+      "noticeboard-Noticeboard.json": {
+        "sha256": "32a3eaf7b57c61400c3812a459ddd8b792eed3bae90e0d3a6bad78df376e8036",
+        "classId": "0x0908b491db19855adeee78574422f57622823f7cfd91e0ee69c9331da848700f"
+      }
+    }
+  },
   "oidc_key_registry": {
     "dir": "packages/contracts/contracts/oidc_key_registry",
     "source": "6958a0a0f0042bb0706b0e59c3052864e7bdce5fd30f4442b0d9c4a9232ed4eb",

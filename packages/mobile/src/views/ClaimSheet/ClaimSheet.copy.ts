@@ -1,3 +1,5 @@
+import { copy as paymentCopy } from "../../logic/payment/payment.copy.ts"
+
 /** `{amount}` is dollars, `{tag}` a tag without its @, and `{time}` a wait as `4:05`. */
 export const copy = {
   /** The head's title until the amount is known. */
@@ -29,20 +31,7 @@ export const copy = {
     button: "Open in browser",
   },
   /** While the claim runs, as the pay sheet says it. */
-  beat: {
-    landing: "Waiting for your last payment to land…",
-    preparing: "Preparing transaction…",
-    passkey: "Confirm with your passkey",
-    proving: "Proving privately…",
-    sending: "Sending to the network…",
-  },
-  received: {
-    title: "Money received",
-    body: "Received {amount} from @{tag}.",
-    /** When the registry names no sender. */
-    bodyNoTag: "Received {amount}.",
-    done: "Done",
-  },
+  beat: paymentCopy.beat,
   taken: {
     title: "Already claimed",
     body: "Someone claimed this paylink, or the sender cancelled it. No money moved.",

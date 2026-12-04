@@ -25,7 +25,6 @@ export type ClaimStep =
   | { kind: "ready"; waitsForLast: boolean }
   | SignedOutStep
   | { kind: "claiming"; beat: SheetBeat }
-  | { kind: "received" }
   /** The claim failed, and the money stayed in the link. */
   | { kind: "failed"; failure: EngineFailure }
 
@@ -44,20 +43,20 @@ export interface ClaimContext {
 const failed = (failure: EngineFailure | undefined) =>
   failure && failure.code !== "aborted" ? failure : undefined
 
-/** A claim the node may hold: its payment's Operation says whether it landed. */
-function sentClaim(payment: EnginePayment | undefined): ClaimStep {
-  if (payment?.kind !== "claimPaylink") return { kind: "claiming", beat: "sending" }
-  if (payment.step === "settled" && payment.inBlock) return { kind: "received" }
-  if (payment.step === "failed") return { kind: "failed", failure: payment.failure }
-  return { kind: "claiming", beat: sheetBeat(payment) }
-}
+/**
+ * A claim the node may hold. Wallet's notice carries it from the passkey's answer on, so the sheet
+ * shows it only on its way there, or failed, after Try again.
+ */
+const sentClaim = (payment: EnginePayment | undefined): ClaimStep =>
+  payment?.kind === "claimPaylink" && payment.step === "failed"
+    ? { kind: "failed", failure: payment.failure }
+    : { kind: "claiming", beat: "sending" }
 
 /** The sheet's step for `view`, the `linkClaim` Store's value. */
 export function claimStep(view: LinkClaim | undefined, context: ClaimContext): ClaimStep {
   if (!view) return { kind: "reading" }
   const { claim } = view
-  if (claim?.state === "claimed") return { kind: "received" }
-  if (claim?.state === "sent") return sentClaim(context.payment)
+  if (claim?.state === "claimed" || claim?.state === "sent") return sentClaim(context.payment)
   if (claim?.state === "running" || context.asking) {
     const { payment } = context
     return {

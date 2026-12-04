@@ -44,9 +44,9 @@ export function ClaimSheet({
     ...(mine?.refusal && { refusal: mine.refusal }),
   })
   const waiting = step.kind === "waiting"
-  // How the sheet's own Claim ended, once for each tap. A closed passkey sheet is no failure.
-  const outcome =
-    step.kind === "received" ? "success" : step.kind === "failed" ? "failure" : undefined
+  // A failed Claim, once for each tap. A closed passkey sheet is no failure, and Wallet's card plays
+  // a claim's success.
+  const outcome = step.kind === "failed" ? "failure" : undefined
   useHaptic(mine && outcome && `${outcome}:${mine.at}`, outcome)
   useEffect(() => {
     if (!waiting) return
@@ -78,7 +78,6 @@ export function ClaimSheet({
       <Body
         step={step}
         amount={amount}
-        tag={view?.senderTag}
         remembered={remembered}
         now={now}
         signingIn={signingIn}
@@ -96,7 +95,6 @@ export function ClaimSheet({
 function Body({
   step,
   amount,
-  tag,
   remembered,
   now,
   signingIn,
@@ -109,7 +107,6 @@ function Body({
 }: {
   step: ClaimStep
   amount: string | undefined
-  tag: string | undefined
   remembered: string | undefined
   now: number
   signingIn: boolean
@@ -187,21 +184,6 @@ function Body({
       })
     case "claiming":
       return <Notice icon="link" title={copy.beat[step.beat]} busy />
-    case "received":
-      return (
-        <>
-          <Notice
-            icon="check"
-            tone="brand"
-            title={copy.received.title}
-            body={fill(tag ? copy.received.body : copy.received.bodyNoTag, {
-              amount: amount ?? "",
-              tag: tag ?? "",
-            })}
-          />
-          <Button title={copy.received.done} onPress={onClose} />
-        </>
-      )
     case "failed":
       return (
         <>

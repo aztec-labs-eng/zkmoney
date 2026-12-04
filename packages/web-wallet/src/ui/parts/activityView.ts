@@ -208,7 +208,7 @@ function receiveLabel(from: string | undefined, contact: ContactRow | undefined)
 type LinkItem = Extract<FeedItem, { kind: "link" }>
 
 /** A created link as its row and detail sheet show it. */
-export function linkRowView(item: LinkItem): ActivityRowView {
+export function linkRowView(item: LinkItem, now: number): ActivityRowView {
   const { link, view, op } = item
   const status = FUNDING_STATUS[item.funding]
   const failure = op?.cause === "interrupted" ? { code: "tx.interrupted" as const } : undefined
@@ -216,7 +216,7 @@ export function linkRowView(item: LinkItem): ActivityRowView {
     id: item.id,
     counterparty: PAYLINK_ROW_TITLE[view.kind],
     avatarIcon: "link",
-    timestamp: rowTimestamp(link.timestamp),
+    timestamp: rowTimestamp(link.timestamp, now),
     timestampMs: link.timestamp,
     amount: `-${usdCents(item.amount)}`,
     statusLabel: view.state && PAYLINK_ROW_STATUS[view.state],
@@ -239,11 +239,11 @@ export function linkRowView(item: LinkItem): ActivityRowView {
 export type RowItem = TxItem | LinkItem
 
 /** A row item as its row and detail sheet show it. */
-export const rowView = (item: RowItem): ActivityRowView =>
-  item.kind === "link" ? linkRowView(item) : txRowView(item)
+export const rowView = (item: RowItem, now: number): ActivityRowView =>
+  item.kind === "link" ? linkRowView(item, now) : txRowView(item, now)
 
 /** A transaction item as its row and detail sheet show it. */
-export function txRowView(item: TxItem): ActivityRowView {
+export function txRowView(item: TxItem, now: number): ActivityRowView {
   const { tx, link } = item
   const counterparty = link
     ? PAYLINK_ROW_TITLE[link.kind]
@@ -266,7 +266,7 @@ export function txRowView(item: TxItem): ActivityRowView {
     contact: item.contact,
     counterpartyTag: item.counterpartyTag,
     avatarIcon: link ? "link" : tx.status === "pending" ? "clock-outline" : undefined,
-    timestamp: rowTimestamp(tx.timestamp),
+    timestamp: rowTimestamp(tx.timestamp, now),
     timestampMs: tx.timestamp,
     amount: `${item.direction === "out" ? "-" : "+"}${usdCents(item.amount)}`,
     statusLabel,

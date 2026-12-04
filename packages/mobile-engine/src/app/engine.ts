@@ -807,7 +807,11 @@ export function createEngine(deps: EngineDeps): Engine {
       // As on the web, a closed passkey sheet is no failure, and a passkey's is its own step's.
       const at = !joined.drawn ? "draw" : !joined.held ? "account" : "claim"
       const code = failureCode(e)
-      if (toFailure(e).code !== "aborted" && !(at === "account" && code.startsWith("passkey_")))
+      if (
+        code &&
+        toFailure(e).code !== "aborted" &&
+        !(at === "account" && code.startsWith("passkey_"))
+      )
         deps.usage.signupEvent("onboarding_failed", { step: at, code })
       if (!joined.held) entered = false
       throw e
