@@ -5,7 +5,13 @@ import {
   sipaDepositTransition,
   type SipaDepositEvent,
 } from "../../../src/engine/deposits/sipaDepositTransition"
-import type { SipaDeposit, SIPASweep } from "../../../src/engine/deposits/sipaDeposits"
+import {
+  verifiedReadiness,
+  type SipaDeposit,
+  type SIPASweep,
+  type VerifiedAuthorization,
+  type VerifiedWitness,
+} from "../../../src/engine/deposits/sipaDeposits"
 
 const NOW = 1_000_000
 const SIPA = "0x00000000000000000000000000000000000000a1" as Address
@@ -304,5 +310,129 @@ describe("sipaDepositTransition", () => {
     })
     const elsewhere = { ...old, networkId: "0xother" }
     expect(sipaDepositTransition(elsewhere, event, NOW)).toBeUndefined()
+  })
+})
+
+describe("sipaDepositTransition: a verified address", () => {
+  /** Seven days after `NOW`, in Unix seconds. */
+  const DEADLINE = NOW / 1000 + 7 * 86_400
+  const verified = (...authorizations: VerifiedAuthorization[]) =>
+    record({ verified: { authorizations } })
+  const authorizing = (operationId: string, deadline = DEADLINE): SipaDepositEvent => ({
+    type: "verifiedAuthorizing",
+    authorization: { operationId, deadline, maxAmount: "100" },
+  })
+  const broadcasting = (
+    authorization: string,
+    witness: VerifiedWitness,
+    operationId: string,
+  ): SipaDepositEvent => ({ type: "verifiedBroadcasting", authorization, witness, operationId })
+  const settled = (operationId: string): SipaDepositEvent => ({
+    type: "verifiedSettled",
+    operationId,
+  })
+
+  it("is ready once a broadcast lands, each step done when its own Operation settles", () => {
+    const steps: [SipaDepositEvent, string][] = [
+      [authorizing("auth-1"), "authorizing"],
+      [broadcasting("auth-1", "log", "log-1"), "authorizing"],
+      [settled("auth-1"), "publishing"],
+      [broadcasting("auth-1", "log", "log-1"), "publishing"],
+      [settled("log-1"), "ready"],
+      [broadcasting("auth-1", "outbox", "outbox-1"), "ready"],
+      [settled("outbox-1"), "ready"],
+    ]
+    let current = verified()
+    for (const [event, status] of steps) {
+      current = sipaDepositTransition(current, event, NOW) ?? current
+      expect(verifiedReadiness(current, NOW).status).toBe(status)
+    }
+    expect(current.verified?.authorizations).toMatchObject([
+      { log: { landed: true }, outbox: { landed: true } },
+    ])
+  })
+
+  const older: VerifiedAuthorization = {
+    operationId: "auth-1",
+    deadline: DEADLINE,
+    maxAmount: "100",
+    authorized: true,
+    outbox: { operationId: "outbox-1" },
+  }
+  const newest: VerifiedAuthorization = {
+    operationId: "auth-2",
+    deadline: DEADLINE + 86_400,
+    maxAmount: "100",
+    authorized: true,
+    log: { operationId: "log-2", landed: true },
+    outbox: { operationId: "outbox-2" },
+  }
+  const both = verified(older, newest)
+  it.each<[string, SipaDeposit, SipaDepositEvent]>([
+    ["a repeated settle of the authorization", both, settled("auth-2")],
+    ["a repeated settle of a broadcast", both, settled("log-2")],
+    ["a late settle for an authorization that is no longer newest", both, settled("outbox-1")],
+    [
+      "a broadcast of an authorization that is no longer newest",
+      both,
+      broadcasting("auth-1", "outbox", "x"),
+    ],
+    ["a repeated broadcast", both, broadcasting("auth-2", "outbox", "outbox-2")],
+    [
+      "a new broadcast of a witness that landed",
+      verified({ ...newest, log: undefined, outbox: { operationId: "outbox-2", landed: true } }),
+      broadcasting("auth-2", "outbox", "x"),
+    ],
+    [
+      "a log witness after an Outbox one",
+      verified({ ...newest, log: undefined }),
+      broadcasting("auth-2", "log", "x"),
+    ],
+    [
+      "a broadcast before its authorization settles",
+      verified({ ...newest, authorized: undefined, log: undefined, outbox: undefined }),
+      broadcasting("auth-2", "log", "x"),
+    ],
+    ["a repeated authorization", both, authorizing("auth-2", newest.deadline)],
+    ["an authorization older than the newest", both, authorizing("auth-3")],
+    ["an authorization past its deadline", verified(), authorizing("auth-3", NOW / 1000)],
+    ["a verified step on a plain address", record(), authorizing("auth-1")],
+  ])("ignores %s", (_, before, event) => {
+    expect(sipaDepositTransition(before, event, NOW)).toBeUndefined()
+  })
+
+  it("drops the authorizations past their deadline when a new one is sent", () => {
+    const expired = { ...older, operationId: "auth-0", deadline: NOW / 1000 - 1 }
+    const next = sipaDepositTransition(verified(expired, older), authorizing("auth-2"), NOW)
+    expect(next?.verified?.authorizations.map((a) => a.operationId)).toEqual(["auth-1", "auth-2"])
+  })
+
+  it("holds no plain broadcast, owed, republished or kept from a record that held only it", () => {
+    const owed: SipaDepositEvent = {
+      type: "broadcastOwed",
+      address: SIPA,
+      owed: { kind: "deposit", source: { type: "slot" } },
+      at: NOW,
+    }
+    const resweepable = record({
+      verified: { authorizations: [] },
+      origin: { resweepable: true } as SipaDeposit["origin"],
+    })
+    expect(sipaDepositTransition(resweepable, owed, NOW)).toBeUndefined()
+    expect(
+      sipaDepositTransition(
+        resweepable,
+        { type: "broadcastRepublish", sinceBlock: 1, at: NOW },
+        NOW,
+      ),
+    ).toBeUndefined()
+    const stub = sipaDepositTransition(undefined, owed, NOW)!
+    const derived = sipaDepositTransition(
+      stub,
+      { type: "derived", fields: { ...verified(), networkId: NETWORK } },
+      NOW,
+    )
+    expect(derived).toMatchObject({ verified: { authorizations: [] } })
+    expect(derived?.broadcast).toBeUndefined()
   })
 })

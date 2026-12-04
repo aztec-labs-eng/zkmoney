@@ -22,7 +22,6 @@ import {
   isIntentDeployArgs,
   OxideSipaIntent,
   readSipaBroadcastTxHashes,
-  sipaFactoryOf,
   type ClaimSponsorContext,
   type ObsidionWallet,
   type SipaIntent,
@@ -46,6 +45,8 @@ import {
   noteSubscribed,
   getOxideToken,
   requireTupleField,
+  sipaRecordTable,
+  sipaSetTuple,
 } from "@obsidion/front-core/headless"
 import type { ExecutorSession } from "./rotationBroadcastExecutor"
 import { deriveSipa, sipaPoolDeployment, type SipaPage } from "../deposit/sipaAddresses"
@@ -131,7 +132,8 @@ async function recordedPublishInputs(
 
 /**
  * Whether the address's broadcast mined: its record's recipient, else the account, holds the `SIPA`
- * event its salt names, from `sinceBlock` on when the address is being published again.
+ * event its salt names on its set's L2 token, from `sinceBlock` on when the address is being
+ * published again.
  */
 async function broadcastLanded(
   session: SlotSession,
@@ -146,7 +148,7 @@ async function broadcastLanded(
   if (!salt || keys?.status !== "ready") return false
 
   await sipaDiscovery().ready()
-  const tuple = await session.page.chain.oxideTuple.read()
+  const tuple = sipaSetTuple([await session.page.chain.oxideTuple.read()], sipaRecordTable(record))
   const events = await fetchSipaEvents(
     wallet,
     AztecAddress.fromStringUnsafe(requireTupleField(tuple, "l2Token")),
@@ -194,7 +196,6 @@ async function broadcastSipa(
       ? {
           ...derived,
           messageSecret: derived.resolution.messageSecret,
-          sipaFactory: sipaFactoryOf(tuple, OxideSipaIntent.Deposit),
         }
       : await recordedPublishInputs(publicClient, record, tuple)
   if (!inputs) throw new WalletError("deposit.addressRetired")
@@ -226,7 +227,7 @@ async function broadcastSipa(
   // the address's account, which a previous account's record names.
   const payer = sponsor.payer ?? keys.recipient
   const scopes = payer.equals(user) ? [user] : [payer, user]
-  // The event rides the pinned bridge's token, where this wallet reads its own SIPA events.
+  // The event rides its set's L2 token, where this wallet reads its own SIPA events.
   const token = await getOxideToken(wallet, contractService, requireTupleField(tuple, "l2Token"))
 
   const { broadcaster } = await opts.session.sipaDiscovery().ready()
@@ -307,7 +308,10 @@ export function slotExecutor(
       // The broadcast pays with the note a backup passkey's balance move spends.
       if (await balanceMovingNow(session.backupRotations, keys.value.recipient.toString()))
         throw broadcastDeferredError(session.page.now() + BROADCAST_WAIT_MS, "balanceMove")
-      const tuple = await session.page.chain.oxideTuple.read()
+      const tuple = sipaSetTuple(
+        [await session.page.chain.oxideTuple.read()],
+        sipaRecordTable(record),
+      )
 
       const contractService = await session.contractService.ready()
       let sponsor: ClaimSponsorContext

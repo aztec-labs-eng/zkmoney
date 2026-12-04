@@ -18,13 +18,14 @@ import { useStore } from "@obsidion/front-core/react"
 import { selectBackupShares } from "@obsidion/front-core"
 import {
   useHoldingPrices,
-  useSavingsTokens,
+  useSavingsPortals,
 } from "@obsidion/wallet-features/flows/savings/useSavings"
 import { useContactDirectory } from "../../session/contacts"
 import { useOldVersionHoldings } from "@obsidion/wallet-features/flows/migration/useOldVersionHoldings"
 import { usePolledChainSeconds } from "@obsidion/wallet-features/flows/paylink/usePolledChainSeconds"
 import { useSession } from "../../session/session"
 import { feedSources } from "@obsidion/wallet-features/flows/feedSources"
+import { useVerified } from "@obsidion/wallet-features/flows/verified/useVerified"
 
 /** The feed's records: the rows listed, Home's by default, joined by a deep-linked row's hash. */
 export function feedRows(
@@ -73,10 +74,11 @@ export function useFeed({
   const mainAnchor = useStore(session.balances.view, (v) => v.anchor)
   const lines = useStore(session.savingsLine, (s) => s.lines)
   const sharesReadAt = useStore(session.savingsLine, (s) => s.sharesReadAt)
+  const verifiedReadAt = useVerified(session)?.readAt
   const holdingPrices = useHoldingPrices(session)
   // Pending until the deployment's holdings are read.
-  const savingsTokens = useSavingsTokens(session)
-  const savingsUnknown = savingsTokens === undefined
+  const savingsPortals = useSavingsPortals(session)
+  const savingsUnknown = savingsPortals === undefined
   const rotations = rotationView(session)
   const oneKeyAccount = useStore(rotations, (set) => oneKeyToRead(set.records, address))
   const oneKey = useStore(oneKeyAccount ? session.oneKeyBalances(oneKeyAccount) : UNREAD, (state) =>
@@ -106,9 +108,9 @@ export function useFeed({
       chainNowSec: chainNow,
       activeNetworkId,
       account: account ?? address,
-      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt },
+      balanceReadAt: { main: mainReadAt, holdings: sharesReadAt, verified: verifiedReadAt },
       holdingPrices,
-      savingsTokens,
+      savingsPortals,
       savingsUnknown,
       oldVersions: { main: oldMain, savings: oldSavings },
       backupMove: { main: moveMain, shares: moveShares },
@@ -126,8 +128,9 @@ export function useFeed({
     chainNow,
     mainReadAt,
     sharesReadAt,
+    verifiedReadAt,
     holdingPrices,
-    savingsTokens,
+    savingsPortals,
     savingsUnknown,
     oldMain,
     oldSavings,

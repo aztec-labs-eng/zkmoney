@@ -21,7 +21,7 @@ import type { BridgeInRecord } from "../crossChain/types"
 import type { WithdrawalRecord } from "../bridge/types"
 import { withdrawalAmounts, withdrawalOutput } from "../bridge/withdrawalAmounts"
 import type { HoldingPrice } from "../holdings/holdingFigures"
-import type { SipaDeposit, SIPASweep } from "../../../engine/deposits/sipaDeposits"
+import { sipaSweeps, type SipaDeposit, type SIPASweep } from "../../../engine/deposits/sipaDeposits"
 import type { MoveRecord } from "../../../engine/moves/moveTransition"
 import type { UpgradeBatchItem } from "../../migration/upgradeActivity"
 import { rescale } from "../../../utils/rescale"
@@ -480,21 +480,24 @@ function upgradeRow(batch: UpgradeBatchItem, token: ActivityCsvToken): ActivityC
 }
 
 /**
- * The sweeps a deposit is reported from: every ledger entry, whatever the address's current phase,
- * since a re-used address is mid-sweep again while its earlier credits stand. A record claimed
- * before the ledger existed has its latest, in its own token with no gross, once it is settled.
+ * The sweeps a deposit is reported from, each as its claimed parts: every ledger entry, whatever the
+ * address's current phase, since a re-used address is mid-sweep again while its earlier credits
+ * stand. A record claimed before the ledger existed has its latest, in its own token with no gross,
+ * once it is settled.
  */
-function settledSweeps(record: SipaDeposit): readonly Partial<SIPASweep>[] {
-  if (record.sweeps?.length) return record.sweeps
+function settledSweeps(record: SipaDeposit): readonly (readonly Partial<SIPASweep>[])[] {
+  if (record.sweeps?.length) return sipaSweeps(record.sweeps)
   if (!DEPOSIT_SETTLED[record.phase]) return []
   return [
-    {
-      inboxIndex: record.inboxIndex,
-      sweepTxHash: record.sweepTxHash,
-      netAmount: record.netAmount,
-      tokenSymbol: record.tokenSymbol,
-      tokenDecimals: record.tokenDecimals,
-    },
+    [
+      {
+        inboxIndex: record.inboxIndex,
+        sweepTxHash: record.sweepTxHash,
+        netAmount: record.netAmount,
+        tokenSymbol: record.tokenSymbol,
+        tokenDecimals: record.tokenDecimals,
+      },
+    ],
   ]
 }
 
@@ -515,14 +518,19 @@ function depositRows(record: SipaDeposit, ctx: ItemContext): ActivityCsvRow[] {
     : funder
     ? { address: funder, network: "Ethereum" }
     : undefined
-  return settledSweeps(record).map((sweep, i) => {
+  return settledSweeps(record).map((parts, i) => {
+    // A sweep's latest part carries its gross; it nets what its parts credited.
+    const sweep = parts.at(-1)!
     // As in `creditOf`: a sweep that names no token credited the wallet token.
     const currency = sweep.tokenSymbol || ctx.walletToken.symbol
     const decimals = sweep.tokenDecimals ?? ctx.walletToken.decimals
     const sentCurrency = sweep.fundingTokenSymbol ?? currency
     const sentDecimals = sweep.fundingTokenDecimals ?? decimals
     const sent = sweep.grossAmount != null ? BigInt(sweep.grossAmount) : undefined
-    const net = sweep.netAmount != null ? BigInt(sweep.netAmount) : undefined
+    const net =
+      sweep.netAmount != null
+        ? parts.reduce((sum, part) => sum + BigInt(part.netAmount ?? 0), 0n)
+        : undefined
     // A sweep swapped into another token has no fee in one currency: it reports the net alone.
     const gross =
       sent !== undefined && net !== undefined && sentCurrency === currency

@@ -33,7 +33,7 @@ import {
   selectBackupShares,
   selectOfferedRate,
   selectSavingsRate,
-  selectSavingsTokens,
+  selectSavingsPortals,
   selectVaultSwappable,
   selectHoldingRows,
 } from "@obsidion/front-core"
@@ -569,11 +569,11 @@ describe("what the feed counts in each holding", () => {
     const holdings = ready<DeploymentHoldings>({ holdings: [first, second], rejected: [] })
     const listed = [first.id, second.id]
 
-    it("matches a share deposit to its holding by its token", () => {
-      const tokens = selectSavingsTokens(holdings, listed)
+    it("matches a share deposit to its holding by its portal", () => {
+      const portals = selectSavingsPortals(holdings, listed)
       for (const holding of [first, second])
-        expect(tokens?.get(holding.held.underlying.toLowerCase())).toBe(holding.id)
-      expect(selectSavingsTokens({ status: "pending", refreshing: false }, listed)).toBeUndefined()
+        expect(portals?.get(holding.held.portal.toLowerCase())).toBe(holding.id)
+      expect(selectSavingsPortals({ status: "pending", refreshing: false }, listed)).toBeUndefined()
     })
 
     it("counts a claimed move once: it stops arriving when its own holding is read", () => {

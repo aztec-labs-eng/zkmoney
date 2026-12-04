@@ -1,5 +1,6 @@
 import { bestEffort } from "@obsidion/core/errors"
 import {
+  depositAmounts,
   isUnfundedSipaDeposit,
   loadRecords,
   payerAddedToContacts,
@@ -36,13 +37,21 @@ export function shownPayment(
   return { ...shown, added: payerAddedToContacts(contacts.find((c) => c.id === payerId)) }
 }
 
+/** What a deposit paid, display units: a swept one its whole sweep's credit, else what was sent. */
+const depositPaid = (record: SipaDeposit) =>
+  Number(
+    record.netAmount != null && record.tokenDecimals !== undefined
+      ? depositAmounts(record, record.tokenDecimals).netDisplay
+      : record.amount,
+  )
+
 /** A funded rail record for the code's address pays the code on Ethereum. */
 export function ethereumPayment(
   code: ReceiveCode | undefined,
   record: SipaDeposit | undefined,
 ): Omit<PaidCode, "hadAddress"> | undefined {
   if (!code?.address || !record || isUnfundedSipaDeposit(record)) return undefined
-  return { via: "ethereum", amount: Number(record.amount) }
+  return { via: "ethereum", amount: depositPaid(record) }
 }
 
 /**
@@ -61,7 +70,8 @@ export function watchRequestPayment(
   /** What a claimed deposit to the code's address credited; the request's own amount without one. */
   const sweptAmount = async (requested: number) => {
     if (!code.address) return requested
-    const credited = Number((await sipaDeposits.get(code.address))?.amount)
+    const record = await sipaDeposits.get(code.address)
+    const credited = record ? depositPaid(record) : 0
     return credited > 0 ? credited : requested
   }
   let done = false

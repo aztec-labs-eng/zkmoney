@@ -10,6 +10,9 @@ import type {
   SipaBroadcastWait,
   SipaDeposit,
   SipaSweepRow,
+  VerifiedAuthorization,
+  VerifiedRail,
+  VerifiedWitness,
 } from "./sipaDeposits"
 
 /** The record schema the transition writes: version 2 stamps each sweep with the row it settled on. */
@@ -21,9 +24,12 @@ export const sipaDepositId = (address: string) => address.toLowerCase()
 /** A new record, whole: `phase` is the one it starts in. */
 export type SipaDepositFields = OnNetwork<SipaDeposit>
 
-/** What an observation may set: everything but the claim ledger, which only `claimed` writes. */
+/**
+ * What an observation may set: everything but the claim ledger, which only `claimed` writes, and
+ * the broadcasts.
+ */
 export type SipaObservation = Partial<
-  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast">
+  Omit<SipaDeposit, "sipaAddress" | "claimedInboxIndexes" | "sweeps" | "broadcast" | "verified">
 >
 
 /**
@@ -108,6 +114,20 @@ export type SipaDepositEvent =
   | { type: "broadcastAbandoned" }
   /** Paid again or overdue: the broadcast is owed again, landing only at or after `sinceBlock`. */
   | { type: "broadcastRepublish"; sinceBlock: number; at: number }
+  /** A verified address is authorized again, under a new Operation. */
+  | {
+      type: "verifiedAuthorizing"
+      authorization: Pick<VerifiedAuthorization, "operationId" | "deadline" | "maxAmount">
+    }
+  /** The sweep of the authorization sent by `authorization` is broadcast under a new Operation. */
+  | {
+      type: "verifiedBroadcasting"
+      authorization: string
+      witness: VerifiedWitness
+      operationId: string
+    }
+  /** A verified step's Operation settled. */
+  | { type: "verifiedSettled"; operationId: string }
 
 /**
  * Phases with nothing left to observe: the deposit is credited (`claimed`), abandoned (`failed`), or
@@ -140,7 +160,48 @@ function createsSipaDeposit(event: SipaDepositEvent): boolean {
   return CREATIONS.has(event.type)
 }
 
-/** The ledger with `entry` in place of any earlier entry for its sweep, in inbox order. */
+/**
+ * The sweep a portal deposit is a part of: its transaction and portal. A portal may credit one sweep
+ * in several parts, each a deposit with an inbox index of its own.
+ */
+export const sipaSweepKey = (txHash: string, portal: string | undefined) =>
+  `${txHash.toLowerCase()}:${portal?.toLowerCase() ?? ""}`
+
+/** Ledger or pending entries grouped by the sweep each is a part of, in order. */
+export function sipaSweeps<T extends { sweepTxHash: string; portal?: string }>(
+  entries: readonly T[],
+): T[][] {
+  const sweeps = new Map<string, T[]>()
+  for (const entry of entries) {
+    const key = sipaSweepKey(entry.sweepTxHash, entry.portal)
+    sweeps.set(key, [...(sweeps.get(key) ?? []), entry])
+  }
+  return [...sweeps.values()]
+}
+
+/**
+ * What each part of the sweep `index` is a part of credited, claimed or pending, by inbox index.
+ * Empty when the record holds no sweep at `index`.
+ */
+export function sipaSweepParts(
+  record: Pick<SipaDeposit, "sweeps" | "pendingSweeps">,
+  index: string | undefined,
+): Map<string, bigint> {
+  // The ledger's entry wins over a pending one at the same index.
+  const entries = [
+    ...(record.pendingSweeps ?? []).map((s) => ({ ...s, credit: s.amount })),
+    ...(record.sweeps ?? []).map((s) => ({ ...s, credit: s.netAmount })),
+  ]
+  const parts = new Map<string, bigint>()
+  const own = entries.find((s) => s.inboxIndex === index)
+  if (!own) return parts
+  const sweep = sipaSweepKey(own.sweepTxHash, own.portal)
+  for (const s of entries)
+    if (sipaSweepKey(s.sweepTxHash, s.portal) === sweep) parts.set(s.inboxIndex, BigInt(s.credit))
+  return parts
+}
+
+/** The ledger with `entry` in place of any earlier entry at its inbox index, in inbox order. */
 export function withSweep(sweeps: readonly SIPASweep[] | undefined, entry: SIPASweep): SIPASweep[] {
   return [...(sweeps ?? []).filter((s) => s.inboxIndex !== entry.inboxIndex), entry].sort((a, b) =>
     BigInt(a.inboxIndex) < BigInt(b.inboxIndex) ? -1 : 1,
@@ -162,7 +223,7 @@ function backfill(record: SipaDeposit, event: SipaDepositEvent & { fields: SipaD
       ...fields,
       networkId: fields.networkId.toLowerCase(),
       ...(record.slot ? { slot: record.slot } : {}),
-      broadcast: record.broadcast,
+      ...(fields.verified ? {} : { broadcast: record.broadcast }),
     }
   const filled: Partial<SipaDeposit> = {}
   if (!record.messageSecret && fields.messageSecret) filled.messageSecret = fields.messageSecret
@@ -369,6 +430,71 @@ function broadcastTransition(
   }
 }
 
+type VerifiedEvent = Extract<SipaDepositEvent, { type: `verified${string}` }>
+
+/**
+ * A verified address's next authorizations, `undefined` when the event does not apply. Only the
+ * newest authorization moves, and a step never reopens. A new authorization drops those past their
+ * deadline; an earlier deadline than the newest's is a stale one.
+ */
+function verifiedTransition(
+  rail: VerifiedRail,
+  event: VerifiedEvent,
+  now: number,
+): VerifiedRail | undefined {
+  const { authorizations } = rail
+  const newest = authorizations.at(-1)
+  const replaced = (next: VerifiedAuthorization) => ({
+    ...rail,
+    authorizations: [...authorizations.slice(0, -1), next],
+  })
+  switch (event.type) {
+    case "verifiedAuthorizing": {
+      const { operationId, deadline, maxAmount } = event.authorization
+      if (
+        deadline * 1000 <= now ||
+        (newest && deadline < newest.deadline) ||
+        authorizations.some((a) => a.operationId === operationId)
+      )
+        return undefined
+      return {
+        ...rail,
+        authorizations: [
+          ...authorizations.filter((a) => a.deadline * 1000 > now),
+          { operationId, deadline, maxAmount },
+        ],
+      }
+    }
+    case "verifiedBroadcasting": {
+      const { witness, operationId } = event
+      const job = newest?.[witness]
+      if (
+        !newest?.authorized ||
+        newest.operationId !== event.authorization ||
+        job?.landed ||
+        job?.operationId === operationId ||
+        // A log witness is stale once an Outbox one exists.
+        (witness === "log" && newest.outbox)
+      )
+        return undefined
+      return replaced({ ...newest, [witness]: { operationId } })
+    }
+    case "verifiedSettled": {
+      if (!newest) return undefined
+      if (newest.operationId === event.operationId)
+        return newest.authorized ? undefined : replaced({ ...newest, authorized: true })
+      for (const witness of ["log", "outbox"] as const) {
+        const job = newest[witness]
+        if (job?.operationId === event.operationId)
+          return job.landed
+            ? undefined
+            : replaced({ ...newest, [witness]: { ...job, landed: true } })
+      }
+      return undefined
+    }
+  }
+}
+
 /**
  * A record that holds only `job`: the broadcast of an address with no deposit record yet. Nothing
  * observes it until a creation event fills it in.
@@ -482,13 +608,19 @@ export function sipaDepositTransition(
         claimedInboxIndexes,
         sweeps: withSweep(record.sweeps, event.sweep),
       }
-      // The record reads as its latest sweep: a newer one still pending keeps it pending.
-      const newer = record.pendingSweeps?.some((s) => BigInt(s.inboxIndex) > BigInt(index))
+      // The record reads as its latest sweep, as that sweep's latest part: a newer sweep, or another
+      // part of this one, still pending keeps it pending.
+      const sweep = sipaSweepKey(event.sweep.sweepTxHash, event.sweep.portal)
+      const part = (s: { sweepTxHash: string; portal?: string }) =>
+        sipaSweepKey(s.sweepTxHash, s.portal) === sweep
+      const newer = record.pendingSweeps?.some(
+        (s) => s.inboxIndex !== index && (BigInt(s.inboxIndex) > BigInt(index) || part(s)),
+      )
       const next: SipaDeposit = newer
         ? ledgered
         : {
             ...ledgered,
-            ...sipaSweepFields(event.sweep),
+            ...sipaSweepFields(ledgered.sweeps.filter(part).at(-1)!),
             ...(event.endTime === undefined ? {} : { endTime: event.endTime }),
             phase: "claimed",
           }
@@ -553,8 +685,14 @@ export function sipaDepositTransition(
             endTime: undefined,
           }
         : undefined
+    case "verifiedAuthorizing":
+    case "verifiedBroadcasting":
+    case "verifiedSettled": {
+      const verified = record.verified && verifiedTransition(record.verified, event, now)
+      return verified ? { ...record, verified } : undefined
+    }
     default:
-      return withBroadcast(record, broadcastTransition(record, event))
+      return record.verified ? undefined : withBroadcast(record, broadcastTransition(record, event))
   }
 }
 
