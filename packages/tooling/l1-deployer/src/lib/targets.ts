@@ -10,7 +10,12 @@ export type DeployTarget = { target: string; oxideEnvironment: string; tier: 'de
 
 export const targetsDirectory = path.join(repoRoot, 'targets');
 
-type PeripheryTarget = DeployTarget & { factsPath: string; ssmPath: string; document: Record<string, unknown> };
+type PeripheryTarget = DeployTarget & {
+  ssmPrefix: string;
+  factsPath: string;
+  ssmPath: string;
+  document: Record<string, unknown>;
+};
 
 const ssmPathPattern = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 
@@ -30,6 +35,7 @@ function peripheryTargets(): PeripheryTarget[] {
           target,
           oxideEnvironment: stringField(periphery.oxideEnvironment, `${target} Oxide environment`, /^[a-z][a-z0-9-]*$/),
           tier: stringField(document.tier, `${target} tier`, /^(dev|staging|prod)$/) as DeployTarget['tier'],
+          ssmPrefix,
           factsPath: `${ssmPrefix}/facts/oxide-periphery/${target}`,
           ssmPath: `${ssmPrefix}/oxide-periphery/${target}`,
           document,
@@ -61,8 +67,8 @@ export function deployTarget(environment: string): DeployTarget {
   return { target, oxideEnvironment, tier };
 }
 
-// An SSM path of the environment's target: factsPath or ssmPath.
-export function targetPath(environment: string, name: 'factsPath' | 'ssmPath'): string {
+// An SSM path of the environment's target: its tier's ssmPrefix, factsPath or ssmPath.
+export function targetPath(environment: string, name: 'ssmPrefix' | 'factsPath' | 'ssmPath'): string {
   return peripheryTarget(environment)[name];
 }
 // The state key of the target's iac/oxide-periphery root, in its tier's state bucket (iac/oxide-periphery/README.md).

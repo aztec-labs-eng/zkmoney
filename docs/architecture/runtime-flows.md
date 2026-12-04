@@ -97,7 +97,6 @@ sequenceDiagram
 - Error reports follow the same path to `/v1/usage/error-reports`. zkmoney-api stores them in Postgres, or sends them on to Sentry in a tier with `SENTRY_DSN`; see [Error reports](../analytics/dashboards.md#error-reports-ult-827). The deprecated cloud console read them through a restricted view; see [Cloud console read contract](../cloud-console-read-contract.md).
 - Feedback goes to `/v1/usage/feedback` and is emailed through Mailgun.
 - Delivery is fire-and-forget: if zkmoney-api is down, events are dropped, not queued.
-- Per-tier destinations: [Metrics environments](../analytics/environments.md).
 
 ## Address screening
 

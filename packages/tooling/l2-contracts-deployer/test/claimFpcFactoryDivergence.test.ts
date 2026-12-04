@@ -37,7 +37,7 @@ describe("assertClaimFpcConfigMatches — factory divergence", () => {
   it("names the coordinated roll: new salt, FPCFunderDAI, fresh instance", () => {
     expect(() =>
       assertClaimFpcConfigMatches(config(MANIFEST_FACTORY), config(BOUND_FACTORY), FPC),
-    ).toThrow(/fresh ClaimFPC salt from oxide.*FPCFunderDAI.*new instance/s)
+    ).toThrow(/fresh salt in the bridge's ClaimFPC seed.*FPC funder redeploy.*new instance/s)
   })
 
   it("keeps the plain drift message for non-factory drift", () => {

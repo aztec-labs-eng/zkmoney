@@ -19,13 +19,6 @@ export function useRotationDrive(
   return useStore(work?.drives ?? NO_DRIVES, (drives) => drives.get(owner.toLowerCase()))
 }
 
-/** Every owned record's drive, by lowercased owner. */
-export function useRotationDrives(
-  work: BackupRotationWork | null,
-): ReadonlyMap<string, RotationDrive> {
-  return useStore(work?.drives ?? NO_DRIVES)
-}
-
 /**
  * Whether the rotation flow's dependencies for `owner` are built, which reading them starts, and
  * what a failed one retries: the account's unlock when that failed, else their build.

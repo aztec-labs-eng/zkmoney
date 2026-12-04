@@ -1,4 +1,4 @@
-// Registration-by-deposit shared types (registration-fee.md §SIPA / §Registry).
+// Registration-by-deposit shared types.
 //
 // Leaf types only — no runtime, no @aztec/* or workspace imports. Mirrors oxide's
 // `AccountMetadataRegistry.UserRecord` struct and its `RegistrationIntent` codec field-for-field,
