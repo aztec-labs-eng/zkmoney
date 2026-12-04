@@ -13,7 +13,7 @@
 import { fixtureRequest, sharedProgress, sharedStack } from "@obsidion/e2e-harness/suite-client"
 
 /** Read per call: a per-test world (support/test.ts) sets it after this module loads. */
-const nodeUrl = () => process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+export const nodeUrl = () => process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 
 /**
  * Waiting on a chain-driven phase change — the relayer's deposit poll, its sweep, and the L1→L2

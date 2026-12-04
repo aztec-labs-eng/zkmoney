@@ -278,7 +278,7 @@ function PasskeyText(props: { passkey: SignupPasskey }) {
   return (
     <span>
       <b>{row.name}</b>
-      <span>{row.detail}</span>
+      {row.detail && <span>{row.detail}</span>}
     </span>
   )
 }
@@ -293,7 +293,7 @@ function AccountPasskeys(props: {
    */
   tag: string
   staleFor?: string
-  /** Absent where no backup can be added from here. */
+  /** Absent after the claim, where a backup waits for the account to be active. */
   onAddBackup?: () => void
 }) {
   const staleFor = props.backup && props.staleFor
@@ -330,7 +330,9 @@ function AccountPasskeys(props: {
                     old: staleFor,
                     tag: props.tag,
                   })
-                : copy.backupMissing}
+                : props.onAddBackup
+                ? copy.backupMissing
+                : copy.backupLater}
             </span>
           </span>
         )}
@@ -405,8 +407,7 @@ export function ActivationDraft(props: {
   onCreate: () => void
   /** The deposit step's button, once the passkey exists: the claim, then the deposit. */
   onActivate: () => void
-  /** Absent where the registration installs no backup. */
-  onAddBackup?: () => void
+  onAddBackup: () => void
   /** The passkey this signup made, and its backup, before the account is saved. */
   madePasskey?: SignupPasskey
   madeBackup?: SignupPasskey
@@ -453,14 +454,11 @@ export function ActivationDraft(props: {
             backup={backup}
             tag={tag}
             staleFor={saved.staleFor}
-            onAddBackup={
-              props.onAddBackup &&
-              (() => {
-                // The backup is made under the tag shown, which a refused pick may not have kept.
-                pick()
-                props.onAddBackup?.()
-              })
-            }
+            onAddBackup={() => {
+              // The backup is made under the tag shown, which a refused pick may not have kept.
+              pick()
+              props.onAddBackup()
+            }}
           />
         )
       }
@@ -612,7 +610,7 @@ export function ActivationHome() {
                       ? formatDepositDue(ask.remaining, decimals).replace(/\.00$/, "")
                       : total
                   }
-                  onClick={() => void flow.activate(record, terms)}
+                  onClick={flow.activate}
                 />
               }
             />
@@ -622,7 +620,7 @@ export function ActivationHome() {
     >
       {asked && !renewing && (depositTokens.tokens || depositTokens.failed) && (
         <ModalSteps hosted label={TITLES.deposit} className={flowStyles.card} dir="fwd">
-          <DepositScreen claimName={claimName} onClose={() => askDeposit(false)} />
+          <DepositScreen onClose={() => askDeposit(false)} />
         </ModalSteps>
       )}
       {verifying && (

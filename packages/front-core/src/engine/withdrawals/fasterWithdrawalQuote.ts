@@ -7,7 +7,6 @@ import {
 } from "../../core/services/bridge/withdrawalSpeedup"
 import type { BurnDurations } from "./burnDurations"
 import { quoteWithdrawalProverTip, type ObsidionWallet, type ProverTipQuote } from "@obsidion/sdk"
-import type { Address } from "viem"
 import { burnLanding } from "./burnTiming"
 
 /** One quote's reads: where the burn lands in its epoch, and the tip for its checkpoint. */
@@ -40,18 +39,16 @@ export const loadFasterWithdrawal = async (
   durations: BurnDurations,
   page: {
     config: Pick<PageChainConfig, "l1ChainId">
-    chain: Pick<PageChainCore, "oxideTuple" | "l1Client">
+    chain: Pick<PageChainCore, "l1Client">
     speedupEstimator: Service<WithdrawalSpeedupEstimator>
   },
   signal: AbortSignal,
 ): Promise<FasterWithdrawalQuote> => {
   const { config, chain } = page
-  const tuple = await chain.oxideTuple.read(signal)
   const estimator = await page.speedupEstimator.ready(signal)
   const estimate = await estimator.estimate(await burnLanding(durations))
   const quote = await quoteWithdrawalProverTip(chain.l1Client(), {
     chainId: BigInt(config.l1ChainId),
-    proverSubsidy: tuple.proverSubsidy as Address | undefined,
     checkpointCount: BigInt(estimate.checkpointIndex),
   })
   return { estimate, quote }

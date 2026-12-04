@@ -3,9 +3,8 @@
  * `quoteProverTip` is the relayer's own rule; this module reads its L1 inputs the way the relayer does and
  * quotes at a buffered gas price, since the relayer decides minutes after the burn.
  */
-import { ProverSubsidyAbi } from "@oxide/l1-contracts/artifacts.js"
 import { quoteProverTip } from "@obsidion/app-client/partial_epoch_proof_profit.js"
-import type { Address, PublicClient } from "viem"
+import type { PublicClient } from "viem"
 import { PROVER_TIP_GAS_PRICE_BUFFER_BPS } from "@obsidion/core/constants"
 import { readTipPrices, type TipTokenPrice } from "./tipQuote.js"
 
@@ -22,39 +21,26 @@ export interface ProverTipQuote {
   gasPriceWei: bigint
   /** ETH/USD feed answer, 8 decimals. */
   usdPerEth: bigint
-  /** `ProverSubsidy.quoteSubsidy(1)`; zero where the deployment has no prover subsidy. */
-  subsidy: bigint
 }
 
 export async function quoteWithdrawalProverTip(
   client: PublicClient,
   args: {
     chainId: bigint
-    proverSubsidy?: Address
     /** Checkpoints the partial proof covers: the burn's index in its epoch. */
     checkpointCount?: bigint
     /** The portal token, as the prover's price oracle values it. An 18-dec dollar token by default. */
     token?: TipTokenPrice
   },
 ): Promise<ProverTipQuote> {
-  const [gasPriceWei, prices, subsidy] = await Promise.all([
+  const [gasPriceWei, prices] = await Promise.all([
     client.getGasPrice(),
     readTipPrices(client, { eth: { chainId: args.chainId }, token: args.token }),
-    args.proverSubsidy
-      ? client.readContract({
-          address: args.proverSubsidy,
-          abi: ProverSubsidyAbi,
-          functionName: "quoteSubsidy",
-          args: [1n],
-        })
-      : Promise.resolve(0n),
   ])
-  // Oxide's rule nets the subsidy out of the reward it values.
   const tip = quoteProverTip({
     gasPriceWei: (gasPriceWei * PROVER_TIP_GAS_PRICE_BUFFER_BPS) / 10_000n,
     usdPerEth: prices.usdPerEth,
     tokenPrice: prices.token,
-    subsidyForOneClaim: subsidy,
     checkpointCount: args.checkpointCount ?? 1n,
   })
   const step = tipStep(prices.token.decimals)
@@ -62,6 +48,5 @@ export async function quoteWithdrawalProverTip(
     proverTip: ((tip + step - 1n) / step) * step,
     gasPriceWei,
     usdPerEth: prices.usdPerEth,
-    subsidy,
   }
 }

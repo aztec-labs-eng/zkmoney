@@ -1,11 +1,14 @@
-import { accountRotations, type Session } from "@obsidion/front-core"
+import { accountRotations, sealMasterKey, type Session } from "@obsidion/front-core"
 import {
   base64UrlToBytes,
   isPasskeyCancelled,
   runBackupPasskeyCreation,
+  runExistingBackupAssertion,
   type BackupAddChoice,
   type BackupPasskeyCreation,
+  type ExistingBackupPasskey,
 } from "@obsidion/passkey-web"
+import { backupPointerEntry } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   backupFlowDeps,
@@ -58,6 +61,7 @@ export const backupCreate =
     trackBackupPasskeyAdd(
       session.page.analytics,
       ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
       async (ceremony, observe) =>
         save(
           await session.auth.createBackupPasskey(runBackupPasskeyCreation, ceremony, {
@@ -69,6 +73,32 @@ export const backupCreate =
           }),
         ),
       { choice: input.choice ?? "none", attempt: input.attempt > 1 ? "2+" : "1" },
+    )
+
+/**
+ * Picks a backup passkey `tag`'s account already has, other than `signUpCredentialId`, through
+ * the auth service, hands it to `save` and reports the pick once `save` settles.
+ */
+export const existingBackupPick =
+  (
+    session: Pick<Session, "auth" | "page">,
+    input: { signUpCredentialId: string; tag: string; attempt: number },
+  ) =>
+  <T>(save: (picked: ExistingBackupPasskey) => Promise<T>, signal?: AbortSignal): Promise<T> =>
+    trackBackupPasskeyAdd(
+      session.page.analytics,
+      ceremonyClock(session.page),
+      session.page.dialogs.passkeyRequest,
+      async (ceremony, observe) =>
+        save(
+          await session.auth.pickExistingBackup(runExistingBackupAssertion, ceremony, {
+            signUpCredentialId: input.signUpCredentialId,
+            tag: input.tag,
+            observe,
+            ...(signal ? { signal } : {}),
+          }),
+        ),
+      { choice: "existing", attempt: input.attempt > 1 ? "2+" : "1" },
     )
 
 /**
@@ -100,6 +130,8 @@ export async function buildBackupAddDeps(input: {
     }),
     passkey: input.session.page.platform.passkey,
     store: accountRotations(input.session),
+    seal: sealMasterKey,
+    sealPointer: backupPointerEntry,
     upgradeUnfinished: () => {
       const account = identity.get().value?.address
       const lock = upgradeLockNow(input.session, account).state

@@ -11,6 +11,7 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
   string internal constant DAI_FIRST_SWEEP = "daiDepositFirstSweep";
   string internal constant SMALL_CREDIT = "daiDepositFirstSweepOfASmallCredit";
   string internal constant USDC_SWEEP_OF_A_SIPA_WITH_DAI = "daiDepositFirstSweepUsdcOfASipaWithDai";
+  uint256 internal constant CAP_ROUNDS = 3;
 
   function setUp() public override {
     super.setUp();
@@ -24,15 +25,33 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
     _stageDeposit(USDC_SWEEP_OF_A_SIPA_WITH_DAI, "usdc.first.dai", daiSubsidy, USDC, STABLE_DEPOSIT, false, true);
   }
 
-  function _warmTheConfigLikeTheCapChange() internal {
-    (, uint128 cap,) = daiSubsidy.$depositConfig();
-    _setCap(cap);
-  }
-
   function _setCap(uint256 _cap) internal {
     (uint128 profit,, uint128 minCredit) = daiSubsidy.$depositConfig();
     vm.prank(OWNER);
     daiSubsidy.setDepositConfig(profit, uint128(_cap), minCredit);
+  }
+
+  /// Sets the cap `_below` token wei under the relayer's cost of the DAI sweep, measured under that cap, and returns
+  /// the cap. The cap bounds the payout, which is in the relay's calldata, so a new cap can move the relay's gas by a
+  /// zero byte. Each round quotes the relay under the last round's cap until the quote stops moving. At the boundary
+  /// the two costs can alternate instead, and the cap then comes from the lower one.
+  function _setCapBelowTheRelayersCost(uint256 _below) internal returns (uint256 cap) {
+    (, Settlement memory s) = _quote(DAI_FIRST_SWEEP, gasRelayer);
+    uint256 previous;
+    for (uint256 round; round < CAP_ROUNDS; ++round) {
+      uint256 cost = s.quoted;
+      cap = cost - s.fee - _below;
+      _setCap(cap);
+      (, s) = _quote(DAI_FIRST_SWEEP, gasRelayer);
+      if (s.quoted == cost) return cap;
+      if (s.quoted == previous) {
+        cap = (cost < previous ? cost : previous) - s.fee - _below;
+        _setCap(cap);
+        return cap;
+      }
+      previous = cost;
+    }
+    revert("the relay's cost under the cap does not settle");
   }
 
   function test_GivenACreditBelowTheMinimum_ThenTheSubsidyPaysNothingAndTheRelayerDefers() external {
@@ -50,21 +69,17 @@ contract DepositSubsidySettlementStatesForkTest is DepositSubsidySettlementsFixt
   }
 
   function test_GivenACapOneTokenWeiBelowTheRelayersCost_ThenTheRelayerDefers() external {
-    _warmTheConfigLikeTheCapChange();
-    (, Settlement memory measured) = _quote(DAI_FIRST_SWEEP, gasRelayer);
-    _setCap(measured.quoted - measured.fee - 1);
+    uint256 cap = _setCapBelowTheRelayersCost(1);
     (, Settlement memory s) = _settle(DAI_FIRST_SWEEP, gasRelayer);
-    assertEq(s.quoted, measured.quoted, "the cap changed the relay's gas");
-    assertEq(s.simulatedPayout, s.quoted - 1, "the cap does not bind the payout");
+    assertEq(s.simulatedPayout, s.fee + cap, "the cap does not bind the payout");
+    assertLt(s.simulatedPayout, s.quoted, "the capped payout pays for the relay");
     assertFalse(s.sent, "the relayer sends a relay that the capped payout does not pay for");
   }
 
   function test_GivenACapAtTheRelayersCost_ThenTheRelayerSendsAndTheExecutorAccepts() external {
-    _warmTheConfigLikeTheCapChange();
-    (, Settlement memory measured) = _quote(DAI_FIRST_SWEEP, gasRelayer);
-    _setCap(measured.quoted - measured.fee);
+    uint256 cap = _setCapBelowTheRelayersCost(0);
     (, Settlement memory s) = _settle(DAI_FIRST_SWEEP, gasRelayer);
-    assertEq(s.quoted, measured.quoted, "the cap changed the relay's gas");
+    assertEq(s.quoted, s.fee + cap, "the relay's cost under the cap is not the one the cap was set from");
     assertEq(s.simulatedPayout, s.quoted, "the cap does not bind the payout at the relayer's cost");
     assertTrue(s.sent, "the relayer defers a relay that the capped payout pays for");
   }

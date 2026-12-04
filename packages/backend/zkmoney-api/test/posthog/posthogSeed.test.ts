@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   PASSKEY_CEREMONY_ENUM_PROPS,
+  PASSKEY_CEREMONY_INTEGER_PROPS,
   PASSKEY_TELEMETRY_PLATFORMS,
 } from "../../../../passkey-web/src/telemetry/passkeyTelemetryVocabulary.ts"
 import {
@@ -117,6 +118,25 @@ where event = 'passkey_ceremony' and properties.provider in ('bitwarden', 'lastp
       ...Object.values(PASSKEY_CEREMONY_ENUM_PROPS).flat(),
     ])
     for (const value of KNOWN_VALUES) expect(vocabulary.has(value), value).toBe(true)
+  })
+
+  it("charts passkey results only by props the passkey vocabulary names", () => {
+    const vocabulary = new Set([
+      "platform",
+      ...Object.keys(PASSKEY_CEREMONY_ENUM_PROPS),
+      ...Object.keys(PASSKEY_CEREMONY_INTEGER_PROPS),
+    ])
+    const passkeys = DASHBOARDS.find((dashboard) => dashboard.name === "Passkeys")!
+    for (const insight of passkeys.insights) {
+      walk(insight.query, (obj) => {
+        if (obj.kind !== "HogQLQuery") return
+        for (const [, prop] of String(obj.query).matchAll(
+          /properties\.([a-zA-Z_][a-zA-Z_0-9]*)/g,
+        )) {
+          expect(vocabulary.has(prop!), `${insight.name}: ${prop}`).toBe(true)
+        }
+      })
+    }
   })
 
   it("references only known event properties", () => {
