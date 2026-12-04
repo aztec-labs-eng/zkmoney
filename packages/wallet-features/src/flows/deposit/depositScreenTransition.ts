@@ -7,7 +7,7 @@ import {
   type UnresolvedSend,
 } from "@obsidion/front-core/headless"
 import type { DepositStart } from "../../deposit/depositStart"
-import type { DepositIntent, WalletKind } from "../../deposit/depositStart"
+import type { DepositIntent, DepositRail, WalletKind } from "../../deposit/depositStart"
 import type { SentDeposit } from "../../deposit/sentDepositRecord"
 
 /** An amount typed on one sheet, for the next one to start from. */
@@ -50,6 +50,8 @@ export type DepositSheet =
 export interface DepositScreenState {
   /** Where the screen opened: its first showing only, so closing the modal drops it. */
   start?: DepositStart
+  /** Whose address the screen hands out; fixed for the screen's life. */
+  rail: DepositRail
   entry?: DepositEntry
   /** The router start the user has acted on: a later one opens the deposit modal again. */
   startHandled?: string
@@ -122,11 +124,12 @@ export function depositScreenStart(
     now,
   }: { picking: DepositScreenState["picking"]; token: DepositTokenOption; now: number },
 ): DepositScreenState {
+  const rail = start?.rail ?? "main"
   const sheet: DepositSheet | undefined = start?.sent
     ? { kind: "sent", deposit: start.sent, at: now }
     : start?.fund
     ? { kind: "fund" }
-    : start?.address
+    : start?.address || rail === "verified"
     ? { kind: "address" }
     : start?.bridge
     ? { kind: "bridge" }
@@ -134,13 +137,14 @@ export function depositScreenStart(
   const saved = start?.switching ? start.entry?.saved : undefined
   return {
     start,
+    rail,
     entry: start?.entry,
     picking,
     token,
     sheet,
     copied: false,
     awaiting: start?.address === "waiting" || start?.address === "read-error",
-    sheetCoin: start?.address ? token.symbol : undefined,
+    sheetCoin: start?.address || rail === "verified" ? token.symbol : undefined,
     waits: { account: saved && { kind: "bridge", saved } },
     carried: start?.amount,
     funded: start?.funded,

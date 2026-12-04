@@ -1,13 +1,22 @@
 /** What the deposit screen shows, from its flow's state. */
+import { formatUnits } from "viem"
 import {
   holdArrival,
   permittedAccount,
+  selectSipaDeposit,
+  verifiedDepositLimit,
+  verifiedReadiness,
   type DepositDisplayFacts,
   type QueryState,
+  type RecordSet,
   type SipaDeposit,
   type UnresolvedSend,
   type UnresolvedSendState,
 } from "@obsidion/front-core/headless"
+import { formatDateLabel } from "../../dateLabels"
+import { fmt } from "../../fmt"
+import { usdFigureGrouped } from "../../limits/publicLimitWords"
+import copy from "../../deposit/VerifiedDepositScreen/VerifiedDepositScreen.copy"
 import type {
   AccountWait,
   DepositEntry,
@@ -16,6 +25,7 @@ import type {
   WalletView,
 } from "./depositScreenTransition"
 import type { ShownAddress } from "../../sipa/depositTarget"
+import type { VerifiedReady } from "./verifiedReady"
 
 /** The sheet the deposit modal shows over its own steps. */
 export type EntrySheet = DepositSheet | { kind: "switch"; wait: AccountWait }
@@ -68,12 +78,12 @@ export function selectDepositHold(
 /** A demo page's fixture address for the account's name, while the start holds no address back. */
 export function selectDemoAddress(
   demoDepositAddress: ((tag: string) => ShownAddress) | undefined,
-  s: Pick<DepositScreenState, "start">,
+  s: Pick<DepositScreenState, "start" | "rail">,
   handle: string | undefined,
   claiming: boolean,
 ): ShownAddress | undefined {
   const heldBack = s.start?.address === "creating" || s.start?.address === "capped"
-  return demoDepositAddress && !heldBack && !claiming && handle
+  return demoDepositAddress && s.rail === "main" && !heldBack && !claiming && handle
     ? demoDepositAddress(handle)
     : undefined
 }
@@ -120,3 +130,60 @@ export const selectEntry = (
   startKey: string | undefined,
 ): DepositEntry | undefined =>
   s.entry ?? (startKey !== undefined && startKey !== s.startHandled ? {} : undefined)
+
+/** What the verified rail's sheet says of the address it shows: its limit and deadline. */
+export interface VerifiedTerms {
+  /** The most one deposit takes, raw units of the coin. */
+  limit: bigint
+  /** When the address stops taking deposits, Unix seconds; unset once it has. */
+  deadline?: number
+}
+
+/**
+ * The limit and deadline of `address` at `now`, ms. Without an address, or one that carries no
+ * authorization, the limit is what the account's tier admits, `tierLimit`.
+ */
+export function selectVerifiedTerms(
+  { records }: Pick<RecordSet<SipaDeposit>, "records">,
+  address: string | undefined,
+  tierLimit: bigint,
+  now: number,
+): VerifiedTerms {
+  const record = address ? selectSipaDeposit({ records }, address) : undefined
+  if (!record?.verified) return { limit: tierLimit }
+  const readiness = verifiedReadiness(record, now)
+  return {
+    limit: verifiedDepositLimit(record.verified, tierLimit) ?? tierLimit,
+    deadline: readiness.status === "ready" ? readiness.deadline : undefined,
+  }
+}
+
+/** The most a deposit takes, as a `$` figure of a coin of `decimals`. */
+export function selectVerifiedLimitFigure({ limit }: VerifiedTerms, decimals: number): string {
+  return usdFigureGrouped(formatUnits(limit, decimals))
+}
+
+/** What the sheet says of the most a deposit takes and, while known, until when; `today` is any moment of today. */
+export function selectVerifiedLimitLine(
+  terms: VerifiedTerms,
+  decimals: number,
+  today: number,
+): string {
+  const limit = selectVerifiedLimitFigure(terms, decimals)
+  return terms.deadline === undefined
+    ? fmt(copy.limit, { limit })
+    : fmt(copy.limitUntil, { limit, date: formatDateLabel(terms.deadline * 1000, today) })
+}
+
+/** Funds spotted over the limit cannot be swept; they are recovered. */
+export function selectVerifiedProblem(
+  funded: bigint | undefined,
+  { limit }: VerifiedTerms,
+): "limit" | undefined {
+  return funded !== undefined && funded > limit ? "limit" : undefined
+}
+
+/** Why the sheet has no address yet; unset once one is ready. */
+export function selectVerifiedWaiting(ready: VerifiedReady): string | undefined {
+  return ready.kind === "ready" ? undefined : copy.waiting[ready.kind]
+}

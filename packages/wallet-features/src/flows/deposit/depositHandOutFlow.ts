@@ -13,7 +13,8 @@ import {
 import { failureCode } from "../../failureCode"
 import { addressesPublishing } from "../../deposit/addressesPublishing"
 import { unpublishedSlots } from "./sipaAddresses"
-import type { MainRailAddresses } from "./sipaAddresses"
+import { selectVerifiedReady } from "./verifiedReady"
+import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
 import type { DepositAddress, ShownAddress } from "../../sipa/depositTarget"
 import type { DepositStage } from "../../deposit/depositStart"
 
@@ -27,23 +28,31 @@ interface HandOut {
   /** Refused while too many shown addresses still publish. */
   capped: boolean
   failed: boolean
+  /** The verified rail has no address yet: the next one to be ready is handed out. */
+  waiting: boolean
 }
 
 export interface HandOutInputs {
   sheetOpen: boolean
 }
 
-/** The account a hand-out derives for, read from its stores when the hand-out runs. */
-export interface HandOutSource {
+interface HandOutAccount {
   handle?: string
   account?: string
-  /** Unset while no hand-out may run. */
-  addresses?: MainRailAddresses
 }
 
 /**
- * One deposit screen's address. A derivation waits for the account's keys until the screen goes. A
- * refused one waits for a counted address in `records` to land or be funded.
+ * The account a hand-out is for and its rail's address source, read when the hand-out runs.
+ * `addresses` is unset while no hand-out may run.
+ */
+export type HandOutSource =
+  | (HandOutAccount & { rail?: "main"; addresses?: MainRailAddresses })
+  | (HandOutAccount & { rail: "verified"; addresses?: VerifiedRailAddresses })
+
+/**
+ * One deposit screen's address. On the main rail a derivation waits for the account's keys until
+ * the screen goes, and a refused one waits for a counted address in `records` to land or be funded.
+ * The verified rail only takes an address that is ready, and waits for the next one to be.
  */
 export function openDepositHandOutFlow(
   latest: () => HandOutInputs,
@@ -51,12 +60,28 @@ export function openDepositHandOutFlow(
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>,
   { telemetry, errors, now }: Pick<WalletPlatform, "telemetry" | "errors" | "now">,
 ) {
-  const state = memoryStore<HandOut>({ capped: false, failed: false })
+  const state = memoryStore<HandOut>({
+    capped: false,
+    failed: false,
+    waiting: source().rail === "verified",
+  })
   const set = (patch: Partial<HandOut>) => state.set({ ...state.get(), ...patch })
   let screen: AbortSignal | undefined
   /** Uncaps once the limit frees, and hands out at once when the sheet waits for it. */
   const release = () => {
     const all = records.get().records
+    const { account, rail } = source()
+    if (rail === "verified") {
+      if (
+        !state.get().waiting ||
+        selectVerifiedReady({ records: all }, account ?? "", now()).kind !== "ready"
+      )
+        return
+      return batch(() => {
+        set({ waiting: false })
+        void handOut()
+      })
+    }
     const held =
       addressesPublishing(broadcastJobs(all)) >= PUBLISHING_LIMIT ||
       unpublishedSlots(all, source().account ?? "", now()) >= SELF_SLOTS.lookahead
@@ -67,15 +92,24 @@ export function openDepositHandOutFlow(
     })
   }
 
-  const run = async (derive: () => Promise<DepositAddress>, limit: number) => {
+  const run = async (
+    derive: () => Promise<DepositAddress | null>,
+    limit: number,
+    rail: "main" | "verified",
+  ) => {
     // The open's pool read fails quietly and stays out of the derive funnel; the coin row reports.
-    const quiet = limit === 0
+    const quiet = rail === "main" && limit === 0
+    const funnel = rail === "main" && !quiet
     const elapsed = lapTimer(now)
     const signal = screen
-    if (!quiet) telemetry.event("address_resolve_started", { fresh: false })
+    if (funnel) telemetry.event("address_resolve_started", { fresh: false })
     try {
       const next = await derive()
-      if (!quiet)
+      if (!next) {
+        set({ waiting: true })
+        return false
+      }
+      if (funnel)
         telemetry.event("address_resolve_succeeded", {
           duration_ms: elapsed(),
           cached: next.source !== "derived",
@@ -105,7 +139,8 @@ export function openDepositHandOutFlow(
         set({ capped: !quiet })
       } else if (!quiet) {
         const code = failureCode(e)
-        if (code) telemetry.event("address_resolve_failed", { duration_ms: elapsed(), code })
+        if (code && funnel)
+          telemetry.event("address_resolve_failed", { duration_ms: elapsed(), code })
         errors.report(e, "deposit:resolve", { message: errors.message(e) })
         set({ failed: true })
       }
@@ -126,17 +161,27 @@ export function openDepositHandOutFlow(
   }
 
   const begin = (limit: number): Promise<boolean> => {
-    const { handle, addresses } = source()
-    if (!handle || !addresses || screen?.aborted) return Promise.resolve(false)
+    const target = source()
+    const { handle } = target
+    if (!handle || !target.addresses || screen?.aborted) return Promise.resolve(false)
     const stageLap = lapTimer(now)
     const onStage = (stage: DepositStage) =>
       telemetry.event("deposit_resolve_stage", { stage, prev_stage_ms: stageLap() })
     const signal = screen
-    const next = run(
-      () => addresses.depositAddress(handle, { onStage, publishingLimit: limit, signal }),
-      limit,
-    )
-    return hold(limit, next, { capped: false, failed: false })
+    const next =
+      target.rail === "verified"
+        ? run(
+            () => target.addresses!.depositAddress(handle, { rail: "verified" }),
+            limit,
+            "verified",
+          )
+        : run(
+            () =>
+              target.addresses!.depositAddress(handle, { onStage, publishingLimit: limit, signal }),
+            limit,
+            "main",
+          )
+    return hold(limit, next, { capped: false, failed: false, waiting: false })
   }
 
   /**

@@ -47,6 +47,7 @@ import { SavingsArt } from "../../savings/SavingsArt"
 import { SavingsCards } from "../../savings/SavingsCards/SavingsCards"
 import { VaultDetails } from "../../savings/VaultDetails/VaultDetails"
 import { useSavings } from "@obsidion/wallet-features/flows/savings/useSavings"
+import { useDepositOffered } from "@obsidion/wallet-features/flows/verified/useCredential"
 import { useVerified } from "@obsidion/wallet-features/flows/verified/useVerified"
 import {
   selectTotal,
@@ -71,6 +72,7 @@ import { customEndpointsLabel } from "../../parts/EndpointsModal"
 import { HomeActions, type HomeAction } from "../HomeActions"
 import { HomeTransactions } from "../HomeTransactions/HomeTransactions"
 import { CredentialRow } from "../../verified/CredentialRow/CredentialRow"
+import { VerifiedDepositScreen } from "../../deposit/VerifiedDepositScreen/VerifiedDepositScreen"
 import {
   ActivityDetailHost,
   useActivityHost,
@@ -318,6 +320,7 @@ function Home() {
   const hideBal = useStore(device, (s) => s.hideBalances)
   const savings = useSavings(session)
   const verified = useVerified(session)
+  const depositOffered = useDepositOffered(session)
   const vaultSwappable = useStore(vaultSwapTargets, (targets) =>
     selectVaultSwappable(savings, targets),
   )
@@ -333,6 +336,7 @@ function Home() {
     | { vault: string }
     | { move: SavingsDirection; holdingId: string }
     | "calculator"
+    | "verifiedDeposit"
     | null
   >(null)
   const guard = useScreenFlow(
@@ -448,7 +452,16 @@ function Home() {
     run: () => guard("withdraw", () => navigate("/withdraw")),
   }
   const actions: HomeAction[] = onVerified
-    ? []
+    ? depositOffered
+      ? [
+          {
+            title: copy.depositFunds,
+            icon: "coins",
+            phoneIcon: "coins",
+            run: () => setSheet("verifiedDeposit"),
+          },
+        ]
+      : []
     : onSavings
     ? [
         {
@@ -786,6 +799,12 @@ function Home() {
           direction={sheet.move}
           holdingId={sheet.holdingId}
           onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === "verifiedDeposit" && (
+        <VerifiedDepositScreen
+          onClose={() => setSheet(null)}
+          onOpenActivity={() => navigate(activityPath("verified"))}
         />
       )}
       {sheet === "calculator" && (

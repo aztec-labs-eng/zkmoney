@@ -1,5 +1,11 @@
 import { verifiedReadiness, type RecordSet, type SipaDeposit } from "@obsidion/front-core/headless"
-import type { VerifiedReady } from "./verifiedParts"
+/** What the deposit screen shows for the verified rail. */
+export type VerifiedReady =
+  | { kind: "none" }
+  | { kind: "authorizing" }
+  | { kind: "publishing" }
+  /** `deadline` is when the authorization ends, in unix seconds. */
+  | { kind: "ready"; address: string; deadline: number }
 
 const RANK: Record<VerifiedReady["kind"], number> = {
   none: 0,

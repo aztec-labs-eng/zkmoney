@@ -32,7 +32,11 @@ import {
   type DepositScreenFlow,
   type DepositScreenInputs,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenFlow"
-import type { MainRailAddresses } from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+import type {
+  MainRailAddresses,
+  VerifiedRailAddresses,
+} from "@obsidion/wallet-features/flows/deposit/sipaAddresses"
+
 import {
   depositScreenStart,
   type DepositScreenState,
@@ -42,6 +46,7 @@ import {
   selectEntry,
   selectEntrySheet,
   selectQuote,
+  selectVerifiedTerms,
 } from "@obsidion/wallet-features/flows/deposit/depositScreenView"
 import type {
   DepositAddress,
@@ -111,6 +116,7 @@ type WorldOptions = Partial<DepositScreenInputs> & {
   /** A demo page's fixture address for the name: SHOWN unless the case unsets it. */
   demo?: ShownAddress
   addresses?: MainRailAddresses
+  verifiedAddresses?: VerifiedRailAddresses
   /** Over a settled name, no user flow and no saved send unless the case says. */
   account?: Partial<Pick<DepositScreenDeps, "registrations" | "prover" | "holds">>
 }
@@ -120,7 +126,10 @@ function world(
   options: WorldOptions = {},
   owing = false,
 ) {
-  const { target, demo, addresses, account, ...inputs } = { demo: SHOWN, ...options }
+  const { target, demo, addresses, verifiedAddresses, account, ...inputs } = {
+    demo: SHOWN,
+    ...options,
+  }
   const shownTarget = memoryStore(target)
   const wallet = memoryStore<L1WalletView>(disconnected)
   const seconds = memoryStore(0)
@@ -187,6 +196,7 @@ function world(
         }).readonly,
       },
       sipaAddresses: addresses ?? null,
+      verifiedAddresses: verifiedAddresses ?? null,
       demoDepositAddress: demo && (() => demo),
       prover: createProver({ now: () => 0 }).state,
       holds: memoryStore<RecordSet<UnresolvedSend>>({ records: [], loaded: true, failed: false })
@@ -868,6 +878,79 @@ describe("the pool read on open", () => {
     derives[0]!.resolve({ address: SIPA, name: "alice", source: "derived" })
     await vi.waitFor(() => expect(flow.handOut.state.get().address?.address).toBe(SIPA))
     expect(flow.state.get().sheet).toEqual({ kind: "address" })
+  })
+})
+
+describe("the deposit screen on the verified rail", () => {
+  const start = depositScreenStart({ rail: "verified" }, { picking: "closed", token: DAI, now: 0 })
+  const deadline = Math.floor(Date.now() / 1000) + 5 * 86_400
+  /** An address of the account whose authorization admits `maxAmount` and whose broadcast landed. */
+  const verifiedRecord = (maxAmount = "1000") =>
+    ({
+      sipaAddress: SIPA,
+      recipientL2Address: L2,
+      verified: {
+        authorizations: [
+          {
+            operationId: "authorize",
+            deadline,
+            maxAmount,
+            authorized: true,
+            log: { operationId: "broadcast", landed: true },
+          },
+        ],
+      },
+    } as unknown as SipaDeposit)
+  const poolAddress: DepositAddress = { address: SIPA, name: "alice", source: "pool" }
+
+  it("hands out an address that is ready at once, and takes nothing from the main rail", async () => {
+    const addresses = { depositAddress: vi.fn() }
+    const verifiedAddresses = { depositAddress: vi.fn(async () => poolAddress) }
+    const { flow } = world(start, { addresses, verifiedAddresses, watching: true })
+    await settled()
+    expect(flow.handOut.state.get().address?.address).toBe(SIPA)
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(addresses.depositAddress).not.toHaveBeenCalled()
+  })
+
+  it("waits for an address while none is ready, shows no plain one, and hands it out once it is", async () => {
+    let ready: DepositAddress | null = null
+    const verifiedAddresses = { depositAddress: vi.fn(async () => ready) }
+    const { flow, records } = world(start, { verifiedAddresses, watching: true })
+    await settled()
+    expect(flow.state.get().sheet).toEqual({ kind: "address" })
+    expect(flow.handOut.state.get().address).toBeUndefined()
+    expect(flow.watched()).toBeUndefined()
+
+    ready = poolAddress
+    records.set({ records: [verifiedRecord()] })
+    await settled()
+    expect(flow.handOut.state.get().address?.address).toBe(SIPA)
+    expect(flow.watched()).toBe(SIPA)
+  })
+
+  it("leaves the screen when its address sheet closes, as nothing lies under it", async () => {
+    const verifiedAddresses = { depositAddress: vi.fn(async () => poolAddress) }
+    const { flow, leave } = world(start, { verifiedAddresses })
+    await settled()
+    flow.shut("address")
+    expect(leave).toHaveBeenCalledTimes(1)
+  })
+
+  it("measures an address against its authorization's limit, else the tier's", () => {
+    const now = Date.now()
+    expect(selectVerifiedTerms({ records: [verifiedRecord("1000")] }, SIPA, 5_000n, now)).toEqual({
+      limit: 1000n,
+      deadline,
+    })
+    expect(selectVerifiedTerms({ records: [] }, undefined, 5_000n, now)).toEqual({ limit: 5_000n })
+  })
+
+  it("stops saying until when an address takes deposits once its authorization ends", () => {
+    const later = (deadline + 1) * 1000
+    expect(selectVerifiedTerms({ records: [verifiedRecord("1000")] }, SIPA, 5_000n, later)).toEqual(
+      { limit: 1000n },
+    )
   })
 })
 

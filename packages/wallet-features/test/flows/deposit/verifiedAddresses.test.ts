@@ -26,7 +26,7 @@ import {
 import type { AuthorizationWitness, HeldCredential, HeldWitness } from "@obsidion/sdk"
 import { sipaPoolDeployment } from "../../../src/flows/deposit/sipaAddresses"
 import { verifiedAddresses, type VerifiedSends } from "../../../src/flows/deposit/verifiedAddresses"
-import { selectVerifiedReady } from "../../../src/flows/verified/verifiedReady"
+import { selectVerifiedReady } from "../../../src/flows/deposit/verifiedReady"
 import { coveredDeadline, verifiedDeadline } from "../../../src/verified/credential"
 
 const DAY_MS = 86_400_000

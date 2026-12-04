@@ -545,3 +545,8 @@ export type SipaAddresses = ReturnType<typeof createSipaAddresses>
 export interface MainRailAddresses {
   depositAddress(tag: string, opts?: MainRailOptions): Promise<DepositAddress>
 }
+
+/** The verified rail's hand-out, which the Verified account's deposit screen takes. */
+export interface VerifiedRailAddresses {
+  depositAddress(tag: string, opts: { rail: "verified" }): Promise<DepositAddress | null>
+}

@@ -44,6 +44,11 @@ export function selectCredentialAction(standing: CredentialStanding): string | u
   return standing.kind === "valid" ? undefined : copy.credential.action[standing.kind]
 }
 
+/** Whether the Verified home offers a deposit: only while the credential is valid. */
+export function selectDepositOffered(standing: CredentialStanding): boolean {
+  return standing.kind === "valid"
+}
+
 /** Days an authorization lasts past the end of the UTC day it is made on. */
 const AUTHORIZED_DAYS = 7
 

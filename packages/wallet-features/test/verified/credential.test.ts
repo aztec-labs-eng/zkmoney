@@ -6,6 +6,7 @@ import {
   selectCredential,
   selectCredentialAction,
   selectCredentialDetail,
+  selectDepositOffered,
 } from "../../src/verified/credential"
 
 const NOW = 1_800_000_000
@@ -39,5 +40,16 @@ describe("selectCredentialAction", () => {
   ])("offers a scan only when one is due: %s", (_, validUntil, offered) => {
     const standing = selectCredential(validUntil === null ? null : { validUntil }, NOW)
     expect(selectCredentialAction(standing) !== undefined).toBe(offered)
+  })
+})
+
+describe("selectDepositOffered", () => {
+  it.each([
+    ["none held", null, false],
+    ["one due for a new scan", NOW + REAUTHORIZE_SECONDS - 1, false],
+    ["one that covers an authorization", NOW + REAUTHORIZE_SECONDS, true],
+  ])("offers a deposit only while the credential is valid: %s", (_, validUntil, offered) => {
+    const standing = selectCredential(validUntil === null ? null : { validUntil }, NOW)
+    expect(selectDepositOffered(standing)).toBe(offered)
   })
 })

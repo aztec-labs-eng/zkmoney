@@ -25,7 +25,7 @@ import {
 } from "@obsidion/front-core/headless"
 import { actionFailed } from "../../failureCode"
 import { openDepositHandOutFlow, type HandOutSource } from "./depositHandOutFlow"
-import type { MainRailAddresses } from "./sipaAddresses"
+import type { MainRailAddresses, VerifiedRailAddresses } from "./sipaAddresses"
 import {
   depositScreenTransition,
   walletWaitOutcome,
@@ -57,7 +57,10 @@ export interface DepositScreenInputs {
   watching: boolean
   /** The picked coin's decimals, and those of the row token the rail reads balances in. */
   decimals: { coin: number; settlement: number }
-  /** Leaves the screen: the registration's funds landed, and Home carries its progress. */
+  /**
+   * Leaves the screen: the registration's funds landed and Home carries its progress, or a verified
+   * screen's address sheet closed.
+   */
   leave: () => void
 }
 
@@ -70,17 +73,19 @@ export interface DepositScreenDeps {
   /** The rail's records, and when its last pass read L1. */
   records: ReadonlyStore<{ records: readonly SipaDeposit[] }>
   passedAt?: ReadonlyStore<number | undefined>
-  /** Whether the wallet owes its registration deposit. */
-  owed: ReadonlyStore<boolean>
+  /** Whether the wallet owes its registration deposit; never, where unset. */
+  owed?: ReadonlyStore<boolean>
   /** The quote of the row a token settles on, for an intent: the page's `depositQuote`. */
   quotes: (token: Address, intent: SipaIntentName) => QueryEntry<DepositDisplayFacts>
-  /** The registration's address, shown in place of a handed-out one. */
-  target: ReadonlyStore<DepositTarget | undefined>
+  /** The registration's address, shown in place of a handed-out one; none where unset. */
+  target?: ReadonlyStore<DepositTarget | undefined>
   /** The account the screen hands out for, and its claims: none while its name is being claimed. */
   identity: ReadonlyStore<IdentityView>
   registrations: RegistrationReads
   /** The account's address source. */
   sipaAddresses: MainRailAddresses | null
+  /** The verified rail's address source; a verified screen hands out only through it. */
+  verifiedAddresses?: VerifiedRailAddresses | null
   /** A demo page's fixture address for a name, shown in place of a handed-out one. */
   demoDepositAddress?: (tag: string) => ShownAddress
   /** The page's proofs: the pool is not read while a user flow runs. */
@@ -143,12 +148,13 @@ export function openDepositScreenFlow(
     initial,
     records,
     passedAt = memoryStore<number | undefined>(undefined).readonly,
-    owed,
+    owed = memoryStore(false).readonly,
     quotes,
-    target,
+    target = memoryStore<DepositTarget | undefined>(undefined).readonly,
     identity,
     registrations,
     sipaAddresses,
+    verifiedAddresses,
     demoDepositAddress,
     prover,
     holds,
@@ -157,14 +163,14 @@ export function openDepositScreenFlow(
 ): DepositScreenFlow {
   const state = memoryStore<DepositScreenState>(initial)
   const claiming = () => isTagPresentationPending(registrations, identity.get().value)
-  /** The account, and its address source once its name is settled. */
+  /** The account, and its rail's address source once its name is settled. */
   const source = (): HandOutSource => {
     const { value } = identity.get()
-    return {
-      handle: value?.handle,
-      account: value?.address,
-      addresses: (!claiming() && sipaAddresses) || undefined,
-    }
+    const account = { handle: value?.handle, account: value?.address }
+    const settled = !claiming()
+    return state.get().rail === "verified"
+      ? { ...account, rail: "verified", addresses: (settled && verifiedAddresses) || undefined }
+      : { ...account, rail: "main", addresses: (settled && sipaAddresses) || undefined }
   }
   const handOut = openDepositHandOutFlow(
     () => ({ sheetOpen: state.get().sheet?.kind === "address" }),
@@ -191,6 +197,8 @@ export function openDepositScreenFlow(
   /** The quote the screen shows, followed while it shows so each failed read is reported once. */
   let quoted: { entry: QueryEntry<DepositDisplayFacts>; off: () => void } | undefined
   const followQuote = () => {
+    // A verified deposit has no row of Main's table to quote.
+    if (state.get().rail === "verified") return
     const entry = quote()
     if (quoted?.entry === entry) return
     quoted?.off()
@@ -233,7 +241,8 @@ export function openDepositScreenFlow(
     const address = shown()
     const { running, capped } = handOut.state.get()
     const holding = s.start?.address === "creating" || s.start?.address === "capped"
-    if (!address) return void (!running && !capped && !holding && shut("address"))
+    const { waiting } = handOut.state.get()
+    if (!address) return void (!running && !capped && !holding && !waiting && shut("address"))
     if (target.get() || reported.has(address.address)) return
     reported.add(address.address)
     platform.telemetry.event("deposit_address_shown", { address_source: address.source })
@@ -317,6 +326,8 @@ export function openDepositScreenFlow(
   const shut = (kind: DepositSheet["kind"]) => {
     if (kind === "address") dropHandOff()
     dispatch({ type: "shut", kind })
+    // Nothing lies under a verified screen's address sheet.
+    if (kind === "address" && state.get().rail === "verified") latest().leave()
   }
 
   return {

@@ -10,6 +10,9 @@ export type DepositFlowStep = "pick" | "intro" | "method" | "privacy"
 
 export type WalletKind = "fund" | "bridge"
 
+/** Whose address the screen hands out: Main's, or the Verified account's. */
+export type DepositRail = "main" | "verified"
+
 /** What the landing entry asked for: after the pick, the wallet, the address or the method. */
 export type DepositIntent = "wallet" | "address" | "bridge"
 
@@ -44,6 +47,8 @@ export interface BridgeInStart {
 }
 
 export interface DepositStart {
+  /** The rail the screen deposits on; Main's unless set. A verified screen opens on its address. */
+  rail?: DepositRail
   /** The deposit modal is open for `intent`, from a saved wallet when set. */
   entry?: { intent?: DepositIntent; saved?: SavedL1Wallet }
   /** The modal's steps, the last one showing. */
