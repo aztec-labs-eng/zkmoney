@@ -69,9 +69,10 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   })
   await page.getByTestId("paylink-create").click()
   // The link's own detail sheet opens over Activity as soon as the passkey ceremony ends; the
-  // deposit proves behind it and lands as a notification.
+  // deposit proves behind it. The open sheet holds the bell's toast, so the landing is the sheet's
+  // title turning from "Paylink" to "Send via paylink".
   await raceErrorModal(page, "Date created")
-  await raceErrorModal(page, "Paylink created")
+  await expect(createdSheet(page)).toBeVisible({ timeout: 300_000 })
   // `sponsor` reverts without a subscription note, so the sponsored create + claim landing is what
   // proves the subscribe. The NameClaim artifacts are deliberately KEPT: subscription nullifiers are
   // siloed per FPC instance, so the broadcast rail's subscribe is minted again on the next one.
@@ -108,7 +109,7 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await expect(page.getByTestId("paylink-create")).toBeEnabled({ timeout: 180_000 })
   await page.getByTestId("paylink-create").click()
   await raceErrorModal(page, "Date created")
-  await raceErrorModal(page, "Paylink created")
+  await expect(createdSheet(page)).toBeVisible({ timeout: 300_000 })
   const linkUrl = await copyLink(page)
   // The recipient has no local row, so its view reads `from_claimable` off the escrow note.
   await mineBlocks(PXE_NOTE_LAG_BLOCKS)
@@ -143,6 +144,11 @@ test("paylink: sponsored create → sponsored claim", async ({ browser, context,
   await raceErrorModal(recipient, /^Paylink$/)
   await recipientContext.close()
 })
+
+/** The creator's detail sheet once the link's deposit has landed. */
+function createdSheet(page: Page) {
+  return page.getByRole("dialog", { name: /^Send via paylink / })
+}
 
 /** Home's claim prompt; the feed behind it carries the same badges, so assertions scope here. */
 function claimModal(page: Page) {
