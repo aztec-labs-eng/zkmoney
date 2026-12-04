@@ -73,7 +73,7 @@ case "${MODE}" in
     # Swap only once every page is parked, so a failed run leaves the site as it was.
     for page in "${swap[@]}"; do
       aws s3 cp --region "${REGION}" "${PAGE}" "s3://${BUCKET}/${page}" \
-        --content-type "text/html; charset=utf-8" --cache-control "no-cache" --no-progress
+        --content-type "text/html; charset=utf-8" --cache-control "no-store,max-age=0" --no-progress
     done
     ;;
   off)
@@ -83,7 +83,7 @@ case "${MODE}" in
     done
     for page in "${restore[@]}"; do
       aws s3 cp --region "${REGION}" "s3://${BUCKET}/${page%.html}.live.html" "s3://${BUCKET}/${page}" \
-        --content-type "text/html; charset=utf-8" --cache-control "no-cache" \
+        --content-type "text/html; charset=utf-8" --cache-control "no-store,max-age=0" \
         --metadata-directive REPLACE --no-progress
     done
     # Drop the parked copies only once every page is back, so a failed run can be retried.

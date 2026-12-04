@@ -119,6 +119,10 @@ KEY_PREFIX=""
 [ -z "${PREVIEW}" ] || KEY_PREFIX="previews/${PREVIEW}/"
 RUNTIME_CACHE_CONTROL="no-cache"
 [ -z "${PREVIEW}" ] || RUNTIME_CACHE_CONTROL="no-store,max-age=0"
+# The HTML pages are no-store on every host. iOS Safari keeps a page it may cache in its
+# back/forward cache when the tab leaves it, and that page keeps the wallet's OPFS files open, so
+# the next page in the tab never opens them. Safari never caches an HTTPS page sent no-store.
+PAGE_CACHE_CONTROL="no-store,max-age=0"
 
 if [ -z "${PREVIEW}" ]; then
   echo "== roll svc-proxy code (${PROXY_FN})"
@@ -159,7 +163,7 @@ for page in "${ROUTE_PAGES[@]}"; do excludes+=(--exclude "${page}"); done
 aws s3 sync "${DIST}" "s3://${BUCKET}/${KEY_PREFIX%/}" "${excludes[@]}" --cache-control "${RUNTIME_CACHE_CONTROL}"
 for page in "${ROUTE_PAGES[@]}" index.html; do
   aws s3 cp "${DIST}/${page}" "s3://${BUCKET}/${KEY_PREFIX}${page}" \
-    --content-type "text/html; charset=utf-8" --cache-control "${RUNTIME_CACHE_CONTROL}"
+    --content-type "text/html; charset=utf-8" --cache-control "${PAGE_CACHE_CONTROL}"
 done
 # A release ends any notice swap (toggle_maintenance_page.sh); its parked pages are now stale.
 if [ -z "${PREVIEW}" ]; then

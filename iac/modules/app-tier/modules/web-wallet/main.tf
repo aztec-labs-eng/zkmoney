@@ -206,7 +206,7 @@ resource "aws_cloudfront_response_headers_policy" "security" {
 # ─── Distributions ───────────────────────────────────────────────────────────
 
 # Cache-Control rides S3 object metadata set by the publish script (hashed assets immutable,
-# the HTML pages + the unhashed sqlite pair no-cache); CachingOptimized honors it.
+# the unhashed sqlite pair no-cache, the HTML pages no-store); CachingOptimized honors it.
 data "aws_cloudfront_cache_policy" "optimized" {
   name = "Managed-CachingOptimized"
 }
