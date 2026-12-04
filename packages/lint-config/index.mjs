@@ -554,11 +554,21 @@ const local = {
       meta: { type: "problem", schema: [], messages: { listeners: LISTENERS } },
       create: (context) => {
         const LISTENER_NAME = /[lL]isteners$/
+        // A quoted key holds its name in `value`.
+        const keyName = (key) => (key.type === "Literal" ? key.value : key.name)
         const heldAs = (parent) => {
-          if (parent.type === "PropertyDefinition" || parent.type === "Property") return parent.key.name
+          if (parent.type === "PropertyDefinition" || parent.type === "Property") return keyName(parent.key)
           if (parent.type === "VariableDeclarator") return parent.id.name
           if (parent.type !== "AssignmentExpression") return undefined
           return parent.left.type === "MemberExpression" ? memberKey(parent.left) : parent.left.name
+        }
+        const listenerItem = (item) => item?.type === "TSFunctionType" || /Listener$/.test(item?.typeName?.name ?? "")
+        // The item type of the `Set<…>` annotation on the variable or field that holds the set.
+        const annotatedItem = (parent) => {
+          const holder = parent.type === "VariableDeclarator" ? parent.id : parent
+          const type = parent.type === "VariableDeclarator" || parent.type === "PropertyDefinition" ? holder.typeAnnotation?.typeAnnotation : undefined
+          if (type?.type !== "TSTypeReference" || type.typeName.name !== "Set") return undefined
+          return (type.typeArguments ?? type.typeParameters)?.params[0]
         }
         const report = (node) => context.report({ node, messageId: "listeners" })
         // The function a `subscribe` member names, when this file defines it: `return { get, subscribe }`.
@@ -574,13 +584,13 @@ const local = {
             if (node.callee.type !== "Identifier" || node.callee.name !== "Set") return
             const item = (node.typeArguments ?? node.typeParameters)?.params[0]
             if (
-              item?.type === "TSFunctionType" ||
-              /Listener$/.test(item?.typeName?.name ?? "") ||
+              listenerItem(item) ||
+              listenerItem(annotatedItem(node.parent)) ||
               LISTENER_NAME.test(heldAs(node.parent) ?? "")
             )
               report(node)
           },
-          ":matches(Property, MethodDefinition, PropertyDefinition)[key.name='subscribe']"(node) {
+          ":matches(Property, MethodDefinition, PropertyDefinition):matches([key.name='subscribe'], [key.value='subscribe'])"(node) {
             const fn = node.value?.type === "Identifier" ? localFunction(node.value) : node.value
             if (!/^(ArrowFunctionExpression|FunctionExpression|FunctionDeclaration)$/.test(fn?.type ?? "")) return
             if (fn.params.length === 1 && fn.params[0].type === "Identifier") report(node)
