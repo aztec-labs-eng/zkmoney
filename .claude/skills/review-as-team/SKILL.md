@@ -72,12 +72,13 @@ before running any of the commands below. `show_untracked` surfaces untracked
 files as new-file diffs against `/dev/null` (the `|| true` tolerates
 `git diff`'s nonzero exit when content differs). `base_branch` is the branch
 the work will merge into: the PR's base if the branch has a PR, otherwise the
-remote's default branch.
+branch below it in a stack, otherwise the remote's default branch.
 
 ```bash
 show_untracked() { git ls-files --others --exclude-standard | while IFS= read -r f; do git diff -U1 --no-index -- /dev/null "$f" || true; done; }
 base_branch() {
   gh pr view --json baseRefName -q .baseRefName 2>/dev/null && return
+  local p; p=$("$(git rev-parse --show-toplevel)/.claude/scripts/stack-parent") && [ -n "$p" ] && { echo "$p"; return; }
   local h; h=$(git symbolic-ref -q --short refs/remotes/origin/HEAD) && { echo "${h#origin/}"; return; }
   gh repo view --json defaultBranchRef -q .defaultBranchRef.name
 }

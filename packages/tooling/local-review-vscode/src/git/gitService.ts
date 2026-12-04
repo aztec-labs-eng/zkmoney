@@ -209,8 +209,8 @@ export class GitService {
   /**
    * Resolve the base ref for 'branch' mode.
    *
-   * A user-chosen `override` (e.g. the parent branch of a stacked branch) is tried
-   * first, then the `localPrReview.defaultBase` setting, then the remote's default
+   * A user-chosen `override` is tried first, then the `localPrReview.defaultBase`
+   * setting, then the branch below HEAD in a stack, then the remote's default
    * branch (origin/HEAD), then origin/main and origin/master. Each candidate is
    * used as a merge-base with HEAD, so the diff stays correct as commits are
    * added; a candidate that exists but shares no history is used directly.
@@ -221,17 +221,18 @@ export class GitService {
       .getConfiguration("localPrReview")
       .get<string>("defaultBase", "")
       .trim();
-    const candidates = [override, configured].filter((c): c is string => !!c);
+    let def = "";
     try {
-      const def = (
+      def = (
         await this.execGit("symbolic-ref --short refs/remotes/origin/HEAD")
       ).trim();
-      if (def) {
-        candidates.push(def);
-      }
     } catch {
       /* origin/HEAD not set locally */
     }
+    const parent = await this.stackParent(def || "origin/main");
+    const candidates = [override, configured, parent, def].filter(
+      (c): c is string => !!c,
+    );
     candidates.push("origin/main", "origin/master");
     for (const c of candidates) {
       try {
@@ -252,6 +253,36 @@ export class GitService {
       }
     }
     return "HEAD";
+  }
+
+  /**
+   * The branch below HEAD in a stack: the closest remote branch that HEAD builds
+   * on and `trunk` lacks. Matches .claude/scripts/stack-parent.
+   */
+  private async stackParent(trunk: string): Promise<string | undefined> {
+    try {
+      const own = (await this.execGit("branch --show-current")).trim();
+      const refs = (
+        await this.execGit(
+          `for-each-ref --format='%(refname:short)' --merged HEAD --no-merged ${trunk} refs/remotes/origin`,
+        )
+      )
+        .split("\n")
+        .map((r) => r.trim())
+        .filter((r) => r && r !== "origin" && r !== `origin/${own}`);
+      let best: string | undefined;
+      let fewest = Infinity;
+      for (const ref of refs) {
+        const n = Number((await this.execGit(`rev-list --count ${ref}..HEAD`)).trim());
+        if (n < fewest) {
+          fewest = n;
+          best = ref;
+        }
+      }
+      return best;
+    } catch {
+      return undefined;
+    }
   }
 
   /**

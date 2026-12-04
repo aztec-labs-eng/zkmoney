@@ -41,6 +41,12 @@ If a PR exists, the PR base is authoritative:
 gh pr view --json baseRefName -q '.baseRefName'
 ```
 
+Otherwise use the branch below this one in a stack, if any:
+
+```bash
+"$(git rev-parse --show-toplevel)/.claude/scripts/stack-parent"
+```
+
 Otherwise use the remote's default branch:
 
 ```bash
@@ -48,7 +54,7 @@ git symbolic-ref -q --short refs/remotes/origin/HEAD | sed 's|^origin/||' \
   || gh repo view --json defaultBranchRef -q .defaultBranchRef.name
 ```
 
-If the branch was cut from something else (a stacked branch, a release line),
+If the branch was cut from something else (a release line),
 ask the user which base to use.
 
 ### 3. Gather context
