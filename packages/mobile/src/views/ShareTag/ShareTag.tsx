@@ -15,7 +15,7 @@ export function ShareTag({ tag }: { tag: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={copy.copyTag}
-        onPress={() => void copyText(`${tag}${copy.tagDomain}`)}
+        onPress={() => void copyText("tag", `${tag}${copy.tagDomain}`)}
         style={({ pressed }) => [styles.shrink, pressed && styles.pressed]}
       >
         <View style={[styles.chip, { backgroundColor: color.control, borderColor: color.divider }]}>

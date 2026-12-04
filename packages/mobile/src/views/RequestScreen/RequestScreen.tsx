@@ -93,7 +93,7 @@ export function RequestScreen({ engine, account, initialAmount = "", onBack }: P
     }
   }
   const onCopy = async () => {
-    if (current) await copyText(current)
+    if (current) await copyText(current, current)
   }
   const again = () => {
     setFailure(undefined)

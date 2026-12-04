@@ -110,8 +110,7 @@ export function TxDetailSheet({
   const cancellable = item.kind === "paylink" && item.cancellable
   const recovery = item.kind === "deposit" ? item.recovery : undefined
   const copyLink = async (link: string) => {
-    await copyText(link)
-    onClose()
+    if (await copyText("link", link)) onClose()
   }
   return (
     <Sheet onClose={onClose}>
@@ -165,11 +164,9 @@ export function TxDetailSheet({
               />
               <Button
                 buttonStyle="secondary"
-                icon={copied === recovery.address ? "check" : "copy"}
-                title={
-                  copied === recovery.address ? copy.recovery.copied : copy.recovery.copyAddress
-                }
-                onPress={() => void copyText(recovery.address)}
+                icon={copied === "address" ? "check" : "copy"}
+                title={copied === "address" ? copy.recovery.copied : copy.recovery.copyAddress}
+                onPress={() => void copyText("address", recovery.address)}
               />
             </View>
           )}

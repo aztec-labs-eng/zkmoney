@@ -1,25 +1,27 @@
 import * as Clipboard from "expo-clipboard"
-import { useCallback, useEffect, useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { haptic } from "@obsidion/mobile-ds"
+import { createCopy } from "../logic/copy/copy"
 
-/** How long a copy button says it copied. */
-export const COPIED_MS = 2000
+/** Puts text on the clipboard, with the success haptic once it lands. */
+async function write(text: string) {
+  const landed = await Clipboard.setStringAsync(text)
+  if (landed) haptic("success")
+  return landed
+}
+
+const clock = {
+  now: () => Date.now(),
+  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+}
 
 /**
- * What every copy button does: `copyText` puts the text on the clipboard with the success haptic,
- * and `copied` holds that text for `COPIED_MS`, while the button says it copied.
+ * A screen's copy buttons on one "Copied" beat, built once per mount: `copyText(key, text)` puts the
+ * text on the clipboard and is true when it landed, and `copied` is the key of the copy that landed
+ * until its beat ends.
  */
-export function useCopy(): { copied?: string; copyText(text: string): Promise<void> } {
-  const [copied, setCopied] = useState<string>()
-  useEffect(() => {
-    if (copied === undefined) return
-    const timer = setTimeout(() => setCopied(undefined), COPIED_MS)
-    return () => clearTimeout(timer)
-  }, [copied])
-  const copyText = useCallback(async (text: string) => {
-    await Clipboard.setStringAsync(text)
-    haptic("success")
-    setCopied(text)
-  }, [])
-  return { copied, copyText }
+export function useCopy() {
+  const [beat] = useState(() => createCopy({ clock, write }))
+  const { copied } = useSyncExternalStore(beat.subscribe, beat.get)
+  return { copied: copied?.key, copyText: beat.copy }
 }

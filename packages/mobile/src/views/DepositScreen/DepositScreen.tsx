@@ -65,8 +65,7 @@ export function DepositScreen({ engine, token, onBack }: Props) {
       : fill(words.title, { symbol: token.symbol, credited: deposit?.credited ?? "" })
   const onCopy = async () => {
     if (!offer) return
-    await copyText(offer.address)
-    setCopied(true)
+    if (await copyText("address", offer.address)) setCopied(true)
   }
 
   const showsAddress = view === "copy" || view === "waiting"

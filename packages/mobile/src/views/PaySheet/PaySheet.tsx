@@ -736,9 +736,9 @@ function Ready({
         </View>
         <View style={styles.half}>
           <Button
-            icon={copied === url ? "check" : "copy"}
-            title={copied === url ? copy.ready.copied : copy.ready.copy}
-            onPress={() => void copyText(url)}
+            icon={copied ? "check" : "copy"}
+            title={copied ? copy.ready.copied : copy.ready.copy}
+            onPress={() => void copyText("link", url)}
           />
         </View>
       </View>
